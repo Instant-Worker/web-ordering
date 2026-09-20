@@ -1,0 +1,31 @@
+# Working Agreement
+
+## Scope and ownership
+
+This is a reusable, multi-tenant restaurant ordering platform. Nostro Cafe is a tenant, not the product's architecture. Preserve tenant isolation and configuration-driven branding in all changes.
+
+Read `CLAUDE.md` and the relevant file in `docs/` before implementation. If requirements and an existing implementation conflict, preserve customer/payment correctness and flag the conflict.
+
+For any customer-facing page, component, visual system, or UX-flow work, use the installed `ui-ux-pro-max` skill before implementation. It is the project’s required UI/UX research and execution guide.
+
+## Safe integration rules
+
+- ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
+- Midtrans Snap is the launch payment integration. Use IDR and enable only merchant-approved Indonesian channels such as QRIS, GoPay, ShopeePay, DANA, OVO, and virtual accounts. Sandbox and production credentials must never be committed.
+- Verify payments on the server. Never trust a client-supplied transaction signature without validating its decoded transfer and confirmation.
+- Webhooks and retries must be idempotent. Store provider event IDs/signatures and reject duplicate processing.
+- Never log or commit Midtrans Server Keys, POS/API secrets, customer payment details, or raw authorization headers.
+
+## Pull-request expectations
+
+- Keep changes small and focused.
+- Include tests for business rules or integration mappings you change.
+- Explain tenant impact, migrations, and any API contract changes.
+- Run the relevant formatter, type check, tests, and build before declaring completion.
+
+## Naming
+
+- Use `tenant`, not `brand`, in code and database schemas.
+- Use `menuItem`, `modifierGroup`, and `modifierOption` consistently.
+- Use `paymentIntent` for a requested payment and `paymentAttempt` for a provider transaction/verification attempt.
+- Prefer explicit order states from `docs/ARCHITECTURE.md`; do not substitute generic booleans such as `isPaid`.
