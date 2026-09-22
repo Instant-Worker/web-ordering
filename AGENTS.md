@@ -8,6 +8,8 @@ Read `CLAUDE.md` and the relevant file in `docs/` before implementation. If requ
 
 For any customer-facing page, component, visual system, or UX-flow work, use the installed `ui-ux-pro-max` skill before implementation. It is the project’s required UI/UX research and execution guide.
 
+For customer-facing copy, product prose, or documentation, use the installed `no-ai-slop` skill and follow `docs/CONTENT_STANDARDS.md`. Preserve merchant-provided wording where it carries brand voice or factual meaning. Never invent taste claims, ingredients, allergens, provenance, popularity, or urgency.
+
 ## Safe integration rules
 
 - ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
@@ -22,6 +24,7 @@ For any customer-facing page, component, visual system, or UX-flow work, use the
 - Include tests for business rules or integration mappings you change.
 - Explain tenant impact, migrations, and any API contract changes.
 - Run the relevant formatter, type check, tests, and build before declaring completion.
+- Review changed prose for generic filler, unsupported claims, repetitive structure, decorative formatting, and AI-style phrasing.
 
 ## Naming
 
@@ -29,3 +32,13 @@ For any customer-facing page, component, visual system, or UX-flow work, use the
 - Use `menuItem`, `modifierGroup`, and `modifierOption` consistently.
 - Use `paymentIntent` for a requested payment and `paymentAttempt` for a provider transaction/verification attempt.
 - Prefer explicit order states from `docs/ARCHITECTURE.md`; do not substitute generic booleans such as `isPaid`.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

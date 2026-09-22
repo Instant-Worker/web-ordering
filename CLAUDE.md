@@ -27,6 +27,7 @@ The initial payment provider is Midtrans Snap, transacting in IDR. Launch with Q
 ## Quality bar
 
 - Use the installed `ui-ux-pro-max` skill for every customer-facing UI/UX task. Apply its research and design-system guidance before selecting visual patterns; keep any resulting design decisions aligned with the tenant configuration model.
+- Use the installed `no-ai-slop` skill for customer-facing copy, product prose, and project documentation. Keep the writer's voice, cut generic filler, and never invent claims or menu details. Follow `docs/CONTENT_STANDARDS.md`.
 - Design for a one-hand mobile journey: landing/menu → item configuration → cart → checkout → live order status.
 - All interactive elements need accessible names, keyboard support, visible focus states, and sufficient contrast.
 - Use real image assets supplied or licensed by the merchant. Do not invent food claims, allergy information, menu availability, or prices.

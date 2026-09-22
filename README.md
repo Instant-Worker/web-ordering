@@ -8,7 +8,8 @@ This repository starts with product and technical decisions before application c
 2. [Architecture](docs/ARCHITECTURE.md)
 3. [Integration contracts](docs/INTEGRATIONS.md)
 4. [Decisions and delivery roadmap](docs/DECISIONS.md)
-5. [Contributor guidance](AGENTS.md)
+5. [Content standards](docs/CONTENT_STANDARDS.md)
+6. [Contributor guidance](AGENTS.md)
 
 ## Principles
 
@@ -20,4 +21,17 @@ This repository starts with product and technical decisions before application c
 
 ## Status
 
-No application code has been created yet. The next milestone is a thin end-to-end vertical slice: tenant resolution, a menu read through a mocked ESB adapter, cart customisation, Midtrans sandbox checkout, verified payment notification, confirmation, and a mock order submission.
+The first customer-facing preview is implemented at `/order/nostro-cafe`. It covers guest entry, dine-in or takeaway selection, a fixture menu, item customisation, cart review, and the handoff point to Midtrans Snap.
+
+The visible menu is marked as fixture data. Replace it only with an approved ESB menu snapshot and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
+
+## Local development
+
+Node.js 24 or newer is required.
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Run `npm run check` before opening a pull request.

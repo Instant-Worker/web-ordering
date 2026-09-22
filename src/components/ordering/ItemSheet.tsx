@@ -1,0 +1,188 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, X } from "lucide-react";
+import {
+  formatIdr,
+  resolveSelectedModifierOptions,
+  validateModifierSelections,
+} from "@/lib/ordering/cart";
+import type { MenuItem } from "@/types/ordering";
+import { PreviewArtwork } from "./PreviewArtwork";
+import { QuantityControl } from "./QuantityControl";
+import { useOrder } from "./OrderProvider";
+
+export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => void }) {
+  const { tenant, addCartLine, showToast } = useOrder();
+  const [quantity, setQuantity] = useState(1);
+  const [note, setNote] = useState("");
+  const [selectionsByGroup, setSelectionsByGroup] = useState<Record<string, string[]>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  const selectedModifierOptions = useMemo(
+    () => resolveSelectedModifierOptions(item, selectionsByGroup),
+    [item, selectionsByGroup],
+  );
+  const unitPrice =
+    item.priceRupiah +
+    selectedModifierOptions.reduce((total, option) => total + option.priceDeltaRupiah, 0);
+
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [onClose]);
+
+  function selectOption(groupId: string, optionId: string, maxSelections: number) {
+    setSelectionsByGroup((current) => {
+      const selected = current[groupId] ?? [];
+      if (maxSelections === 1) return { ...current, [groupId]: [optionId] };
+      if (selected.includes(optionId)) {
+        return { ...current, [groupId]: selected.filter((id) => id !== optionId) };
+      }
+      if (selected.length >= maxSelections) return current;
+      return { ...current, [groupId]: [...selected, optionId] };
+    });
+    setErrors((current) => ({ ...current, [groupId]: "" }));
+  }
+
+  function addItem() {
+    const nextErrors = validateModifierSelections(item, selectionsByGroup);
+    setErrors(nextErrors);
+
+    const firstErrorGroupId = Object.keys(nextErrors)[0];
+    if (firstErrorGroupId) {
+      document.getElementById(`modifier-${firstErrorGroupId}`)?.focus();
+      return;
+    }
+
+    addCartLine({
+      tenantId: tenant.id,
+      menuSnapshotId: "menu_fixture_nostro_tebet_2026_09_22",
+      menuItemId: item.id,
+      menuItemName: item.name,
+      basePriceRupiah: item.priceRupiah,
+      quantity,
+      selectedModifierOptions,
+      note: note.trim(),
+    });
+    showToast(`${item.name} added to your order`);
+    onClose();
+  }
+
+  return (
+    <div className="sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="item-sheet" role="dialog" aria-modal="true" aria-labelledby="item-sheet-title">
+        <div className="item-sheet__scroll">
+          <header className="item-sheet__header">
+            <PreviewArtwork menuItem={item} compact />
+            <div>
+              <span className={item.available ? "preview-chip" : "preview-chip preview-chip--sold-out"}>{item.available ? (item.stockLabel ?? "Available") : "Sold out"}</span>
+              <h2 id="item-sheet-title">{item.name}</h2>
+              <p>{formatIdr(item.priceRupiah)}</p>
+            </div>
+            <button ref={closeButtonRef} className="icon-button" type="button" onClick={onClose} aria-label="Close item details">
+              <X size={21} aria-hidden="true" />
+            </button>
+          </header>
+
+          {item.description ? <p className="item-sheet__description">{item.description}</p> : null}
+
+          {item.modifierGroups.map((modifierGroup) => {
+            const isSingleChoice = modifierGroup.maxSelections === 1;
+            const selected = selectionsByGroup[modifierGroup.id] ?? [];
+            const completed = selected.length >= modifierGroup.minSelections;
+            return (
+              <fieldset
+                className="modifier-group"
+                id={`modifier-${modifierGroup.id}`}
+                key={modifierGroup.id}
+                tabIndex={-1}
+                aria-describedby={errors[modifierGroup.id] ? `error-${modifierGroup.id}` : undefined}
+              >
+                <div className="modifier-group__heading">
+                  <div>
+                    <legend>{modifierGroup.name}</legend>
+                    <p>{modifierGroup.helperText}</p>
+                  </div>
+                  {modifierGroup.minSelections > 0 ? (
+                    <span className={completed ? "status-chip status-chip--complete" : "status-chip"}>
+                      {completed ? <Check size={14} aria-hidden="true" /> : null}
+                      {completed ? "Done" : "Required"}
+                    </span>
+                  ) : (
+                    <span className="status-chip status-chip--optional">Optional</span>
+                  )}
+                </div>
+                <div className="modifier-options">
+                  {modifierGroup.modifierOptions.map((modifierOption) => (
+                    <label className="modifier-option" key={modifierOption.id}>
+                      <span>
+                        <strong>{modifierOption.name}</strong>
+                        {modifierOption.priceDeltaRupiah > 0 ? (
+                          <small>+ {formatIdr(modifierOption.priceDeltaRupiah)}</small>
+                        ) : null}
+                      </span>
+                      <input
+                        type={isSingleChoice ? "radio" : "checkbox"}
+                        name={isSingleChoice ? modifierGroup.id : undefined}
+                        checked={selected.includes(modifierOption.id)}
+                        onChange={() =>
+                          selectOption(
+                            modifierGroup.id,
+                            modifierOption.id,
+                            modifierGroup.maxSelections,
+                          )
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                {errors[modifierGroup.id] ? (
+                  <p className="field-error" id={`error-${modifierGroup.id}`} role="alert">
+                    {errors[modifierGroup.id]}
+                  </p>
+                ) : null}
+              </fieldset>
+            );
+          })}
+
+          <div className="note-field">
+            <label htmlFor="item-note">Special request</label>
+            <textarea
+              id="item-note"
+              value={note}
+              maxLength={200}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Add a note for the kitchen"
+            />
+            <span>{note.length}/200</span>
+          </div>
+        </div>
+
+        <footer className="item-sheet__footer">
+          <QuantityControl
+            quantity={quantity}
+            allowRemove={false}
+            onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
+            onIncrease={() => setQuantity((current) => current + 1)}
+          />
+          <button className="primary-button" type="button" onClick={addItem} disabled={!item.available}>
+            {item.available ? `Add · ${formatIdr(unitPrice * quantity)}` : "Currently sold out"}
+          </button>
+        </footer>
+      </section>
+    </div>
+  );
+}

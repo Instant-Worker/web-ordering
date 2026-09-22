@@ -30,7 +30,7 @@ Confirm room-service flow, ownership of refunds and support, ESB OMS access, tes
 
 ### Phase 1 — Foundation
 
-Create the Next.js application, database migrations, tenant/location resolution, branded theme tokens, seed Nostro fixture, authentication for staff-only surfaces, observability, and test harness.
+Create the Next.js application, database migrations, tenant/location resolution, branded theme tokens, seed Nostro fixture, authentication for staff-only surfaces, observability, and automated test setup.
 
 ### Phase 2 — Menu and ordering vertical slice
 

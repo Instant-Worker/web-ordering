@@ -10,6 +10,8 @@ All customer-facing UI/UX work must use the installed [`ui-ux-pro-max`](https://
 
 The resulting interface should be implemented as themeable tokens and reusable primitives (for example: type scale, colour roles, spacing, surfaces, buttons, cart controls, item cards, modifier controls, checkout steps, and status states). A Nostro visual treatment belongs in tenant configuration and assets, so a second merchant receives a distinct experience without duplicated UI code.
 
+Use the installed [`no-ai-slop`](https://github.com/petergyang/no-ai-slop) skill for product copy and documentation. Copy is part of the tenant content layer: the platform supplies structure and safe defaults, while each merchant supplies its own voice and approved facts. The rules in `docs/CONTENT_STANDARDS.md` apply to menus, checkout instructions, empty states, errors, confirmations, onboarding, and project documentation.
+
 ```
 Guest web app (Next.js)
        │ HTTPS

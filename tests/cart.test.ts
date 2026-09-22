@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { nostroFixtureMenu } from "@/lib/catalog/fixture";
+import {
+  formatIdr,
+  getCartLineTotal,
+  getCartTotal,
+  resolveSelectedModifierOptions,
+  validateModifierSelections,
+} from "@/lib/ordering/cart";
+import type { CartLine, MenuItem } from "@/types/ordering";
+
+const configurableMenuItem: MenuItem = {
+  id: "test-custom-item", tenantId: "tenant_nostro_cafe", categoryId: "test", name: "Test custom item",
+  priceRupiah: 50000, artworkTone: "terracotta", imageSrc: "/test.png", imageAlt: "Test item", imageSource: "GENERATED", animationVariant: "drift", available: true,
+  modifierGroups: [
+    { id: "test-base", name: "Base", helperText: "Choose one", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: "test-a", name: "A", priceDeltaRupiah: 0 }, { id: "test-b", name: "B", priceDeltaRupiah: 0 }] },
+    { id: "test-size", name: "Size", helperText: "Choose one", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: "test-regular", name: "Regular", priceDeltaRupiah: 0 }, { id: "test-large", name: "Large", priceDeltaRupiah: 15000 }] },
+    { id: "test-extra", name: "Extra", helperText: "Optional", minSelections: 0, maxSelections: 2, modifierOptions: [{ id: "test-addon", name: "Add-on", priceDeltaRupiah: 20000 }] },
+  ],
+};
+
+describe("IDR money", () => {
+  it("formats integer rupiah without decimals", () => {
+    expect(formatIdr(65000)).toBe("Rp65.000");
+  });
+
+  it("rejects fractional rupiah", () => {
+    expect(() => formatIdr(12.5)).toThrow("integer rupiah");
+  });
+});
+
+describe("modifier rules", () => {
+  it("requires each mandatory modifier group", () => {
+    expect(validateModifierSelections(configurableMenuItem, {})).toEqual({
+      "test-base": "Choose 1 option",
+      "test-size": "Choose 1 option",
+    });
+  });
+
+  it("rejects multiple choices in a single-choice group", () => {
+    const errors = validateModifierSelections(configurableMenuItem, {
+      "test-base": ["test-a", "test-b"],
+      "test-size": ["test-regular"],
+    });
+
+    expect(errors).toEqual({
+      "test-base": "Choose no more than 1 option",
+    });
+  });
+});
+
+describe("cart totals", () => {
+  it("includes modifier deltas and quantity", () => {
+    const selectedModifierOptions = resolveSelectedModifierOptions(configurableMenuItem, {
+      "test-base": ["test-a"],
+      "test-size": ["test-large"],
+      "test-extra": ["test-addon"],
+    });
+    const line: CartLine = {
+      id: "line_1",
+      tenantId: configurableMenuItem.tenantId,
+      menuSnapshotId: nostroFixtureMenu.id,
+      menuItemId: configurableMenuItem.id,
+      menuItemName: configurableMenuItem.name,
+      basePriceRupiah: configurableMenuItem.priceRupiah,
+      quantity: 2,
+      selectedModifierOptions,
+      note: "",
+    };
+
+    expect(getCartLineTotal(line)).toBe(170000);
+    expect(getCartTotal([line])).toBe(170000);
+  });
+});
+
+describe("Nostro Tebet menu fixture", () => {
+  it("keeps the full ESB snapshot renderable", () => {
+    expect(nostroFixtureMenu.menuItems).toHaveLength(125);
+    expect(nostroFixtureMenu.categories).toHaveLength(19);
+    expect(nostroFixtureMenu.menuItems.every((item) => item.imageSrc && item.imageAlt)).toBe(true);
+    expect(nostroFixtureMenu.menuItems.filter((item) => item.imageSrc.includes("/menu/generated/"))).toHaveLength(15);
+    expect(nostroFixtureMenu.menuItems.filter((item) => item.animatedImageSrc?.endsWith(".gif"))).toHaveLength(5);
+  });
+});
