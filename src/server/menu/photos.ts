@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { ObjectStorage } from "@/server/storage/object-storage";
 import { PHOTOS_PER_DISH, processDishPhoto } from "./photo";
@@ -115,19 +115,32 @@ export async function uploadDishPhoto(
   }
 }
 
-async function findPhoto(db: Kysely<DB>, merchantId: string, photoId: string) {
-  return db
+/**
+ * Finds a photo of this merchant and locks its dish, the same lock an upload takes, so a delete
+ * and an upload on one dish cannot both decide which photo is main.
+ */
+async function findPhotoAndLockDish(trx: Transaction<DB>, merchantId: string, photoId: string) {
+  const photo = await trx
     .selectFrom("dish_images as i")
     .innerJoin("dishes as d", "d.id", "i.dish_id")
-    .select(["i.id", "i.dish_id", "i.url", "i.is_primary"])
+    .select(["i.id", "i.dish_id", "i.url"])
     .where("d.merchant_id", "=", merchantId)
     .where("i.id", "=", photoId)
     .executeTakeFirst();
+  if (!photo) return undefined;
+  await trx.selectFrom("dishes").select("id").where("id", "=", photo.dish_id).forUpdate().execute();
+  // Re-read after the lock: another transaction may have changed or removed it while we waited.
+  const current = await trx
+    .selectFrom("dish_images")
+    .select(["id", "dish_id", "url", "is_primary"])
+    .where("id", "=", photo.id)
+    .executeTakeFirst();
+  return current;
 }
 
 export async function setPrimaryDishPhoto(db: Kysely<DB>, actor: Actor, photoId: string): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    const photo = await findPhoto(trx, actor.merchantId, photoId);
+    const photo = await findPhotoAndLockDish(trx, actor.merchantId, photoId);
     if (!photo) throw new MenuError("Foto tidak ditemukan.");
     if (photo.is_primary) return;
     // Clear first: the unique index allows one main photo per dish at any moment.
@@ -149,7 +162,7 @@ export async function deleteDishPhoto(
   photoId: string,
 ): Promise<void> {
   const url = await db.transaction().execute(async (trx) => {
-    const photo = await findPhoto(trx, actor.merchantId, photoId);
+    const photo = await findPhotoAndLockDish(trx, actor.merchantId, photoId);
     if (!photo) throw new MenuError("Foto tidak ditemukan.");
     await trx.deleteFrom("dish_images").where("id", "=", photo.id).execute();
     if (photo.is_primary) {

@@ -133,4 +133,15 @@ describe.skipIf(!testDatabaseUrl)("dish photos against PostgreSQL", () => {
     expect(await listDishPhotos(db, other.merchantId, dishId)).toEqual([]);
     expect(storage.files.size).toBe(1);
   });
+
+  it("keeps one main photo when the only photo is deleted during an upload", async () => {
+    const dishId = await newDish("Pisang Goreng");
+    const only = await uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true });
+    await Promise.all([
+      deleteDishPhoto(db, storage, actor, only),
+      uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true }),
+    ]);
+    const photos = await listDishPhotos(db, actor.merchantId, dishId);
+    expect(photos.map((p) => p.isPrimary)).toEqual([true]);
+  });
 });
