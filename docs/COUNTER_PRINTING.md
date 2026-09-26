@@ -1,6 +1,6 @@
 # Servana Counter printing: driver guide
 
-This guide is for the Android shell that hosts the Counter web app (ADR-021). The web side is in `src/lib/printing`, and the server side is described in `docs/COUNTER_API.md` under "Printing". Here you find how each printer SDK's results map onto the one contract in `bridge.ts` and `errors.ts`.
+This guide is for the Android shell that hosts the Counter web app (ADR-022). The web side is in `src/lib/printing`, and the server side is described in `docs/COUNTER_API.md` under "Printing". Here you find how each printer SDK's results map onto the one contract in `bridge.ts` and `errors.ts`.
 
 The codes and values below come from the SDK binaries (Maven Central, GitHub) and Epson's ESC/POS guide v10.13. The vendors' documentation sites could not be reached from the build environment. Entries marked **[A]** are assumptions that still have to be checked against official documentation or a real printer.
 

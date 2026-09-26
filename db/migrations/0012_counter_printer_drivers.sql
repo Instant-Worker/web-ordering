@@ -1,4 +1,4 @@
--- Servana Counter printer drivers (ADR-021).
+-- Servana Counter printer drivers (ADR-022).
 
 -- Each printer names the SDK the Android shell drives it with. escpos covers the generic thermal
 -- printers (Xprinter, Rongta, Gprinter, Panda…) over Bluetooth, LAN or USB; sunmi and imin are the

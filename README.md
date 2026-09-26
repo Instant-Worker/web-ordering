@@ -18,7 +18,7 @@ This repository starts with product and technical decisions before application c
 | --- | --- | --- | --- |
 | **Servana Order** | Guests | QR table ordering, QR takeaway/dine-in, and e-menu (view only) | `/order/[merchant]` |
 | **Servana Studio** | Merchant staff | Menu setup and store configuration | `/admin` |
-| **Servana Counter** | Cashiers | Android app: ordering, payment, printing, stock in/out, open/close tables, table QR | Next.js screens in this repository inside an Android shell (ADR-021); server API at `/api/counter/v1` |
+| **Servana Counter** | Cashiers | Android app: ordering, payment, printing, stock in/out, open/close tables, table QR | Next.js screens in this repository inside an Android shell (ADR-022); server API at `/api/counter/v1` |
 
 ## Principles
 

@@ -1,5 +1,5 @@
 /*
- * One list of printer problems for every driver (ADR-021). The Android shell maps each SDK's own codes
+ * One list of printer problems for every driver (ADR-022). The Android shell maps each SDK's own codes
  * (Epson Epos2, Sunmi, Star, iMin, raw ESC/POS status) onto these, and the Counter screen shows them.
  *
  * `retry` says what happens after the problem, when the job did not print:

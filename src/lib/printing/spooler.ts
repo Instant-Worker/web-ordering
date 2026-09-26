@@ -12,7 +12,7 @@ import { isPrintDocument } from "./documents";
 import { printerError, type PrinterErrorCode, type PrinterErrorInfo } from "./errors";
 
 /*
- * Drives the print jobs of one Counter device (ADR-021). The rules that keep a ticket from being lost
+ * Drives the print jobs of one Counter device (ADR-022). The rules that keep a ticket from being lost
  * or printed twice:
  *
  * 1. A job is claimed on the server before it is printed, so only one device prints it.
