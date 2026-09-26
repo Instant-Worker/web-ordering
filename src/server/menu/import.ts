@@ -6,7 +6,7 @@ import type { Actor } from "./service";
 export interface ImportSummary {
   categories: number;
   dishes: number;
-  /** Dishes saved inactive because the menu showed no price. */
+  /** Dishes saved inactive because their price or one of their option prices is unknown. */
   withoutPrice: number;
   groups: number;
 }
@@ -23,10 +23,16 @@ async function nextSortOrder(trx: Transaction<DB>, table: "categories", merchant
 /**
  * Saves an approved draft in one transaction. Categories and customization choices with the same
  * name (ignoring case) as existing ones are reused, so importing a second page does not duplicate
- * "Minuman" or "Large". A dish without a price is saved at Rp0 but inactive, so it is never sold
- * for free before the owner sets its price.
+ * "Minuman" or "Large". A dish without a price, or with an option whose extra price is unknown, is
+ * saved inactive (unknown amounts as Rp0), so nothing is sold for free before the owner sets it.
+ * Without `canSetPrices` (the `menu.price` permission) every price is treated as unknown.
  */
-export async function importMenuDraft(db: Kysely<DB>, actor: Actor, draft: MenuDraft): Promise<ImportSummary> {
+export async function importMenuDraft(
+  db: Kysely<DB>,
+  actor: Actor,
+  draft: MenuDraft,
+  { canSetPrices }: { canSetPrices: boolean },
+): Promise<ImportSummary> {
   return db.transaction().execute(async (trx) => {
     const merchantId = actor.merchantId;
     const summary: ImportSummary = { categories: 0, dishes: 0, withoutPrice: 0, groups: 0 };
@@ -48,7 +54,15 @@ export async function importMenuDraft(db: Kysely<DB>, actor: Actor, draft: MenuD
     let categoryOrder = await nextSortOrder(trx, "categories", merchantId);
     const categoryDishOrder = new Map<string, number>();
 
-    for (const dish of draft.dishes) {
+    for (const drafted of draft.dishes) {
+      const dish = canSetPrices
+        ? drafted
+        : {
+            ...drafted,
+            price: null,
+            groups: drafted.groups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, priceDelta: null })) })),
+          };
+      const priced = dish.price !== null && dish.groups.every((g) => g.options.every((o) => o.priceDelta !== null));
       let categoryId: string | null = null;
       if (dish.category) {
         const key = dish.category.toLowerCase();
@@ -73,12 +87,12 @@ export async function importMenuDraft(db: Kysely<DB>, actor: Actor, draft: MenuD
           description: dish.description,
           kind: "item",
           base_price: dish.price ?? 0,
-          is_active: dish.price !== null,
+          is_active: priced,
         })
         .returning("id")
         .executeTakeFirstOrThrow();
       summary.dishes += 1;
-      if (dish.price === null) summary.withoutPrice += 1;
+      if (!priced) summary.withoutPrice += 1;
 
       if (categoryId) {
         if (!categoryDishOrder.has(categoryId)) {

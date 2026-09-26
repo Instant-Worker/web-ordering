@@ -25,7 +25,13 @@ function groupSummary(group: DraftDish["groups"][number]): string {
   const rule =
     group.minSelect === 0 ? "opsional" : group.minSelect === group.maxSelect ? `wajib ${group.minSelect}` : `pilih ${group.minSelect}-${group.maxSelect}`;
   const options = group.options
-    .map((o) => (o.priceDelta ? `${o.name} ${o.priceDelta > 0 ? "+" : "−"}${formatIdr(Math.abs(o.priceDelta))}` : o.name))
+    .map((o) =>
+      o.priceDelta === null
+        ? `${o.name} (harga tidak terbaca)`
+        : o.priceDelta
+          ? `${o.name} ${o.priceDelta > 0 ? "+" : "−"}${formatIdr(Math.abs(o.priceDelta))}`
+          : o.name,
+    )
     .join(", ");
   return `${group.name} (${rule}): ${options}`;
 }
@@ -130,8 +136,14 @@ export function MenuImport({ extractAction, importAction }: Props) {
                         {priceError}
                       </p>
                     )}
-                    {row.priceText.trim() === "" && (
+                    {row.priceText.trim() === "" ? (
                       <p className="admin-muted">Tanpa harga, dish ini disimpan nonaktif.</p>
+                    ) : (
+                      row.groups.some((g) => g.options.some((o) => o.priceDelta === null)) && (
+                        <p className="admin-muted">
+                          Ada tambahan harga pilihan yang tidak terbaca. Dish ini disimpan nonaktif sampai Anda mengisinya.
+                        </p>
+                      )
                     )}
                     <label htmlFor={`${id}-category`}>Kategori</label>
                     <input
