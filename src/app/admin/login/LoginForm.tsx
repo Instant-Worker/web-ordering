@@ -3,11 +3,12 @@
 import { useActionState } from "react";
 import { login, type LoginState } from "../actions";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, {});
 
   return (
     <form action={action} className="admin-form" noValidate>
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       <label htmlFor="email">Email</label>
       <input
         id="email"

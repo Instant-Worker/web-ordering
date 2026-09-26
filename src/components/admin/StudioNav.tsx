@@ -11,6 +11,8 @@ import {
   Rocket,
   SlidersHorizontal,
   Store,
+  UserCog,
+  Users,
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
@@ -24,7 +26,9 @@ const ICONS = {
   payments: Wallet,
   charges: Percent,
   brand: Palette,
+  staff: UserCog,
   home: LayoutGrid,
+  crm: Users,
 } as const;
 
 export interface StudioNavItem {

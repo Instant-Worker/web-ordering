@@ -1,0 +1,434 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { CSSProperties } from "react";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { hasPermission } from "@/server/auth/policy";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { getDb } from "@/server/db/client";
+import { formatPhone } from "@/server/crm/contact";
+import { getCustomer } from "@/server/crm/customers";
+import { crmDb } from "@/server/crm/db";
+import { listCustomerMessages } from "@/server/crm/messaging";
+import { listCustomerOrders } from "@/server/crm/orders";
+import { listLedger } from "@/server/crm/points";
+import { customerInterests } from "@/server/crm/recommendations";
+import { listCustomerVouchers, listVoucherPrograms } from "@/server/crm/vouchers";
+import {
+  adjustPointsAction,
+  eraseCustomerAction,
+  issueVoucherAction,
+  setConsentAction,
+  updateProfileAction,
+  voidVoucherAction,
+} from "../../actions";
+import { Meters, Ring } from "../../_ui/Charts";
+import { CountUp } from "../../_ui/CountUp";
+import {
+  LEDGER_LABELS,
+  MESSAGE_STATUS,
+  SOURCE_LABELS,
+  SUPPRESSED_REASONS,
+  avatarColor,
+  formatAgo,
+  formatDate,
+  formatDateTime,
+  formatIdr,
+  formatNumber,
+  initials,
+} from "../../_ui/format";
+
+export const metadata = { title: "Pelanggan · Servana Studio" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const ORDER_STATUS: Record<string, { label: string; tone: string }> = {
+  completed: { label: "Selesai", tone: "good" },
+  cancelled: { label: "Batal", tone: "bad" },
+  refunded: { label: "Refund", tone: "bad" },
+  expired: { label: "Kedaluwarsa", tone: "" },
+};
+
+const VOUCHER_STATUS: Record<string, string> = { active: "Aktif", used: "Terpakai", expired: "Kedaluwarsa", void: "Dibatalkan" };
+
+const LEDGER_DOT: Record<string, string> = {
+  earn: "var(--crm-good)",
+  bonus: "var(--crm-good)",
+  restore: "var(--crm-good)",
+  redeem: "var(--crm-warm)",
+  expire: "var(--crm-bad)",
+  reverse: "var(--crm-bad)",
+  adjust: "var(--crm-accent)",
+};
+
+export default async function CustomerPage({ params }: { params: Promise<{ merchant: string; customerId: string }> }) {
+  const { merchant: slug, customerId } = await params;
+  if (!UUID.test(customerId)) notFound();
+  const { access } = await requireCrmAccess(slug);
+  const crm = crmDb(getDb());
+  const merchantId = access.merchantId;
+  const customer = await getCustomer(crm, merchantId, customerId);
+  if (!customer || customer.status === "merged") notFound();
+  const [orders, ledger, vouchers, messages, interests, programs] = await Promise.all([
+    listCustomerOrders(crm, merchantId, customerId, 15),
+    listLedger(crm, merchantId, customerId, 15),
+    listCustomerVouchers(crm, merchantId, customerId),
+    listCustomerMessages(crm, merchantId, customerId, 15),
+    customerInterests(crm, merchantId, customerId),
+    listVoucherPrograms(crm, merchantId),
+  ]);
+  const canWrite = hasPermission(access, "crm.write");
+  const canAdjust = hasPermission(access, "crm.points_adjust");
+  const erased = customer.status === "erased";
+  const issuable = programs.filter((p) => p.isActive && !p.sharedCode);
+  const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
+  const consent = (channel: "whatsapp" | "email") => customer.consents.find((c) => c.channel === channel);
+  const hasChannel = (kind: "phone" | "email") => customer.identities.some((i) => i.kind === kind);
+
+  return (
+    <>
+      <nav aria-label="Lokasi" className="admin-breadcrumb crm-rise">
+        <Link href={`/admin/m/${slug}/crm/customers`}>Pelanggan</Link> / <span>{customer.name ?? "Tanpa nama"}</span>
+      </nav>
+
+      <section className="crm-card crm-profile crm-rise" style={{ "--i": 1 } as CSSProperties}>
+        <span className="crm-avatar crm-avatar-lg" style={{ "--avatar": avatarColor(customer.id) } as CSSProperties} aria-hidden="true">
+          {initials(customer.name)}
+        </span>
+        <div>
+          <h1 style={{ marginBottom: 4 }}>{erased ? "Data dihapus" : (customer.name ?? "Tanpa nama")}</h1>
+          <p className="crm-summary-meta">
+            {customer.tier && <span className="crm-chip" style={{ "--chip": customer.tier.color } as CSSProperties}>{customer.tier.name}</span>}
+            <span>Bergabung {formatDate(customer.createdAt)}</span>
+            {customer.identities.map((identity) => (
+              <span key={identity.id}>
+                {identity.kind === "phone" ? formatPhone(identity.value) : identity.value}
+                {identity.verifiedAt && (
+                  <span className="crm-status" data-tone="good" style={{ marginLeft: 6 }}>
+                    terverifikasi
+                  </span>
+                )}
+              </span>
+            ))}
+          </p>
+        </div>
+        {customer.tier && (
+          <Ring
+            value={progress}
+            color={customer.nextTier?.color ?? customer.tier.color}
+            title={customer.nextTier ? customer.nextTier.name : "Tier puncak"}
+            caption={customer.nextTier ? `kurang ${formatIdr(Math.max(0, customer.nextTier.minSpend - customer.windowSpend))}` : `${customer.tier.earnMultiplier}x poin`}
+          />
+        )}
+      </section>
+
+      <dl className="crm-facts crm-section crm-rise" style={{ "--i": 2, marginTop: 12 } as CSSProperties}>
+        <div>
+          <dt>Poin</dt>
+          <dd>
+            <CountUp value={customer.pointsBalance} />
+          </dd>
+        </div>
+        <div>
+          <dt>Nilai poin</dt>
+          <dd>
+            <CountUp value={customer.pointsValue} format="rupiah" />
+          </dd>
+        </div>
+        <div>
+          <dt>Order selesai</dt>
+          <dd>
+            <CountUp value={customer.orderCount} />
+          </dd>
+        </div>
+        <div>
+          <dt>Total belanja</dt>
+          <dd>
+            <CountUp value={customer.totalSpent} format="rupiah" />
+          </dd>
+        </div>
+        <div>
+          <dt>Terakhir order</dt>
+          <dd>{formatAgo(customer.lastOrderAt)}</dd>
+        </div>
+        <div>
+          <dt>Poin terdekat hangus</dt>
+          <dd>{customer.nextExpiry ? `${formatNumber(customer.nextExpiry.points)} · ${formatDate(customer.nextExpiry.expiresAt)}` : "-"}</dd>
+        </div>
+      </dl>
+
+      <div className="crm-grid crm-two crm-section">
+        <div className="crm-grid">
+          <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties}>
+            <header>
+              <h2>Order</h2>
+              <span className="admin-muted">{orders.length ? `${orders.length} terakhir` : ""}</span>
+            </header>
+            {orders.length === 0 ? (
+              <p className="admin-muted">Belum ada order.</p>
+            ) : (
+              <ul className="crm-timeline">
+                {orders.map((order, i) => {
+                  const status = ORDER_STATUS[order.status] ?? { label: "Berjalan", tone: "warn" };
+                  return (
+                    <li key={order.id} style={{ "--i": i } as CSSProperties}>
+                      <span className="crm-timeline-dot" style={{ "--dot": `var(--crm-${status.tone || "muted"})` } as CSSProperties} />
+                      <span>
+                        <strong>{order.items.map((item) => `${item.qty > 1 ? `${item.qty}x ` : ""}${item.name}`).join(", ") || order.orderNo}</strong>
+                        <br />
+                        <small className="admin-muted">
+                          {formatDateTime(order.orderedAt)} · {SOURCE_LABELS[order.source] ?? order.source} · {order.orderNo}
+                          {order.pointsEarned > 0 && ` · +${order.pointsEarned} poin`}
+                        </small>
+                      </span>
+                      <span className="crm-num">
+                        {formatIdr(order.grandTotal - order.refundedAmount)}
+                        <br />
+                        <span className="crm-status" data-tone={status.tone}>
+                          {status.label}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties}>
+            <header>
+              <h2>Riwayat poin</h2>
+              <span className="admin-muted">15 terakhir</span>
+            </header>
+            {ledger.length === 0 ? (
+              <p className="admin-muted">Belum ada poin.</p>
+            ) : (
+              <ul className="crm-timeline">
+                {ledger.map((entry, i) => (
+                  <li key={entry.id} style={{ "--i": i } as CSSProperties}>
+                    <span className="crm-timeline-dot" style={{ "--dot": LEDGER_DOT[entry.kind] } as CSSProperties} />
+                    <span>
+                      <strong>{LEDGER_LABELS[entry.kind] ?? entry.kind}</strong>
+                      {entry.status === "held" && (
+                        <span className="crm-status crm-live" data-tone="warn" style={{ marginLeft: 6 }}>
+                          ditahan
+                        </span>
+                      )}
+                      <br />
+                      <small className="admin-muted">
+                        {formatDateTime(entry.createdAt)}
+                        {entry.orderNo && ` · ${entry.orderNo}`}
+                        {entry.expiresAt && ` · berlaku s.d. ${formatDate(entry.expiresAt)}`}
+                        {entry.note && ` · ${entry.note}`}
+                      </small>
+                    </span>
+                    <span className={`crm-num ${entry.points > 0 ? "crm-plus" : "crm-minus"}`}>
+                      {entry.points > 0 ? "+" : ""}
+                      {formatNumber(entry.points)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canAdjust && !erased && (
+              <details className="crm-details" style={{ marginTop: 12 }}>
+                <summary>Tambah atau kurangi poin</summary>
+                <div className="crm-details-body">
+                  <ActionForm action={adjustPointsAction.bind(null, slug, customerId)} className="admin-form" resetOnSave>
+                    <div className="crm-fields">
+                      <fieldset className="crm-choices">
+                        <legend>Arah</legend>
+                        <label>
+                          <input type="radio" name="direction" value="plus" defaultChecked /> Tambah
+                        </label>
+                        <label>
+                          <input type="radio" name="direction" value="minus" /> Kurangi
+                        </label>
+                      </fieldset>
+                      <label>
+                        <span>Jumlah poin</span>
+                        <input name="points" inputMode="numeric" required />
+                      </label>
+                    </div>
+                    <label>
+                      <span>Alasan</span>
+                      <input name="note" maxLength={200} required placeholder="Contoh: kompensasi pesanan telat" />
+                    </label>
+                    <SubmitButton>Simpan penyesuaian</SubmitButton>
+                  </ActionForm>
+                </div>
+              </details>
+            )}
+          </section>
+        </div>
+
+        <div className="crm-grid">
+          <section className="crm-card crm-rise" style={{ "--i": 5 } as CSSProperties}>
+            <header>
+              <h2>Voucher</h2>
+            </header>
+            <div className="crm-grid">
+              {vouchers.length === 0 && <p className="admin-muted">Belum punya voucher.</p>}
+              {vouchers.map((v) => (
+                <div key={v.id} className="crm-voucher" data-status={v.status}>
+                  <span>
+                    <strong>{v.name}</strong>
+                    <br />
+                    <small className="admin-muted">
+                      {VOUCHER_STATUS[v.status]} · {v.status === "used" ? `dipakai ${formatDate(v.usedAt)}` : `s.d. ${formatDate(v.expiresAt)}`}
+                    </small>
+                  </span>
+                  <code>{v.code}</code>
+                  {canWrite && v.status === "active" && (
+                    <ActionForm action={voidVoucherAction.bind(null, slug)} confirm={`Batalkan voucher ${v.code}?`} announceSaved={false}>
+                      <input type="hidden" name="voucherId" value={v.id} />
+                      <SubmitButton variant="quiet">Batalkan</SubmitButton>
+                    </ActionForm>
+                  )}
+                </div>
+              ))}
+            </div>
+            {canWrite && !erased && issuable.length > 0 && (
+              <ActionForm action={issueVoucherAction.bind(null, slug, customerId)} className="admin-form crm-toolbar">
+                <label className="crm-search">
+                  Beri voucher
+                  <select name="programId" required defaultValue="">
+                    <option value="" disabled>
+                      Pilih voucher
+                    </option>
+                    {issuable.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <SubmitButton>Beri</SubmitButton>
+              </ActionForm>
+            )}
+          </section>
+
+          {interests.length > 0 && (
+            <section className="crm-card crm-rise" style={{ "--i": 6 } as CSSProperties}>
+              <header>
+                <h2>Yang disukai</h2>
+                <span className="admin-muted">dari order dan menu yang dilihat</span>
+              </header>
+              <Meters
+                rows={interests.map((item) => ({
+                  label: item.name,
+                  value: item.strength,
+                  display: item.orderCount ? `${item.orderCount}x order` : "dilihat",
+                }))}
+              />
+            </section>
+          )}
+
+          <section className="crm-card crm-rise" style={{ "--i": 7 } as CSSProperties}>
+            <header>
+              <h2>Izin promo</h2>
+              <span className="admin-muted">sesuai UU PDP</span>
+            </header>
+            {(["whatsapp", "email"] as const).map((channel) => {
+              const current = consent(channel);
+              const available = hasChannel(channel === "whatsapp" ? "phone" : "email");
+              return (
+                <div key={channel} className="crm-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                  <span>
+                    <strong>{channel === "whatsapp" ? "WhatsApp" : "Email"}</strong>
+                    <br />
+                    <small className="admin-muted">
+                      {!available
+                        ? "Belum ada kontak"
+                        : current
+                          ? `${current.granted ? "Setuju" : "Menolak"} · ${formatDate(current.recordedAt)} · lewat ${current.source}`
+                          : "Belum pernah ditanya"}
+                    </small>
+                  </span>
+                  {canWrite && available && !erased && (
+                    <ActionForm action={setConsentAction.bind(null, slug, customerId)} announceSaved={false}>
+                      <input type="hidden" name="channel" value={channel} />
+                      <input type="hidden" name="granted" value={current?.granted ? "false" : "true"} />
+                      <SubmitButton variant="quiet">{current?.granted ? "Catat menolak" : "Catat setuju"}</SubmitButton>
+                    </ActionForm>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="crm-card crm-rise" style={{ "--i": 8 } as CSSProperties}>
+            <header>
+              <h2>Pesan</h2>
+            </header>
+            {messages.length === 0 ? (
+              <p className="admin-muted">Belum ada pesan.</p>
+            ) : (
+              <ul className="crm-timeline">
+                {messages.map((m, i) => {
+                  const status = MESSAGE_STATUS[m.status] ?? { label: m.status, tone: "" };
+                  return (
+                    <li key={m.id} style={{ "--i": i } as CSSProperties}>
+                      <span className="crm-timeline-dot" />
+                      <span>
+                        <strong>{m.source}</strong>
+                        <br />
+                        <small className="admin-muted">
+                          {m.channel === "whatsapp" ? "WhatsApp" : "Email"} · {formatDateTime(m.createdAt)}
+                          {m.suppressedReason && ` · ${SUPPRESSED_REASONS[m.suppressedReason] ?? m.suppressedReason}`}
+                        </small>
+                      </span>
+                      <span className="crm-status" data-tone={status.tone}>
+                        {status.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          {canWrite && !erased && (
+            <section className="crm-card crm-rise" style={{ "--i": 9 } as CSSProperties}>
+              <details className="crm-details">
+                <summary>Ubah nama dan tanggal lahir</summary>
+                <div className="crm-details-body">
+                  <ActionForm action={updateProfileAction.bind(null, slug, customerId)} className="admin-form">
+                    <div className="crm-fields">
+                      <label>
+                        <span>Nama</span>
+                        <input name="name" defaultValue={customer.name ?? ""} maxLength={80} />
+                      </label>
+                      <label>
+                        <span>
+                          Tanggal lahir <small>untuk ucapan ulang tahun</small>
+                        </span>
+                        <input type="date" name="birthDate" defaultValue={customer.birthDate ?? ""} />
+                      </label>
+                    </div>
+                    <SubmitButton>Simpan</SubmitButton>
+                  </ActionForm>
+                </div>
+              </details>
+              <details className="crm-details">
+                <summary>Hapus data pribadi</summary>
+                <div className="crm-details-body">
+                  <p className="admin-muted">
+                    Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, poin hangus, voucher dibatalkan.
+                    Angka penjualan tetap tercatat tanpa identitas. Tidak bisa dibatalkan.
+                  </p>
+                  <ActionForm action={eraseCustomerAction.bind(null, slug, customerId)} className="admin-form">
+                    <label>
+                      <span>Ketik HAPUS untuk mengonfirmasi</span>
+                      <input name="confirm" autoComplete="off" required />
+                    </label>
+                    <SubmitButton variant="danger">Hapus data pelanggan</SubmitButton>
+                  </ActionForm>
+                </div>
+              </details>
+            </section>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

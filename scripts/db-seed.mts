@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { STARTER_ROLES } from "../src/server/staff/roles";
 import { seedDemoMenu } from "./seed-demo-menu.mts";
 
 const connectionString = process.env.DATABASE_URL;
@@ -24,6 +25,19 @@ try {
     console.log(`Seeded: ${file}`);
   }
   if (await seedDemoMenu(client)) console.log("Seeded: Nostro demo menu");
+  // The starting roles a new merchant gets at sign-up, for the seeded merchants too.
+  for (const role of STARTER_ROLES) {
+    await client.query(
+      `WITH added AS (
+         INSERT INTO roles (merchant_id, name, description)
+         SELECT id, $1, $2 FROM merchants
+         ON CONFLICT (merchant_id, name) DO NOTHING
+         RETURNING id
+       )
+       INSERT INTO role_permissions (role_id, permission_code) SELECT added.id, code FROM added, unnest($3::text[]) AS code`,
+      [role.name, role.description, role.permissions],
+    );
+  }
 } finally {
   await client.end();
 }
