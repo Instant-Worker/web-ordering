@@ -28,7 +28,7 @@ For other merchants, treat voice as configuration and approved content. Do not r
 
 ## Source ownership
 
-The merchant is authoritative for dish names, descriptions, prices, customizations, and availability, entered through Web Admin (ADR-007). Preserve source identifiers and record who approved an override. Do not silently rewrite operational menu data to make it sound more marketable.
+The merchant is authoritative for dish names, descriptions, prices, customizations, and availability, entered through Servana Studio (ADR-007). Preserve source identifiers and record who approved an override. Do not silently rewrite operational menu data to make it sound more marketable.
 
 ## Review checklist
 

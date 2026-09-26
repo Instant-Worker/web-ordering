@@ -25,9 +25,9 @@
 ### ADR-006: CI runs on a self-hosted runner with one report gate
 
 **Status:** accepted.  Lint, typecheck, test and build run inside a single `CI Checks` job on the `webord-hetzner` self-hosted runner, so a run holds three runner slots and GitHub-hosted minutes are never billed. `CI Report` is the only check a deploy may gate on, and it fails unless the change detection and every selected suite succeeded. Test and build are selected by the changed paths: a documentation-only change skips them, while the job still runs lint and typecheck, and fails if a selected suite produced no result.
-### ADR-007: The platform owns the menu, set up per store in Web Admin
+### ADR-007: The platform owns the menu, set up per store in Servana Studio
 
-**Status:** accepted (2026-09-26).  Merchants build their menu in Web Admin: categories, dishes, multi-level customization groups, per-store prices, schedules and availability. That menu is the source the guest app, the cashier console and every integration read from. A POS adapter such as ESB receives a flattened copy (one modifier level) through `external_mappings`; it no longer defines the menu. This lets stores without a POS use the platform and keeps one menu model across POS providers.
+**Status:** accepted (2026-09-26).  Merchants build their menu in Servana Studio: categories, dishes, multi-level customization groups, per-store prices, schedules and availability. That menu is the source Servana Order, Servana Counter and every integration read from. A POS adapter such as ESB receives a flattened copy (one modifier level) through `external_mappings`; it no longer defines the menu. This lets stores without a POS use the platform and keeps one menu model across POS providers.
 
 Consequences: `menu.*` data is edited only through the admin (or an import tool), with an audit trail. ESB menu import may still be offered as a one-time bootstrap, not as the ongoing source.
 
@@ -37,13 +37,17 @@ Consequences: `menu.*` data is edited only through the admin (or an import tool)
 
 ### ADR-009: Names follow the schema plan
 
-**Status:** accepted (2026-09-26).  Tables use `merchant` (the business) and `store` (one outlet). The services are named Web Ordering, Web Admin and Console. Every term is listed in `docs/GLOSSARY.md`. Menu tables are `dishes`, `customization_groups` and `customization_options`, because a customization option can itself point to a dish with its own groups. New code uses these names; existing `tenant*` guest-app code maps to `merchant` and is renamed when it is next touched.
+**Status:** accepted (2026-09-26).  Tables use `merchant` (the business) and `store` (one outlet). The services are named Servana Order, Servana Studio and Servana Counter (renamed from Web Ordering, Web Admin and Console by ADR-011). Every term is listed in `docs/GLOSSARY.md`. Menu tables are `dishes`, `customization_groups` and `customization_options`, because a customization option can itself point to a dish with its own groups. New code uses these names; existing `tenant*` guest-app code maps to `merchant` and is renamed when it is next touched.
 
 The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_failed`, ...) and the lifecycle in `ARCHITECTURE.md` will be reconciled when checkout is wired to the database.
 
 ### ADR-010: Staff sign in with email and password
 
-**Status:** accepted (2026-09-26).  Web Admin staff always sign in with email and password. Passwords are hashed with scrypt (parameters stored with the hash). A session is a random token in an `httpOnly` cookie scoped to `/admin`; the database keeps only its SHA-256 in `user_sessions`, so sessions can be listed and revoked, and expire after 7 days. Five failed attempts for one email within 15 minutes lock that email until the window passes; attempts are logged in `login_attempts`. A wrong password and an unknown email return the same message and take the same time. Access is per merchant through `memberships` and role permissions; `is_platform_admin` sees every merchant.
+**Status:** accepted (2026-09-26).  Servana Studio staff always sign in with email and password. Passwords are hashed with scrypt (parameters stored with the hash). A session is a random token in an `httpOnly` cookie scoped to `/admin`; the database keeps only its SHA-256 in `user_sessions`, so sessions can be listed and revoked, and expire after 7 days. Five failed attempts for one email within 15 minutes lock that email until the window passes; attempts are logged in `login_attempts`. A wrong password and an unknown email return the same message and take the same time. Access is per merchant through `memberships` and role permissions; `is_platform_admin` sees every merchant.
+
+### ADR-011: Product and service names
+
+**Status:** accepted (2026-09-26).  The platform is named **Servana**, an English name that works outside Indonesia. The services are **Servana Order** (guest web ordering: QR table, QR takeaway/dine-in, e-menu, kiosk), **Servana Studio** (staff web app at `/admin`) and **Servana Counter** (Android cashier app). "ServQR" may name the QR feature inside Servana Order, such as table standees, but not the service, because Servana Order also covers e-menu, kiosk and shared links. Merchants keep their own brand on guest pages. Code identifiers, the `web-ordering` package and repository name, routes and database names are unchanged. Assumption: only a quick web search was done; trademark, domain and app-store checks are still pending.
 
 ### ADR-012: Merchants sign up themselves, and sign-up creates a ready store
 
@@ -57,9 +61,9 @@ Confirm room-service flow, ownership of refunds and support, ESB OMS access, tes
 
 ### Phase 1 — Foundation
 
-Create the Next.js application, database migrations, merchant/store resolution, merchant theme tokens, seed Nostro fixture, authentication for Web Admin and Console, observability, and automated test setup.
+Create the Next.js application, database migrations, merchant/store resolution, merchant theme tokens, seed Nostro fixture, authentication for Servana Studio and Servana Counter, observability, and automated test setup.
 
-Then build Web Admin at `/admin`: staff sign-in and roles, menu setup (categories, dishes, multi-level customization, per-store prices and availability), and store configuration (channels, payment methods, tax and service charge rules, opening hours, tables).
+Then build Servana Studio at `/admin`: staff sign-in and roles, menu setup (categories, dishes, multi-level customization, per-store prices and availability), and store configuration (channels, payment methods, tax and service charge rules, opening hours, tables).
 
 ### Phase 2 — Menu and ordering vertical slice
 
