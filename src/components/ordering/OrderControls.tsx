@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowLeftRight, Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed } from "lucide-react";
 import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
@@ -26,31 +26,35 @@ const serviceModeIcons: Record<ServiceMode, typeof ShoppingBag> = {
   TAKEAWAY: ShoppingBag,
 };
 
-export function ServiceModeSwitch() {
+/** A small chip showing dine in or takeaway; tapping it switches to the other mode. */
+export function ServiceModeChip() {
   const { tenant, cart, setServiceMode, copy } = useOrder();
-  if (tenant.serviceModes.length < 2) return null;
+  const current = cart.serviceMode ?? tenant.serviceModes[0];
+  if (!current) return null;
+  const Icon = serviceModeIcons[current];
+  const canSwitch = tenant.serviceModes.length > 1;
+  const next = tenant.serviceModes[(tenant.serviceModes.indexOf(current) + 1) % tenant.serviceModes.length];
+
+  if (!canSwitch) {
+    return (
+      <span className="service-chip">
+        <Icon size={14} aria-hidden="true" />
+        {copy.serviceModeShort[current]}
+      </span>
+    );
+  }
 
   return (
-    <div className="service-switch" role="radiogroup" aria-label={copy.serviceModeLabel}>
-      {tenant.serviceModes.map((serviceMode) => {
-        const Icon = serviceModeIcons[serviceMode];
-        return (
-          <button
-            key={serviceMode}
-            type="button"
-            role="radio"
-            aria-checked={cart.serviceMode === serviceMode}
-            aria-label={copy.serviceMode[serviceMode]}
-            title={copy.serviceMode[serviceMode]}
-            className={cart.serviceMode === serviceMode ? "service-switch__option service-switch__option--active" : "service-switch__option"}
-            onClick={() => setServiceMode(serviceMode)}
-          >
-            <Icon size={17} aria-hidden="true" />
-            <span aria-hidden="true">{copy.serviceModeShort[serviceMode]}</span>
-          </button>
-        );
-      })}
-    </div>
+    <button
+      className="service-chip"
+      type="button"
+      onClick={() => setServiceMode(next)}
+      aria-label={copy.switchServiceMode(copy.serviceMode[current], copy.serviceMode[next])}
+    >
+      <Icon size={14} aria-hidden="true" />
+      {copy.serviceModeShort[current]}
+      <ArrowLeftRight size={12} aria-hidden="true" className="service-chip__swap" />
+    </button>
   );
 }
 

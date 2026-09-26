@@ -247,7 +247,7 @@ p {
   letter-spacing: -0.03em;
 }
 
-.menu-header__store span {
+.menu-header__meta > span {
   color: var(--tenant-muted-ink);
   font-size: 0.8rem;
 }
@@ -281,44 +281,49 @@ p {
   background: var(--tenant-primary-strong);
 }
 
-.menu-service {
-  padding: 8px 16px 2px;
+.menu-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
-.menu-service .service-switch {
-  width: fit-content;
-}
-
-.service-switch {
-  padding: 4px;
-  display: grid;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  gap: 4px;
-  border-radius: 14px;
-  background: #f1ece6;
-}
-
-.service-switch__option {
-  min-height: 40px;
-  padding: 0 12px;
+.service-chip {
+  min-height: 26px;
+  padding: 0 9px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 0;
-  border-radius: 10px;
-  color: var(--tenant-muted-ink);
-  background: transparent;
-  font-size: 0.86rem;
-  font-weight: 750;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--tenant-primary) 28%, white);
+  border-radius: 999px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 7%, white);
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+button.service-chip {
   cursor: pointer;
 }
 
-.service-switch__option--active {
-  color: var(--tenant-primary-strong);
-  background: white;
-  box-shadow: 0 2px 8px rgb(49 36 27 / 12%);
+button.service-chip:hover {
+  background: color-mix(in srgb, var(--tenant-primary) 13%, white);
+}
+
+/* Keeps a 44px tap area around the small chip. */
+button.service-chip {
+  position: relative;
+}
+
+button.service-chip::after {
+  position: absolute;
+  inset: -9px -4px;
+  content: "";
+}
+
+.service-chip__swap {
+  opacity: 0.7;
 }
 
 .menu-sticky {
@@ -1441,9 +1446,6 @@ p {
   gap: 18px;
 }
 
-.cart-summary > .cart-summary__service {
-  display: block;
-}
 
 .cart-summary > p {
   color: var(--tenant-muted-ink);

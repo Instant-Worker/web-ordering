@@ -7,7 +7,7 @@ import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
-import { LanguageToggle, PairingRail, ServiceModeSwitch } from "./OrderControls";
+import { LanguageToggle, PairingRail, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
@@ -97,8 +97,9 @@ export function CartExperience() {
       {cart.lines.length ? (
         <>
           <section className="cart-summary" aria-label={copy.orderSummary}>
-            <div className="cart-summary__service">
-              <ServiceModeSwitch />
+            <div>
+              <span>{copy.serviceModeLabel}</span>
+              <ServiceModeChip />
             </div>
             <div>
               <span>{copy.subtotal}</span>

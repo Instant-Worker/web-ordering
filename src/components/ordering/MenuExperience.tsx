@@ -7,7 +7,7 @@ import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
-import { DishAddControl, LanguageToggle, ServiceModeSwitch } from "./OrderControls";
+import { DishAddControl, LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { TenantMark } from "./TenantMark";
@@ -83,14 +83,13 @@ export function MenuExperience() {
         <TenantMark compact />
         <div className="menu-header__store">
           <strong>{tenant.name}</strong>
-          <span>{tenant.locationName}</span>
+          <span className="menu-header__meta">
+            <span>{tenant.locationName}</span>
+            <ServiceModeChip />
+          </span>
         </div>
         <LanguageToggle />
       </header>
-
-      <div className="menu-service">
-        <ServiceModeSwitch />
-      </div>
 
       <div className="menu-sticky">
         <label className="search-field">
