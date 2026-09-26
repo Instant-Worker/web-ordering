@@ -73,3 +73,20 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | integration job | job integrasi | One outgoing call to a provider (`push_order`, `push_menu`, `create_charge`, `refund`), retried with backoff. | `integration_jobs` | POS submission |
 | webhook event | event webhook | One incoming provider notification, stored raw and processed once. | `webhook_events` | integration event |
 | push | kirim | Sending our data to a provider, such as pushing an order or the flattened menu to ESB. | | submit, sync |
+
+## Customers and loyalty
+
+| Term | Istilah | Meaning | Table | Not |
+| --- | --- | --- | --- | --- |
+| member | member / pelanggan | A guest known to one merchant by phone number or email, created on their first identified order. | `crm_customers` | user, account |
+| loyalty program | program poin | A merchant's rules for earning and using points, point value, expiry and the tier window. | `crm_programs` | |
+| point lot | lot poin | Points earned from one order or adjustment, with their own expiry. Used oldest first. | `crm_point_lots` | |
+| tier | tier | A member level (such as Silver, Gold) reached by spend within the tier window, with its own points multiplier. | `crm_tiers` | level, rank |
+| voucher program | program voucher | A discount or free dish that can be issued to members, sent in a campaign or bought with points. | `crm_voucher_programs` | promo |
+| voucher | voucher | One member's code from a voucher program, valid until its expiry. | `crm_vouchers` | coupon |
+| segment | segmen | A saved group of members defined by rules (spend, orders, recency, tier, store, source). | `crm_segments` | audience list |
+| campaign | kampanye | A one-off WhatsApp or email promo to a segment, with a holdout share to measure lift. | `crm_campaigns` | blast, broadcast |
+| automation | otomasi | A message sent on an event: first order, tier upgrade, birthday, inactivity, points about to expire. | `crm_automations` | trigger, flow |
+| consent | izin promo | A member's recorded yes or no to promotional messages on one channel. | `crm_consents` | opt-in |
+| offer rule | aturan penawaran | A merchant rule that suggests a dish or upsize when a dish or category is in the cart. | `crm_offer_rules` | upsell rule |
+
