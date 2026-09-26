@@ -8,7 +8,7 @@
 
 ### ADR-002: ESB remains the POS authority
 
-**Status:** accepted.  ESB controls operational menu truth and order fulfilment. The platform owns customer experience, a normalised read model, cart/order audit records, and payment orchestration. Exact ESB integration details remain pending discovery.
+**Status:** partly superseded by ADR-006 (2026-09-26): the platform now owns the menu, and ESB keeps order fulfilment for stores connected to it. Original decision: ESB controls operational menu truth and order fulfilment. The platform owns customer experience, a normalised read model, cart/order audit records, and payment orchestration. Exact ESB integration details remain pending discovery.
 
 ### ADR-003: Midtrans Snap with Indonesian payment methods
 
@@ -22,6 +22,22 @@
 
 **Status:** accepted.  Next.js plus a relational database is the initial deployable unit. Module boundaries and adapter contracts are preferred over premature services. Extract workers/services only when measured operational needs justify it.
 
+### ADR-006: The platform owns the menu, set up per store in the web admin
+
+**Status:** accepted (2026-09-26).  Merchants build their menu in our web admin: categories, dishes, multi-level customisation groups, per-store prices, schedules and availability. That menu is the source the guest app, the cashier console and every integration read from. A POS adapter such as ESB receives a flattened copy (one modifier level) through `external_mappings`; it no longer defines the menu. This lets stores without a POS use the platform and keeps one menu model across POS providers.
+
+Consequences: `menu.*` data is edited only through the admin (or an import tool), with an audit trail. ESB menu import may still be offered as a one-time bootstrap, not as the ongoing source.
+
+### ADR-007: PostgreSQL with SQL-first migrations and Kysely
+
+**Status:** accepted (2026-09-26).  The schema lives in `db/migrations/*.sql` and is applied by `npm run db:migrate`, which records a checksum per file and refuses to run if an applied file was edited. The baseline (`0001_initial_schema.sql`) is the approved 58-table plan, which relies on CHECK constraints, triggers, a view and a function that ORM schema DSLs do not model well. Application code queries through Kysely with types generated from the live schema (`npm run db:types` writes `src/server/db/types.ts`). Database access is server-only.
+
+### ADR-008: Database naming follows the schema plan
+
+**Status:** accepted (2026-09-26).  Tables use `merchant` (the business, called `tenant` in older docs and the guest-app code) and `store` (a location). Menu tables are `dishes`, `customization_groups` and `customization_options`, because a customisation option can itself point to a dish with its own groups. New code uses these names; existing `tenant*` guest-app code maps to `merchant` and is renamed when it is next touched.
+
+The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_failed`, ...) and the lifecycle in `ARCHITECTURE.md` will be reconciled when checkout is wired to the database.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
@@ -31,6 +47,8 @@ Confirm room-service flow, ownership of refunds and support, ESB OMS access, tes
 ### Phase 1 — Foundation
 
 Create the Next.js application, database migrations, tenant/location resolution, branded theme tokens, seed Nostro fixture, authentication for staff-only surfaces, observability, and automated test setup.
+
+Then build the web admin at `/admin`: staff sign-in and roles, menu setup (categories, dishes, multi-level customisation, per-store prices and availability), and store configuration (channels, payment methods, tax and service charge rules, opening hours, tables).
 
 ### Phase 2 — Menu and ordering vertical slice
 

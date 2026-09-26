@@ -9,20 +9,29 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:migrate": "tsx --env-file-if-exists=.env.local scripts/db-migrate.mts",
+    "db:seed": "tsx --env-file-if-exists=.env.local scripts/db-seed.mts",
+    "db:types": "kysely-codegen --env-file .env.local --dialect postgres --out-file src/server/db/types.ts --exclude-pattern schema_migrations"
   },
   "dependencies": {
+    "kysely": "^0.29.6",
     "lucide-react": "^0.544.0",
     "next": "16.3.5",
+    "pg": "^8.23.0",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "eslint": "^9.38.0",
     "eslint-config-next": "16.3.5",
+    "kysely-codegen": "^0.20.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
   },

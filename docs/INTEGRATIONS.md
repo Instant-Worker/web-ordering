@@ -16,8 +16,8 @@ ESB publicly describes OMS as enabling external systems to interact with POS in 
 
 ### Implementation stance
 
-- ESB is authoritative for operational menu availability and submitted order status.
-- Import normalised menu snapshots and cache them for resilient browsing. The cache TTL and stale-banner policy are tenant configuration.
+- The platform menu is authoritative (ADR-006). ESB receives a flattened copy mapped through `external_mappings`, and stays authoritative for submitted order status.
+- An ESB menu import may bootstrap a new store, after which the web admin owns the data.
 - At checkout, call ESB validation if available; otherwise refresh/revalidate according to an agreed freshness SLA.
 - Keep ESB source IDs alongside normalised records; never use menu labels as identifiers.
 - ESB errors must result in a recoverable customer message and an operator-visible event, never a duplicate payment.

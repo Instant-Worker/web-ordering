@@ -14,7 +14,7 @@ This repository starts with product and technical decisions before application c
 ## Principles
 
 - Make ordering feel like a polished cafe experience, not a POS screen.
-- Treat ESB as the operational source of truth; never duplicate its business logic blindly.
+- The merchant owns the menu in our web admin; POS integrations such as ESB receive it and fulfil orders (ADR-006).
 - Build one configurable platform, not a one-off Nostro site.
 - A confirmed payment and a successful ESB order are separate facts. Both must be recorded and reconciled.
 - Do not put POS credentials, Midtrans Server Keys, or webhook secrets in browser code.
@@ -31,7 +31,10 @@ Node.js 24 or newer is required.
 
 ```bash
 npm install
+cp .env.example .env.local   # set DATABASE_URL to a local PostgreSQL 16 database
+npm run db:migrate           # applies db/migrations/*.sql
+npm run db:seed              # development fixture: Nostro Cafe, one store
 npm run dev
 ```
 
-Open `http://localhost:3000`. Run `npm run check` before opening a pull request.
+Open `http://localhost:3000`. After adding a migration, run `npm run db:types` to regenerate `src/server/db/types.ts`. Database tests run when `TEST_DATABASE_URL` points to a disposable database (its `public` schema is dropped). Run `npm run check` before opening a pull request.
