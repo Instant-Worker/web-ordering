@@ -19,6 +19,8 @@ import { registerCounterDevice, resetDevicePairing } from "@/server/counter/auth
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { COUNTER_COMMAND_EVENTS } from "@/lib/telemetry/events";
+import { recordTelemetry, stopRecordingTelemetry, type RecordedEvent } from "@/server/telemetry/posthog";
 
 /*
  * Servana Counter API end to end against PostgreSQL, on Nostro Cafe's real menu (the dev seed) with
@@ -229,7 +231,14 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   });
 
   afterAll(async () => {
+    stopRecordingTelemetry();
     await db?.destroy();
+  });
+
+  // Every analytics event the day produces, checked at the end (docs/TELEMETRY.md).
+  let events: RecordedEvent[] = [];
+  beforeAll(() => {
+    events = recordTelemetry();
   });
 
   // ---------------------------------------------------------------- Pairing and sign-in
@@ -1251,5 +1260,38 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const fresh = data(await call("POST", "devices/pair", { body: { pairingCode: reset.pairingCode }, device: null, session: null, now: late })).deviceToken;
       expect((await call("GET", "me", { device: fresh, session: budi, now: late })).status).toBe(401);
     });
+  });
+  // ---------------------------------------------------------------- Telemetry
+
+  it("records each applied command once in analytics, with the store and cashier but no personal details", async () => {
+    const applied = await db.selectFrom("counter_commands").select(["type", "membership_id"]).execute();
+    const commandEvents = events.filter((e) => Object.values(COUNTER_COMMAND_EVENTS).includes(e.event as never));
+    // One event per command row: a replayed request is answered from the row and not counted again.
+    const byType = (list: { type: string }[]) => list.reduce<Record<string, number>>((acc, { type }) => ({ ...acc, [type]: (acc[type] ?? 0) + 1 }), {});
+    expect(byType(commandEvents.map((e) => ({ type: String(e.properties.command) })))).toEqual(byType(applied));
+    for (const e of commandEvents) {
+      expect(e.event).toBe(COUNTER_COMMAND_EVENTS[e.properties.command as keyof typeof COUNTER_COMMAND_EVENTS]);
+      expect(e.properties).toMatchObject({ service: "counter", merchant_id: MERCHANT, store_id: STORE });
+      expect(e.groups).toEqual({ merchant: MERCHANT, store: STORE });
+      expect(e.distinctId).toMatch(/^[0-9a-f-]{36}$/);
+    }
+
+    const order = commandEvents.find((e) => e.event === "counter.order_created" && e.properties.channel === "takeaway");
+    expect(order?.properties).toMatchObject({ offline: false, item_count: expect.any(Number) });
+    const payment = commandEvents.find((e) => e.event === "counter.payment_taken");
+    expect(payment?.properties).toMatchObject({ method: expect.any(String), amount_rupiah: expect.any(Number) });
+    expect(commandEvents.some((e) => e.properties.offline === true)).toBe(true);
+
+    const names = new Set(events.map((e) => e.event));
+    for (const event of ["counter.device_paired", "counter.pairing_failed", "counter.cashier_signed_in", "counter.cashier_sign_in_failed", "counter.sync_pushed", "counter.command_rejected"]) {
+      expect(names, event).toContain(event);
+    }
+    expect(events.filter((e) => e.event === "counter.command_rejected").map((e) => e.properties.error_code)).toContain("forbidden");
+
+    // Customer names, cashier names and emails, and reasons typed at the counter never leave.
+    const sent = JSON.stringify(events);
+    for (const personal of ["Sari", "@nostro.test", "Budi Supervisor", "Pelanggan tetap", "Tamu batal", "Beli es batu", "Jatuh"]) {
+      expect(sent).not.toContain(personal);
+    }
   });
 });

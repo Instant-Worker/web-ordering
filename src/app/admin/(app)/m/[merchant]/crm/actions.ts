@@ -27,6 +27,8 @@ import { listTiers, saveProgram, saveTiers } from "@/server/crm/program";
 import { deleteOfferRule, saveOfferRule, setOfferRuleActive, type OfferType, type Placement } from "@/server/crm/recommendations";
 import { deleteSegment, parseSegmentRules, saveSegment } from "@/server/crm/segments";
 import { issueVoucher, saveVoucherProgram, voidVoucher, type DiscountType } from "@/server/crm/vouchers";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { CrmAction } from "@/lib/telemetry/events";
 
 class InputError extends Error {}
 
@@ -85,16 +87,23 @@ type Context = MerchantContext & { crm: CrmDb; merchantId: string };
  * Runs one CRM change for the merchant in the URL: checks the permission, turns input and CRM
  * errors into a message on the form, and refreshes the CRM pages.
  */
-async function run(slug: string, permission: string, change: (context: Context) => Promise<string | void>): Promise<ActionState> {
+async function run(action: CrmAction, slug: string, permission: string, change: (context: Context) => Promise<string | void>): Promise<ActionState> {
   const context = await requireMerchant(slug);
-  if (!hasPermission(context.access, permission)) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  if (!hasPermission(context.access, permission)) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
   let destination: string | void;
   try {
     destination = await change({ ...context, crm: crmDb(getDb()), merchantId: context.access.merchantId });
   } catch (error) {
-    if (error instanceof InputError || error instanceof CrmError) return { error: error.message };
+    if (error instanceof InputError || error instanceof CrmError) {
+      trackStaffActionRejected(action, context, error instanceof CrmError ? "rule" : "input");
+      return { error: error.message };
+    }
     throw error;
   }
+  trackStaffAction("crm", action, context);
   revalidatePath(`/admin/m/${slug}/crm`, "layout");
   if (destination) redirect(destination);
   return { saved: Date.now() };
@@ -103,7 +112,7 @@ async function run(slug: string, permission: string, change: (context: Context) 
 // ---------------------------------------------------------------- Programme and tiers
 
 export async function saveProgramAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("program_saved", slug, "crm.write", async ({ crm, merchantId }) => {
     await saveProgram(crm, merchantId, {
       isActive: checked(formData, "isActive"),
       spendPerPoint: whole(formData, "spendPerPoint", "Belanja per poin"),
@@ -118,7 +127,7 @@ export async function saveProgramAction(slug: string, _prev: ActionState, formDa
 }
 
 export async function saveTiersAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("tiers_saved", slug, "crm.write", async ({ crm, merchantId }) => {
     const existing = new Set((await listTiers(crm, merchantId)).map((t) => t.id));
     const ids = formData.getAll("tierId").map(String);
     const tiers = ids
@@ -143,7 +152,7 @@ export async function saveTiersAction(slug: string, _prev: ActionState, formData
 // ---------------------------------------------------------------- Vouchers
 
 export async function saveVoucherProgramAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("voucher_program_saved", slug, "crm.write", async ({ crm, merchantId }) => {
     const id = optionalUuid(formData, "id");
     const discountType = text(formData, "discountType") as DiscountType;
     const shared = text(formData, "sharedCode").toUpperCase().replace(/\s+/g, "");
@@ -175,7 +184,7 @@ export async function saveVoucherProgramAction(slug: string, _prev: ActionState,
 }
 
 export async function issueVoucherAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId, access }) => {
+  return run("voucher_issued", slug, "crm.write", async ({ crm, merchantId, access }) => {
     const programId = uuid(formData, "programId");
     await inTransaction(crm, (trx) =>
       issueVoucher(trx, { merchantId, programId, customerId, reason: "manual", now: new Date(), issuedBy: access.membershipId }),
@@ -184,7 +193,7 @@ export async function issueVoucherAction(slug: string, customerId: string, _prev
 }
 
 export async function voidVoucherAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("voucher_voided", slug, "crm.write", async ({ crm, merchantId }) => {
     await voidVoucher(crm, merchantId, uuid(formData, "voucherId"));
   });
 }
@@ -192,7 +201,7 @@ export async function voidVoucherAction(slug: string, _prev: ActionState, formDa
 // ---------------------------------------------------------------- Customers
 
 export async function adjustPointsAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.points_adjust", async ({ crm, merchantId, access }) => {
+  return run("points_adjusted", slug, "crm.points_adjust", async ({ crm, merchantId, access }) => {
     if (!access.membershipId) throw new InputError("Penyesuaian poin dicatat atas nama staf merchant. Masuk dengan akun staf.");
     const points = whole(formData, "points", "Jumlah poin");
     await adjustPoints(crm, {
@@ -206,13 +215,13 @@ export async function adjustPointsAction(slug: string, customerId: string, _prev
 }
 
 export async function updateProfileAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("customer_profile_updated", slug, "crm.write", async ({ crm, merchantId }) => {
     await updateProfile(crm, merchantId, customerId, { name: text(formData, "name") || null, birthDate: text(formData, "birthDate") || null });
   });
 }
 
 export async function setConsentAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId, access }) => {
+  return run("customer_consent_changed", slug, "crm.write", async ({ crm, merchantId, access }) => {
     const channel = text(formData, "channel");
     if (channel !== "whatsapp" && channel !== "email") throw new InputError("Pilih WhatsApp atau email.");
     await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
@@ -220,7 +229,7 @@ export async function setConsentAction(slug: string, customerId: string, _prev: 
 }
 
 export async function eraseCustomerAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId, access }) => {
+  return run("customer_erased", slug, "crm.write", async ({ crm, merchantId, access }) => {
     if (text(formData, "confirm").toUpperCase() !== "HAPUS") throw new InputError('Ketik HAPUS untuk mengonfirmasi.');
     await eraseCustomer(crm, merchantId, customerId, access.membershipId);
     return `/admin/m/${slug}/crm/customers`;
@@ -230,7 +239,7 @@ export async function eraseCustomerAction(slug: string, customerId: string, _pre
 // ---------------------------------------------------------------- Segments
 
 export async function saveSegmentAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("segment_saved", slug, "crm.write", async ({ crm, merchantId }) => {
     const id = optionalUuid(formData, "id");
     const rules = parseSegmentRules({
       orderedWithinDays: text(formData, "orderedWithinDays"),
@@ -253,7 +262,7 @@ export async function saveSegmentAction(slug: string, _prev: ActionState, formDa
 }
 
 export async function deleteSegmentAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("segment_deleted", slug, "crm.write", async ({ crm, merchantId }) => {
     await deleteSegment(crm, merchantId, uuid(formData, "id"));
   });
 }
@@ -261,7 +270,7 @@ export async function deleteSegmentAction(slug: string, _prev: ActionState, form
 // ---------------------------------------------------------------- Messages
 
 export async function saveTemplateAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.campaign", async ({ crm, merchantId }) => {
+  return run("template_saved", slug, "crm.campaign", async ({ crm, merchantId }) => {
     await saveTemplate(crm, merchantId, optionalUuid(formData, "id"), {
       name: text(formData, "name"),
       channel: text(formData, "channel") as MessageChannel,
@@ -274,7 +283,7 @@ export async function saveTemplateAction(slug: string, _prev: ActionState, formD
 }
 
 export async function saveCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.campaign", async ({ crm, merchantId, access }) => {
+  return run("campaign_saved", slug, "crm.campaign", async ({ crm, merchantId, access }) => {
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
       crm,
@@ -301,19 +310,19 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
 }
 
 export async function scheduleCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.campaign", async ({ crm, merchantId }) => {
+  return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId }) => {
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
 
 export async function cancelCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.campaign", async ({ crm, merchantId }) => {
+  return run("campaign_cancelled", slug, "crm.campaign", async ({ crm, merchantId }) => {
     await cancelCampaign(crm, merchantId, uuid(formData, "id"));
   });
 }
 
 export async function saveAutomationAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.campaign", async ({ crm, merchantId }) => {
+  return run("automation_saved", slug, "crm.campaign", async ({ crm, merchantId }) => {
     await saveAutomation(crm, merchantId, optionalUuid(formData, "id"), {
       name: text(formData, "name"),
       trigger: text(formData, "trigger") as AutomationTrigger,
@@ -327,7 +336,7 @@ export async function saveAutomationAction(slug: string, _prev: ActionState, for
 }
 
 export async function toggleAutomationAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.campaign", async ({ crm, merchantId }) => {
+  return run("automation_toggled", slug, "crm.campaign", async ({ crm, merchantId }) => {
     await setAutomationActive(crm, merchantId, uuid(formData, "id"), text(formData, "active") === "true");
   });
 }
@@ -335,7 +344,7 @@ export async function toggleAutomationAction(slug: string, _prev: ActionState, f
 // ---------------------------------------------------------------- Recommendations
 
 export async function saveOfferRuleAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("offer_rule_saved", slug, "crm.write", async ({ crm, merchantId }) => {
     const menu = await loadMenuIndex(getDb(), merchantId);
     const sources = formData.getAll("sources").map(String) as OrderSource[];
     const offerType = text(formData, "offerType") as OfferType;
@@ -374,13 +383,13 @@ export async function saveOfferRuleAction(slug: string, _prev: ActionState, form
 }
 
 export async function toggleOfferRuleAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("offer_rule_toggled", slug, "crm.write", async ({ crm, merchantId }) => {
     await setOfferRuleActive(crm, merchantId, uuid(formData, "id"), text(formData, "active") === "true");
   });
 }
 
 export async function deleteOfferRuleAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "crm.write", async ({ crm, merchantId }) => {
+  return run("offer_rule_deleted", slug, "crm.write", async ({ crm, merchantId }) => {
     await deleteOfferRule(crm, merchantId, uuid(formData, "id"));
   });
 }

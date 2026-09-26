@@ -1,3 +1,4 @@
+import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { requireUser } from "@/server/auth/session";
 import { logout } from "../actions";
 
@@ -8,6 +9,7 @@ export default async function AdminAppLayout({ children }: Readonly<{ children: 
 
   return (
     <div className="admin-shell">
+      <StudioTelemetry userId={user.userId} />
       <header className="admin-header">
         <a href="/admin" className="admin-brand">
           <span className="admin-brand-mark" aria-hidden="true">S</span>

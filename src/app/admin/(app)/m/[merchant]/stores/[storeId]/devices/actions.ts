@@ -19,30 +19,39 @@ import {
   setDeviceEnabled,
   setPrinterRoutes,
 } from "@/server/stores/devices";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 const all = (formData: FormData, name: string) => formData.getAll(name).map(String);
 
 /** One device or printer change: checks the permission, turns refusals into a message on the form. */
-async function run(slug: string, permission: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, permission)) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+async function run(action: StudioAction, slug: string, permission: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, permission)) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
   try {
     await change({
       merchantId: access.merchantId,
       membershipId: access.membershipId,
     });
   } catch (error) {
-    if (error instanceof DeviceConfigError) return { error: error.message };
-    if (error instanceof StoreAccessError) return { error: "Toko tidak ditemukan." };
+    if (error instanceof DeviceConfigError || error instanceof StoreAccessError) {
+      trackStaffActionRejected(action, context, error instanceof DeviceConfigError ? "rule" : "input");
+      return { error: error instanceof DeviceConfigError ? error.message : "Toko tidak ditemukan." };
+    }
     throw error;
   }
+  trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}/stores`, "layout");
   return { saved: Date.now() };
 }
 
 export async function addDeviceAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "device.manage", (actor) =>
+  return run("device_added", slug, "device.manage", (actor) =>
     addDevice(
       getDb(),
       actor,
@@ -56,21 +65,21 @@ export async function addDeviceAction(slug: string, _state: ActionState, formDat
 }
 
 export async function repairDeviceAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "device.manage", (actor) => repairDevice(getDb(), actor, field(formData, "deviceId")));
+  return run("device_repaired", slug, "device.manage", (actor) => repairDevice(getDb(), actor, field(formData, "deviceId")));
 }
 
 export async function deviceEnabledAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "device.manage", (actor) =>
+  return run("device_enabled_changed", slug, "device.manage", (actor) =>
     setDeviceEnabled(getDb(), actor, field(formData, "deviceId"), field(formData, "enabled") === "true"),
   );
 }
 
 export async function deviceChannelsAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "device.manage", (actor) => setDeviceChannels(getDb(), actor, field(formData, "deviceId"), all(formData, "channels")));
+  return run("device_channels_saved", slug, "device.manage", (actor) => setDeviceChannels(getDb(), actor, field(formData, "deviceId"), all(formData, "channels")));
 }
 
 export async function savePrinterAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "store.write", (actor) =>
+  return run("printer_saved", slug, "store.write", (actor) =>
     savePrinter(
       getDb(),
       actor,
@@ -93,11 +102,11 @@ export async function savePrinterAction(slug: string, _state: ActionState, formD
 }
 
 export async function removePrinterAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "store.write", (actor) => removePrinter(getDb(), actor, field(formData, "storeId"), field(formData, "printerId")));
+  return run("printer_removed", slug, "store.write", (actor) => removePrinter(getDb(), actor, field(formData, "storeId"), field(formData, "printerId")));
 }
 
 export async function printerRoutesAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, "store.write", (actor) =>
+  return run("printer_routes_saved", slug, "store.write", (actor) =>
     setPrinterRoutes(
       getDb(),
       actor,

@@ -1,0 +1,217 @@
+# Telemetry
+
+Servana sends errors to [Sentry](https://sentry.io) and product events and feature flags to [PostHog](https://posthog.com) (ADR-027). This page lists every event, what it carries, and what never leaves Servana.
+
+## Setup
+
+Both tools are optional. With no keys set, neither SDK starts and every telemetry call does nothing, so development, CI and tests need no accounts.
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | build and runtime | Sentry project for the browser and the server. |
+| `SENTRY_DSN` | runtime, server | Overrides the DSN on the server only. |
+| `SENTRY_ENVIRONMENT`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | runtime / build | Defaults to `production` or `development` from `NODE_ENV`. |
+| `SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | runtime / build | Share of requests traced, 0 to 1. Default 0.1; an invalid value falls back to 0.1. |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | build, secret | Upload source maps so stack traces show real code. Maps are deleted from the build after upload. Without all three the build makes no call to Sentry. |
+| `NEXT_PUBLIC_POSTHOG_KEY` | build and runtime | PostHog project key. It can only send events, so it is safe in the browser. |
+| `NEXT_PUBLIC_POSTHOG_HOST` | build and runtime | PostHog region or a reverse proxy on the merchant-facing domain. Default `https://us.i.posthog.com`. |
+| `POSTHOG_SECRET_KEY` | runtime, server, secret | Optional. Lets the server evaluate flags locally instead of asking PostHog on each check. |
+
+`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables.
+
+## Where the code lives
+
+- `src/instrumentation-client.ts` starts Sentry and PostHog in the browser. PostHog loads only when its key is set.
+- `src/instrumentation.ts` starts Sentry on the server and edge runtimes and reports every error a page, route handler or server action throws (`onRequestError`).
+- `src/app/global-error.tsx` reports crashes no nearer boundary caught and offers a reload.
+- `src/lib/telemetry/events.ts` is the event catalogue. `track()` and `trackServer()` accept only names from it, with the properties it declares.
+- `src/lib/telemetry/browser.ts`: `track`, `setTelemetryContext`, `identifyStaff`, `forgetStaff`, `reportError`, `useFeatureFlag`.
+- `src/server/telemetry/posthog.ts`: `trackServer`, `isFlagEnabled`, `captureServerError`, `captureServerMessage`. None of them throws.
+- `src/server/telemetry/staff.ts` records Studio and CRM form actions; `src/server/telemetry/counter.ts` records Counter commands.
+- `src/lib/telemetry/scrub.ts` removes personal data from events, URLs and Sentry reports.
+
+## Personal data
+
+Nothing that names or reaches a person goes to either tool: no customer, guest or staff names, phone numbers, emails, addresses, notes, discount or void reasons, search text, passwords or tokens.
+
+- Events carry ids, counts, rupiah amounts, dish and store names, and fixed codes. The catalogue types enforce this.
+- `scrubProperties` drops properties named like personal fields (`name`, `customer_name`, `email`, `phone`, `note`, `token`…) and replaces emails and Indonesian phone numbers inside any text with `[redacted]`.
+- URLs lose sensitive query values, including the table QR token `t`, before they are sent as page views or breadcrumbs.
+- Sentry collects no cookies, request or response bodies, query strings, bound SQL parameters, stack-frame variables or AI prompts. Only the user id stays on a report.
+- When autocapture is on in the PostHog project, clicks are recorded with all text and attributes masked. Session recording, surveys and Sentry session replay are off, because the Counter and CRM screens show customer names.
+- Guests are anonymous. Staff are identified by their user id, with their role as the only person property. Sign-out on the Counter and opening the Studio sign-in page reset the identity, so a shared tablet does not merge two people.
+- The server sends events with GeoIP off, since its address is not the guest's.
+
+## Groups and common properties
+
+Every event carries `service` (`order`, `studio`, `counter`, `crm`, `pos`). Where known it also carries `merchant_id` and `store_id`, and uses them as PostHog groups `merchant` and `store`, so funnels and flags can be read per merchant. Browser events also carry `merchant_slug`, and Counter browser events `device_id`. Money is integer rupiah (`*_rupiah`).
+
+Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Studio sign-ins and sign-ups use `anonymous:studio`, failed pairings `anonymous:counter`, and Counter events with no cashier yet `device:<id>`, so they are counted without an email. None of these create a person profile.
+
+## Servana Order (browser)
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `order.visit_started` | `entry` (`table`, `store`), `service_mode`, `locale`, `dish_count`, `category_count` | A guest page loads. |
+| `order.dish_viewed` | `dish_id`, `dish_name`, `category_id`, `price_rupiah`, `available`, `source` (`menu`, `search`, `featured`, `pairing`, `cart_pairing`) | A dish sheet opens. |
+| `order.customization_selected` | `dish_id`, `group_id`, `option_id`, `selected` | A choice is ticked or unticked. |
+| `order.dish_add_blocked` | `dish_id`, `missing_group_count` | Add was pressed with a required choice missing. |
+| `order.cart_item_added` | `dish_id`, `dish_name`, `quantity`, `unit_price_rupiah`, `customization_count`, `has_note`, `method` (`quick`, `sheet`) | A dish goes into the cart. The note itself is never sent. |
+| `order.cart_item_removed` | `dish_id`, `quantity`, `method` (`quick`, `cart`) | A line or one quick-added dish leaves the cart. |
+| `order.cart_quantity_changed` | `dish_id`, `from`, `to` | A line's quantity changes in the cart. |
+| `order.cart_viewed` | `line_count`, `item_count`, `subtotal_rupiah` | The cart page opens. |
+| `order.menu_searched` | `query_length`, `result_count` | 0.8 s after the guest stops typing a search. |
+| `order.category_jumped` | `category_id` | A category chip is tapped. |
+| `order.service_mode_changed` | `from`, `to` | Dine-in and takeaway are switched. |
+| `order.language_changed` | `from`, `to` | The ID/EN toggle is used. |
+| `order.motion_toggled` | `paused` | Animated dish photos are paused or played. |
+| `order.checkout_started` | `line_count`, `item_count`, `subtotal_rupiah` | The guest moves from cart to checkout. |
+| `order.payment_channel_selected` | `channel` | A payment method is picked. |
+| `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The payment sheet opens. |
+| `order.payment_cancelled` | `channel` | The payment sheet is closed without paying. |
+| `order.payment_completed` | `channel`, `total_rupiah`, `demo` | Payment is confirmed. Today this is the demo payment (`demo: true`); the Midtrans integration must send it only after the server has verified payment. |
+| `order.success_viewed` | `channel`, `total_rupiah` | The confirmation page shows. |
+
+Page views (`$pageview`, `$pageleave`) and, when autocapture is on in the PostHog project, masked clicks (`$autocapture`) are sent by PostHog itself.
+
+## Servana Studio (server)
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `studio.signed_in` | `method` | Sign-in succeeded. |
+| `studio.sign_in_failed` | `reason` (`missing`, `invalid`, `locked`) | Sign-in was refused. |
+| `studio.signed_out` | none | A staff member signed out. |
+| `studio.merchant_signed_up` | `merchant_id` | A new merchant account was created. |
+| `studio.sign_up_failed` | `reason` (`missing`, `invalid`, `rate_limited`, `email_taken`) | Sign-up was refused. |
+| `studio.<action>` | `merchant_id`, `role` | A Studio form saved (list below). |
+| `studio.action_denied` | `merchant_id`, `role`, `action` | The staff member lacks the permission. |
+| `studio.action_rejected` | `merchant_id`, `role`, `action`, `reason` (`input`, `rule`, `storage`) | Invalid input, a business rule, or photo storage failed. The message shown to staff is not sent. |
+| `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
+| `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | An AI-read menu was saved. |
+
+Studio form actions, each sent as `studio.<action>`:
+
+- menu: `category_created`, `category_renamed`, `category_deleted`, `category_moved`
+- menu: `dish_created`, `dish_updated`, `dish_deleted`
+- menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_moved`
+- menu: `customization_option_added`, `customization_option_updated`, `customization_option_removed`, `customization_option_moved`
+- menu: `suggested_group_added`, `store_prices_saved`
+- menu: `dish_photo_uploaded`, `dish_photo_made_primary`, `dish_photo_deleted`
+- menu: `featured_dishes_saved`, `dish_pairings_saved`, `menu_schedule_saved`
+- stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
+- stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
+- stores, channels, tables: `tables_added`, `table_qr_rotated`
+- devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
+- devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
+- charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`
+- brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`
+
+Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
+
+## CRM
+
+Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merchant_id` and `role` (denied and rejected ones use `studio.action_denied` and `studio.action_rejected`):
+
+- `program_saved`, `tiers_saved`, `voucher_program_saved`, `voucher_issued`, `voucher_voided`, `points_adjusted`
+- `customer_profile_updated`, `customer_consent_changed`, `customer_erased`
+- `segment_saved`, `segment_deleted`, `template_saved`
+- `campaign_saved`, `campaign_scheduled`, `campaign_cancelled`
+- `automation_saved`, `automation_toggled`
+- `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
+
+Background work:
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `nightly_merchants`, `failed_steps` | Each minute's tick finished. |
+| `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
+
+A failed maintenance step and a failed order relay also go to Sentry, tagged with the `step` or `job`.
+
+## Servana Counter
+
+Every write the Counter app makes is a command (docs/COUNTER_API.md). Each command that is applied, online or from the offline queue, sends one event. A repeated request answered from the stored result is not counted again. Every command event carries `merchant_id`, `store_id`, `device_id`, `offline`, `command`, and when the command has them: `channel`, `item_count`, `amount_rupiah`, `method`, `kind`, `outcome`, `status`, `movement_type`, `error_code`, `reprint`. Customer names, notes and reasons are never read from the command.
+
+| Command | Event |
+| --- | --- |
+| `shift.open` | `counter.shift_opened` |
+| `shift.close` | `counter.shift_closed` |
+| `cash_movement.create` | `counter.cash_moved` |
+| `order.create` | `counter.order_created` |
+| `order.void_items` | `counter.items_voided` |
+| `order.discount` | `counter.discount_applied` |
+| `order.remove_discount` | `counter.discount_removed` |
+| `order.cancel` | `counter.order_cancelled` |
+| `payment.create` | `counter.payment_taken` |
+| `table_session.open` | `counter.table_opened` |
+| `table_session.move` | `counter.table_moved` |
+| `table_session.request_bill` | `counter.bill_requested` |
+| `table_session.close` | `counter.table_closed` |
+| `kitchen.update` | `counter.kitchen_status_changed` |
+| `stock.movement` | `counter.stock_moved` |
+| `stock.count` | `counter.stock_counted` |
+| `stock.settings` | `counter.stock_settings_saved` |
+| `print.kitchen` | `counter.kitchen_tickets_printed` |
+| `print.document` | `counter.document_printed` |
+| `print.claim` | `counter.print_job_claimed` |
+| `print.status` | `counter.print_job_reported` |
+| `print.resolve` | `counter.print_job_resolved` |
+| `print.record` | `counter.offline_print_recorded` |
+| `store.update` | `counter.store_updated` |
+| `dish.availability` | `counter.dish_availability_changed` |
+| `printer.save` | `counter.printer_saved` |
+| `printer.routes` | `counter.printer_routes_saved` |
+| `day.close` | `counter.day_closed` |
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `counter.command_rejected` | command properties plus `error_code` | The server refused a command. A `server_error` also goes to Sentry. |
+| `counter.device_paired` | `merchant_id`, `store_id`, `device_id`, `app_version` | A device paired with a code from Studio. |
+| `counter.pairing_failed` | `error_code` | A pairing code was refused. |
+| `counter.cashier_signed_in` | `merchant_id`, `store_id`, `device_id`, `role` | A cashier signed in on a device. |
+| `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
+| `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |
+| `counter.sync_pushed` | `merchant_id`, `store_id`, `device_id`, `commands`, `applied`, `rejected`, `app_version` | An offline queue was sent to the server. |
+| `counter.screen_viewed` | `screen` (`sell`, `orders`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
+| `counter.connection_changed` | `online` | The app went offline or came back (browser). |
+
+Command events are keyed by the cashier's user id. The Counter browser code tags its events with the merchant, store and device but does not identify the cashier, since the snapshot carries only a membership id.
+
+Native crashes in the Android shell (outside the WebView) need the Sentry Android SDK in `android/`, with the same DSN and `service=counter`. That is not part of this change.
+
+## POS integration
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `pos.order_pushed` | `order_id`, `provider`, `attempt` | The POS accepted an order. |
+| `pos.order_push_failed` | `order_id`, `provider`, `attempt`, `retryable`, `gave_up` | A push failed. When it gives up (`pos_failed`) the error also goes to Sentry. |
+
+## Other errors sent to Sentry
+
+- Anything a page, route handler or server action throws (`onRequestError`).
+- Browser crashes, through `global-error.tsx`, and unexpected errors the Counter app catches while calling its API.
+- Counter API `500` answers, tagged with the route without ids.
+- A dish photo or brand image left in storage after a failed save (warning).
+- A PostHog capture or flag request that failed (warning), so broken analytics is noticed.
+
+## Feature flags
+
+Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when PostHog is not configured, unreachable, slower than 1.5 s, or has no such flag. PostHog answers per staff user, with the merchant and store as groups, so a flag can be turned off for one merchant.
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions) and refuses their calls. Still needs `ANTHROPIC_API_KEY`. |
+| `crm-background-jobs` | on | Off pauses the CRM minute tick for every merchant; queued work resumes when it is back on. Evaluated as `system:crm`. |
+
+On the server call `isFlagEnabled(flag, actor)`; in a client component call `useFeatureFlag(flag)`, which starts at the default and updates when PostHog answers. Tests pin values with `recordTelemetry({ flag: value })`.
+
+## Adding an event
+
+1. Add it to `src/lib/telemetry/events.ts` with typed properties. Use `<service>.<object>_<past-tense verb>`, ids instead of names for people, and codes instead of messages.
+2. Call `track()` in the browser or `trackServer()` on the server.
+3. Add it to this page. `tests/telemetry.test.ts` fails if the catalogue, the Studio and CRM actions, the Counter commands and this page disagree.
+
+## Tests
+
+`tests/telemetry.test.ts` covers scrubbing, the catalogue, config and flag defaults. `tests/counter-api.test.ts` records every event during a full cashier day against PostgreSQL and checks that each applied command produced exactly one event, and that no customer name, cashier name, email or typed reason was sent.

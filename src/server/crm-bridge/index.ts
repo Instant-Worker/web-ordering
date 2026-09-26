@@ -7,6 +7,7 @@ import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { captureServerError } from "@/server/telemetry/posthog";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
 /**
@@ -179,6 +180,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
     } catch (error) {
       failed++;
       if (!eventIds.length) throw error;
+      captureServerError(error, { service: "crm", tags: { job: "order_relay", events: eventIds.length } });
       failedIds.push(...eventIds);
       await db
         .updateTable("event_outbox")

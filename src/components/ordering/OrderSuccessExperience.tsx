@@ -1,13 +1,21 @@
 "use client";
 
 import { CheckCircle2, ChevronRight, ReceiptText } from "lucide-react";
+import { useEffect } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
+import { track } from "@/lib/telemetry/browser";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
 export function OrderSuccessExperience() {
   const { demoOrder, clearDemoOrder, tenant, copy } = useOrder();
   const router = useMotionRouter();
+  const orderId = demoOrder?.id ?? null;
+  useEffect(() => {
+    track("order.success_viewed", { channel: demoOrder?.paymentChannel ?? null, total_rupiah: demoOrder?.amountRupiah ?? null });
+    // Once per order shown, not on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
 
   if (!demoOrder) {
     return (

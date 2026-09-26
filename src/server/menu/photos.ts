@@ -5,6 +5,7 @@ import type { DB } from "@/server/db/types";
 import type { ObjectStorage } from "@/server/storage/object-storage";
 import { PHOTOS_PER_DISH, processDishPhoto } from "./photo";
 import { MenuError, audit, type Actor } from "./service";
+import { captureServerMessage } from "@/server/telemetry/posthog";
 
 export interface DishPhoto {
   id: string;
@@ -37,6 +38,7 @@ async function photoCount(db: Kysely<DB>, dishId: string): Promise<number> {
 /** A file nothing points to costs storage, not correctness, so it is logged rather than surfaced to staff. */
 function warnOrphan(key: string, error: unknown) {
   console.warn("dish photo left in storage", { key, error: error instanceof Error ? error.message : String(error) });
+  captureServerMessage("dish photo left in storage", { service: "studio", tags: { storage_key: key }, extra: { error: error instanceof Error ? error.message : String(error) } });
 }
 
 const tooMany = () => new MenuError(`Satu dish paling banyak ${PHOTOS_PER_DISH} foto. Hapus salah satu dulu.`);

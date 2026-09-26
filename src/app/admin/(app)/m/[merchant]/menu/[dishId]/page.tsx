@@ -9,6 +9,7 @@ import { getMenuAssistant } from "@/server/ai/anthropic";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { getDb } from "@/server/db/client";
 import {
   getDishDetail,
@@ -634,7 +635,8 @@ export default async function DishPage({
   params: Promise<{ merchant: string; dishId: string }>;
 }) {
   const { merchant: slug, dishId } = await params;
-  const { access } = await requireMerchant(slug);
+  const context = await requireMerchant(slug);
+  const { access } = context;
   if (!hasPermission(access, "menu.read")) {
     return (
       <p className="admin-error">
@@ -663,7 +665,7 @@ export default async function DishPage({
     canPrice: hasPermission(access, "menu.price"),
   };
   const disabled = !permissions.canWrite;
-  const aiEnabled = getMenuAssistant() !== null;
+  const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
 
   return (
     <>

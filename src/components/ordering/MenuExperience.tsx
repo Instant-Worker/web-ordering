@@ -5,6 +5,8 @@ import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
+import { track } from "@/lib/telemetry/browser";
+import type { DishOpenSource } from "@/lib/telemetry/events";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, useExit } from "./motion";
@@ -69,7 +71,28 @@ export function MenuExperience() {
       .sort((a, b) => Number(b.available) - Number(a.available));
   }, [menu, normalizedSearch]);
 
-  const openItem = useCallback((menuItem: MenuItem) => setActiveItem(menuItem), []);
+  const openItem = useCallback((menuItem: MenuItem, source: DishOpenSource = "menu") => {
+    track("order.dish_viewed", {
+      dish_id: menuItem.id,
+      dish_name: menuItem.name,
+      category_id: menuItem.categoryId,
+      price_rupiah: menuItem.priceRupiah,
+      available: menuItem.available,
+      source,
+    });
+    setActiveItem(menuItem);
+  }, []);
+  const openFromSearch = useCallback((menuItem: MenuItem) => openItem(menuItem, "search"), [openItem]);
+  const openFeatured = useCallback((menuItem: MenuItem) => openItem(menuItem, "featured"), [openItem]);
+  const openPairing = useCallback((menuItem: MenuItem) => openItem(menuItem, "pairing"), [openItem]);
+
+  // A search counts once the guest stops typing; only its length and result count are sent.
+  const resultCount = searchResults.length;
+  useEffect(() => {
+    if (!normalizedSearch) return;
+    const timer = window.setTimeout(() => track("order.menu_searched", { query_length: normalizedSearch.length, result_count: resultCount }), 800);
+    return () => window.clearTimeout(timer);
+  }, [normalizedSearch, resultCount]);
 
   if (!menu) return <p>Menu unavailable.</p>;
 
@@ -106,7 +129,7 @@ export function MenuExperience() {
           {searchResults.length ? (
             <div className="dish-list">
               {searchResults.map((menuItem, index) => (
-                <DishRow key={menuItem.id} menu={menu} menuItem={menuItem} onOpen={openItem} index={index} />
+                <DishRow key={menuItem.id} menu={menu} menuItem={menuItem} onOpen={openFromSearch} index={index} />
               ))}
             </div>
           ) : (
@@ -127,7 +150,10 @@ export function MenuExperience() {
                   <button
                     className="motion-toggle"
                     type="button"
-                    onClick={() => setMotionPaused((paused) => !paused)}
+                    onClick={() => {
+                      track("order.motion_toggled", { paused: !motionPaused });
+                      setMotionPaused((paused) => !paused);
+                    }}
                     aria-label={motionPaused ? copy.playMotion : copy.pauseMotion}
                   >
                     {motionPaused ? <CirclePlay size={15} strokeWidth={1.75} aria-hidden="true" /> : <CirclePause size={15} strokeWidth={1.75} aria-hidden="true" />}
@@ -137,7 +163,7 @@ export function MenuExperience() {
               <div className="featured-rail">
                 {featured.map((menuItem, index) => (
                   <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
-                    <button className="featured-card__open" type="button" onClick={() => openItem(menuItem)} aria-label={copy.openDish(menuItem.name)}>
+                    <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={copy.openDish(menuItem.name)}>
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
@@ -145,7 +171,7 @@ export function MenuExperience() {
                       </span>
                     </button>
                     <div className="featured-card__action">
-                      <DishAddControl menu={menu} menuItem={menuItem} onCustomize={openItem} />
+                      <DishAddControl menu={menu} menuItem={menuItem} onCustomize={openFeatured} />
                     </div>
                   </article>
                 ))}
@@ -172,7 +198,7 @@ export function MenuExperience() {
 
       {cartQuantity > 0 ? (
         <div className="cart-bar-wrap">
-          {lastAddedMenuItemId ? <PairingNudge key={lastAddedMenuItemId} menu={menu} onOpen={openItem} /> : null}
+          {lastAddedMenuItemId ? <PairingNudge key={lastAddedMenuItemId} menu={menu} onOpen={openPairing} /> : null}
           <button className="cart-bar" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>
             <span className="cart-bar__quantity" key={cartQuantity}>
               <ShoppingBag size={18} aria-hidden="true" />
@@ -221,6 +247,7 @@ function CategoryRail({ sections }: { sections: { category: MenuCategory }[] }) 
   }, [activeId]);
 
   function jumpTo(category: MenuCategory) {
+    track("order.category_jumped", { category_id: category.id });
     setActiveId(category.id);
     scrollingToRef.current = category.id;
     const reduce = prefersReducedMotion();

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
+import { StudioSignedOut } from "@/components/admin/StudioTelemetry";
 import { LoginForm } from "./LoginForm";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,7 @@ export default async function AdminLoginPage() {
 
   return (
     <main className="admin-auth">
+      <StudioSignedOut />
       <section
         className="admin-card studio-auth-card"
         aria-labelledby="login-title"

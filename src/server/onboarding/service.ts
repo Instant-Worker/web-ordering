@@ -11,7 +11,7 @@ export interface SignupInput {
   password: string;
 }
 
-export type SignupResult = { ok: true; userId: string; merchantSlug: string } | { ok: false; reason: "email_taken" };
+export type SignupResult = { ok: true; userId: string; merchantId: string; merchantSlug: string } | { ok: false; reason: "email_taken" };
 
 /**
  * Creates everything a new merchant needs to take a first order, so sign-up is the only setup step
@@ -107,7 +107,7 @@ async function createInTransaction(
       .executeTakeFirstOrThrow();
     await trx.insertInto("store_payment_methods").values({ store_id: store.id, merchant_payment_method_id: qris.id }).execute();
 
-    return { ok: true, userId: user.id, merchantSlug: slug } as const;
+    return { ok: true, userId: user.id, merchantId: merchant.id, merchantSlug: slug } as const;
   });
 }
 

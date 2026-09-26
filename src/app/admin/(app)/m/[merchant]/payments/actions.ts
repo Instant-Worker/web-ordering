@@ -17,25 +17,38 @@ import {
 } from "@/server/payments/methods";
 import { StoreAccessError } from "@/server/stores/access";
 import { OWN_CHANNELS, type OwnChannel } from "@/server/stores/config";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
-async function run(slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "payment.config")) return { error: "Akun Anda tidak punya izin mengatur pembayaran." };
+async function run(action: StudioAction, slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "payment.config")) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin mengatur pembayaran." };
+  }
   try {
     await change({ merchantId: access.merchantId, membershipId: access.membershipId });
   } catch (error) {
-    if (error instanceof PaymentConfigError) return { error: error.message };
-    if (error instanceof StoreAccessError) return { error: "Toko tidak ditemukan." };
+    if (error instanceof PaymentConfigError) {
+      trackStaffActionRejected(action, context, "rule");
+      return { error: error.message };
+    }
+    if (error instanceof StoreAccessError) {
+      trackStaffActionRejected(action, context, "input");
+      return { error: "Toko tidak ditemukan." };
+    }
     throw error;
   }
+  trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}`, "layout");
   return { saved: Date.now() };
 }
 
 export async function saveMerchantMethodsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("merchant_payment_methods_saved", slug, (actor) => {
     const codes = formData.getAll("code").map(String);
     const inputs = codes.map((code) => ({
       code,
@@ -74,7 +87,7 @@ function readStoreMethods(raw: string): StoreMethod[] | null {
 }
 
 export async function saveStoreMethodsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("store_payment_methods_saved", slug, (actor) => {
     const storeId = field(formData, "storeId");
     if (!isUuid(storeId)) throw new PaymentConfigError("Toko tidak ditemukan.");
     return saveStoreMethods(getDb(), actor, storeId, readStoreMethods(field(formData, "methods")));

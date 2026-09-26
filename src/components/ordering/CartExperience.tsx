@@ -1,8 +1,9 @@
 "use client";
 
 import { ArrowLeft, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
-import { useState, type CSSProperties } from "react";
-import { getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem } from "@/types/ordering";
@@ -33,6 +34,21 @@ export function CartExperience() {
     }, motionDuration.base);
   }
   const total = getCartTotal(cart.lines);
+  const totals = { line_count: cart.lines.length, item_count: getCartQuantity(cart.lines), subtotal_rupiah: total };
+  // The cart as the guest found it when the page opened.
+  const [openedWith] = useState(totals);
+  useEffect(() => track("order.cart_viewed", openedWith), [openedWith]);
+  const openPairing = useCallback((menuItem: MenuItem) => {
+    track("order.dish_viewed", {
+      dish_id: menuItem.id,
+      dish_name: menuItem.name,
+      category_id: menuItem.categoryId,
+      price_rupiah: menuItem.priceRupiah,
+      available: menuItem.available,
+      source: "cart_pairing",
+    });
+    setActiveItem(menuItem);
+  }, []);
   const suggestions = menu && cart.lines.length ? getPairingSuggestions(menu, cart.lines) : [];
   const menuHref = `/order/${tenant.slug}/menu`;
 
@@ -110,7 +126,7 @@ export function CartExperience() {
         )}
       </section>
 
-      {menu ? <PairingRail menu={menu} suggestions={suggestions} onOpen={setActiveItem} headingId="cart-pairing-heading" /> : null}
+      {menu ? <PairingRail menu={menu} suggestions={suggestions} onOpen={openPairing} headingId="cart-pairing-heading" /> : null}
 
       {cart.lines.length ? (
         <>
@@ -131,7 +147,14 @@ export function CartExperience() {
               <span>{copy.total}</span>
               <strong><AnimatedRupiah value={total} /></strong>
             </div>
-            <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/checkout`)}>
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => {
+                track("order.checkout_started", totals);
+                router.push(`/order/${tenant.slug}/checkout`);
+              }}
+            >
               {copy.reviewPayment}
             </button>
           </div>

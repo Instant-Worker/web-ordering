@@ -13,6 +13,7 @@ import {
 import { findPlainLine, getCartTotal, mergeCartLine } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
+import { setTelemetryContext, track } from "@/lib/telemetry/browser";
 import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, PaymentChannel, ServiceMode, TenantConfig } from "@/types/ordering";
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
@@ -83,23 +84,49 @@ export function OrderProvider({
     document.documentElement.lang = locale;
   }, [locale]);
 
+  // One visit per guest page load: which merchant and store, and how the guest came in.
+  const visitRef = useRef(false);
+  useEffect(() => {
+    if (visitRef.current) return;
+    visitRef.current = true;
+    setTelemetryContext({ service: "order", merchantId: tenant.id, merchantSlug: tenant.slug, storeId: entry.storeId });
+    track("order.visit_started", {
+      entry: entry.table ? "table" : "store",
+      service_mode: tenant.serviceModes[0] ?? null,
+      locale: document.documentElement.lang || defaultLocale,
+      dish_count: menu.menuItems.length,
+      category_count: menu.categories.filter((category) => category.id !== "all").length,
+    });
+  }, [tenant, entry, menu]);
+
   const setLocale = useCallback((nextLocale: Locale) => {
+    if (nextLocale !== locale) track("order.language_changed", { from: locale, to: nextLocale });
     setLocaleState(nextLocale);
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
     } catch {
       // Keep the choice for this visit only.
     }
-  }, []);
+  }, [locale]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [demoOrder, setDemoOrder] = useState<DemoOrder | null>(null);
   const toastTimeoutRef = useRef<number | null>(null);
 
   const setServiceMode = useCallback((serviceMode: ServiceMode) => {
+    if (cart.serviceMode !== serviceMode) track("order.service_mode_changed", { from: cart.serviceMode, to: serviceMode });
     setCart((current) => ({ ...current, serviceMode }));
-  }, []);
+  }, [cart.serviceMode]);
 
-  const addCartLine = useCallback((line: Omit<CartLine, "id">) => {
+  const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
+    track("order.cart_item_added", {
+      dish_id: line.menuItemId,
+      dish_name: line.menuItemName,
+      quantity: line.quantity,
+      unit_price_rupiah: line.basePriceRupiah + line.selectedModifierOptions.reduce((sum, option) => sum + option.priceDeltaRupiah, 0),
+      customization_count: line.selectedModifierOptions.length,
+      has_note: line.note.length > 0,
+      method,
+    });
     setCart((current) => {
       if (line.tenantId !== current.tenantId) {
         throw new Error("Cannot add a cart line from another tenant");
@@ -113,8 +140,10 @@ export function OrderProvider({
     setLastAddedMenuItemId(line.menuItemId);
   }, []);
 
+  const addCartLine = useCallback((line: Omit<CartLine, "id">) => addLine(line, "sheet"), [addLine]);
+
   const quickAdd = useCallback((menu: MenuSnapshot, menuItem: MenuItem) => {
-    addCartLine({
+    addLine({
       tenantId: tenant.id,
       menuSnapshotId: menu.id,
       menuItemId: menuItem.id,
@@ -123,10 +152,11 @@ export function OrderProvider({
       quantity: 1,
       selectedModifierOptions: [],
       note: "",
-    });
-  }, [addCartLine, tenant.id]);
+    }, "quick");
+  }, [addLine, tenant.id]);
 
   const quickRemove = useCallback((menuItemId: string) => {
+    if (findPlainLine(cart.lines, menuItemId)) track("order.cart_item_removed", { dish_id: menuItemId, quantity: 1, method: "quick" });
     setCart((current) => {
       const line = findPlainLine(current.lines, menuItemId);
       if (!line) return current;
@@ -138,11 +168,14 @@ export function OrderProvider({
             : current.lines.filter((existing) => existing.id !== line.id),
       };
     });
-  }, []);
+  }, [cart.lines]);
 
   const clearLastAdded = useCallback(() => setLastAddedMenuItemId(null), []);
 
   const updateLineQuantity = useCallback((lineId: string, quantity: number) => {
+    const line = cart.lines.find((existing) => existing.id === lineId);
+    if (line && quantity < 1) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
+    else if (line && quantity !== line.quantity) track("order.cart_quantity_changed", { dish_id: line.menuItemId, from: line.quantity, to: quantity });
     setCart((current) => ({
       ...current,
       lines:
@@ -150,14 +183,16 @@ export function OrderProvider({
           ? current.lines.filter((line) => line.id !== lineId)
           : current.lines.map((line) => (line.id === lineId ? { ...line, quantity } : line)),
     }));
-  }, []);
+  }, [cart.lines]);
 
   const removeLine = useCallback((lineId: string) => {
+    const line = cart.lines.find((existing) => existing.id === lineId);
+    if (line) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
     setCart((current) => ({
       ...current,
       lines: current.lines.filter((line) => line.id !== lineId),
     }));
-  }, []);
+  }, [cart.lines]);
 
   const showToast = useCallback((message: string) => {
     if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
@@ -181,6 +216,7 @@ export function OrderProvider({
       paymentChannel,
     });
 
+    track("order.payment_completed", { channel: paymentChannel, total_rupiah: amountRupiah, demo: true });
     setDemoOrder(nextDemoOrder);
     setCart((current) => ({ ...current, lines: [] }));
     setLastAddedMenuItemId(null);

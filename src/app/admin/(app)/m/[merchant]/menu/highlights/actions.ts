@@ -9,18 +9,28 @@ import { HighlightError, saveFeatured, savePairingRule, saveSchedule, type Sched
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import type { HoursRange } from "@/server/stores/hours";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
-async function run(slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "menu.write")) return { error: "Akun Anda tidak punya izin mengubah menu." };
+async function run(action: StudioAction, slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "menu.write")) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin mengubah menu." };
+  }
   try {
     await change({ merchantId: access.merchantId, membershipId: access.membershipId });
   } catch (error) {
-    if (error instanceof HighlightError) return { error: error.message };
+    if (error instanceof HighlightError) {
+      trackStaffActionRejected(action, context, "rule");
+      return { error: error.message };
+    }
     throw error;
   }
+  trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}/menu`, "layout");
   return { saved: Date.now() };
 }
@@ -44,7 +54,7 @@ function jsonList(raw: string, message: string): unknown[] {
 }
 
 export async function saveFeaturedAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("featured_dishes_saved", slug, (actor) => {
     const storeId = scope(formData);
     if (field(formData, "intent") === "reset") return saveFeatured(getDb(), actor, storeId, null);
     const ids = jsonList(field(formData, "dishIds") || "[]", "Daftar dish tidak terbaca. Muat ulang halaman.").map(String);
@@ -53,14 +63,14 @@ export async function saveFeaturedAction(slug: string, _prev: ActionState, formD
 }
 
 export async function savePairingAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("dish_pairings_saved", slug, (actor) => {
     const when = field(formData, "whenCategoryId");
     return savePairingRule(getDb(), actor, when, formData.getAll("suggestCategoryIds").map(String));
   });
 }
 
 export async function saveScheduleAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("menu_schedule_saved", slug, (actor) => {
     const storeId = scope(formData);
     const categoryId = field(formData, "categoryId");
     const dishId = field(formData, "dishId");

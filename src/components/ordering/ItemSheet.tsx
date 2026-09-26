@@ -8,6 +8,7 @@ import {
   validateModifierSelections,
 } from "@/lib/ordering/cart";
 import { motionDuration } from "@/lib/motion";
+import { track } from "@/lib/telemetry/browser";
 import type { MenuItem, MenuSnapshot } from "@/types/ordering";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
@@ -63,6 +64,13 @@ export function ItemSheet({
   }, []);
 
   function selectOption(groupId: string, optionId: string, maxSelections: number) {
+    const wasSelected = (selectionsByGroup[groupId] ?? []).includes(optionId);
+    track("order.customization_selected", {
+      dish_id: item.id,
+      group_id: groupId,
+      option_id: optionId,
+      selected: maxSelections === 1 || !wasSelected,
+    });
     setSelectionsByGroup((current) => {
       const selected = current[groupId] ?? [];
       if (maxSelections === 1) return { ...current, [groupId]: [optionId] };
@@ -82,6 +90,7 @@ export function ItemSheet({
 
     const firstErrorGroupId = Object.keys(nextErrors)[0];
     if (firstErrorGroupId) {
+      track("order.dish_add_blocked", { dish_id: item.id, missing_group_count: Object.values(nextErrors).filter(Boolean).length });
       document.getElementById(`modifier-${firstErrorGroupId}`)?.focus();
       return;
     }

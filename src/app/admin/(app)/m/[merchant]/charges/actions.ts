@@ -24,19 +24,32 @@ import {
 import { parseRupiahAmount, PaymentConfigError } from "@/server/payments/methods";
 import { StoreAccessError } from "@/server/stores/access";
 import type { OwnChannel } from "@/server/stores/config";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
-async function run(slug: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "charge.config")) return { error: "Akun Anda tidak punya izin mengatur pajak dan biaya." };
+async function run(action: StudioAction, slug: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "charge.config")) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin mengatur pajak dan biaya." };
+  }
   try {
     await change({ merchantId: access.merchantId, membershipId: access.membershipId });
   } catch (error) {
-    if (error instanceof ChargeConfigError || error instanceof PaymentConfigError) return { error: error.message };
-    if (error instanceof StoreAccessError) return { error: "Toko tidak ditemukan." };
+    if (error instanceof ChargeConfigError || error instanceof PaymentConfigError) {
+      trackStaffActionRejected(action, context, "rule");
+      return { error: error.message };
+    }
+    if (error instanceof StoreAccessError) {
+      trackStaffActionRejected(action, context, "input");
+      return { error: "Toko tidak ditemukan." };
+    }
     throw error;
   }
+  trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}`, "layout");
   return { saved: Date.now() };
 }
@@ -75,23 +88,23 @@ function readRule(formData: FormData): ChargeInput {
 }
 
 export async function createChargeAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => createChargeRule(getDb(), actor, { ...readRule(formData), isActive: true }));
+  return run("charge_created", slug, (actor) => createChargeRule(getDb(), actor, { ...readRule(formData), isActive: true }));
 }
 
 export async function updateChargeAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => updateChargeRule(getDb(), actor, ruleId(formData), readRule(formData)));
+  return run("charge_updated", slug, (actor) => updateChargeRule(getDb(), actor, ruleId(formData), readRule(formData)));
 }
 
 export async function deleteChargeAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => deleteChargeRule(getDb(), actor, ruleId(formData)));
+  return run("charge_deleted", slug, (actor) => deleteChargeRule(getDb(), actor, ruleId(formData)));
 }
 
 export async function moveChargeAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => moveChargeRule(getDb(), actor, ruleId(formData), field(formData, "direction") === "up" ? "up" : "down"));
+  return run("charge_moved", slug, (actor) => moveChargeRule(getDb(), actor, ruleId(formData), field(formData, "direction") === "up" ? "up" : "down"));
 }
 
 export async function saveStoreChargeAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("store_charge_saved", slug, (actor) => {
     const storeId = field(formData, "storeId");
     if (!isUuid(storeId)) throw new ChargeConfigError("Toko tidak ditemukan.");
     const code = field(formData, "code");
@@ -108,7 +121,7 @@ export async function saveStoreChargeAction(slug: string, _prev: ActionState, fo
 }
 
 export async function saveRoundingAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, (actor) => {
+  return run("rounding_saved", slug, (actor) => {
     const storeId = field(formData, "storeId");
     if (storeId && !isUuid(storeId)) throw new ChargeConfigError("Toko tidak ditemukan.");
     const mode = field(formData, "mode");

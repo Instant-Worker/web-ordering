@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, type ComponentType, type SVGProps } from "react";
+import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
+import { track } from "@/lib/telemetry/browser";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { CounterProvider, useCounter } from "./CounterProvider";
 import { OpenShiftScreen, PairScreen, SignInScreen } from "./Gates";
@@ -60,6 +61,11 @@ function Root() {
 function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: string | null }) {
   const { snapshot, online, alerts, signOut } = useCounter();
   const [tab, setTab] = useState<Tab>("sell");
+  useEffect(() => track("counter.screen_viewed", { screen: "sell" }), []);
+  const openTab = (next: Tab) => {
+    if (next !== tab) track("counter.screen_viewed", { screen: next });
+    setTab(next);
+  };
   if (!snapshot) return null;
 
   const tabs = TABS.filter((t) => t.id !== "tables" || snapshot.tables.length > 0);
@@ -80,7 +86,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           )}
         </div>
         {tabs.map((t) => (
-          <button key={t.id} type="button" className="c-rail-item" aria-current={t.id === current.id ? "page" : undefined} onClick={() => setTab(t.id)}>
+          <button key={t.id} type="button" className="c-rail-item" aria-current={t.id === current.id ? "page" : undefined} onClick={() => openTab(t.id)}>
             <t.icon />
             {t.label}
             {t.id === "prints" && alerts.length ? (
@@ -118,7 +124,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
                 {alerts.length > 1 ? ` · ${alerts.length - 1} masalah lain` : ""}
               </small>
             </p>
-            <button type="button" className="c-btn c-btn-ghost" onClick={() => setTab("prints")}>
+            <button type="button" className="c-btn c-btn-ghost" onClick={() => openTab("prints")}>
               Lihat
             </button>
           </div>
