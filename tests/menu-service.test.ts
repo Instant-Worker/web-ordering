@@ -6,6 +6,7 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import {
   MenuError,
+  addGroupWithOptions,
   addOption,
   createCategory,
   createDish,
@@ -181,5 +182,20 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     expect(await names()).toEqual(["Minuman", "Kategori B"]);
     await moveCategory(db, other, drinks, "up");
     expect(await names()).toEqual(["Minuman", "Kategori B"]);
+  });
+
+  it("adds a suggested group, reusing a choice with the same name", async () => {
+    const soda = await createDish(db, other, dish("Soda"), []);
+    const lemon = await createDish(db, other, dish("lemon", { kind: "modifier" }), []);
+    await addGroupWithOptions(db, other, soda, { name: "Rasa", minSelect: 1, maxSelect: 1, options: ["Lemon", "Leci"] });
+    const group = (await getDishDetail(db, other.merchantId, soda))!.groups[0];
+    expect(group.options.map((o) => [o.childName, o.priceDelta])).toEqual([
+      ["lemon", 0],
+      ["Leci", 0],
+    ]);
+    expect(group.options[0].childDishId).toBe(lemon);
+    await expect(
+      addGroupWithOptions(db, actor, soda, { name: "x", minSelect: 0, maxSelect: 1, options: ["a"] }),
+    ).rejects.toThrow(MenuError);
   });
 });

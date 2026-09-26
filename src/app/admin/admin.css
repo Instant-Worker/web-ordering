@@ -406,3 +406,14 @@ form > .admin-saved:empty {
   color: #fff;
   text-decoration: none;
 }
+
+.admin-ai {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  margin: 8px 0;
+}
+
+.admin-ai > p:empty {
+  display: none;
+}
