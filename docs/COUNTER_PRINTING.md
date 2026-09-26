@@ -78,6 +78,16 @@ Adding a printer: write a `PrinterDriver`, map its SDK errors to codes in `error
 
 The shim defines `window.ServanaCounterNative` at document start, then dispatches the window event `servana-native-ready`.
 
+## Layout blocks
+
+`PrintJob.escpos` is the whole ticket; drivers that send ESC/POS bytes need nothing else. Drivers that build their own commands from `blocks` (Star) must handle every block type in `src/lib/printing/layout.ts`:
+
+| Block | Meaning |
+| --- | --- |
+| `text` | `size` is `small` (Font B: 42 characters on 58 mm, 64 on 80 mm), `normal`, `tall` (double height) or `large` (double width and height). |
+| `rule`, `feed`, `cut`, `qr` | As before. |
+| `image` | A one-colour bitmap from the receipt template (ADR-026): `width` dots (a multiple of 8, at most 384), `height` rows, `data` Base64 of rows packed 8 dots a byte, most significant bit first, 1 = black. Print it centred; ESC/POS sends it as `GS v 0` in bands of 128 rows. A driver that cannot print images leaves the block out rather than failing the job. |
+
 ## Completion signals
 
 | Driver | Confirms "printed" | Note |
