@@ -1,0 +1,294 @@
+/**
+ * The ordering settings a merchant sets once and a store may override. One list drives parsing,
+ * saving and the Servana Studio forms, so a new setting is added in one place.
+ * Pure: no database access, so every rule is tested without a server.
+ */
+
+export type SettingKind =
+  | { type: "enum"; options: readonly { value: string; label: string }[] }
+  | { type: "int"; min: number; max: number; unit?: string; optional?: boolean }
+  | { type: "bool" }
+  | { type: "time" }
+  | { type: "text"; max: number; pattern?: RegExp; patternHint?: string; optional?: boolean; upper?: boolean };
+
+export interface SettingField {
+  key: SettingKey;
+  label: string;
+  help?: string;
+  group: SettingGroup;
+  kind: SettingKind;
+  /** Only the merchant sets it; stores always follow. */
+  merchantOnly?: boolean;
+}
+
+export type SettingGroup = "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt";
+
+export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
+  { id: "menu", title: "Menu untuk tamu" },
+  { id: "customer", title: "Data tamu" },
+  { id: "payment", title: "Pembayaran" },
+  { id: "acceptance", title: "Menerima pesanan" },
+  { id: "schedule", title: "Waktu dan kapasitas" },
+  { id: "numbering", title: "Nomor pesanan" },
+  { id: "receipt", title: "Struk" },
+];
+
+export const SETTING_KEYS = [
+  "web_ordering_mode",
+  "sold_out_display",
+  "allow_item_notes",
+  "max_qty_per_item",
+  "max_modifier_depth",
+  "allow_guest",
+  "require_name",
+  "require_phone",
+  "require_otp",
+  "require_email",
+  "tracking_consent_required",
+  "payment_timeout_min",
+  "accept_mode",
+  "accept_timeout_min",
+  "customer_can_cancel",
+  "default_prep_min",
+  "slot_min",
+  "max_orders_per_slot",
+  "last_order_before_close_min",
+  "business_day_cutoff",
+  "order_number_mode",
+  "queue_prefix",
+  "queue_start",
+  "queue_reset",
+  "receipt_channel",
+  "receipt_footer",
+  "notify_sound",
+] as const;
+
+export type SettingKey = (typeof SETTING_KEYS)[number];
+export type SettingValue = string | number | boolean | null;
+export type SettingValues = Record<SettingKey, SettingValue>;
+
+const yes = { type: "bool" } as const;
+
+export const SETTING_FIELDS: readonly SettingField[] = [
+  {
+    key: "web_ordering_mode",
+    label: "Mode Servana Order",
+    group: "menu",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "order", label: "Tamu bisa memesan" },
+        { value: "view_only", label: "E-menu: tamu hanya melihat menu" },
+      ],
+    },
+  },
+  {
+    key: "sold_out_display",
+    label: "Dish yang habis",
+    group: "menu",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "show_disabled", label: "Tetap tampil, ditandai habis" },
+        { value: "hide", label: "Disembunyikan" },
+      ],
+    },
+  },
+  { key: "allow_item_notes", label: "Tamu boleh menulis catatan untuk dapur", group: "menu", kind: yes },
+  { key: "max_qty_per_item", label: "Jumlah maksimal per dish", group: "menu", kind: { type: "int", min: 1, max: 999 } },
+  {
+    key: "max_modifier_depth",
+    label: "Kedalaman kustomisasi maksimal",
+    help: "Berapa tingkat pilihan di dalam pilihan. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.",
+    group: "menu",
+    kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
+    merchantOnly: true,
+  },
+  { key: "allow_guest", label: "Tamu boleh memesan tanpa akun", group: "customer", kind: yes },
+  { key: "require_name", label: "Wajib isi nama", group: "customer", kind: yes },
+  { key: "require_phone", label: "Wajib isi nomor HP", group: "customer", kind: yes },
+  {
+    key: "require_otp",
+    label: "Nomor HP wajib diverifikasi OTP",
+    help: "Aktif setelah penyedia SMS/WhatsApp tersambung.",
+    group: "customer",
+    kind: yes,
+  },
+  { key: "require_email", label: "Wajib isi email", group: "customer", kind: yes },
+  {
+    key: "tracking_consent_required",
+    label: "Minta izin sebelum menyimpan data tamu untuk promosi",
+    group: "customer",
+    kind: yes,
+    merchantOnly: true,
+  },
+  {
+    key: "payment_timeout_min",
+    label: "Batas waktu bayar",
+    help: "Pesanan yang belum dibayar dibatalkan setelah waktu ini.",
+    group: "payment",
+    kind: { type: "int", min: 1, max: 120, unit: "menit" },
+  },
+  {
+    key: "accept_mode",
+    label: "Pesanan masuk",
+    group: "acceptance",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "auto", label: "Langsung diterima" },
+        { value: "manual", label: "Kasir menerima dulu" },
+      ],
+    },
+  },
+  {
+    key: "accept_timeout_min",
+    label: "Batas waktu kasir menerima",
+    help: "Hanya untuk mode kasir menerima dulu.",
+    group: "acceptance",
+    kind: { type: "int", min: 1, max: 60, unit: "menit" },
+  },
+  { key: "customer_can_cancel", label: "Tamu boleh membatalkan sebelum pesanan diterima", group: "acceptance", kind: yes },
+  { key: "default_prep_min", label: "Perkiraan waktu siap", group: "schedule", kind: { type: "int", min: 1, max: 240, unit: "menit" } },
+  { key: "slot_min", label: "Panjang slot waktu pesanan", group: "schedule", kind: { type: "int", min: 5, max: 120, unit: "menit" } },
+  {
+    key: "max_orders_per_slot",
+    label: "Pesanan maksimal per slot",
+    help: "Kosongkan kalau tidak dibatasi.",
+    group: "schedule",
+    kind: { type: "int", min: 1, max: 1000, optional: true },
+  },
+  {
+    key: "last_order_before_close_min",
+    label: "Pesanan terakhir sebelum tutup",
+    group: "schedule",
+    kind: { type: "int", min: 0, max: 240, unit: "menit" },
+  },
+  {
+    key: "business_day_cutoff",
+    label: "Pergantian hari buku",
+    help: "Pesanan sebelum jam ini masuk laporan hari sebelumnya.",
+    group: "schedule",
+    kind: { type: "time" },
+  },
+  {
+    key: "order_number_mode",
+    label: "Nomor pesanan untuk tamu",
+    group: "numbering",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "queue", label: "Nomor antrian (A-001)" },
+        { value: "table", label: "Nomor meja" },
+        { value: "name", label: "Nama tamu" },
+      ],
+    },
+  },
+  {
+    key: "queue_prefix",
+    label: "Awalan nomor antrian",
+    group: "numbering",
+    kind: { type: "text", max: 4, pattern: /^[A-Z0-9]{1,4}$/, patternHint: "1–4 huruf besar atau angka", upper: true },
+  },
+  { key: "queue_start", label: "Nomor antrian mulai dari", group: "numbering", kind: { type: "int", min: 1, max: 9999 } },
+  {
+    key: "queue_reset",
+    label: "Nomor antrian diulang",
+    group: "numbering",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "daily", label: "Setiap hari" },
+        { value: "never", label: "Tidak pernah" },
+      ],
+    },
+  },
+  {
+    key: "receipt_channel",
+    label: "Kirim struk digital lewat",
+    group: "receipt",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "whatsapp", label: "WhatsApp" },
+        { value: "email", label: "Email" },
+        { value: "none", label: "Tidak dikirim" },
+      ],
+    },
+  },
+  { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
+  { key: "notify_sound", label: "Bunyi saat pesanan masuk", group: "receipt", kind: yes },
+];
+
+export const FIELD_BY_KEY = new Map(SETTING_FIELDS.map((field) => [field.key, field]));
+export const STORE_FIELDS = SETTING_FIELDS.filter((field) => !field.merchantOnly);
+
+export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
+
+/** Reads one submitted value. Empty means "no value": allowed for optional fields only. */
+export function parseSetting(field: SettingField, raw: string): ParsedSetting {
+  const input = raw.trim();
+  const kind = field.kind;
+  switch (kind.type) {
+    case "bool":
+      if (input === "true") return { ok: true, value: true };
+      if (input === "false") return { ok: true, value: false };
+      return { ok: false, error: `${field.label}: pilih ya atau tidak.` };
+    case "enum":
+      return kind.options.some((option) => option.value === input)
+        ? { ok: true, value: input }
+        : { ok: false, error: `${field.label}: pilihan tidak dikenal.` };
+    case "int": {
+      if (input === "" && kind.optional) return { ok: true, value: null };
+      if (!/^\d+$/.test(input)) return { ok: false, error: `${field.label}: isi angka bulat.` };
+      const value = Number(input);
+      if (value < kind.min || value > kind.max) {
+        return { ok: false, error: `${field.label}: antara ${kind.min} dan ${kind.max}${kind.unit ? ` ${kind.unit}` : ""}.` };
+      }
+      return { ok: true, value };
+    }
+    case "time": {
+      const match = /^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/.exec(input);
+      return match ? { ok: true, value: `${match[1]}:${match[2]}` } : { ok: false, error: `${field.label}: format jam JJ:MM.` };
+    }
+    case "text": {
+      const value = kind.upper ? input.toUpperCase() : input;
+      if (value === "") return kind.optional ? { ok: true, value: null } : { ok: false, error: `${field.label} wajib diisi.` };
+      if (value.length > kind.max) return { ok: false, error: `${field.label}: maksimal ${kind.max} karakter.` };
+      if (kind.pattern && !kind.pattern.test(value)) return { ok: false, error: `${field.label}: ${kind.patternHint ?? "format salah"}.` };
+      return { ok: true, value };
+    }
+  }
+}
+
+/** Normalises a value read from the database into the form value it came from (times lose seconds). */
+export function fromDb(key: SettingKey, value: unknown): SettingValue {
+  if (value === null || value === undefined) return null;
+  if (FIELD_BY_KEY.get(key)?.kind.type === "time") return String(value).slice(0, 5);
+  return value as SettingValue;
+}
+
+/** Rules across settings, checked on the values a store actually uses. Returns the first problem. */
+export function crossCheck(values: SettingValues): string | null {
+  if (values.require_otp && !values.require_phone) return "OTP butuh nomor HP. Aktifkan 'Wajib isi nomor HP' dulu.";
+  if (!values.allow_guest && !values.require_phone && !values.require_email) {
+    return "Tanpa pesan sebagai tamu, tamu perlu nomor HP atau email untuk masuk. Wajibkan salah satunya.";
+  }
+  if (values.receipt_channel === "whatsapp" && !values.require_phone) {
+    return "Struk lewat WhatsApp butuh nomor HP tamu. Wajibkan nomor HP atau pilih pengiriman lain.";
+  }
+  if (values.receipt_channel === "email" && !values.require_email) {
+    return "Struk lewat email butuh email tamu. Wajibkan email atau pilih pengiriman lain.";
+  }
+  return null;
+}
+
+/** A store's value where it has one, the merchant's otherwise. */
+export function mergeSettings(merchant: SettingValues, store: Partial<Record<SettingKey, SettingValue>>): SettingValues {
+  const result = { ...merchant };
+  for (const field of STORE_FIELDS) {
+    const value = store[field.key];
+    if (value !== null && value !== undefined) result[field.key] = value;
+  }
+  return result;
+}

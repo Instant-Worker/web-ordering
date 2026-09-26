@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
+import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import { nextTableCodes } from "./qr";
 
 export const TABLES_PER_ADD_MAX = 100;
@@ -15,7 +16,7 @@ export interface StoreQr {
   name: string;
   dineIn: boolean;
   takeaway: boolean;
-  tables: { id: string; code: string; qrToken: string }[];
+  tables: { id: string; code: string; qrToken: string; area: string | null; capacity: number | null; isActive: boolean }[];
 }
 
 /** A QR token that cannot be guessed from the table number. */
@@ -23,7 +24,8 @@ export function newQrToken(): string {
   return randomBytes(16).toString("base64url");
 }
 
-export async function listStoreQr(db: Kysely<DB>, merchantId: string): Promise<StoreQr[]> {
+export async function listStoreQr(db: Kysely<DB>, merchantId: string, membershipId: string | null = null): Promise<StoreQr[]> {
+  const allowed = await accessibleStoreIds(db, merchantId, membershipId);
   const [stores, channels, tables] = await Promise.all([
     db
       .selectFrom("stores")
@@ -43,13 +45,12 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string): Promise<S
     db
       .selectFrom("dining_tables as t")
       .innerJoin("stores as s", "s.id", "t.store_id")
-      .select(["t.id", "t.store_id", "t.code", "t.qr_token"])
+      .select(["t.id", "t.store_id", "t.code", "t.qr_token", "t.area", "t.capacity", "t.is_active"])
       .where("s.merchant_id", "=", merchantId)
-      .where("t.is_active", "=", true)
       .orderBy("t.store_id")
       .execute(),
   ]);
-  return stores.map((store) => {
+  return stores.filter((store) => !allowed || allowed.has(store.id)).map((store) => {
     const own = channels.filter((c) => c.store_id === store.id);
     return {
       id: store.id,
@@ -59,7 +60,7 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string): Promise<S
       takeaway: own.some((c) => c.channel === "takeaway"),
       tables: tables
         .filter((t) => t.store_id === store.id)
-        .map((t) => ({ id: t.id, code: t.code, qrToken: t.qr_token }))
+        .map((t) => ({ id: t.id, code: t.code, qrToken: t.qr_token, area: t.area, capacity: t.capacity, isActive: t.is_active }))
         .sort((a, b) => a.code.localeCompare(b.code, "id", { numeric: true })),
     };
   });
@@ -71,15 +72,7 @@ export async function addTables(db: Kysely<DB>, actor: Actor, storeId: string, c
     throw new StoreError(`Jumlah meja 1 sampai ${TABLES_PER_ADD_MAX}.`);
   }
   await db.transaction().execute(async (trx) => {
-    const store = await trx
-      .selectFrom("stores")
-      .select("id")
-      .where("merchant_id", "=", actor.merchantId)
-      .where("id", "=", storeId)
-      .where("deleted_at", "is", null)
-      .forUpdate()
-      .executeTakeFirst();
-    if (!store) throw new StoreError("Toko tidak ditemukan.");
+    await lockStoreOr(trx, actor, storeId);
     const existing = await trx.selectFrom("dining_tables").select("code").where("store_id", "=", storeId).execute();
     if (existing.length + count > TABLES_PER_STORE_MAX) {
       throw new StoreError(`Satu toko paling banyak ${TABLES_PER_STORE_MAX} meja.`);
@@ -110,14 +103,13 @@ export async function addTables(db: Kysely<DB>, actor: Actor, storeId: string, c
 /** Replaces a table's QR token, so a copied or stolen QR stops working. */
 export async function rotateTableQr(db: Kysely<DB>, actor: Actor, tableId: string): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    const table = await findTable(trx, actor, tableId);
     const updated = await trx
       .updateTable("dining_tables")
       .set({ qr_token: newQrToken(), qr_rotated_at: new Date() })
-      .where("id", "=", tableId)
-      .where("store_id", "in", (eb) => eb.selectFrom("stores").select("id").where("merchant_id", "=", actor.merchantId))
+      .where("id", "=", table.id)
       .returning(["store_id", "code"])
-      .executeTakeFirst();
-    if (!updated) throw new StoreError("Meja tidak ditemukan.");
+      .executeTakeFirstOrThrow();
     await trx
       .insertInto("settings_audit_log")
       .values({
@@ -131,4 +123,84 @@ export async function rotateTableQr(db: Kysely<DB>, actor: Actor, tableId: strin
       })
       .execute();
   });
+}
+
+/** A table of the actor's merchant in a store the actor may manage, with its store locked. */
+async function findTable(trx: Transaction<DB>, actor: Actor, tableId: string) {
+  const table = await trx
+    .selectFrom("dining_tables as t")
+    .innerJoin("stores as s", "s.id", "t.store_id")
+    .select(["t.id", "t.store_id", "t.code", "t.area", "t.capacity", "t.is_active"])
+    .where("t.id", "=", tableId)
+    .where("s.merchant_id", "=", actor.merchantId)
+    .executeTakeFirst();
+  if (!table) throw new StoreError("Meja tidak ditemukan.");
+  await lockStoreOr(trx, actor, table.store_id, "Meja tidak ditemukan.");
+  return table;
+}
+
+async function lockStoreOr(trx: Transaction<DB>, actor: Actor, storeId: string, message = "Toko tidak ditemukan.") {
+  try {
+    return await lockStore(trx, actor, storeId);
+  } catch (error) {
+    if (error instanceof StoreAccessError) throw new StoreError(message);
+    throw error;
+  }
+}
+
+export interface TableInput {
+  code: string;
+  area: string | null;
+  capacity: number | null;
+  isActive: boolean;
+}
+
+const TABLE_CODE = /^[A-Za-z0-9 _-]{1,20}$/;
+
+export function parseTableInput(raw: { code: string; area: string; capacity: string; isActive: boolean }): TableInput {
+  const code = raw.code.trim().replace(/\s+/g, " ");
+  const area = raw.area.trim().replace(/\s+/g, " ");
+  const capacity = raw.capacity.trim();
+  if (!TABLE_CODE.test(code)) throw new StoreError("Nomor meja 1–20 huruf, angka, spasi, - atau _.");
+  if (area.length > 40) throw new StoreError("Area maksimal 40 karakter.");
+  if (capacity && (!/^\d+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > 100)) {
+    throw new StoreError("Kapasitas 1 sampai 100 orang.");
+  }
+  return { code, area: area || null, capacity: capacity ? Number(capacity) : null, isActive: raw.isActive };
+}
+
+/**
+ * Renames a table, sets its area and seats, or switches it off. A switched-off table's QR stops
+ * working at once; switching it on again brings the same QR back.
+ */
+export async function updateTable(db: Kysely<DB>, actor: Actor, tableId: string, input: TableInput): Promise<void> {
+  try {
+    await db.transaction().execute(async (trx) => {
+      const before = await findTable(trx, actor, tableId);
+      await trx
+        .updateTable("dining_tables")
+        .set({ code: input.code, area: input.area, capacity: input.capacity, is_active: input.isActive })
+        .where("id", "=", tableId)
+        .execute();
+      await trx
+        .insertInto("settings_audit_log")
+        .values({
+          merchant_id: actor.merchantId,
+          store_id: before.store_id,
+          table_name: "dining_tables",
+          record_id: tableId,
+          changed_by: actor.membershipId,
+          changed_via: "web_admin",
+          old_value: JSON.stringify({ code: before.code, area: before.area, capacity: before.capacity, isActive: before.is_active }),
+          new_value: JSON.stringify(input),
+        })
+        .execute();
+    });
+  } catch (error) {
+    const pg = error as { code?: string; constraint?: string };
+    if (pg.code === "23505" && pg.constraint === "dining_tables_store_id_code_key") {
+      throw new StoreError(`Meja ${input.code} sudah ada di toko ini.`);
+    }
+    throw error;
+  }
 }
