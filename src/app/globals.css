@@ -7,6 +7,8 @@
   --focus: #1667d9;
   --danger: #b42318;
   --success: #18794e;
+  /* A brand may point this at another of the fonts loaded in the root layout (ADR-023). */
+  --font-display: var(--font-brand-classic);
 }
 
 * {
@@ -182,6 +184,9 @@ p {
 }
 
 .tenant-mark__icon svg { width: 62%; height: 62%; }
+.tenant-mark__icon img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.tenant-mark__icon[data-kind="initial"] { border-color: transparent; background: var(--brand-primary, var(--tenant-primary)); color: var(--brand-on-primary, #fff); }
+.tenant-mark__initial { font-family: var(--font-display), Georgia, serif; font-size: 1.1em; font-weight: 700; line-height: 1; }
 .tenant-mark__icon svg path:first-child { fill: var(--tenant-primary); }
 .tenant-mark__icon svg path:not(:first-child) { stroke: var(--tenant-primary-strong); }
 

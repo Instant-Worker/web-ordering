@@ -850,6 +850,31 @@ export interface MenuSchedules {
   store_id: string | null;
 }
 
+export interface MerchantBrand {
+  accent_color: Generated<string>;
+  brand_name: string | null;
+  display_font: Generated<string>;
+  guest_salutation: string | null;
+  instagram: string | null;
+  logo_key: string | null;
+  logo_url: string | null;
+  maps_url: string | null;
+  mark_key: string | null;
+  mark_url: string | null;
+  merchant_id: string;
+  primary_color: Generated<string>;
+  receipt_header: string | null;
+  receipt_logo_key: string | null;
+  receipt_logo_url: string | null;
+  secondary_color: Generated<string>;
+  tagline: string | null;
+  tiktok: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  website_url: string | null;
+  whatsapp: string | null;
+}
+
 export interface MerchantPaymentMethods {
   fee_charged_to_customer: Generated<boolean>;
   fee_fixed: Generated<Int8>;
@@ -1295,6 +1320,8 @@ export interface StoreQueueCounters {
 export interface Stores {
   address: string | null;
   code: string;
+  cover_key: string | null;
+  cover_url: string | null;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   id: Generated<string>;
@@ -1481,6 +1508,7 @@ export interface DB {
   membership_stores: MembershipStores;
   memberships: Memberships;
   menu_schedules: MenuSchedules;
+  merchant_brand: MerchantBrand;
   merchant_payment_methods: MerchantPaymentMethods;
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;

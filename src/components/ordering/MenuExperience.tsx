@@ -80,7 +80,7 @@ export function MenuExperience() {
   return (
     <div className="menu-screen">
       <header className="menu-header">
-        <TenantMark compact />
+        <TenantMark name={tenant.name} imageUrl={tenant.brand?.markUrl ?? tenant.brand?.logoUrl ?? null} fixture={!tenant.brand} compact />
         <div className="menu-header__store">
           <strong>{tenant.name}</strong>
           <span className="menu-header__meta">

@@ -157,6 +157,7 @@ class Sheet {
 function storeHeader(sheet: Sheet, doc: StoreHeader) {
   sheet.text(doc.merchantName, { align: "center", bold: true, size: "large" });
   if (doc.storeName && doc.storeName !== doc.merchantName) sheet.text(doc.storeName, { align: "center", bold: true });
+  for (const line of doc.headerText?.split("\n") ?? []) if (line.trim()) sheet.text(line.trim(), { align: "center" });
   if (doc.address) sheet.text(doc.address, { align: "center" });
   if (doc.phone) sheet.text(doc.phone, { align: "center" });
 }
@@ -219,6 +220,7 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
   }
   if (doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
   sheet.rule();
+  if (doc.instagram) sheet.text(`IG @${doc.instagram}`, { align: "center" });
   if (doc.footer) sheet.text(doc.footer, { align: "center" });
   sheet.cut();
 }

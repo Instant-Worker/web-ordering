@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
+  Palette,
   Percent,
   QrCode,
   Rocket,
@@ -23,6 +24,7 @@ const ICONS = {
   qr: QrCode,
   payments: Wallet,
   charges: Percent,
+  brand: Palette,
   home: LayoutGrid,
   crm: Users,
 } as const;
@@ -36,10 +38,12 @@ export interface StudioNavItem {
 /** The merchant's sections. The current one is marked for screen readers and gets the sliding indicator. */
 export function StudioNav({
   merchantName,
+  logoUrl,
   roleName,
   items,
 }: {
   merchantName: string;
+  logoUrl: string | null;
   roleName: string;
   items: StudioNavItem[];
 }) {
@@ -62,9 +66,19 @@ export function StudioNav({
   }, [pathname]);
   return (
     <nav className="studio-nav" aria-label="Bagian Studio">
-      <div className="studio-nav-merchant">
-        <strong>{merchantName}</strong>
-        <span>{roleName}</span>
+      <div className="studio-nav-merchant" data-logo={Boolean(logoUrl)}>
+        {logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logoUrl} alt="" width={40} height={40} />
+        ) : (
+          <span className="studio-nav-initial" aria-hidden="true">
+            {merchantName.trim().charAt(0).toUpperCase()}
+          </span>
+        )}
+        <span>
+          <strong>{merchantName}</strong>
+          <span>{roleName}</span>
+        </span>
       </div>
       <ul ref={listRef}>
         {items.map((item) => {

@@ -140,7 +140,9 @@
 
 .studio-nav-merchant {
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
   margin-bottom: 8px;
   padding: 14px 16px;
   border-radius: var(--studio-radius);
@@ -149,13 +151,41 @@
   box-shadow: var(--studio-shadow-sm);
 }
 
-.studio-nav-merchant strong {
-  font-size: 1.02rem;
+.studio-nav-merchant > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
-.studio-nav-merchant span {
+.studio-nav-merchant strong {
+  overflow: hidden;
+  color: var(--studio-ink);
+  font-size: 1.02rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-nav-merchant > span:last-child > span {
   color: var(--studio-muted);
   font-size: 0.82rem;
+}
+
+.studio-nav-merchant img,
+.studio-nav-initial {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  object-fit: contain;
+  animation: studio-pop var(--studio-medium) var(--studio-ease);
+}
+
+.studio-nav-initial {
+  display: grid;
+  place-items: center;
+  background: var(--brand-primary, var(--studio-primary));
+  color: var(--brand-on-primary, #fff);
+  font-weight: 800;
+  transition: background var(--studio-medium) var(--studio-ease);
 }
 
 .studio-nav ul {
@@ -2043,4 +2073,479 @@ details[open] > :not(summary) {
 
 .studio-auth-card {
   animation: studio-rise var(--studio-slow) var(--studio-ease) both;
+}
+
+/* ---------------------------------------------------------------- brand */
+
+.studio-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-sunken);
+  font-size: 0.92rem;
+}
+
+.studio-notice[data-tone="warning"] {
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.studio-notice svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.studio-inline-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin: 0 2px -1px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 15%);
+}
+
+.studio-brand-layout {
+  display: grid;
+  gap: 24px;
+}
+
+@media (min-width: 1100px) {
+  .studio-brand-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+
+  .studio-brand-preview {
+    position: sticky;
+    top: 88px;
+  }
+}
+
+.studio-brand-form {
+  display: grid;
+  gap: 20px;
+}
+
+.studio-brand-group {
+  display: grid;
+  gap: 14px;
+}
+
+.studio-brand-group legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.studio-brand-group label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.studio-brand-group small {
+  color: var(--studio-muted);
+  font-weight: 400;
+}
+
+.studio-brand-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+
+.studio-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.studio-color-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-color-field label {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-color-field input[name] {
+  width: 100%;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: lowercase;
+}
+
+.studio-color-field input[aria-invalid="true"] {
+  border-color: var(--danger);
+  animation: studio-shake var(--motion-emphasis) var(--ease-standard);
+}
+
+.studio-color-swatch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%), var(--studio-shadow-sm);
+  transition: background var(--studio-medium) var(--studio-ease), transform var(--studio-fast) var(--studio-ease);
+}
+
+.studio-color-swatch:hover {
+  transform: scale(1.05);
+}
+
+.studio-color-swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.studio-color-swatch:has(input:focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-font-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px;
+}
+
+.studio-font-choice {
+  position: relative;
+  cursor: pointer;
+}
+
+.studio-font-choice input {
+  position: absolute;
+  opacity: 0;
+}
+
+.studio-font-choice > span {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+  transition:
+    border-color var(--studio-fast) var(--studio-ease),
+    box-shadow var(--studio-fast) var(--studio-ease),
+    transform var(--studio-fast) var(--studio-ease);
+}
+
+.studio-font-choice strong {
+  overflow: hidden;
+  font-family: var(--choice-font), Georgia, serif;
+  font-size: 1.3rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-font-choice:hover > span {
+  transform: translateY(-1px);
+}
+
+.studio-font-choice input:checked + span {
+  border-color: var(--studio-primary);
+  box-shadow: inset 0 0 0 1px var(--studio-primary), var(--studio-shadow-sm);
+}
+
+.studio-font-choice input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+/* The preview phone and receipt read only --brand-* so they show exactly what guests will see. */
+.studio-brand-preview {
+  display: grid;
+  gap: 16px;
+}
+
+.studio-phone {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 8px solid #1d1c1a;
+  border-radius: 28px;
+  background: #fffdf8;
+  box-shadow: var(--studio-shadow-lg);
+}
+
+.studio-phone-head {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--studio-border);
+}
+
+.studio-phone-head strong {
+  font-family: var(--preview-font), Georgia, serif;
+  font-size: 1.4rem;
+  line-height: 1.15;
+}
+
+.studio-phone-head img {
+  max-width: 70%;
+  max-height: 44px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.studio-phone-head small {
+  color: var(--studio-muted);
+}
+
+.studio-phone-cart {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--brand-secondary);
+  color: var(--brand-on-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  transition: background var(--studio-medium) var(--studio-ease), color var(--studio-medium) var(--studio-ease);
+}
+
+.studio-phone-greeting {
+  margin: 0;
+  font-family: var(--preview-font), Georgia, serif;
+  font-size: 1.05rem;
+}
+
+.studio-phone-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.studio-phone-chips span {
+  padding: 5px 11px;
+  border: 1px solid var(--studio-border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
+
+.studio-phone-chips span[data-active="true"] {
+  border-color: transparent;
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary-strong);
+  font-weight: 700;
+}
+
+.studio-phone-card {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.studio-phone-card > div {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+
+.studio-phone-photo {
+  height: 64px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #e9d8c4, #c99b6d);
+}
+
+.studio-phone-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-accent);
+  color: var(--brand-on-accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: background var(--studio-medium) var(--studio-ease);
+}
+
+.studio-phone-price {
+  color: var(--brand-primary-text);
+  font-weight: 700;
+}
+
+.studio-phone-button {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  border-radius: 999px;
+  background: var(--brand-primary-text);
+  color: #fff;
+  font-weight: 700;
+  transition: background var(--studio-medium) var(--studio-ease);
+}
+
+.studio-receipt {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 16px 14px 20px;
+  background: #fff;
+  color: #111;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  text-align: center;
+  box-shadow: var(--studio-shadow-md);
+}
+
+.studio-receipt img {
+  max-width: 70%;
+  max-height: 60px;
+  image-rendering: pixelated;
+}
+
+.studio-receipt strong {
+  font-size: 0.85rem;
+}
+
+.studio-receipt pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+}
+
+.studio-receipt hr {
+  width: 100%;
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px dashed #999;
+}
+
+.studio-receipt-line {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.studio-receipt span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-contrast-meta {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+/* ---------------------------------------------------------------- brand images */
+
+.studio-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+
+.studio-image-grid-wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.studio-image-field {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-image-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background:
+    repeating-conic-gradient(#f1eee9 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  color: var(--studio-muted);
+  aspect-ratio: 5 / 2;
+}
+
+
+
+.studio-image-frame[data-shape="receipt"] {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--studio-border);
+}
+
+.studio-image-frame[data-shape="cover"] {
+  aspect-ratio: 16 / 9;
+}
+
+.studio-image-frame[data-empty="true"] {
+  border: 2px dashed var(--studio-border-strong);
+  background: var(--studio-sunken);
+}
+
+/* Every frame has the same height so the cards line up; the image fits inside it. */
+.studio-image-frame img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-image-frame[data-shape="cover"] img {
+  object-fit: cover;
+}
+
+.studio-image-frame[data-shape="receipt"] img {
+  width: auto;
+  max-width: 80%;
+  height: auto;
+  max-height: 80%;
+  image-rendering: pixelated;
+}
+
+.studio-image-frame .studio-chip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.studio-image-meta {
+  display: grid;
+  gap: 4px;
+}
+
+.studio-image-meta small {
+  color: var(--studio-muted);
+}
+
+.studio-file-button {
+  position: relative;
+  cursor: pointer;
+}
+
+.studio-file-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.studio-file-button:has(input:focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
 }
