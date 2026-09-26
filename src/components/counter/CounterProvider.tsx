@@ -12,6 +12,7 @@ import type { LiveTopic } from "@/lib/counter/live-protocol";
 import { spoolerApi } from "@/lib/counter/print-api";
 import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
 import type { Snapshot } from "@/lib/counter/types";
+import { forgetStaff, reportError, setTelemetryContext, track } from "@/lib/telemetry/browser";
 
 /*
  * State shared by every Counter screen: the API client with the device and cashier tokens, the last
@@ -156,6 +157,24 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     };
   }, [client, refresh]);
 
+  // Telemetry: which merchant, store and device this app runs on; the gates it shows; its connection.
+  const merchantId = snapshot?.store.merchant.id;
+  const storeId = snapshot?.store.id;
+  const deviceId = snapshot?.device.id;
+  useEffect(() => {
+    if (merchantId) setTelemetryContext({ service: "counter", merchantId, storeId, deviceId });
+    else setTelemetryContext({ service: "counter" });
+  }, [merchantId, storeId, deviceId]);
+  useEffect(() => {
+    if (phase === "pair" || phase === "signin") track("counter.screen_viewed", { screen: phase });
+  }, [phase]);
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (wasOnline.current === online) return;
+    wasOnline.current = online;
+    track("counter.connection_changed", { online });
+  }, [online]);
+
   // One spooler per session and printer bridge.
   useEffect(() => {
     if (phase !== "ready" || !snapshot) return;
@@ -261,7 +280,11 @@ export function CounterProvider({ children }: { children: ReactNode }) {
         if (error instanceof CounterApiError) {
           if (error.isNetwork) setOnline(false);
           notify("error", error.message);
-        } else notify("error", error instanceof Error ? error.message : String(error));
+        } else {
+          // Not an answer from the Counter API: a bug in the app itself.
+          reportError(error, { where: "counter.attempt" });
+          notify("error", error instanceof Error ? error.message : String(error));
+        }
         return undefined;
       }
     },
@@ -307,6 +330,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       await writeSecret("session", null);
       snapshotRef.current = null;
       setSnapshot(null);
+      forgetStaff();
       setPhase("signin");
     },
     async resolvePrint(job, outcome, printerId) {

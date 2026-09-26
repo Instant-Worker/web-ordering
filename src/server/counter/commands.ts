@@ -25,6 +25,7 @@ import {
 import { updateKitchenStatus } from "./kitchen";
 import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
+import { trackCounterCommand, trackCounterCommandFailed } from "@/server/telemetry/counter";
 import {
   claimPrintJob,
   printDocument,
@@ -413,6 +414,17 @@ export interface RunOptions {
  * transaction rolls back, and it returns the winner's result.
  */
 export async function runCommand(db: Kysely<DB>, command: CommandEnvelope, options: RunOptions): Promise<CommandOutcome> {
+  try {
+    const outcome = await applyCommand(db, command, options);
+    if (outcome.status === "applied") trackCounterCommand(command.type, command.payload, options);
+    return outcome;
+  } catch (error) {
+    trackCounterCommandFailed(command.type, error, options);
+    throw error;
+  }
+}
+
+async function applyCommand(db: Kysely<DB>, command: CommandEnvelope, options: RunOptions): Promise<CommandOutcome> {
   const def = COMMANDS[command.type];
   if (!def) throw new CounterError("invalid_input", `type: perintah ${command.type} tidak dikenal`);
   if (options.offline && def.onlineOnly) throw new CounterError("unprocessable", `Perintah ${command.type} hanya bisa saat online.`);

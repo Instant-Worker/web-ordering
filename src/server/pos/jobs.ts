@@ -2,6 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { flattenOrderItems, type OrderItemNode } from "./flatten";
 import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type SendAs } from "./types";
+import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
 /*
  * Pushing an order to the POS goes through one `integration_jobs` row per order (ARCHITECTURE.md).
@@ -217,6 +218,7 @@ export async function runOrderPushJob(
       .where("id", "=", job.id)
       .execute();
     await setOrderStatus(db, job.entity_id, ["placed", "pos_failed"], "sent_to_pos", `${adapter.provider} ${receipt.posOrderId}`);
+    trackServer("pos.order_pushed", { order_id: job.entity_id, provider: adapter.provider, attempt: job.attempts }, systemActor("pos"));
     return "succeeded";
   } catch (error) {
     // An unexpected error (database, bug) is retried; only a PosError can say a retry is pointless.
@@ -234,6 +236,13 @@ export async function runOrderPushJob(
       .where("id", "=", job.id)
       .execute();
     if (dead) await setOrderStatus(db, job.entity_id, ["placed"], "pos_failed", (error as Error).message);
+    trackServer(
+      "pos.order_push_failed",
+      { order_id: job.entity_id, provider: adapter.provider, attempt: job.attempts, retryable, gave_up: dead },
+      systemActor("pos"),
+    );
+    // Retries are expected; an order the POS never received needs a person.
+    if (dead) captureServerError(error, { service: "pos", tags: { provider: adapter.provider, order_id: job.entity_id, attempt: job.attempts } });
     return dead ? "dead" : "retry";
   }
 }

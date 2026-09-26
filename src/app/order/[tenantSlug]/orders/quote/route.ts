@@ -4,6 +4,7 @@ import { getDb } from "@/server/db/client";
 import { decodeEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, parseGuestQuoteInput, quoteGuestOrder } from "@/server/order/place";
+import { captureServerError } from "@/server/telemetry/posthog";
 
 // Checkout asks for the server's total (charges and rounding included) before the guest sends the order.
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   } catch (error) {
     if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message, error.details);
     console.error("guest quote failed", error);
+    captureServerError(error, { service: "order", tags: { route: "guest_quote", merchant_slug: tenantSlug } });
     return problem(500, "server_error", "Total belum bisa dihitung. Coba lagi.");
   }
 }

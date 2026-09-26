@@ -3,6 +3,7 @@
 import { CheckCircle2, ChevronRight, ReceiptText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
+import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import type { PlacedOrder } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
@@ -16,6 +17,10 @@ function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   const { clearPlacedOrder, tenant, copy } = useOrder();
   const router = useMotionRouter();
   const [order, setOrder] = useState(initial);
+
+  useEffect(() => {
+    track("order.success_viewed", { channel: null, total_rupiah: initial.grandTotal, payment_status: initial.paymentStatus });
+  }, [initial.id, initial.grandTotal, initial.paymentStatus]);
 
   useEffect(() => {
     if (FINAL.has(order.status)) return;
@@ -54,6 +59,13 @@ function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
 export function OrderSuccessExperience() {
   const { demoOrder, clearDemoOrder, placedOrder, tenant, copy } = useOrder();
   const router = useMotionRouter();
+  const demoOrderId = placedOrder ? null : (demoOrder?.id ?? null);
+  useEffect(() => {
+    if (!demoOrderId) return;
+    track("order.success_viewed", { channel: demoOrder?.paymentChannel ?? null, total_rupiah: demoOrder?.amountRupiah ?? null });
+    // Once per order shown, not on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoOrderId]);
 
   if (placedOrder) return <PlacedOrderStatus initial={placedOrder} />;
 

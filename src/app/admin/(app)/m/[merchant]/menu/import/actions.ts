@@ -18,6 +18,8 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { parseMenuDraft, type MenuDraft } from "@/server/menu/draft";
 import { importMenuDraft } from "@/server/menu/import";
+import { trackServer } from "@/server/telemetry/posthog";
+import { aiAssistEnabled, staffActor, trackAiUse } from "@/server/telemetry/staff";
 
 export interface ExtractState {
   error?: string;
@@ -29,9 +31,11 @@ export interface ImportState {
 }
 
 async function requireMenuWriter(slug: string) {
-  const { access } = await requireMerchant(slug);
+  const context = await requireMerchant(slug);
+  const { access } = context;
   if (!hasPermission(access, "menu.write")) return null;
   return {
+    context,
     actor: { merchantId: access.merchantId, membershipId: access.membershipId },
     canSetPrices: hasPermission(access, "menu.price"),
   };
@@ -41,7 +45,7 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
   const writer = await requireMenuWriter(slug);
   if (!writer) return { error: "Akun Anda tidak punya izin mengubah menu." };
   const assistant = getMenuAssistant();
-  if (!assistant) return { error: "AI belum aktif di server ini. Masukkan menu secara manual." };
+  if (!assistant || !(await aiAssistEnabled(writer.context))) return { error: "AI belum aktif di server ini. Masukkan menu secara manual." };
 
   const uploads = formData.getAll("files").filter((value): value is File => value instanceof File && value.size > 0);
   if (uploads.length === 0) return { error: "Pilih foto atau PDF menu." };
@@ -60,12 +64,22 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
   try {
     raw = await assistant.extractMenu(files);
   } catch (error) {
-    if (error instanceof MenuAssistantError) return { error: error.message };
+    if (error instanceof MenuAssistantError) {
+      trackAiUse(writer.context, "extract_menu", { ok: false, reason: "provider" });
+      return { error: error.message };
+    }
     throw error;
   }
   const parsed = parseMenuDraft(raw);
-  if (!parsed.ok) return { error: "AI tidak bisa membaca menu ini. Coba foto yang lebih jelas." };
-  if (parsed.value.dishes.length === 0) return { error: "Tidak ada dish yang terbaca. Pastikan foto berisi menu." };
+  if (!parsed.ok) {
+    trackAiUse(writer.context, "extract_menu", { ok: false, reason: "unreadable" });
+    return { error: "AI tidak bisa membaca menu ini. Coba foto yang lebih jelas." };
+  }
+  if (parsed.value.dishes.length === 0) {
+    trackAiUse(writer.context, "extract_menu", { ok: false, reason: "empty" });
+    return { error: "Tidak ada dish yang terbaca. Pastikan foto berisi menu." };
+  }
+  trackAiUse(writer.context, "extract_menu", { ok: true, dishCount: parsed.value.dishes.length, fileCount: files.length });
   return { draft: parsed.value };
 }
 
@@ -92,6 +106,15 @@ export async function importMenuAction(slug: string, _prev: ImportState, formDat
     }
     throw error;
   }
+  trackServer(
+    "studio.menu_imported",
+    {
+      merchant_id: writer.actor.merchantId,
+      dish_count: parsed.value.dishes.length,
+      category_count: new Set(parsed.value.dishes.map((dish) => dish.category)).size,
+    },
+    staffActor(writer.context),
+  );
   revalidatePath(`/admin/m/${slug}`, "layout");
   redirect(`/admin/m/${slug}/menu`);
 }

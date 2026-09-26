@@ -5,6 +5,7 @@ import { consumeRate } from "@/server/limits";
 import { decodeEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, parseGuestOrderInput, placeGuestOrder } from "@/server/order/place";
+import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
 // Guest checkout: saves the order and sends it to the kitchen. Always reads and writes the database.
 export const dynamic = "force-dynamic";
@@ -35,10 +36,28 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
     const input = parseGuestOrderInput(body);
     const entry = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
     const result = await placeGuestOrder(db, tenantSlug, entry, input);
+    const { order } = result;
+    trackServer(
+      "order.order_saved",
+      {
+        order_id: order.id,
+        merchant_slug: tenantSlug,
+        channel: order.channel,
+        payment_status: order.paymentStatus,
+        item_count: order.items.reduce((sum, item) => sum + item.qty, 0),
+        total_rupiah: order.grandTotal,
+        replay: !result.created,
+      },
+      { distinctId: `anonymous:${order.id}` },
+    );
     return NextResponse.json({ order: result.order, created: result.created }, { status: result.created ? 201 : 200 });
   } catch (error) {
-    if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message, error.details);
+    if (error instanceof GuestOrderError) {
+      trackServer("order.order_refused", { merchant_slug: tenantSlug, error_code: error.code }, systemActor("order"));
+      return problem(error.status, error.code, error.message, error.details);
+    }
     console.error("guest order failed", error);
+    captureServerError(error, { service: "order", tags: { route: "guest_order", merchant_slug: tenantSlug } });
     return problem(500, "server_error", "Pesanan belum terkirim. Coba lagi.");
   }
 }

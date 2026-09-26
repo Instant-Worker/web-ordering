@@ -6,6 +6,7 @@ import { expirePoints, releaseExpiredHolds } from "./points";
 import { reevaluateAllTiers } from "./program";
 import { computeAffinities } from "./recommendations";
 import { expireVouchers, releaseExpiredVoucherHolds } from "./vouchers";
+import { captureServerError } from "@/server/telemetry/posthog";
 
 export interface MaintenanceReport {
   releasedPointHolds: number;
@@ -38,6 +39,7 @@ export async function runCrmMaintenance(db: CrmConn, sender: MessageSender | nul
       return await run();
     } catch (error) {
       console.error(`CRM maintenance step ${name} failed`, error);
+      captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: name } });
       errors.push(`${name}: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
       return fallback;
     }

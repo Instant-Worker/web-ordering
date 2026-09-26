@@ -9,6 +9,7 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "@/server/stores/access";
 import { keepBrandLogoRaster } from "@/server/receipts/template";
 import { processBrandImage, type BrandImageKind } from "./images";
+import { captureServerMessage } from "@/server/telemetry/posthog";
 
 /** Saving a merchant's brand and its images (ADR-023). Reading lives in `./read`. */
 
@@ -184,6 +185,7 @@ export function isBrandImageSlot(value: string): value is BrandImageSlot {
 /** A file nothing points to costs storage, not correctness, so it is logged rather than shown to staff. */
 function warnOrphan(key: string, error: unknown) {
   console.warn("brand image left in storage", { key, error: error instanceof Error ? error.message : String(error) });
+  captureServerMessage("brand image left in storage", { service: "studio", tags: { storage_key: key }, extra: { error: error instanceof Error ? error.message : String(error) } });
 }
 
 async function storeImage(storage: ObjectStorage, prefix: string, file: Uint8Array, kind: BrandImageKind) {

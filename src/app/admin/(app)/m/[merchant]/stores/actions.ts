@@ -29,6 +29,8 @@ import {
 } from "@/server/stores/config";
 import { localClock, type HoursRange } from "@/server/stores/hours";
 import { StoreError, parseTableInput, updateTable } from "@/server/stores/tables";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
@@ -45,23 +47,33 @@ function storeId(formData: FormData): string {
  * validation and access errors into a message on the form, and refreshes the Studio pages.
  */
 async function run(
+  action: StudioAction,
   slug: string,
   permission: string,
   change: (actor: Actor) => Promise<string | void>,
 ): Promise<ActionState> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, permission)) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, permission)) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
   const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
   let destination: string | void;
   try {
     destination = await change(actor);
   } catch (error) {
     if (error instanceof InputError || error instanceof StoreConfigError || error instanceof StoreError) {
+      trackStaffActionRejected(action, context, error instanceof InputError ? "input" : "rule");
       return { error: error.message };
     }
-    if (error instanceof StoreAccessError) return { error: "Toko tidak ditemukan." };
+    if (error instanceof StoreAccessError) {
+      trackStaffActionRejected(action, context, "input");
+      return { error: "Toko tidak ditemukan." };
+    }
     throw error;
   }
+  trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}`, "layout");
   if (destination) redirect(destination);
   return { saved: Date.now() };
@@ -81,20 +93,20 @@ function readStore(formData: FormData) {
 // ---------------------------------------------------------------- stores
 
 export async function createStoreAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", async (actor) => {
+  return run("store_created", slug, "store.write", async (actor) => {
     const id = await createStore(getDb(), actor, { ...readStore(formData), isActive: true });
     return `/admin/m/${slug}/stores/${id}`;
   });
 }
 
 export async function updateStoreAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", (actor) => updateStore(getDb(), actor, storeId(formData), readStore(formData)));
+  return run("store_updated", slug, "store.write", (actor) => updateStore(getDb(), actor, storeId(formData), readStore(formData)));
 }
 
 // ---------------------------------------------------------------- channels
 
 export async function saveChannelAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", async (actor) => {
+  return run("channel_saved", slug, "store.write", async (actor) => {
     const channel = field(formData, "channel") as OwnChannel;
     if (!OWN_CHANNELS.includes(channel)) throw new InputError("Channel tidak dikenal.");
     const minText = field(formData, "minOrderAmount").replace(/[.\s]/g, "") || "0";
@@ -130,11 +142,11 @@ function readRanges(formData: FormData): HoursRange[] {
 }
 
 export async function saveHoursAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", (actor) => saveStoreHours(getDb(), actor, storeId(formData), readRanges(formData)));
+  return run("hours_saved", slug, "store.write", (actor) => saveStoreHours(getDb(), actor, storeId(formData), readRanges(formData)));
 }
 
 export async function addClosureAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", async (actor) => {
+  return run("closure_added", slug, "store.write", async (actor) => {
     const timezone = field(formData, "timezone") || "Asia/Jakarta";
     const reason = field(formData, "reason").trim().replace(/\s+/g, " ");
     let today: string;
@@ -148,13 +160,13 @@ export async function addClosureAction(slug: string, _prev: ActionState, formDat
 }
 
 export async function removeClosureAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", (actor) => removeStoreClosure(getDb(), actor, storeId(formData), field(formData, "date")));
+  return run("closure_removed", slug, "store.write", (actor) => removeStoreClosure(getDb(), actor, storeId(formData), field(formData, "date")));
 }
 
 const PAUSE_MINUTES = new Set(["30", "60", "120", "240"]);
 
 export async function pauseAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", async (actor) => {
+  return run("store_paused", slug, "store.write", async (actor) => {
     const choice = field(formData, "pause");
     if (choice === "resume") return setStorePause(getDb(), actor, storeId(formData), false, null);
     if (choice === "indefinite") return setStorePause(getDb(), actor, storeId(formData), true, null);
@@ -190,13 +202,13 @@ function readSettings(formData: FormData, keys: readonly SettingKey[], perStore:
 }
 
 export async function saveMerchantSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", (actor) =>
+  return run("merchant_settings_saved", slug, "store.write", (actor) =>
     saveMerchantSettings(getDb(), actor, readSettings(formData, SETTING_FIELDS.map((f) => f.key), false)),
   );
 }
 
 export async function saveStoreSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", async (actor) => {
+  return run("store_settings_saved", slug, "store.write", async (actor) => {
     const version = field(formData, "version");
     if (!/^\d+$/.test(version)) throw new InputError("Muat ulang halaman lalu simpan lagi.");
     const changes = readSettings(formData, STORE_FIELDS.map((f) => f.key), true);
@@ -207,7 +219,7 @@ export async function saveStoreSettingsAction(slug: string, _prev: ActionState, 
 // ---------------------------------------------------------------- tables
 
 export async function updateTableAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run(slug, "store.write", async (actor) => {
+  return run("table_updated", slug, "store.write", async (actor) => {
     const tableId = field(formData, "tableId");
     if (!isUuid(tableId)) throw new InputError("Meja tidak ditemukan.");
     const input = parseTableInput({

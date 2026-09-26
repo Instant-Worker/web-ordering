@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
+import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
 import { LanguageToggle } from "./OrderControls";
@@ -128,11 +129,19 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
     setFailure(null);
     const result = await placeOrder({ customerName, expectedGrandTotal: quote.grandTotal });
     if (result.ok) {
+      const order = result.value;
+      track("order.order_sent", {
+        order_id: order.id,
+        payment_status: order.paymentStatus,
+        item_count: order.items.reduce((sum, item) => sum + item.qty, 0),
+        total_rupiah: order.grandTotal,
+      });
       showToast(copy.orderReceived);
       router.push(`/order/${tenant.slug}/success`);
       return;
     }
     setSending(false);
+    track("order.order_failed", { error_code: result.error.code });
     if (result.error.code === "price_changed" && result.error.details) {
       setQuote(result.error.details as unknown as OrderQuote);
       setPriceChanged(true);
@@ -217,10 +226,10 @@ export function CheckoutExperience() {
       {guestPayment === "counter" || guestPayment === "bill" ? <CounterCheckout payment={guestPayment} /> : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
-        <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => setSelectedChannel(channel)} /></label>; })}</div>
+        <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>
       </section>
-      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" onClick={() => setShowPaymentDemo(true)}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
-      {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => setShowPaymentDemo(false)} /> : null}
+      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" onClick={() => { track("order.payment_opened", { channel: selectedChannel, total_rupiah: total, demo: true }); setShowPaymentDemo(true); }}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
+      {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => { track("order.payment_cancelled", { channel: selectedChannel }); setShowPaymentDemo(false); }} /> : null}
       </>}
     </div>
   );

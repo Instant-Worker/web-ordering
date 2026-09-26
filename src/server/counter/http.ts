@@ -17,6 +17,8 @@ import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull
 import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getBrand } from "@/server/brand/read";
+import { captureServerError, trackServer } from "@/server/telemetry/posthog";
+import { counterActor, deviceProps } from "@/server/telemetry/counter";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
@@ -125,8 +127,9 @@ route("GET", "me", async (env, _params, { device, actor }) => {
     cashier: { membershipId: actor.membershipId, name: actor.fullName, email: actor.email, role: actor.roleName, permissions: [...actor.permissions].sort() },
   });
 });
-route("POST", "auth/logout", async (env, _params, { actor }) => {
+route("POST", "auth/logout", async (env, _params, { device, actor }) => {
   if (actor.sessionId) await signOut(env.db, actor.sessionId, env.now);
+  trackServer("counter.cashier_signed_out", deviceProps(device), counterActor(device, actor));
   return ok({ signedOut: true });
 });
 
@@ -135,11 +138,21 @@ route("GET", "sync/pull", async (env, _params, { device, actor }) => {
   await recordPull(env.db, device, snapshot.cursor, env.request.headers.get("x-app-version"), env.now);
   return ok(snapshot);
 });
-route("POST", "sync/push", async (env, _params, { device }) => {
+route("POST", "sync/push", async (env, _params, { device, actor }) => {
   const body = parse(pushInput, await readBody(env.request));
-  return ok(
-    await pushOfflineCommands(env.db, device, { appVersion: body.appVersion ?? null, commands: body.commands }, { now: env.now, orderBaseUrl: env.orderBaseUrl }),
+  const pushed = await pushOfflineCommands(env.db, device, { appVersion: body.appVersion ?? null, commands: body.commands }, { now: env.now, orderBaseUrl: env.orderBaseUrl });
+  trackServer(
+    "counter.sync_pushed",
+    {
+      ...deviceProps(device),
+      commands: body.commands.length,
+      applied: pushed.results.filter((r) => r.status === "applied").length,
+      rejected: pushed.results.filter((r) => r.status === "rejected").length,
+      app_version: body.appVersion ?? null,
+    },
+    counterActor(device, actor),
   );
+  return ok(pushed);
 });
 route("GET", "sync/rejects", async (env, _params, { device }) => ok(await listOpenRejects(env.db, device)));
 
@@ -225,6 +238,11 @@ function match(method: string, path: string[]): { handler: Handler; params: stri
   return methodMismatch ? "method" : null;
 }
 
+/** The route without ids, so Sentry groups `orders/<uuid>/void` from every order together. */
+function routeLabel(path: string[]): string {
+  return path.map((part) => (/^[0-9a-f-]{36}$/i.test(part) || /^\d{4}-\d{2}-\d{2}$/.test(part) ? ":id" : part)).join("/");
+}
+
 export interface CounterHttpOptions {
   now?: Date;
   orderBaseUrl?: string | null;
@@ -237,13 +255,21 @@ export async function handleCounterRequest(db: Kysely<DB>, request: Request, pat
   try {
     if (key === "devices/pair" && request.method === "POST") {
       const body = parse(object({ pairingCode: string({ max: 20 }), appVersion: optional(string({ max: 40 })) }), await readBody(request));
-      const paired = await pairDevice(db, { pairingCode: body.pairingCode, appVersion: body.appVersion ?? null }, now);
+      const paired = await pairDevice(db, { pairingCode: body.pairingCode, appVersion: body.appVersion ?? null }, now).catch((error: unknown) => {
+        if (error instanceof CounterError) trackServer("counter.pairing_failed", { error_code: error.code }, { distinctId: "anonymous:counter" });
+        throw error;
+      });
+      trackServer("counter.device_paired", { ...deviceProps(paired.device), app_version: body.appVersion ?? null }, counterActor(paired.device));
       return ok(paired);
     }
     if (key === "auth/login" && request.method === "POST") {
       const device = await authenticateDevice(db, deviceToken(request), now);
       const body = parse(object({ email: string({ max: 200 }), password: string({ max: 200 }) }), await readBody(request));
-      const session = await signIn(db, device, body, requestMeta(request), now);
+      const session = await signIn(db, device, body, requestMeta(request), now).catch((error: unknown) => {
+        if (error instanceof CounterError) trackServer("counter.cashier_sign_in_failed", { error_code: error.code }, counterActor(device));
+        throw error;
+      });
+      trackServer("counter.cashier_signed_in", { ...deviceProps(device), role: session.actor.roleName }, counterActor(device, session.actor));
       return ok({
         sessionToken: session.sessionToken,
         expiresAt: session.expiresAt,
@@ -268,6 +294,7 @@ export async function handleCounterRequest(db: Kysely<DB>, request: Request, pat
       return json(error.status, { error: { code: error.code, message: error.message, details: error.details ?? null } });
     }
     console.error("counter api error", { path: key, method: request.method }, error);
+    captureServerError(error, { service: "counter", tags: { route: `${request.method} ${routeLabel(path)}` } });
     return json(500, { error: { code: "server_error", message: "Terjadi kesalahan di server. Coba lagi." } });
   }
 }

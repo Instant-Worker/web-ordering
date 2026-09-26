@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { StudioNav, type StudioNavItem } from "@/components/admin/StudioNav";
+import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { brandCssVars } from "@/lib/brand/palette";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -11,7 +12,7 @@ export default async function MerchantLayout({
   params,
 }: Readonly<{ children: React.ReactNode; params: Promise<{ merchant: string }> }>) {
   const { merchant: slug } = await params;
-  const { access } = await requireMerchant(slug);
+  const { user, access } = await requireMerchant(slug);
   const base = `/admin/m/${slug}`;
   const items: StudioNavItem[] = [{ href: `${base}/setup`, label: "Mulai", icon: "setup" }];
   if (hasPermission(access, "menu.read")) items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
@@ -42,6 +43,7 @@ export default async function MerchantLayout({
 
   return (
     <div className="studio-shell" style={style}>
+      <StudioTelemetry userId={user.userId} role={access.roleName} merchantId={access.merchantId} merchantSlug={access.merchantSlug} />
       <StudioNav
         merchantName={brand?.name ?? access.merchantName}
         logoUrl={brand?.markUrl ?? null}

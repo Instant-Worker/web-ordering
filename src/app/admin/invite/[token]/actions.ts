@@ -7,6 +7,7 @@ import { getCurrentUser, requestMeta, setSessionCookie } from "@/server/auth/ses
 import { getDb } from "@/server/db/client";
 import { consumeRate } from "@/server/limits";
 import { StaffError, acceptInvite } from "@/server/staff/staff";
+import { trackServer } from "@/server/telemetry/posthog";
 
 export interface AcceptState {
   error?: string;
@@ -35,6 +36,7 @@ export async function acceptWithNewAccount(token: string, _state: AcceptState, f
   }
   const session = await createSession(db, result.userId, meta);
   await setSessionCookie(session.token, session.expiresAt);
+  trackServer("studio.invite_accepted", { new_account: true }, { distinctId: result.userId });
   redirect(`/admin/m/${result.merchantSlug}`);
 }
 
@@ -49,5 +51,6 @@ export async function acceptSignedIn(token: string): Promise<AcceptState> {
     if (error instanceof StaffError) return { error: error.message };
     throw error;
   }
+  trackServer("studio.invite_accepted", { new_account: false }, { distinctId: user.userId });
   redirect(`/admin/m/${result.merchantSlug}`);
 }

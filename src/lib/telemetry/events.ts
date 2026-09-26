@@ -1,0 +1,236 @@
+/*
+ * Every analytics event Servana sends to PostHog, with the properties each one carries
+ * (docs/TELEMETRY.md). `track()` in the browser and on the server only accept names from here, so an
+ * event cannot be renamed or given a property without this file, and the docs, changing too.
+ *
+ * Naming: `<service>.<object>_<past-tense verb>`. Services: order (guest pages), studio (merchant
+ * staff), counter (cashier app), crm, pos (ESB and other POS pushes). Ids are uuids; money is
+ * integer rupiah. No property may hold a person's name, phone number, email or free text they typed.
+ */
+
+import type { PaymentChannel, ServiceMode } from "@/types/ordering";
+
+export type TelemetryService = "order" | "studio" | "counter" | "crm" | "pos" | "platform";
+
+/** How a guest reached the menu: a table's QR code, or a store link (takeaway QR, plain menu link). */
+export type OrderEntryKind = "table" | "store";
+/** Where a guest opened a dish from. */
+export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing";
+
+interface CartLineProps {
+  dish_id: string;
+  dish_name: string;
+  quantity: number;
+  unit_price_rupiah: number;
+  customization_count: number;
+  has_note: boolean;
+}
+
+interface CartTotals {
+  line_count: number;
+  item_count: number;
+  subtotal_rupiah: number;
+}
+
+/** Every Studio or CRM change made from a Studio form. */
+export interface StaffActionProps {
+  merchant_id: string;
+  store_id?: string;
+  /** The row the change is about (dish, store, voucher…), when there is one. */
+  entity_id?: string;
+  role?: string | null;
+}
+
+/** Every Counter command, online or replayed from the offline queue. */
+export interface CounterCommandProps {
+  merchant_id: string;
+  store_id: string;
+  device_id: string;
+  offline: boolean;
+  /** The command as the Counter API names it, e.g. `order.create`. */
+  command: string;
+  channel?: string;
+  item_count?: number;
+  amount_rupiah?: number;
+  method?: string;
+  kind?: string;
+  outcome?: string;
+  status?: string;
+  movement_type?: string;
+  error_code?: string;
+  reprint?: boolean;
+}
+
+export type EventCatalog = {
+  // ------------------------------------------------------------------ Servana Order (browser)
+  "order.visit_started": { entry: OrderEntryKind; service_mode: ServiceMode | null; locale: string; dish_count: number; category_count: number };
+  "order.dish_viewed": { dish_id: string; dish_name: string; category_id: string; price_rupiah: number; available: boolean; source: DishOpenSource };
+  "order.customization_selected": { dish_id: string; group_id: string; option_id: string; selected: boolean };
+  /** The guest pressed add but a required choice is missing. */
+  "order.dish_add_blocked": { dish_id: string; missing_group_count: number };
+  "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };
+  "order.cart_item_removed": { dish_id: string; quantity: number; method: "quick" | "cart" };
+  "order.cart_quantity_changed": { dish_id: string; from: number; to: number };
+  "order.cart_viewed": CartTotals;
+  "order.menu_searched": { query_length: number; result_count: number };
+  "order.category_jumped": { category_id: string };
+  "order.service_mode_changed": { from: ServiceMode | null; to: ServiceMode };
+  "order.language_changed": { from: string; to: string };
+  "order.motion_toggled": { paused: boolean };
+  "order.checkout_started": CartTotals;
+  "order.payment_channel_selected": { channel: PaymentChannel };
+  "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
+  "order.payment_completed": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
+  "order.payment_cancelled": { channel: PaymentChannel };
+  /** The server saved a guest order paid at the cashier or on a table's open bill. */
+  "order.order_sent": { order_id: string; payment_status: string; item_count: number; total_rupiah: number };
+  /** The server refused the order (closed, sold out, price changed…) or could not be reached. */
+  "order.order_failed": { error_code: string };
+  "order.success_viewed": { channel: PaymentChannel | null; total_rupiah: number | null; payment_status?: string };
+  // Servana Order (server)
+  "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
+  "order.order_refused": { merchant_slug: string; error_code: string };
+
+  // ------------------------------------------------------------------ Servana Studio (server)
+  "studio.signed_in": { method: "password" };
+  "studio.sign_in_failed": { reason: "missing" | "invalid" | "locked" };
+  "studio.signed_out": Record<string, never>;
+  "studio.merchant_signed_up": { merchant_id: string };
+  "studio.sign_up_failed": { reason: "missing" | "invalid" | "rate_limited" | "email_taken" };
+  "studio.action_denied": StaffActionProps & { action: StudioAction | CrmAction };
+  "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
+  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
+  "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
+  "studio.invite_accepted": { new_account: boolean };
+} & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents;
+
+/** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */
+export const STUDIO_ACTIONS = [
+  // menu
+  "category_created", "category_renamed", "category_deleted", "category_moved",
+  "dish_created", "dish_updated", "dish_deleted",
+  "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_moved",
+  "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
+  "suggested_group_added", "store_prices_saved",
+  "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
+  "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
+  // stores, channels, tables
+  "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
+  "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
+  "tables_added", "table_qr_rotated",
+  // devices and printers
+  "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
+  "printer_saved", "printer_removed", "printer_routes_saved",
+  // charges and payments
+  "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
+  "merchant_payment_methods_saved", "store_payment_methods_saved",
+  // brand
+  "brand_saved", "brand_image_saved", "store_cover_saved",
+  "receipt_template_saved", "receipt_image_uploaded",
+  // staff and roles
+  "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
+  "role_created", "role_updated", "role_deleted",
+] as const;
+export type StudioAction = (typeof STUDIO_ACTIONS)[number];
+type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
+
+/** CRM changes made in Studio: `crm.<action>`, all with {@link StaffActionProps}. */
+export const CRM_ACTIONS = [
+  "program_saved", "tiers_saved", "voucher_program_saved", "voucher_issued", "voucher_voided", "points_adjusted",
+  "customer_profile_updated", "customer_consent_changed", "customer_erased",
+  "segment_saved", "segment_deleted", "template_saved",
+  "campaign_saved", "campaign_scheduled", "campaign_cancelled",
+  "automation_saved", "automation_toggled",
+  "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
+] as const;
+export type CrmAction = (typeof CRM_ACTIONS)[number];
+type CrmActionEvents = { [A in CrmAction as `crm.${A}`]: StaffActionProps };
+
+/** Counter commands (docs/COUNTER_API.md) and the event each one records when it is applied. */
+export const COUNTER_COMMAND_EVENTS = {
+  "shift.open": "counter.shift_opened",
+  "shift.close": "counter.shift_closed",
+  "cash_movement.create": "counter.cash_moved",
+  "order.create": "counter.order_created",
+  "order.void_items": "counter.items_voided",
+  "order.discount": "counter.discount_applied",
+  "order.remove_discount": "counter.discount_removed",
+  "order.cancel": "counter.order_cancelled",
+  "payment.create": "counter.payment_taken",
+  "table_session.open": "counter.table_opened",
+  "table_session.move": "counter.table_moved",
+  "table_session.request_bill": "counter.bill_requested",
+  "table_session.close": "counter.table_closed",
+  "kitchen.update": "counter.kitchen_status_changed",
+  "stock.movement": "counter.stock_moved",
+  "stock.count": "counter.stock_counted",
+  "stock.settings": "counter.stock_settings_saved",
+  "print.kitchen": "counter.kitchen_tickets_printed",
+  "print.document": "counter.document_printed",
+  "print.claim": "counter.print_job_claimed",
+  "print.status": "counter.print_job_reported",
+  "print.resolve": "counter.print_job_resolved",
+  "print.record": "counter.offline_print_recorded",
+  "store.update": "counter.store_updated",
+  "dish.availability": "counter.dish_availability_changed",
+  "printer.save": "counter.printer_saved",
+  "printer.routes": "counter.printer_routes_saved",
+  "day.close": "counter.day_closed",
+} as const;
+export type CounterCommandType = keyof typeof COUNTER_COMMAND_EVENTS;
+type CounterCommandEvents = { [C in CounterCommandType as (typeof COUNTER_COMMAND_EVENTS)[C]]: CounterCommandProps };
+
+interface CounterDeviceProps {
+  merchant_id: string;
+  store_id: string;
+  device_id: string;
+}
+
+/** Counter tabs, plus the pairing and sign-in gates. */
+export type CounterScreen = "sell" | "orders" | "tables" | "prints" | "shift" | "pair" | "signin";
+
+type CounterEvents = CounterCommandEvents & {
+  "counter.command_rejected": CounterCommandProps & { error_code: string };
+  "counter.device_paired": CounterDeviceProps & { app_version: string | null };
+  "counter.pairing_failed": { error_code: string };
+  "counter.cashier_signed_in": CounterDeviceProps & { role: string };
+  "counter.cashier_sign_in_failed": { error_code: string };
+  "counter.cashier_signed_out": CounterDeviceProps;
+  "counter.sync_pushed": CounterDeviceProps & { commands: number; applied: number; rejected: number; app_version: string | null };
+  // browser, inside the Counter app
+  "counter.screen_viewed": { screen: CounterScreen };
+  "counter.connection_changed": { online: boolean };
+};
+
+type SystemEvents = {
+  "crm.tick_completed": {
+    relayed: number;
+    relay_failed: number;
+    released_point_holds: number;
+    released_voucher_holds: number;
+    expired_points: number;
+    expired_vouchers: number;
+    campaigns_run: number;
+    campaign_messages: number;
+    automation_messages: number;
+    sent: number;
+    failed: number;
+    nightly_merchants: number;
+    failed_steps: number;
+  };
+  "crm.tick_skipped": { reason: "flag_off" };
+  "pos.order_pushed": { order_id: string; provider: string; attempt: number };
+  "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };
+};
+
+export type TelemetryEvent = keyof EventCatalog;
+export type EventProps<E extends TelemetryEvent> = EventCatalog[E];
+
+/** The service an event belongs to, from its prefix. */
+export function serviceOf(event: TelemetryEvent): TelemetryService {
+  return event.slice(0, event.indexOf(".")) as TelemetryService;
+}
+
+export function counterCommandEvent(type: string): (typeof COUNTER_COMMAND_EVENTS)[CounterCommandType] | null {
+  return Object.hasOwn(COUNTER_COMMAND_EVENTS, type) ? COUNTER_COMMAND_EVENTS[type as CounterCommandType] : null;
+}

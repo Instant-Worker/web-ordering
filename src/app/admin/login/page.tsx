@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
+import { StudioSignedOut } from "@/components/admin/StudioTelemetry";
 import { safeNext } from "@/server/auth/next";
 import { LoginForm } from "./LoginForm";
 
@@ -12,6 +13,7 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
 
   return (
     <main className="admin-auth">
+      <StudioSignedOut />
       <section
         className="admin-card studio-auth-card"
         aria-labelledby="login-title"

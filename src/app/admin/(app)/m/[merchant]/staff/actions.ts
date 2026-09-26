@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import {
@@ -20,44 +20,59 @@ import {
   updateMember,
   updateRole,
 } from "@/server/staff/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 const all = (formData: FormData, name: string) => formData.getAll(name).map(String);
 
-async function actorFor(slug: string): Promise<Actor | null> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "staff.manage")) return null;
-  return { merchantId: access.merchantId, membershipId: access.membershipId };
+async function actorFor(action: StudioAction, slug: string): Promise<{ actor: Actor; context: MerchantContext } | null> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "staff.manage")) {
+    trackStaffActionDenied(action, context);
+    return null;
+  }
+  return { actor: { merchantId: access.merchantId, membershipId: access.membershipId }, context };
 }
 
 /** One staff change: checks the permission and turns a refusal into a message on the form. */
-async function run(slug: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
-  const actor = await actorFor(slug);
-  if (!actor) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+async function run(action: StudioAction, slug: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
+  const staff = await actorFor(action, slug);
+  if (!staff) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   try {
-    await change(actor);
+    await change(staff.actor);
   } catch (error) {
-    if (error instanceof StaffError) return { error: error.message };
+    if (error instanceof StaffError) {
+      trackStaffActionRejected(action, staff.context, "rule");
+      return { error: error.message };
+    }
     throw error;
   }
+  trackStaffAction("studio", action, staff.context);
   revalidatePath(`/admin/m/${slug}/staff`, "layout");
   return { saved: Date.now() };
 }
 
 /** Invite changes that hand back a link, shown once. */
 async function runLink(
+  action: StudioAction,
   slug: string,
   email: string,
   change: (actor: Actor) => Promise<{ token: string; expiresAt: Date }>,
 ): Promise<InviteLinkState> {
-  const actor = await actorFor(slug);
-  if (!actor) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  const staff = await actorFor(action, slug);
+  if (!staff) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   try {
-    const { token, expiresAt } = await change(actor);
+    const { token, expiresAt } = await change(staff.actor);
+    trackStaffAction("studio", action, staff.context);
     revalidatePath(`/admin/m/${slug}/staff`, "layout");
     return { link: { path: `/admin/invite/${token}`, email, expiresAt: expiresAt.toISOString() }, saved: Date.now() };
   } catch (error) {
-    if (error instanceof StaffError) return { error: error.message };
+    if (error instanceof StaffError) {
+      trackStaffActionRejected(action, staff.context, "rule");
+      return { error: error.message };
+    }
     throw error;
   }
 }
@@ -76,19 +91,19 @@ export async function inviteAction(slug: string, _state: InviteLinkState, formDa
     if (error instanceof StaffError) return { error: error.message };
     throw error;
   }
-  return runLink(slug, input.email, (actor) => createInvite(getDb(), actor, input));
+  return runLink("staff_invited", slug, input.email, (actor) => createInvite(getDb(), actor, input));
 }
 
 export async function renewInviteAction(slug: string, _state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
-  return runLink(slug, field(formData, "email"), (actor) => renewInvite(getDb(), actor, field(formData, "inviteId")));
+  return runLink("staff_invite_renewed", slug, field(formData, "email"), (actor) => renewInvite(getDb(), actor, field(formData, "inviteId")));
 }
 
 export async function revokeInviteAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, (actor) => revokeInvite(getDb(), actor, field(formData, "inviteId")));
+  return run("staff_invite_revoked", slug, (actor) => revokeInvite(getDb(), actor, field(formData, "inviteId")));
 }
 
 export async function updateMemberAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, (actor) =>
+  return run("staff_member_updated", slug, (actor) =>
     updateMember(getDb(), actor, field(formData, "membershipId"), {
       roleId: field(formData, "roleId"),
       storeIds: formData.get("allStores") === "on" ? null : all(formData, "storeIds"),
@@ -97,7 +112,7 @@ export async function updateMemberAction(slug: string, _state: ActionState, form
 }
 
 export async function memberActiveAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, (actor) => setMemberActive(getDb(), actor, field(formData, "membershipId"), field(formData, "active") === "true"));
+  return run("staff_member_active_changed", slug, (actor) => setMemberActive(getDb(), actor, field(formData, "membershipId"), field(formData, "active") === "true"));
 }
 
 function readRole(formData: FormData) {
@@ -109,13 +124,13 @@ function readRole(formData: FormData) {
 }
 
 export async function createRoleAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, (actor) => createRole(getDb(), actor, readRole(formData)));
+  return run("role_created", slug, (actor) => createRole(getDb(), actor, readRole(formData)));
 }
 
 export async function updateRoleAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, (actor) => updateRole(getDb(), actor, field(formData, "roleId"), readRole(formData)));
+  return run("role_updated", slug, (actor) => updateRole(getDb(), actor, field(formData, "roleId"), readRole(formData)));
 }
 
 export async function deleteRoleAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return run(slug, (actor) => deleteRole(getDb(), actor, field(formData, "roleId")));
+  return run("role_deleted", slug, (actor) => deleteRole(getDb(), actor, field(formData, "roleId")));
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getMenuAssistant } from "@/server/ai/anthropic";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { extractMenuAction, importMenuAction } from "./actions";
 import { MenuImport } from "./MenuImport";
 
@@ -9,7 +10,9 @@ export const metadata = { title: "Import menu · Servana Studio" };
 
 export default async function MenuImportPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireMerchant(slug);
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   const menuHref = `/admin/m/${slug}/menu`;
 
   return (
@@ -21,7 +24,7 @@ export default async function MenuImportPage({ params }: { params: Promise<{ mer
       <h1>Import menu dari foto</h1>
       {!hasPermission(access, "menu.write") ? (
         <p className="admin-error">Akun Anda tidak punya izin mengubah menu.</p>
-      ) : getMenuAssistant() === null ? (
+      ) : !aiEnabled ? (
         <p className="admin-warning">
           AI belum aktif di server ini, jadi menu belum bisa dibaca dari foto. <Link href={menuHref}>Masukkan menu secara
           manual</Link>.

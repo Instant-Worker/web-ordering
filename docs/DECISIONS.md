@@ -151,6 +151,10 @@ What happens next depends on the store's payment timing:
 
 After the transaction commits, the order is queued for the POS push and for kitchen tickets through Counter's `queueKitchenTicketsForOrder`, once per new order. A replay never prints again. Guest orders have `source` `web` or `qr_table`, no device and no cashier. Stock is taken under a row lock, as on Counter. The status page reads the order by its random id through `GET /order/{merchant}/orders/{id}`, scoped to the merchant, and shows only the order number, status, lines and totals.
 
+### ADR-029: Sentry for errors, PostHog for analytics and feature flags
+
+**Status:** accepted (2026-09-26). Every service reports errors to Sentry and product events to PostHog, through one module per side: `src/lib/telemetry/browser.ts` in the browser (Servana Order, Studio pages, the Counter app and its Android WebView) and `src/server/telemetry/` on the server. Events come from one typed catalogue, `src/lib/telemetry/events.ts`, documented in `docs/TELEMETRY.md`; a test fails when code, catalogue and docs drift apart. Both tools are optional: without `NEXT_PUBLIC_SENTRY_DSN`/`SENTRY_DSN` or `NEXT_PUBLIC_POSTHOG_KEY` nothing starts and every call is a no-op, which is how development, CI and tests run. No person's name, phone number, email or typed text is sent: events carry ids, counts, rupiah amounts and enums, a scrubber removes what slips through, Sentry's request bodies, cookies, query strings and stack variables are off, session replay and recording are off, and PostHog autocapture masks all text. Guests stay anonymous; staff are identified by user id only. Merchants and stores are PostHog groups so a flag can target one merchant. Flags always have a code default, used when PostHog is down or slow (1.5 s), so a PostHog outage never changes what guests and staff see. Counter commands are recorded where they are applied (`runCommand`), so online and offline work is counted once each. Native Android crashes need the Sentry Android SDK in the shell; that is tracked with the shell's own work.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
