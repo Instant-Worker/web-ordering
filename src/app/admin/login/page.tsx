@@ -10,9 +10,17 @@ export default async function AdminLoginPage() {
 
   return (
     <main className="admin-auth">
-      <section className="admin-card" aria-labelledby="login-title">
+      <section
+        className="admin-card studio-auth-card"
+        aria-labelledby="login-title"
+      >
+        <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
+          S
+        </span>
         <h1 id="login-title">Masuk ke Servana Studio</h1>
-        <p className="admin-muted">Gunakan email dan password akun staf Anda.</p>
+        <p className="admin-muted">
+          Gunakan email dan password akun staf Anda.
+        </p>
         <LoginForm />
         <p className="admin-muted">
           Belum punya akun? <Link href="/admin/signup">Daftar</Link>

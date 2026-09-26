@@ -742,6 +742,13 @@ export interface ExternalMappings {
   synced_at: Timestamp | null;
 }
 
+export interface FeaturedDishes {
+  dish_id: string;
+  merchant_id: string;
+  sort_order: Generated<number>;
+  store_id: string | null;
+}
+
 export interface IntegrationJobs {
   action: string;
   attempts: Generated<number>;
@@ -1042,6 +1049,14 @@ export interface OrderStatusHistory {
   to_status: string;
 }
 
+export interface PairingRules {
+  id: Generated<string>;
+  merchant_id: string;
+  sort_order: Generated<number>;
+  suggest_category_ids: string[];
+  when_category_id: string;
+}
+
 export interface PaymentMethods {
   code: string;
   display_name: string;
@@ -1086,26 +1101,36 @@ export interface Printers {
   connection: string;
   copies: Generated<number>;
   device_id: string | null;
+  driver: Generated<string>;
   id: Generated<string>;
   is_active: Generated<boolean>;
   name: string;
+  opens_drawer: Generated<boolean>;
   paper_width_mm: Generated<number>;
   role: string;
   store_id: string;
 }
 
 export interface PrintJobs {
+  attempts: Generated<number>;
+  claim_expires_at: Timestamp | null;
+  claimed_at: Timestamp | null;
+  claimed_by_device: string | null;
   created_at: Generated<Timestamp>;
   device_created_at: Timestamp | null;
   device_id: string | null;
   document: Json | null;
   error: string | null;
+  error_code: string | null;
   id: Generated<string>;
   is_reprint: Generated<boolean>;
   order_id: string | null;
   printed_at: Timestamp | null;
   printer_id: string;
   requested_by: string | null;
+  resolution: string | null;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
   shift_id: string | null;
   status: Generated<string>;
   store_id: string;
@@ -1447,6 +1472,7 @@ export interface DB {
   effective_store_settings: EffectiveStoreSettings;
   event_outbox: EventOutbox;
   external_mappings: ExternalMappings;
+  featured_dishes: FeaturedDishes;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integrations: Integrations;
@@ -1466,6 +1492,7 @@ export interface DB {
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;
   orders: Orders;
+  pairing_rules: PairingRules;
   payment_methods: PaymentMethods;
   payments: Payments;
   permissions: Permissions;

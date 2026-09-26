@@ -1,6 +1,6 @@
 # Servana Counter API v1
 
-The Android cashier app (Servana Counter) uses this API. Decisions behind it are in ADR-014 and ADR-017; terms follow `GLOSSARY.md`. Code: `src/server/counter`, mounted at `/api/counter/v1` by `src/app/api/counter/v1/[...path]/route.ts`. Tests: `tests/counter-api.test.ts`.
+The Android cashier app (Servana Counter) uses this API. Decisions behind it are in ADR-014, ADR-017 and ADR-022; terms follow `GLOSSARY.md`. Code: `src/server/counter`, mounted at `/api/counter/v1` by `src/app/api/counter/v1/[...path]/route.ts`. Tests: `tests/counter-api.test.ts`.
 
 ## Conventions
 
@@ -50,7 +50,7 @@ Reads:
 | `GET shifts/current`, `GET shifts/:id` | Shift report with expected cash, payments per method and order totals. |
 | `GET kitchen/items?status=queued,preparing` | Items the kitchen still has to finish, oldest first. |
 | `GET stock`, `GET stock/:dishId/movements` | Stock on hand per tracked dish, and its movements. |
-| `GET print-jobs` | Queued or failed jobs for printers this device drives. |
+| `GET print-jobs` | Jobs for printers this device drives that are not finished: `queued`, `printing`, `failed`, `uncertain`. |
 | `GET store-config`, `GET printers` | Store settings and printers. |
 | `GET reports/day?date=` | The day's report as it would be if closed now; nothing is saved. Needs `report.read`. |
 | `GET day-closings/:date` | The current closed report for a date, or `null`. |
@@ -78,10 +78,12 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST stock/counts` | `stock.count` | `{ id, dishId, countedQty, reason? }` | `stock.manage` |
 | `PATCH stock/:dishId` | `stock.settings` | `{ lowStockAt?, autoSoldOut? }` | `stock.manage` |
 | `POST print-jobs` | `print.document` | `{ kind: receipt\|bill\|table_qr\|shift_report, orderId?, tableSessionId?, tableId?, shiftId?, printerId?, reprint? }` | `table.manage` for `table_qr` |
-| `PATCH print-jobs/:id` | `print.status` | `{ status: printed\|failed, error? }` | |
+| `POST print-jobs/:id/claim` | `print.claim` | none | |
+| `PATCH print-jobs/:id` | `print.status` | `{ attempt, outcome: printed\|failed\|uncertain, errorCode?, error? }` | |
+| `POST print-jobs/:id/resolve` | `print.resolve` | `{ outcome: printed\|reprint\|cancel\|move, printerId? }` | |
 | `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |
 | `POST dishes/:id/availability` | `dish.availability` | `{ isAvailable, channels? }` | `menu.availability` |
-| `PUT printers/:id` | `printer.save` | `{ name, role, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice }` | `store.write` |
+| `PUT printers/:id` | `printer.save` | `{ name, role, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
 | `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }` | `store.write` |
 | `POST day-closings` | `day.close` | `{ businessDate?, note?, allowOpenShifts? }` | `report.close_day` |
 
@@ -120,7 +122,27 @@ A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) o
 
 ### Printing
 
-`printJobs` and `GET print-jobs` return `{ id, type, printer: { connection, address, paperWidthMm, copies, deviceId }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width, prints it, then sends `PATCH print-jobs/:id`. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
+ADR-022 has the reasons, `src/lib/printing` the code the app uses, and `docs/COUNTER_PRINTING.md` how each printer SDK maps onto this contract.
+
+`printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
+
+| Driver | Connections | SDK in the Android shell |
+| --- | --- | --- |
+| `escpos` | `bluetooth`, `lan`, `usb` | Raw ESC/POS: Xprinter, Rongta, Gprinter, Panda and other generic printers |
+| `sunmi` | `sunmi_builtin` | Sunmi printer service (`com.sunmi:printerx`) |
+| `epson` | `lan`, `bluetooth`, `usb` | Epson ePOS SDK for Android |
+| `star` | `lan`, `bluetooth`, `usb` | Star Micronics StarXpand (`com.starmicronics:stario10`) |
+| `imin` | `imin_builtin` | iMin printer library |
+
+Each job goes through these steps, so it is printed once and never lost:
+
+1. Read the printer's status. If it is not ready (no paper, cover open…), show the problem and wait; nothing is claimed.
+2. `POST print-jobs/:id/claim`. The answer is `{ claimed: true, attempt, job }`, or `{ claimed: false, reason, job }` with `reason` `claimed_elsewhere`, `uncertain`, `printed`, `cancelled`. A claim lasts two minutes. Claiming a job this device already holds makes it `uncertain`: the app lost track of it.
+3. Print, then `PATCH print-jobs/:id` with the attempt number and the outcome. `failed` means nothing reached the paper and needs an `errorCode`; the app may try again with a new claim. `uncertain` means the printer may have printed it; the job waits for a person. A report for an old attempt, or after a person decided, is answered `{ applied: false }` and changes nothing.
+4. A job whose claim ran out without a report becomes `uncertain`.
+5. `POST print-jobs/:id/resolve`: for an `uncertain` job, `printed` or `reprint` (queued again with `reprint: true`, so the paper says CETAK ULANG; `printerId` picks another printer). A `queued` or `failed` job can be `move`d to another printer. Any unfinished job can be `cancel`led.
+
+`errorCode` is one of `printer_offline`, `not_found`, `busy`, `timeout`, `disconnected`, `service_disconnected`, `bluetooth_off`, `permission_denied`, `paper_out`, `paper_near_end`, `cover_open`, `cutter_error`, `overheated`, `mechanical_error`, `auto_recover_error`, `unrecoverable_error`, `battery_low`, `wait_removal`, `bad_response`, `memory`, `unsupported`, `invalid_job`, `unknown`. `src/lib/printing/errors.ts` gives each one its Indonesian title, what the cashier should do, and whether the app retries by itself.
 
 ## Offline
 
@@ -146,7 +168,7 @@ Before going offline the app keeps the last `GET sync/pull` snapshot. It can the
 Offline rules:
 
 - An offline order carries the prices the device charged: `unitPrice` on every item and option, plus `offline: { orderSeq, charges, roundingAmount, grandTotal }` worked out with the snapshot's `pricing` for the channel. The server checks that they add up, keeps them, and records how far the current menu would differ (`offlinePriceDiff`). Its number is `<device code>-<orderSeq>`, e.g. `POS-01-0012`.
-- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, ..., isReprint, status }`.
+- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, ..., isReprint, status, errorCode? }`.
 - A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server.
 - Offline payments are cash or standalone EDC only (ADR-014).
 

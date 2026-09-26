@@ -1,0 +1,164 @@
+/*
+ * The documents the Counter API stores in print_jobs.document (src/server/counter/printing.ts builds
+ * them). They cross the network as JSON, so dates are ISO strings and money is integer rupiah.
+ */
+
+export interface StoreHeader {
+  merchantName: string;
+  storeName: string;
+  address: string | null;
+  phone: string | null;
+  footer: string | null;
+}
+
+export interface ReceiptItem {
+  qty: number;
+  name: string;
+  unitPrice: number;
+  lineTotal: number;
+  note: string | null;
+  options: ReceiptItem[];
+}
+
+export interface KitchenItem {
+  /** For an option, per unit of the line above it. */
+  qty: number;
+  name: string;
+  note: string | null;
+  options: KitchenItem[];
+}
+
+export interface DocumentPayment {
+  method: string;
+  amount: number;
+  tendered: number | null;
+  change: number | null;
+  referenceNo: string | null;
+}
+
+export interface DocumentCharge {
+  name: string;
+  amount: number;
+  isInclusive: boolean;
+}
+
+export interface NamedAmount {
+  name: string;
+  amount: number;
+}
+
+export interface ReceiptDocument extends StoreHeader {
+  kind: "receipt";
+  reprint: boolean;
+  orderNo: string;
+  queueNumber: string | null;
+  channel: string;
+  tableCode: string | null;
+  customerName: string | null;
+  cashier: string | null;
+  placedAt: string | null;
+  items: ReceiptItem[];
+  subtotal: number;
+  discounts: NamedAmount[];
+  charges: DocumentCharge[];
+  roundingAmount: number;
+  grandTotal: number;
+  payments: DocumentPayment[];
+  paidTotal: number;
+  outstanding: number;
+}
+
+export interface KitchenTicketDocument {
+  kind: "kitchen_ticket";
+  station: string;
+  reprint: boolean;
+  orderNo: string;
+  queueNumber: string | null;
+  channel: string;
+  tableCode: string | null;
+  customerName: string | null;
+  placedAt: string | null;
+  orderNote: string | null;
+  items: KitchenItem[];
+}
+
+export interface VoidTicketDocument {
+  kind: "void_ticket";
+  orderNo: string;
+  tableCode: string | null;
+  reason: string;
+  voidedBy: string;
+  items: KitchenItem[];
+}
+
+export interface BillDocument extends StoreHeader {
+  kind: "bill";
+  reprint: boolean;
+  tableCode: string;
+  guestCount: number | null;
+  openedAt: string | null;
+  orders: { orderNo: string; items: ReceiptItem[]; discounts: NamedAmount[]; charges: DocumentCharge[]; grandTotal: number }[];
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  grandTotal: number;
+  payments: DocumentPayment[];
+  paidTotal: number;
+  outstanding: number;
+}
+
+export interface TableQrDocument extends StoreHeader {
+  kind: "table_qr";
+  tableCode: string;
+  area: string | null;
+  url: string;
+}
+
+export interface ShiftReportDocument extends StoreHeader {
+  kind: "shift_report";
+  reprint: boolean;
+  shift: {
+    businessDate: string | null;
+    openedBy: { name: string | null };
+    openedAt: string | null;
+    closedAt: string | null;
+    status: string;
+    openingCash: number;
+    cashSales: number;
+    cashIn: number;
+    cashOut: number;
+    expectedCash: number;
+    countedCash: number | null;
+    cashDifference: number | null;
+    orderCount: number;
+    cancelledOrderCount: number;
+    salesTotal: number;
+    discountTotal: number;
+    payments: { name: string; count: number; amount: number }[];
+  };
+}
+
+export type PrintDocument =
+  | ReceiptDocument
+  | KitchenTicketDocument
+  | VoidTicketDocument
+  | BillDocument
+  | TableQrDocument
+  | ShiftReportDocument;
+
+export const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
+  "receipt",
+  "kitchen_ticket",
+  "void_ticket",
+  "bill",
+  "table_qr",
+  "shift_report",
+];
+
+export function isPrintDocument(value: unknown): value is PrintDocument {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    PRINT_DOCUMENT_KINDS.includes((value as { kind?: unknown }).kind as PrintDocument["kind"])
+  );
+}

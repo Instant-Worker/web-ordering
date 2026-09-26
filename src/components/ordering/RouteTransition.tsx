@@ -30,7 +30,7 @@ export function useMotionRouter() {
 export function RouteTransition() {
   const pathname = usePathname();
   const { tenant } = useOrder();
-  const initial = (tenant.shortName || tenant.name).trim().charAt(0).toUpperCase();
+  const initial = (tenant.shortName || tenant.name).trim().charAt(0).toUpperCase() || "S";
 
   useEffect(() => {
     if (prefersReducedMotion()) return;

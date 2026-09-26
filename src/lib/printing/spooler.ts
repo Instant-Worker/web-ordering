@@ -1,0 +1,386 @@
+import {
+  buildPrintRequest,
+  opensDrawer,
+  printThroughShell,
+  type NativePrintOutcome,
+  type PrinterConnection,
+  type PrinterDriver,
+  type PrinterTarget,
+  type ServanaCounterNative,
+} from "./bridge";
+import { isPrintDocument } from "./documents";
+import { printerError, type PrinterErrorCode, type PrinterErrorInfo } from "./errors";
+
+/*
+ * Drives the print jobs of one Counter device (ADR-022). The rules that keep a ticket from being lost
+ * or printed twice:
+ *
+ * 1. A job is claimed on the server before it is printed, so only one device prints it.
+ * 2. Every step is written to a journal on the device before it happens. After a crash, a job that was
+ *    being sent to the printer is reported uncertain, never sent again on its own.
+ * 3. Claims and reports carry an idempotency key kept in the journal, so a retry after a lost answer
+ *    gets the first answer back.
+ * 4. Only a job that surely did not print (failed) is retried by the app. An uncertain job waits for
+ *    the cashier: "it printed" or "print again", and the second copy says CETAK ULANG.
+ * 5. The printer's status is checked before claiming, so a printer without paper is not sent the job.
+ */
+
+export interface SpoolerJob {
+  id: string;
+  type: string;
+  status: "queued" | "printing" | "printed" | "failed" | "uncertain" | "cancelled";
+  isReprint: boolean;
+  document: unknown;
+  attempts: number;
+  errorCode: string | null;
+  error: string | null;
+  claimedByDevice: string | null;
+  printer: {
+    id: string;
+    name: string;
+    driver: string;
+    connection: string;
+    address: string | null;
+    paperWidthMm: number;
+    copies: number;
+    deviceId: string | null;
+    opensDrawer: boolean;
+  };
+}
+
+export type ClaimResult = { claimed: true; attempt: number; job: SpoolerJob } | { claimed: false; reason: string; job: SpoolerJob };
+
+export interface PrintReport {
+  attempt: number;
+  outcome: "printed" | "failed" | "uncertain";
+  errorCode?: PrinterErrorCode;
+  error?: string;
+}
+
+/** The Counter API calls the spooler needs. Each write takes the idempotency key it must reuse on retry. */
+export interface SpoolerApi {
+  listJobs(): Promise<SpoolerJob[]>;
+  claim(jobId: string, idempotencyKey: string): Promise<ClaimResult>;
+  report(jobId: string, report: PrintReport, idempotencyKey: string): Promise<unknown>;
+  resolve(
+    jobId: string,
+    input: { outcome: "printed" | "reprint" | "cancel" | "move"; printerId?: string },
+    idempotencyKey: string,
+  ): Promise<unknown>;
+}
+
+export type JournalEntry =
+  | { jobId: string; stage: "claiming"; claimKey: string; job: SpoolerJob }
+  | { jobId: string; stage: "sending"; attempt: number; job: SpoolerJob }
+  | { jobId: string; stage: "reporting"; attempt: number; reportKey: string; report: PrintReport; job: SpoolerJob };
+
+/** Durable storage on the device; a write must be on disk when the promise resolves. */
+export interface JournalStore {
+  load(): Promise<JournalEntry[]>;
+  save(entry: JournalEntry): Promise<void>;
+  remove(jobId: string): Promise<void>;
+}
+
+export interface SpoolerAlert {
+  jobId: string;
+  printerId: string;
+  printerName: string;
+  jobType: string;
+  kind: "error" | "decision" | "warning";
+  error: PrinterErrorInfo & { code: PrinterErrorCode };
+  detail: string;
+  /** When the app tries again by itself, if it will. */
+  nextRetryAt: number | null;
+}
+
+export interface SpoolerOptions {
+  deviceId: string;
+  api: SpoolerApi;
+  bridge: ServanaCounterNative | null;
+  journal: JournalStore;
+  timeZone: string;
+  /** Payment method names that are cash, for opening the drawer. */
+  cashMethodNames: readonly string[];
+  newId: () => string;
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+/** Waits between automatic retries of a job that did not print: 2 s, 5 s, 10 s, 30 s, then every 60 s. */
+export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 30_000, 60_000] as const;
+/** How often a printer that needs fixing (paper, cover…) is asked whether it is ready again. */
+export const STATUS_POLL_MS = 5_000;
+
+function toTarget(job: SpoolerJob): PrinterTarget {
+  return {
+    driver: job.printer.driver as PrinterDriver,
+    connection: job.printer.connection as PrinterConnection,
+    address: job.printer.address,
+    paperWidthMm: job.printer.paperWidthMm >= 80 ? 80 : 58,
+  };
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export class PrintSpooler {
+  private readonly now: () => number;
+  private readonly setTimer: (fn: () => void, ms: number) => unknown;
+  private readonly clearTimer: (handle: unknown) => void;
+  private readonly alerts = new Map<string, SpoolerAlert>();
+  private readonly retries = new Map<string, { count: number; timer: unknown; pending: boolean }>();
+  private readonly busyPrinters = new Set<string>();
+  private readonly inFlight = new Set<string>();
+  private readonly listeners = new Set<(alerts: SpoolerAlert[]) => void>();
+  private recovered = false;
+  private stopped = false;
+
+  constructor(private readonly opts: SpoolerOptions) {
+    this.now = opts.now ?? Date.now;
+    this.setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    this.clearTimer = opts.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  }
+
+  subscribe(listener: (alerts: SpoolerAlert[]) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.currentAlerts());
+    return () => this.listeners.delete(listener);
+  }
+
+  currentAlerts(): SpoolerAlert[] {
+    const order = { decision: 0, error: 1, warning: 2 } as const;
+    return [...this.alerts.values()].sort((a, b) => order[a.kind] - order[b.kind]);
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const retry of this.retries.values()) this.clearTimer(retry.timer);
+    this.retries.clear();
+  }
+
+  /** Finishes whatever the journal says was under way when the app last stopped. Run once, before sync. */
+  async recover(): Promise<void> {
+    for (const entry of await this.opts.journal.load()) {
+      if (entry.stage === "claiming") {
+        // Nothing reached the printer. If the claim went through, hand the attempt back as failed so the
+        // job is claimed afresh (with a fresh lease) instead of printing on a claim of unknown age.
+        let claim: ClaimResult;
+        try {
+          claim = await this.opts.api.claim(entry.job.id, entry.claimKey);
+        } catch {
+          continue;
+        }
+        if (claim.claimed) {
+          await this.finish(claim.job, claim.attempt, { outcome: "failed", code: "unknown", detail: "Aplikasi tertutup sebelum mencetak." }, false);
+        } else await this.opts.journal.remove(entry.jobId);
+      } else if (entry.stage === "sending") {
+        await this.finish(entry.job, entry.attempt, {
+          outcome: "uncertain",
+          code: "unknown",
+          detail: "Aplikasi tertutup saat mencetak; periksa apakah kertasnya keluar.",
+        });
+      } else {
+        await this.sendReport(entry.job, entry.reportKey, entry.report);
+      }
+    }
+    this.recovered = true;
+  }
+
+  /** Fetches the device's jobs and starts the ones that can print now. Safe to call often. */
+  async sync(): Promise<void> {
+    if (!this.recovered) await this.recover();
+    const jobs = await this.opts.api.listJobs();
+    const open = new Set(jobs.map((j) => j.id));
+    // Alerts for jobs that are finished elsewhere (printed, cancelled, resolved on another device) go away.
+    for (const jobId of [...this.alerts.keys()]) if (!open.has(jobId) && !this.inFlight.has(jobId)) this.clearAlert(jobId);
+
+    for (const job of jobs) {
+      if (job.printer.deviceId && job.printer.deviceId !== this.opts.deviceId) continue;
+      // A retry is already scheduled; its timer starts the job.
+      if (this.retries.get(job.id)?.pending && job.status !== "uncertain") continue;
+      if (job.status === "uncertain") this.setAlert(job, "decision", job.errorCode ?? "unknown", job.error ?? "", null);
+      else if (job.status === "printing" && job.claimedByDevice === this.opts.deviceId && !this.inFlight.has(job.id)) {
+        // This device held it but has no journal entry: claiming again turns it uncertain on the server.
+        void this.start(job);
+      } else if (job.status === "queued" || job.status === "failed") {
+        const policy = job.status === "failed" ? printerError(job.errorCode ?? "unknown").retry : "auto";
+        if (policy === "manual") this.setAlert(job, "error", job.errorCode ?? "unknown", job.error ?? "", null);
+        else void this.start(job);
+      }
+    }
+  }
+
+  /** The cashier taps "Coba lagi" on a job that did not print. */
+  retryNow(job: SpoolerJob): Promise<void> {
+    this.cancelRetry(job.id);
+    return this.start(job);
+  }
+
+  /** The cashier decides on an uncertain or stuck job. */
+  async resolve(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel" | "move", printerId?: string): Promise<void> {
+    this.cancelRetry(job.id);
+    await this.opts.api.resolve(job.id, { outcome, printerId }, this.opts.newId());
+    this.clearAlert(job.id);
+    await this.sync();
+  }
+
+  private async start(job: SpoolerJob): Promise<void> {
+    if (this.stopped || this.inFlight.has(job.id) || this.busyPrinters.has(job.printer.id)) return;
+    this.inFlight.add(job.id);
+    // One job at a time per printer keeps tickets in order.
+    this.busyPrinters.add(job.printer.id);
+    try {
+      if (job.status !== "printing") {
+        const blocked = await this.checkPrinter(job);
+        if (blocked) return;
+      }
+      await this.claimAndPrint(job, this.opts.newId());
+    } finally {
+      this.inFlight.delete(job.id);
+      this.busyPrinters.delete(job.printer.id);
+    }
+  }
+
+  /** Asks the printer for its state first, so a job is not sent to a printer that cannot print it. */
+  private async checkPrinter(job: SpoolerJob): Promise<boolean> {
+    const bridge = this.opts.bridge;
+    if (!bridge) {
+      this.setAlert(job, "error", "unsupported", "Tidak berjalan di aplikasi Servana Counter.", null);
+      return true;
+    }
+    let status;
+    try {
+      status = await bridge.status(toTarget(job));
+    } catch (error) {
+      status = { ready: false, problems: ["unknown" as PrinterErrorCode], detail: errorMessage(error) };
+    }
+    if (status.ready) {
+      const warning = status.problems.find((p) => p === "paper_near_end");
+      if (warning) this.setAlert(job, "warning", warning, "", null);
+      return false;
+    }
+    this.scheduleRetry(job, status.problems[0] ?? "unknown", "");
+    return true;
+  }
+
+  private async claimAndPrint(job: SpoolerJob, claimKey: string): Promise<void> {
+    await this.opts.journal.save({ jobId: job.id, stage: "claiming", claimKey, job });
+    let claim: ClaimResult;
+    try {
+      claim = await this.opts.api.claim(job.id, claimKey);
+    } catch {
+      // No answer: keep the journal entry and try the same claim key on the next sync or restart.
+      return;
+    }
+    if (!claim.claimed) {
+      await this.opts.journal.remove(job.id);
+      if (claim.reason === "uncertain") this.setAlert(claim.job, "decision", claim.job.errorCode ?? "unknown", claim.job.error ?? "", null);
+      else this.clearAlert(job.id);
+      return;
+    }
+
+    const current = claim.job;
+    if (!isPrintDocument(current.document)) {
+      await this.finish(current, claim.attempt, { outcome: "failed", code: "invalid_job", detail: "Isi cetakan tidak dikenali." });
+      return;
+    }
+    const request = buildPrintRequest(current.document, toTarget(current), {
+      copies: current.printer.copies,
+      timeZone: this.opts.timeZone,
+      openDrawer: current.printer.opensDrawer && opensDrawer(current.document, this.opts.cashMethodNames),
+    });
+    await this.opts.journal.save({ jobId: job.id, stage: "sending", attempt: claim.attempt, job: current });
+    const outcome = await printThroughShell(this.opts.bridge, request);
+    await this.finish(current, claim.attempt, outcome);
+  }
+
+  private async finish(job: SpoolerJob, attempt: number, outcome: NativePrintOutcome, retry = true): Promise<void> {
+    const report: PrintReport =
+      outcome.outcome === "printed"
+        ? { attempt, outcome: "printed" }
+        : { attempt, outcome: outcome.outcome, errorCode: outcome.code, error: outcome.detail.slice(0, 300) || undefined };
+    const reportKey = this.opts.newId();
+    await this.opts.journal.save({ jobId: job.id, stage: "reporting", attempt, reportKey, report, job });
+
+    if (outcome.outcome === "printed") {
+      this.clearAlert(job.id);
+      this.cancelRetry(job.id);
+      const warning = outcome.warnings.find((w) => w === "paper_near_end");
+      if (warning) this.setAlert(job, "warning", warning, "", null);
+    } else if (outcome.outcome === "uncertain") {
+      this.cancelRetry(job.id);
+      this.setAlert(job, "decision", outcome.code, outcome.detail, null);
+    } else if (retry) {
+      this.scheduleRetry(job, outcome.code, outcome.detail);
+    }
+    await this.sendReport(job, reportKey, report);
+  }
+
+  private async sendReport(job: SpoolerJob, reportKey: string, report: PrintReport): Promise<void> {
+    try {
+      await this.opts.api.report(job.id, report, reportKey);
+      await this.opts.journal.remove(job.id);
+    } catch {
+      // Kept in the journal and sent again with the same key on the next sync.
+      this.setTimer(() => void this.retryReport(job.id), RETRY_DELAYS_MS[1]);
+    }
+  }
+
+  private async retryReport(jobId: string) {
+    if (this.stopped) return;
+    const entry = (await this.opts.journal.load()).find((e) => e.jobId === jobId);
+    if (entry?.stage === "reporting") await this.sendReport(entry.job, entry.reportKey, entry.report);
+  }
+
+  private scheduleRetry(job: SpoolerJob, code: PrinterErrorCode, detail: string) {
+    const info = printerError(code);
+    this.cancelRetry(job.id, false);
+    if (info.retry === "manual" || this.stopped) {
+      this.setAlert(job, "error", code, detail, null);
+      return;
+    }
+    const count = (this.retries.get(job.id)?.count ?? 0) + 1;
+    const delay =
+      info.retry === "after_fix" ? STATUS_POLL_MS : RETRY_DELAYS_MS[Math.min(count - 1, RETRY_DELAYS_MS.length - 1)];
+    const retryJob: SpoolerJob = { ...job, status: "failed" };
+    const timer = this.setTimer(() => {
+      const retry = this.retries.get(job.id);
+      if (retry) retry.pending = false;
+      void this.start(retryJob);
+    }, delay);
+    this.retries.set(job.id, { count, timer, pending: true });
+    this.setAlert(job, "error", code, detail, this.now() + delay);
+  }
+
+  private cancelRetry(jobId: string, forget = true) {
+    const retry = this.retries.get(jobId);
+    if (retry) {
+      this.clearTimer(retry.timer);
+      retry.pending = false;
+    }
+    if (forget) this.retries.delete(jobId);
+  }
+
+  private setAlert(job: SpoolerJob, kind: SpoolerAlert["kind"], code: string, detail: string, nextRetryAt: number | null) {
+    this.alerts.set(job.id, {
+      jobId: job.id,
+      printerId: job.printer.id,
+      printerName: job.printer.name,
+      jobType: job.type,
+      kind,
+      error: printerError(code),
+      detail,
+      nextRetryAt,
+    });
+    this.emit();
+  }
+
+  private clearAlert(jobId: string) {
+    if (this.alerts.delete(jobId)) this.emit();
+  }
+
+  private emit() {
+    const alerts = this.currentAlerts();
+    for (const listener of this.listeners) listener(alerts);
+  }
+}

@@ -1,6 +1,6 @@
-export function TenantMark({ name, compact = false }: { name: string; compact?: boolean }) {
+export function TenantMark({ compact = false }: { compact?: boolean }) {
   return (
-    <div className={compact ? "tenant-mark tenant-mark--compact" : "tenant-mark"} aria-label={name}>
+    <div className={compact ? "tenant-mark tenant-mark--compact" : "tenant-mark"} aria-hidden="true">
       <span className="tenant-mark__icon" aria-hidden="true">
         <svg viewBox="0 0 64 64" role="presentation">
           <path d="M16 45V18l16 22V18l16 27" />
