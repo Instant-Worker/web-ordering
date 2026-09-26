@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { PRINTER_DRIVERS, type PrinterConnection, type PrinterDriver } from "@/lib/printing/bridge";
 import { printerError } from "@/lib/printing/errors";
+import { isPrinterRole, type PrinterRole } from "@/lib/printing/roles";
 import { registerCounterDevice, resetDevicePairing, revokeDeviceSessions } from "@/server/counter/auth";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
@@ -41,7 +42,7 @@ export interface StoreDevice {
 export interface StorePrinter {
   id: string;
   name: string;
-  role: "receipt" | "kitchen" | "label";
+  role: PrinterRole;
   driver: PrinterDriver;
   connection: PrinterConnection;
   address: string | null;
@@ -169,7 +170,7 @@ export async function listStorePrinters(db: Db, merchantId: string, membershipId
       ])
       .where("store_id", "=", storeId)
       .orderBy("is_active", "desc")
-      .orderBy(sql`case role when 'receipt' then 0 when 'kitchen' then 1 else 2 end`)
+      .orderBy(sql`case role when 'receipt' then 0 when 'receipt_kitchen' then 1 when 'kitchen' then 2 else 3 end`)
       .orderBy("name")
       .execute(),
     db
@@ -407,8 +408,8 @@ function rule<T>(check: () => T): T {
 export function parsePrinterInput(form: Record<string, string | undefined>): PrinterInput {
   const name = (form.name ?? "").trim().replace(/\s+/g, " ");
   if (!name || name.length > 60) throw new DeviceConfigError("Isi nama printer, paling panjang 60 karakter.");
-  const role = form.role as StorePrinter["role"];
-  if (!["receipt", "kitchen", "label"].includes(role)) throw new DeviceConfigError("Pilih fungsi printer.");
+  const role = form.role;
+  if (!isPrinterRole(role)) throw new DeviceConfigError("Pilih fungsi printer.");
   const driver = form.driver as PrinterDriver;
   if (!(PRINTER_DRIVERS as readonly string[]).includes(driver)) throw new DeviceConfigError("Pilih merek atau jenis printer.");
   const paperWidthMm = Number(form.paperWidthMm) as 58 | 80;

@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { canPrintJob, printsKitchen, printsReceipts } from "@/lib/printing/roles";
 import type { DB, Json } from "@/server/db/types";
 import { tableOrderUrl } from "@/server/stores/qr";
 import { requirePermission } from "./auth";
@@ -59,11 +60,11 @@ async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRo
 async function receiptPrinter(ctx: CounterContext, printerId: string | undefined): Promise<PrinterRow> {
   const printers = await storePrinters(ctx.db, ctx.device.storeId);
   const printer = printerId
-    ? printers.find((p) => p.id === printerId)
-    : (printers.find((p) => p.role === "receipt" && p.device_id === ctx.device.id) ??
-      printers.find((p) => p.role === "receipt" && p.device_id === null));
+    ? printers.find((p) => p.id === printerId && printsReceipts(p.role))
+    : (printers.find((p) => printsReceipts(p.role) && p.device_id === ctx.device.id) ??
+      printers.find((p) => printsReceipts(p.role) && p.device_id === null));
   if (!printer) {
-    throw new CounterError("unprocessable", printerId ? "Printer tidak ditemukan." : "Belum ada printer struk untuk perangkat ini.", {
+    throw new CounterError("unprocessable", printerId ? "Printer ini tidak mencetak struk." : "Belum ada printer struk untuk perangkat ini.", {
       reason: "no_printer",
     });
   }
@@ -79,7 +80,7 @@ export async function routeKitchenItems(
   storeId: string,
   items: readonly { id: string; dishId: string }[],
 ): Promise<{ byPrinter: Map<string, string[]>; unrouted: string[] }> {
-  const kitchen = (await storePrinters(db, storeId)).filter((p) => p.role === "kitchen");
+  const kitchen = (await storePrinters(db, storeId)).filter((p) => printsKitchen(p.role));
   const byPrinter = new Map<string, string[]>();
   if (!kitchen.length || !items.length) return { byPrinter, unrouted: items.map((i) => i.id) };
 
@@ -436,7 +437,7 @@ async function expirePrintLeases(db: Kysely<DB>, storeId: string, now: Date) {
 async function lockJob(ctx: CounterContext, jobId: string) {
   const job = await ctx.db
     .selectFrom("print_jobs")
-    .select(["id", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution"])
+    .select(["id", "type", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution"])
     .where("id", "=", jobId)
     .where("store_id", "=", ctx.device.storeId)
     .forUpdate()
@@ -547,6 +548,9 @@ export async function resolvePrintJob(
     if (!input.printerId) throw new CounterError("invalid_input", "printerId: wajib untuk pindah printer");
     const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === input.printerId);
     if (!printer) throw notFound("Printer");
+    if (!canPrintJob(printer.role, job.type)) {
+      throw new CounterError("invalid_input", `Printer ${printer.name} tidak mencetak jenis cetakan ini.`, { reason: "role" });
+    }
     printerId = printer.id;
   }
   const resolved = { resolved_by: ctx.actor.membershipId, resolved_at: ctx.at };
