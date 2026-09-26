@@ -1122,6 +1122,7 @@ export interface Permissions {
 }
 
 export interface Printers {
+  accept_unconfirmed: Generated<boolean>;
   address: string | null;
   connection: string;
   copies: Generated<number>;

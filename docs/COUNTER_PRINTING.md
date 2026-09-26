@@ -44,7 +44,8 @@ interface PrinterSession {
     /**
      * Sends one job (every copy, and the drawer kick when asked) and waits for the SDK's completion signal.
      * Returns Confirmed when the printer confirmed it, NotSent when the SDK refused it before any byte went
-     * out, Unconfirmed otherwise. Throwing counts as Unconfirmed.
+     * out, Written when every byte was written and flushed but this printer has no way to confirm (plain
+     * ESC/POS without a GS ( H answer), Unconfirmed otherwise. Throwing counts as Unconfirmed.
      */
     suspend fun send(job: PrintJob): SendResult
 
@@ -52,11 +53,12 @@ interface PrinterSession {
     suspend fun close()
 }
 
-data class PrintJob(val copies: Int, val escpos: ByteArray, val blocks: List<Block>, val openDrawer: Boolean)
+data class PrintJob(val copies: Int, val escpos: ByteArray, val blocks: List<Block>, val openDrawer: Boolean, val acceptUnconfirmed: Boolean)
 
 sealed class SendResult {
     data class Confirmed(val warnings: List<String> = emptyList()) : SendResult()
     data class NotSent(val code: String, val detail: String) : SendResult()
+    data class Written(val warnings: List<String> = emptyList()) : SendResult()
     data class Unconfirmed(val code: String, val detail: String) : SendResult()
 }
 ```
@@ -69,6 +71,8 @@ sealed class SendResult {
 | `status()` has a blocking problem | `failed` with that problem; nothing is sent |
 | `send` returns `Confirmed` | `printed`, with the warnings |
 | `send` returns `NotSent` | `failed` |
+| `send` returns `Written` and the request has `acceptUnconfirmed: true` | `printed`, with the warnings |
+| `send` returns `Written` and `acceptUnconfirmed` is false | `uncertain` with code `unconfirmed` |
 | `send` returns `Unconfirmed`, throws, or passes `PRINT_TIMEOUT_MS` (60 s) | `uncertain` |
 | Always | `close()` in a `finally` |
 
@@ -96,7 +100,7 @@ The shim defines `window.ServanaCounterNative` at document start, then dispatche
 | `sunmi` | Transaction mode: `lineApi().enableTransMode(true)`, then `printTrans`, which calls `onResult` with 0 | Line mode prints as the data arrives and never confirms, so do not use it. printerx drops the service's `onRaiseException`, so a missing callback within the timeout means `uncertain`. |
 | `star` | `printAsync` returns normally | It fails with `PrintingTimeout` if the printer does not confirm. [A] Where the spooler is supported, `getSpoolJobStatusAsync` gives `PrintSucceeded`. |
 | `imin` | `commitPrinterBuffer` callback `onPrintResult` with 1 (SDK 2.0: 1 is success, 0 is failure) | `PrinterHelper` swallows `RemoteException`, so only the callback counts. |
-| `escpos` | `GS ( H` fn 48: send `1D 28 48 06 00 30 30 d1 d2 d3 d4` after the job. The printer answers `37 22 d1 d2 d3 d4 00` once everything before it has printed. | Supported on Epson TM models, unknown on Xprinter, Rongta and others. Probe at setup: when no answer comes within 3 s, the printer has no confirmation and every finished write is `uncertain`. Alternatively, the store can accept "write and flush succeeded" as `printed` for that printer (a per-printer setting, not built yet). |
+| `escpos` | `GS ( H` fn 48: send `1D 28 48 06 00 30 30 d1 d2 d3 d4` after the job. The printer answers `37 22 d1 d2 d3 d4 00` once everything before it has printed. | Supported on Epson TM models, unknown on Xprinter, Rongta and others. Probe at setup: when no answer comes within 3 s, the printer has no confirmation and `send` returns `Written` once every byte is written and flushed. The printer setting "Anggap tercetak begitu terkirim" (`acceptUnconfirmed`, ADR-027, on by default for ESC/POS) turns that into `printed`; without it the job is `uncertain` and waits for the cashier. The status read before sending still stops a job for a printer without paper or with its cover open. |
 
 ## Status before printing
 

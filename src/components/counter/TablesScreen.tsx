@@ -13,7 +13,7 @@ import { rupiah, timeOf } from "./format";
 
 export function TablesScreen() {
   const { snapshot } = useCounter();
-  const { data, reload } = useResource<SnapshotTable[]>("tables");
+  const { data, reload } = useResource<SnapshotTable[]>("tables", { live: true });
   const tables = data ?? snapshot?.tables ?? null;
   const [openSession, setOpenSession] = useState<string | null>(null);
 
@@ -73,7 +73,7 @@ export function TablesScreen() {
 
 function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const { client, attempt, notify, syncPrints, refresh, snapshot } = useCounter();
-  const { data: session, reload: load } = useResource<TableSessionView>(`table-sessions/${sessionId}`);
+  const { data: session, reload: load } = useResource<TableSessionView>(`table-sessions/${sessionId}`, { live: true });
   const [paying, setPaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;

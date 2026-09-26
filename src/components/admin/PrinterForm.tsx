@@ -18,6 +18,7 @@ export interface PrinterFormValues {
   copies: number;
   isActive: boolean;
   opensDrawer: boolean;
+  acceptUnconfirmed: boolean;
   deviceId: string | null;
 }
 
@@ -70,6 +71,7 @@ const EMPTY: PrinterFormValues = {
   copies: 1,
   isActive: true,
   opensDrawer: false,
+  acceptUnconfirmed: true,
   deviceId: null,
 };
 
@@ -215,6 +217,25 @@ export function PrinterForm({ action, storeId, printer, drivers, devices, canWri
             <input type="checkbox" name="opensDrawer" defaultChecked={start.opensDrawer} disabled={!canWrite} />
             <span className="studio-switch-track" aria-hidden="true" />
             Laci kas terbuka saat struk tunai dicetak
+          </label>
+        )}
+        {driver === "escpos" && (
+          <label className="studio-switch studio-reveal">
+            <input
+              type="checkbox"
+              name="acceptUnconfirmed"
+              defaultChecked={start.acceptUnconfirmed}
+              disabled={!canWrite}
+              aria-describedby={`${key}-unconfirmed-help`}
+            />
+            <span className="studio-switch-track" aria-hidden="true" />
+            <span>
+              Anggap tercetak begitu terkirim
+              <small id={`${key}-unconfirmed-help`} className="studio-switch-help">
+                Kebanyakan printer ESC/POS tidak bisa memberi tahu bahwa kertas sudah keluar. Kalau dimatikan, kasir harus
+                memastikan setiap cetakan.
+              </small>
+            </span>
           </label>
         )}
       </div>

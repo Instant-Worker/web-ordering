@@ -51,6 +51,11 @@ export interface NativePrintRequest extends PrinterTarget {
   escpos: string;
   blocks: Block[];
   openDrawer: boolean;
+  /**
+   * The store counts a job whose bytes were all written and flushed as printed (ADR-027). Only sent as
+   * true for plain ESC/POS printers without a completion signal; see COUNTER_PRINTING.md.
+   */
+  acceptUnconfirmed: boolean;
 }
 
 /**
@@ -114,7 +119,7 @@ export function nativeBridge(): ServanaCounterNative | null {
 export function buildPrintRequest(
   document: PrintDocument,
   target: PrinterTarget,
-  opts: { copies: number; timeZone: string; openDrawer?: boolean },
+  opts: { copies: number; timeZone: string; openDrawer?: boolean; acceptUnconfirmed?: boolean },
 ): NativePrintRequest {
   const blocks = layoutDocument(document, { paperWidthMm: target.paperWidthMm, timeZone: opts.timeZone });
   const openDrawer = Boolean(opts.openDrawer);
@@ -124,6 +129,7 @@ export function buildPrintRequest(
     blocks,
     escpos: toBase64(encodeEscPos(blocks, { paperWidthMm: target.paperWidthMm, openDrawer })),
     openDrawer,
+    acceptUnconfirmed: Boolean(opts.acceptUnconfirmed),
   };
 }
 

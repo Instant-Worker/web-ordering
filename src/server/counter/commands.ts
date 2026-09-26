@@ -368,6 +368,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       isActive: boolean,
       onThisDevice: boolean,
       opensDrawer: optional(boolean),
+      acceptUnconfirmed: optional(boolean),
     }), {
     onlineOnly: true,
     table: "printers",

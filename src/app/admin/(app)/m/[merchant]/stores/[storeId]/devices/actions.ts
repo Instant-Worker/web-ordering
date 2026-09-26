@@ -86,6 +86,7 @@ export async function savePrinterAction(slug: string, _state: ActionState, formD
         copies: field(formData, "copies"),
         isActive: formData.get("isActive") === "on" ? "true" : "false",
         opensDrawer: formData.get("opensDrawer") === "on" ? "true" : "false",
+        acceptUnconfirmed: formData.get("acceptUnconfirmed") === "on" ? "true" : "false",
         deviceId: field(formData, "deviceId"),
       }),
     ),

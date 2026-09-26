@@ -45,6 +45,8 @@ export interface SpoolerJob {
     copies: number;
     deviceId: string | null;
     opensDrawer: boolean;
+    /** Count a job whose bytes were all written as printed; plain ESC/POS printers cannot confirm. */
+    acceptUnconfirmed?: boolean;
   };
 }
 
@@ -107,8 +109,12 @@ export interface SpoolerOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
-/** Waits between automatic retries of a job that did not print: 2 s, 5 s, 10 s, 30 s, then every 60 s. */
-export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 30_000, 60_000] as const;
+/**
+ * Waits between automatic retries of a job that did not print: 1 s, 3 s, 10 s, 30 s, then every 60 s.
+ * The first is short so a ticket still comes out within 5 seconds after one refused connection (a LAN
+ * printer takes one connection at a time, so another device printing is a common cause).
+ */
+export const RETRY_DELAYS_MS = [1_000, 3_000, 10_000, 30_000, 60_000] as const;
 /** How often a printer that needs fixing (paper, cover…) is asked whether it is ready again. */
 export const STATUS_POLL_MS = 5_000;
 
@@ -132,8 +138,10 @@ export class PrintSpooler {
   private readonly busyPrinters = new Set<string>();
   private readonly inFlight = new Set<string>();
   private readonly listeners = new Set<(alerts: SpoolerAlert[]) => void>();
-  private recovered = false;
+  private recovering: Promise<void> | null = null;
   private stopped = false;
+  /** A job was passed over because its printer was busy; look again when the printer is free. */
+  private passedOver = false;
 
   constructor(private readonly opts: SpoolerOptions) {
     this.now = opts.now ?? Date.now;
@@ -183,12 +191,15 @@ export class PrintSpooler {
         await this.sendReport(entry.job, entry.reportKey, entry.report);
       }
     }
-    this.recovered = true;
   }
 
   /** Fetches the device's jobs and starts the ones that can print now. Safe to call often. */
   async sync(): Promise<void> {
-    if (!this.recovered) await this.recover();
+    // Once, even when syncs overlap; a failed recovery runs again on the next sync.
+    await (this.recovering ??= this.recover().catch((error) => {
+      this.recovering = null;
+      throw error;
+    }));
     const jobs = await this.opts.api.listJobs();
     const open = new Set(jobs.map((j) => j.id));
     // Alerts for jobs that are finished elsewhere (printed, cancelled, resolved on another device) go away.
@@ -225,7 +236,11 @@ export class PrintSpooler {
   }
 
   private async start(job: SpoolerJob): Promise<void> {
-    if (this.stopped || this.inFlight.has(job.id) || this.busyPrinters.has(job.printer.id)) return;
+    if (this.stopped || this.inFlight.has(job.id)) return;
+    if (this.busyPrinters.has(job.printer.id)) {
+      this.passedOver = true;
+      return;
+    }
     this.inFlight.add(job.id);
     // One job at a time per printer keeps tickets in order.
     this.busyPrinters.add(job.printer.id);
@@ -238,6 +253,11 @@ export class PrintSpooler {
     } finally {
       this.inFlight.delete(job.id);
       this.busyPrinters.delete(job.printer.id);
+      // The next ticket for this printer starts now, not at the next event or poll.
+      if (this.passedOver && !this.stopped) {
+        this.passedOver = false;
+        void this.sync().catch(() => undefined);
+      }
     }
   }
 
@@ -288,6 +308,7 @@ export class PrintSpooler {
       copies: current.printer.copies,
       timeZone: this.opts.timeZone,
       openDrawer: current.printer.opensDrawer && opensDrawer(current.document, this.opts.cashMethodNames),
+      acceptUnconfirmed: Boolean(current.printer.acceptUnconfirmed),
     });
     await this.opts.journal.save({ jobId: job.id, stage: "sending", attempt: claim.attempt, job: current });
     const outcome = await printThroughShell(this.opts.bridge, request);

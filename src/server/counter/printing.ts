@@ -31,6 +31,7 @@ interface PrinterRow {
   copies: number;
   device_id: string | null;
   opens_drawer: boolean;
+  accept_unconfirmed: boolean;
 }
 
 export interface PrintJobView {
@@ -50,7 +51,7 @@ export interface PrintJobView {
 async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRow[]> {
   return db
     .selectFrom("printers")
-    .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "copies", "device_id", "opens_drawer"])
+    .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "copies", "device_id", "opens_drawer", "accept_unconfirmed"])
     .where("store_id", "=", storeId)
     .where("is_active", "=", true)
     .orderBy("name")
@@ -115,15 +116,33 @@ export async function routeKitchenItems(
   return { byPrinter, unrouted };
 }
 
+/** Who asks for a print: a Counter device and cashier, or the server itself for an order placed elsewhere. */
+interface JobOrigin {
+  db: Kysely<DB>;
+  storeId: string;
+  deviceId: string | null;
+  membershipId: string | null;
+  at: Date;
+}
+
+const originOf = (ctx: CounterContext): JobOrigin => ({
+  db: ctx.db,
+  storeId: ctx.device.storeId,
+  deviceId: ctx.device.id,
+  membershipId: ctx.actor.membershipId,
+  at: ctx.at,
+});
+
 async function insertJob(
-  ctx: CounterContext,
+  ctx: CounterContext | JobOrigin,
   printer: PrinterRow,
   values: { type: string; orderId?: string; tableSessionId?: string; tableId?: string; shiftId?: string; isReprint: boolean; document: unknown },
 ): Promise<PrintJobView> {
-  const job = await ctx.db
+  const origin = "device" in ctx ? originOf(ctx) : ctx;
+  const job = await origin.db
     .insertInto("print_jobs")
     .values({
-      store_id: ctx.device.storeId,
+      store_id: origin.storeId,
       printer_id: printer.id,
       type: values.type,
       order_id: values.orderId ?? null,
@@ -131,10 +150,10 @@ async function insertJob(
       table_id: values.tableId ?? null,
       shift_id: values.shiftId ?? null,
       is_reprint: values.isReprint,
-      requested_by: ctx.actor.membershipId,
-      device_id: ctx.device.id,
+      requested_by: origin.membershipId,
+      device_id: origin.deviceId,
       document: JSON.stringify(values.document) as unknown as Json,
-      created_at: ctx.at,
+      created_at: origin.at,
     })
     .returning(["id", "status", "created_at"])
     .executeTakeFirstOrThrow();
@@ -164,6 +183,7 @@ const printerView = (p: PrinterRow) => ({
   copies: p.copies,
   deviceId: p.device_id,
   opensDrawer: p.opens_drawer,
+  acceptUnconfirmed: p.accept_unconfirmed,
 });
 
 async function header(ctx: CounterContext) {
@@ -258,31 +278,64 @@ async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: b
 
 /** Kitchen tickets for items not printed yet (or all live items on a reprint), one per kitchen printer. */
 export async function printKitchenTickets(ctx: CounterContext, input: { orderId: string; reprint?: boolean }) {
-  const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId);
-  const printed = await ctx.db
+  return kitchenTickets(originOf(ctx), input.orderId, Boolean(input.reprint));
+}
+
+/**
+ * Queues the kitchen tickets of an order placed without a Counter device (Servana Order, a partner app),
+ * in its own transaction. Counter devices at the store hear about the jobs at once (ADR-027) and print
+ * them. Safe to call again for the same order: items already sent to the kitchen are not sent twice.
+ */
+export async function queueKitchenTicketsForOrder(db: Kysely<DB>, input: { storeId: string; orderId: string; at?: Date }) {
+  return db.transaction().execute((trx) =>
+    kitchenTickets({ db: trx, storeId: input.storeId, deviceId: null, membershipId: null, at: input.at ?? new Date() }, input.orderId, false),
+  );
+}
+
+async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boolean) {
+  const order = await getOrder(origin.db, origin.storeId, orderId);
+  const printed = await origin.db
     .selectFrom("order_items")
     .select(["id", "kitchen_printed_at"])
     .where("order_id", "=", order.id)
     .where("depth", "=", 0)
     .execute();
-  const wanted = order.items.filter(
-    (item) => !item.voided && (input.reprint || !printed.find((p) => p.id === item.id)?.kitchen_printed_at),
-  );
-  const { byPrinter, unrouted } = await routeKitchenItems(ctx.db, ctx.device.storeId, wanted);
-  const printers = await storePrinters(ctx.db, ctx.device.storeId);
+  const wanted = order.items.filter((item) => !item.voided && (reprint || !printed.find((p) => p.id === item.id)?.kitchen_printed_at));
+  const { byPrinter, unrouted } = await routeKitchenItems(origin.db, origin.storeId, wanted);
+  let routed = [...new Set([...byPrinter.values()].flat())];
+
+  if (!reprint && routed.length) {
+    // Taking the items and marking them sent is one statement: when two requests for the same order
+    // race (the cashier and the web checkout), the second finds them taken and prints nothing.
+    const taken = await origin.db
+      .updateTable("order_items")
+      .set({ kitchen_printed_at: origin.at })
+      .where("order_id", "=", order.id)
+      .where("id", "in", routed)
+      .where("depth", "=", 0)
+      .where("kitchen_printed_at", "is", null)
+      .returning("id")
+      .execute();
+    const ids = new Set(taken.map((row) => row.id));
+    routed = routed.filter((id) => ids.has(id));
+  }
+  const sending = new Set(routed);
+  const printers = await storePrinters(origin.db, origin.storeId);
 
   const jobs: PrintJobView[] = [];
   for (const [printerId, itemIds] of byPrinter) {
+    const items = wanted.filter((item) => itemIds.includes(item.id) && sending.has(item.id));
+    if (!items.length) continue;
     const printer = printers.find((p) => p.id === printerId)!;
     jobs.push(
-      await insertJob(ctx, printer, {
+      await insertJob(origin, printer, {
         type: "kitchen_ticket",
         orderId: order.id,
-        isReprint: Boolean(input.reprint),
+        isReprint: reprint,
         document: {
           kind: "kitchen_ticket",
           station: printer.name,
-          reprint: Boolean(input.reprint),
+          reprint,
           orderNo: order.orderNo,
           queueNumber: order.queueNumber,
           channel: order.channel,
@@ -290,19 +343,10 @@ export async function printKitchenTickets(ctx: CounterContext, input: { orderId:
           customerName: order.customerName,
           placedAt: order.placedAt,
           orderNote: order.notes,
-          items: kitchenLines(wanted.filter((item) => itemIds.includes(item.id)).map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
+          items: kitchenLines(items.map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
         },
       }),
     );
-  }
-  const sent = [...byPrinter.values()].flat();
-  if (sent.length) {
-    await ctx.db
-      .updateTable("order_items")
-      .set({ kitchen_printed_at: ctx.at })
-      .where("id", "in", sent)
-      .where("kitchen_printed_at", "is", null)
-      .execute();
   }
   return { jobs, unroutedItemIds: unrouted };
 }
@@ -700,6 +744,7 @@ function jobQuery(ctx: Pick<CounterContext, "db" | "device">) {
       "p.copies",
       "p.device_id",
       "p.opens_drawer",
+      "p.accept_unconfirmed",
     ])
     .where("j.store_id", "=", ctx.device.storeId);
 }
@@ -728,6 +773,7 @@ async function jobViews(ctx: Pick<CounterContext, "db" | "device">, filter: (qb:
       copies: row.copies,
       device_id: row.device_id,
       opens_drawer: row.opens_drawer,
+      accept_unconfirmed: row.accept_unconfirmed,
     }),
   }));
 }
