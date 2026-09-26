@@ -22,6 +22,18 @@ ESB publicly describes OMS as enabling external systems to interact with POS in 
 - Keep ESB source IDs alongside normalised records; never use menu labels as identifiers.
 - ESB errors must result in a recoverable customer message and an operator-visible event, never a duplicate payment.
 
+### What is built (fixture only)
+
+ESB is in phase 1 (confirmed 2026-09-26). Until the OMS documentation and sandbox arrive, the adapter runs against a fixture:
+
+- `src/server/pos/types.ts`: the provider-neutral `PosAdapter` and `PosError` (`retryable` says whether a retry can help).
+- `src/server/pos/flatten.ts`: flattens multi-level customizations to ESB's one level. Level-1 choices are always sent with their own code. Deeper choices follow `external_mappings.send_as`: `extra` becomes another modifier on the line, `note` goes into the line note and its price is added to the level-1 modifier above it. Without a mapping, a priced choice is an `extra` and a free one a `note`. Sent totals always equal the order's totals. A missing ESB code stops the push and names every missing dish or option.
+- `src/server/pos/esb/adapter.ts`: `EsbPosAdapter` over an `EsbTransport`. **Assumption:** every path, field name, status value and the idempotency header are placeholders until ESB supplies its contract; only this file changes when it does.
+- `src/server/pos/esb/fixture-transport.ts`: a fake ESB that answers a repeated order with 409 and the first order id, and can be told to fail.
+- `src/server/pos/jobs.ts`: one `integration_jobs` row per order push, keyed by the order id. Only orders that are paid, paid by a partner, on an open bill or pay-at-counter are queued. Network errors, 408, 429 and 5xx retry with backoff (30 s doubling, capped at 30 min) up to 8 attempts; other failures stop at once. A stopped push marks the order `pos_failed` and leaves `payment_status` alone. The order becomes `sent_to_pos` on success.
+
+Still needed from ESB: the HTTP transport (base URL, auth), the real payload and status names, the menu push job, and status updates (webhook or polling).
+
 ## Midtrans Snap
 
 Midtrans is the selected launch payment provider. Snap is the recommended first integration because it provides a hosted, mobile-ready payment interface while the Nostro site retains control over discovery, cart, order review, and confirmation. Midtrans supports the Indonesian methods relevant to this product, including QRIS, GoPay, ShopeePay, DANA, OVO, virtual accounts, cards, and retail outlets; actual availability depends on the merchant account.

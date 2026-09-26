@@ -1,0 +1,243 @@
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { flattenOrderItems, type OrderItemNode } from "./flatten";
+import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type SendAs } from "./types";
+
+/*
+ * Pushing an order to the POS goes through one `integration_jobs` row per order (ARCHITECTURE.md).
+ * The order id is the idempotency key, so a retry after a lost response returns the same POS order.
+ * A failure that can pass on retry is retried with backoff; after MAX_ATTEMPTS, or on a failure no
+ * retry can fix (missing POS code, a 4xx), the job is dead and the order becomes `pos_failed`.
+ * Payment is never touched here: a paid order stays paid (CLAUDE.md, ordering rules).
+ */
+
+export const MAX_ATTEMPTS = 8;
+const PUSH_ORDER = "push_order";
+
+/** Payment states that allow the kitchen to start: paid, paid by an aggregator, open bill, pay at counter. */
+const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter"];
+
+/** 30 s, 1 min, 2 min ... capped at 30 min. */
+export const backoffMs = (attempts: number): number => Math.min(30_000 * 2 ** Math.max(attempts - 1, 0), 30 * 60_000);
+
+export async function loadPosMappings(db: Kysely<DB>, integrationId: string): Promise<PosMappings> {
+  const rows = await db
+    .selectFrom("external_mappings")
+    .select(["entity_type", "entity_id", "external_code", "send_as"])
+    .where("integration_id", "=", integrationId)
+    .where("entity_type", "in", ["dish", "customization_option", "store"])
+    .execute();
+  const mappings = emptyMappings();
+  for (const row of rows) {
+    const mapping = { code: row.external_code, sendAs: row.send_as as SendAs | null };
+    if (row.entity_type === "dish") mappings.dishes.set(row.entity_id, mapping);
+    else if (row.entity_type === "customization_option") mappings.options.set(row.entity_id, mapping);
+    else mappings.stores.set(row.entity_id, mapping);
+  }
+  return mappings;
+}
+
+/** The active POS integration for a store: its own, else the merchant-wide one. Null = no POS. */
+export async function findPosIntegration(db: Kysely<DB>, merchantId: string, storeId: string) {
+  return db
+    .selectFrom("integrations as i")
+    .innerJoin("integration_providers as p", "p.code", "i.provider_code")
+    .select(["i.id", "i.provider_code", "p.capabilities"])
+    .where("i.merchant_id", "=", merchantId)
+    .where("p.category", "=", "pos")
+    .where("i.status", "=", "active")
+    .where((eb) => eb.or([eb("i.store_id", "=", storeId), eb("i.store_id", "is", null)]))
+    .orderBy("i.store_id", (ob) => ob.asc().nullsLast())
+    .executeTakeFirst();
+}
+
+/**
+ * Queues the POS push for an order and returns the job id, or null when the store has no POS.
+ * Calling it again for the same order returns the existing live job.
+ */
+export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise<string | null> {
+  const order = await db
+    .selectFrom("orders")
+    .select(["id", "merchant_id", "store_id", "payment_status", "status"])
+    .where("id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  if (!PUSHABLE_PAYMENT.includes(order.payment_status)) {
+    throw new PosError(`order ${orderId} is ${order.payment_status}; it goes to the POS after payment`, false);
+  }
+  const integration = await findPosIntegration(db, order.merchant_id, order.store_id);
+  if (!integration) return null;
+
+  const existing = await db
+    .selectFrom("integration_jobs")
+    .select("id")
+    .where("integration_id", "=", integration.id)
+    .where("entity_type", "=", "order")
+    .where("entity_id", "=", orderId)
+    .where("action", "=", PUSH_ORDER)
+    .where("status", "!=", "dead")
+    .executeTakeFirst();
+  if (existing) return existing.id;
+
+  const job = await db
+    .insertInto("integration_jobs")
+    .values({ integration_id: integration.id, entity_type: "order", entity_id: orderId, action: PUSH_ORDER })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return job.id;
+}
+
+async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMappings) {
+  const order = await db
+    .selectFrom("orders as o")
+    .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    .selectAll("o")
+    .select("t.code as table_code")
+    .where("o.id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  const rows = await db
+    .selectFrom("order_items")
+    .selectAll()
+    .where("order_id", "=", orderId)
+    .where("voided_at", "is", null)
+    .orderBy("depth")
+    .orderBy("sort_order")
+    .execute();
+
+  const nodes = new Map<string, OrderItemNode>();
+  const roots: OrderItemNode[] = [];
+  for (const row of rows) {
+    const node: OrderItemNode = {
+      id: row.id,
+      dishId: row.dish_id,
+      customizationOptionId: row.customization_option_id,
+      name: row.name_snapshot,
+      qty: row.qty,
+      unitPrice: Number(row.unit_price),
+      lineTotal: Number(row.line_total),
+      note: row.note,
+      children: [],
+    };
+    nodes.set(row.id, node);
+    if (row.parent_order_item_id) nodes.get(row.parent_order_item_id)?.children.push(node);
+    else roots.push(node);
+  }
+
+  const storeCode = mappings.stores.get(order.store_id)?.code;
+  const lines = (() => {
+    try {
+      return flattenOrderItems(roots, mappings);
+    } catch (error) {
+      if (error instanceof PosMappingError && !storeCode) throw new PosMappingError([`store (${order.store_id})`, ...error.missing]);
+      throw error;
+    }
+  })();
+  if (!storeCode) throw new PosMappingError([`store (${order.store_id})`]);
+
+  return {
+    orderId: order.id,
+    orderNo: order.order_no,
+    queueNumber: order.queue_number,
+    storeCode,
+    channel: order.channel,
+    tableCode: order.table_code,
+    customerName: order.customer_name,
+    customerPhone: order.customer_phone,
+    note: order.notes,
+    lines,
+    subtotal: Number(order.subtotal),
+    discountTotal: Number(order.discount_total),
+    chargeTotal: Number(order.charge_total),
+    roundingAmount: Number(order.rounding_amount),
+    grandTotal: Number(order.grand_total),
+    paymentStatus: order.payment_status,
+    placedAt: new Date(order.placed_at).toISOString(),
+  };
+}
+
+async function setOrderStatus(db: Kysely<DB>, orderId: string, from: string[], to: string, note: string) {
+  const current = await db.selectFrom("orders").select("status").where("id", "=", orderId).executeTakeFirstOrThrow();
+  if (!from.includes(current.status)) return;
+  const updated = await db
+    .updateTable("orders")
+    .set({ status: to })
+    .where("id", "=", orderId)
+    .where("status", "=", current.status)
+    .executeTakeFirst();
+  if (Number(updated.numUpdatedRows) > 0) {
+    await db
+      .insertInto("order_status_history")
+      .values({ order_id: orderId, from_status: current.status, to_status: to, actor_type: "pos", note })
+      .execute();
+  }
+}
+
+export type JobOutcome = "succeeded" | "retry" | "dead" | "skipped";
+
+/** Runs one push_order job if it is due. Safe to call from several workers: only one claims it. */
+export async function runOrderPushJob(
+  db: Kysely<DB>,
+  jobId: string,
+  adapter: PosAdapter,
+  now: Date = new Date(),
+): Promise<JobOutcome> {
+  const job = await db
+    .updateTable("integration_jobs")
+    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1) }))
+    .where("id", "=", jobId)
+    .where("action", "=", PUSH_ORDER)
+    .where("status", "in", ["queued", "failed"])
+    .where("next_run_at", "<=", now)
+    .returning(["id", "integration_id", "entity_id", "attempts"])
+    .executeTakeFirst();
+  if (!job) return "skipped";
+
+  let request: Awaited<ReturnType<typeof loadSubmission>> | null = null;
+  try {
+    request = await loadSubmission(db, job.entity_id, await loadPosMappings(db, job.integration_id));
+    const receipt = await adapter.submitOrder(request);
+    await db
+      .updateTable("integration_jobs")
+      .set({
+        status: "succeeded",
+        external_ref: receipt.posOrderId,
+        request: JSON.stringify(request),
+        response: JSON.stringify(receipt),
+        last_error: null,
+      })
+      .where("id", "=", job.id)
+      .execute();
+    await setOrderStatus(db, job.entity_id, ["placed", "pos_failed"], "sent_to_pos", `${adapter.provider} ${receipt.posOrderId}`);
+    return "succeeded";
+  } catch (error) {
+    // An unexpected error (database, bug) is retried; only a PosError can say a retry is pointless.
+    const retryable = error instanceof PosError ? error.retryable : true;
+    const dead = !retryable || job.attempts >= MAX_ATTEMPTS;
+    await db
+      .updateTable("integration_jobs")
+      .set({
+        status: dead ? "dead" : "failed",
+        next_run_at: new Date(now.getTime() + backoffMs(job.attempts)),
+        request: request ? JSON.stringify(request) : null,
+        response: error instanceof PosError && error.detail !== undefined ? JSON.stringify(error.detail) : null,
+        last_error: (error as Error).message,
+      })
+      .where("id", "=", job.id)
+      .execute();
+    if (dead) await setOrderStatus(db, job.entity_id, ["placed"], "pos_failed", (error as Error).message);
+    return dead ? "dead" : "retry";
+  }
+}
+
+/** Ids of push_order jobs that are due, oldest first, for a worker loop. */
+export async function duePushJobs(db: Kysely<DB>, now: Date = new Date(), limit = 20): Promise<string[]> {
+  const rows = await db
+    .selectFrom("integration_jobs")
+    .select("id")
+    .where("action", "=", PUSH_ORDER)
+    .where("status", "in", ["queued", "failed"])
+    .where("next_run_at", "<=", now)
+    .orderBy("next_run_at")
+    .limit(limit)
+    .execute();
+  return rows.map((row) => row.id);
+}
