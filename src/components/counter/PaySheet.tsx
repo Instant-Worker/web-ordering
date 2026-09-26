@@ -1,0 +1,267 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { CounterApiError } from "@/lib/counter/api";
+import { quickCash } from "@/lib/counter/cash";
+import type { PaymentMethod } from "@/lib/counter/types";
+import { useCounter } from "./CounterProvider";
+import { Sheet } from "./Sheet";
+import { IconCheck } from "./icons";
+import { parseRupiah, rupiah } from "./format";
+
+/*
+ * Taking payment at the counter: cash with change, or an EDC card with its approval code, and a split
+ * across several payments until nothing is left. Each payment keeps its id and idempotency key until
+ * the server answers, so a payment whose answer was lost is sent again as the same payment, never as a
+ * second one.
+ */
+
+export type PayTarget = { orderId: string } | { tableSessionId: string };
+
+interface PaymentAnswer {
+  payment: { id: string; amount: number; tendered: number | null; change: number | null };
+  order: { outstanding: number } | null;
+  tableSession: { outstanding: number } | null;
+  /** Why the receipt did not print, when it was asked for and could not be. */
+  printError: string | null;
+}
+
+interface Pending {
+  key: string;
+  body: Record<string, unknown>;
+  method: PaymentMethod;
+}
+
+export function PaySheet({
+  title,
+  due,
+  target: initialTarget,
+  prepare,
+  onClose,
+}: {
+  title: string;
+  due: number;
+  target: PayTarget | null;
+  /** Makes the order the payment is for (first payment of a new cart). Null when it could not. */
+  prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
+  onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
+}) {
+  const { snapshot, client, notify, syncPrints, setOnline } = useCounter();
+  const methods = useMemo(() => snapshot?.paymentMethods ?? [], [snapshot]);
+  const [target, setTarget] = useState(initialTarget);
+  const [outstanding, setOutstanding] = useState(due);
+  const [methodCode, setMethodCode] = useState(methods[0]?.code ?? "");
+  const [split, setSplit] = useState(false);
+  const [amountText, setAmountText] = useState("");
+  const [tenderedText, setTenderedText] = useState("");
+  const [reference, setReference] = useState("");
+  const [paid, setPaid] = useState<{ id: string; name: string; amount: number }[]>([]);
+  const [finished, setFinished] = useState<{ change: number; printError: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef<Pending | null>(null);
+  const [retrying, setRetrying] = useState(false);
+
+  const method = methods.find((m) => m.code === methodCode) ?? methods[0];
+  // Split with nothing typed yet means the rest of the bill.
+  const amount = split && amountText ? Math.min(parseRupiah(amountText), outstanding) : outstanding;
+  const tendered = method?.type === "cash" ? (tenderedText ? parseRupiah(tenderedText) : amount) : 0;
+  const change = method?.type === "cash" ? tendered - amount : 0;
+  const ready = Boolean(method) && amount > 0 && (method?.type === "cash" ? tendered >= amount : reference.trim().length > 0);
+
+  async function send(p: Pending) {
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await client.send<PaymentAnswer>("POST", "payments", p.body, p.key);
+      pending.current = null;
+      setRetrying(false);
+      setOnline(true);
+      const left = answer.order?.outstanding ?? answer.tableSession?.outstanding ?? 0;
+      setPaid((list) => [...list, { id: answer.payment.id, name: p.method.name, amount: answer.payment.amount }]);
+      setOutstanding(left);
+      setAmountText("");
+      setTenderedText("");
+      setReference("");
+      if (left === 0) {
+        setFinished({ change: answer.payment.change ?? 0, printError: answer.printError ?? null });
+      } else {
+        setSplit(true);
+        notify("success", `${rupiah(answer.payment.amount)} diterima. Sisa ${rupiah(left)}.`);
+      }
+      void syncPrints().catch(() => undefined);
+    } catch (e) {
+      if (e instanceof CounterApiError && e.isNetwork) {
+        // Unknown whether it landed: only the same payment may be sent again.
+        setOnline(false);
+        setRetrying(true);
+        setError("Koneksi terputus sebelum ada jawaban. Kirim ulang pembayaran yang sama; tidak akan tercatat dua kali.");
+      } else {
+        pending.current = null;
+        setRetrying(false);
+        setError(e instanceof Error ? e.message : "Pembayaran gagal.");
+        if (e instanceof CounterApiError && typeof e.details?.outstanding === "number") setOutstanding(e.details.outstanding);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pay() {
+    if (!method || !ready) return;
+    let payFor = target;
+    if (!payFor) {
+      if (!prepare) return;
+      setBusy(true);
+      const made = await prepare();
+      setBusy(false);
+      if (!made) return;
+      payFor = made.target;
+      setTarget(made.target);
+      if (made.due !== outstanding) {
+        setOutstanding(made.due);
+        setError(`Total berubah menjadi ${rupiah(made.due)}. Periksa lalu bayar lagi.`);
+        return;
+      }
+    }
+    const body = {
+      id: client.newId(),
+      ...payFor,
+      method: method.code,
+      amount,
+      ...(method.type === "cash" ? { tendered } : { referenceNo: reference.trim() }),
+      printReceipt: amount === outstanding,
+    };
+    pending.current = { key: client.newId(), body, method };
+    await send(pending.current);
+  }
+
+  const close = () => onClose({ paid: finished !== null, target });
+
+  if (finished) {
+    return (
+      <Sheet title={title} onClose={close} footer={<button type="button" className="c-btn c-btn-primary c-btn-xl" onClick={close} data-autofocus>Pesanan baru</button>}>
+        <div className="c-success" role="status">
+          <div className="c-success-mark">
+            <IconCheck />
+          </div>
+          <h3>Lunas</h3>
+          {finished.change > 0 ? (
+            <div className="c-change">
+              <span>Kembalian</span>
+              <span>{rupiah(finished.change)}</span>
+            </div>
+          ) : (
+            <p>Tidak ada kembalian.</p>
+          )}
+          {finished.printError ? (
+            <p className="c-error" role="alert">
+              Struk tidak tercetak: {finished.printError} Cetak dari menu Pesanan setelah printer siap.
+            </p>
+          ) : (
+            <p>Struk dikirim ke printer kasir.</p>
+          )}
+        </div>
+      </Sheet>
+    );
+  }
+
+  const keypad = (digit: string) => {
+    setTenderedText((text) => (digit === "⌫" ? text.slice(0, -1) : (text + digit).replace(/^0+/, "").slice(0, 12)));
+  };
+
+  return (
+    <Sheet
+      title={title}
+      onClose={close}
+      wide
+      footer={
+        <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || (!retrying && !ready)} onClick={() => (retrying && pending.current ? send(pending.current) : pay())}>
+          {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+          {retrying ? "Kirim ulang pembayaran" : `Terima ${rupiah(amount)}`}
+        </button>
+      }
+    >
+      <div className="c-pay">
+        <div className="c-pay-summary">
+          <div className="c-due">
+            <span>{paid.length ? "Sisa tagihan" : "Total tagihan"}</span>
+            <strong aria-live="polite">{rupiah(outstanding)}</strong>
+          </div>
+          {paid.length ? (
+            <ul className="c-paid-list" aria-label="Sudah dibayar">
+              {paid.map((p) => (
+                <li key={p.id}>
+                  <span>{p.name}</span>
+                  <strong>{rupiah(p.amount)}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="c-methods" role="radiogroup" aria-label="Metode bayar">
+            {methods.map((m) => (
+              <button key={m.code} type="button" role="radio" aria-checked={m.code === method?.code} className="c-option" disabled={retrying} onClick={() => setMethodCode(m.code)}>
+                <span className="c-option-name">{m.name}</span>
+              </button>
+            ))}
+          </div>
+          {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}
+          <label className="c-switch">
+            <input type="checkbox" checked={split} disabled={retrying} onChange={(e) => setSplit(e.target.checked)} />
+            Bagi pembayaran (split bill)
+          </label>
+          {split ? (
+            <label className="c-field">
+              <span>Jumlah dibayar sekarang</span>
+              <input className="c-input c-input-big" inputMode="numeric" disabled={retrying} value={amountText ? rupiah(parseRupiah(amountText)) : ""} placeholder={rupiah(outstanding)} onChange={(e) => setAmountText(e.target.value.replace(/\D/g, ""))} />
+            </label>
+          ) : null}
+        </div>
+
+        <div className="c-pay-summary">
+          {method?.type === "cash" ? (
+            <>
+              <label className="c-field">
+                <span>Uang diterima</span>
+                <input className="c-input c-input-big" inputMode="numeric" disabled={retrying} value={tenderedText ? rupiah(parseRupiah(tenderedText)) : ""} placeholder={rupiah(amount)} onChange={(e) => setTenderedText(e.target.value.replace(/\D/g, ""))} />
+              </label>
+              <div className="c-quick" role="group" aria-label="Uang pas dan pecahan">
+                {quickCash(amount).map((value) => (
+                  <button key={value} type="button" className="c-btn c-btn-ghost" disabled={retrying} onClick={() => setTenderedText(String(value))}>
+                    {value === amount ? "Uang pas" : rupiah(value)}
+                  </button>
+                ))}
+              </div>
+              {!split ? (
+                <div className="c-keypad" aria-label="Papan angka">
+                  {["1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0", "⌫"].map((key) => (
+                    <button key={key} type="button" className="c-key" disabled={retrying} onClick={() => keypad(key)} aria-label={key === "⌫" ? "Hapus angka" : key}>
+                      {key}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {tendered > amount ? (
+                <div className="c-change" aria-live="polite">
+                  <span>Kembalian</span>
+                  <span>{rupiah(change)}</span>
+                </div>
+              ) : null}
+              {tendered < amount ? <p className="c-error">Uang diterima kurang {rupiah(amount - tendered)}.</p> : null}
+            </>
+          ) : method ? (
+            <label className="c-field">
+              <span>Kode approval EDC</span>
+              <input className="c-input c-input-big" value={reference} disabled={retrying} maxLength={64} onChange={(e) => setReference(e.target.value)} placeholder="Dari struk mesin EDC" autoComplete="off" />
+            </label>
+          ) : null}
+          {error ? (
+            <p className="c-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </Sheet>
+  );
+}

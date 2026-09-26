@@ -14,7 +14,8 @@
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/db-seed.mts",
     "db:types": "kysely-codegen --env-file .env.local --dialect postgres --out-file src/server/db/types.ts --exclude-pattern schema_migrations",
     "admin:create-user": "tsx --env-file-if-exists=.env.local scripts/admin-create-user.mts",
-    "counter:register-device": "tsx --env-file-if-exists=.env.local scripts/counter-register-device.mts"
+    "counter:register-device": "tsx --env-file-if-exists=.env.local scripts/counter-register-device.mts",
+    "crm:seed-demo": "tsx --env-file-if-exists=.env.local scripts/crm-seed-demo.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
@@ -27,7 +28,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "server-only": "^0.0.1",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
@@ -35,6 +37,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
+    "@types/ws": "^8.18.1",
     "eslint": "^9.38.0",
     "eslint-config-next": "16.3.5",
     "kysely-codegen": "^0.20.0",

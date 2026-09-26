@@ -1,13 +1,61 @@
 "use client";
 
 import { CheckCircle2, ChevronRight, ReceiptText } from "lucide-react";
+import { useEffect, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
+import { fetchOrder } from "@/lib/ordering/guest-order";
+import type { PlacedOrder } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
-export function OrderSuccessExperience() {
-  const { demoOrder, clearDemoOrder, tenant, copy } = useOrder();
+const FINAL = new Set(["completed", "cancelled", "refunded"]);
+const POLL_MS = 10_000;
+
+/** A real order: its number for the cashier, and its status, refreshed while the guest waits. */
+function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
+  const { clearPlacedOrder, tenant, copy } = useOrder();
   const router = useMotionRouter();
+  const [order, setOrder] = useState(initial);
+
+  useEffect(() => {
+    if (FINAL.has(order.status)) return;
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const next = await fetchOrder(tenant.slug, order.id);
+      if (next) setOrder(next);
+    }, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [order.id, order.status, tenant.slug]);
+
+  const onBill = order.paymentStatus === "on_bill";
+  return (
+    <main className="success-screen">
+      <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>
+      <p className="eyebrow">{copy.orderReceived}</p>
+      <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
+      <p className="success-screen__lead">{onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}</p>
+      <section className="success-card" aria-label={copy.yourItems}>
+        <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{copy.orderStatus[order.status] ?? order.status}</strong></div>
+        {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
+        <ul className="success-card__items">
+          {order.items.map((item, index) => (
+            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+          ))}
+        </ul>
+        <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
+      </section>
+      <button className="primary-button" type="button" onClick={() => { clearPlacedOrder(); router.push(`/order/${tenant.slug}/menu`); }}>
+        {copy.newOrder} <ChevronRight size={19} aria-hidden="true" />
+      </button>
+    </main>
+  );
+}
+
+export function OrderSuccessExperience() {
+  const { demoOrder, clearDemoOrder, placedOrder, tenant, copy } = useOrder();
+  const router = useMotionRouter();
+
+  if (placedOrder) return <PlacedOrderStatus initial={placedOrder} />;
 
   if (!demoOrder) {
     return (

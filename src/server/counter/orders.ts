@@ -272,7 +272,7 @@ function offlineTotals(lines: readonly OrderLine[], discount: number, offline: O
   return { subtotal, discountTotal, charges, chargeTotal, roundingAmount: offline.roundingAmount, grandTotal: offline.grandTotal };
 }
 
-async function nextOrderNumber(db: Kysely<DB>, storeId: string, runtime: StoreRuntime, date: string) {
+export async function nextOrderNumber(db: Kysely<DB>, storeId: string, runtime: StoreRuntime, date: string) {
   // With queue_reset = never the counter runs on one fixed key and never starts over.
   const key = runtime.queueReset === "never" ? "2000-01-01" : date;
   const row = await sql<{ n: number }>`SELECT next_queue_number(${storeId}::uuid, ${key}::date) AS n`.execute(db);

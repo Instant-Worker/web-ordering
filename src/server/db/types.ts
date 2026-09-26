@@ -117,6 +117,407 @@ export interface CounterSessions {
   token_hash: string;
 }
 
+export interface CrmAutomations {
+  cooldown_days: Generated<number>;
+  created_at: Generated<Timestamp>;
+  days: Generated<number>;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  merchant_id: string;
+  name: string;
+  template_id: string;
+  trigger: string;
+  voucher_program_id: string | null;
+}
+
+export interface CrmBehaviorEvents {
+  category_id: string | null;
+  customer_id: string | null;
+  dish_id: string | null;
+  event_type: string;
+  id: Generated<Int8>;
+  merchant_id: string;
+  occurred_at: Timestamp;
+  properties: Generated<Json>;
+  received_at: Generated<Timestamp>;
+  search_query: string | null;
+  session_id: string;
+  store_id: string | null;
+}
+
+export interface CrmCampaigns {
+  attribution_days: Generated<number>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  holdout_percent: Generated<number>;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  scheduled_at: Timestamp | null;
+  segment_id: string;
+  started_at: Timestamp | null;
+  status: Generated<string>;
+  template_id: string;
+  voucher_program_id: string | null;
+}
+
+export interface CrmConsents {
+  channel: string;
+  customer_id: string;
+  granted: boolean;
+  id: Generated<Int8>;
+  merchant_id: string;
+  purpose: string;
+  recorded_at: Generated<Timestamp>;
+  recorded_by: string | null;
+  source: string;
+}
+
+export interface CrmCurrentConsents {
+  channel: string | null;
+  customer_id: string | null;
+  granted: boolean | null;
+  merchant_id: string | null;
+  purpose: string | null;
+  recorded_at: Timestamp | null;
+  source: string | null;
+}
+
+export interface CrmCustomerAffinities {
+  customer_id: string;
+  dish_id: string;
+  merchant_id: string;
+  order_count: Generated<number>;
+  score: Numeric;
+  updated_at: Generated<Timestamp>;
+  usual_options: Generated<string[]>;
+}
+
+export interface CrmCustomers {
+  birth_date: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  first_order_at: Timestamp | null;
+  full_name: string | null;
+  id: Generated<string>;
+  last_order_at: Timestamp | null;
+  merchant_id: string;
+  merged_into_id: string | null;
+  order_count: Generated<number>;
+  points_balance: Generated<Int8>;
+  status: Generated<string>;
+  tier_id: string | null;
+  total_spent: Generated<Int8>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmIdentities {
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  id: Generated<string>;
+  kind: string;
+  merchant_id: string;
+  value: string;
+  verified_at: Timestamp | null;
+}
+
+export interface CrmInboundEvents {
+  event_id: string;
+  event_type: string;
+  merchant_id: string;
+  received_at: Generated<Timestamp>;
+  source: string;
+}
+
+export interface CrmItemAffinities {
+  computed_at: Generated<Timestamp>;
+  confidence: Numeric;
+  dish_id: string;
+  lift: Numeric;
+  merchant_id: string;
+  pair_count: number;
+  related_dish_id: string;
+}
+
+export interface CrmMemberTokens {
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  token_hash: string;
+  used_at: Timestamp | null;
+  used_device_id: string | null;
+}
+
+export interface CrmMessages {
+  attempts: Generated<number>;
+  automation_id: string | null;
+  body: string | null;
+  campaign_id: string | null;
+  channel: string;
+  cost: Generated<Int8>;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  dedupe_key: string;
+  error: string | null;
+  id: Generated<string>;
+  merchant_id: string;
+  provider_message_id: string | null;
+  purpose: string;
+  send_after: Generated<Timestamp>;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  suppressed_reason: string | null;
+  template_id: string;
+  to_address: string | null;
+  voucher_id: string | null;
+}
+
+export interface CrmMessageTemplates {
+  approval_status: Generated<string>;
+  body: string;
+  channel: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  provider_template_name: string | null;
+  purpose: string;
+  subject: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmOfferImpressions {
+  added_revenue: Generated<Int8>;
+  customer_id: string | null;
+  dish_id: string;
+  id: Generated<string>;
+  merchant_id: string;
+  offer_rule_id: string | null;
+  outcome: Generated<string>;
+  outcome_at: Timestamp | null;
+  placement: string;
+  reco_source: string;
+  session_id: string | null;
+  shown_at: Generated<Timestamp>;
+  source: string | null;
+  source_order_id: string | null;
+  store_id: string | null;
+}
+
+export interface CrmOfferRules {
+  created_at: Generated<Timestamp>;
+  headline: string;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  merchant_id: string;
+  min_cart_total: Generated<Int8>;
+  name: string;
+  offer_dish_id: string;
+  offer_option_id: string | null;
+  offer_type: string;
+  placements: Generated<string[]>;
+  priority: Generated<number>;
+  sources: string[] | null;
+  special_price: Int8 | null;
+  trigger_category_id: string | null;
+  trigger_dish_id: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmOrderItems {
+  crm_order_id: string;
+  customization_option_id: string | null;
+  depth: Generated<number>;
+  dish_id: string;
+  id: Generated<string>;
+  line_total: Int8;
+  name: string;
+  parent_id: string | null;
+  qty: number;
+  source_item_id: string;
+  unit_price: Int8;
+}
+
+export interface CrmOrders {
+  channel: string;
+  completed_at: Timestamp | null;
+  counted_spend: Generated<Int8>;
+  customer_id: string | null;
+  device_id: string | null;
+  discount_total: Generated<Int8>;
+  earn_multiplier: Numeric | null;
+  grand_total: Generated<Int8>;
+  id: Generated<string>;
+  identified_by: Generated<string>;
+  merchant_id: string;
+  order_no: string;
+  ordered_at: Timestamp;
+  payment_status: string;
+  points_earned: Generated<number>;
+  refunded_amount: Generated<Int8>;
+  source: string;
+  source_order_id: string;
+  status: string;
+  store_id: string;
+  subtotal: Generated<Int8>;
+  synced_at: Generated<Timestamp>;
+}
+
+export interface CrmPointLots {
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  earn_transaction_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  points_earned: number;
+  points_remaining: number;
+}
+
+export interface CrmPointLotUsages {
+  lot_id: string;
+  points: number;
+  transaction_id: string;
+}
+
+export interface CrmPointTransactions {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  crm_order_id: string | null;
+  customer_id: string;
+  hold_expires_at: Timestamp | null;
+  id: Generated<string>;
+  idempotency_key: string;
+  kind: string;
+  merchant_id: string;
+  note: string | null;
+  points: number;
+  posted_at: Timestamp | null;
+  reference: string | null;
+  status: Generated<string>;
+}
+
+export interface CrmPrograms {
+  created_at: Generated<Timestamp>;
+  is_active: Generated<boolean>;
+  max_redeem_percent: Generated<number>;
+  merchant_id: string;
+  min_redeem_points: Generated<number>;
+  nightly_run_at: Timestamp | null;
+  point_value: Generated<Int8>;
+  points_expiry_months: Generated<number>;
+  redeem_requires_verified: Generated<boolean>;
+  spend_per_point: Generated<Int8>;
+  tier_window_months: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmSegmentMembers {
+  customer_id: string;
+  segment_id: string;
+}
+
+export interface CrmSegments {
+  created_at: Generated<Timestamp>;
+  description: string | null;
+  id: Generated<string>;
+  member_count: Generated<number>;
+  merchant_id: string;
+  name: string;
+  refreshed_at: Timestamp | null;
+  rules: Generated<Json>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmTierChanges {
+  changed_at: Generated<Timestamp>;
+  customer_id: string;
+  from_tier_id: string | null;
+  id: Generated<Int8>;
+  merchant_id: string;
+  reason: string;
+  to_tier_id: string | null;
+}
+
+export interface CrmTiers {
+  benefits: string | null;
+  color: Generated<string>;
+  created_at: Generated<Timestamp>;
+  earn_multiplier: Generated<Numeric>;
+  id: Generated<string>;
+  merchant_id: string;
+  min_spend: Int8;
+  name: string;
+  rank: number;
+}
+
+export interface CrmTrackingSessions {
+  anonymous_id: string | null;
+  customer_id: string | null;
+  device_id: string | null;
+  ended_reason: string | null;
+  id: string;
+  identified_by: string | null;
+  last_seen_at: Generated<Timestamp>;
+  merchant_id: string;
+  source: string;
+  started_at: Generated<Timestamp>;
+  store_id: string | null;
+}
+
+export interface CrmVoucherPrograms {
+  channels: string[] | null;
+  created_at: Generated<Timestamp>;
+  discount_type: string;
+  ends_at: Timestamp | null;
+  free_dish_id: string | null;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  max_discount: Int8 | null;
+  merchant_id: string;
+  min_spend: Generated<Int8>;
+  min_tier_rank: Generated<number>;
+  name: string;
+  per_customer_limit: Generated<number>;
+  points_cost: number | null;
+  shared_code: string | null;
+  starts_at: Timestamp | null;
+  store_ids: string[] | null;
+  updated_at: Generated<Timestamp>;
+  usage_limit: number | null;
+  valid_days: Generated<number>;
+  value: Int8;
+}
+
+export interface CrmVoucherRedemptions {
+  committed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  customer_id: string | null;
+  discount_amount: Int8;
+  hold_expires_at: Timestamp | null;
+  id: Generated<string>;
+  merchant_id: string;
+  program_id: string;
+  source_order_id: string;
+  status: Generated<string>;
+  voucher_id: string | null;
+}
+
+export interface CrmVouchers {
+  code: string;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  issued_at: Generated<Timestamp>;
+  issued_by: string | null;
+  merchant_id: string;
+  program_id: string;
+  reason: string;
+  status: Generated<string>;
+  used_at: Timestamp | null;
+}
+
 export interface Customers {
   created_at: Generated<Timestamp>;
   crm_customer_id: string | null;
@@ -322,8 +723,10 @@ export interface EventOutbox {
   attempts: Generated<number>;
   created_at: Generated<Timestamp>;
   id: Generated<Int8>;
+  last_error: string | null;
   merchant_id: string;
   payload: Json;
+  sent_at: Timestamp | null;
   status: Generated<string>;
 }
 
@@ -719,6 +1122,7 @@ export interface Permissions {
 }
 
 export interface Printers {
+  accept_unconfirmed: Generated<boolean>;
   address: string | null;
   connection: string;
   copies: Generated<number>;
@@ -797,6 +1201,27 @@ export interface RateEvents {
   subject: string;
 }
 
+export interface ReceiptImages {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  height: number;
+  id: Generated<string>;
+  merchant_id: string;
+  raster: Buffer;
+  source: string;
+  source_url: string | null;
+  width: number;
+}
+
+export interface ReceiptTemplates {
+  blocks: Json;
+  kind: Generated<string>;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+  version: Generated<number>;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -824,6 +1249,7 @@ export interface RolePermissions {
 }
 
 export interface Roles {
+  description: string | null;
   id: Generated<string>;
   is_system: Generated<boolean>;
   merchant_id: string;
@@ -842,6 +1268,22 @@ export interface SettingsAuditLog {
   record_id: string;
   store_id: string | null;
   table_name: string;
+}
+
+export interface StaffInvites {
+  accepted_at: Timestamp | null;
+  accepted_by: string | null;
+  created_at: Generated<Timestamp>;
+  email: string;
+  expires_at: Timestamp;
+  full_name: string | null;
+  id: Generated<string>;
+  invited_by: string | null;
+  merchant_id: string;
+  revoked_at: Timestamp | null;
+  role_id: string;
+  store_ids: string[] | null;
+  token_hash: string;
 }
 
 export interface StockMovements {
@@ -1051,6 +1493,35 @@ export interface DB {
   charge_rules: ChargeRules;
   counter_commands: CounterCommands;
   counter_sessions: CounterSessions;
+  crm_automations: CrmAutomations;
+  crm_behavior_events: CrmBehaviorEvents;
+  crm_campaigns: CrmCampaigns;
+  crm_consents: CrmConsents;
+  crm_current_consents: CrmCurrentConsents;
+  crm_customer_affinities: CrmCustomerAffinities;
+  crm_customers: CrmCustomers;
+  crm_identities: CrmIdentities;
+  crm_inbound_events: CrmInboundEvents;
+  crm_item_affinities: CrmItemAffinities;
+  crm_member_tokens: CrmMemberTokens;
+  crm_message_templates: CrmMessageTemplates;
+  crm_messages: CrmMessages;
+  crm_offer_impressions: CrmOfferImpressions;
+  crm_offer_rules: CrmOfferRules;
+  crm_order_items: CrmOrderItems;
+  crm_orders: CrmOrders;
+  crm_point_lot_usages: CrmPointLotUsages;
+  crm_point_lots: CrmPointLots;
+  crm_point_transactions: CrmPointTransactions;
+  crm_programs: CrmPrograms;
+  crm_segment_members: CrmSegmentMembers;
+  crm_segments: CrmSegments;
+  crm_tier_changes: CrmTierChanges;
+  crm_tiers: CrmTiers;
+  crm_tracking_sessions: CrmTrackingSessions;
+  crm_voucher_programs: CrmVoucherPrograms;
+  crm_voucher_redemptions: CrmVoucherRedemptions;
+  crm_vouchers: CrmVouchers;
   customers: Customers;
   customization_groups: CustomizationGroups;
   customization_options: CustomizationOptions;
@@ -1098,11 +1569,14 @@ export interface DB {
   promotion_stores: PromotionStores;
   promotions: Promotions;
   rate_events: RateEvents;
+  receipt_images: ReceiptImages;
+  receipt_templates: ReceiptTemplates;
   refund_items: RefundItems;
   refunds: Refunds;
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;
+  staff_invites: StaffInvites;
   stock_movements: StockMovements;
   store_channels: StoreChannels;
   store_closures: StoreClosures;

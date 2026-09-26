@@ -22,6 +22,76 @@ Every `print` call must:
 2. Send all copies as one job and wait for the completion signal.
 3. Time out on its own before the two-minute server lease runs out. 60 seconds is a sensible cap.
 
+## One driver interface
+
+Every printer is driven the same way: connect, read the status, send, close. A driver implements only those four steps for its SDK. The shell's shared `PrintRunner` turns them into `print`, `status` and `openDrawer`, so the one rule above is written once and a new printer is one new class.
+
+```kotlin
+interface PrinterDriver {
+    val name: String                 // "escpos", "sunmi", "epson", "star", "imin"
+    val connections: List<String>    // as DRIVER_CONNECTIONS in bridge.ts
+    suspend fun hasBuiltinPrinter(): Boolean = false
+    suspend fun discover(connection: String, timeoutMs: Long): List<DiscoveredPrinter>
+
+    /** Opens the printer. Throws PrinterException(code) when it cannot; nothing has been sent yet. */
+    suspend fun connect(target: PrinterTarget): PrinterSession
+}
+
+interface PrinterSession {
+    /** Reads the printer's status now. */
+    suspend fun status(): PrinterStatus
+
+    /**
+     * Sends one job (every copy, and the drawer kick when asked) and waits for the SDK's completion signal.
+     * Returns Confirmed when the printer confirmed it, NotSent when the SDK refused it before any byte went
+     * out, Written when every byte was written and flushed but this printer has no way to confirm (plain
+     * ESC/POS without a GS ( H answer), Unconfirmed otherwise. Throwing counts as Unconfirmed.
+     */
+    suspend fun send(job: PrintJob): SendResult
+
+    /** Releases the connection. Called once, always, even after a failure. Never throws. */
+    suspend fun close()
+}
+
+data class PrintJob(val copies: Int, val escpos: ByteArray, val blocks: List<Block>, val openDrawer: Boolean, val acceptUnconfirmed: Boolean)
+
+sealed class SendResult {
+    data class Confirmed(val warnings: List<String> = emptyList()) : SendResult()
+    data class NotSent(val code: String, val detail: String) : SendResult()
+    data class Written(val warnings: List<String> = emptyList()) : SendResult()
+    data class Unconfirmed(val code: String, val detail: String) : SendResult()
+}
+```
+
+`PrintRunner` does the rest, the same way for every driver:
+
+| Step | Result |
+| --- | --- |
+| `connect` throws | `failed` with its code |
+| `status()` has a blocking problem | `failed` with that problem; nothing is sent |
+| `send` returns `Confirmed` | `printed`, with the warnings |
+| `send` returns `NotSent` | `failed` |
+| `send` returns `Written` and the request has `acceptUnconfirmed: true` | `printed`, with the warnings |
+| `send` returns `Written` and `acceptUnconfirmed` is false | `uncertain` with code `unconfirmed` |
+| `send` returns `Unconfirmed`, throws, or passes `PRINT_TIMEOUT_MS` (60 s) | `uncertain` |
+| Always | `close()` in a `finally` |
+
+`status` is `connect`, `status()`, `close()`. `openDrawer` is a `send` with an empty job and `openDrawer = true`. Connections are not kept open between jobs: each print opens and closes its own, so a printer turned off between jobs gives a clean `failed` rather than a stale socket. A driver may keep the SDK's service bound (Sunmi, iMin) as long as `connect` and `close` still mean the same thing to the runner.
+
+Adding a printer: write a `PrinterDriver`, map its SDK errors to codes in `errors.ts` (sections below), add it to `PrinterDrivers.create`, and add its value to `PRINTER_DRIVERS` and `DRIVER_CONNECTIONS` in `bridge.ts`. Nothing on the server or in the Counter screens changes.
+
+The shim defines `window.ServanaCounterNative` at document start, then dispatches the window event `servana-native-ready`.
+
+## Layout blocks
+
+`PrintJob.escpos` is the whole ticket; drivers that send ESC/POS bytes need nothing else. Drivers that build their own commands from `blocks` (Star) must handle every block type in `src/lib/printing/layout.ts`:
+
+| Block | Meaning |
+| --- | --- |
+| `text` | `size` is `small` (Font B: 42 characters on 58 mm, 64 on 80 mm), `normal`, `tall` (double height) or `large` (double width and height). |
+| `rule`, `feed`, `cut`, `qr` | As before. |
+| `image` | A one-colour bitmap from the receipt template (ADR-026): `width` dots (a multiple of 8, at most 384), `height` rows, `data` Base64 of rows packed 8 dots a byte, most significant bit first, 1 = black. Print it centred; ESC/POS sends it as `GS v 0` in bands of 128 rows. A driver that cannot print images leaves the block out rather than failing the job. |
+
 ## Completion signals
 
 | Driver | Confirms "printed" | Note |
@@ -29,8 +99,8 @@ Every `print` call must:
 | `epson` | `onPtrReceive` with `CODE_SUCCESS` (0) | `sendData` returns at once. The result arrives in the callback. |
 | `sunmi` | Transaction mode: `lineApi().enableTransMode(true)`, then `printTrans`, which calls `onResult` with 0 | Line mode prints as the data arrives and never confirms, so do not use it. printerx drops the service's `onRaiseException`, so a missing callback within the timeout means `uncertain`. |
 | `star` | `printAsync` returns normally | It fails with `PrintingTimeout` if the printer does not confirm. [A] Where the spooler is supported, `getSpoolJobStatusAsync` gives `PrintSucceeded`. |
-| `imin` | `commitPrinterBuffer` callback `onPrintResult` with 0 [A] | `PrinterHelper` swallows `RemoteException`, so only the callback counts. |
-| `escpos` | `GS ( H` fn 48: send `1D 28 48 06 00 30 30 d1 d2 d3 d4` after the job. The printer answers `37 22 d1 d2 d3 d4 00` once everything before it has printed. | Supported on Epson TM models, unknown on Xprinter, Rongta and others. Probe at setup: when no answer comes within 3 s, the printer has no confirmation and every finished write is `uncertain`. Alternatively, the store can accept "write and flush succeeded" as `printed` for that printer (a per-printer setting, not built yet). |
+| `imin` | `commitPrinterBuffer` callback `onPrintResult` with 1 (SDK 2.0: 1 is success, 0 is failure) | `PrinterHelper` swallows `RemoteException`, so only the callback counts. |
+| `escpos` | `GS ( H` fn 48: send `1D 28 48 06 00 30 30 d1 d2 d3 d4` after the job. The printer answers `37 22 d1 d2 d3 d4 00` once everything before it has printed. | Supported on Epson TM models, unknown on Xprinter, Rongta and others. Probe at setup: when no answer comes within 3 s, the printer has no confirmation and `send` returns `Written` once every byte is written and flushed. The printer setting "Anggap tercetak begitu terkirim" (`acceptUnconfirmed`, ADR-027, on by default for ESC/POS) turns that into `printed`; without it the job is `uncertain` and waits for the cashier. The status read before sending still stops a job for a printer without paper or with its cover open. |
 
 ## Status before printing
 
@@ -172,7 +242,7 @@ What a raw socket or Bluetooth SPP failure means:
 | Driver | Package | Licence |
 | --- | --- | --- |
 | `sunmi` | `com.sunmi:printerx:1.0.20` on Maven Central | Apache-2.0, per its POM. |
-| `star` | `com.starmicronics:stario10:1.14.0` on Maven Central | The Star licence allows distributing it only inside our app in object code (II.2). It forbids redistributing it on its own and forbids decompiling it (I.2). |
+| `star` | `com.starmicronics:stario10:1.12.1` on Maven Central (1.13 and later need compileSdk 37). StarXpand needs Android 8, so the driver is offered from Android 8 only. | The Star licence allows distributing it only inside our app in object code (II.2). It forbids redistributing it on its own and forbids decompiling it (I.2). |
 | `imin` | `com.github.iminsoftware:IminPrinterLibrary` on JitPack | Licence not stated. |
 | `escpos` | Our own code over sockets; no SDK | — |
 | `epson` | ePOS SDK for Android (`ePOS2.jar`, `libepos2.so` per ABI) | Epson EULA. Download the official zip from Epson and keep its EULA with the files. A copy found inside an npm package has no EULA and must not be shipped. |

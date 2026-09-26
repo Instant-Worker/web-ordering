@@ -1,0 +1,69 @@
+/**
+ * What the rest of the platform hands to CRM. These are the only shapes that cross the module
+ * boundary (ADR-018); the ordering side builds them from its own tables.
+ */
+
+export type OrderSource = "web" | "qr_table" | "kiosk" | "console" | "aggregator" | "pos";
+export const ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table", "kiosk", "console", "aggregator", "pos"];
+
+export type IdentifiedBy =
+  | "member_qr"
+  | "phone_otp"
+  | "phone_typed"
+  | "email_typed"
+  | "receipt_phone"
+  | "staff"
+  | "none";
+
+export interface OrderSnapshotItem {
+  id: string;
+  parentId: string | null;
+  dishId: string;
+  customizationOptionId: string | null;
+  depth: number;
+  name: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+/** An order as it stands now. CRM applies it as a state, so sending it twice changes nothing. */
+export interface OrderSnapshot {
+  merchantId: string;
+  orderId: string;
+  storeId: string;
+  orderNo: string;
+  source: OrderSource;
+  channel: string;
+  deviceId: string | null;
+  status: string;
+  paymentStatus: string;
+  contact: { phone: string | null; email: string | null; name: string | null } | null;
+  identifiedBy?: IdentifiedBy;
+  subtotal: number;
+  discountTotal: number;
+  grandTotal: number;
+  /** Refunds that succeeded. */
+  refundedAmount: number;
+  orderedAt: Date;
+  completedAt: Date | null;
+  /** Items that were not voided. */
+  items: OrderSnapshotItem[];
+}
+
+/** A dish as the menu offers it at one store and channel right now, for recommendations. */
+export interface CatalogDish {
+  id: string;
+  name: string;
+  price: number;
+  categoryIds: string[];
+  imageUrl: string | null;
+  available: boolean;
+}
+
+export interface CartLine {
+  dishId: string;
+  qty: number;
+  lineTotal: number;
+  optionIds: string[];
+}

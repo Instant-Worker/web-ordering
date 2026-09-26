@@ -1,0 +1,469 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { CounterApiError } from "@/lib/counter/api";
+import {
+  addLine,
+  canSell,
+  cartTotals,
+  dishPriceFor,
+  lineTotal,
+  orderItems,
+  pickLabels,
+  setQty,
+  type CartDiscount,
+  type CartLine,
+} from "@/lib/counter/cart";
+import type { Channel, OrderView, SnapshotDish } from "@/lib/counter/types";
+import { useCounter } from "./CounterProvider";
+import { DishSheet, newDraft, type DishDraft } from "./DishSheet";
+import { PaySheet, type PayTarget } from "./PaySheet";
+import { Sheet } from "./Sheet";
+import { IconSearch, IconSell } from "./icons";
+import { CHANNEL_LABEL, rupiah } from "./format";
+
+/*
+ * Selling: the menu on the left, the cart on the right (a sheet on a handheld). The cart is priced here
+ * with the same code the server uses; the server prices it again and refuses the order if the total
+ * the cashier saw is no longer right. A cart is not a reservation.
+ */
+
+interface Checkout {
+  signature: string;
+  key: string;
+  body: Record<string, unknown> & { id: string };
+  session: { id: string; key: string; tableId: string } | null;
+}
+
+export function PosScreen() {
+  const { snapshot, menu, client, notify, refresh, syncPrints, setOnline } = useCounter();
+  const channels = snapshot?.channels.length ? snapshot.channels : (["takeaway"] as Channel[]);
+  const [channel, setChannel] = useState<Channel>(channels[0]);
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [category, setCategory] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<{ draft: DishDraft; key: string | null } | null>(null);
+  const [tableId, setTableId] = useState<string>("");
+  const [customerName, setCustomerName] = useState("");
+  const [discount, setDiscount] = useState<CartDiscount | null>(null);
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const checkout = useRef<Checkout | null>(null);
+
+  const totals = useMemo(
+    () => (snapshot && menu ? cartTotals(snapshot, menu, lines, channel, discount) : null),
+    [snapshot, menu, lines, channel, discount],
+  );
+
+  const dishes = useMemo(() => {
+    if (!snapshot || !menu) return [];
+    const ids = category
+      ? (snapshot.menu.categories.find((c) => c.id === category)?.dishIds ?? [])
+      : [...new Set(snapshot.menu.categories.flatMap((c) => c.dishIds))];
+    const needle = query.trim().toLowerCase();
+    return ids
+      .map((id) => menu.dishes.get(id))
+      .filter((d): d is SnapshotDish => Boolean(d) && dishPriceFor(d!, channel) !== null)
+      .filter((d) => !needle || d.name.toLowerCase().includes(needle) || (d.sku ?? "").toLowerCase().includes(needle));
+  }, [snapshot, menu, category, query, channel]);
+
+  if (!snapshot || !menu || !totals) return null;
+  const tables = snapshot.tables;
+  const table = tables.find((t) => t.id === tableId) ?? null;
+  const onTable = channel === "dine_in" && table !== null;
+  const itemCount = lines.reduce((sum, l) => sum + l.qty, 0);
+  const canDiscount = snapshot.cashier.permissions.includes("order.discount");
+
+  const countFor = (dishId: string) => lines.filter((l) => l.dishId === dishId).reduce((sum, l) => sum + l.qty, 0);
+
+  function tapDish(dish: SnapshotDish) {
+    if (!menu || !canSell(dish, channel)) return;
+    if (dish.groups.length === 0) {
+      setLines((current) => addLine(current, { key: client.newId(), dishId: dish.id, qty: 1, note: "", picks: [] }));
+      return;
+    }
+    setEditing({ draft: newDraft(menu, dish.id), key: null });
+  }
+
+  function saveDraft(draft: DishDraft) {
+    setLines((current) => {
+      const without = editing?.key ? current.filter((l) => l.key !== editing.key) : current;
+      return addLine(without, { key: editing?.key ?? client.newId(), ...draft });
+    });
+    setEditing(null);
+  }
+
+  function clearCart() {
+    setLines([]);
+    setDiscount(null);
+    setCustomerName("");
+    setTableId("");
+    checkout.current = null;
+    setCartOpen(false);
+  }
+
+  /** Makes the order once: a retry after a lost answer sends the same order with the same key. */
+  async function placeOrder(): Promise<OrderView | null> {
+    if (!totals) return null;
+    const signature = JSON.stringify({ lines, channel, discount, tableId: onTable ? tableId : null, customerName: customerName.trim() });
+    if (checkout.current?.signature !== signature) {
+      const discounts = discount && totals.discountTotal > 0
+        ? [{ id: client.newId(), ...(discount.kind === "amount" ? { amount: totals.discountTotal } : { percent: discount.value }), reason: discount.reason.trim() || "Diskon kasir" }]
+        : [];
+      checkout.current = {
+        signature,
+        key: client.newId(),
+        session: onTable && table && !table.session ? { id: client.newId(), key: client.newId(), tableId: table.id } : null,
+        body: {
+          id: client.newId(),
+          channel,
+          ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
+          items: orderItems(lines, client.newId),
+          ...(discounts.length ? { discounts } : {}),
+          expectedGrandTotal: totals.grandTotal,
+        },
+      };
+    }
+    const c = checkout.current;
+    try {
+      let sessionId: string | undefined = onTable ? table?.session?.id : undefined;
+      if (c.session) {
+        await client.send("POST", "table-sessions", { id: c.session.id, tableId: c.session.tableId }, c.session.key);
+        sessionId = c.session.id;
+      }
+      const answer = await client.send<{ order: OrderView }>("POST", "orders", { ...c.body, ...(sessionId ? { tableSessionId: sessionId } : {}) }, c.key);
+      setOnline(true);
+      void syncPrints().catch(() => undefined);
+      return answer.order;
+    } catch (e) {
+      if (e instanceof CounterApiError && e.isNetwork) {
+        setOnline(false);
+        notify("error", "Koneksi terputus. Tekan lagi untuk mengirim pesanan yang sama; tidak akan dobel.");
+      } else if (e instanceof CounterApiError && (e.code === "price_changed" || e.code === "unavailable")) {
+        checkout.current = null;
+        await refresh().catch(() => undefined);
+        notify("error", e.code === "price_changed" ? "Harga berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi." : e.message);
+      } else {
+        checkout.current = null;
+        notify("error", e instanceof Error ? e.message : "Pesanan gagal dibuat.");
+        // A table bill may have opened before the order was refused; the next try must see it.
+        if (c.session) await refresh().catch(() => undefined);
+      }
+      return null;
+    }
+  }
+
+  async function sendWithoutPaying() {
+    setBusy(true);
+    const order = await placeOrder();
+    setBusy(false);
+    if (!order) return;
+    notify("success", onTable ? `Pesanan masuk ke bill meja ${table?.code}.` : `Pesanan ${order.queueNumber ?? order.orderNo} disimpan, belum dibayar.`);
+    clearCart();
+    void refresh().catch(() => undefined);
+  }
+
+  return (
+    <div className="c-pos">
+      <section className="c-menu" aria-label="Menu">
+        <div className="c-menu-tools">
+          <label className="c-search">
+            <IconSearch />
+            <span className="sr-only">Cari menu</span>
+            <input className="c-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari menu atau SKU" />
+          </label>
+        </div>
+        <div className="c-chips" role="group" aria-label="Kategori">
+          <button type="button" className="c-chip" aria-pressed={category === null} onClick={() => setCategory(null)}>
+            Semua
+          </button>
+          {snapshot.menu.categories.map((c) => (
+            <button key={c.id} type="button" className="c-chip" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+        <div className="c-grid">
+          {dishes.length === 0 ? <p className="c-empty">{query ? `Tidak ada menu yang cocok dengan “${query}”.` : "Belum ada menu di kategori ini."}</p> : null}
+          {dishes.map((dish, i) => {
+            const sellable = canSell(dish, channel);
+            const count = countFor(dish.id);
+            return (
+              <button
+                key={dish.id}
+                type="button"
+                className="c-dish"
+                style={{ "--i": i } as React.CSSProperties}
+                disabled={!sellable}
+                onClick={() => tapDish(dish)}
+                aria-label={`${dish.name}, ${rupiah(dishPriceFor(dish, channel) ?? 0)}${!sellable ? ", tidak tersedia" : count ? `, ${count} di keranjang` : ""}`}
+              >
+                <span className="c-dish-img">
+                  {dish.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={dish.imageUrl} alt="" loading="lazy" />
+                  ) : (
+                    <span className="c-dish-initial">{dish.name.slice(0, 1)}</span>
+                  )}
+                </span>
+                <span className="c-dish-name">{dish.name}</span>
+                <span className="c-dish-price">{rupiah(dishPriceFor(dish, channel) ?? 0)}</span>
+                {!sellable ? <span className="c-dish-flag">{dish.soldOut ? "Habis" : "Tidak dijual"}</span> : null}
+                {count ? (
+                  <span key={count} className="c-dish-count" aria-hidden="true">
+                    {count}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        {itemCount > 0 ? (
+          <button type="button" className="c-cart-bar" onClick={() => setCartOpen(true)}>
+            <IconSell width={22} height={22} />
+            <span>{itemCount} item</span>
+            <span>{rupiah(totals.grandTotal)}</span>
+          </button>
+        ) : null}
+      </section>
+
+      <section className="c-cart" aria-label="Keranjang" data-open={cartOpen}>
+        <div className="c-cart-head">
+          <div className="c-cart-title">
+            <h2>Pesanan</h2>
+            <button type="button" className="c-btn c-btn-quiet c-cart-close" onClick={() => setCartOpen(false)}>
+              Tutup
+            </button>
+          </div>
+          {channels.length > 1 ? (
+            <div className="c-segment" role="group" aria-label="Jenis pesanan">
+              {channels.map((c) => (
+                <button key={c} type="button" aria-pressed={channel === c} onClick={() => setChannel(c)}>
+                  {CHANNEL_LABEL[c]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="c-cart-fields">
+            {channel === "dine_in" && tables.length ? (
+              <label className="c-field c-field-compact">
+                <span>Meja</span>
+                <select className="c-input" value={tableId} onChange={(e) => setTableId(e.target.value)}>
+                  <option value="">Tanpa meja (bayar sekarang)</option>
+                  {tables.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.code}
+                      {t.area ? ` · ${t.area}` : ""}
+                      {t.session ? ` · bill ${rupiah(t.session.grandTotal)}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="c-field c-field-compact">
+              <span>Nama pelanggan</span>
+              <input className="c-input" value={customerName} maxLength={80} onChange={(e) => setCustomerName(e.target.value)} placeholder="Opsional" />
+            </label>
+          </div>
+        </div>
+
+        {lines.length === 0 ? (
+          <div className="c-cart-empty">
+            <IconSell width={40} height={40} />
+            <p>Ketuk menu untuk menambahkan ke pesanan.</p>
+          </div>
+        ) : (
+          <ul className="c-cart-lines">
+            {lines.map((line) => {
+              const dish = menu.dishes.get(line.dishId);
+              const labels = pickLabels(menu, line.picks);
+              return (
+                <li key={line.key} className="c-cart-line">
+                  <button
+                    type="button"
+                    className="c-cart-line-name"
+                    disabled={!dish?.groups.length}
+                    onClick={() => setEditing({ draft: { dishId: line.dishId, qty: line.qty, note: line.note, picks: line.picks }, key: line.key })}
+                    aria-label={dish?.groups.length ? `Ubah ${dish?.name}` : undefined}
+                  >
+                    {dish?.name ?? "Menu dihapus"}
+                  </button>
+                  <span className="c-cart-line-total">{rupiah(lineTotal(menu, line, channel))}</span>
+                  {labels.length || line.note ? (
+                    <span className="c-cart-line-opts">
+                      {labels.join(", ")}
+                      {line.note ? `${labels.length ? " · " : ""}“${line.note}”` : ""}
+                    </span>
+                  ) : null}
+                  <div className="c-stepper" role="group" aria-label={`Jumlah ${dish?.name ?? ""}`}>
+                    <button type="button" onClick={() => setLines((c) => setQty(c, line.key, line.qty - 1))} aria-label={line.qty === 1 ? `Hapus ${dish?.name ?? ""}` : "Kurangi"}>
+                      −
+                    </button>
+                    <output aria-live="polite">{line.qty}</output>
+                    <button type="button" onClick={() => setLines((c) => setQty(c, line.key, Math.min(999, line.qty + 1)))} aria-label="Tambah">
+                      +
+                    </button>
+                    <button type="button" className="c-btn c-btn-quiet" onClick={() => setLines((c) => setQty(c, line.key, 0))}>
+                      Hapus
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <dl className="c-totals">
+          <div>
+            <dt>Subtotal</dt>
+            <dd>{rupiah(totals.subtotal)}</dd>
+          </div>
+          {totals.discountTotal ? (
+            <div>
+              <dt>Diskon</dt>
+              <dd>−{rupiah(totals.discountTotal)}</dd>
+            </div>
+          ) : null}
+          {totals.charges.map((charge) => (
+            <div key={charge.code}>
+              <dt>
+                {charge.name}
+                {charge.isInclusive ? " (termasuk)" : ""}
+              </dt>
+              <dd>{rupiah(charge.amount)}</dd>
+            </div>
+          ))}
+          {totals.roundingAmount ? (
+            <div>
+              <dt>Pembulatan</dt>
+              <dd>{rupiah(totals.roundingAmount)}</dd>
+            </div>
+          ) : null}
+          <div className="c-grand">
+            <dt>Total</dt>
+            <dd aria-live="polite">{rupiah(totals.grandTotal)}</dd>
+          </div>
+        </dl>
+        <div className="c-cart-actions">
+          {canDiscount ? (
+            <button type="button" className="c-btn c-btn-ghost" disabled={!lines.length} onClick={() => setDiscountOpen(true)}>
+              {discount ? "Ubah diskon" : "Diskon"}
+            </button>
+          ) : (
+            <span />
+          )}
+          {onTable ? (
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || busy} onClick={sendWithoutPaying}>
+              {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+              Kirim ke meja {table?.code}
+            </button>
+          ) : (
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || totals.grandTotal <= 0} onClick={() => setPaying(true)}>
+              Bayar {rupiah(totals.grandTotal)}
+            </button>
+          )}
+          {!onTable ? (
+            <button type="button" className="c-btn c-btn-quiet c-span" disabled={!lines.length || busy} onClick={sendWithoutPaying}>
+              Simpan, bayar nanti
+            </button>
+          ) : null}
+        </div>
+      </section>
+
+      {editing ? (
+        <DishSheet index={menu} channel={channel} initial={editing.draft} editing={editing.key !== null} onClose={() => setEditing(null)} onSave={saveDraft} />
+      ) : null}
+
+      {discountOpen ? (
+        <DiscountSheet
+          initial={discount}
+          subtotal={totals.subtotal}
+          onClose={() => setDiscountOpen(false)}
+          onSave={(d) => {
+            setDiscount(d);
+            setDiscountOpen(false);
+          }}
+        />
+      ) : null}
+
+      {paying ? (
+        <PaySheet
+          title={`Bayar · ${CHANNEL_LABEL[channel]}`}
+          due={totals.grandTotal}
+          target={null}
+          prepare={async () => {
+            const order = await placeOrder();
+            return order ? { target: { orderId: order.id } as PayTarget, due: order.outstanding } : null;
+          }}
+          onClose={({ paid, target }) => {
+            setPaying(false);
+            if (target) {
+              if (!paid) notify("info", "Pesanan tersimpan dan belum lunas. Lanjutkan pembayaran di menu Pesanan.");
+              clearCart();
+              void refresh().catch(() => undefined);
+            }
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function DiscountSheet({
+  initial,
+  subtotal,
+  onClose,
+  onSave,
+}: {
+  initial: CartDiscount | null;
+  subtotal: number;
+  onClose: () => void;
+  onSave: (discount: CartDiscount | null) => void;
+}) {
+  const [draft, setDraft] = useState<CartDiscount>(initial ?? { kind: "percent", value: "", reason: "" });
+  const valid = draft.kind === "amount" ? Number(draft.value) > 0 && Number(draft.value) <= subtotal : /^\d{1,3}(\.\d{1,3})?$/.test(draft.value) && Number(draft.value) > 0 && Number(draft.value) <= 100;
+  return (
+    <Sheet
+      title="Diskon pesanan"
+      onClose={onClose}
+      footer={
+        <>
+          {initial ? (
+            <button type="button" className="c-btn c-btn-ghost" onClick={() => onSave(null)}>
+              Hapus diskon
+            </button>
+          ) : null}
+          <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!valid || !draft.reason.trim()} onClick={() => onSave({ ...draft, reason: draft.reason.trim() })}>
+            Pakai diskon
+          </button>
+        </>
+      }
+    >
+      <div className="c-segment" role="group" aria-label="Jenis diskon">
+        <button type="button" aria-pressed={draft.kind === "percent"} onClick={() => setDraft({ ...draft, kind: "percent", value: "" })}>
+          Persen
+        </button>
+        <button type="button" aria-pressed={draft.kind === "amount"} onClick={() => setDraft({ ...draft, kind: "amount", value: "" })}>
+          Nominal
+        </button>
+      </div>
+      <label className="c-field">
+        <span>{draft.kind === "percent" ? "Diskon (%)" : "Diskon (Rp)"}</span>
+        <input
+          className="c-input c-input-big"
+          inputMode={draft.kind === "percent" ? "decimal" : "numeric"}
+          value={draft.value}
+          onChange={(e) => setDraft({ ...draft, value: draft.kind === "percent" ? e.target.value.replace(",", ".").replace(/[^\d.]/g, "") : e.target.value.replace(/\D/g, "") })}
+          data-autofocus
+        />
+      </label>
+      <label className="c-field">
+        <span>Alasan</span>
+        <input className="c-input" value={draft.reason} maxLength={120} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} placeholder="Contoh: pelanggan tetap" />
+      </label>
+      {draft.value && !valid ? <p className="c-error">{draft.kind === "percent" ? "Isi 0,001 sampai 100." : `Maksimal ${rupiah(subtotal)}.`}</p> : null}
+    </Sheet>
+  );
+}

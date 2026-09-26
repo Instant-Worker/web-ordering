@@ -1,0 +1,266 @@
+import "server-only";
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { loadMenuSnapshot } from "@/server/order/menu";
+import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource } from "@/server/crm/contracts";
+import { crmDb } from "@/server/crm/db";
+import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
+import { configuredSender } from "@/server/crm/messaging";
+import { applyOrderSnapshot } from "@/server/crm/orders";
+type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
+
+/**
+ * The only place that reads ordering tables on CRM's behalf (ADR-018). CRM code sees orders as
+ * OrderSnapshot and the menu as CatalogDish; this file builds both.
+ */
+
+/** The order as CRM needs it, read fresh. Null when the order no longer exists. */
+export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promise<OrderSnapshot | null> {
+  const order = await db
+    .selectFrom("orders as o")
+    .leftJoin("customers as c", "c.id", "o.customer_id")
+    .select([
+      "o.id",
+      "o.merchant_id",
+      "o.store_id",
+      "o.order_no",
+      "o.source",
+      "o.channel",
+      "o.device_id",
+      "o.status",
+      "o.payment_status",
+      "o.customer_name",
+      "o.customer_phone",
+      "o.customer_email",
+      "o.created_by",
+      "o.subtotal",
+      "o.discount_total",
+      "o.grand_total",
+      "o.placed_at",
+      "o.completed_at",
+      "c.phone as c_phone",
+      "c.email as c_email",
+      "c.name as c_name",
+    ])
+    .where("o.id", "=", orderId)
+    .executeTakeFirst();
+  if (!order) return null;
+  const [items, refunds] = await Promise.all([
+    db
+      .selectFrom("order_items")
+      .select(["id", "parent_order_item_id", "dish_id", "customization_option_id", "depth", "name_snapshot", "qty", "unit_price", "line_total"])
+      .where("order_id", "=", orderId)
+      .where("voided_at", "is", null)
+      .orderBy("depth")
+      .orderBy("sort_order")
+      .execute(),
+    db
+      .selectFrom("refunds")
+      .select((eb) => eb.fn.coalesce(eb.fn.sum<string>("amount"), sql<string>`0`).as("total"))
+      .where("order_id", "=", orderId)
+      .where("status", "=", "succeeded")
+      .executeTakeFirstOrThrow(),
+  ]);
+  const phone = order.customer_phone ?? order.c_phone;
+  const email = order.customer_email ?? order.c_email;
+  const name = order.customer_name ?? order.c_name;
+  const identifiedBy: IdentifiedBy =
+    !phone && !email ? "none" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
+  return {
+    merchantId: order.merchant_id,
+    orderId: order.id,
+    storeId: order.store_id,
+    orderNo: order.order_no,
+    source: order.source as OrderSource,
+    channel: order.channel,
+    deviceId: order.device_id,
+    status: order.status,
+    paymentStatus: order.payment_status,
+    contact: phone || email ? { phone, email, name } : null,
+    identifiedBy,
+    subtotal: Number(order.subtotal),
+    discountTotal: Number(order.discount_total),
+    grandTotal: Number(order.grand_total),
+    refundedAmount: Number(refunds.total),
+    orderedAt: order.placed_at,
+    completedAt: order.completed_at,
+    items: items.map((item) => ({
+      id: item.id,
+      parentId: item.parent_order_item_id,
+      dishId: item.dish_id,
+      customizationOptionId: item.customization_option_id,
+      depth: item.depth,
+      name: item.name_snapshot,
+      qty: item.qty,
+      unitPrice: Number(item.unit_price),
+      lineTotal: Number(item.line_total),
+    })),
+  };
+}
+
+const RELAY_MAX_ATTEMPTS = 10;
+
+/**
+ * Delivers order changes to CRM. Each order is handled in its own transaction together with the
+ * CRM update, so its outbox rows are marked sent exactly when CRM has applied them. All queued rows
+ * of the order are locked first and then the order is read, so the one snapshot covers every change
+ * those rows announce: CRM reads the whole current order, not the change.
+ */
+export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit = 100): Promise<{ applied: number; failed: number }> {
+  let applied = 0;
+  let failed = 0;
+  const failedIds: string[] = [];
+  const pending = (qb: ReturnType<typeof queuedEvents>) => (failedIds.length ? qb.where("id", "not in", failedIds) : qb);
+  const queuedEvents = (trx: Kysely<DB>) =>
+    trx
+      .selectFrom("event_outbox")
+      .where("status", "in", ["queued", "failed"])
+      .where("attempts", "<", RELAY_MAX_ATTEMPTS)
+      .where(sql<boolean>`payload->>'type' = 'order.changed'`);
+  for (let i = 0; i < limit; i++) {
+    let eventIds: string[] = [];
+    try {
+      const done = await db.transaction().execute(async (trx) => {
+        const first = await pending(queuedEvents(trx))
+          .select(["id", sql<string | null>`payload->>'order_id'`.as("order_id")])
+          .orderBy("id")
+          .limit(1)
+          .forUpdate()
+          .skipLocked()
+          .executeTakeFirst();
+        if (!first) return false;
+        eventIds = [first.id];
+        if (first.order_id) {
+          const same = await pending(queuedEvents(trx))
+            .select("id")
+            .where(sql<boolean>`payload->>'order_id' = ${first.order_id}`)
+            .where("id", "<>", first.id)
+            .forUpdate()
+            .skipLocked()
+            .execute();
+          eventIds.push(...same.map((row) => row.id));
+        }
+        if (first.order_id) {
+          // Another tick may hold newer rows of the same order. Taking CRM's per-order lock before
+          // reading means whichever applies last also read last, so an older snapshot never
+          // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
+          await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:order:${first.order_id}`}))`.execute(trx);
+        }
+        const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id) : null;
+        if (snapshot) {
+          const result = await applyOrderSnapshot(crmDb(trx), snapshot, now);
+          if (result.customerId) {
+            await trx
+              .updateTable("customers")
+              .set({ crm_customer_id: result.customerId })
+              .where("id", "=", sql<string>`(SELECT customer_id FROM orders WHERE id = ${snapshot.orderId})`)
+              .where("merchant_id", "=", snapshot.merchantId)
+              // One CRM member can stand for several ordering customers (a phone-only and an
+              // email-only guest CRM merged); the link is unique, so only the first keeps it.
+              .where(({ not, exists, selectFrom }) =>
+                not(
+                  exists(
+                    selectFrom("customers as other")
+                      .select("other.id")
+                      .where("other.merchant_id", "=", snapshot.merchantId)
+                      .where("other.crm_customer_id", "=", result.customerId!)
+                      .whereRef("other.id", "<>", "customers.id"),
+                  ),
+                ),
+              )
+              .execute();
+          }
+        }
+        await trx.updateTable("event_outbox").set({ status: "sent", sent_at: now, last_error: null }).where("id", "in", eventIds).execute();
+        return true;
+      });
+      if (!done) break;
+      applied++;
+    } catch (error) {
+      failed++;
+      if (!eventIds.length) throw error;
+      failedIds.push(...eventIds);
+      await db
+        .updateTable("event_outbox")
+        .set((eb) => ({
+          status: "failed",
+          attempts: eb("attempts", "+", 1),
+          last_error: error instanceof Error ? error.message.slice(0, 500) : "relay failed",
+        }))
+        .where("id", "in", eventIds)
+        .execute();
+    }
+  }
+  return { applied, failed };
+}
+
+/** Relay plus every scheduled CRM job. Called by the internal tick route. */
+export async function runCrmTick(db: Kysely<DB>, now = new Date()): Promise<{ relay: { applied: number; failed: number } } & MaintenanceReport> {
+  const relay = await relayOrderEvents(db, now);
+  const report = await runCrmMaintenance(crmDb(db), configuredSender(), now);
+  return { relay, ...report };
+}
+
+/** What one store sells on one channel right now, in the shape recommendations filter on. */
+export async function loadCatalog(db: Kysely<DB>, merchantId: string, storeId: string, channel: GuestChannel): Promise<CatalogDish[]> {
+  const menu = await loadMenuSnapshot(db, merchantId, storeId, channel);
+  const byId = new Map<string, CatalogDish>();
+  for (const item of menu.menuItems) {
+    const existing = byId.get(item.id);
+    if (existing) {
+      if (!existing.categoryIds.includes(item.categoryId)) existing.categoryIds.push(item.categoryId);
+      continue;
+    }
+    byId.set(item.id, {
+      id: item.id,
+      name: item.name,
+      price: item.priceRupiah,
+      categoryIds: [item.categoryId],
+      imageUrl: item.hasDishPhoto ? item.imageSrc : null,
+      available: item.available,
+    });
+  }
+  return [...byId.values()];
+}
+
+export interface MenuIndex {
+  dishes: { id: string; name: string; basePrice: number }[];
+  categories: { id: string; name: string }[];
+  /** Options of each dish's customization groups, for upsize rules. */
+  options: { id: string; dishId: string; groupName: string; name: string; priceDelta: number }[];
+}
+
+/** The merchant's whole menu by id and name, for Studio pickers and for checking ids a form sends. */
+export async function loadMenuIndex(db: Kysely<DB>, merchantId: string): Promise<MenuIndex> {
+  const [dishes, categories, options] = await Promise.all([
+    db
+      .selectFrom("dishes")
+      .select(["id", "name", "base_price"])
+      .where("merchant_id", "=", merchantId)
+      .where("kind", "=", "item")
+      .where("is_active", "=", true)
+      .orderBy("name")
+      .execute(),
+    db.selectFrom("categories").select(["id", "name"]).where("merchant_id", "=", merchantId).orderBy("sort_order").orderBy("name").execute(),
+    db
+      .selectFrom("customization_options as o")
+      .innerJoin("customization_groups as g", "g.id", "o.group_id")
+      .innerJoin("dishes as d", "d.id", "o.child_dish_id")
+      .select(["o.id", "g.parent_dish_id", "g.name as group_name", "d.name", "o.price_delta"])
+      .where("o.merchant_id", "=", merchantId)
+      .orderBy("g.sort_order")
+      .orderBy("o.sort_order")
+      .execute(),
+  ]);
+  return {
+    dishes: dishes.map((d) => ({ id: d.id, name: d.name, basePrice: Number(d.base_price) })),
+    categories,
+    options: options.map((o) => ({ id: o.id, dishId: o.parent_dish_id, groupName: o.group_name, name: o.name, priceDelta: Number(o.price_delta) })),
+  };
+}
+
+/** Store names by id, for CRM screens. */
+export async function loadStoreNames(db: Kysely<DB>, merchantId: string): Promise<Map<string, string>> {
+  const rows = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).execute();
+  return new Map(rows.map((r) => [r.id, r.name]));
+}

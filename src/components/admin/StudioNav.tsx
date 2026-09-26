@@ -8,9 +8,12 @@ import {
   Palette,
   Percent,
   QrCode,
+  Receipt,
   Rocket,
   SlidersHorizontal,
   Store,
+  UserCog,
+  Users,
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
@@ -24,7 +27,10 @@ const ICONS = {
   payments: Wallet,
   charges: Percent,
   brand: Palette,
+  staff: UserCog,
+  receipt: Receipt,
   home: LayoutGrid,
+  crm: Users,
 } as const;
 
 export interface StudioNavItem {

@@ -5,6 +5,15 @@ import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nostroMenuGroups } from "@/lib/catalog/fixture";
+import { CounterApiError, CounterClient } from "@/lib/counter/api";
+import { cartTotals, defaultPicks, indexMenu, orderItems, pickProblems, type CartLine } from "@/lib/counter/cart";
+import { quickCash } from "@/lib/counter/cash";
+import { spoolerApi } from "@/lib/counter/print-api";
+import { LocalJournal } from "@/lib/counter/storage";
+import type { Snapshot } from "@/lib/counter/types";
+import { formatRupiah } from "@/lib/printing/layout";
+import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
+import { PrintSpooler } from "@/lib/printing/spooler";
 import { hashPassword } from "@/server/auth/password";
 import { registerCounterDevice, resetDevicePairing } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
@@ -779,13 +788,20 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(data(await call("POST", `print-jobs/${receipt.id}/claim`))).toMatchObject({ claimed: false, reason: "uncertain" });
     expect(data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "printed" } }))).toMatchObject({ status: "printed" });
 
-    // A failed job can move to another printer; a waiting one can be cancelled.
+    // A failed job can move to another printer that prints its kind; a waiting one can be cancelled.
+    const both = randomUUID();
+    data(await call("PUT", `printers/${both}`, {
+      session: budi,
+      body: { name: "Kasir + dapur", role: "receipt_kitchen", driver: "escpos", connection: "lan", address: "192.168.1.33:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+    }));
     const bill = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
     data(await call("POST", `print-jobs/${bill.id}/claim`));
     data(await call("PATCH", `print-jobs/${bill.id}`, { body: { attempt: 1, outcome: "failed", errorCode: "unsupported" } }));
-    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } }))).toMatchObject({
+    const wrong = await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } });
+    expect(wrong.body.error).toMatchObject({ code: "invalid_input", details: { reason: "role" } });
+    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: both } }))).toMatchObject({
       status: "queued",
-      printer: { name: "Dapur" },
+      printer: { name: "Kasir + dapur" },
       isReprint: true,
     });
     expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "cancel" } })).status).toBe("cancelled");
@@ -798,6 +814,57 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(refused.status).toBe(422);
     expect(refused.body.error?.details).toMatchObject({ reason: "printer_elsewhere" });
     data(await call("POST", `print-jobs/${held.id}/resolve`, { body: { outcome: "cancel" } }));
+    await db.deleteFrom("print_jobs").where("printer_id", "=", both).execute();
+    await db.deleteFrom("printers").where("id", "=", both).execute();
+  });
+
+  it("prints the receipt with the merchant's own template and photo", async () => {
+    // One-colour photo, 16 dots wide, as Studio's template editor stores it.
+    const photo = await db
+      .insertInto("receipt_images")
+      .values({ merchant_id: MERCHANT, source: "upload", width: 16, height: 2, raster: Buffer.from([0xff, 0x00, 0x0f, 0xf0]) })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const blocks = [
+      { id: "photo", type: "image", source: "upload", imageId: photo.id, width: "full" },
+      { id: "hi", type: "text", text: "Terima kasih, {{customer_name}}!\nMeja {{table}}", align: "center", size: "small", bold: false },
+      { id: "items", type: "items", size: "normal", showOptions: false, showNotes: true },
+      { id: "totals", type: "totals", totalSize: "large" },
+    ];
+    await db.insertInto("receipt_templates").values({ merchant_id: MERCHANT, blocks: JSON.stringify(blocks) }).execute();
+    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
+    expect(receipt.document.template).toEqual([
+      { ...blocks[0], imageId: photo.id, raster: { width: 16, height: 2, data: Buffer.from([0xff, 0x00, 0x0f, 0xf0]).toString("base64") } },
+      ...blocks.slice(1),
+    ]);
+    // The document carries the design, so the job prints the same on any device, and on a reprint later.
+    const job = await db.selectFrom("print_jobs").select("document").where("id", "=", receipt.id).executeTakeFirstOrThrow();
+    expect((job.document as { template: unknown[] }).template).toHaveLength(4);
+    data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "cancel" } }));
+    await db.deleteFrom("receipt_templates").where("merchant_id", "=", MERCHANT).execute();
+    await db.deleteFrom("receipt_images").where("merchant_id", "=", MERCHANT).execute();
+  });
+
+  it("lets one printer print the customer receipt and the kitchen tickets", async () => {
+    const both = randomUUID();
+    const body = { name: "Kasir + dapur", role: "receipt_kitchen", driver: "epson", connection: "lan", address: "192.168.1.34:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false, opensDrawer: true };
+    expect(data(await call("PUT", `printers/${both}`, { session: budi, body }))).toMatchObject({ role: "receipt_kitchen", opensDrawer: true });
+    data(await call("PUT", `printers/${both}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
+
+    // Cold drinks now go to this printer instead of the bar; the receipt goes to it when named.
+    const jobs = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs as { type: string; printer: { name: string } }[];
+    expect(jobs.map((j) => j.printer.name)).toContain("Kasir + dapur");
+    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true, printerId: both } }));
+    expect(receipt).toMatchObject({ type: "receipt", printer: { name: "Kasir + dapur" } });
+    // A kitchen-only printer does not take the receipt.
+    expect((await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true, printerId: printer.kitchen } })).status).toBe(422);
+
+    // Switched to receipts only, it keeps the drawer and loses its kitchen routes.
+    data(await call("PUT", `printers/${both}`, { session: budi, body: { ...body, role: "receipt" } }));
+    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", both).execute()).toEqual([]);
+    expect((await call("PUT", `printers/${both}/routes`, { session: budi, body: { categoryIds: [], dishIds: [] } })).status).toBe(422);
+    await db.deleteFrom("print_jobs").where("printer_id", "=", both).execute();
+    await db.deleteFrom("printers").where("id", "=", both).execute();
   });
 
   it("checks that a printer's driver can use its connection", async () => {
@@ -817,6 +884,19 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const imin = data(await save({ driver: "imin", connection: "imin_builtin" }));
     expect(imin).toMatchObject({ driver: "imin", opensDrawer: false });
     await db.deleteFrom("printers").where("id", "in", [sunmi.id, imin.id]).execute();
+
+    // Studio and Counter share the rules, so both store the same address and drop routes the same way.
+    const lower = data(await save({ driver: "escpos", connection: "bluetooth", address: "66-22-b3-10-4c-09" }));
+    expect(lower.address).toBe("66:22:B3:10:4C:09");
+    expect((await save({ driver: "escpos", connection: "lan", address: "http://10.0.0.2", onThisDevice: false })).body.error?.details).toMatchObject({ field: "address" });
+    const kitchenId = randomUUID();
+    const kitchenBody = { name: "Dapur 2", role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.40:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false };
+    data(await call("PUT", `printers/${kitchenId}`, { session: budi, body: kitchenBody }));
+    data(await call("PUT", `printers/${kitchenId}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
+    data(await call("PUT", `printers/${kitchenId}`, { session: budi, body: { ...kitchenBody, role: "label" } }));
+    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", kitchenId).execute()).toEqual([]);
+    expect((await call("PUT", `printers/${kitchenId}/routes`, { session: budi, body: { categoryIds: [], dishIds: [] } })).status).toBe(422);
+    await db.deleteFrom("printers").where("id", "in", [lower.id, kitchenId]).execute();
   });
 
   // ---------------------------------------------------------------- Offline
@@ -1104,6 +1184,121 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(tableSession.orders[0]).toMatchObject({ orderNo: "POS-01-0002", paymentStatus: "paid", offlinePriceDiff: 0 });
       const opened = await db.selectFrom("table_sessions").select(["opened_via", "device_created_at"]).where("id", "=", session).executeTakeFirstOrThrow();
       expect(opened).toMatchObject({ opened_via: "console", device_created_at: at("23:20:00") });
+    });
+
+    it("sells from the Counter app's cart at the price the server charges, takes a split payment and prints the receipt", async () => {
+      // The app's own client, talking to the real handler.
+      const client = new CounterClient({
+        baseUrl: "http://counter.test/api/counter/v1",
+        deviceToken,
+        sessionToken: budi,
+        fetch: async (input, init) => {
+          const request = new Request(input as string, init);
+          const route = new URL(request.url).pathname.replace("/api/counter/v1/", "");
+          return handleCounterRequest(db, request, route.split("/"), { now: late, orderBaseUrl: "https://order.servana.test" });
+        },
+      });
+      const snapshot = await client.get<Snapshot>("sync/pull");
+      const menu = indexMenu(snapshot);
+      const kopiId = dish["Kopi Susu Gula Aren"];
+
+      // Sugar is required: the app says so before the server has to.
+      expect(defaultPicks(menu, kopiId)).toEqual([]);
+      expect(pickProblems(menu, kopiId, [])).toEqual([expect.objectContaining({ groupName: "Gula", message: "Pilih satu Gula" })]);
+      const picks = [
+        { optionId: option["Less sugar"], qty: 1, picks: [] },
+        { optionId: option["Oat milk"], qty: 1, picks: [{ optionId: option["Extra oat"], qty: 1, picks: [] }] },
+        { optionId: option["Extra shot"], qty: 2, picks: [] },
+      ];
+      expect(pickProblems(menu, kopiId, picks)).toEqual([]);
+      expect(pickProblems(menu, kopiId, [...picks.slice(0, 2), { optionId: option["Extra shot"], qty: 3, picks: [] }])).toEqual([
+        expect.objectContaining({ message: "Tambahan paling banyak 2" }),
+      ]);
+      const lines: CartLine[] = [
+        { key: "a", dishId: kopiId, qty: 2, note: "", picks },
+        { key: "b", dishId: dish["Rice"], qty: 1, note: "Pisah", picks: [] },
+      ];
+
+      for (const channel of ["takeaway", "dine_in"] as const) {
+        const totals = cartTotals(snapshot, menu, lines, channel, { kind: "percent", value: "10", reason: "Pelanggan tetap" });
+        // (20.000 + 8.000 + 3.000 + 2 × 6.000) × 2 + 5.000, then 10% off.
+        expect(totals).toMatchObject({ subtotal: 91_000, discountTotal: 9_100 });
+        const id = randomUUID();
+        const answer = await client.send<{ order: Loose }>("POST", "orders", {
+          id,
+          channel,
+          items: orderItems(lines, randomUUID),
+          discounts: [{ id: randomUUID(), percent: "10", reason: "Pelanggan tetap" }],
+          expectedGrandTotal: totals.grandTotal,
+          printKitchen: false,
+        });
+        expect(answer.order).toMatchObject({
+          subtotal: totals.subtotal,
+          discountTotal: totals.discountTotal,
+          chargeTotal: totals.chargeTotal,
+          roundingAmount: totals.roundingAmount,
+          grandTotal: totals.grandTotal,
+        });
+        expect(answer.order.charges.map((c: { name: string; amount: number }) => [c.name, c.amount])).toEqual(totals.charges.map((c) => [c.name, c.amount]));
+        if (channel === "takeaway") {
+          // No receipt printer for this device: the payment still lands, and the answer says why nothing printed.
+          await db.updateTable("printers").set({ is_active: false }).where("name", "=", "Struk").execute();
+          const unprinted = await client.send<Loose>("POST", "payments", { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: totals.grandTotal, printReceipt: true });
+          await db.updateTable("printers").set({ is_active: true }).where("name", "=", "Struk").execute();
+          expect(unprinted).toMatchObject({ order: { paymentStatus: "paid" }, printJob: null, printError: "Belum ada printer struk untuk perangkat ini." });
+          continue;
+        }
+
+        // A total the cashier did not see is refused with the new totals.
+        const stale = await client
+          .send("POST", "orders", { id: randomUUID(), channel, items: orderItems(lines, randomUUID), expectedGrandTotal: totals.grandTotal - 100 })
+          .catch((e: unknown) => e);
+        expect(stale).toBeInstanceOf(CounterApiError);
+        expect(stale).toMatchObject({ code: "price_changed" });
+
+        // Split: part on the EDC, the rest in cash with change. A lost answer is sent again with the same key.
+        const edc = await client.send<Loose>("POST", "payments", { id: randomUUID(), orderId: id, method: "edc_debit", amount: 50_000, referenceNo: "APV123", printReceipt: false });
+        const rest = totals.grandTotal - 50_000;
+        expect(edc.order).toMatchObject({ paidTotal: 50_000, outstanding: rest, paymentStatus: "pay_at_counter" });
+        const tendered = quickCash(rest)[1];
+        expect(tendered).toBeGreaterThan(rest);
+        const cashKey = randomUUID();
+        const cash = { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: rest, tendered, printReceipt: true };
+        const paid = await client.send<Loose>("POST", "payments", cash, cashKey);
+        expect(paid.payment).toMatchObject({ amount: rest, tendered, change: tendered - rest });
+        expect(paid.order).toMatchObject({ paymentStatus: "paid", outstanding: 0 });
+        expect(await client.send<Loose>("POST", "payments", cash, cashKey)).toEqual(paid);
+        expect(await db.selectFrom("payments").select("id").where("order_id", "=", id).execute()).toHaveLength(2);
+
+        // The spooler prints the receipt on the preview printer and reports it; the job leaves the queue.
+        const receipt = (await client.get<Loose[]>("print-jobs")).find((j) => j.type === "receipt" && j.document.orderNo === paid.order.orderNo);
+        expect(receipt).toBeDefined();
+        const tickets: PreviewTicket[] = [];
+        const store = new Map<string, string>();
+        const spooler = new PrintSpooler({
+          deviceId: snapshot.device.id,
+          api: spoolerApi(client),
+          bridge: createPreviewBridge((t) => tickets.push(t), () => "Struk"),
+          journal: new LocalJournal("journal", { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) }),
+          timeZone: snapshot.store.timezone,
+          cashMethodNames: snapshot.paymentMethods.filter((m) => m.type === "cash").map((m) => m.name),
+          newId: randomUUID,
+        });
+        // One job per printer at a time, as the app's sync tick does it.
+        for (let i = 0; i < 100 && (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id); i++) {
+          await spooler.sync();
+          await new Promise((r) => setTimeout(r, 5));
+        }
+        spooler.stop();
+        const row = await db.selectFrom("print_jobs").select(["status", "attempts"]).where("id", "=", receipt.id).executeTakeFirstOrThrow();
+        expect(row).toEqual({ status: "printed", attempts: 1 });
+        const printed = tickets.find((t) => t.text.includes(paid.order.orderNo));
+        expect(printed?.text).toContain("2 x Kopi Susu Gula");
+        expect(printed?.text).toMatch(new RegExp(`TOTAL +${formatRupiah(totals.grandTotal)}\n`));
+        expect(printed?.text).toMatch(new RegExp(`Kembali +${formatRupiah(tendered - rest)}\n`));
+        expect(printed?.openedDrawer).toBe(true);
+        expect(JSON.parse(store.get("journal") ?? "{}")).toEqual({});
+      }
     });
 
     it("stops a replaced device's token and sessions when it is paired again", async () => {

@@ -7,6 +7,7 @@ import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import type {
+  GuestPayment,
   MenuCategory,
   MenuItem,
   MenuSnapshot,
@@ -32,7 +33,7 @@ export interface OrderPage {
   ordering: OrderingState;
 }
 
-type GuestChannel = "dine_in" | "takeaway";
+export type GuestChannel = "dine_in" | "takeaway";
 
 const serviceModeOf: Record<GuestChannel, ServiceMode> = { dine_in: "DINE_IN", takeaway: "TAKEAWAY" };
 
@@ -104,7 +105,7 @@ export function readTheme(extra: unknown): TenantTheme {
   return result;
 }
 
-interface ResolvedEntry extends OrderEntry {
+export interface ResolvedEntry extends OrderEntry {
   storeName: string;
   channels: GuestChannel[];
 }
@@ -114,7 +115,7 @@ interface ResolvedEntry extends OrderEntry {
  * at that table. A takeaway link means takeaway at that store. The plain link (or a QR that was
  * rotated or switched off) opens the merchant's first store with the channels that need no table.
  */
-async function resolveEntry(db: Kysely<DB>, merchantId: string, request: EntryRequest): Promise<ResolvedEntry | null> {
+export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: EntryRequest): Promise<ResolvedEntry | null> {
   const stores = db
     .selectFrom("stores as s")
     .where("s.merchant_id", "=", merchantId)
@@ -410,13 +411,21 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const priceChannel = entry.channels[0] ?? "takeaway";
 
   const now = new Date();
-  const [menu, paymentChannels, ordering, brand, store] = await Promise.all([
+  const [menu, paymentChannels, ordering, brand, store, channelRows] = await Promise.all([
     loadMenuSnapshot(db, merchant.id, entry.storeId, priceChannel, now),
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel),
     storeOrderingState(db, entry.storeId, now),
     getBrand(db, merchant.id),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
+    db.selectFrom("store_channels").select(["channel", "payment_timing"]).where("store_id", "=", entry.storeId).execute(),
   ]);
+  // Open bill needs the table's QR; from any other link the guest pays at the counter.
+  const guestPayment: Partial<Record<ServiceMode, GuestPayment>> = {};
+  for (const channel of entry.channels) {
+    const timing = channelRows.find((row) => row.channel === channel)?.payment_timing ?? "pay_per_order";
+    guestPayment[serviceModeOf[channel]] =
+      timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
+  }
   const baseTheme = readTheme(merchant.extra);
   // A merchant without a saved brand keeps the colours it set earlier in settings.
   const palette = brand?.stored
@@ -439,8 +448,9 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       theme,
       serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
       paymentChannels,
-      // Checkout still runs the demo payment until Midtrans is wired in.
+      // Online payment still runs the demo until Midtrans is wired in; counter and bill orders are real.
       preview: true,
+      guestPayment,
       brand: brand
         ? {
             tagline: brand.tagline,

@@ -83,8 +83,8 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST print-jobs/:id/resolve` | `print.resolve` | `{ outcome: printed\|reprint\|cancel\|move, printerId? }` | |
 | `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |
 | `POST dishes/:id/availability` | `dish.availability` | `{ isAvailable, channels? }` | `menu.availability` |
-| `PUT printers/:id` | `printer.save` | `{ name, role, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
-| `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }` | `store.write` |
+| `PUT printers/:id` | `printer.save` | `{ name, role: receipt\|kitchen\|receipt_kitchen\|label, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
+| `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }`, on `kitchen` and `receipt_kitchen` printers | `store.write` |
 | `POST day-closings` | `day.close` | `{ businessDate?, note?, allowOpenShifts? }` | `report.close_day` |
 
 ### Creating an order
@@ -124,7 +124,11 @@ A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) o
 
 ADR-022 has the reasons, `src/lib/printing` the code the app uses, and `docs/COUNTER_PRINTING.md` how each printer SDK maps onto this contract.
 
-`printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
+`printReceipt` on a payment, and `print` on a bill request or a shift close, add `{ printJob, printError }` to the answer. When the device has no printer for the document, the payment, bill or shift is still recorded: `printJob` is `null` and `printError` says why, so the app can tell the cashier and print later.
+
+`printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer, acceptUnconfirmed }, document }`. `acceptUnconfirmed` goes to the shell with the print request: on a plain ESC/POS printer that cannot confirm, a job whose bytes were all written counts as printed (ADR-027). The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
+
+A receipt's `document.template` carries the merchant's receipt design from Servana Studio (ADR-026), with its images as one-colour rasters, so the job prints the same on any device and on a reprint. The layout reads it with `resolvedBlocks` in `src/lib/printing/template.ts` and falls back to the default design when it is missing or does not check out.
 
 | Driver | Connections | SDK in the Android shell |
 | --- | --- | --- |
@@ -140,9 +144,19 @@ Each job goes through these steps, so it is printed once and never lost:
 2. `POST print-jobs/:id/claim`. The answer is `{ claimed: true, attempt, job }`, or `{ claimed: false, reason, job }` with `reason` `claimed_elsewhere`, `uncertain`, `printed`, `cancelled`. A claim lasts two minutes. Claiming a job this device already holds makes it `uncertain`: the app lost track of it.
 3. Print, then `PATCH print-jobs/:id` with the attempt number and the outcome. `failed` means nothing reached the paper and needs an `errorCode`; the app may try again with a new claim. `uncertain` means the printer may have printed it; the job waits for a person. A report for an old attempt, or after a person decided, is answered `{ applied: false }` and changes nothing.
 4. A job whose claim ran out without a report becomes `uncertain`.
-5. `POST print-jobs/:id/resolve`: for an `uncertain` job, `printed` or `reprint` (queued again with `reprint: true`, so the paper says CETAK ULANG; `printerId` picks another printer). A `queued` or `failed` job can be `move`d to another printer. Any unfinished job can be `cancel`led.
+5. `POST print-jobs/:id/resolve`: for an `uncertain` job, `printed` or `reprint` (queued again with `reprint: true`, so the paper says CETAK ULANG; `printerId` picks another printer). A `queued` or `failed` job can be `move`d to another printer. The other printer must print that kind of job: kitchen and void tickets need a `kitchen` or `receipt_kitchen` printer, everything else a `receipt` or `receipt_kitchen` one. Any unfinished job can be `cancel`led.
 
-`errorCode` is one of `printer_offline`, `not_found`, `busy`, `timeout`, `disconnected`, `service_disconnected`, `bluetooth_off`, `permission_denied`, `paper_out`, `paper_near_end`, `cover_open`, `cutter_error`, `overheated`, `mechanical_error`, `auto_recover_error`, `unrecoverable_error`, `battery_low`, `wait_removal`, `bad_response`, `memory`, `unsupported`, `invalid_job`, `unknown`. `src/lib/printing/errors.ts` gives each one its Indonesian title, what the cashier should do, and whether the app retries by itself.
+`errorCode` is one of `printer_offline`, `not_found`, `busy`, `timeout`, `disconnected`, `service_disconnected`, `bluetooth_off`, `permission_denied`, `paper_out`, `paper_near_end`, `cover_open`, `cutter_error`, `overheated`, `mechanical_error`, `auto_recover_error`, `unrecoverable_error`, `battery_low`, `wait_removal`, `bad_response`, `memory`, `unconfirmed`, `unsupported`, `invalid_job`, `unknown`. `src/lib/printing/errors.ts` gives each one its Indonesian title, what the cashier should do, and whether the app retries by itself.
+
+## Live socket
+
+A signed-in device keeps a WebSocket open at `/api/counter/v1/live` (ADR-027, `src/lib/counter/live-protocol.ts`). It only says that something changed; the device reads the change through the endpoints above.
+
+1. Open the socket and send `{ "type": "auth", "deviceToken", "sessionToken" }` within 5 seconds. The server answers `{ "type": "ready", "heartbeatMs" }`, or closes with code `4401` when either token is not valid (sign in again; the app waits 30 seconds before trying the socket again).
+2. Events: `{ "type": "event", "topic" }` with `print` (read `GET print-jobs`), `orders` (read the orders on screen), `tables` (read `sync/pull`), or `resync` (the server may have missed changes: read everything). The app reads everything after every `ready` too.
+3. Send `{ "type": "ping" }` every `heartbeatMs`; the server answers `{ "type": "pong" }`. Either side drops a connection that stays silent for two intervals. The server checks the session again every minute and closes the socket of a signed-out cashier or a disabled device.
+
+While the socket is down the app reads `print-jobs` every second, and every 15 seconds while it is up. It reconnects after 1, 2, 5 and 10 seconds, then every 20 seconds, and at once when the network comes back.
 
 ## Offline
 
@@ -174,4 +188,6 @@ Offline rules:
 
 ## Not in v1
 
-Refunds, QRIS or e-wallet payments through a payment gateway, moving items between orders or bills, printing labels, and ingredient stock. Servana Studio pages for devices, printers and Counter roles belong to the Studio work.
+Refunds, QRIS or e-wallet payments through a payment gateway, moving items between orders or bills, printing labels, and ingredient stock. Counter roles in Servana Studio belong to the Studio work.
+
+Servana Studio manages the same devices and printers per store at `/admin/m/[merchant]/stores/[storeId]/devices` (`src/server/stores/devices.ts`): adding a device shows its pairing code until the tablet pairs or the code expires, disabling signs it out, re-pairing a replaced tablet signs the old one out, channels per device, printers with the same driver and connection rules as `printer.save`, kitchen routes, and failed or uncertain jobs with their `errorCode` explanation. Every change bumps the store's config version, so devices pick it up on their next `sync/pull`. A printer with print history is switched off instead of deleted.

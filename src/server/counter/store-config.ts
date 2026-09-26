@@ -1,9 +1,11 @@
 import { sql } from "kysely";
+import type { PrinterRole } from "@/lib/printing/roles";
 import type { Json } from "@/server/db/types";
 import { requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
-import { isDriverConnection, type PrinterConnection, type PrinterDriver } from "@/lib/printing/bridge";
+import type { PrinterConnection, PrinterDriver } from "@/lib/printing/bridge";
+import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -154,7 +156,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
   const [printers, routes] = await Promise.all([
     ctx.db
       .selectFrom("printers")
-      .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active", "opens_drawer"])
+      .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active", "opens_drawer", "accept_unconfirmed"])
       .where("store_id", "=", ctx.device.storeId)
       .orderBy("name")
       .execute(),
@@ -177,6 +179,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
     copies: p.copies,
     isActive: p.is_active,
     opensDrawer: p.opens_drawer,
+    acceptUnconfirmed: p.accept_unconfirmed,
     routes: {
       categoryIds: routes.filter((r) => r.printer_id === p.id && r.category_id).map((r) => r.category_id!),
       dishIds: routes.filter((r) => r.printer_id === p.id && r.dish_id).map((r) => r.dish_id!),
@@ -187,7 +190,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
 export interface PrinterInput {
   id: string;
   name: string;
-  role: "receipt" | "kitchen" | "label";
+  role: PrinterRole;
   driver: PrinterDriver;
   connection: PrinterConnection;
   address?: string;
@@ -198,37 +201,53 @@ export interface PrinterInput {
   onThisDevice: boolean;
   /** A cash drawer is wired to this receipt printer. */
   opensDrawer?: boolean;
+  /** Plain ESC/POS only: count a fully written job as printed (ADR-027). Defaults to on for ESC/POS. */
+  acceptUnconfirmed?: boolean;
+}
+
+/** Runs a shared printer rule and answers its refusal as invalid input on the same field. */
+function printerRule<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof PrinterRuleError) throw new CounterError("invalid_input", error.message, { field: error.field });
+    throw error;
+  }
 }
 
 export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
   requirePermission(ctx.actor, "store.write");
-  if (!isDriverConnection(input.driver, input.connection)) {
-    throw new CounterError("invalid_input", `connection: printer ${input.driver} tidak bisa lewat ${input.connection}`, { field: "connection" });
-  }
-  if (input.opensDrawer && input.role !== "receipt") {
-    throw new CounterError("invalid_input", "opensDrawer: laci kas hanya tersambung ke printer struk", { field: "opensDrawer" });
-  }
-  if ((input.connection === "bluetooth" || input.connection === "lan") && !input.address) {
-    throw new CounterError("invalid_input", "address: wajib untuk printer Bluetooth (MAC) atau LAN (IP:port)");
-  }
-  if (input.connection !== "lan" && !input.onThisDevice) {
-    throw new CounterError("invalid_input", "Printer Bluetooth, USB dan bawaan hanya bisa dipakai perangkat yang tersambung.");
-  }
+  const { connection, address } = printerRule(() =>
+    checkPrinter({
+      role: input.role,
+      driver: input.driver,
+      connection: input.connection,
+      address: input.address,
+      paperWidthMm: input.paperWidthMm,
+      copies: input.copies,
+      opensDrawer: input.opensDrawer ?? false,
+      onDevice: input.onThisDevice,
+    }),
+  );
   const existing = await ctx.db.selectFrom("printers").selectAll().where("id", "=", input.id).executeTakeFirst();
   if (existing && existing.store_id !== ctx.device.storeId) throw new CounterError("conflict", "Id printer sudah dipakai.");
   const values = {
     name: input.name,
     role: input.role,
     driver: input.driver,
-    connection: input.connection,
-    address: input.address ?? null,
+    connection,
+    address,
     paper_width_mm: input.paperWidthMm,
     copies: input.copies,
     is_active: input.isActive,
     device_id: input.onThisDevice ? ctx.device.id : null,
     opens_drawer: input.opensDrawer ?? false,
+    accept_unconfirmed: input.driver === "escpos" && (input.acceptUnconfirmed ?? true),
   };
-  if (existing) await ctx.db.updateTable("printers").set(values).where("id", "=", input.id).execute();
+  if (existing) {
+    await ctx.db.updateTable("printers").set(values).where("id", "=", input.id).execute();
+    if (!keepsRoutes(input.role)) await ctx.db.deleteFrom("print_routes").where("printer_id", "=", input.id).execute();
+  }
   else await ctx.db.insertInto("printers").values({ id: input.id, store_id: ctx.device.storeId, ...values }).execute();
   await bumpStoreVersion(ctx);
   await audit(ctx, "printers", input.id, existing ?? null, values);
@@ -245,37 +264,43 @@ export async function setPrintRoutes(ctx: CounterContext, input: { printerId: st
     .where("store_id", "=", ctx.device.storeId)
     .executeTakeFirst();
   if (!printer) throw notFound("Printer");
-  if (printer.role !== "kitchen") throw new CounterError("unprocessable", "Rute hanya untuk printer dapur.");
+  try {
+    requireRoutable(printer.role);
+  } catch (error) {
+    if (error instanceof PrinterRuleError) throw new CounterError("unprocessable", error.message);
+    throw error;
+  }
+  const routes = printerRule(() => checkRoutes(input.categoryIds, input.dishIds));
 
-  if (input.categoryIds.length) {
+  if (routes.categoryIds.length) {
     const found = await ctx.db
       .selectFrom("categories")
       .select("id")
-      .where("id", "in", input.categoryIds)
+      .where("id", "in", routes.categoryIds)
       .where("merchant_id", "=", ctx.device.merchantId)
       .execute();
-    if (found.length !== new Set(input.categoryIds).size) throw notFound("Kategori");
+    if (found.length !== routes.categoryIds.length) throw notFound("Kategori");
   }
-  if (input.dishIds.length) {
+  if (routes.dishIds.length) {
     const found = await ctx.db
       .selectFrom("dishes")
       .select("id")
-      .where("id", "in", input.dishIds)
+      .where("id", "in", routes.dishIds)
       .where("merchant_id", "=", ctx.device.merchantId)
       .execute();
-    if (found.length !== new Set(input.dishIds).size) throw notFound("Menu");
+    if (found.length !== routes.dishIds.length) throw notFound("Menu");
   }
   const before = await listPrinters(ctx);
   await ctx.db.deleteFrom("print_routes").where("printer_id", "=", printer.id).execute();
   const rows = [
-    ...[...new Set(input.categoryIds)].map((id) => ({ printer_id: printer.id, category_id: id, dish_id: null })),
-    ...[...new Set(input.dishIds)].map((id) => ({ printer_id: printer.id, category_id: null, dish_id: id })),
+    ...routes.categoryIds.map((id) => ({ printer_id: printer.id, category_id: id, dish_id: null })),
+    ...routes.dishIds.map((id) => ({ printer_id: printer.id, category_id: null, dish_id: id })),
   ];
   if (rows.length) await ctx.db.insertInto("print_routes").values(rows).execute();
   await bumpStoreVersion(ctx);
   await audit(ctx, "print_routes", printer.id, before.find((p) => p.id === printer.id)?.routes ?? null, {
-    categoryIds: input.categoryIds,
-    dishIds: input.dishIds,
+    categoryIds: routes.categoryIds,
+    dishIds: routes.dishIds,
   });
   return (await listPrinters(ctx)).find((p) => p.id === printer.id)!;
 }

@@ -48,6 +48,10 @@ class Bytes {
     for (const b of bytes) this.parts.push(b & 0xff);
     return this;
   }
+  raw(bytes: Uint8Array) {
+    for (const b of bytes) this.parts.push(b);
+    return this;
+  }
   ascii(text: string) {
     for (let i = 0; i < text.length; i++) this.parts.push(text.charCodeAt(i));
     return this;
@@ -58,7 +62,20 @@ class Bytes {
 }
 
 const ALIGN = { left: 0, center: 1, right: 2 } as const;
-const SIZE = { normal: 0x00, tall: 0x01, large: 0x11 } as const;
+const SIZE = { small: 0x00, normal: 0x00, tall: 0x01, large: 0x11 } as const;
+
+/** GS v 0 raster image, sent in bands so printers with a small buffer take it too. */
+function rasterImage(out: Bytes, width: number, height: number, data: string) {
+  const bytes = fromBase64(data);
+  const rowBytes = width / 8;
+  if (!Number.isInteger(rowBytes) || bytes.length !== rowBytes * height) return;
+  const BAND = 128;
+  for (let top = 0; top < height; top += BAND) {
+    const rows = Math.min(BAND, height - top);
+    out.push(GS, 0x76, 0x30, 0x00, rowBytes & 0xff, (rowBytes >> 8) & 0xff, rows & 0xff, (rows >> 8) & 0xff);
+    out.raw(bytes.subarray(top * rowBytes, (top + rows) * rowBytes));
+  }
+}
 
 /** GS ( k: QR model 2, module size, error correction M, store the data, print it. */
 function qrCode(out: Bytes, data: string, moduleSize: number) {
@@ -89,17 +106,22 @@ export function encodeEscPos(blocks: readonly Block[], opts: EscPosOptions): Uin
       case "text":
         out.push(ESC, 0x61, ALIGN[block.align]);
         out.push(ESC, 0x45, block.bold ? 1 : 0);
+        out.push(ESC, 0x4d, block.size === "small" ? 1 : 0); // Font B for small text
         out.push(GS, 0x21, SIZE[block.size]);
         out.ascii(toPrinterText(block.text)).push(LF);
         break;
       case "rule":
-        out.push(ESC, 0x61, 0, ESC, 0x45, 0, GS, 0x21, 0);
+        out.push(ESC, 0x61, 0, ESC, 0x45, 0, ESC, 0x4d, 0, GS, 0x21, 0);
         out.ascii(block.char.repeat(columns)).push(LF);
         break;
       case "qr":
         out.push(ESC, 0x61, 1);
         qrCode(out, block.data, block.moduleSize);
         out.push(LF);
+        break;
+      case "image":
+        out.push(ESC, 0x61, 1);
+        rasterImage(out, block.width, block.height, block.data);
         break;
       case "feed":
         out.push(ESC, 0x64, Math.min(Math.max(block.lines, 0), 255));
@@ -117,6 +139,13 @@ export function encodeEscPos(blocks: readonly Block[], opts: EscPosOptions): Uin
 /** The drawer kick on its own, for "open drawer" without printing. */
 export function drawerKick(): Uint8Array {
   return Uint8Array.from([ESC, 0x40, ESC, 0x70, 0x00, 0x19, 0xfa]);
+}
+
+export function fromBase64(data: string): Uint8Array {
+  const binary = atob(data);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
 }
 
 export function toBase64(bytes: Uint8Array): string {

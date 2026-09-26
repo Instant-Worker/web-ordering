@@ -1,0 +1,336 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { nativeBridge, type ServanaCounterNative } from "@/lib/printing/bridge";
+import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
+import { PrintSpooler, type SpoolerAlert, type SpoolerJob } from "@/lib/printing/spooler";
+import { CounterApiError, CounterClient } from "@/lib/counter/api";
+import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
+import { coalesce } from "@/lib/counter/coalesce";
+import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
+import type { LiveTopic } from "@/lib/counter/live-protocol";
+import { spoolerApi } from "@/lib/counter/print-api";
+import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
+import type { Snapshot } from "@/lib/counter/types";
+
+/*
+ * State shared by every Counter screen: the API client with the device and cashier tokens, the last
+ * snapshot of the store, the print spooler and its alerts, and short notices.
+ *
+ * New work reaches the device over the live socket (ADR-027): a print job starts printing as soon as
+ * the server has it. The API is polled as well, often while the socket is down and rarely while it is up,
+ * so a lost socket message only delays a print by one poll.
+ */
+
+export type Phase = "boot" | "pair" | "signin" | "ready";
+
+export interface Notice {
+  id: number;
+  tone: "success" | "error" | "info";
+  text: string;
+}
+
+interface CounterState {
+  phase: Phase;
+  client: CounterClient;
+  snapshot: Snapshot | null;
+  menu: MenuIndex | null;
+  online: boolean;
+  /** Whether the live socket is connected; while it is not, the app polls every PRINT_POLL_DOWN_MS. */
+  live: LiveState;
+  /** Goes up when orders or tables changed at the store; screens that list them read again. */
+  storeVersion: number;
+  alerts: SpoolerAlert[];
+  printJobs: SpoolerJob[];
+  previewEnabled: boolean;
+  previewTickets: PreviewTicket[];
+  hasShell: boolean;
+  notices: Notice[];
+  pair(code: string): Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+  refresh(): Promise<void>;
+  syncPrints(): Promise<void>;
+  resolvePrint(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel" | "move", printerId?: string): Promise<void>;
+  retryPrint(job: SpoolerJob): Promise<void>;
+  setPreviewEnabled(on: boolean): void;
+  clearPreview(): void;
+  notify(tone: Notice["tone"], text: string): void;
+  setOnline(online: boolean): void;
+  /** Runs an action and turns any failure into a notice; returns undefined when it failed. */
+  attempt<T>(action: () => Promise<T>): Promise<T | undefined>;
+}
+
+const Ctx = createContext<CounterState | null>(null);
+
+export function useCounter(): CounterState {
+  const value = useContext(Ctx);
+  if (!value) throw new Error("useCounter outside CounterProvider");
+  return value;
+}
+
+/**
+ * Print jobs are read this often while the live socket is down: a new job starts within this time, which
+ * leaves room in the 5 second budget for a printer that takes 2 seconds and one ticket ahead of it.
+ */
+const PRINT_POLL_DOWN_MS = 1_000;
+/** And this often while it is up, in case a socket message was lost. */
+const PRINT_POLL_LIVE_MS = 15_000;
+const SNAPSHOT_POLL_DOWN_MS = 30_000;
+const SNAPSHOT_POLL_LIVE_MS = 60_000;
+/** Events that arrive together (one order, several tickets) cause one read. */
+const EVENT_DEBOUNCE_MS = 60;
+
+export function CounterProvider({ children }: { children: ReactNode }) {
+  // One client for the app's lifetime; its tokens change in place when the device pairs or a cashier signs in.
+  const [client] = useState(() => new CounterClient({ deviceToken: null, sessionToken: null }));
+
+  const [phase, setPhase] = useState<Phase>("boot");
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [online, setOnline] = useState(true);
+  const [live, setLive] = useState<LiveState>("down");
+  const [storeVersion, setStoreVersion] = useState(0);
+  const [alerts, setAlerts] = useState<SpoolerAlert[]>([]);
+  const [printJobs, setPrintJobs] = useState<SpoolerJob[]>([]);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [previewEnabled, setPreviewState] = useState(false);
+  const [previewTickets, setPreviewTickets] = useState<PreviewTicket[]>([]);
+  const [hasShell, setHasShell] = useState(false);
+  const spoolerRef = useRef<PrintSpooler | null>(null);
+  const printSyncRef = useRef<(() => Promise<void>) | null>(null);
+  const snapshotRef = useRef<Snapshot | null>(null);
+  const noticeId = useRef(0);
+
+  const notify = useCallback((tone: Notice["tone"], text: string) => {
+    const id = ++noticeId.current;
+    setNotices((list) => [...list.slice(-2), { id, tone, text }]);
+    window.setTimeout(() => setNotices((list) => list.filter((n) => n.id !== id)), tone === "error" ? 7000 : 3500);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const cursor = snapshotRef.current?.cursor;
+      const next = await client.get<Snapshot>(`sync/pull${cursor ? `?cursor=${cursor}` : ""}`);
+      const merged = next.unchanged && snapshotRef.current ? { ...snapshotRef.current, ...next, unchanged: true } : next;
+      snapshotRef.current = merged as Snapshot;
+      setSnapshot(merged as Snapshot);
+      setOnline(true);
+    } catch (error) {
+      if (error instanceof CounterApiError && error.code === "unauthorized") {
+        client.setSessionToken(null);
+        await writeSecret("session", null);
+        setPhase("signin");
+        return;
+      }
+      if (error instanceof CounterApiError && error.isNetwork) setOnline(false);
+      throw error;
+    }
+  }, [client]);
+
+  // Boot: tokens from storage decide the first screen.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [device, session] = await Promise.all([readSecret("device"), readSecret("session")]);
+      if (cancelled) return;
+      setHasShell(Boolean(nativeBridge()));
+      try {
+        setPreviewState(window.localStorage.getItem("servana.counter.preview-printer") === "1");
+      } catch {
+        // Storage off: the preview printer simply stays off.
+      }
+      client.setDeviceToken(device);
+      client.setSessionToken(session);
+      if (!device) return setPhase("pair");
+      if (!session) return setPhase("signin");
+      try {
+        await refresh();
+        if (!cancelled) setPhase("ready");
+      } catch {
+        // Offline at start with a session: show the app; the next sync retries.
+        if (!cancelled) setPhase(snapshotRef.current ? "ready" : "signin");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, refresh]);
+
+  // One spooler per session and printer bridge.
+  useEffect(() => {
+    if (phase !== "ready" || !snapshot) return;
+    let bridge: ServanaCounterNative | null = null;
+    if (hasShell) bridge = nativeBridge();
+    else if (previewEnabled) {
+      bridge = createPreviewBridge(
+        (ticket) => setPreviewTickets((list) => [ticket, ...list].slice(0, 20)),
+        (request) => snapshotRef.current?.printers.find((p) => p.address === request.address && p.driver === request.driver)?.name ?? "Printer",
+      );
+    }
+    const spooler = new PrintSpooler({
+      deviceId: snapshot.device.id,
+      api: spoolerApi(client),
+      bridge,
+      journal: new LocalJournal(),
+      timeZone: snapshot.store.timezone,
+      cashMethodNames: snapshot.paymentMethods.filter((m) => m.type === "cash").map((m) => m.name),
+      newId: client.newId,
+    });
+    spoolerRef.current = spooler;
+    const unsubscribe = spooler.subscribe(setAlerts);
+    const sync = coalesce(async () => {
+      await spooler.sync();
+      setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+    });
+    printSyncRef.current = sync;
+    const tick = () =>
+      sync().catch(() => {
+        // Offline: the journal keeps every step; the next tick continues.
+      });
+    void tick();
+    return () => {
+      unsubscribe();
+      spooler.stop();
+      spoolerRef.current = null;
+      printSyncRef.current = null;
+    };
+    // The spooler depends on the device, not on every snapshot refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, snapshot?.device.id, hasShell, previewEnabled, client]);
+
+  // Polling: the fallback while the live socket is down, a safety net while it is up.
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const up = live === "live";
+    const prints = window.setInterval(() => void printSyncRef.current?.().catch(() => undefined), up ? PRINT_POLL_LIVE_MS : PRINT_POLL_DOWN_MS);
+    const snapshots = window.setInterval(() => void refresh().catch(() => undefined), up ? SNAPSHOT_POLL_LIVE_MS : SNAPSHOT_POLL_DOWN_MS);
+    return () => {
+      window.clearInterval(prints);
+      window.clearInterval(snapshots);
+    };
+  }, [phase, live, refresh]);
+
+  // The live socket, while a cashier is signed in.
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const pending = new Set<LiveTopic>();
+    let debounce: number | null = null;
+    const flush = () => {
+      debounce = null;
+      const topics = new Set(pending);
+      pending.clear();
+      const all = topics.has("resync");
+      if (all || topics.has("print")) void printSyncRef.current?.().catch(() => undefined);
+      if (all || topics.has("orders") || topics.has("tables")) {
+        void refresh().catch(() => undefined);
+        setStoreVersion((v) => v + 1);
+      }
+    };
+    const connection = new CounterLive({
+      url: liveUrl(window.location),
+      tokens: () => (client.deviceToken && client.sessionToken ? { deviceToken: client.deviceToken, sessionToken: client.sessionToken } : null),
+      onEvent: (topic) => {
+        pending.add(topic);
+        debounce ??= window.setTimeout(flush, EVENT_DEBOUNCE_MS);
+      },
+      onState: setLive,
+    });
+    connection.start();
+    const onOnline = () => {
+      connection.reconnectNow();
+      void refresh().catch(() => undefined);
+      void printSyncRef.current?.().catch(() => undefined);
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      if (debounce !== null) window.clearTimeout(debounce);
+      connection.stop();
+    };
+  }, [phase, client, refresh]);
+
+  const syncPrints = useCallback(async () => {
+    await printSyncRef.current?.();
+  }, []);
+
+  const attempt = useCallback(
+    async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await action();
+      } catch (error) {
+        if (error instanceof CounterApiError) {
+          if (error.isNetwork) setOnline(false);
+          notify("error", error.message);
+        } else notify("error", error instanceof Error ? error.message : String(error));
+        return undefined;
+      }
+    },
+    [notify],
+  );
+
+  const value: CounterState = {
+    phase,
+    client,
+    snapshot,
+    menu: useMemo(() => (snapshot ? indexMenu(snapshot) : null), [snapshot]),
+    online,
+    live,
+    storeVersion,
+    alerts,
+    printJobs,
+    previewEnabled,
+    previewTickets,
+    hasShell,
+    notices,
+    notify,
+    setOnline,
+    attempt,
+    refresh,
+    syncPrints,
+    async pair(code) {
+      const result = await client.send<{ deviceToken: string }>("POST", "devices/pair", { pairingCode: code.trim().toUpperCase() });
+      client.setDeviceToken(result.deviceToken);
+      await writeSecret("device", result.deviceToken);
+      setPhase("signin");
+    },
+    async signIn(email, password) {
+      const result = await client.send<{ sessionToken: string }>("POST", "auth/login", { email: email.trim(), password });
+      client.setSessionToken(result.sessionToken);
+      await writeSecret("session", result.sessionToken);
+      snapshotRef.current = null;
+      await refresh();
+      setPhase("ready");
+    },
+    async signOut() {
+      await client.send("POST", "auth/logout").catch(() => undefined);
+      client.setSessionToken(null);
+      await writeSecret("session", null);
+      snapshotRef.current = null;
+      setSnapshot(null);
+      setPhase("signin");
+    },
+    async resolvePrint(job, outcome, printerId) {
+      const spooler = spoolerRef.current;
+      if (spooler) await spooler.resolve(job, outcome, printerId);
+      else await client.send("POST", `print-jobs/${job.id}/resolve`, { outcome, printerId });
+      await (printSyncRef.current?.() ?? client.get<SpoolerJob[]>("print-jobs").then(setPrintJobs));
+    },
+    async retryPrint(job) {
+      await spoolerRef.current?.retryNow(job);
+      setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+    },
+    setPreviewEnabled(on) {
+      try {
+        window.localStorage.setItem("servana.counter.preview-printer", on ? "1" : "0");
+      } catch {
+        // Not saved; it stays on for this session only.
+      }
+      setPreviewState(on);
+    },
+    clearPreview() {
+      setPreviewTickets([]);
+    },
+  };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

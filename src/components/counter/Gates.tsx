@@ -1,0 +1,188 @@
+"use client";
+
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CounterApiError } from "@/lib/counter/api";
+import { useCounter } from "./CounterProvider";
+import { IconMark } from "./icons";
+import { parseRupiah, rupiah } from "./format";
+
+function Gate({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
+  return (
+    <main className="c-gate">
+      <div className="c-gate-card">
+        <div className="c-gate-mark">
+          <IconMark />
+          Servana Counter
+        </div>
+        <h1>{title}</h1>
+        <p>{lead}</p>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof CounterApiError) {
+    if (error.code === "unauthorized") return error.message || "Tidak dikenali.";
+    return error.message;
+  }
+  return "Terjadi kesalahan. Coba lagi.";
+}
+
+export function PairScreen() {
+  const { pair } = useCounter();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!code.trim()) return setError("Isi kode pairing dari Servana Studio.");
+    setBusy(true);
+    setError(null);
+    try {
+      await pair(code);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pairing yang dibuat admin toko di Servana Studio. Kode hanya berlaku sekali.">
+      <form className="c-gate-form" onSubmit={submit} noValidate>
+        <label className="c-field">
+          <span>Kode pairing</span>
+          <input
+            className="c-input c-input-big"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "pair-error" : undefined}
+            autoFocus
+          />
+        </label>
+        {error ? (
+          <p id="pair-error" className="c-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
+          {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+          {busy ? "Menghubungkan…" : "Hubungkan"}
+        </button>
+      </form>
+    </Gate>
+  );
+}
+
+export function SignInScreen() {
+  const { signIn } = useCounter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!email.trim() || !password) return setError("Isi email dan kata sandi.");
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(email, password);
+    } catch (e) {
+      setError(e instanceof CounterApiError && e.code === "unauthorized" ? "Email atau kata sandi salah." : messageOf(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Gate title="Masuk sebagai kasir" lead="Pakai email dan kata sandi akun staf Anda.">
+      <form className="c-gate-form" onSubmit={submit} noValidate>
+        <label className="c-field">
+          <span>Email</span>
+          <input className="c-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" inputMode="email" autoFocus />
+        </label>
+        <label className="c-field">
+          <span>Kata sandi</span>
+          <input className="c-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        </label>
+        {error ? (
+          <p className="c-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
+          {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+          {busy ? "Masuk…" : "Masuk"}
+        </button>
+      </form>
+    </Gate>
+  );
+}
+
+const OPENING_PRESETS = [0, 100_000, 200_000, 500_000];
+
+/** No open shift on this device: count the float in the drawer and open one. */
+export function OpenShiftScreen() {
+  const { client, attempt, refresh, notify, snapshot, signOut } = useCounter();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  // One shift id and key for this form, so a retry after a lost answer does not open a second shift.
+  const command = useRef({ id: client.newId(), key: client.newId() });
+  const amount = parseRupiah(text);
+  const canManage = snapshot?.cashier.permissions.includes("shift.manage") ?? false;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    const done = await attempt(() => client.send("POST", "shifts", { id: command.current.id, openingCash: amount }, command.current.key));
+    if (done) {
+      notify("success", `Shift dibuka dengan kas awal ${rupiah(amount)}.`);
+      await refresh().catch(() => undefined);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="c-screen c-center">
+      <form className="c-gate-card" onSubmit={submit}>
+        <h1>Buka shift</h1>
+        <p>Hitung uang di laci sebelum mulai berjualan. Jumlah ini jadi kas awal shift.</p>
+        {canManage ? (
+          <>
+            <label className="c-field">
+              <span>Kas awal</span>
+              <input className="c-input c-input-big" inputMode="numeric" value={amount ? rupiah(amount) : text} placeholder="Rp 0" onChange={(e) => setText(e.target.value)} autoFocus />
+            </label>
+            <div className="c-quick" role="group" aria-label="Kas awal cepat">
+              {OPENING_PRESETS.map((value) => (
+                <button key={value} type="button" className="c-btn c-btn-ghost" onClick={() => setText(String(value))} aria-pressed={amount === value && text !== ""}>
+                  {rupiah(value)}
+                </button>
+              ))}
+            </div>
+            <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
+              {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+              Buka shift
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="c-error" role="alert">
+              Akun Anda tidak punya izin membuka shift. Minta supervisor membuka shift di perangkat ini.
+            </p>
+            <button type="button" className="c-btn c-btn-ghost c-btn-block" onClick={() => void signOut()}>
+              Ganti akun
+            </button>
+          </>
+        )}
+      </form>
+    </div>
+  );
+}
