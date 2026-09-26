@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var errorView: View
     private lateinit var bridge: NativeBridge
 
-    private val counterUrl: Uri = Uri.parse(BuildConfig.SERVER_URL.trimEnd('/') + "/counter")
+    private val counterUrl: Uri = (BuildConfig.SERVER_URL.trimEnd('/') + "/counter").toUri()
     private val counterOrigin: String = "${counterUrl.scheme}://${counterUrl.encodedAuthority}"
 
     private val permissionMutex = Mutex()
@@ -149,7 +150,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isCounter(url: String?): Boolean {
-        val uri = url?.let(Uri::parse) ?: return false
+        val uri = url?.toUri() ?: return false
         return "${uri.scheme}://${uri.encodedAuthority}" == counterOrigin
     }
 

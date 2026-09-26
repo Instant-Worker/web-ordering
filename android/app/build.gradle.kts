@@ -80,6 +80,9 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.11.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.sunmi:printerx:1.0.20")
+    implementation("com.starmicronics:stario10:1.12.1")
+    implementation("com.github.iminsoftware:IminPrinterLibrary:V2.0.0.19")
     if (hasEpson) implementation(files(epsonJar))
 
     testImplementation("junit:junit:4.13.2")
