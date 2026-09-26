@@ -1,0 +1,80 @@
+import type { CartLine, OrderQuote, PlacedOrder, ServiceMode } from "@/types/ordering";
+
+/*
+ * The guest page's side of placing an order: the cart as the server takes it, and the two requests.
+ * The server re-checks and re-prices everything; this only carries what the guest picked.
+ */
+
+export const channelOf: Record<ServiceMode, "dine_in" | "takeaway"> = { DINE_IN: "dine_in", TAKEAWAY: "takeaway" };
+
+export function cartItems(lines: readonly CartLine[]) {
+  return lines.map((line) => ({
+    dishId: line.menuItemId,
+    qty: line.quantity,
+    note: line.note.trim() || undefined,
+    options: line.selectedModifierOptions.map((option) => ({ optionId: option.modifierOptionId, qty: 1 })),
+  }));
+}
+
+/** A stable description of the cart, so a new idempotency key is made only when the cart itself changes. */
+export function cartSignature(serviceMode: ServiceMode | null, lines: readonly CartLine[]): string {
+  return JSON.stringify([serviceMode, cartItems(lines)]);
+}
+
+export interface OrderFailure {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export type OrderResult<T> = { ok: true; value: T } | { ok: false; error: OrderFailure };
+
+async function post<T>(url: string, body: unknown, pick: (json: Record<string, unknown>) => T): Promise<OrderResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    return { ok: false, error: { code: "network", message: "" } };
+  }
+  const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!response.ok || !json) {
+    const error = (json?.error as OrderFailure | undefined) ?? { code: response.status >= 500 ? "other" : "network", message: "" };
+    return { ok: false, error };
+  }
+  return { ok: true, value: pick(json) };
+}
+
+export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[]) {
+  return post<OrderQuote>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
+    { channel: channelOf[serviceMode], items: cartItems(lines) },
+    (json) => json.quote as OrderQuote,
+  );
+}
+
+export function sendOrder(
+  merchantSlug: string,
+  input: { idempotencyKey: string; serviceMode: ServiceMode; lines: readonly CartLine[]; customerName: string; expectedGrandTotal: number },
+) {
+  return post<PlacedOrder>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders`,
+    {
+      idempotencyKey: input.idempotencyKey,
+      channel: channelOf[input.serviceMode],
+      items: cartItems(input.lines),
+      customerName: input.customerName.trim() || undefined,
+      expectedGrandTotal: input.expectedGrandTotal,
+    },
+    (json) => json.order as PlacedOrder,
+  );
+}
+
+export async function fetchOrder(merchantSlug: string, orderId: string): Promise<PlacedOrder | null> {
+  try {
+    const response = await fetch(`/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}`, { cache: "no-store" });
+    if (!response.ok) return null;
+    return ((await response.json()) as { order: PlacedOrder }).order;
+  } catch {
+    return null;
+  }
+}

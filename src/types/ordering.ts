@@ -44,7 +44,14 @@ export interface TenantConfig {
   preview: boolean;
   /** Absent for the static fixture tenant. */
   brand?: TenantBrand;
+  /**
+   * How each service mode is paid, from the store's channel settings: at the counter, on the table's
+   * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
+   */
+  guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
 }
+
+export type GuestPayment = "counter" | "bill" | "online";
 
 /** Where a guest's visit came from: a table QR, a store's takeaway link, or the plain menu link. */
 export interface OrderEntry {
@@ -145,4 +152,32 @@ export interface DemoOrder {
   amountRupiah: number;
   paymentChannel: PaymentChannel;
   status: "DEMO_VERIFIED";
+}
+
+/** A guest order the server saved, as the guest may see it. */
+export interface PlacedOrder {
+  id: string;
+  orderNo: string;
+  queueNumber: string | null;
+  channel: string;
+  tableCode: string | null;
+  status: string;
+  paymentStatus: string;
+  subtotal: number;
+  chargeTotal: number;
+  roundingAmount: number;
+  grandTotal: number;
+  charges: { name: string; amount: number; isInclusive: boolean }[];
+  items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
+  placedAt: string;
+}
+
+/** The server's price for the cart, shown at checkout before the order is sent. */
+export interface OrderQuote {
+  subtotal: number;
+  charges: { name: string; amount: number; isInclusive: boolean }[];
+  roundingAmount: number;
+  grandTotal: number;
+  payment: "counter" | "bill";
+  minOrderAmount: number;
 }

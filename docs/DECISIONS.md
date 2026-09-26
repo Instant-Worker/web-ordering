@@ -129,6 +129,24 @@ A ticket must neither go missing nor print twice. A device claims a job on the s
 
 **Status:** accepted (2026-09-26, asked for by the product owner).  A merchant designs one customer receipt for all its stores on Studio's Struk page (`receipt_templates`, migration `0016`). The receipt is an ordered list of blocks that staff drag into place: text with variables, a two-column row, a logo or photo, a divider, a QR code, the item list, the totals and the payments. The item list and the totals must stay on every receipt; everything else is up to the merchant. Text uses variables such as `{{order_no}}`, `{{customer_name}}` or `{{instagram}}` from a fixed list (`src/lib/printing/template.ts`); an unknown variable is refused, and a line whose variables are all empty is left out, so "Meja {{table}}" disappears on a takeaway order. Each text block has its own size (small Font B, normal, tall, large), alignment and weight. Brand fields stay where they are (ADR-023): the logo, receipt header, footer and social handles are variables and blocks that read them, not copies. Images print as one-colour rasters kept in the database (`receipt_images`): a logo becomes sharp black and white, a photo is dithered. The brand's receipt logo is converted when it is uploaded, and printing only reads kept rasters, so a slow file server never holds up a receipt. Until a merchant saves its own design, receipts print with the default template, which reproduces the earlier layout. A receipt print job carries the resolved template, so a reprint looks like the paper it replaces. Staff limited to some stores can view but not change it, as with the brand. Saving carries the version it was loaded with, and photos the saved design no longer uses are deleted. Assumption: `GS v 0` raster printing and Font B must still be checked on each printer model; a driver that cannot print an image leaves it out.
 
+### ADR-028: Guest orders are saved on the server; only counter and open-bill channels take them until online payment exists
+
+**Status:** accepted (2026-09-26).  Servana Order saves guest orders through `POST /order/{merchant}/orders` (`src/server/order/place.ts`). The store, table and channel come from the link the guest scanned (the entry cookie), never from the request body. A table QR that was rotated or switched off is refused, so an order never silently loses its table. The server checks the order the same way Servana Counter does, with Counter's line builder and the shared pricing:
+- the store's e-menu mode, pause, closure days, opening hours and "last order before close";
+- whether the channel is on, and its minimum order;
+- each dish's availability, schedule and stock;
+- every customization level against the menu in the database;
+- the store's charge rules and rounding.
+
+Checkout first asks `POST /order/{merchant}/orders/quote` for the server's total. It then sends that total as `expectedGrandTotal`, and any difference is refused as `price_changed` so the guest sees the new total first. Each checkout carries a browser-made idempotency key. A repeat, or two taps that race, returns the one order saved under `UNIQUE (store_id, idempotency_key)`.
+
+What happens next depends on the store's payment timing:
+- **`pay_at_counter`:** the order is `placed` with `payment_status = pay_at_counter`.
+- **`open_bill`** from a table QR: the order joins that table's open bill (`on_bill`), and the bill is opened if needed.
+- **`pay_per_order`:** refused with `online_payment_unavailable` until the Midtrans adapter lands. An unpaid order must not reach the kitchen.
+
+After the transaction commits, the order is queued for the POS push and for kitchen tickets through Counter's `queueKitchenTicketsForOrder`, once per new order. A replay never prints again. Guest orders have `source` `web` or `qr_table`, no device and no cashier. Stock is taken under a row lock, as on Counter. The status page reads the order by its random id through `GET /order/{merchant}/orders/{id}`, scoped to the merchant, and shows only the order number, status, lines and totals.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
