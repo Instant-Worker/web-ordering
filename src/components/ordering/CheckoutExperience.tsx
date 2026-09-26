@@ -1,10 +1,12 @@
 "use client";
 
-import { ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ShoppingBag, Smartphone, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AlertCircle, ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ReceiptText, ShoppingBag, Smartphone, Store, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
-import type { PaymentChannel } from "@/types/ordering";
+import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
+import type { OrderQuote, PaymentChannel } from "@/types/ordering";
+import { AnimatedRupiah } from "./motion";
 import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
@@ -81,9 +83,106 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
   );
 }
 
+/** Orders paid at the counter or on the table's bill: the server prices the cart, the guest sends it, the kitchen gets it. */
+function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
+  const router = useMotionRouter();
+  const { tenant, cart, copy, locale, placeOrder, showToast } = useOrder();
+  const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const [quoteState, setQuoteState] = useState<"loading" | "ready" | "failed">("loading");
+  const [customerName, setCustomerName] = useState("");
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<OrderFailure | null>(null);
+  const [priceChanged, setPriceChanged] = useState(false);
+  const signature = cartSignature(serviceMode ?? null, cart.lines);
+
+  const loadQuote = useCallback(async () => {
+    if (!serviceMode) return;
+    setQuoteState("loading");
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines);
+    if (result.ok) {
+      setQuote(result.value);
+      setQuoteState("ready");
+      setFailure(null);
+    } else {
+      setQuoteState("failed");
+      setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
+  }, [tenant.slug, serviceMode, signature]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => void loadQuote());
+    return () => window.cancelAnimationFrame(frame);
+  }, [loadQuote]);
+
+  // Server messages are in Indonesian and name the exact dish; in English the page says it in general terms.
+  const failureText = (error: OrderFailure) => {
+    const specific = ["unavailable", "invalid_choice", "below_minimum"].includes(error.code) && locale === "id" && error.message;
+    return specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
+  };
+
+  async function submit() {
+    if (!quote || sending) return;
+    setSending(true);
+    setFailure(null);
+    const result = await placeOrder({ customerName, expectedGrandTotal: quote.grandTotal });
+    if (result.ok) {
+      showToast(copy.orderReceived);
+      router.push(`/order/${tenant.slug}/success`);
+      return;
+    }
+    setSending(false);
+    if (result.error.code === "price_changed" && result.error.details) {
+      setQuote(result.error.details as unknown as OrderQuote);
+      setPriceChanged(true);
+      return;
+    }
+    setFailure(result.error);
+  }
+
+  const Icon = payment === "bill" ? ReceiptText : Store;
+  const ready = quoteState === "ready" && quote !== null;
+
+  return (
+    <>
+      <section className="checkout-section" aria-labelledby="payment-method-heading">
+        <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
+        <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : copy.payAtCounterBody}</p></div>
+        <label className="text-field">
+          <span>{copy.nameLabel}</span>
+          <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={40} autoComplete="given-name" placeholder={copy.namePlaceholder} />
+        </label>
+      </section>
+      <section className="checkout-section checkout-bill" aria-live="polite" aria-busy={quoteState === "loading"}>
+        {quoteState === "loading" ? <p className="checkout-bill__loading">{copy.quoting}</p> : null}
+        {quoteState === "failed" && !failure ? <div className="checkout-bill__loading"><p>{copy.quoteFailed}</p><button className="secondary-button" type="button" onClick={() => void loadQuote()}>{copy.retry}</button></div> : null}
+        {quote ? (
+          <dl className={quoteState === "loading" ? "checkout-bill__rows checkout-bill__rows--stale" : "checkout-bill__rows"}>
+            <div><dt>{copy.subtotal}</dt><dd>{formatIdr(quote.subtotal)}</dd></div>
+            {quote.charges.map((charge) => <div key={charge.name}><dt>{charge.isInclusive ? copy.includedCharge(charge.name) : charge.name}</dt><dd>{formatIdr(charge.amount)}</dd></div>)}
+            {quote.roundingAmount ? <div><dt>{copy.rounding}</dt><dd>{formatIdr(quote.roundingAmount)}</dd></div> : null}
+            <div className="checkout-bill__total"><dt>{copy.total}</dt><dd><AnimatedRupiah value={quote.grandTotal} /></dd></div>
+          </dl>
+        ) : null}
+        {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
+        {failure ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p> : null}
+      </section>
+      <div className="payment-dock">
+        <div><span>{copy.total}</span><strong>{quote ? <AnimatedRupiah value={quote.grandTotal} /> : "…"}</strong></div>
+        <button className="primary-button" type="button" onClick={() => void submit()} disabled={!ready || sending} aria-busy={sending}>
+          {sending ? copy.sendingOrder : priceChanged && quote ? copy.sendWithTotal(formatIdr(quote.grandTotal)) : copy.sendOrder}
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function CheckoutExperience() {
   const router = useMotionRouter();
   const { tenant, cart, copy } = useOrder();
+  const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
+  const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
   const [selectedChannel, setSelectedChannel] = useState<PaymentChannel>(tenant.paymentChannels[0]);
   const [showPaymentDemo, setShowPaymentDemo] = useState(false);
   const total = getCartTotal(cart.lines);
@@ -113,15 +212,16 @@ export function CheckoutExperience() {
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
         <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
-        <div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>
-        <p className="checkout-caption">{copy.priceRecheck}</p>
+        {guestPayment === "counter" || guestPayment === "bill" ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><p className="checkout-caption">{copy.priceRecheck}</p></>}
       </section>
+      {guestPayment === "counter" || guestPayment === "bill" ? <CounterCheckout payment={guestPayment} /> : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
         <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => setSelectedChannel(channel)} /></label>; })}</div>
       </section>
       <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" onClick={() => setShowPaymentDemo(true)}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
       {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => setShowPaymentDemo(false)} /> : null}
+      </>}
     </div>
   );
 }

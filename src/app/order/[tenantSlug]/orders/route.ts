@@ -1,0 +1,44 @@
+import { cookies } from "next/headers";
+import { NextResponse, type NextRequest } from "next/server";
+import { getDb } from "@/server/db/client";
+import { consumeRate } from "@/server/limits";
+import { decodeEntryRequest } from "@/server/order/menu";
+import { ENTRY_COOKIE } from "@/server/order/page-data";
+import { GuestOrderError, parseGuestOrderInput, placeGuestOrder } from "@/server/order/place";
+
+// Guest checkout: saves the order and sends it to the kitchen. Always reads and writes the database.
+export const dynamic = "force-dynamic";
+
+const problem = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
+  NextResponse.json({ error: { code, message, details } }, { status });
+
+export async function POST(request: NextRequest, ctx: { params: Promise<{ tenantSlug: string }> }) {
+  if (!process.env.DATABASE_URL) return problem(503, "no_database", "Pemesanan online belum aktif di server ini.");
+  // A JSON body cannot be sent cross-site without a preflight, so a plain form on another site cannot place orders.
+  if (!request.headers.get("content-type")?.startsWith("application/json")) {
+    return problem(415, "invalid_input", "Kirim pesanan sebagai JSON.");
+  }
+  const { tenantSlug } = await ctx.params;
+  const db = getDb();
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  if (!(await consumeRate(db, "guest_order_ip", ip))) {
+    return problem(429, "rate_limited", "Terlalu banyak pesanan dari jaringan ini. Coba lagi sebentar lagi.");
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return problem(400, "invalid_input", "Isi permintaan tidak valid.");
+  }
+  try {
+    const input = parseGuestOrderInput(body);
+    const entry = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
+    const result = await placeGuestOrder(db, tenantSlug, entry, input);
+    return NextResponse.json({ order: result.order, created: result.created }, { status: result.created ? 201 : 200 });
+  } catch (error) {
+    if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message, error.details);
+    console.error("guest order failed", error);
+    return problem(500, "server_error", "Pesanan belum terkirim. Coba lagi.");
+  }
+}
