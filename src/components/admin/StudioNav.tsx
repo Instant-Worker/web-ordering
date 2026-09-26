@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, QrCode, Rocket, SlidersHorizontal, Store, UtensilsCrossed } from "lucide-react";
+import { LayoutGrid, Percent, QrCode, Rocket, SlidersHorizontal, Store, UtensilsCrossed, Wallet } from "lucide-react";
 
 const ICONS = {
   setup: Rocket,
@@ -10,6 +10,8 @@ const ICONS = {
   stores: Store,
   settings: SlidersHorizontal,
   qr: QrCode,
+  payments: Wallet,
+  charges: Percent,
   home: LayoutGrid,
 } as const;
 

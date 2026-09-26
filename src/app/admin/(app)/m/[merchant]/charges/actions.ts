@@ -1,0 +1,117 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { ActionState } from "@/components/admin/action-state";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import type { Actor } from "@/server/menu/service";
+import { isUuid } from "@/server/menu/validation";
+import {
+  ChargeConfigError,
+  createChargeRule,
+  deleteChargeRule,
+  moveChargeRule,
+  saveStoreChargeOverride,
+  saveTotalRounding,
+  updateChargeRule,
+  type ChargeBase,
+  type ChargeInput,
+  type ChargeType,
+  type Rounding,
+  type TotalRounding,
+} from "@/server/charges/rules";
+import { parseRupiahAmount, PaymentConfigError } from "@/server/payments/methods";
+import { StoreAccessError } from "@/server/stores/access";
+import type { OwnChannel } from "@/server/stores/config";
+
+const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
+
+async function run(slug: string, change: (actor: Actor) => Promise<unknown>): Promise<ActionState> {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "charge.config")) return { error: "Akun Anda tidak punya izin mengatur pajak dan biaya." };
+  try {
+    await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+  } catch (error) {
+    if (error instanceof ChargeConfigError || error instanceof PaymentConfigError) return { error: error.message };
+    if (error instanceof StoreAccessError) return { error: "Toko tidak ditemukan." };
+    throw error;
+  }
+  revalidatePath(`/admin/m/${slug}`, "layout");
+  return { saved: Date.now() };
+}
+
+function ruleId(formData: FormData): string {
+  const id = field(formData, "ruleId");
+  if (!isUuid(id)) throw new ChargeConfigError("Biaya tidak ditemukan.");
+  return id;
+}
+
+function readAmount(formData: FormData): Pick<ChargeInput, "rate" | "fixedAmount"> {
+  const amount = field(formData, "amount").trim();
+  if (!amount) throw new ChargeConfigError("Isi besar biayanya.");
+  return field(formData, "amountKind") === "fixed"
+    ? { rate: null, fixedAmount: parseRupiahAmount(amount, "Nominal") }
+    : { rate: amount, fixedAmount: null };
+}
+
+function readChannels(formData: FormData): OwnChannel[] | null {
+  const channels = formData.getAll("channels").map(String) as OwnChannel[];
+  return channels.length === 0 ? [] : channels;
+}
+
+function readRule(formData: FormData): ChargeInput {
+  return {
+    type: field(formData, "type") as ChargeType,
+    code: field(formData, "code").trim().toLowerCase(),
+    name: field(formData, "name"),
+    base: field(formData, "base") as ChargeBase,
+    ...readAmount(formData),
+    isInclusive: formData.get("isInclusive") === "on",
+    channels: readChannels(formData),
+    rounding: (field(formData, "rounding") || "round") as Rounding,
+    isActive: formData.get("isActive") === "on",
+  };
+}
+
+export async function createChargeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => createChargeRule(getDb(), actor, { ...readRule(formData), isActive: true }));
+}
+
+export async function updateChargeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => updateChargeRule(getDb(), actor, ruleId(formData), readRule(formData)));
+}
+
+export async function deleteChargeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => deleteChargeRule(getDb(), actor, ruleId(formData)));
+}
+
+export async function moveChargeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => moveChargeRule(getDb(), actor, ruleId(formData), field(formData, "direction") === "up" ? "up" : "down"));
+}
+
+export async function saveStoreChargeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => {
+    const storeId = field(formData, "storeId");
+    if (!isUuid(storeId)) throw new ChargeConfigError("Toko tidak ditemukan.");
+    const code = field(formData, "code");
+    if (field(formData, "intent") === "reset") return saveStoreChargeOverride(getDb(), actor, storeId, code, null);
+    return saveStoreChargeOverride(getDb(), actor, storeId, code, {
+      name: field(formData, "name"),
+      ...readAmount(formData),
+      isInclusive: formData.get("isInclusive") === "on",
+      channels: readChannels(formData),
+      rounding: (field(formData, "rounding") || "round") as Rounding,
+      isActive: formData.get("isActive") === "on",
+    });
+  });
+}
+
+export async function saveRoundingAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => {
+    const storeId = field(formData, "storeId");
+    if (storeId && !isUuid(storeId)) throw new ChargeConfigError("Toko tidak ditemukan.");
+    const mode = field(formData, "mode");
+    return saveTotalRounding(getDb(), actor, storeId || null, mode === "inherit" ? null : (mode as TotalRounding));
+  });
+}

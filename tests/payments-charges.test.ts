@@ -1,0 +1,323 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+vi.mock("server-only", () => ({}));
+
+const payments = await import("@/server/payments/methods");
+const charges = await import("@/server/charges/rules");
+const config = await import("@/server/stores/config");
+const { loadStorePricing } = await import("@/server/pricing/store-pricing");
+const { computeOrderTotals } = await import("@/server/pricing/order-pricing");
+
+const rule = (over: Partial<Parameters<typeof charges.checkChargeInput>[0]> = {}) => ({
+  type: "tax" as const,
+  code: "pb1",
+  name: "PB1",
+  base: "after_discount" as const,
+  rate: "10",
+  fixedAmount: null,
+  isInclusive: false,
+  channels: null,
+  rounding: "round" as const,
+  isActive: true,
+  ...over,
+});
+
+describe("payment and charge parsing", () => {
+  it("reads fee percents as text and refuses floats past two decimals", () => {
+    expect(payments.parseFeePercent("0.7")).toBe("0.7");
+    expect(payments.parseFeePercent("1,50")).toBe("1.5");
+    expect(payments.parseFeePercent("")).toBe("0");
+    expect(payments.parseFeePercent("10")).toBe("10");
+    expect(() => payments.parseFeePercent("10.01")).toThrow(/paling tinggi/);
+    expect(() => payments.parseFeePercent("0.705")).toThrow(/dua angka/);
+    expect(() => payments.parseFeePercent("-1")).toThrow();
+  });
+
+  it("reads rupiah amounts with thousand separators", () => {
+    expect(payments.parseRupiahAmount("25.000", "Batas")).toBe(25000);
+    expect(payments.parseRupiahAmount("Rp 1.500.000", "Batas")).toBe(1500000);
+    expect(payments.parseRupiahAmount("", "Batas")).toBeNull();
+    expect(() => payments.parseRupiahAmount("12,5", "Batas")).toThrow(/tanpa koma/);
+  });
+
+  it("reads charge rates up to three decimals, 0 to 100", () => {
+    expect(charges.parseRate("11")).toBe("11");
+    expect(charges.parseRate("2,5")).toBe("2.5");
+    expect(charges.parseRate("0.125")).toBe("0.125");
+    expect(charges.parseRate("100")).toBe("100");
+    expect(() => charges.parseRate("100.001")).toThrow(/100/);
+    expect(() => charges.parseRate("1.2345")).toThrow(/tiga/);
+  });
+
+  it("checks a charge rule", () => {
+    expect(charges.checkChargeInput(rule({ name: "  PB1   Resto " })).name).toBe("PB1 Resto");
+    expect(charges.checkChargeInput(rule({ channels: ["takeaway", "dine_in"] })).channels).toBeNull();
+    expect(charges.checkChargeInput(rule({ channels: ["takeaway"] })).channels).toEqual(["takeaway"]);
+    expect(() => charges.checkChargeInput(rule({ rate: "5", fixedAmount: 1000 }))).toThrow(/salah satu/);
+    expect(() => charges.checkChargeInput(rule({ rate: null, fixedAmount: null }))).toThrow(/salah satu/);
+    expect(() => charges.checkChargeInput(rule({ type: "service", isInclusive: true }))).toThrow(/Hanya pajak/);
+    expect(() => charges.checkChargeInput(rule({ rate: null, fixedAmount: 2000, isInclusive: true }))).toThrow(/persen/);
+    expect(() => charges.checkChargeInput(rule({ code: "PB 1" }))).toThrow(/Kode/);
+    expect(() => charges.checkChargeInput(rule({ channels: [] }))).toThrow(/channel/);
+    expect(() => charges.checkChargeInput(rule({ type: "delivery" as never }))).toThrow(/Jenis/);
+  });
+
+  it("merges store versions into the merchant order", () => {
+    const base = { storeId: null, type: "tax", base: "subtotal", rate: "10", fixedAmount: null, isInclusive: false, channels: null, rounding: "round", isActive: true } as const;
+    const rules = [
+      { ...base, id: "a", code: "service", name: "Service", sequence: 10 },
+      { ...base, id: "b", code: "pb1", name: "PB1", sequence: 20 },
+      { ...base, id: "c", code: "pb1", name: "PB1", sequence: 20, storeId: "s1", rate: "11" },
+      { ...base, id: "d", code: "service", name: "Service", sequence: 10, storeId: "s2", isActive: false },
+    ];
+    expect(charges.effectiveRules(rules, "s1").map((r) => [r.code, r.rate, r.isActive])).toEqual([
+      ["service", "10", true],
+      ["pb1", "11", true],
+    ]);
+    expect(charges.effectiveRules(rules, "s2").map((r) => [r.code, r.isActive])).toEqual([
+      ["service", false],
+      ["pb1", true],
+    ]);
+  });
+});
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("payment and charge configuration against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let owner: { merchantId: string; membershipId: string | null };
+  let limited: { merchantId: string; membershipId: string | null };
+  let other: { merchantId: string; membershipId: string | null };
+  let tebet: string;
+  let kemang: string;
+
+  const method = (code: string, over: Partial<{ isEnabled: boolean; feePercent: string; feeFixed: number; feeChargedToCustomer: boolean }> = {}) => ({
+    code,
+    isEnabled: true,
+    feePercent: "0",
+    feeFixed: 0,
+    feeChargedToCustomer: false,
+    ...over,
+  });
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    const [a, b] = await db
+      .insertInto("merchants")
+      .values([
+        { name: "Nostro", slug: "nostro" },
+        { name: "Lain", slug: "lain" },
+      ])
+      .returning("id")
+      .execute();
+    await db.insertInto("merchant_settings").values([{ merchant_id: a.id }, { merchant_id: b.id }]).execute();
+    owner = { merchantId: a.id, membershipId: null };
+    other = { merchantId: b.id, membershipId: null };
+    const input = (code: string, name: string) => config.parseStoreInput({ code, name, address: "", phone: "", timezone: "", isActive: true });
+    tebet = await config.createStore(db, owner, input("TBT", "Tebet"));
+    kemang = await config.createStore(db, owner, input("KMG", "Kemang"));
+    await config.createStore(db, other, input("X", "Lain"));
+
+    const user = await db.insertInto("users").values({ email: "manajer@nostro.test", full_name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.insertInto("roles").values({ merchant_id: a.id, name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: a.id, role_id: role.id, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("membership_stores").values({ merchant_id: a.id, membership_id: membership.id, store_id: kemang }).execute();
+    limited = { merchantId: a.id, membershipId: membership.id };
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("offers catalog methods and saves the merchant's with fees", async () => {
+    const catalog = await payments.listCatalog(db);
+    expect(catalog.map((m) => m.code)).toContain("qris");
+    expect(catalog.map((m) => m.code)).not.toContain("card");
+    await payments.saveMerchantMethods(db, owner, [
+      method("qris", { feePercent: "0,7" }),
+      method("gopay", { feePercent: "2", feeChargedToCustomer: true }),
+      method("va_bca", { feeFixed: 4000 }),
+      method("cash_at_counter"),
+      method("ovo", { isEnabled: false }),
+    ]);
+    const saved = await payments.getMerchantMethods(db, owner.merchantId);
+    expect(saved.map((m) => [m.code, m.isEnabled, m.feePercent, m.feeFixed, m.feeChargedToCustomer])).toEqual([
+      ["cash_at_counter", true, "0", 0, false],
+      ["gopay", true, "2", 0, true],
+      ["qris", true, "0.7", 0, false],
+      ["va_bca", true, "0", 4000, false],
+    ]);
+    expect(await payments.getMerchantMethods(db, other.merchantId)).toEqual([]);
+  });
+
+  it("refuses unknown methods, cash fees, nothing enabled and restricted staff", async () => {
+    await expect(payments.saveMerchantMethods(db, owner, [method("card")])).rejects.toThrow(/tidak dikenal/);
+    await expect(payments.saveMerchantMethods(db, owner, [method("qris"), method("qris")])).rejects.toThrow(/tidak dikenal/);
+    await expect(payments.saveMerchantMethods(db, owner, [method("cash_at_counter", { feeFixed: 1000 })])).rejects.toThrow(/kasir/);
+    const off = { isEnabled: false };
+    await expect(
+      payments.saveMerchantMethods(db, owner, ["qris", "gopay", "va_bca", "cash_at_counter"].map((code) => method(code, off))),
+    ).rejects.toThrow(/minimal satu/);
+    await expect(payments.saveMerchantMethods(db, limited, [method("qris")])).rejects.toThrow(/toko tertentu/);
+  });
+
+  it("refuses to leave a pay-per-order channel with only cash", async () => {
+    await expect(
+      payments.saveMerchantMethods(db, owner, [
+        method("qris", { isEnabled: false }),
+        method("gopay", { isEnabled: false }),
+        method("va_bca", { isEnabled: false }),
+      ]),
+    ).rejects.toThrow(/(Tebet|Kemang): .*metode online/);
+    expect((await payments.getMerchantMethods(db, owner.merchantId)).find((m) => m.code === "qris")?.isEnabled).toBe(true);
+  });
+
+  it("gives a store its own list per channel and clears it again", async () => {
+    expect(await payments.getStoreMethods(db, owner.merchantId, tebet)).toBeNull();
+    await payments.saveStoreMethods(db, owner, tebet, [
+      { code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null },
+      { code: "va_bca", isEnabled: true, channels: ["takeaway"], minAmount: 50000, maxAmount: null },
+      { code: "cash_at_counter", isEnabled: true, channels: ["dine_in", "takeaway"], minAmount: null, maxAmount: null },
+    ]);
+    const own = await payments.getStoreMethods(db, owner.merchantId, tebet);
+    expect(own?.map((m) => [m.code, m.channels, m.minAmount])).toEqual([
+      ["qris", null, null],
+      ["va_bca", ["takeaway"], 50000],
+      ["cash_at_counter", null, null],
+    ]);
+    await expect(
+      payments.saveStoreMethods(db, owner, tebet, [{ code: "ovo", isEnabled: true, channels: null, minAmount: null, maxAmount: null }]),
+    ).rejects.toThrow(/semua toko dulu/);
+    await expect(
+      payments.saveStoreMethods(db, owner, tebet, [{ code: "qris", isEnabled: true, channels: null, minAmount: 5, maxAmount: 1 }]),
+    ).rejects.toThrow(/Batas bawah/);
+    await expect(
+      payments.saveStoreMethods(db, owner, tebet, [
+        { code: "qris", isEnabled: true, channels: ["takeaway"], minAmount: null, maxAmount: null },
+        { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null },
+      ]),
+    ).rejects.toThrow(/Tebet: makan di tempat/);
+    await expect(payments.saveStoreMethods(db, limited, tebet, null)).rejects.toThrow();
+    await payments.saveStoreMethods(db, limited, kemang, [{ code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null }]);
+    await payments.saveStoreMethods(db, owner, tebet, null);
+    expect(await payments.getStoreMethods(db, owner.merchantId, tebet)).toBeNull();
+  });
+
+  it("a merchant switch-off counts against stores with their own list", async () => {
+    // Kemang offers only QRIS; switching QRIS off everywhere would leave it with nothing online.
+    await expect(payments.saveMerchantMethods(db, owner, [method("qris", { isEnabled: false })])).rejects.toThrow(/Kemang/);
+  });
+
+  it("adds, orders, overrides per store and removes charge rules", async () => {
+    const service = await charges.createChargeRule(db, owner, rule({ type: "service", code: "service", name: "Service charge", base: "subtotal", rate: "5" }));
+    const pb1 = await charges.createChargeRule(db, owner, rule({ base: "running_total" }));
+    const bag = await charges.createChargeRule(db, owner, rule({ type: "packaging", code: "bag", name: "Kantong", base: "subtotal", rate: null, fixedAmount: 2000, channels: ["takeaway"] }));
+    await expect(charges.createChargeRule(db, owner, rule())).rejects.toThrow(/sudah dipakai/);
+    await expect(charges.createChargeRule(db, limited, rule({ code: "x" }))).rejects.toThrow(/toko tertentu/);
+
+    let rules = await charges.listChargeRules(db, owner.merchantId);
+    expect(rules.map((r) => [r.code, r.sequence])).toEqual([
+      ["service", 10],
+      ["pb1", 20],
+      ["bag", 30],
+    ]);
+    await charges.moveChargeRule(db, owner, pb1, "up");
+    await charges.moveChargeRule(db, owner, pb1, "up"); // already first: no change
+    rules = await charges.listChargeRules(db, owner.merchantId);
+    expect(rules.map((r) => r.code)).toEqual(["pb1", "service", "bag"]);
+
+    await charges.saveStoreChargeOverride(db, limited, kemang, "pb1", { ...rule(), rate: "11" });
+    await charges.saveStoreChargeOverride(db, limited, kemang, "pb1", { ...rule(), rate: "11.5" }); // upsert
+    await charges.saveStoreChargeOverride(db, owner, tebet, "service", { ...rule(), isActive: false });
+    await expect(charges.saveStoreChargeOverride(db, limited, tebet, "pb1", null)).rejects.toThrow(/Toko tidak ditemukan/);
+    await expect(charges.saveStoreChargeOverride(db, owner, tebet, "nope", null)).rejects.toThrow(/tidak ditemukan/);
+
+    rules = await charges.listChargeRules(db, owner.merchantId);
+    expect(charges.effectiveRules(rules, kemang).map((r) => [r.code, r.rate, r.isActive])).toEqual([
+      ["pb1", "11.5", true],
+      ["service", "5", true],
+      ["bag", null, true],
+    ]);
+    expect(charges.effectiveRules(rules, tebet).map((r) => [r.code, r.isActive])).toEqual([
+      ["pb1", true],
+      ["service", false],
+      ["bag", true],
+    ]);
+
+    // Moving a merchant rule moves the store versions with it.
+    await charges.moveChargeRule(db, owner, bag, "up");
+    rules = await charges.listChargeRules(db, owner.merchantId);
+    expect(charges.effectiveRules(rules, kemang).map((r) => r.code)).toEqual(["pb1", "bag", "service"]);
+
+    await charges.updateChargeRule(db, owner, pb1, { ...rule(), code: "renamed", rate: "10" });
+    expect((await charges.listChargeRules(db, owner.merchantId)).find((r) => r.id === pb1)?.code).toBe("pb1");
+
+    await charges.saveStoreChargeOverride(db, owner, tebet, "service", null);
+    await charges.deleteChargeRule(db, owner, pb1);
+    rules = await charges.listChargeRules(db, owner.merchantId);
+    expect(rules.map((r) => [r.code, r.storeId])).toEqual([
+      ["bag", null],
+      ["service", null],
+    ]);
+    await expect(charges.deleteChargeRule(db, other, service)).rejects.toThrow(/tidak ditemukan/);
+  });
+
+  it("stores the total rounding once per merchant and store", async () => {
+    expect((await charges.getTotalRounding(db, owner.merchantId)).merchant).toBe("none");
+    await charges.saveTotalRounding(db, owner, null, "nearest_100");
+    await charges.saveTotalRounding(db, owner, null, "down_100");
+    await charges.saveTotalRounding(db, limited, kemang, "up_100");
+    await expect(charges.saveTotalRounding(db, limited, null, "none")).rejects.toThrow(/toko tertentu/);
+    await expect(charges.saveTotalRounding(db, owner, null, null)).rejects.toThrow(/Pilih/);
+    let rounding = await charges.getTotalRounding(db, owner.merchantId);
+    expect(rounding.merchant).toBe("down_100");
+    expect(rounding.stores.get(kemang)).toBe("up_100");
+    await charges.saveTotalRounding(db, owner, kemang, null);
+    rounding = await charges.getTotalRounding(db, owner.merchantId);
+    expect(rounding.stores.size).toBe(0);
+    const count = await db.selectFrom("merchant_rounding").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow();
+    expect(Number(count.n)).toBe(1);
+    await expect(
+      db.insertInto("merchant_rounding").values({ merchant_id: owner.merchantId, store_id: null, mode: "none" }).execute(),
+    ).rejects.toThrow(/merchant_rounding_uq/);
+  });
+
+  it("prices an order with what Studio saved, through Counter's pricing module", async () => {
+    await charges.createChargeRule(db, owner, rule({ base: "running_total" }));
+    const total = async (storeId: string, channel: string) => {
+      const pricing = await loadStorePricing(db, owner.merchantId, storeId, channel);
+      return computeOrderTotals({ lines: [{ lineTotal: 100_000, taxCategoryId: null }], discount: 0, ...pricing });
+    };
+    let takeaway = await total(kemang, "takeaway");
+    expect(takeaway.charges.map((c) => [c.code, c.amount])).toEqual([
+      ["bag", 2000],
+      ["service", 5000],
+      ["pb1", 10700],
+    ]);
+    expect(takeaway.grandTotal).toBe(117_700);
+    expect((await total(kemang, "dine_in")).grandTotal).toBe(115_500);
+
+    await charges.saveStoreChargeOverride(db, limited, kemang, "pb1", { ...rule(), rate: "11" });
+    takeaway = await total(kemang, "takeaway");
+    expect(takeaway.charges.at(-1)?.amount).toBe(11_770);
+    expect(takeaway.grandTotal).toBe(118_700); // 118.770 rounded down to Rp100
+    expect((await total(tebet, "takeaway")).grandTotal).toBe(117_700);
+
+    await charges.saveStoreChargeOverride(db, owner, tebet, "service", { ...rule(), rate: "5", isActive: false });
+    expect((await total(tebet, "dine_in")).charges.map((c) => c.code)).toEqual(["pb1"]);
+  });
+});
