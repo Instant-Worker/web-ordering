@@ -3,6 +3,8 @@
 import { ArrowLeftRight, Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed } from "lucide-react";
 import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
+import type { CSSProperties } from "react";
+import { flyToCart } from "./motion";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 
@@ -11,6 +13,7 @@ export function LanguageToggle() {
   return (
     <button
       className="language-toggle"
+      data-locale={locale}
       type="button"
       onClick={() => setLocale(locale === "id" ? "en" : "id")}
       aria-label={copy.switchLanguage}
@@ -51,8 +54,10 @@ export function ServiceModeChip() {
       onClick={() => setServiceMode(next)}
       aria-label={copy.switchServiceMode(copy.serviceMode[current], copy.serviceMode[next])}
     >
-      <Icon size={14} aria-hidden="true" />
-      {copy.serviceModeShort[current]}
+      <span className="service-chip__label" key={current}>
+        <Icon size={14} aria-hidden="true" />
+        {copy.serviceModeShort[current]}
+      </span>
       <ArrowLeftRight size={12} aria-hidden="true" className="service-chip__swap" />
     </button>
   );
@@ -75,6 +80,10 @@ export function DishAddControl({
   if (!menuItem.available) return null;
 
   const needsChoices = menuItem.modifierGroups.length > 0;
+  const add = (button: HTMLElement) => {
+    quickAdd(menu, menuItem);
+    flyToCart(button, menuItem.imageSrc);
+  };
   const plainLine = needsChoices ? undefined : findPlainLine(cart.lines, menuItem.id);
 
   if (plainLine) {
@@ -88,8 +97,8 @@ export function DishAddControl({
         >
           <DecreaseIcon size={16} aria-hidden="true" />
         </button>
-        <span aria-live="polite" aria-label={`${menuItem.name}, ${copy.quantity(plainLine.quantity)}`}>{plainLine.quantity}</span>
-        <button type="button" onClick={() => quickAdd(menu, menuItem)} aria-label={`${copy.increase}: ${menuItem.name}`}>
+        <span className="dish-stepper__count" key={plainLine.quantity} aria-live="polite" aria-label={`${menuItem.name}, ${copy.quantity(plainLine.quantity)}`}>{plainLine.quantity}</span>
+        <button type="button" onClick={(event) => add(event.currentTarget)} aria-label={`${copy.increase}: ${menuItem.name}`}>
           <Plus size={16} aria-hidden="true" />
         </button>
       </span>
@@ -100,7 +109,7 @@ export function DishAddControl({
     <button
       className={needsChoices ? "dish-add dish-add--choices" : "dish-add"}
       type="button"
-      onClick={() => (needsChoices ? onCustomize(menuItem) : quickAdd(menu, menuItem))}
+      onClick={(event) => (needsChoices ? onCustomize(menuItem) : add(event.currentTarget))}
       aria-label={copy.addDish(menuItem.name)}
     >
       <Plus size={18} aria-hidden="true" />
@@ -127,8 +136,8 @@ export function PairingRail({
     <section className="pairing-section" aria-labelledby={headingId}>
       <h2 id={headingId}>{copy.pairingTitle}</h2>
       <div className="pairing-rail">
-        {suggestions.map((menuItem) => (
-          <article className="pairing-card" key={menuItem.id}>
+        {suggestions.map((menuItem, index) => (
+          <article className="pairing-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
             <button className="pairing-card__open" type="button" onClick={() => onOpen(menuItem)} aria-label={copy.openDish(menuItem.name)}>
               <PreviewArtwork menuItem={menuItem} variant="compact" />
             </button>

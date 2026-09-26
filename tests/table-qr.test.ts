@@ -95,3 +95,15 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
     expect(await listStoreQr(db, other.merchantId)).toEqual([]);
   });
 });
+
+describe("QR base address", () => {
+  it("uses ORDER_BASE_URL, and the request address only outside production", async () => {
+    const { resolveOrderBaseUrl } = await import("@/server/stores/qr");
+    expect(resolveOrderBaseUrl({ ORDER_BASE_URL: "https://order.servana.id", NODE_ENV: "production" }, "http://x")).toBe(
+      "https://order.servana.id",
+    );
+    expect(resolveOrderBaseUrl({ NODE_ENV: "production" }, "http://internal:3000")).toBeNull();
+    expect(resolveOrderBaseUrl({ ORDER_BASE_URL: "javascript:alert(1)", NODE_ENV: "production" }, "http://x")).toBeNull();
+    expect(resolveOrderBaseUrl({ NODE_ENV: "development" }, "http://localhost:3100")).toBe("http://localhost:3100");
+  });
+});

@@ -1,11 +1,12 @@
 "use client";
 
 import { ArrowLeft, ClipboardList, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
-import { useState } from "react";
-import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { useState, type CSSProperties } from "react";
+import { getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
+import { AnimatedRupiah, prefersReducedMotion } from "./motion";
 import { LanguageToggle, PairingRail, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
@@ -16,6 +17,20 @@ export function CartExperience() {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, updateLineQuantity } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
+  const [removingIds, setRemovingIds] = useState<string[]>([]);
+
+  // Let a removed line fold away before it leaves the cart.
+  function changeQuantity(lineId: string, quantity: number) {
+    if (quantity > 0 || prefersReducedMotion()) {
+      updateLineQuantity(lineId, quantity);
+      return;
+    }
+    setRemovingIds((ids) => [...ids, lineId]);
+    window.setTimeout(() => {
+      updateLineQuantity(lineId, 0);
+      setRemovingIds((ids) => ids.filter((id) => id !== lineId));
+    }, 240);
+  }
   const total = getCartTotal(cart.lines);
   const suggestions = menu && cart.lines.length ? getPairingSuggestions(menu, cart.lines) : [];
   const menuHref = `/order/${tenant.slug}/menu`;
@@ -39,10 +54,14 @@ export function CartExperience() {
         {cart.lines.length ? (
           <>
             <div className="cart-lines">
-              {cart.lines.map((line) => {
+              {cart.lines.map((line, index) => {
                 const menuItem = menu.menuItems.find((item) => item.id === line.menuItemId);
                 return (
-                  <article className="cart-line" key={line.id}>
+                  <article
+                    className={removingIds.includes(line.id) ? "cart-line cart-line--removing" : "cart-line"}
+                    key={line.id}
+                    style={{ "--i": Math.min(index, 6) } as CSSProperties}
+                  >
                     <div className="cart-line__top">
                       <div>
                         <h3>{line.menuItemName}</h3>
@@ -61,12 +80,12 @@ export function CartExperience() {
                       </p>
                     ) : null}
                     <div className="cart-line__actions">
-                      <strong>{formatIdr(getCartLineTotal(line))}</strong>
+                      <strong><AnimatedRupiah value={getCartLineTotal(line)} /></strong>
                       <QuantityControl
                         compact
                         quantity={line.quantity}
-                        onDecrease={() => updateLineQuantity(line.id, line.quantity - 1)}
-                        onIncrease={() => updateLineQuantity(line.id, line.quantity + 1)}
+                        onDecrease={() => changeQuantity(line.id, line.quantity - 1)}
+                        onIncrease={() => changeQuantity(line.id, line.quantity + 1)}
                       />
                     </div>
                   </article>
@@ -101,7 +120,7 @@ export function CartExperience() {
             </div>
             <div>
               <span>{copy.subtotal}</span>
-              <strong>{formatIdr(total)}</strong>
+              <strong><AnimatedRupiah value={total} /></strong>
             </div>
             <p>{copy.taxNote}</p>
           </section>
@@ -109,7 +128,7 @@ export function CartExperience() {
           <div className="checkout-dock">
             <div className="checkout-dock__total">
               <span>{copy.total}</span>
-              <strong>{formatIdr(total)}</strong>
+              <strong><AnimatedRupiah value={total} /></strong>
             </div>
             <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/checkout`)}>
               {copy.reviewPayment}

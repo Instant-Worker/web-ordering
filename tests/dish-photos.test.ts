@@ -9,8 +9,8 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 
 vi.mock("server-only", () => ({}));
 
-const { MenuError, createDish } = await import("@/server/menu/service");
-const { deleteDishPhoto, listDishPhotos, setPrimaryDishPhoto, uploadDishPhoto } = await import("@/server/menu/photos");
+const { MenuError, createDish, deleteDish } = await import("@/server/menu/service");
+const { deleteAllDishPhotos, deleteDishPhoto, listDishPhotos, setPrimaryDishPhoto, uploadDishPhoto } = await import("@/server/menu/photos");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -149,6 +149,24 @@ describe.skipIf(!testDatabaseUrl)("dish photos against PostgreSQL", () => {
 
     await deleteDishPhoto(db, storage, actor, photoId);
     expect(storage.files.size).toBe(0);
+  });
+
+  it("removes a deleted dish's photos and files, and leaves a live dish alone", async () => {
+    const dishId = await newDish("Dihapus");
+    await uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true });
+    await uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: false });
+    const live = await newDish("Masih Dijual");
+    await uploadDishPhoto(db, storage, actor, live, photo, { tidy: true });
+
+    await deleteAllDishPhotos(db, storage, actor, live);
+    expect(await listDishPhotos(db, actor.merchantId, live)).toHaveLength(1);
+
+    await deleteDish(db, actor, dishId);
+    await deleteAllDishPhotos(db, storage, other, dishId);
+    expect(storage.files.size).toBe(3);
+    await deleteAllDishPhotos(db, storage, actor, dishId);
+    expect(await listDishPhotos(db, actor.merchantId, dishId)).toEqual([]);
+    expect(storage.files.size).toBe(1);
   });
 
   it("keeps one main photo when the only photo is deleted during an upload", async () => {

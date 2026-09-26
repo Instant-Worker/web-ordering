@@ -1099,6 +1099,13 @@ export interface PromotionStores {
   store_id: string;
 }
 
+export interface RateEvents {
+  id: Generated<Int8>;
+  kind: string;
+  occurred_at: Generated<Timestamp>;
+  subject: string;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -1421,6 +1428,7 @@ export interface DB {
   printers: Printers;
   promotion_stores: PromotionStores;
   promotions: Promotions;
+  rate_events: RateEvents;
   refund_items: RefundItems;
   refunds: Refunds;
   role_permissions: RolePermissions;
