@@ -16,6 +16,7 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/settings`, label: "Pengaturan", icon: "settings" });
   }
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
+  if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
 
   return (
     <div className="studio-shell">

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, QrCode, Rocket, SlidersHorizontal, Store, UtensilsCrossed } from "lucide-react";
+import { LayoutGrid, QrCode, Rocket, SlidersHorizontal, Store, Users, UtensilsCrossed } from "lucide-react";
 
 const ICONS = {
   setup: Rocket,
@@ -11,6 +11,7 @@ const ICONS = {
   settings: SlidersHorizontal,
   qr: QrCode,
   home: LayoutGrid,
+  crm: Users,
 } as const;
 
 export interface StudioNavItem {
