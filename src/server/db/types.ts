@@ -1227,6 +1227,7 @@ export interface RolePermissions {
 }
 
 export interface Roles {
+  description: string | null;
   id: Generated<string>;
   is_system: Generated<boolean>;
   merchant_id: string;
@@ -1245,6 +1246,22 @@ export interface SettingsAuditLog {
   record_id: string;
   store_id: string | null;
   table_name: string;
+}
+
+export interface StaffInvites {
+  accepted_at: Timestamp | null;
+  accepted_by: string | null;
+  created_at: Generated<Timestamp>;
+  email: string;
+  expires_at: Timestamp;
+  full_name: string | null;
+  id: Generated<string>;
+  invited_by: string | null;
+  merchant_id: string;
+  revoked_at: Timestamp | null;
+  role_id: string;
+  store_ids: string[] | null;
+  token_hash: string;
 }
 
 export interface StockMovements {
@@ -1535,6 +1552,7 @@ export interface DB {
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;
+  staff_invites: StaffInvites;
   stock_movements: StockMovements;
   store_channels: StoreChannels;
   store_closures: StoreClosures;

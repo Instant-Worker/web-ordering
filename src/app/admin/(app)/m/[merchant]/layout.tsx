@@ -25,6 +25,7 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/brand`, label: "Brand", icon: "brand" });
   }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
+  if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
 
   const brand = await getBrand(getDb(), access.merchantId);
