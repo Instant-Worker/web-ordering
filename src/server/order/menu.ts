@@ -1,4 +1,6 @@
 import "server-only";
+import { brandCssVars, displayFontVar } from "@/lib/brand/palette";
+import { getBrand } from "@/server/brand/brand";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
@@ -408,25 +410,49 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const priceChannel = entry.channels[0] ?? "takeaway";
 
   const now = new Date();
-  const [menu, paymentChannels, ordering] = await Promise.all([
+  const [menu, paymentChannels, ordering, brand, store] = await Promise.all([
     loadMenuSnapshot(db, merchant.id, entry.storeId, priceChannel, now),
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel),
     storeOrderingState(db, entry.storeId, now),
+    getBrand(db, merchant.id),
+    db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
   ]);
+  const baseTheme = readTheme(merchant.extra);
+  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
+  const theme = brand
+    ? { ...baseTheme, primary: brand.palette.primaryText, primaryStrong: brand.palette.primaryStrong, accent: brand.palette.accent }
+    : baseTheme;
+  const name = brand?.name ?? merchant.name;
 
   return {
     tenant: {
       id: merchant.id,
       slug: merchant.slug,
-      name: merchant.name,
-      shortName: merchant.name,
+      name,
+      shortName: name,
       locationName: entry.storeName,
       currency: "IDR",
-      theme: readTheme(merchant.extra),
+      theme,
       serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
       paymentChannels,
       // Checkout still runs the demo payment until Midtrans is wired in.
       preview: true,
+      brand: brand
+        ? {
+            tagline: brand.tagline,
+            logoUrl: brand.logoUrl,
+            markUrl: brand.markUrl,
+            coverUrl: store?.cover_url ?? null,
+            displayFont: brand.displayFont,
+            salutation: brand.guestSalutation,
+            instagram: brand.instagram,
+            tiktok: brand.tiktok,
+            whatsapp: brand.whatsapp,
+            websiteUrl: brand.websiteUrl,
+            mapsUrl: brand.mapsUrl,
+            cssVars: { ...brandCssVars(brand.palette), ...displayFontVar(brand.displayFont) },
+          }
+        : undefined,
     },
     menu,
     entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table },

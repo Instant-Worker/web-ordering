@@ -7,6 +7,7 @@ import { CounterError, notFound } from "./errors";
 import { getOrder, type OrderItemView, type OrderView } from "./orders";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
+import { getBrand } from "@/server/brand/brand";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
@@ -172,7 +173,18 @@ async function header(ctx: CounterContext) {
     .select(["m.name as merchant", "s.name as store", "s.address", "s.phone", sql<string | null>`coalesce(ss.receipt_footer, ms.receipt_footer)`.as("footer")])
     .where("s.id", "=", ctx.device.storeId)
     .executeTakeFirstOrThrow();
-  return { merchantName: row.merchant, storeName: row.store, address: row.address, phone: row.phone, footer: row.footer };
+  const brand = await getBrand(ctx.db, ctx.device.merchantId);
+  return {
+    merchantName: brand?.name ?? row.merchant,
+    storeName: row.store,
+    address: row.address,
+    phone: row.phone,
+    footer: row.footer,
+    // Printed above the store details; the logo is already a black-and-white bitmap (ADR-023).
+    logoUrl: brand?.receiptLogoUrl ?? null,
+    headerText: brand?.receiptHeader ?? null,
+    instagram: brand?.instagram ?? null,
+  };
 }
 
 const itemLines = (items: readonly OrderItemView[]): unknown[] =>
