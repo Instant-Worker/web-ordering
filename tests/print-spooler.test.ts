@@ -539,3 +539,16 @@ describe("print spooler", () => {
     expect(spooler.currentAlerts()[0].error.retry).toBe("manual");
   });
 });
+
+describe("tagNativeDevice", () => {
+  it("passes the device id to shells that support it, and never throws", async () => {
+    const { tagNativeDevice } = await import("@/lib/printing/bridge");
+    const seen: (string | null)[] = [];
+    await tagNativeDevice({ setDeviceId: (id: string | null) => void seen.push(id) } as unknown as ServanaCounterNative, "dev-1");
+    await tagNativeDevice({ setDeviceId: () => Promise.reject(new Error("no sentry")) } as unknown as ServanaCounterNative, null);
+    // An older shell without the method, and the browser without a shell.
+    await tagNativeDevice({} as ServanaCounterNative, "dev-1");
+    await tagNativeDevice(null, "dev-1");
+    expect(seen).toEqual(["dev-1"]);
+  });
+});

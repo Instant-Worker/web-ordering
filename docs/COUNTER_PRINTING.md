@@ -82,6 +82,8 @@ Adding a printer: write a `PrinterDriver`, map its SDK errors to codes in `error
 
 The shim defines `window.ServanaCounterNative` at document start, then dispatches the window event `servana-native-ready`.
 
+`setDeviceId(id | null)` is optional. Shells with native crash reporting use it to tag crashes with the paired device's id. The app calls it after pairing, and again once it knows the device after a restart, with `null` while it shows the pairing screen. The app checks the method exists first, so older shells keep working.
+
 ## Layout blocks
 
 `PrintJob.escpos` is the whole ticket; drivers that send ESC/POS bytes need nothing else. Drivers that build their own commands from `blocks` (Star) must handle every block type in `src/lib/printing/layout.ts`:

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { nativeBridge, type ServanaCounterNative } from "@/lib/printing/bridge";
+import { nativeBridge, tagNativeDevice, type ServanaCounterNative } from "@/lib/printing/bridge";
 import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
 import { PrintSpooler, type SpoolerAlert, type SpoolerJob } from "@/lib/printing/spooler";
 import { CounterApiError, CounterClient } from "@/lib/counter/api";
@@ -97,6 +97,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [previewEnabled, setPreviewState] = useState(false);
   const [previewTickets, setPreviewTickets] = useState<PreviewTicket[]>([]);
   const [hasShell, setHasShell] = useState(false);
+  const [pairedDeviceId, setPairedDeviceId] = useState<string | null>(null);
   const spoolerRef = useRef<PrintSpooler | null>(null);
   const printSyncRef = useRef<(() => Promise<void>) | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
@@ -161,6 +162,13 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const merchantId = snapshot?.store.merchant.id;
   const storeId = snapshot?.store.id;
   const deviceId = snapshot?.device.id;
+  // Native crash reports carry the same device id, cleared while the app is not paired. Signed out
+  // after a restart, the id is not known yet: the tag stays as the shell last had it.
+  const nativeDeviceId = phase === "pair" ? null : (deviceId ?? pairedDeviceId);
+  useEffect(() => {
+    if (phase === "boot" || (phase !== "pair" && !nativeDeviceId)) return;
+    void tagNativeDevice(nativeBridge(), nativeDeviceId);
+  }, [phase, nativeDeviceId]);
   useEffect(() => {
     if (merchantId) setTelemetryContext({ service: "counter", merchantId, storeId, deviceId });
     else setTelemetryContext({ service: "counter" });
@@ -311,8 +319,9 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     refresh,
     syncPrints,
     async pair(code) {
-      const result = await client.send<{ deviceToken: string }>("POST", "devices/pair", { pairingCode: code.trim().toUpperCase() });
+      const result = await client.send<{ deviceToken: string; device: { id: string } }>("POST", "devices/pair", { pairingCode: code.trim().toUpperCase() });
       client.setDeviceToken(result.deviceToken);
+      setPairedDeviceId(result.device.id);
       await writeSecret("device", result.deviceToken);
       setPhase("signin");
     },

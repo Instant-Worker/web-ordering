@@ -103,11 +103,26 @@ export interface ServanaCounterNative {
   /** Encrypted key-value storage (Android Keystore) for the device token and the offline queue key. */
   secureGet(key: string): Promise<string | null>;
   secureSet(key: string, value: string | null): Promise<void>;
+  /**
+   * Optional, from shell builds with native crash reporting: the paired device's id, or null once the
+   * app is not paired, so native crashes carry the same device_id as the web app's errors.
+   */
+  setDeviceId?(id: string | null): Promise<void> | void;
 }
 
 declare global {
   interface Window {
     ServanaCounterNative?: ServanaCounterNative;
+  }
+}
+
+/** Tells the shell which device it runs as, when the shell supports it. Never throws. */
+export async function tagNativeDevice(bridge: ServanaCounterNative | null, id: string | null): Promise<void> {
+  if (typeof bridge?.setDeviceId !== "function") return;
+  try {
+    await bridge.setDeviceId(id);
+  } catch {
+    // Crash reports only lose the tag; nothing else depends on it.
   }
 }
 
