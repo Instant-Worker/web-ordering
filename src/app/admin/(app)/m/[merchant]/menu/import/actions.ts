@@ -29,7 +29,10 @@ export interface ImportState {
 async function requireMenuWriter(slug: string) {
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "menu.write")) return null;
-  return { merchantId: access.merchantId, membershipId: access.membershipId };
+  return {
+    actor: { merchantId: access.merchantId, membershipId: access.membershipId },
+    canSetPrices: hasPermission(access, "menu.price"),
+  };
 }
 
 export async function extractMenuAction(slug: string, _prev: ExtractState, formData: FormData): Promise<ExtractState> {
@@ -63,8 +66,8 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
 }
 
 export async function importMenuAction(slug: string, _prev: ImportState, formData: FormData): Promise<ImportState> {
-  const actor = await requireMenuWriter(slug);
-  if (!actor) return { error: "Akun Anda tidak punya izin mengubah menu." };
+  const writer = await requireMenuWriter(slug);
+  if (!writer) return { error: "Akun Anda tidak punya izin mengubah menu." };
   let raw: unknown;
   try {
     raw = JSON.parse(String(formData.get("draft") ?? ""));
@@ -76,7 +79,8 @@ export async function importMenuAction(slug: string, _prev: ImportState, formDat
   if (parsed.value.dishes.length === 0) return { error: "Tidak ada dish untuk disimpan." };
 
   try {
-    await importMenuDraft(getDb(), actor, parsed.value);
+    // Staff without menu.price may import names and choices; every dish then waits inactive for its price.
+    await importMenuDraft(getDb(), writer.actor, parsed.value, { canSetPrices: writer.canSetPrices });
   } catch (error) {
     const pg = error as { code?: string; message?: string };
     if (pg.code === "P0001" && pg.message?.startsWith("customization")) {

@@ -19,6 +19,8 @@ const size = {
   ],
 };
 
+const prices = { canSetPrices: true };
+
 describe.skipIf(!testDatabaseUrl)("menu import against PostgreSQL", () => {
   let db: Kysely<DB>;
   let actor: Actor;
@@ -45,7 +47,7 @@ describe.skipIf(!testDatabaseUrl)("menu import against PostgreSQL", () => {
         { category: "Kopi", name: "Americano", description: "Double shot", price: 22000, groups: [size] },
         { category: "Makanan", name: "Roti Bakar", description: null, price: null, groups: [] },
       ],
-    });
+    }, prices);
     expect(summary).toEqual({ categories: 2, dishes: 3, withoutPrice: 1, groups: 2 });
 
     const menu = await getMenuOverview(db, actor.merchantId);
@@ -67,12 +69,41 @@ describe.skipIf(!testDatabaseUrl)("menu import against PostgreSQL", () => {
   it("reuses categories and choices by name on a second import", async () => {
     const summary = await importMenuDraft(db, actor, {
       dishes: [{ category: "kopi", name: "Latte", description: null, price: 28000, groups: [size] }],
-    });
+    }, prices);
     expect(summary.categories).toBe(0);
     const menu = await getMenuOverview(db, actor.merchantId);
     expect(menu.categories.find((c) => c.name === "Kopi")?.dishes.map((d) => d.name)).toContain("Latte");
     expect(menu.modifiers).toHaveLength(2);
     const audit = await db.selectFrom("settings_audit_log").select("table_name").where("table_name", "=", "menu_import").execute();
     expect(audit).toHaveLength(2);
+  });
+
+  it("keeps a dish inactive when an option's extra price could not be read", async () => {
+    const cheese = { name: "Tambahan", minSelect: 0, maxSelect: 1, options: [{ name: "Keju", priceDelta: null }] };
+    const summary = await importMenuDraft(
+      db,
+      actor,
+      { dishes: [{ category: "Makanan", name: "Roti Keju", description: null, price: 18000, groups: [cheese] }] },
+      prices,
+    );
+    expect(summary.withoutPrice).toBe(1);
+    const menu = await getMenuOverview(db, actor.merchantId);
+    const dish = menu.categories.find((c) => c.name === "Makanan")?.dishes.find((d) => d.name === "Roti Keju");
+    expect(dish).toMatchObject({ basePrice: 18000, isActive: false });
+  });
+
+  it("saves no prices for staff without the price permission", async () => {
+    const summary = await importMenuDraft(
+      db,
+      actor,
+      { dishes: [{ category: "Kopi", name: "Mocha", description: null, price: 30000, groups: [size] }] },
+      { canSetPrices: false },
+    );
+    expect(summary.withoutPrice).toBe(1);
+    const menu = await getMenuOverview(db, actor.merchantId);
+    const mocha = menu.categories.find((c) => c.name === "Kopi")?.dishes.find((d) => d.name === "Mocha");
+    expect(mocha).toMatchObject({ basePrice: 0, isActive: false });
+    const detail = await getDishDetail(db, actor.merchantId, mocha!.id);
+    expect(detail?.groups[0].options.map((o) => o.priceDelta)).toEqual([0, 0]);
   });
 });

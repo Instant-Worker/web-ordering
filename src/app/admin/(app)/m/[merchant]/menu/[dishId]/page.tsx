@@ -14,6 +14,7 @@ import {
   type CustomizationGroup,
   type CustomizationOption,
 } from "@/server/menu/service";
+import { getDishStorePrices, type StoreDishPrice } from "@/server/menu/store-prices";
 import { isUuid } from "@/server/menu/validation";
 import {
   addOptionAction,
@@ -26,6 +27,7 @@ import {
   moveGroupAction,
   moveOptionAction,
   removeOptionAction,
+  saveStorePricesAction,
   updateDishAction,
   updateGroupAction,
   updateOptionAction,
@@ -282,6 +284,98 @@ function GroupFields({ idPrefix, group }: { idPrefix: string; group?: Customizat
   );
 }
 
+const CHANNEL_LABELS: Record<string, string> = {
+  dine_in: "Makan di tempat",
+  takeaway: "Bawa pulang",
+  delivery: "Antar",
+  grabfood: "GrabFood",
+  gofood: "GoFood",
+  shopeefood: "ShopeeFood",
+};
+
+function StorePrices({
+  slug,
+  dishId,
+  basePrice,
+  showPrice,
+  rows,
+  canPrice,
+  canAvailability,
+}: {
+  slug: string;
+  dishId: string;
+  basePrice: number;
+  showPrice: boolean;
+  rows: StoreDishPrice[];
+  canPrice: boolean;
+  canAvailability: boolean;
+}) {
+  const stores = new Map<string, { name: string; rows: StoreDishPrice[] }>();
+  for (const row of rows) {
+    const store = stores.get(row.storeId) ?? { name: row.storeName, rows: [] };
+    store.rows.push(row);
+    stores.set(row.storeId, store);
+  }
+  const canSave = canPrice || canAvailability;
+
+  return (
+    <section aria-labelledby="store-prices-title" className="admin-panel">
+      <h2 id="store-prices-title">{showPrice ? "Harga dan ketersediaan per toko" : "Ketersediaan per toko"}</h2>
+      {showPrice && (
+        <p className="admin-muted">Kosongkan harga untuk memakai harga dasar {formatIdr(basePrice)}.</p>
+      )}
+      {stores.size === 0 ? (
+        <p className="admin-muted">Belum ada toko aktif dengan channel yang menyala.</p>
+      ) : (
+        <ActionForm action={saveStorePricesAction.bind(null, slug, dishId)} className="admin-form">
+          {[...stores.entries()].map(([storeId, store]) => (
+            <fieldset key={storeId} className="admin-store-prices">
+              <legend>{store.name}</legend>
+              {store.rows.map((row) => {
+                const key = `${row.storeId}:${row.channel}`;
+                const label = CHANNEL_LABELS[row.channel] ?? row.channel;
+                return (
+                  <div key={key} className="admin-store-price-row">
+                    <input type="hidden" name="row" value={key} />
+                    <span className="admin-store-channel">{label}</span>
+                    {showPrice ? (
+                      <input
+                        name={`price:${key}`}
+                        inputMode="numeric"
+                        defaultValue={row.price === null ? "" : String(row.price)}
+                        placeholder={String(basePrice)}
+                        readOnly={!canPrice}
+                        aria-label={`Harga ${label} di ${store.name}`}
+                      />
+                    ) : (
+                      <input type="hidden" name={`price:${key}`} value={row.price === null ? "" : String(row.price)} />
+                    )}
+                    {canAvailability ? (
+                      <label className="admin-check">
+                        <input type="checkbox" name={`available:${key}`} defaultChecked={row.isAvailable} /> Tersedia
+                      </label>
+                    ) : (
+                      <>
+                        {row.isAvailable && <input type="hidden" name={`available:${key}`} value="on" />}
+                        <span className="admin-muted">{row.isAvailable ? "Tersedia" : "Habis"}</span>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          ))}
+          {canSave && (
+            <div>
+              <SubmitButton>Simpan per toko</SubmitButton>
+            </div>
+          )}
+        </ActionForm>
+      )}
+    </section>
+  );
+}
+
 export default async function DishPage({ params }: { params: Promise<{ merchant: string; dishId: string }> }) {
   const { merchant: slug, dishId } = await params;
   const { access } = await requireMerchant(slug);
@@ -290,10 +384,11 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
   }
   if (!isUuid(dishId)) notFound();
   const db = getDb();
-  const [dish, overview, candidates] = await Promise.all([
+  const [dish, overview, candidates, storePrices] = await Promise.all([
     getDishDetail(db, access.merchantId, dishId),
     getMenuOverview(db, access.merchantId),
     listOptionCandidates(db, access.merchantId, dishId),
+    getDishStorePrices(db, access.merchantId, dishId, access.membershipId),
   ]);
   if (!dish) notFound();
   const permissions = { canWrite: hasPermission(access, "menu.write"), canPrice: hasPermission(access, "menu.price") };
@@ -380,6 +475,16 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
           </fieldset>
         </ActionForm>
       </section>
+
+      <StorePrices
+        slug={slug}
+        dishId={dish.id}
+        basePrice={dish.basePrice}
+        showPrice={dish.kind === "item"}
+        rows={storePrices}
+        canPrice={permissions.canPrice}
+        canAvailability={hasPermission(access, "menu.availability")}
+      />
 
       <section aria-labelledby="groups-title">
         <h2 id="groups-title">Kustomisasi</h2>

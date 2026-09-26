@@ -4,20 +4,34 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { getCartTotal } from "@/lib/ordering/cart";
+import { findPlainLine, getCartTotal, mergeCartLine } from "@/lib/ordering/cart";
+import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
-import type { CartLine, CartState, DemoOrder, PaymentChannel, ServiceMode, TenantConfig } from "@/types/ordering";
+import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, PaymentChannel, ServiceMode, TenantConfig } from "@/types/ordering";
+
+const LOCALE_STORAGE_KEY = "servana-order-locale";
 
 interface OrderContextValue {
   tenant: TenantConfig;
+  locale: Locale;
+  copy: OrderingCopy;
+  setLocale: (locale: Locale) => void;
   cart: CartState;
   setServiceMode: (serviceMode: ServiceMode) => void;
   addCartLine: (line: Omit<CartLine, "id">) => void;
+  /** Adds one of a dish that has no customizations. */
+  quickAdd: (menu: MenuSnapshot, menuItem: MenuItem) => void;
+  /** Removes one of a dish added without customizations or a note. */
+  quickRemove: (menuItemId: string) => void;
+  /** The dish most recently added, used to offer something that goes with it. */
+  lastAddedMenuItemId: string | null;
+  clearLastAdded: () => void;
   updateLineQuantity: (lineId: string, quantity: number) => void;
   removeLine: (lineId: string) => void;
   toastMessage: string | null;
@@ -39,9 +53,36 @@ export function OrderProvider({
 }) {
   const [cart, setCart] = useState<CartState>({
     tenantId: tenant.id,
-    serviceMode: null,
+    serviceMode: tenant.serviceModes[0] ?? null,
     lines: [],
   });
+  const [locale, setLocaleState] = useState<Locale>(defaultLocale);
+  const [lastAddedMenuItemId, setLastAddedMenuItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+      if (isLocale(stored)) {
+        const frame = window.requestAnimationFrame(() => setLocaleState(stored));
+        return () => window.cancelAnimationFrame(frame);
+      }
+    } catch {
+      // Storage can be blocked; the default language still works.
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  const setLocale = useCallback((nextLocale: Locale) => {
+    setLocaleState(nextLocale);
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
+    } catch {
+      // Keep the choice for this visit only.
+    }
+  }, []);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [demoOrder, setDemoOrder] = useState<DemoOrder | null>(null);
   const toastTimeoutRef = useRef<number | null>(null);
@@ -58,10 +99,40 @@ export function OrderProvider({
 
       return {
         ...current,
-        lines: [...current.lines, { ...line, id: crypto.randomUUID() }],
+        lines: mergeCartLine(current.lines, line, () => crypto.randomUUID()),
+      };
+    });
+    setLastAddedMenuItemId(line.menuItemId);
+  }, []);
+
+  const quickAdd = useCallback((menu: MenuSnapshot, menuItem: MenuItem) => {
+    addCartLine({
+      tenantId: tenant.id,
+      menuSnapshotId: menu.id,
+      menuItemId: menuItem.id,
+      menuItemName: menuItem.name,
+      basePriceRupiah: menuItem.priceRupiah,
+      quantity: 1,
+      selectedModifierOptions: [],
+      note: "",
+    });
+  }, [addCartLine, tenant.id]);
+
+  const quickRemove = useCallback((menuItemId: string) => {
+    setCart((current) => {
+      const line = findPlainLine(current.lines, menuItemId);
+      if (!line) return current;
+      return {
+        ...current,
+        lines:
+          line.quantity > 1
+            ? current.lines.map((existing) => (existing.id === line.id ? { ...existing, quantity: existing.quantity - 1 } : existing))
+            : current.lines.filter((existing) => existing.id !== line.id),
       };
     });
   }, []);
+
+  const clearLastAdded = useCallback(() => setLastAddedMenuItemId(null), []);
 
   const updateLineQuantity = useCallback((lineId: string, quantity: number) => {
     setCart((current) => ({
@@ -104,17 +175,21 @@ export function OrderProvider({
 
     setDemoOrder(nextDemoOrder);
     setCart((current) => ({ ...current, lines: [] }));
+    setLastAddedMenuItemId(null);
     return nextDemoOrder;
   }, [cart.lines, tenant.id]);
 
   const clearDemoOrder = useCallback(() => setDemoOrder(null), []);
 
+  const copy = getOrderingCopy(locale);
+
   const value = useMemo(
     () => ({
-      tenant, cart, setServiceMode, addCartLine, updateLineQuantity, removeLine,
+      tenant, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
     }),
-    [tenant, cart, setServiceMode, addCartLine, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder],
+    [tenant, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
