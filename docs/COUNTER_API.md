@@ -176,4 +176,6 @@ Offline rules:
 
 ## Not in v1
 
-Refunds, QRIS or e-wallet payments through a payment gateway, moving items between orders or bills, printing labels, and ingredient stock. Servana Studio pages for devices, printers and Counter roles belong to the Studio work.
+Refunds, QRIS or e-wallet payments through a payment gateway, moving items between orders or bills, printing labels, and ingredient stock. Counter roles in Servana Studio belong to the Studio work.
+
+Servana Studio manages the same devices and printers per store at `/admin/m/[merchant]/stores/[storeId]/devices` (`src/server/stores/devices.ts`): adding a device shows its pairing code until the tablet pairs or the code expires, disabling signs it out, re-pairing a replaced tablet signs the old one out, channels per device, printers with the same driver and connection rules as `printer.save`, kitchen routes, and failed or uncertain jobs with their `errorCode` explanation. Every change bumps the store's config version, so devices pick it up on their next `sync/pull`. A printer with print history is switched off instead of deleted.
