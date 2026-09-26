@@ -37,6 +37,7 @@ Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the dat
 | `payments` | Provider-neutral payments, checkout sessions, server-side payment verification, refunds/manual review. |
 | `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. Lives in `src/server/pos` (neutral contract, flattening, push jobs) and `src/server/pos/esb`. |
 | `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. |
+| `counter` | Servana Counter API (`/api/counter/v1`, `docs/COUNTER_API.md`): device pairing, cashier sessions, orders, payments, tables, printing, stock, shifts, day close and offline sync. Lives in `src/server/counter`; order pricing it shares is in `src/server/pricing`. |
 | `operations` | Audit trail, reconciliation, alerts, support tools, and retries. |
 
 ## Multi-merchant data model

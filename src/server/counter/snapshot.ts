@@ -1,0 +1,106 @@
+import { createHash } from "node:crypto";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { loadStorePricing } from "@/server/pricing/store-pricing";
+import type { CounterActor, CounterDevice } from "./auth";
+import { dishPrice, isDishAvailable, isSoldOut, loadCatalog, optionPrice } from "./catalog";
+import { COUNTER_CHANNELS } from "./orders";
+import { listCounterPaymentMethods } from "./payments";
+import { currentShift } from "./shifts";
+import { getStoreConfig, listPrinters } from "./store-config";
+import { listTables } from "./tables";
+
+/*
+ * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding
+ * (so it can price an order the way the server would), payment methods, printers and routes, tables.
+ * `cursor` is a hash of the slow-changing part; a device that already has it gets only the live part
+ * (tables and its shift) back.
+ */
+
+export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, cursor: string | null) {
+  const ctx = { db, device };
+  const config = await getStoreConfig(ctx);
+  const deviceRow = await db.selectFrom("ordering_devices").select("allowed_channels").where("id", "=", device.id).executeTakeFirstOrThrow();
+  const channels = COUNTER_CHANNELS.filter(
+    (channel) =>
+      config.channels.some((c) => c.channel === channel && c.isEnabled) &&
+      (!deviceRow.allowed_channels || deviceRow.allowed_channels.includes(channel)),
+  );
+
+  const catalog = await loadCatalog(db, device.merchantId, device.storeId);
+  const pricing = Object.fromEntries(
+    await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
+  );
+  const [paymentMethods, printers, tables, shift] = await Promise.all([
+    listCounterPaymentMethods(ctx),
+    listPrinters(ctx),
+    listTables(ctx),
+    currentShift(ctx),
+  ]);
+
+  const perChannel = <T>(fn: (channel: string) => T) => Object.fromEntries(channels.map((channel) => [channel, fn(channel)]));
+  const menu = {
+    categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),
+    dishes: [...catalog.dishes.values()]
+      .filter((dish) => dish.isActive)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((dish) => ({
+        id: dish.id,
+        name: dish.name,
+        kind: dish.kind,
+        sku: dish.sku,
+        plu: dish.plu,
+        taxCategoryId: dish.taxCategoryId,
+        imageUrl: dish.imageUrl,
+        trackStock: dish.trackStock,
+        qtyOnHand: dish.trackStock ? (dish.qtyOnHand ?? 0) : null,
+        soldOut: isSoldOut(dish),
+        price: perChannel((channel) => dishPrice(dish, channel)),
+        available: perChannel((channel) => isDishAvailable(dish, channel)),
+        groups: (catalog.groupsByDish.get(dish.id) ?? []).map((group) => ({
+          id: group.id,
+          name: group.name,
+          minSelect: group.minSelect,
+          maxSelect: group.maxSelect,
+          options: group.optionIds
+            .map((id) => catalog.options.get(id)!)
+            .filter((option) => catalog.dishes.get(option.childDishId)?.isActive)
+            .map((option) => ({
+              id: option.id,
+              dishId: option.childDishId,
+              name: catalog.dishes.get(option.childDishId)!.name,
+              isDefault: option.isDefault,
+              maxQty: option.maxQty,
+              priceDelta: perChannel((channel) => optionPrice(option, device.storeId, channel)),
+            })),
+        })),
+      })),
+  };
+
+  const stable = {
+    store: {
+      id: device.storeId,
+      code: device.storeCode,
+      name: device.storeName,
+      timezone: device.timezone,
+      merchant: { id: device.merchantId, name: device.merchantName, slug: device.merchantSlug },
+    },
+    device: { id: device.id, code: device.code, name: device.name },
+    config,
+    channels,
+    menu,
+    pricing,
+    paymentMethods,
+    printers,
+    tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
+  };
+  const nextCursor = createHash("sha256").update(JSON.stringify(stable)).digest("hex").slice(0, 32);
+  const live = {
+    cursor: nextCursor,
+    generatedAt: new Date().toISOString(),
+    cashier: { membershipId: actor.membershipId, name: actor.fullName, role: actor.roleName, permissions: [...actor.permissions].sort() },
+    shift,
+    tables,
+  };
+  return cursor === nextCursor ? { unchanged: true as const, ...live } : { unchanged: false as const, ...live, ...stable };
+}

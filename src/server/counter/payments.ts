@@ -1,0 +1,220 @@
+import { sql } from "kysely";
+import { enqueueOrderPush } from "@/server/pos/jobs";
+import { lockKey, requirePermission } from "./auth";
+import { requireOpenShift, type CounterContext } from "./context";
+import { CounterError, notFound } from "./errors";
+import { getOrder, setOrderStatus } from "./orders";
+import { getTableSession } from "./tables";
+
+/*
+ * Payments taken at the counter without a payment gateway: cash, and cards on a standalone EDC whose
+ * approval code the cashier types in. One order or table bill can take several payments (split bill:
+ * equal shares, by item or any amounts); it is paid when they add up to its total. QRIS and e-wallets
+ * need the gateway and are not taken here.
+ */
+
+export interface PaymentInput {
+  id: string;
+  orderId?: string;
+  tableSessionId?: string;
+  method: string;
+  amount: number;
+  /** Cash handed over; the change is worked out from it. */
+  tendered?: number;
+  /** EDC approval code. */
+  referenceNo?: string;
+}
+
+async function loadMethod(ctx: CounterContext, code: string) {
+  const method = await ctx.db
+    .selectFrom("merchant_payment_methods as m")
+    .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
+    .select(["m.id", "m.integration_id", "m.is_enabled", "p.type", "p.is_active", "p.code"])
+    .where("m.merchant_id", "=", ctx.device.merchantId)
+    .where("m.payment_method_code", "=", code)
+    .executeTakeFirst();
+  if (!method || !method.is_enabled || !method.is_active) {
+    throw new CounterError("unprocessable", "Metode bayar ini belum aktif untuk merchant.", { method: code });
+  }
+  if (method.integration_id || !["cash", "card_present"].includes(method.type)) {
+    throw new CounterError("unprocessable", "Metode ini lewat payment gateway dan belum bisa diterima di kasir.", { method: code });
+  }
+  // A store with its own list only takes what is on it, and a row limited to sources must include Counter.
+  const storeRows = await ctx.db
+    .selectFrom("store_payment_methods")
+    .select(["merchant_payment_method_id", "is_enabled", "sources"])
+    .where("store_id", "=", ctx.device.storeId)
+    .execute();
+  if (storeRows.length) {
+    const row = storeRows.find((r) => r.merchant_payment_method_id === method.id);
+    if (!row?.is_enabled || (row.sources && !row.sources.includes("console"))) {
+      throw new CounterError("unprocessable", "Metode bayar ini tidak aktif di toko ini.", { method: code });
+    }
+  }
+  return method;
+}
+
+export async function takePayment(ctx: CounterContext, input: PaymentInput) {
+  requirePermission(ctx.actor, "payment.take");
+  if (Boolean(input.orderId) === Boolean(input.tableSessionId)) {
+    throw new CounterError("invalid_input", "Isi orderId atau tableSessionId, salah satu.");
+  }
+  const shift = await requireOpenShift(ctx);
+  const method = await loadMethod(ctx, input.method);
+  if (method.type === "cash") {
+    if (input.referenceNo) throw new CounterError("invalid_input", "referenceNo: hanya untuk EDC");
+    if (input.tendered !== undefined && input.tendered < input.amount) {
+      throw new CounterError("unprocessable", "Uang diterima kurang dari jumlah bayar.");
+    }
+  } else {
+    if (!input.referenceNo) throw new CounterError("invalid_input", "referenceNo: kode approval EDC wajib diisi");
+    if (input.tendered !== undefined) throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
+  }
+
+  const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
+  await lockKey(ctx.db, `${target.kind}:${target.id}`);
+  const { grandTotal, paid } = await balance(ctx, target);
+  const outstanding = grandTotal - paid;
+  if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.");
+  if (input.amount > outstanding) {
+    throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
+  }
+
+  await ctx.db
+    .insertInto("payments")
+    .values({
+      id: input.id,
+      order_id: input.orderId ?? null,
+      table_session_id: input.tableSessionId ?? null,
+      merchant_payment_method_id: method.id,
+      amount: input.amount,
+      amount_tendered: method.type === "cash" ? (input.tendered ?? input.amount) : null,
+      reference_no: input.referenceNo ?? null,
+      status: "paid",
+      // The payment id is its idempotency key: a replay of the same payment cannot be stored twice.
+      idempotency_key: `counter:${input.id}`,
+      device_id: ctx.device.id,
+      shift_id: shift.id,
+      received_by: ctx.actor.membershipId,
+      paid_at: ctx.at,
+      created_at: ctx.at,
+      device_created_at: ctx.offline ? ctx.at : null,
+      synced_at: ctx.offline ? ctx.now : null,
+    })
+    .execute();
+
+  if (paid + input.amount === grandTotal) await settle(ctx, target);
+  return paymentResult(ctx, target, input.id);
+}
+
+async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+  if (target.kind === "order") {
+    const order = await ctx.db
+      .selectFrom("orders")
+      .select(["id", "status", "payment_status", "grand_total", "table_session_id"])
+      .where("id", "=", target.id)
+      .where("store_id", "=", ctx.device.storeId)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .executeTakeFirst();
+    if (!order) throw notFound("Pesanan");
+    if (order.table_session_id) throw new CounterError("unprocessable", "Pesanan ini masuk bill meja; bayar lewat bill meja.");
+    if (order.status === "cancelled" || order.status === "expired") throw new CounterError("invalid_state", "Pesanan ini sudah dibatalkan.");
+    return { grandTotal: Number(order.grand_total), paid: await paidAmount(ctx, "order_id", order.id) };
+  }
+  const session = await ctx.db
+    .selectFrom("table_sessions")
+    .select(["id", "status", "grand_total"])
+    .where("id", "=", target.id)
+    .where("store_id", "=", ctx.device.storeId)
+    .executeTakeFirst();
+  if (!session) throw notFound("Bill meja");
+  if (session.status !== "open" && session.status !== "bill_requested") {
+    throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
+  }
+  return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
+}
+
+async function paidAmount(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
+  const rows = await ctx.db.selectFrom("payments").select("amount").where(column, "=", id).where("status", "=", "paid").execute();
+  return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
+/** Fully paid: the order (or every order on the bill) becomes paid, completes if everything was served, and may go to the POS. */
+async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+  const orders = await ctx.db
+    .selectFrom("orders")
+    .select(["id", "status"])
+    .where(target.kind === "order" ? "id" : "table_session_id", "=", target.id)
+    .where("status", "not in", ["cancelled", "expired"])
+    .execute();
+  for (const order of orders) {
+    await ctx.db.updateTable("orders").set({ payment_status: "paid", paid_at: ctx.at }).where("id", "=", order.id).execute();
+    if (await allServed(ctx, order.id)) await setOrderStatus(ctx, order.id, order.status, "completed", "Lunas dan sudah diantar");
+    await enqueueOrderPush(ctx.db, order.id);
+  }
+  if (target.kind === "session") {
+    await ctx.db.updateTable("table_sessions").set({ status: "paid" }).where("id", "=", target.id).execute();
+  }
+}
+
+export async function allServed(ctx: CounterContext, orderId: string): Promise<boolean> {
+  const pending = await ctx.db
+    .selectFrom("order_items")
+    .select("id")
+    .where("order_id", "=", orderId)
+    .where("depth", "=", 0)
+    .where("kitchen_status", "not in", ["served", "cancelled"])
+    .executeTakeFirst();
+  return !pending;
+}
+
+async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
+  const payment = await ctx.db
+    .selectFrom("payments")
+    .select(["id", "amount", "amount_tendered", "change_amount", "reference_no"])
+    .where("id", "=", paymentId)
+    .executeTakeFirstOrThrow();
+  return {
+    payment: {
+      id: payment.id,
+      amount: Number(payment.amount),
+      tendered: payment.amount_tendered === null ? null : Number(payment.amount_tendered),
+      change: payment.change_amount === null ? null : Number(payment.change_amount),
+      referenceNo: payment.reference_no,
+    },
+    order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id) : null,
+    tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id) : null,
+  };
+}
+
+/** Counter payment methods the store takes, for the pay screen. */
+export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" | "device">) {
+  const [methods, storeRows] = await Promise.all([
+    ctx.db
+      .selectFrom("merchant_payment_methods as m")
+      .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
+      .select(["m.id", "p.code", "p.display_name", "p.type"])
+      .where("m.merchant_id", "=", ctx.device.merchantId)
+      .where("m.is_enabled", "=", true)
+      .where("p.is_active", "=", true)
+      .where("m.integration_id", "is", null)
+      .where("p.type", "in", ["cash", "card_present"])
+      // Cash first, then cards.
+      .orderBy(sql`p.type <> 'cash'`)
+      .orderBy("p.code")
+      .execute(),
+    ctx.db
+      .selectFrom("store_payment_methods")
+      .select(["merchant_payment_method_id", "is_enabled", "sources", "sort_order"])
+      .where("store_id", "=", ctx.device.storeId)
+      .execute(),
+  ]);
+  const usable = storeRows.length
+    ? methods
+        .map((m) => ({ m, row: storeRows.find((r) => r.merchant_payment_method_id === m.id) }))
+        .filter(({ row }) => row?.is_enabled && (!row.sources || row.sources.includes("console")))
+        .sort((a, b) => (a.row?.sort_order ?? 0) - (b.row?.sort_order ?? 0))
+        .map(({ m }) => m)
+    : methods;
+  return usable.map((m) => ({ code: m.code, name: m.display_name, type: m.type, needsReference: m.type === "card_present" }));
+}

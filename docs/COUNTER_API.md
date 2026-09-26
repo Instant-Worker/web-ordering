@@ -1,0 +1,155 @@
+# Servana Counter API v1
+
+The Android cashier app (Servana Counter) uses this API. Decisions behind it are in ADR-014 and ADR-017; terms follow `GLOSSARY.md`. Code: `src/server/counter`, mounted at `/api/counter/v1` by `src/app/api/counter/v1/[...path]/route.ts`. Tests: `tests/counter-api.test.ts`.
+
+## Conventions
+
+- JSON in and out. A success is `{ "data": ... }`. A failure is `{ "error": { "code", "message", "details" } }`; `message` is Indonesian and can be shown to the cashier.
+- Money is integer rupiah. Stock quantities are decimal strings with up to three decimals (`"2.500"`).
+- Times are ISO 8601 with an offset. The server works out the business date from the store's timezone and `business_day_cutoff`.
+- Ids of everything the device creates are UUIDs the device generates.
+
+| Header | When |
+| --- | --- |
+| `X-Device-Token` | Every call except `POST devices/pair`. |
+| `Authorization: Bearer <session token>` | Every call except `devices/pair` and `auth/login`. |
+| `Idempotency-Key: <uuid>` | Every write. It is the command id: sending the same key again returns the first answer with `Idempotent-Replayed: true` and changes nothing. Using it for a different kind of write is a `conflict`. |
+
+| Error code | HTTP | Meaning |
+| --- | --- | --- |
+| `invalid_input` | 400 | A field is missing or malformed; `details.field` names it. |
+| `unauthorized` | 401 | Unknown or disabled device, wrong password, expired session. |
+| `forbidden` | 403 | The cashier lacks the permission in `details.permission`. |
+| `not_found` | 404 | Not found at this store (other merchants' data answers the same). |
+| `conflict` | 409 | Id or order number already used. |
+| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`. |
+| `price_changed` | 409 | `expectedGrandTotal` differs; `details.totals` has the new totals. |
+| `unavailable` | 409 | A dish or option is off or out of stock. |
+| `unprocessable` | 422 | Against a business rule (customization rules, overpayment, gateway-only method). |
+
+## Setting up a device
+
+1. Register the device for a store: `npm run counter:register-device -- --merchant <slug> --store <code> --code POS-01 --name "Kasir depan"` prints a pairing code valid for 24 hours. Servana Studio will get a page for this.
+2. `POST devices/pair` `{ pairingCode, appVersion? }` returns `{ deviceToken, device }`. Keep the token in encrypted storage; it is shown once. `--reset` on the script issues a new code and cuts off the old token and its sessions.
+3. `POST auth/login` `{ email, password }` returns `{ sessionToken, expiresAt, cashier }` (18 hours). Several cashiers can hold sessions on one device; the app switches between them. `POST auth/logout` ends the current one.
+
+## Endpoints
+
+Reads:
+
+| Method and path | Returns |
+| --- | --- |
+| `GET me` | Device, store, merchant, cashier and permissions. |
+| `GET sync/pull?cursor=` | Offline snapshot: store config, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
+| `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
+| `GET orders?scope=open\|today&date=` | Open orders (any earlier day included) or one business day. |
+| `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`. |
+| `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
+| `GET tables` | Tables with their open bill, if any. |
+| `GET table-sessions/:id` | A table's bill with its orders and payments. |
+| `GET shifts/current`, `GET shifts/:id` | Shift report with expected cash, payments per method and order totals. |
+| `GET kitchen/items?status=queued,preparing` | Items the kitchen still has to finish, oldest first. |
+| `GET stock`, `GET stock/:dishId/movements` | Stock on hand per tracked dish, and its movements. |
+| `GET print-jobs` | Queued or failed jobs for printers this device drives. |
+| `GET store-config`, `GET printers` | Store settings and printers. |
+| `GET reports/day?date=` | The day's report as it would be if closed now; nothing is saved. Needs `report.read`. |
+| `GET day-closings/:date` | The current closed report for a date, or `null`. |
+
+Writes (each is a command; the command type is what a sync push uses):
+
+| Method and path | Command | Body | Permission |
+| --- | --- | --- | --- |
+| `POST shifts` | `shift.open` | `{ id, openingCash, note? }` | `shift.manage` |
+| `POST shifts/:id/close` | `shift.close` | `{ countedCash, note?, print? }` | `shift.manage` |
+| `POST cash-movements` | `cash_movement.create` | `{ id, type: cash_in\|cash_out, amount, reason }` | `shift.manage` |
+| `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts) |
+| `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason }` (top-level items) | `order.void` |
+| `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name? }` | `order.discount` |
+| `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount` |
+| `POST orders/:id/cancel` | `order.cancel` | `{ reason }` | `order.cancel` |
+| `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
+| `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, printReceipt? }` | `payment.take` |
+| `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
+| `POST table-sessions/:id/move` | `table_session.move` | `{ toTableId }` | `table.manage` |
+| `POST table-sessions/:id/bill` | `table_session.request_bill` | `{ print? }` | `table.manage` |
+| `POST table-sessions/:id/close` | `table_session.close` | `{ reason? }` | `table.manage` |
+| `POST kitchen/items/status` | `kitchen.update` | `{ itemIds, status: preparing\|ready\|served }` | `order.kitchen` |
+| `POST stock/movements` | `stock.movement` | `{ id, dishId, type: stock_in\|stock_out\|waste\|adjustment, qty, reason?, unitCost? }` | `stock.manage` |
+| `POST stock/counts` | `stock.count` | `{ id, dishId, countedQty, reason? }` | `stock.manage` |
+| `PATCH stock/:dishId` | `stock.settings` | `{ lowStockAt?, autoSoldOut? }` | `stock.manage` |
+| `POST print-jobs` | `print.document` | `{ kind: receipt\|bill\|table_qr\|shift_report, orderId?, tableSessionId?, tableId?, shiftId?, printerId?, reprint? }` | `table.manage` for `table_qr` |
+| `PATCH print-jobs/:id` | `print.status` | `{ status: printed\|failed, error? }` | |
+| `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |
+| `POST dishes/:id/availability` | `dish.availability` | `{ isAvailable, channels? }` | `menu.availability` |
+| `PUT printers/:id` | `printer.save` | `{ name, role, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice }` | `store.write` |
+| `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }` | `store.write` |
+| `POST day-closings` | `day.close` | `{ businessDate?, note?, allowOpenShifts? }` | `report.close_day` |
+
+### Creating an order
+
+```json
+{
+  "id": "uuid",
+  "channel": "dine_in",
+  "tableSessionId": "uuid, dine in on a table's bill only",
+  "guestCount": 3,
+  "customerName": "Sari",
+  "notes": "text",
+  "items": [
+    {
+      "id": "uuid",
+      "dishId": "uuid",
+      "qty": 2,
+      "note": "text",
+      "options": [
+        { "id": "uuid", "optionId": "uuid", "qty": 1, "options": [ { "id": "uuid", "optionId": "uuid", "qty": 1 } ] }
+      ]
+    }
+  ],
+  "discounts": [{ "id": "uuid", "percent": "10", "reason": "Pelanggan tetap" }],
+  "expectedGrandTotal": 129800,
+  "printKitchen": true
+}
+```
+
+An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device.
+
+### Payments and split bill
+
+A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) or an EDC card (`edc_debit`, `edc_credit`, `referenceNo` required). Several payments can go against one order or one table's bill until they add up to its total; an amount above what is left is refused. When the last one lands, the order (or every order on the bill) becomes `paid`, and an order whose items were all served becomes `completed`.
+
+### Printing
+
+`printJobs` and `GET print-jobs` return `{ id, type, printer: { connection, address, paperWidthMm, copies, deviceId }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width, prints it, then sends `PATCH print-jobs/:id`. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
+
+## Offline
+
+Before going offline the app keeps the last `GET sync/pull` snapshot. It can then sell, take cash and EDC payments, run tables, void, discount, move stock and kitchen status on its own, and queues each of those as a command:
+
+```json
+{
+  "appVersion": "1.0.1",
+  "commands": [
+    {
+      "commandId": "uuid",
+      "type": "order.create",
+      "membershipId": "the cashier who did it",
+      "deviceCreatedAt": "2026-09-26T13:00:00+07:00",
+      "payload": { "...same body as the online endpoint..." }
+    }
+  ]
+}
+```
+
+`POST sync/push` runs the commands oldest first (up to 500 per push) and answers each with `applied`, `replayed` or `rejected` and its reason. The app sends its queue before any new online write, so the server sees events in the order they happened, and keeps sending a command until it is `applied` or `replayed`. A rejected command stays in `GET sync/rejects` for staff to fix.
+
+Offline rules:
+
+- An offline order carries the prices the device charged: `unitPrice` on every item and option, plus `offline: { orderSeq, charges, roundingAmount, grandTotal }` worked out with the snapshot's `pricing` for the channel. The server checks that they add up, keeps them, and records how far the current menu would differ (`offlinePriceDiff`). Its number is `<device code>-<orderSeq>`, e.g. `POS-01-0012`.
+- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, ..., isReprint, status }`.
+- A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server.
+- Offline payments are cash or standalone EDC only (ADR-014).
+
+## Not in v1
+
+Refunds, QRIS or e-wallet payments through a payment gateway, moving items between orders or bills, printing labels, and ingredient stock. Servana Studio pages for devices, printers and Counter roles belong to the Studio work.

@@ -95,6 +95,28 @@ export interface ChargeRules {
   type: string;
 }
 
+export interface CounterCommands {
+  device_created_at: Timestamp | null;
+  device_id: string;
+  id: string;
+  membership_id: string | null;
+  received_at: Generated<Timestamp>;
+  result: Json;
+  sync_run_id: string | null;
+  type: string;
+}
+
+export interface CounterSessions {
+  created_at: Generated<Timestamp>;
+  device_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  last_seen_at: Generated<Timestamp>;
+  membership_id: string;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+}
+
 export interface Customers {
   created_at: Generated<Timestamp>;
   crm_customer_id: string | null;
@@ -507,7 +529,9 @@ export interface OrderingDevices {
   last_seen_at: Timestamp | null;
   last_synced_at: Timestamp | null;
   name: string;
+  paired_at: Timestamp | null;
   pairing_code: string | null;
+  pairing_expires_at: Timestamp | null;
   payment_terminal_integration_id: string | null;
   payment_terminal_ref: string | null;
   printer_config: Json | null;
@@ -568,6 +592,7 @@ export interface Orders {
   idempotency_key: string | null;
   merchant_id: string;
   notes: string | null;
+  offline_price_diff: Int8 | null;
   order_no: string;
   paid_at: Timestamp | null;
   payment_status: Generated<string>;
@@ -653,6 +678,7 @@ export interface PrintJobs {
   created_at: Generated<Timestamp>;
   device_created_at: Timestamp | null;
   device_id: string | null;
+  document: Json | null;
   error: string | null;
   id: Generated<string>;
   is_reprint: Generated<boolean>;
@@ -947,6 +973,8 @@ export interface DB {
   category_dishes: CategoryDishes;
   channels: Channels;
   charge_rules: ChargeRules;
+  counter_commands: CounterCommands;
+  counter_sessions: CounterSessions;
   customers: Customers;
   customization_groups: CustomizationGroups;
   customization_options: CustomizationOptions;

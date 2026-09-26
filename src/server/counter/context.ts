@@ -1,0 +1,78 @@
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import type { CounterActor, CounterDevice } from "./auth";
+import { CounterError } from "./errors";
+import { businessDateAt } from "./time";
+
+/** Everything a Counter command runs with. `db` is the command's transaction. */
+export interface CounterContext {
+  db: Kysely<DB>;
+  device: CounterDevice;
+  actor: CounterActor;
+  /** Server time. */
+  now: Date;
+  /** When it happened: the device clock for an offline command, otherwise the server time. */
+  at: Date;
+  /** The command was done without a connection and arrived through sync. */
+  offline: boolean;
+  /** Public base URL of Servana Order, for printed table QR codes. */
+  orderBaseUrl: string | null;
+}
+
+export interface StoreRuntime {
+  timezone: string;
+  businessDayCutoff: string;
+  orderNumberMode: string;
+  queuePrefix: string;
+  queueStart: number;
+  queueReset: string;
+  maxModifierDepth: number;
+  allowItemNotes: boolean;
+}
+
+export async function loadStoreRuntime(db: Kysely<DB>, storeId: string): Promise<StoreRuntime> {
+  const row = await db
+    .selectFrom("stores as s")
+    .innerJoin("merchant_settings as ms", "ms.merchant_id", "s.merchant_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "s.id")
+    .select([
+      "s.timezone",
+      sql<string>`coalesce(ss.business_day_cutoff, ms.business_day_cutoff)::text`.as("cutoff"),
+      sql<string>`coalesce(ss.order_number_mode, ms.order_number_mode)`.as("orderNumberMode"),
+      sql<string>`coalesce(ss.queue_prefix, ms.queue_prefix)`.as("queuePrefix"),
+      sql<number>`coalesce(ss.queue_start, ms.queue_start)`.as("queueStart"),
+      sql<string>`coalesce(ss.queue_reset, ms.queue_reset)`.as("queueReset"),
+      sql<boolean>`coalesce(ss.allow_item_notes, ms.allow_item_notes)`.as("allowItemNotes"),
+      "ms.max_modifier_depth",
+    ])
+    .where("s.id", "=", storeId)
+    .executeTakeFirst();
+  if (!row) throw new CounterError("not_found", "Toko tidak ditemukan.");
+  return {
+    timezone: row.timezone,
+    businessDayCutoff: row.cutoff,
+    orderNumberMode: row.orderNumberMode,
+    queuePrefix: row.queuePrefix,
+    queueStart: row.queueStart,
+    queueReset: row.queueReset,
+    maxModifierDepth: row.max_modifier_depth,
+    allowItemNotes: row.allowItemNotes,
+  };
+}
+
+export function businessDate(runtime: StoreRuntime, at: Date): string {
+  return businessDateAt(at, runtime.timezone, runtime.businessDayCutoff);
+}
+
+/** The shift open on this device, or an error: money and orders on Counter always belong to a shift. */
+export async function requireOpenShift(ctx: CounterContext): Promise<{ id: string; businessDate: string }> {
+  const shift = await ctx.db
+    .selectFrom("cashier_shifts")
+    .select(["id", sql<string>`business_date::text`.as("businessDate")])
+    .where("device_id", "=", ctx.device.id)
+    .where("store_id", "=", ctx.device.storeId)
+    .where("status", "=", "open")
+    .executeTakeFirst();
+  if (!shift) throw new CounterError("invalid_state", "Buka shift dulu sebelum menerima pesanan atau pembayaran.", { reason: "no_open_shift" });
+  return shift;
+}

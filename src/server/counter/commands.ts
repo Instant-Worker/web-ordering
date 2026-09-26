@@ -1,0 +1,437 @@
+import type { Kysely } from "kysely";
+import type { DB, Json } from "@/server/db/types";
+import type { CounterActor, CounterDevice } from "./auth";
+import type { CounterContext } from "./context";
+import { closeDay } from "./day-close";
+import { CounterError } from "./errors";
+import {
+  array,
+  boolean,
+  date,
+  dateTime,
+  int,
+  lazy,
+  object,
+  oneOf,
+  optional,
+  parse,
+  positiveRupiah,
+  quantity,
+  rupiah,
+  string,
+  uuid,
+  type Parser,
+} from "./input";
+import { updateKitchenStatus } from "./kitchen";
+import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
+import { takePayment } from "./payments";
+import { markPrintJob, printDocument, printKitchenTickets, printVoidTickets, recordOfflinePrint } from "./printing";
+import { addCashMovement, closeShift, openShift } from "./shifts";
+import { recordStockCount, recordStockMovement, updateStockSettings } from "./stock";
+import { savePrinter, setDishAvailability, setPrintRoutes, updateStoreConfig } from "./store-config";
+import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
+
+/*
+ * Every write on Counter is a command with a device-generated id (ADR-017). Online, the endpoint turns
+ * the request into a command; offline, the device queues commands and replays them in order through
+ * sync. Both run here, one transaction per command, and the result is stored in `counter_commands`
+ * so a replay returns it without doing anything again.
+ */
+
+interface CommandDef<T> {
+  parse: Parser<T>;
+  /** Commands that make no sense without a connection (e.g. printing through the server). */
+  onlineOnly?: boolean;
+  /** Table named in device_sync_rejects when an offline command is refused. */
+  table: string;
+  recordId: (input: T) => string | undefined;
+  run: (ctx: CounterContext, input: T) => Promise<unknown>;
+}
+
+const define = <T>(parse: Parser<T>, def: Omit<CommandDef<T>, "parse">) => ({ parse, ...def }) as CommandDef<unknown>;
+
+const reason = string({ max: 300 });
+const note = optional(string({ max: 300 }));
+const percent: Parser<string> = (value, path) => {
+  const text = typeof value === "number" ? String(value) : value;
+  if (typeof text !== "string" || !/^\d{1,3}(\.\d{1,3})?$/.test(text)) {
+    throw new CounterError("invalid_input", `${path}: harus persen, paling banyak 3 desimal`, { field: path });
+  }
+  return text;
+};
+const paperWidth: Parser<58 | 80> = (value, path) => {
+  if (value !== 58 && value !== 80) throw new CounterError("invalid_input", `${path}: harus 58 atau 80`, { field: path });
+  return value;
+};
+
+const optionInput: Parser<OptionInput> = object({
+  id: uuid,
+  optionId: uuid,
+  qty: int({ min: 1, max: 20 }),
+  note,
+  unitPrice: optional(int({ min: -100_000_000, max: 100_000_000 })),
+  options: optional(array(lazy(() => optionInput), { max: 50 })),
+}) as Parser<OptionInput>;
+
+const itemInput = object({
+  id: uuid,
+  dishId: uuid,
+  qty: int({ min: 1, max: 999 }),
+  note,
+  unitPrice: optional(rupiah),
+  options: optional(array(optionInput, { max: 50 })),
+});
+
+const discountInput = object({
+  id: uuid,
+  name: optional(string({ max: 80 })),
+  amount: optional(positiveRupiah),
+  percent: optional(percent),
+  reason,
+});
+
+const chargeInput = object({
+  ruleId: optional(uuid),
+  type: string({ max: 40 }),
+  code: string({ max: 40 }),
+  name: string({ max: 80 }),
+  sequence: int({ min: 0, max: 1000 }),
+  base: oneOf(["subtotal", "after_discount", "running_total"] as const),
+  rate: optional(string({ max: 8 })),
+  baseAmount: rupiah,
+  amount: rupiah,
+  isInclusive: boolean,
+});
+
+export const COMMANDS: Record<string, CommandDef<unknown>> = {
+  "shift.open": define(object({ id: uuid, openingCash: rupiah, note }), {
+    table: "cashier_shifts",
+    recordId: (i) => i.id,
+    run: openShift,
+  }),
+  "shift.close": define(object({ shiftId: uuid, countedCash: rupiah, note, print: optional(boolean) }), {
+    table: "cashier_shifts",
+    recordId: (i) => i.shiftId,
+    run: async (ctx, input) => {
+      const shift = await closeShift(ctx, input);
+      const printJob = input.print && !ctx.offline ? await printDocument(ctx, { kind: "shift_report", shiftId: input.shiftId }) : null;
+      return { shift, printJob };
+    },
+  }),
+  "cash_movement.create": define(object({ id: uuid, type: oneOf(["cash_in", "cash_out"] as const), amount: positiveRupiah, reason }), {
+    table: "cash_movements",
+    recordId: (i) => i.id,
+    run: addCashMovement,
+  }),
+  "order.create": define(object({
+      id: uuid,
+      channel: oneOf(["dine_in", "takeaway"] as const),
+      tableSessionId: optional(uuid),
+      guestCount: optional(int({ min: 1, max: 500 })),
+      customerName: optional(string({ max: 80 })),
+      notes: optional(string({ max: 500 })),
+      items: array(itemInput, { min: 1, max: 200 }),
+      discounts: optional(array(discountInput, { max: 5 })),
+      expectedGrandTotal: optional(rupiah),
+      offline: optional(
+        object({
+          orderSeq: int({ min: 1, max: 9999 }),
+          charges: array(chargeInput, { max: 20 }),
+          roundingAmount: int({ min: -1000, max: 1000 }),
+          grandTotal: rupiah,
+        }),
+      ),
+      printKitchen: optional(boolean),
+    }), {
+    table: "orders",
+    recordId: (i) => i.id,
+    run: async (ctx, input) => {
+      const { printKitchen, ...order } = input;
+      const created = await createOrder(ctx, order);
+      const kitchen = printKitchen !== false && !ctx.offline ? await printKitchenTickets(ctx, { orderId: input.id }) : null;
+      return { order: created, printJobs: kitchen?.jobs ?? [], unroutedItemIds: kitchen?.unroutedItemIds ?? [] };
+    },
+  }),
+  "order.void_items": define(object({ orderId: uuid, itemIds: array(uuid, { min: 1, max: 200 }), reason }), {
+    table: "order_items",
+    recordId: (i) => i.orderId,
+    run: async (ctx, input) => {
+      const order = await voidItems(ctx, input);
+      const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, input);
+      return { order, printJobs };
+    },
+  }),
+  "order.discount": define(object({ orderId: uuid, id: uuid, name: optional(string({ max: 80 })), amount: optional(positiveRupiah), percent: optional(percent), reason }), {
+    table: "order_discounts",
+    recordId: (i) => i.id,
+    run: applyDiscount,
+  }),
+  "order.remove_discount": define(object({ orderId: uuid, discountId: uuid }), {
+    table: "order_discounts",
+    recordId: (i) => i.discountId,
+    run: removeDiscount,
+  }),
+  "order.cancel": define(object({ orderId: uuid, reason }), {
+    table: "orders",
+    recordId: (i) => i.orderId,
+    run: cancelOrder,
+  }),
+  "payment.create": define(object({
+      id: uuid,
+      orderId: optional(uuid),
+      tableSessionId: optional(uuid),
+      method: string({ max: 40 }),
+      amount: positiveRupiah,
+      tendered: optional(positiveRupiah),
+      referenceNo: optional(string({ max: 64 })),
+      printReceipt: optional(boolean),
+    }), {
+    table: "payments",
+    recordId: (i) => i.id,
+    run: async (ctx, input) => {
+      const { printReceipt, ...payment } = input;
+      const result = await takePayment(ctx, payment);
+      let printJob = null;
+      if (printReceipt && !ctx.offline) {
+        printJob = payment.orderId
+          ? await printDocument(ctx, { kind: "receipt", orderId: payment.orderId })
+          : await printDocument(ctx, { kind: "bill", tableSessionId: payment.tableSessionId });
+      }
+      return { ...result, printJob };
+    },
+  }),
+  "table_session.open": define(object({ id: uuid, tableId: uuid, guestCount: optional(int({ min: 1, max: 500 })) }), {
+    table: "table_sessions",
+    recordId: (i) => i.id,
+    run: openTableSession,
+  }),
+  "table_session.move": define(object({ tableSessionId: uuid, toTableId: uuid }), {
+    table: "table_sessions",
+    recordId: (i) => i.tableSessionId,
+    run: moveTableSession,
+  }),
+  "table_session.request_bill": define(object({ tableSessionId: uuid, print: optional(boolean) }), {
+    table: "table_sessions",
+    recordId: (i) => i.tableSessionId,
+    run: async (ctx, input) => {
+      const tableSession = await requestBill(ctx, input);
+      const printJob = input.print && !ctx.offline ? await printDocument(ctx, { kind: "bill", tableSessionId: input.tableSessionId }) : null;
+      return { tableSession, printJob };
+    },
+  }),
+  "table_session.close": define(object({ tableSessionId: uuid, reason: optional(reason) }), {
+    table: "table_sessions",
+    recordId: (i) => i.tableSessionId,
+    run: closeTableSession,
+  }),
+  "kitchen.update": define(object({ itemIds: array(uuid, { min: 1, max: 200 }), status: oneOf(["preparing", "ready", "served"] as const) }), {
+    table: "order_items",
+    recordId: (i) => i.itemIds[0],
+    run: updateKitchenStatus,
+  }),
+  "stock.movement": define(object({
+      id: uuid,
+      dishId: uuid,
+      type: oneOf(["stock_in", "stock_out", "waste", "adjustment"] as const),
+      qty: quantity({ allowNegative: true }),
+      reason: optional(reason),
+      unitCost: optional(rupiah),
+    }), {
+    table: "stock_movements",
+    recordId: (i) => i.id,
+    run: recordStockMovement,
+  }),
+  "stock.count": define(object({ id: uuid, dishId: uuid, countedQty: quantity({ allowZero: true }), reason: optional(reason) }), {
+    table: "stock_movements",
+    recordId: (i) => i.id,
+    run: recordStockCount,
+  }),
+  "stock.settings": define(object({ dishId: uuid, lowStockAt: optional(quantity({ allowZero: true })), autoSoldOut: optional(boolean) }), {
+    onlineOnly: true,
+    table: "store_stock",
+    recordId: (i) => i.dishId,
+    run: updateStockSettings,
+  }),
+  "print.kitchen": define(object({ orderId: uuid, reprint: optional(boolean) }), {
+    onlineOnly: true,
+    table: "print_jobs",
+    recordId: (i) => i.orderId,
+    run: printKitchenTickets,
+  }),
+  "print.document": define(object({
+      kind: oneOf(["receipt", "bill", "table_qr", "shift_report"] as const),
+      orderId: optional(uuid),
+      tableSessionId: optional(uuid),
+      tableId: optional(uuid),
+      shiftId: optional(uuid),
+      printerId: optional(uuid),
+      reprint: optional(boolean),
+    }), {
+    onlineOnly: true,
+    table: "print_jobs",
+    recordId: () => undefined,
+    run: printDocument,
+  }),
+  "print.status": define(object({ jobId: uuid, status: oneOf(["printed", "failed"] as const), error: optional(string({ max: 300 })) }), {
+    table: "print_jobs",
+    recordId: (i) => i.jobId,
+    run: markPrintJob,
+  }),
+  "print.record": define(object({
+      id: uuid,
+      printerId: uuid,
+      type: oneOf(["receipt", "kitchen_ticket", "bill", "table_qr", "shift_report", "void_ticket"] as const),
+      orderId: optional(uuid),
+      tableSessionId: optional(uuid),
+      tableId: optional(uuid),
+      shiftId: optional(uuid),
+      isReprint: boolean,
+      status: oneOf(["printed", "failed"] as const),
+      error: optional(string({ max: 300 })),
+    }), {
+    table: "print_jobs",
+    recordId: (i) => i.id,
+    run: async (ctx, input) => {
+      if (!ctx.offline) throw new CounterError("invalid_input", "print.record hanya untuk cetakan offline lewat sinkron.");
+      return recordOfflinePrint(ctx, input);
+    },
+  }),
+  "store.update": define(object({
+      isPaused: optional(boolean),
+      pausedUntil: optional(dateTime),
+      receiptFooter: optional(string({ min: 0, max: 300 })),
+    }), {
+    onlineOnly: true,
+    table: "store_settings",
+    recordId: () => undefined,
+    run: updateStoreConfig,
+  }),
+  "dish.availability": define(object({ dishId: uuid, isAvailable: boolean, channels: optional(array(oneOf(["dine_in", "takeaway", "delivery"] as const), { min: 1, max: 3 })) }), {
+    table: "store_dish_prices",
+    recordId: (i) => i.dishId,
+    run: setDishAvailability,
+  }),
+  "printer.save": define(object({
+      id: uuid,
+      name: string({ max: 60 }),
+      role: oneOf(["receipt", "kitchen", "label"] as const),
+      connection: oneOf(["bluetooth", "lan", "usb", "sunmi_builtin"] as const),
+      address: optional(string({ max: 100 })),
+      paperWidthMm: paperWidth,
+      copies: int({ min: 1, max: 5 }),
+      isActive: boolean,
+      onThisDevice: boolean,
+    }), {
+    onlineOnly: true,
+    table: "printers",
+    recordId: (i) => i.id,
+    run: savePrinter,
+  }),
+  "printer.routes": define(object({ printerId: uuid, categoryIds: array(uuid, { max: 200 }), dishIds: array(uuid, { max: 500 }) }), {
+    onlineOnly: true,
+    table: "print_routes",
+    recordId: (i) => i.printerId,
+    run: setPrintRoutes,
+  }),
+  "day.close": define(object({ businessDate: optional(date), note: optional(string({ max: 300 })), allowOpenShifts: optional(boolean) }), {
+    onlineOnly: true,
+    table: "daily_closings",
+    recordId: () => undefined,
+    run: closeDay,
+  }),
+};
+
+export interface CommandEnvelope {
+  commandId: string;
+  type: string;
+  payload: unknown;
+}
+
+export type CommandOutcome = { status: "applied" | "replayed"; result: unknown };
+
+export interface RunOptions {
+  device: CounterDevice;
+  actor: CounterActor;
+  now: Date;
+  offline: boolean;
+  deviceCreatedAt: Date | null;
+  syncRunId: string | null;
+  orderBaseUrl: string | null;
+}
+
+/**
+ * Runs one command in its own transaction, or returns the stored result when the id was seen before.
+ * Two copies racing each other end the same way: the loser hits a unique key the winner wrote, its
+ * transaction rolls back, and it returns the winner's result.
+ */
+export async function runCommand(db: Kysely<DB>, command: CommandEnvelope, options: RunOptions): Promise<CommandOutcome> {
+  const def = COMMANDS[command.type];
+  if (!def) throw new CounterError("invalid_input", `type: perintah ${command.type} tidak dikenal`);
+  if (options.offline && def.onlineOnly) throw new CounterError("unprocessable", `Perintah ${command.type} hanya bisa saat online.`);
+
+  const replay = await findStored(db, command, options.device.id);
+  if (replay) return replay;
+
+  const input = parse(def.parse, command.payload);
+  try {
+    return await db.transaction().execute(async (trx) => {
+      const ctx: CounterContext = {
+        db: trx,
+        device: options.device,
+        actor: options.actor,
+        now: options.now,
+        at: options.deviceCreatedAt ?? options.now,
+        offline: options.offline,
+        orderBaseUrl: options.orderBaseUrl,
+      };
+      const result = (await def.run(ctx, input)) ?? null;
+      await trx
+        .insertInto("counter_commands")
+        .values({
+          id: command.commandId,
+          device_id: options.device.id,
+          membership_id: options.actor.membershipId,
+          type: command.type,
+          device_created_at: options.deviceCreatedAt,
+          sync_run_id: options.syncRunId,
+          result: JSON.stringify(result) as unknown as Json,
+          received_at: options.now,
+        })
+        .execute();
+      return { status: "applied" as const, result: JSON.parse(JSON.stringify(result)) as unknown };
+    });
+  } catch (error) {
+    // A copy of this command that ran at the same time may have won, and its rows made ours fail
+    // (a unique key, "table taken", "already paid"). Once it has committed, its answer is the answer.
+    const stored = await findStored(db, command, options.device.id);
+    if (stored) return stored;
+    throw error;
+  }
+}
+
+async function findStored(db: Kysely<DB>, command: CommandEnvelope, deviceId: string): Promise<CommandOutcome | null> {
+  const stored = await db
+    .selectFrom("counter_commands")
+    .select(["type", "device_id", "result"])
+    .where("id", "=", command.commandId)
+    .executeTakeFirst();
+  if (!stored) return null;
+  if (stored.device_id !== deviceId || stored.type !== command.type) {
+    throw new CounterError("conflict", "Id perintah sudah dipakai untuk perintah lain.", { commandId: command.commandId });
+  }
+  return { status: "replayed", result: stored.result };
+}
+
+export function tableForCommand(type: string): string {
+  return COMMANDS[type]?.table ?? "unknown";
+}
+
+export function recordIdForCommand(type: string, payload: unknown): string | undefined {
+  const def = COMMANDS[type];
+  if (!def) return undefined;
+  try {
+    return def.recordId(parse(def.parse, payload));
+  } catch {
+    return undefined;
+  }
+}

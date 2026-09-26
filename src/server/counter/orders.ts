@@ -1,0 +1,917 @@
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { enqueueOrderPush } from "@/server/pos/jobs";
+import {
+  computeOrderTotals,
+  percentOf,
+  type AppliedCharge,
+  type ChargeRuleInput,
+  type OrderTotals,
+} from "@/server/pricing/order-pricing";
+import { loadStorePricing } from "@/server/pricing/store-pricing";
+import { lockKey, requirePermission } from "./auth";
+import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
+import { businessDate, loadStoreRuntime, requireOpenShift, type CounterContext, type StoreRuntime } from "./context";
+import { CounterError, notFound } from "./errors";
+import { recordSaleStock, returnVoidedStock } from "./stock";
+
+/*
+ * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
+ * uuids for the order and every line; the server checks the customization rules against the menu in
+ * the database, prices the order, numbers it and records stock. An order the cashier enters goes to
+ * the kitchen at once (`placed`) and is paid at the counter or on the table's bill, so the POS push
+ * rule for `pay_at_counter` applies (CLAUDE.md).
+ */
+
+export interface OptionInput {
+  id: string;
+  optionId: string;
+  /** Per unit of the line it belongs to. */
+  qty: number;
+  note?: string;
+  /** Offline only: the price the device charged for one unit. */
+  unitPrice?: number;
+  options?: OptionInput[];
+}
+
+export interface ItemInput {
+  id: string;
+  dishId: string;
+  qty: number;
+  note?: string;
+  unitPrice?: number;
+  options?: OptionInput[];
+}
+
+export interface DiscountInput {
+  id: string;
+  name?: string;
+  amount?: number;
+  /** Percentage of the subtotal, up to three decimals, e.g. "10" or "12.5". */
+  percent?: string;
+  reason: string;
+}
+
+export interface OfflineTotalsInput {
+  orderSeq: number;
+  charges: {
+    ruleId?: string;
+    type: string;
+    code: string;
+    name: string;
+    sequence: number;
+    base: ChargeRuleInput["base"];
+    rate?: string;
+    baseAmount: number;
+    amount: number;
+    isInclusive: boolean;
+  }[];
+  roundingAmount: number;
+  grandTotal: number;
+}
+
+export interface CreateOrderInput {
+  id: string;
+  channel: string;
+  tableSessionId?: string;
+  guestCount?: number;
+  customerName?: string;
+  notes?: string;
+  items: ItemInput[];
+  discounts?: DiscountInput[];
+  /** The total the cashier saw; a different server total is refused so nobody is charged a surprise. */
+  expectedGrandTotal?: number;
+  offline?: OfflineTotalsInput;
+}
+
+export interface OrderLine {
+  id: string;
+  parentId: string | null;
+  optionId: string | null;
+  depth: number;
+  dishId: string;
+  name: string;
+  groupName: string | null;
+  sku: string | null;
+  plu: string | null;
+  serverUnitPrice: number;
+  unitPrice: number;
+  qty: number;
+  lineTotal: number;
+  note: string | null;
+  sortOrder: number;
+  taxCategoryId: string | null;
+}
+
+export const COUNTER_CHANNELS = ["dine_in", "takeaway"] as const;
+
+/**
+ * Checks the items against the menu (customization eligibility, min/max per group, max qty per
+ * option, depth) and returns one line per order item row, parents first. Online, every dish and
+ * option must be sellable now; offline, the sale already happened, so only the structure is checked.
+ */
+export function buildOrderLines(
+  catalog: Catalog,
+  channel: string,
+  items: readonly ItemInput[],
+  opts: { offline: boolean; maxDepth: number; allowNotes: boolean },
+): OrderLine[] {
+  const lines: OrderLine[] = [];
+  const seenIds = new Set<string>();
+  const problem = (message: string, details: Record<string, unknown>) => new CounterError("unprocessable", message, details);
+
+  const claimLineId = (id: string) => {
+    if (seenIds.has(id)) throw problem("Id baris pesanan dipakai dua kali.", { lineId: id });
+    seenIds.add(id);
+  };
+  const note = (value: string | undefined) => {
+    if (value && !opts.allowNotes) throw problem("Toko ini tidak menerima catatan per item.", {});
+    return value ?? null;
+  };
+  const unitPriceOf = (serverPrice: number, devicePrice: number | undefined, lineId: string) => {
+    if (!opts.offline) return serverPrice;
+    if (devicePrice === undefined) throw problem("Pesanan offline wajib menyertakan harga dari perangkat.", { lineId });
+    return devicePrice;
+  };
+
+  const addOptions = (parent: OrderLine, parentUnits: number, selections: readonly OptionInput[], depth: number) => {
+    const groups = catalog.groupsByDish.get(parent.dishId) ?? [];
+    if (selections.length > 0 && depth > opts.maxDepth) {
+      throw problem(`Kustomisasi paling dalam ${opts.maxDepth} tingkat.`, { lineId: parent.id });
+    }
+    const perGroup = new Map<string, number>();
+    const usedOptions = new Set<string>();
+    for (const [index, selection] of selections.entries()) {
+      const option = catalog.options.get(selection.optionId);
+      const group = option ? catalog.groups.get(option.groupId) : undefined;
+      if (!option || !group || group.parentDishId !== parent.dishId) {
+        throw problem(`Pilihan tidak berlaku untuk ${parent.name}.`, { lineId: selection.id, optionId: selection.optionId });
+      }
+      if (usedOptions.has(option.id)) throw problem(`Pilihan yang sama dipilih dua kali untuk ${parent.name}.`, { lineId: selection.id });
+      usedOptions.add(option.id);
+      if (selection.qty > option.maxQty) {
+        throw problem(`Pilihan ini paling banyak ${option.maxQty}.`, { lineId: selection.id, optionId: option.id });
+      }
+      const child = catalog.dishes.get(option.childDishId);
+      if (!child) throw problem("Pilihan ini sudah dihapus dari menu.", { lineId: selection.id, optionId: option.id });
+      if (!opts.offline && !isDishAvailable(child, channel)) {
+        throw new CounterError("unavailable", `${child.name} sedang tidak tersedia.`, { lineId: selection.id, dishId: child.id });
+      }
+      perGroup.set(group.id, (perGroup.get(group.id) ?? 0) + selection.qty);
+
+      claimLineId(selection.id);
+      const qty = selection.qty * parentUnits;
+      const serverUnitPrice = optionPrice(option, catalog.storeId, channel);
+      const unitPrice = unitPriceOf(serverUnitPrice, selection.unitPrice, selection.id);
+      const line: OrderLine = {
+        id: selection.id,
+        parentId: parent.id,
+        optionId: option.id,
+        depth,
+        dishId: child.id,
+        name: child.name,
+        groupName: group.name,
+        sku: child.sku,
+        plu: child.plu,
+        serverUnitPrice,
+        unitPrice,
+        qty,
+        lineTotal: unitPrice * qty,
+        note: note(selection.note),
+        sortOrder: index,
+        taxCategoryId: child.taxCategoryId,
+      };
+      lines.push(line);
+      addOptions(line, qty, selection.options ?? [], depth + 1);
+    }
+    for (const group of groups) {
+      const count = perGroup.get(group.id) ?? 0;
+      if (count < group.minSelect || count > group.maxSelect) {
+        throw problem(
+          group.minSelect === group.maxSelect
+            ? `${parent.name}: pilih ${group.minSelect} untuk ${group.name}.`
+            : `${parent.name}: pilih ${group.minSelect} sampai ${group.maxSelect} untuk ${group.name}.`,
+          { lineId: parent.id, groupId: group.id, selected: count },
+        );
+      }
+    }
+  };
+
+  for (const [index, item] of items.entries()) {
+    const dish = catalog.dishes.get(item.dishId);
+    if (!dish || dish.kind !== "item") throw problem("Menu ini tidak ditemukan.", { lineId: item.id, dishId: item.dishId });
+    if (!opts.offline && !isDishAvailable(dish, channel)) {
+      throw new CounterError("unavailable", `${dish.name} sedang tidak tersedia.`, { lineId: item.id, dishId: dish.id });
+    }
+    claimLineId(item.id);
+    const serverUnitPrice = dishPrice(dish, channel);
+    const unitPrice = unitPriceOf(serverUnitPrice, item.unitPrice, item.id);
+    const line: OrderLine = {
+      id: item.id,
+      parentId: null,
+      optionId: null,
+      depth: 0,
+      dishId: dish.id,
+      name: dish.name,
+      groupName: null,
+      sku: dish.sku,
+      plu: dish.plu,
+      serverUnitPrice,
+      unitPrice,
+      qty: item.qty,
+      lineTotal: unitPrice * item.qty,
+      note: note(item.note),
+      sortOrder: index,
+      taxCategoryId: dish.taxCategoryId,
+    };
+    lines.push(line);
+    addOptions(line, item.qty, item.options ?? [], 1);
+  }
+  return lines;
+}
+
+function discountAmount(discount: DiscountInput, subtotal: number): number {
+  if ((discount.amount === undefined) === (discount.percent === undefined)) {
+    throw new CounterError("invalid_input", "Diskon diisi nominal atau persen, salah satu.", { discountId: discount.id });
+  }
+  if (discount.percent !== undefined) {
+    if (!/^\d{1,3}(\.\d{1,3})?$/.test(discount.percent) || Number(discount.percent) <= 0 || Number(discount.percent) > 100) {
+      throw new CounterError("invalid_input", "Persen diskon antara 0 dan 100.", { discountId: discount.id });
+    }
+    return percentOf(subtotal, discount.percent);
+  }
+  return discount.amount ?? 0;
+}
+
+/** Checks the device's offline totals add up, so a corrupt payload cannot record a wrong sale. */
+function offlineTotals(lines: readonly OrderLine[], discount: number, offline: OfflineTotalsInput): OrderTotals {
+  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const discountTotal = Math.min(discount, subtotal);
+  const charges: AppliedCharge[] = offline.charges.map((charge) => ({
+    ruleId: charge.ruleId ?? null,
+    type: charge.type,
+    code: charge.code,
+    name: charge.name,
+    sequence: charge.sequence,
+    base: charge.base,
+    rate: charge.rate ?? null,
+    baseAmount: charge.baseAmount,
+    amount: charge.amount,
+    isInclusive: charge.isInclusive,
+  }));
+  const chargeTotal = charges.filter((charge) => !charge.isInclusive).reduce((sum, charge) => sum + charge.amount, 0);
+  if (Math.abs(offline.roundingAmount) > 1000 || subtotal - discountTotal + chargeTotal + offline.roundingAmount !== offline.grandTotal) {
+    throw new CounterError("unprocessable", "Total pesanan offline tidak cocok dengan item, diskon dan biayanya.", {
+      subtotal,
+      discountTotal,
+      chargeTotal,
+      roundingAmount: offline.roundingAmount,
+      grandTotal: offline.grandTotal,
+    });
+  }
+  return { subtotal, discountTotal, charges, chargeTotal, roundingAmount: offline.roundingAmount, grandTotal: offline.grandTotal };
+}
+
+async function nextOrderNumber(db: Kysely<DB>, storeId: string, runtime: StoreRuntime, date: string) {
+  // With queue_reset = never the counter runs on one fixed key and never starts over.
+  const key = runtime.queueReset === "never" ? "2000-01-01" : date;
+  const row = await sql<{ n: number }>`SELECT next_queue_number(${storeId}::uuid, ${key}::date) AS n`.execute(db);
+  const number = row.rows[0].n + runtime.queueStart - 1;
+  return { orderNo: `${runtime.queuePrefix}${String(number).padStart(3, "0")}`, queueNumber: String(number) };
+}
+
+async function checkChannel(ctx: CounterContext, channel: string) {
+  const row = await ctx.db
+    .selectFrom("store_channels as c")
+    .innerJoin("ordering_devices as d", "d.store_id", "c.store_id")
+    .select(["c.is_enabled", "d.allowed_channels"])
+    .where("c.store_id", "=", ctx.device.storeId)
+    .where("c.channel", "=", channel)
+    .where("d.id", "=", ctx.device.id)
+    .executeTakeFirst();
+  if (!row?.is_enabled || (row.allowed_channels && !row.allowed_channels.includes(channel))) {
+    throw new CounterError("unprocessable", "Channel ini tidak aktif untuk kasir di toko ini.", { channel });
+  }
+}
+
+export async function createOrder(ctx: CounterContext, input: CreateOrderInput) {
+  requirePermission(ctx.actor, "order.create");
+  if (input.discounts?.length) requirePermission(ctx.actor, "order.discount");
+  if (ctx.offline !== Boolean(input.offline)) {
+    throw new CounterError("invalid_input", ctx.offline ? "Pesanan offline wajib menyertakan total dari perangkat." : "Total offline hanya lewat sinkron.");
+  }
+  const { db, device } = ctx;
+  if (await db.selectFrom("orders").select("id").where("id", "=", input.id).executeTakeFirst()) {
+    throw new CounterError("conflict", "Id pesanan sudah dipakai.", { orderId: input.id });
+  }
+  await checkChannel(ctx, input.channel);
+  const shift = await requireOpenShift(ctx);
+
+  let tableId: string | null = null;
+  if (input.tableSessionId) {
+    if (input.channel !== "dine_in") throw new CounterError("unprocessable", "Pesanan meja hanya untuk makan di tempat.");
+    const session = await db
+      .selectFrom("table_sessions")
+      .select(["id", "table_id", "status"])
+      .where("id", "=", input.tableSessionId)
+      .where("store_id", "=", device.storeId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!session) throw notFound("Meja");
+    if (session.status !== "open" && session.status !== "bill_requested") {
+      throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
+    }
+    tableId = session.table_id;
+    // A new round after the bill was asked for reopens the bill.
+    if (session.status === "bill_requested") {
+      await db.updateTable("table_sessions").set({ status: "open" }).where("id", "=", session.id).execute();
+    }
+  }
+
+  const runtime = await loadStoreRuntime(db, device.storeId);
+  const catalog = await loadCatalog(db, device.merchantId, device.storeId);
+  const lines = buildOrderLines(catalog, input.channel, input.items, {
+    offline: ctx.offline,
+    maxDepth: runtime.maxModifierDepth,
+    allowNotes: runtime.allowItemNotes,
+  });
+
+  const pricing = await loadStorePricing(db, device.merchantId, device.storeId, input.channel);
+  const serverSubtotal = lines.reduce((sum, line) => sum + line.serverUnitPrice * line.qty, 0);
+  const deviceSubtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const discounts = (input.discounts ?? []).map((discount) => ({ ...discount, value: discountAmount(discount, deviceSubtotal) }));
+  const discount = discounts.reduce((sum, d) => sum + d.value, 0);
+  if (discount > deviceSubtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
+
+  const serverTotals = computeOrderTotals({
+    lines: lines.map((line) => ({ lineTotal: line.serverUnitPrice * line.qty, taxCategoryId: line.taxCategoryId })),
+    discount: Math.min(discount, serverSubtotal),
+    rules: pricing.rules,
+    rounding: pricing.rounding,
+  });
+  const totals = input.offline ? offlineTotals(lines, discount, input.offline) : serverTotals;
+  if (!input.offline && input.expectedGrandTotal !== undefined && input.expectedGrandTotal !== totals.grandTotal) {
+    throw new CounterError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum menyimpan.", {
+      expectedGrandTotal: input.expectedGrandTotal,
+      totals,
+    });
+  }
+
+  const date = businessDate(runtime, ctx.at);
+  const number = input.offline
+    ? { orderNo: `${device.code}-${String(input.offline.orderSeq).padStart(4, "0")}`, queueNumber: String(input.offline.orderSeq) }
+    : await nextOrderNumber(db, device.storeId, runtime, date);
+
+  await db
+    .insertInto("orders")
+    .values({
+      id: input.id,
+      merchant_id: device.merchantId,
+      store_id: device.storeId,
+      source: "console",
+      device_id: device.id,
+      channel: input.channel,
+      table_id: tableId,
+      table_session_id: input.tableSessionId ?? null,
+      business_date: date,
+      order_no: number.orderNo,
+      queue_number: number.queueNumber,
+      customer_name: input.customerName ?? null,
+      notes: input.notes ?? null,
+      subtotal: totals.subtotal,
+      discount_total: totals.discountTotal,
+      charge_total: totals.chargeTotal,
+      rounding_amount: totals.roundingAmount,
+      grand_total: totals.grandTotal,
+      status: "placed",
+      payment_status: input.tableSessionId ? "on_bill" : "pay_at_counter",
+      placed_at: ctx.at,
+      created_by: ctx.actor.membershipId,
+      shift_id: shift.id,
+      guest_count: input.guestCount ?? null,
+      device_created_at: ctx.offline ? ctx.at : null,
+      synced_at: ctx.offline ? ctx.now : null,
+      offline_price_diff: input.offline ? serverTotals.grandTotal - totals.grandTotal : null,
+    })
+    .execute()
+    .catch((error: { code?: string; constraint?: string }) => {
+      if (error.code === "23505" && error.constraint === "orders_store_id_business_date_order_no_key") {
+        throw new CounterError("conflict", `Nomor pesanan ${number.orderNo} sudah dipakai hari ini.`, { orderNo: number.orderNo });
+      }
+      throw error;
+    });
+
+  await db
+    .insertInto("order_items")
+    .values(
+      lines.map((line) => ({
+        id: line.id,
+        order_id: input.id,
+        parent_order_item_id: line.parentId,
+        dish_id: line.dishId,
+        customization_option_id: line.optionId,
+        depth: line.depth,
+        name_snapshot: line.name,
+        group_name_snapshot: line.groupName,
+        sku_snapshot: line.sku,
+        plu_snapshot: line.plu,
+        unit_price: line.unitPrice,
+        qty: line.qty,
+        line_total: line.lineTotal,
+        note: line.note,
+        sort_order: line.sortOrder,
+      })),
+    )
+    .execute()
+    .catch((error: { code?: string }) => {
+      if (error.code === "23505") throw new CounterError("conflict", "Id baris pesanan sudah dipakai.");
+      throw error;
+    });
+
+  await insertCharges(db, input.id, totals.charges);
+  if (discounts.length) {
+    await db
+      .insertInto("order_discounts")
+      .values(
+        discounts.map((d) => ({
+          id: d.id,
+          order_id: input.id,
+          name: d.name ?? (d.percent ? `Diskon ${d.percent}%` : "Diskon manual"),
+          amount: d.value,
+          applied_by: ctx.actor.membershipId,
+          reason: d.reason,
+        })),
+      )
+      .execute();
+  }
+  await db
+    .insertInto("order_status_history")
+    .values({ order_id: input.id, to_status: "placed", actor_type: "staff", actor_id: ctx.actor.membershipId, note: "Servana Counter", created_at: ctx.at })
+    .execute();
+
+  await recordSaleStock(ctx, lines, catalog, shift.id);
+  if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
+  await enqueueOrderPush(db, input.id);
+  return getOrder(db, device.storeId, input.id);
+}
+
+async function insertCharges(db: Kysely<DB>, orderId: string, charges: readonly AppliedCharge[]) {
+  if (!charges.length) return;
+  await db
+    .insertInto("order_charges")
+    .values(
+      charges.map((charge) => ({
+        order_id: orderId,
+        charge_rule_id: charge.ruleId,
+        type: charge.type,
+        name: charge.name,
+        sequence: charge.sequence,
+        base: charge.base,
+        rate: charge.rate,
+        base_amount: charge.baseAmount,
+        amount: charge.amount,
+        is_inclusive: charge.isInclusive,
+      })),
+    )
+    .execute();
+}
+
+/**
+ * Prices an existing order again after a void or a discount, from its own lines and the charges it
+ * was created with (their rate and sequence are kept on the order, so a later config change does not
+ * reach back into it).
+ */
+export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<void> {
+  const order = await db.selectFrom("orders").select(["merchant_id", "store_id"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+  const [lines, discounts, charges, pricing] = await Promise.all([
+    db
+      .selectFrom("order_items as oi")
+      .innerJoin("dishes as d", "d.id", "oi.dish_id")
+      .select(["oi.line_total", "d.tax_category_id"])
+      .where("oi.order_id", "=", orderId)
+      .where("oi.voided_at", "is", null)
+      .execute(),
+    db.selectFrom("order_discounts").select("amount").where("order_id", "=", orderId).execute(),
+    db
+      .selectFrom("order_charges as c")
+      .leftJoin("charge_rules as r", "r.id", "c.charge_rule_id")
+      .select(["c.charge_rule_id", "c.type", "c.name", "c.sequence", "c.base", "c.rate", "c.amount", "c.is_inclusive", "r.code", "r.exempt_tax_category_ids", "r.rounding", "r.fixed_amount"])
+      .where("c.order_id", "=", orderId)
+      .execute(),
+    loadStorePricing(db, order.merchant_id, order.store_id, "dine_in"),
+  ]);
+
+  const totals = computeOrderTotals({
+    lines: lines.map((line) => ({ lineTotal: Number(line.line_total), taxCategoryId: line.tax_category_id })),
+    discount: discounts.reduce((sum, d) => sum + Number(d.amount), 0),
+    rules: charges.map((charge) => ({
+      ruleId: charge.charge_rule_id,
+      type: charge.type,
+      code: charge.code ?? charge.name,
+      name: charge.name,
+      sequence: charge.sequence,
+      base: charge.base as ChargeRuleInput["base"],
+      rate: charge.rate,
+      fixedAmount: charge.rate === null ? Number(charge.fixed_amount ?? charge.amount) : null,
+      isInclusive: charge.is_inclusive,
+      exemptTaxCategoryIds: charge.exempt_tax_category_ids,
+      rounding: (charge.rounding ?? "round") as ChargeRuleInput["rounding"],
+    })),
+    rounding: pricing.rounding,
+  });
+
+  await db.deleteFrom("order_charges").where("order_id", "=", orderId).execute();
+  await insertCharges(db, orderId, totals.charges);
+  await db
+    .updateTable("orders")
+    .set({
+      subtotal: totals.subtotal,
+      discount_total: totals.discountTotal,
+      charge_total: totals.chargeTotal,
+      rounding_amount: totals.roundingAmount,
+      grand_total: totals.grandTotal,
+    })
+    .where("id", "=", orderId)
+    .execute();
+}
+
+/** The table's bill is the sum of its orders that were not cancelled. */
+export async function recomputeTableSession(db: Kysely<DB>, sessionId: string): Promise<void> {
+  await sql`
+    UPDATE table_sessions ts SET
+      subtotal = t.subtotal, discount_total = t.discount_total, charge_total = t.charge_total, grand_total = t.grand_total
+    FROM (
+      SELECT coalesce(sum(subtotal), 0) AS subtotal, coalesce(sum(discount_total), 0) AS discount_total,
+             coalesce(sum(charge_total), 0) AS charge_total, coalesce(sum(grand_total), 0) AS grand_total
+        FROM orders WHERE table_session_id = ${sessionId} AND status <> 'cancelled'
+    ) t
+    WHERE ts.id = ${sessionId}`.execute(db);
+}
+
+async function lockOrder(ctx: CounterContext, orderId: string) {
+  await lockKey(ctx.db, `order:${orderId}`);
+  const order = await ctx.db
+    .selectFrom("orders")
+    .selectAll()
+    .where("id", "=", orderId)
+    .where("store_id", "=", ctx.device.storeId)
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!order) throw notFound("Pesanan");
+  return order;
+}
+
+/** Money already taken for the order, or for its table's bill. Changing either afterwards needs a refund. */
+async function hasPayments(db: Kysely<DB>, order: { id: string; table_session_id: string | null }) {
+  const row = await db
+    .selectFrom("payments")
+    .select("id")
+    .where("status", "=", "paid")
+    .where((eb) =>
+      order.table_session_id
+        ? eb.or([eb("order_id", "=", order.id), eb("table_session_id", "=", order.table_session_id)])
+        : eb("order_id", "=", order.id),
+    )
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+async function assertChangeable(ctx: CounterContext, order: { id: string; status: string; table_session_id: string | null }) {
+  if (order.status === "cancelled" || order.status === "completed" || order.status === "refunded") {
+    throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
+  }
+  if (await hasPayments(ctx.db, order)) {
+    throw new CounterError("invalid_state", "Pesanan ini sudah dibayar sebagian atau penuh; perubahan butuh refund.", { reason: "has_payments" });
+  }
+}
+
+/** Voids top-level items and their customizations, with a reason. Stock comes back and the kitchen is told. */
+export async function voidItems(ctx: CounterContext, input: { orderId: string; itemIds: string[]; reason: string }) {
+  requirePermission(ctx.actor, "order.void");
+  const order = await lockOrder(ctx, input.orderId);
+  const items = await ctx.db
+    .selectFrom("order_items")
+    .select(["id", "parent_order_item_id", "depth", "voided_at"])
+    .where("order_id", "=", order.id)
+    .execute();
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const id of input.itemIds) {
+    const item = byId.get(id);
+    if (!item) throw new CounterError("not_found", "Item tidak ada di pesanan ini.", { itemId: id });
+    if (item.depth !== 0) throw new CounterError("unprocessable", "Void dilakukan per item, bukan per pilihan.", { itemId: id });
+  }
+  const toVoid = input.itemIds.filter((id) => !byId.get(id)?.voided_at);
+  if (toVoid.length === 0) return getOrder(ctx.db, ctx.device.storeId, order.id);
+  await assertChangeable(ctx, order);
+
+  // The item and every customization under it.
+  const rows = new Set(toVoid);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const item of items) {
+      if (item.parent_order_item_id && rows.has(item.parent_order_item_id) && !rows.has(item.id)) {
+        rows.add(item.id);
+        grew = true;
+      }
+    }
+  }
+  await ctx.db
+    .updateTable("order_items")
+    .set({ voided_at: ctx.at, voided_by: ctx.actor.membershipId, void_reason: input.reason })
+    .where("id", "in", [...rows])
+    .where("voided_at", "is", null)
+    .execute();
+  await returnVoidedStock(ctx, order.id, [...rows], "sale_void");
+  await repriceOrder(ctx.db, order.id);
+
+  const remaining = await ctx.db
+    .selectFrom("order_items")
+    .select("id")
+    .where("order_id", "=", order.id)
+    .where("depth", "=", 0)
+    .where("voided_at", "is", null)
+    .executeTakeFirst();
+  if (!remaining) await setOrderStatus(ctx, order.id, order.status, "cancelled", `Semua item di-void: ${input.reason}`);
+  if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id);
+}
+
+export async function applyDiscount(ctx: CounterContext, input: { orderId: string } & DiscountInput) {
+  requirePermission(ctx.actor, "order.discount");
+  const order = await lockOrder(ctx, input.orderId);
+  const existing = await ctx.db.selectFrom("order_discounts").select(["id", "order_id"]).where("id", "=", input.id).executeTakeFirst();
+  if (existing) {
+    if (existing.order_id !== order.id) throw new CounterError("conflict", "Id diskon sudah dipakai.");
+    return getOrder(ctx.db, ctx.device.storeId, order.id);
+  }
+  await assertChangeable(ctx, order);
+  const subtotal = Number(order.subtotal);
+  const amount = discountAmount(input, subtotal);
+  if (amount + Number(order.discount_total) > subtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
+  await ctx.db
+    .insertInto("order_discounts")
+    .values({
+      id: input.id,
+      order_id: order.id,
+      name: input.name ?? (input.percent ? `Diskon ${input.percent}%` : "Diskon manual"),
+      amount,
+      applied_by: ctx.actor.membershipId,
+      reason: input.reason,
+    })
+    .execute();
+  await repriceOrder(ctx.db, order.id);
+  if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id);
+}
+
+export async function removeDiscount(ctx: CounterContext, input: { orderId: string; discountId: string }) {
+  requirePermission(ctx.actor, "order.discount");
+  const order = await lockOrder(ctx, input.orderId);
+  await assertChangeable(ctx, order);
+  await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
+  await repriceOrder(ctx.db, order.id);
+  if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id);
+}
+
+export async function cancelOrder(ctx: CounterContext, input: { orderId: string; reason: string }) {
+  requirePermission(ctx.actor, "order.cancel");
+  const order = await lockOrder(ctx, input.orderId);
+  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id);
+  await assertChangeable(ctx, order);
+  const open = await ctx.db
+    .updateTable("order_items")
+    .set({ voided_at: ctx.at, voided_by: ctx.actor.membershipId, void_reason: input.reason })
+    .where("order_id", "=", order.id)
+    .where("voided_at", "is", null)
+    .returning("id")
+    .execute();
+  await returnVoidedStock(ctx, order.id, open.map((row) => row.id), "sale_void");
+  await ctx.db
+    .updateTable("orders")
+    .set({ cancelled_at: ctx.at, cancel_reason: input.reason, payment_status: order.table_session_id ? "on_bill" : "unpaid" })
+    .where("id", "=", order.id)
+    .execute();
+  await setOrderStatus(ctx, order.id, order.status, "cancelled", input.reason);
+  if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id);
+}
+
+export async function setOrderStatus(ctx: CounterContext, orderId: string, from: string, to: string, note: string | null) {
+  if (from === to) return;
+  const updated = await ctx.db
+    .updateTable("orders")
+    .set({
+      status: to,
+      ...(to === "completed" ? { completed_at: ctx.at } : {}),
+      ...(to === "cancelled" ? { cancelled_at: ctx.at } : {}),
+    })
+    .where("id", "=", orderId)
+    .where("status", "=", from)
+    .executeTakeFirst();
+  if (Number(updated.numUpdatedRows) > 0) {
+    await ctx.db
+      .insertInto("order_status_history")
+      .values({ order_id: orderId, from_status: from, to_status: to, actor_type: "staff", actor_id: ctx.actor.membershipId, note, created_at: ctx.at })
+      .execute();
+  }
+}
+
+// ---------------------------------------------------------------- Reading orders
+
+export interface OrderItemView {
+  id: string;
+  dishId: string;
+  optionId: string | null;
+  name: string;
+  groupName: string | null;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+  note: string | null;
+  kitchenStatus: string | null;
+  voided: boolean;
+  voidReason: string | null;
+  options: OrderItemView[];
+}
+
+export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string) {
+  const order = await db
+    .selectFrom("orders as o")
+    .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    .select([
+      "o.id",
+      "o.order_no",
+      "o.queue_number",
+      "o.channel",
+      "o.source",
+      "o.status",
+      "o.payment_status",
+      "o.table_id",
+      "t.code as table_code",
+      "o.table_session_id",
+      sql<string>`o.business_date::text`.as("business_date"),
+      "o.customer_name",
+      "o.notes",
+      "o.guest_count",
+      "o.subtotal",
+      "o.discount_total",
+      "o.charge_total",
+      "o.rounding_amount",
+      "o.grand_total",
+      "o.placed_at",
+      "o.paid_at",
+      "o.completed_at",
+      "o.cancel_reason",
+      "o.shift_id",
+      "o.created_by",
+      "o.device_created_at",
+      "o.offline_price_diff",
+    ])
+    .where("o.id", "=", orderId)
+    .where("o.store_id", "=", storeId)
+    .executeTakeFirst();
+  if (!order) throw notFound("Pesanan");
+
+  const [items, charges, discounts, payments] = await Promise.all([
+    db.selectFrom("order_items").selectAll().where("order_id", "=", orderId).orderBy("depth").orderBy("sort_order").execute(),
+    db.selectFrom("order_charges").selectAll().where("order_id", "=", orderId).orderBy("sequence").execute(),
+    db.selectFrom("order_discounts").selectAll().where("order_id", "=", orderId).execute(),
+    db
+      .selectFrom("payments as p")
+      .innerJoin("merchant_payment_methods as m", "m.id", "p.merchant_payment_method_id")
+      .select(["p.id", "m.payment_method_code as method", "p.amount", "p.amount_tendered", "p.change_amount", "p.reference_no", "p.status", "p.paid_at"])
+      .where("p.order_id", "=", orderId)
+      .orderBy("p.created_at")
+      .execute(),
+  ]);
+
+  const nodes = new Map<string, OrderItemView>();
+  const roots: OrderItemView[] = [];
+  for (const row of items) {
+    const node: OrderItemView = {
+      id: row.id,
+      dishId: row.dish_id,
+      optionId: row.customization_option_id,
+      name: row.name_snapshot,
+      groupName: row.group_name_snapshot,
+      qty: row.qty,
+      unitPrice: Number(row.unit_price),
+      lineTotal: Number(row.line_total),
+      note: row.note,
+      kitchenStatus: row.kitchen_status,
+      voided: row.voided_at !== null,
+      voidReason: row.void_reason,
+      options: [],
+    };
+    nodes.set(row.id, node);
+    if (row.parent_order_item_id) nodes.get(row.parent_order_item_id)?.options.push(node);
+    else roots.push(node);
+  }
+
+  const paidTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Number(p.amount), 0);
+  return {
+    id: order.id,
+    orderNo: order.order_no,
+    queueNumber: order.queue_number,
+    channel: order.channel,
+    source: order.source,
+    status: order.status,
+    paymentStatus: order.payment_status,
+    table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
+    tableSessionId: order.table_session_id,
+    businessDate: order.business_date,
+    customerName: order.customer_name,
+    notes: order.notes,
+    guestCount: order.guest_count,
+    subtotal: Number(order.subtotal),
+    discountTotal: Number(order.discount_total),
+    chargeTotal: Number(order.charge_total),
+    roundingAmount: Number(order.rounding_amount),
+    grandTotal: Number(order.grand_total),
+    paidTotal,
+    outstanding: order.table_session_id ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
+    placedAt: order.placed_at,
+    paidAt: order.paid_at,
+    completedAt: order.completed_at,
+    cancelReason: order.cancel_reason,
+    shiftId: order.shift_id,
+    createdBy: order.created_by,
+    offline: order.device_created_at !== null,
+    offlinePriceDiff: order.offline_price_diff === null ? null : Number(order.offline_price_diff),
+    items: roots,
+    charges: charges.map((c) => ({
+      type: c.type,
+      name: c.name,
+      rate: c.rate,
+      baseAmount: Number(c.base_amount),
+      amount: Number(c.amount),
+      isInclusive: c.is_inclusive,
+    })),
+    discounts: discounts.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), reason: d.reason })),
+    payments: payments.map((p) => ({
+      id: p.id,
+      method: p.method,
+      amount: Number(p.amount),
+      tendered: p.amount_tendered === null ? null : Number(p.amount_tendered),
+      change: p.change_amount === null ? null : Number(p.change_amount),
+      referenceNo: p.reference_no,
+      status: p.status,
+      paidAt: p.paid_at,
+    })),
+  };
+}
+
+export type OrderView = Awaited<ReturnType<typeof getOrder>>;
+
+/** Orders of the store's current business date that still need the cashier: unpaid, or not yet served. */
+export async function listOrders(
+  ctx: Pick<CounterContext, "db" | "device" | "now">,
+  filter: { scope: "open" | "today"; businessDate?: string },
+) {
+  const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
+  const date = filter.businessDate ?? businessDate(runtime, ctx.now);
+  let query = ctx.db
+    .selectFrom("orders as o")
+    .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    .select([
+      "o.id",
+      "o.order_no",
+      "o.queue_number",
+      "o.channel",
+      "o.source",
+      "o.status",
+      "o.payment_status",
+      "t.code as table_code",
+      "o.table_session_id",
+      "o.customer_name",
+      "o.grand_total",
+      "o.placed_at",
+    ])
+    .where("o.store_id", "=", ctx.device.storeId)
+    .where("o.merchant_id", "=", ctx.device.merchantId);
+  if (filter.scope === "open") {
+    // Open orders from earlier days stay visible until someone settles them.
+    query = query
+      .where("o.status", "not in", ["cancelled", "expired", "refunded", "completed"])
+      .where("o.business_date", "<=", sql<Date>`${date}::date`);
+  } else {
+    query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
+  }
+  const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
+  return rows.map((row) => ({
+    id: row.id,
+    orderNo: row.order_no,
+    queueNumber: row.queue_number,
+    channel: row.channel,
+    source: row.source,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    tableCode: row.table_code,
+    tableSessionId: row.table_session_id,
+    customerName: row.customer_name,
+    grandTotal: Number(row.grand_total),
+    placedAt: row.placed_at,
+  }));
+}
