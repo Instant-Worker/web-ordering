@@ -1,0 +1,269 @@
+import { sql } from "kysely";
+import type { Json } from "@/server/db/types";
+import { requirePermission } from "./auth";
+import type { CounterContext } from "./context";
+import { CounterError, notFound } from "./errors";
+
+/*
+ * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
+ * sold-out dishes, and the store's printers and kitchen routes. Every change bumps
+ * `store_settings.version` (other devices pull again) and is written to `settings_audit_log` with
+ * `changed_via = 'console'`.
+ */
+
+async function audit(ctx: CounterContext, table: string, recordId: string, oldValue: unknown, newValue: unknown) {
+  await ctx.db
+    .insertInto("settings_audit_log")
+    .values({
+      merchant_id: ctx.device.merchantId,
+      store_id: ctx.device.storeId,
+      table_name: table,
+      record_id: recordId,
+      changed_by: ctx.actor.membershipId,
+      changed_via: "console",
+      device_id: ctx.device.id,
+      old_value: oldValue === null ? null : (JSON.stringify(oldValue) as unknown as Json),
+      new_value: newValue === null ? null : (JSON.stringify(newValue) as unknown as Json),
+      created_at: ctx.at,
+    })
+    .execute();
+}
+
+/** Bumps the store's config version so every device knows to pull. */
+export async function bumpStoreVersion(ctx: CounterContext, set: Record<string, unknown> = {}) {
+  await ctx.db
+    .insertInto("store_settings")
+    .values({ store_id: ctx.device.storeId, ...set, updated_at: ctx.now, updated_by: ctx.actor.membershipId, updated_via: "console" })
+    .onConflict((oc) =>
+      oc.column("store_id").doUpdateSet({
+        ...set,
+        version: sql`store_settings.version + 1`,
+        updated_at: ctx.now,
+        updated_by: ctx.actor.membershipId,
+        updated_via: "console",
+      }),
+    )
+    .execute();
+}
+
+export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">) {
+  const [settings, own, channels] = await Promise.all([
+    ctx.db
+      .selectFrom("effective_store_settings")
+      .selectAll()
+      .where("store_id", "=", ctx.device.storeId)
+      .executeTakeFirstOrThrow(),
+    ctx.db
+      .selectFrom("store_settings as ss")
+      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at"])
+      .where("ss.store_id", "=", ctx.device.storeId)
+      .executeTakeFirst(),
+    ctx.db
+      .selectFrom("store_channels")
+      .select(["channel", "is_enabled", "payment_timing", "dine_in_mode"])
+      .where("store_id", "=", ctx.device.storeId)
+      .orderBy("channel")
+      .execute(),
+  ]);
+  const merchant = await ctx.db
+    .selectFrom("merchant_settings")
+    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item"])
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .executeTakeFirstOrThrow();
+  return {
+    version: own?.version ?? 0,
+    orderNumberMode: settings.order_number_mode,
+    queuePrefix: settings.queue_prefix,
+    businessDayCutoff: settings.business_day_cutoff,
+    soldOutDisplay: settings.sold_out_display,
+    webOrderingMode: settings.web_ordering_mode,
+    isPaused: settings.is_paused,
+    pausedUntil: own?.paused_until ?? null,
+    receiptFooter: own?.receipt_footer ?? merchant.receipt_footer,
+    allowItemNotes: merchant.allow_item_notes,
+    maxModifierDepth: settings.max_modifier_depth,
+    channels: channels.map((c) => ({ channel: c.channel, isEnabled: c.is_enabled, paymentTiming: c.payment_timing, dineInMode: c.dine_in_mode })),
+    updatedAt: own?.updated_at ?? null,
+  };
+}
+
+export async function updateStoreConfig(
+  ctx: CounterContext,
+  input: { isPaused?: boolean; pausedUntil?: Date | null; receiptFooter?: string | null },
+) {
+  requirePermission(ctx.actor, "store.write");
+  if (input.pausedUntil && input.pausedUntil <= ctx.now) throw new CounterError("invalid_input", "pausedUntil: harus waktu yang akan datang");
+  const before = await ctx.db
+    .selectFrom("store_settings")
+    .select(["is_paused", "paused_until", "receipt_footer"])
+    .where("store_id", "=", ctx.device.storeId)
+    .executeTakeFirst();
+  const set: Record<string, unknown> = {};
+  if (input.isPaused !== undefined) {
+    set.is_paused = input.isPaused;
+    // Resuming clears the timer; pausing without one pauses until someone resumes.
+    set.paused_until = input.isPaused ? (input.pausedUntil ?? null) : null;
+  }
+  if (input.receiptFooter !== undefined) set.receipt_footer = input.receiptFooter;
+  if (!Object.keys(set).length) return getStoreConfig(ctx);
+
+  await bumpStoreVersion(ctx, set);
+  await audit(ctx, "store_settings", ctx.device.storeId, before ?? null, set);
+  return getStoreConfig(ctx);
+}
+
+/** Marks a dish sold out (or back) at this store, on the given channels or on every channel the store sells on. */
+export async function setDishAvailability(ctx: CounterContext, input: { dishId: string; isAvailable: boolean; channels?: string[] }) {
+  requirePermission(ctx.actor, "menu.availability");
+  const dish = await ctx.db
+    .selectFrom("dishes")
+    .select(["id", "name"])
+    .where("id", "=", input.dishId)
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!dish) throw notFound("Menu");
+
+  const storeChannels = (
+    await ctx.db.selectFrom("store_channels").select("channel").where("store_id", "=", ctx.device.storeId).execute()
+  ).map((row) => row.channel);
+  const channels = input.channels ?? storeChannels;
+  for (const channel of channels) {
+    if (!storeChannels.includes(channel)) throw new CounterError("unprocessable", `Channel ${channel} tidak ada di toko ini.`, { channel });
+  }
+  const before = await ctx.db
+    .selectFrom("store_dish_prices")
+    .select(["channel", "is_available"])
+    .where("store_id", "=", ctx.device.storeId)
+    .where("dish_id", "=", dish.id)
+    .execute();
+  for (const channel of channels) {
+    await ctx.db
+      .insertInto("store_dish_prices")
+      .values({ store_id: ctx.device.storeId, dish_id: dish.id, channel, is_available: input.isAvailable })
+      .onConflict((oc) => oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ is_available: input.isAvailable }))
+      .execute();
+  }
+  await bumpStoreVersion(ctx);
+  await audit(ctx, "store_dish_prices", dish.id, before, { channels, isAvailable: input.isAvailable });
+  return { dishId: dish.id, name: dish.name, isAvailable: input.isAvailable, channels };
+}
+
+export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
+  const [printers, routes] = await Promise.all([
+    ctx.db
+      .selectFrom("printers")
+      .select(["id", "name", "role", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active"])
+      .where("store_id", "=", ctx.device.storeId)
+      .orderBy("name")
+      .execute(),
+    ctx.db
+      .selectFrom("print_routes as r")
+      .innerJoin("printers as p", "p.id", "r.printer_id")
+      .select(["r.printer_id", "r.category_id", "r.dish_id"])
+      .where("p.store_id", "=", ctx.device.storeId)
+      .execute(),
+  ]);
+  return printers.map((p) => ({
+    id: p.id,
+    name: p.name,
+    role: p.role,
+    connection: p.connection,
+    address: p.address,
+    paperWidthMm: p.paper_width_mm,
+    deviceId: p.device_id,
+    copies: p.copies,
+    isActive: p.is_active,
+    routes: {
+      categoryIds: routes.filter((r) => r.printer_id === p.id && r.category_id).map((r) => r.category_id!),
+      dishIds: routes.filter((r) => r.printer_id === p.id && r.dish_id).map((r) => r.dish_id!),
+    },
+  }));
+}
+
+export interface PrinterInput {
+  id: string;
+  name: string;
+  role: "receipt" | "kitchen" | "label";
+  connection: "bluetooth" | "lan" | "usb" | "sunmi_builtin";
+  address?: string;
+  paperWidthMm: 58 | 80;
+  copies: number;
+  isActive: boolean;
+  /** Bluetooth, USB and built-in printers belong to the device that drives them. */
+  onThisDevice: boolean;
+}
+
+export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
+  requirePermission(ctx.actor, "store.write");
+  if ((input.connection === "bluetooth" || input.connection === "lan") && !input.address) {
+    throw new CounterError("invalid_input", "address: wajib untuk printer Bluetooth (MAC) atau LAN (IP:port)");
+  }
+  if (input.connection !== "lan" && !input.onThisDevice) {
+    throw new CounterError("invalid_input", "Printer Bluetooth, USB dan bawaan hanya bisa dipakai perangkat yang tersambung.");
+  }
+  const existing = await ctx.db.selectFrom("printers").selectAll().where("id", "=", input.id).executeTakeFirst();
+  if (existing && existing.store_id !== ctx.device.storeId) throw new CounterError("conflict", "Id printer sudah dipakai.");
+  const values = {
+    name: input.name,
+    role: input.role,
+    connection: input.connection,
+    address: input.address ?? null,
+    paper_width_mm: input.paperWidthMm,
+    copies: input.copies,
+    is_active: input.isActive,
+    device_id: input.onThisDevice ? ctx.device.id : null,
+  };
+  if (existing) await ctx.db.updateTable("printers").set(values).where("id", "=", input.id).execute();
+  else await ctx.db.insertInto("printers").values({ id: input.id, store_id: ctx.device.storeId, ...values }).execute();
+  await bumpStoreVersion(ctx);
+  await audit(ctx, "printers", input.id, existing ?? null, values);
+  return (await listPrinters(ctx)).find((p) => p.id === input.id)!;
+}
+
+/** Replaces a kitchen printer's routes: the categories and dishes it prints. No routes = default kitchen printer. */
+export async function setPrintRoutes(ctx: CounterContext, input: { printerId: string; categoryIds: string[]; dishIds: string[] }) {
+  requirePermission(ctx.actor, "store.write");
+  const printer = await ctx.db
+    .selectFrom("printers")
+    .select(["id", "role"])
+    .where("id", "=", input.printerId)
+    .where("store_id", "=", ctx.device.storeId)
+    .executeTakeFirst();
+  if (!printer) throw notFound("Printer");
+  if (printer.role !== "kitchen") throw new CounterError("unprocessable", "Rute hanya untuk printer dapur.");
+
+  if (input.categoryIds.length) {
+    const found = await ctx.db
+      .selectFrom("categories")
+      .select("id")
+      .where("id", "in", input.categoryIds)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .execute();
+    if (found.length !== new Set(input.categoryIds).size) throw notFound("Kategori");
+  }
+  if (input.dishIds.length) {
+    const found = await ctx.db
+      .selectFrom("dishes")
+      .select("id")
+      .where("id", "in", input.dishIds)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .execute();
+    if (found.length !== new Set(input.dishIds).size) throw notFound("Menu");
+  }
+  const before = await listPrinters(ctx);
+  await ctx.db.deleteFrom("print_routes").where("printer_id", "=", printer.id).execute();
+  const rows = [
+    ...[...new Set(input.categoryIds)].map((id) => ({ printer_id: printer.id, category_id: id, dish_id: null })),
+    ...[...new Set(input.dishIds)].map((id) => ({ printer_id: printer.id, category_id: null, dish_id: id })),
+  ];
+  if (rows.length) await ctx.db.insertInto("print_routes").values(rows).execute();
+  await bumpStoreVersion(ctx);
+  await audit(ctx, "print_routes", printer.id, before.find((p) => p.id === printer.id)?.routes ?? null, {
+    categoryIds: input.categoryIds,
+    dishIds: input.dishIds,
+  });
+  return (await listPrinters(ctx)).find((p) => p.id === printer.id)!;
+}
+
+export type StoreConfig = Awaited<ReturnType<typeof getStoreConfig>>;
