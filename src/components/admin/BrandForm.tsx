@@ -31,7 +31,7 @@ export interface BrandFormValues {
 
 const COLOR_FIELDS = [
   { key: "primaryColor", label: "Warna utama", hint: "Tombol, harga, dan tanda pilihan." },
-  { key: "secondaryColor", label: "Warna kedua", hint: "Kepala halaman dan latar gelap." },
+  { key: "secondaryColor", label: "Warna kedua", hint: "Bilah keranjang dan latar gelap." },
   { key: "accentColor", label: "Warna aksen", hint: "Label unggulan dan sorotan kecil." },
 ] as const;
 
@@ -304,6 +304,10 @@ export function BrandForm({ action, initial, disabled }: { action: Action; initi
             </div>
           </div>
           <span className="studio-phone-button">Tambah ke keranjang</span>
+          <span className="studio-phone-cart">
+            <span>1 item</span>
+            <span>Lihat keranjang · Rp45.000</span>
+          </span>
         </div>
 
         <div className="studio-receipt" aria-hidden="true">

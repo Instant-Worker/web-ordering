@@ -2180,6 +2180,8 @@ details[open] > :not(summary) {
 }
 
 .studio-color-field input[name] {
+  width: 100%;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   text-transform: lowercase;
 }
@@ -2287,12 +2289,8 @@ details[open] > :not(summary) {
 .studio-phone-head {
   display: grid;
   gap: 4px;
-  margin: -16px -16px 0;
-  padding: 18px 16px 16px;
-  border-radius: 20px 20px 0 0;
-  background: var(--brand-secondary);
-  color: var(--brand-on-secondary);
-  transition: background var(--studio-medium) var(--studio-ease), color var(--studio-medium) var(--studio-ease);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--studio-border);
 }
 
 .studio-phone-head strong {
@@ -2309,7 +2307,20 @@ details[open] > :not(summary) {
 }
 
 .studio-phone-head small {
-  opacity: 0.85;
+  color: var(--studio-muted);
+}
+
+.studio-phone-cart {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--brand-secondary);
+  color: var(--brand-on-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  transition: background var(--studio-medium) var(--studio-ease), color var(--studio-medium) var(--studio-ease);
 }
 
 .studio-phone-greeting {
@@ -2468,10 +2479,7 @@ details[open] > :not(summary) {
   aspect-ratio: 5 / 2;
 }
 
-.studio-image-frame[data-shape="square"] {
-  aspect-ratio: 1;
-  max-width: 160px;
-}
+
 
 .studio-image-frame[data-shape="receipt"] {
   background: #fff;
@@ -2487,7 +2495,11 @@ details[open] > :not(summary) {
   background: var(--studio-sunken);
 }
 
+/* Every frame has the same height so the cards line up; the image fits inside it. */
 .studio-image-frame img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
   width: 100%;
   height: 100%;
   object-fit: contain;
