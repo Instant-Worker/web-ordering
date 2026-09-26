@@ -6,9 +6,14 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { getMenuAssistant } from "@/server/ai/anthropic";
+import { MenuAssistantError } from "@/server/ai/menu-assistant";
+import { parseDescription, parseSuggestedGroups, type SuggestedGroup } from "@/server/menu/ai-suggestions";
 import {
   MenuError,
+  addGroupWithOptions,
   addOption,
+  getDishContext,
   createCategory,
   createDish,
   createGroup,
@@ -251,6 +256,72 @@ export async function moveOptionAction(slug: string, _prev: ActionState, formDat
   return run(slug, "menu.write", ({ actor }) =>
     moveOption(getDb(), actor, id(formData, "optionId"), direction(formData)),
   );
+}
+
+// ---------------------------------------------------------------- AI helpers on the dish page
+
+export interface AiDescriptionState {
+  error?: string;
+  description?: string;
+  /** Changes on every draft so the form fills the textarea again for a repeated request. */
+  at?: number;
+}
+
+export interface AiSuggestionState {
+  error?: string;
+  groups?: SuggestedGroup[];
+}
+
+async function aiContext(slug: string, dishId: string) {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "menu.write")) throw new InputError("Akun Anda tidak punya izin mengubah menu.");
+  if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+  const assistant = getMenuAssistant();
+  if (!assistant) throw new InputError("AI belum aktif di server ini.");
+  const dish = await getDishContext(getDb(), access.merchantId, dishId);
+  if (!dish) throw new InputError("Dish tidak ditemukan.");
+  return { assistant, dish };
+}
+
+export async function aiDescribeAction(slug: string, dishId: string): Promise<AiDescriptionState> {
+  try {
+    const { assistant, dish } = await aiContext(slug, dishId);
+    const parsed = parseDescription(await assistant.describeDish(dish));
+    return parsed.ok ? { description: parsed.value, at: Date.now() } : { error: parsed.error };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof MenuAssistantError) return { error: error.message };
+    throw error;
+  }
+}
+
+export async function aiSuggestAction(slug: string, dishId: string): Promise<AiSuggestionState> {
+  try {
+    const { assistant, dish } = await aiContext(slug, dishId);
+    const groups = parseSuggestedGroups(
+      await assistant.suggestCustomizations(dish),
+      dish.existingGroups.map((g) => g.name),
+    );
+    return groups.length > 0 ? { groups } : { error: "AI tidak punya saran kustomisasi untuk dish ini." };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof MenuAssistantError) return { error: error.message };
+    throw error;
+  }
+}
+
+export async function addSuggestedGroupAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    const range = take(parseSelectionRange(field(formData, "minSelect"), field(formData, "maxSelect")));
+    const options = formData.getAll("options").map((value) => take(parseName(String(value), "Nama pilihan")));
+    if (options.length === 0) throw new InputError("Grup ini tidak punya pilihan.");
+    const maxSelect = Math.min(range.max, options.length);
+    await addGroupWithOptions(getDb(), actor, dishId, {
+      name: take(parseName(field(formData, "name"), "Nama grup")),
+      minSelect: Math.min(range.min, maxSelect),
+      maxSelect,
+      options,
+    });
+  });
 }
 
 // ---------------------------------------------------------------- per-store prices and availability

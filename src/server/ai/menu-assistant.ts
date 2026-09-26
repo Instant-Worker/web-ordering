@@ -11,6 +11,19 @@ export interface MenuFile {
 export interface MenuAssistant {
   /** Reads a photo or PDF of an existing menu. Output is unvalidated and passes through `parseMenuDraft`. */
   extractMenu(files: MenuFile[]): Promise<unknown>;
+  /** Drafts a short description from what the merchant already entered. Output passes through `parseDescription`. */
+  describeDish(dish: DishContext): Promise<unknown>;
+  /** Suggests customization groups for a dish. Output passes through `parseSuggestedGroups`. */
+  suggestCustomizations(dish: DishContext): Promise<unknown>;
+}
+
+/** What the merchant already entered about a dish; the AI works only from this. */
+export interface DishContext {
+  merchantName: string;
+  name: string;
+  category: string | null;
+  description: string | null;
+  existingGroups: { name: string; options: string[] }[];
 }
 
 export class MenuAssistantError extends Error {}
