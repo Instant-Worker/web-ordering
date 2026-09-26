@@ -4,7 +4,7 @@ import { encodeEscPos, toBase64 } from "./escpos";
 import { layoutDocument, type Block } from "./layout";
 
 /*
- * The contract between the Counter web app and the Android shell that hosts it (ADR-019). The shell
+ * The contract between the Counter web app and the Android shell that hosts it (ADR-021). The shell
  * injects `window.ServanaCounterNative`; the web app never talks to a printer SDK itself. Each driver
  * maps to one SDK in the shell:
  *

@@ -1,6 +1,6 @@
 # Servana Counter API v1
 
-The Android cashier app (Servana Counter) uses this API. Decisions behind it are in ADR-014, ADR-017 and ADR-019; terms follow `GLOSSARY.md`. Code: `src/server/counter`, mounted at `/api/counter/v1` by `src/app/api/counter/v1/[...path]/route.ts`. Tests: `tests/counter-api.test.ts`.
+The Android cashier app (Servana Counter) uses this API. Decisions behind it are in ADR-014, ADR-017 and ADR-021; terms follow `GLOSSARY.md`. Code: `src/server/counter`, mounted at `/api/counter/v1` by `src/app/api/counter/v1/[...path]/route.ts`. Tests: `tests/counter-api.test.ts`.
 
 ## Conventions
 
@@ -122,7 +122,7 @@ A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) o
 
 ### Printing
 
-ADR-019 has the reasons; `src/lib/printing` has the code the app uses.
+ADR-021 has the reasons; `src/lib/printing` has the code the app uses.
 
 `printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
 
