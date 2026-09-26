@@ -9,7 +9,7 @@ import { listCounterPaymentMethods } from "./payments";
 import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
-import { brandForDevice, getBrand } from "@/server/brand/brand";
+import { brandForDevice, getBrand } from "@/server/brand/read";
 
 /*
  * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding

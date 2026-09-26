@@ -16,7 +16,7 @@ import { getStoreConfig, listPrinters } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
 import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
-import { brandForDevice, getBrand } from "@/server/brand/brand";
+import { brandForDevice, getBrand } from "@/server/brand/read";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all

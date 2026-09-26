@@ -1,6 +1,6 @@
 import "server-only";
-import { brandCssVars, displayFontVar } from "@/lib/brand/palette";
-import { getBrand } from "@/server/brand/brand";
+import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
+import { getBrand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
@@ -418,9 +418,13 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
   ]);
   const baseTheme = readTheme(merchant.extra);
+  // A merchant without a saved brand keeps the colours it set earlier in settings.
+  const palette = brand?.stored
+    ? brand.palette
+    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
   // Guest buttons put white text on the primary, so they get the shade that reads at AA.
-  const theme = brand
-    ? { ...baseTheme, primary: brand.palette.primaryText, primaryStrong: brand.palette.primaryStrong, accent: brand.palette.accent }
+  const theme = brand?.stored
+    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
     : baseTheme;
   const name = brand?.name ?? merchant.name;
 
@@ -450,7 +454,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
             whatsapp: brand.whatsapp,
             websiteUrl: brand.websiteUrl,
             mapsUrl: brand.mapsUrl,
-            cssVars: { ...brandCssVars(brand.palette), ...displayFontVar(brand.displayFont) },
+            cssVars: { ...brandCssVars(palette), ...displayFontVar(brand.displayFont) },
           }
         : undefined,
     },

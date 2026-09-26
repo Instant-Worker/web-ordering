@@ -7,7 +7,7 @@ import { CounterError, notFound } from "./errors";
 import { getOrder, type OrderItemView, type OrderView } from "./orders";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
-import { getBrand } from "@/server/brand/brand";
+import { getBrand } from "@/server/brand/read";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
