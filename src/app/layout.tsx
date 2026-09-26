@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Figtree, Playfair_Display } from "next/font/google";
+import "./motion.css";
 import "./globals.css";
 
 const figtree = Figtree({

@@ -7,6 +7,7 @@ import {
   resolveSelectedModifierOptions,
   validateModifierSelections,
 } from "@/lib/ordering/cart";
+import { motionDuration } from "@/lib/motion";
 import type { MenuItem, MenuSnapshot } from "@/types/ordering";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
@@ -39,7 +40,7 @@ export function ItemSheet({
     item.priceRupiah +
     selectedModifierOptions.reduce((total, option) => total + option.priceDeltaRupiah, 0);
 
-  const { closing, close } = useExit(onClose, 220);
+  const { closing, close } = useExit(onClose, motionDuration.base);
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;

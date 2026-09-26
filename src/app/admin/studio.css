@@ -29,10 +29,11 @@
   --studio-shadow-sm: 0 1px 2px rgb(29 28 26 / 6%);
   --studio-shadow-md: 0 6px 18px -8px rgb(29 28 26 / 22%), 0 1px 2px rgb(29 28 26 / 6%);
   --studio-shadow-lg: 0 18px 40px -16px rgb(29 28 26 / 30%);
-  --studio-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --studio-fast: 160ms;
-  --studio-medium: 280ms;
-  --studio-slow: 480ms;
+  /* Studio's names for the shared motion tokens in motion.css (docs/MOTION.md). */
+  --studio-ease: var(--ease-enter);
+  --studio-fast: var(--motion-fast);
+  --studio-medium: var(--motion-base);
+  --studio-slow: var(--motion-slow);
 
   min-height: 100vh;
   background: var(--studio-bg);
@@ -44,7 +45,7 @@
 .admin a {
   color: var(--studio-primary);
   text-underline-offset: 3px;
-  transition: color var(--studio-fast) ease;
+  transition: color var(--studio-fast) var(--ease-standard);
 }
 
 .admin a:hover {
@@ -187,8 +188,8 @@
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background var(--studio-fast) ease,
-    color var(--studio-fast) ease,
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
     transform var(--studio-fast) var(--studio-ease);
 }
 
@@ -237,11 +238,11 @@
   animation: studio-rise var(--studio-slow) var(--studio-ease) both;
 }
 
-.studio-page > :nth-child(2) { animation-delay: 40ms; }
-.studio-page > :nth-child(3) { animation-delay: 80ms; }
-.studio-page > :nth-child(4) { animation-delay: 120ms; }
-.studio-page > :nth-child(5) { animation-delay: 160ms; }
-.studio-page > :nth-child(n + 6) { animation-delay: 200ms; }
+.studio-page > :nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-page > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-page > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-page > :nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+.studio-page > :nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 5); }
 
 .studio-page-head {
   display: flex;
@@ -343,7 +344,7 @@
   transition:
     transform var(--studio-medium) var(--studio-ease),
     box-shadow var(--studio-medium) var(--studio-ease),
-    border-color var(--studio-fast) ease;
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 a.studio-card:hover,
@@ -405,7 +406,7 @@ a.studio-card:hover,
 
 .studio-dot[data-live="true"] {
   box-shadow: 0 0 0 0 currentColor;
-  animation: studio-pulse 2.2s ease-out infinite;
+  animation: studio-pulse var(--motion-ambient) var(--ease-enter) infinite;
 }
 
 /* ---------------------------------------------------------------- buttons */
@@ -424,10 +425,10 @@ a.studio-card:hover,
   font-weight: 650;
   box-shadow: 0 1px 0 rgb(255 255 255 / 18%) inset, var(--studio-shadow-sm);
   transition:
-    background var(--studio-fast) ease,
+    background var(--studio-fast) var(--ease-standard),
     transform var(--studio-fast) var(--studio-ease),
-    box-shadow var(--studio-fast) ease,
-    opacity var(--studio-fast) ease;
+    box-shadow var(--studio-fast) var(--ease-standard),
+    opacity var(--studio-fast) var(--ease-standard);
 }
 
 .admin-button:hover:not(:disabled) {
@@ -452,7 +453,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: studio-spin 700ms linear infinite;
+  animation: studio-spin var(--motion-travel) linear infinite;
 }
 
 .admin-button-quiet {
@@ -496,8 +497,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   color: inherit;
   font: inherit;
   transition:
-    border-color var(--studio-fast) ease,
-    box-shadow var(--studio-fast) ease;
+    border-color var(--studio-fast) var(--ease-standard),
+    box-shadow var(--studio-fast) var(--ease-standard);
 }
 
 .admin-form textarea {
@@ -539,7 +540,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 }
 
 .admin-error:not(:empty) {
-  animation: studio-shake 360ms var(--studio-ease);
+  animation: studio-shake var(--motion-emphasis) var(--studio-ease);
 }
 
 /* A setting row: label and help on the left, the control on the right, and where its value comes from. */
@@ -549,7 +550,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   gap: 8px 20px;
   padding: 14px 0;
   border-top: 1px solid var(--studio-border);
-  transition: background var(--studio-medium) ease;
+  transition: background var(--studio-medium) var(--ease-standard);
 }
 
 .studio-setting:first-of-type {
@@ -704,9 +705,9 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   font-weight: 600;
   font-size: 0.9rem;
   transition:
-    background var(--studio-fast) ease,
-    color var(--studio-fast) ease,
-    box-shadow var(--studio-fast) ease;
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
+    box-shadow var(--studio-fast) var(--ease-standard);
 }
 
 .studio-segments input:checked + span {
@@ -729,9 +730,9 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: var(--studio-radius-sm);
   background: var(--studio-surface);
   transition:
-    border-color var(--studio-medium) ease,
-    background var(--studio-medium) ease,
-    opacity var(--studio-medium) ease;
+    border-color var(--studio-medium) var(--ease-standard),
+    background var(--studio-medium) var(--ease-standard),
+    opacity var(--studio-medium) var(--ease-standard);
 }
 
 .studio-channel:has(.studio-switch input:not(:checked)) {
@@ -745,7 +746,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 .studio-channel-body {
   display: grid;
   gap: 12px;
-  transition: opacity var(--studio-medium) ease;
+  transition: opacity var(--studio-medium) var(--ease-standard);
 }
 
 /* ---------------------------------------------------------------- week hours */
@@ -872,8 +873,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background var(--studio-fast) ease,
-    border-color var(--studio-fast) ease;
+    background var(--studio-fast) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 .admin .studio-anchor-nav a:hover {
@@ -899,8 +900,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: var(--studio-radius-sm);
   background: var(--studio-surface);
   transition:
-    opacity var(--studio-medium) ease,
-    border-color var(--studio-fast) ease;
+    opacity var(--studio-medium) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 .studio-table[data-active="false"] {
@@ -925,7 +926,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: 8px;
   background: linear-gradient(90deg, var(--studio-sunken) 25%, #f8f6f2 45%, var(--studio-sunken) 65%);
   background-size: 300% 100%;
-  animation: studio-shimmer 1.4s ease-in-out infinite;
+  animation: studio-shimmer var(--motion-ambient) var(--ease-standard) infinite;
 }
 
 .studio-skeleton > span:nth-child(1) { width: 40%; height: 28px; }
@@ -1115,8 +1116,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 
 .studio-sticky-save {
   transition:
-    border-color var(--studio-medium) ease,
-    box-shadow var(--studio-medium) ease,
+    border-color var(--studio-medium) var(--ease-standard),
+    box-shadow var(--studio-medium) var(--ease-standard),
     transform var(--studio-medium) var(--studio-ease);
 }
 
@@ -1177,8 +1178,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: var(--studio-radius-sm);
   cursor: pointer;
   transition:
-    border-color var(--studio-fast) ease,
-    background var(--studio-fast) ease;
+    border-color var(--studio-fast) var(--ease-standard),
+    background var(--studio-fast) var(--ease-standard);
 }
 
 .studio-choice:hover {
@@ -1284,16 +1285,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   to { background-position: 0 0; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .admin *,
-  .admin *::before,
-  .admin *::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    animation-delay: 0ms !important;
-    transition-duration: 1ms !important;
-  }
-}
+/* Reduced motion is handled for every service in motion.css. */
 
 /* ---------------------------------------------------------------- late fixes */
 
@@ -1365,8 +1357,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-sm);
   transition:
-    background var(--studio-medium) ease,
-    border-color var(--studio-medium) ease;
+    background var(--studio-medium) var(--ease-standard),
+    border-color var(--studio-medium) var(--ease-standard);
 }
 
 .studio-pay-method:has(> .studio-switch input:checked) {
@@ -1494,7 +1486,7 @@ details[open] > :not(summary) {
   padding: 10px 12px;
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-sm);
-  transition: background var(--studio-medium) ease;
+  transition: background var(--studio-medium) var(--ease-standard);
 }
 
 .studio-pay-row[data-enabled="false"] {
@@ -1555,9 +1547,9 @@ details[open] > :not(summary) {
   font-size: 0.86rem;
   font-weight: 600;
   transition:
-    background var(--studio-fast) ease,
-    color var(--studio-fast) ease,
-    border-color var(--studio-fast) ease;
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 .studio-check-chip input:checked + span {
@@ -1609,11 +1601,11 @@ details[open] > :not(summary) {
   animation: studio-rise var(--studio-medium) var(--studio-ease) both;
 }
 
-.studio-flow li:nth-child(2) { animation-delay: 60ms; }
-.studio-flow li:nth-child(3) { animation-delay: 120ms; }
-.studio-flow li:nth-child(4) { animation-delay: 180ms; }
-.studio-flow li:nth-child(5) { animation-delay: 240ms; }
-.studio-flow li:nth-child(n + 6) { animation-delay: 300ms; }
+.studio-flow li:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-flow li:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-flow li:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-flow li:nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+.studio-flow li:nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 5); }
 
 .studio-flow li + li::before {
   content: "→";
@@ -1702,7 +1694,7 @@ details[open] > :not(summary) {
   gap: 8px 12px;
   padding: 8px 10px;
   border-radius: var(--studio-radius-sm);
-  transition: background var(--studio-medium) ease;
+  transition: background var(--studio-medium) var(--ease-standard);
 }
 
 .studio-store-charge-row[data-overridden="true"] {
@@ -1757,10 +1749,10 @@ details[open] > :not(summary) {
   animation: studio-rise var(--studio-medium) var(--studio-ease) both;
 }
 
-.studio-receipt dl > div:nth-child(2) { animation-delay: 50ms; }
-.studio-receipt dl > div:nth-child(3) { animation-delay: 100ms; }
-.studio-receipt dl > div:nth-child(4) { animation-delay: 150ms; }
-.studio-receipt dl > div:nth-child(n + 5) { animation-delay: 200ms; }
+.studio-receipt dl > div:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-receipt dl > div:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-receipt dl > div:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-receipt dl > div:nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
 
 .studio-receipt dd {
   margin: 0;

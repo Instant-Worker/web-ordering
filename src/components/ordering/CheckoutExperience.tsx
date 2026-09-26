@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Building2, CheckCircle2, Copy, QrCode, Smartphone, X } from "lucide-react";
+import { ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ShoppingBag, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
@@ -87,6 +87,25 @@ export function CheckoutExperience() {
   const [selectedChannel, setSelectedChannel] = useState<PaymentChannel>(tenant.paymentChannels[0]);
   const [showPaymentDemo, setShowPaymentDemo] = useState(false);
   const total = getCartTotal(cart.lines);
+  const menuHref = `/order/${tenant.slug}/menu`;
+
+  // Opened with nothing in the cart (a reload, or a shared link): point back to the menu instead of
+  // offering a Rp0 payment.
+  if (!cart.lines.length) {
+    return (
+      <div className="checkout-screen">
+        <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.push(menuHref)} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
+        <section className="checkout-section">
+          <div className="empty-state empty-state--checkout">
+            <ShoppingBag size={27} aria-hidden="true" />
+            <h2>{copy.emptyCartTitle}</h2>
+            <p>{copy.emptyCartBody}</p>
+            <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>{copy.browseMenu}</button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="checkout-screen">
@@ -101,7 +120,7 @@ export function CheckoutExperience() {
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
         <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => setSelectedChannel(channel)} /></label>; })}</div>
       </section>
-      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" disabled={!cart.lines.length} onClick={() => setShowPaymentDemo(true)}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
+      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" onClick={() => setShowPaymentDemo(true)}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
       {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => setShowPaymentDemo(false)} /> : null}
     </div>
   );
