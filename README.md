@@ -1,6 +1,6 @@
-# Nostro Ordering Platform
+# Web Ordering
 
-A multi-tenant, mobile-first restaurant ordering platform. The first merchant is **Nostro Cafe**, whose menu, options, availability, and submitted orders will integrate with ESB POS. Checkout is designed around **Midtrans Snap**, with QRIS and Indonesian payment methods in IDR.
+A multi-merchant restaurant ordering platform with three services: Web Ordering, Web Admin and Console. The first merchant is **Nostro Cafe**, whose menu, options, availability, and submitted orders will integrate with ESB POS. Checkout is designed around **Midtrans Snap**, with QRIS and Indonesian payment methods in IDR.
 
 This repository starts with product and technical decisions before application code. Read these in order:
 
@@ -9,21 +9,30 @@ This repository starts with product and technical decisions before application c
 3. [Integration contracts](docs/INTEGRATIONS.md)
 4. [Decisions and delivery roadmap](docs/DECISIONS.md)
 5. [Content standards](docs/CONTENT_STANDARDS.md)
-6. [Contributor guidance](AGENTS.md)
+6. [Glossary](docs/GLOSSARY.md)
+7. [Contributor guidance](AGENTS.md)
+
+## Services
+
+| Service | Who uses it | What it does | Where |
+| --- | --- | --- | --- |
+| **Web Ordering** | Guests | QR table ordering, QR takeaway/dine-in, and e-menu (view only) | `/order/[merchant]` |
+| **Web Admin** | Merchant staff | Menu setup and store configuration | `/admin` |
+| **Console** | Cashiers | Android app: ordering, payment, printing, stock in/out, open/close tables, table QR | separate app, not in this repository yet |
 
 ## Principles
 
 - Make ordering feel like a polished cafe experience, not a POS screen.
-- The merchant owns the menu in our web admin; POS integrations such as ESB receive it and fulfil orders (ADR-007).
+- The merchant owns the menu in Web Admin; POS integrations such as ESB receive it and fulfil orders (ADR-007).
 - Build one configurable platform, not a one-off Nostro site.
 - A confirmed payment and a successful ESB order are separate facts. Both must be recorded and reconciled.
 - Do not put POS credentials, Midtrans Server Keys, or webhook secrets in browser code.
 
 ## Status
 
-The first customer-facing preview is implemented at `/order/nostro-cafe`. It covers guest entry, dine-in or takeaway selection, a fixture menu, item customisation, cart review, and the handoff point to Midtrans Snap.
+The first customer-facing preview is implemented at `/order/nostro-cafe`. It covers guest entry, dine-in or takeaway selection, a fixture menu, dish customization, cart review, and the handoff point to Midtrans Snap.
 
-The visible menu is marked as fixture data. Replace it only with an approved ESB menu snapshot and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
+The visible menu is marked as fixture data. Replace it with the menu Nostro sets up in Web Admin and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
 
 ## Local development
 
@@ -37,7 +46,7 @@ npm run db:seed              # development fixture: Nostro Cafe, one store
 npm run dev
 ```
 
-Open `http://localhost:3000`. To sign in to the web admin at `/admin`, create a staff user first:
+Open `http://localhost:3000`. To sign in to Web Admin at `/admin`, create a staff user first:
 
 ```bash
 ADMIN_PASSWORD='choose-a-password' npm run admin:create-user -- --email you@example.com --name "Your Name" --merchant nostro-cafe --role Owner

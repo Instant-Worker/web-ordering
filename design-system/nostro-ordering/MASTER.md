@@ -6,7 +6,7 @@
 
 ---
 
-**Project:** Nostro Ordering
+**Project:** Web Ordering (Nostro Cafe theme)
 **Generated:** 2026-09-22 20:29:14
 **Category:** Restaurant/Food Service
 **Design Dials:** Variance 5/10 (Balanced / Modern) | Motion 3/10 (Subtle) | Density 6/10 (Standard)

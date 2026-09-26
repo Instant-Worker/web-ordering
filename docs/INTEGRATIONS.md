@@ -9,15 +9,15 @@ ESB publicly describes OMS as enabling external systems to interact with POS in 
 | Topic | Questions to resolve |
 | --- | --- |
 | Access | OMS/API product enabled? sandbox? base URL, auth scheme, credentials, rate limits, IP allow-list? |
-| Menu | How are categories, items, images, price overrides, modifier groups, min/max rules, stock, and scheduled availability represented? Push webhook or pull/sync? |
+| Menu | How are categories, dishes, images, price overrides, customization groups and how many levels, min/max rules, stock, and scheduled availability represented? Push webhook or pull/sync? |
 | Orders | Exact payload for room service; how are room number, guest identity, notes, taxes, service charge, payment status, and idempotency represented? |
-| Lifecycle | Can we receive accepted/preparing/ready/cancelled updates? How are failed submissions and refunds/cancellations handled? |
-| Operations | Menu sync SLA, outage behaviour, reconciliation export, support owner, and test merchant/location. |
+| Lifecycle | Can we receive accepted/preparing/ready/cancelled updates? How are failed order pushes and refunds/cancellations handled? |
+| Operations | Menu sync SLA, outage behaviour, reconciliation export, support owner, and test merchant/store. |
 
 ### Implementation stance
 
 - The platform menu is authoritative (ADR-007). ESB receives a flattened copy mapped through `external_mappings`, and stays authoritative for submitted order status.
-- An ESB menu import may bootstrap a new store, after which the web admin owns the data.
+- An ESB menu import may bootstrap a new store, after which Web Admin owns the data.
 - At checkout, call ESB validation if available; otherwise refresh/revalidate according to an agreed freshness SLA.
 - Keep ESB source IDs alongside normalised records; never use menu labels as identifiers.
 - ESB errors must result in a recoverable customer message and an operator-visible event, never a duplicate payment.
@@ -32,32 +32,32 @@ Midtrans is the selected launch payment provider. Snap is the recommended first 
 - Enable GoPay, ShopeePay, DANA, and OVO when activated for Nostro.
 - Offer virtual accounts if the merchant wants bank-transfer coverage.
 - Keep cards and pay-later disabled until the merchant explicitly approves their fees, refund process, and operational implications.
-- Configure enabled methods per tenant/location; do not hard-code Nostro's list into components.
+- Configure enabled methods per merchant/store (`merchant_payment_methods`, `store_payment_methods`); do not hard-code Nostro's list into components.
 
 ### Integration requirements
 
 - Environment variables: `MIDTRANS_ENVIRONMENT`, `MIDTRANS_MERCHANT_ID`, `MIDTRANS_CLIENT_KEY`, and server-only `MIDTRANS_SERVER_KEY`. Validate required configuration at startup.
-- Generate a unique immutable provider `order_id` for every payment attempt; never reuse a successfully created payment ID for a changed cart.
-- Create the Snap token on the server only after ESB/menu availability, modifiers, charges, and the final IDR total are validated.
+- Generate a unique immutable provider `order_id` for every payment; never reuse a successfully created payment ID for a changed cart.
+- Create the Snap token on the server only after dish availability, customizations, charges, and the final IDR total are validated.
 - Treat Snap success/pending/error/close callbacks only as UX signals. They must never set authoritative payment state.
 - Authenticate and process Midtrans HTTP notifications idempotently. Verify amount and status, and use the server-side status API when the notification is ambiguous.
 - Record Midtrans transaction ID, provider order ID, payment type, transaction status, fraud status when present, gross amount, event receipt time, and verification source.
-- Keep a reconciliation worker for missed/delayed notifications and `PAID_PENDING_POS` recovery.
+- Keep a reconciliation worker for missed/delayed notifications and recovery of paid orders whose POS push failed.
 
 ### Payment and order failure matrix
 
 | Situation | Customer outcome | System action |
 | --- | --- | --- |
-| Snap is closed, expires, or remains unpaid | Offer retry/new payment attempt | Expire or retain the pending intent according to provider status; do not submit to ESB. |
+| Snap is closed, expires, or remains unpaid | Offer a retry as a new payment | Expire or keep the pending payment according to provider status; do not submit to ESB. |
 | Callback says success but notification/status is not verified | Show “confirming payment” | Query Midtrans server-to-server; do not submit to ESB yet. |
 | Amount/order ID/status mismatch | Do not accept payment as valid | Quarantine the event for review and alert operations. |
-| Verified payment; ESB submission succeeds | Show order confirmation | Store POS receipt and begin status tracking. |
-| Verified payment; ESB is temporarily unavailable | Show payment received / order being confirmed | Retry idempotent submission and alert operations. |
-| Verified payment; ESB rejects order | Never collect a second payment | Mark `POS_EXCEPTION`; operator resolves/refunds per merchant policy. |
+| Verified payment; ESB push succeeds | Show order confirmation | Store POS receipt and begin status tracking. |
+| Verified payment; ESB is temporarily unavailable | Show payment received / order being confirmed | Retry the idempotent push and alert operations. |
+| Verified payment; ESB rejects order | Never collect a second payment | Mark the order `pos_failed`; operator resolves/refunds per merchant policy. |
 
 ### Future payment expansion
 
-The provider-neutral payment contract allows a future tenant to use Xendit or another Bank Indonesia-compatible gateway. Adding a provider must be a new adapter plus tenant configuration, not a fork of checkout or ordering logic.
+The provider-neutral payment contract allows another merchant to use Xendit or another Bank Indonesia-compatible gateway. Adding a provider must be a new integration adapter plus merchant configuration, not a fork of checkout or ordering logic.
 
 ## Sources consulted
 

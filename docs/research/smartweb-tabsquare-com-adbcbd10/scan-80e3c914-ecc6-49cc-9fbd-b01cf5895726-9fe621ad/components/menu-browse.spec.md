@@ -26,7 +26,7 @@ Header, service pill, search, category rail, fixture notice, item grid, and pers
 
 ## Assets
 
-No target or invented food photography is used. Abstract tenant-token artwork is visibly marked as demo content until licensed Nostro images arrive.
+No target or invented food photography is used. Abstract merchant-theme artwork is visibly marked as demo content until licensed Nostro images arrive.
 
 ## Responsive behavior
 

@@ -19,9 +19,9 @@ Cart header, horizontal suggestion rail, order paper, line controls, service/tot
 ## States and behavior
 
 - Decreasing a cart line from one removes it.
-- Totals use integer rupiah and include modifier deltas.
-- Service mode links back to the service route.
-- Payment channels come from tenant configuration.
+- Totals use integer rupiah and include customization price deltas.
+- The channel (dine-in or takeaway) links back to the channel route.
+- Payment channels come from store configuration.
 - Continuing to Midtrans opens an explicit setup notice; it does not create or claim a payment.
 
 ## Content adaptation

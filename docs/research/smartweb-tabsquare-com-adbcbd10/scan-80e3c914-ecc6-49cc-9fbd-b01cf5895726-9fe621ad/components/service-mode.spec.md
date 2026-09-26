@@ -1,4 +1,4 @@
-# Service Mode Specification
+# Channel Picker Specification
 
 ## Overview
 
@@ -8,7 +8,7 @@
 
 ## DOM structure
 
-Tenant mark, instruction heading, two service cards, and a change-at-checkout note.
+Merchant mark, instruction heading, two channel cards, and a change-at-checkout note.
 
 ## Reference measurements
 

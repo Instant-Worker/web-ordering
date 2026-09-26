@@ -8,14 +8,14 @@
 
 ## DOM structure
 
-Tenant identity, location/context, guest panel, primary action, and preview footer.
+Merchant identity, store/context, guest panel, primary action, and preview footer.
 
 ## Reference measurements
 
 - Mobile body font: Figtree, 16px, 24px line height.
 - Reference content fills mobile and is centered on wide screens.
 - Primary reference button: 48px high, 12px radius.
-- Source accent: `rgb(255, 115, 0)`; adapted to tenant tokens rather than copied globally.
+- Source accent: `rgb(255, 115, 0)`; adapted to merchant theme tokens rather than copied globally.
 
 ## States and behavior
 
