@@ -124,6 +124,8 @@ A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) o
 
 ADR-022 has the reasons, `src/lib/printing` the code the app uses, and `docs/COUNTER_PRINTING.md` how each printer SDK maps onto this contract.
 
+`printReceipt` on a payment, and `print` on a bill request or a shift close, add `{ printJob, printError }` to the answer. When the device has no printer for the document, the payment, bill or shift is still recorded: `printJob` is `null` and `printError` says why, so the app can tell the cashier and print later.
+
 `printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
 
 | Driver | Connections | SDK in the Android shell |

@@ -25,7 +25,16 @@ import {
 import { updateKitchenStatus } from "./kitchen";
 import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
-import { claimPrintJob, printDocument, printKitchenTickets, printVoidTickets, recordOfflinePrint, reportPrintJob, resolvePrintJob } from "./printing";
+import {
+  claimPrintJob,
+  printDocument,
+  printKitchenTickets,
+  printVoidTickets,
+  recordOfflinePrint,
+  reportPrintJob,
+  resolvePrintJob,
+  type PrintJobView,
+} from "./printing";
 import { PRINTER_ERROR_CODES } from "@/lib/printing/errors";
 import { PRINTER_CONNECTIONS, PRINTER_DRIVERS } from "@/lib/printing/bridge";
 import { addCashMovement, closeShift, openShift } from "./shifts";
@@ -105,6 +114,21 @@ const chargeInput = object({
   isInclusive: boolean,
 });
 
+const NO_PRINT: { printJob: PrintJobView | null; printError: string | null } = { printJob: null, printError: null };
+
+/**
+ * A print that rides on another command. The payment, bill or shift is already recorded, so a device
+ * with no printer for the document must not undo it: the answer says why nothing printed instead.
+ */
+async function printAlongside(ctx: CounterContext, input: Parameters<typeof printDocument>[1]): Promise<typeof NO_PRINT> {
+  try {
+    return { printJob: await printDocument(ctx, input), printError: null };
+  } catch (error) {
+    if (error instanceof CounterError && error.details?.reason === "no_printer") return { printJob: null, printError: error.message };
+    throw error;
+  }
+}
+
 export const COMMANDS: Record<string, CommandDef<unknown>> = {
   "shift.open": define(object({ id: uuid, openingCash: rupiah, note }), {
     table: "cashier_shifts",
@@ -116,8 +140,8 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.shiftId,
     run: async (ctx, input) => {
       const shift = await closeShift(ctx, input);
-      const printJob = input.print && !ctx.offline ? await printDocument(ctx, { kind: "shift_report", shiftId: input.shiftId }) : null;
-      return { shift, printJob };
+      const print = input.print && !ctx.offline ? await printAlongside(ctx, { kind: "shift_report", shiftId: input.shiftId }) : NO_PRINT;
+      return { shift, ...print };
     },
   }),
   "cash_movement.create": define(object({ id: uuid, type: oneOf(["cash_in", "cash_out"] as const), amount: positiveRupiah, reason }), {
@@ -193,13 +217,13 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     run: async (ctx, input) => {
       const { printReceipt, ...payment } = input;
       const result = await takePayment(ctx, payment);
-      let printJob = null;
+      let print = NO_PRINT;
       if (printReceipt && !ctx.offline) {
-        printJob = payment.orderId
-          ? await printDocument(ctx, { kind: "receipt", orderId: payment.orderId })
-          : await printDocument(ctx, { kind: "bill", tableSessionId: payment.tableSessionId });
+        print = payment.orderId
+          ? await printAlongside(ctx, { kind: "receipt", orderId: payment.orderId })
+          : await printAlongside(ctx, { kind: "bill", tableSessionId: payment.tableSessionId });
       }
-      return { ...result, printJob };
+      return { ...result, ...print };
     },
   }),
   "table_session.open": define(object({ id: uuid, tableId: uuid, guestCount: optional(int({ min: 1, max: 500 })) }), {
@@ -217,8 +241,8 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.tableSessionId,
     run: async (ctx, input) => {
       const tableSession = await requestBill(ctx, input);
-      const printJob = input.print && !ctx.offline ? await printDocument(ctx, { kind: "bill", tableSessionId: input.tableSessionId }) : null;
-      return { tableSession, printJob };
+      const print = input.print && !ctx.offline ? await printAlongside(ctx, { kind: "bill", tableSessionId: input.tableSessionId }) : NO_PRINT;
+      return { tableSession, ...print };
     },
   }),
   "table_session.close": define(object({ tableSessionId: uuid, reason: optional(reason) }), {
