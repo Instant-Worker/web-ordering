@@ -34,6 +34,8 @@ export interface StoreSummary {
   isPaused: boolean;
   channels: string[];
   tableCount: number;
+  /** The store's own cover photo on the guest menu (ADR-023). */
+  coverUrl: string | null;
 }
 
 export async function listStores(db: Kysely<DB>, merchantId: string, membershipId: string | null): Promise<StoreSummary[]> {
@@ -49,6 +51,7 @@ export async function listStores(db: Kysely<DB>, merchantId: string, membershipI
       "s.phone",
       "s.timezone",
       "s.is_active",
+      "s.cover_url",
       "ss.is_paused",
       eb
         .selectFrom("store_channels as c")
@@ -81,6 +84,7 @@ export async function listStores(db: Kysely<DB>, merchantId: string, membershipI
       isPaused: row.is_paused ?? false,
       channels: [...(row.channels ?? [])].sort(),
       tableCount: Number(row.tables ?? 0),
+      coverUrl: row.cover_url,
     }));
 }
 

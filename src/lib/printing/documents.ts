@@ -9,6 +9,12 @@ export interface StoreHeader {
   address: string | null;
   phone: string | null;
   footer: string | null;
+  /** From the merchant's brand (ADR-023): lines under the name, such as a tax number. */
+  headerText?: string | null;
+  /** Instagram handle without the @, printed above the footer. */
+  instagram?: string | null;
+  /** One-colour receipt logo, already sized for 58 mm paper. Printing it is up to the driver. */
+  logoUrl?: string | null;
 }
 
 export interface ReceiptItem {

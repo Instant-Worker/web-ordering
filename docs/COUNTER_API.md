@@ -39,8 +39,8 @@ Reads:
 
 | Method and path | Returns |
 | --- | --- |
-| `GET me` | Device, store, merchant, cashier and permissions. |
-| `GET sync/pull?cursor=` | Offline snapshot: store config, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
+| `GET me` | Device, store, merchant, brand (name, logos, palette, display font, social links; ADR-023), cashier and permissions. |
+| `GET sync/pull?cursor=` | Offline snapshot: store config, brand, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
 | `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
 | `GET orders?scope=open\|today&date=` | Open orders (any earlier day included) or one business day. |
 | `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`. |

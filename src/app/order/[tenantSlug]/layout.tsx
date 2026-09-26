@@ -1,8 +1,24 @@
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { OrderProvider } from "@/components/ordering/OrderProvider";
 import { OrderToast } from "@/components/ordering/OrderToast";
 import { RouteTransition } from "@/components/ordering/RouteTransition";
 import { getOrderPage } from "@/server/order/page-data";
+
+type LayoutParams = { params: Promise<{ tenantSlug: string }> };
+
+export async function generateMetadata({ params }: LayoutParams): Promise<Metadata> {
+  const page = await getOrderPage((await params).tenantSlug);
+  if (!page) return {};
+  return { title: page.tenant.name, description: page.tenant.brand?.tagline ?? undefined };
+}
+
+/** The browser bar takes the merchant's colour on phones that tint it. */
+export async function generateViewport({ params }: LayoutParams): Promise<Viewport> {
+  const page = await getOrderPage((await params).tenantSlug);
+  if (!page) return {};
+  return { themeColor: page.tenant.brand?.cssVars["--brand-primary"] ?? page.tenant.theme.primary };
+}
 
 export default async function TenantOrderLayout({
   children,
@@ -27,6 +43,8 @@ export default async function TenantOrderLayout({
     "--tenant-surface": tenant.theme.surface,
     "--tenant-ink": tenant.theme.ink,
     "--tenant-muted-ink": tenant.theme.mutedInk,
+    // The shared brand contract (ADR-023); --tenant-* above already follow the brand colours.
+    ...tenant.brand?.cssVars,
   } as React.CSSProperties;
 
   return (

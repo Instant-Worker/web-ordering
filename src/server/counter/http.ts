@@ -16,6 +16,7 @@ import { getStoreConfig, listPrinters } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
 import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
+import { brandForDevice, getBrand } from "@/server/brand/read";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
@@ -114,14 +115,16 @@ const pushInput = object({
 const routes: { method: string; pattern: string[]; handler: Handler }[] = [];
 const route = (method: string, path: string, handler: Handler) => routes.push({ method, pattern: path.split("/"), handler });
 
-route("GET", "me", async (_env, _params, { device, actor }) =>
-  ok({
+route("GET", "me", async (env, _params, { device, actor }) => {
+  const brand = await getBrand(env.db, device.merchantId);
+  return ok({
     device: { id: device.id, code: device.code, name: device.name },
     store: { id: device.storeId, code: device.storeCode, name: device.storeName },
     merchant: { id: device.merchantId, name: device.merchantName, slug: device.merchantSlug },
+    brand: brand ? brandForDevice(brand) : null,
     cashier: { membershipId: actor.membershipId, name: actor.fullName, email: actor.email, role: actor.roleName, permissions: [...actor.permissions].sort() },
-  }),
-);
+  });
+});
 route("POST", "auth/logout", async (env, _params, { actor }) => {
   if (actor.sessionId) await signOut(env.db, actor.sessionId, env.now);
   return ok({ signedOut: true });

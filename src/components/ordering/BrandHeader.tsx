@@ -1,0 +1,89 @@
+"use client";
+
+import type { ComponentType, CSSProperties } from "react";
+import { ArrowUpRight, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
+import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
+import { LanguageToggle, ServiceModeChip } from "./OrderControls";
+import { useOrder } from "./OrderProvider";
+import { TenantMark } from "./TenantMark";
+
+/**
+ * The top of the menu, dressed in the merchant's brand from Servana Studio: the store's cover photo
+ * when there is one, the logo, the name in the brand's display font, the tagline and the greeting.
+ * Without a cover it stays a compact row on a soft wash of the brand colour.
+ */
+export function MenuHeader() {
+  const { tenant, copy } = useOrder();
+  const brand = tenant.brand;
+  const coverUrl = brand?.coverUrl ?? null;
+  const markUrl = brand?.markUrl ?? brand?.logoUrl ?? null;
+
+  return (
+    <header className={coverUrl ? "menu-header menu-header--cover" : "menu-header"}>
+      {coverUrl ? (
+        <div className="menu-header__cover" aria-hidden="true">
+          {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}
+          <img src={coverUrl} alt="" fetchPriority="high" decoding="async" />
+        </div>
+      ) : null}
+      {coverUrl ? (
+        <div className="menu-header__corner">
+          <LanguageToggle />
+        </div>
+      ) : null}
+      <div className="menu-header__bar">
+        <TenantMark name={tenant.name} imageUrl={markUrl} fixture={!brand} compact />
+        <div className="menu-header__store">
+          <h1>{tenant.name}</h1>
+          {brand?.tagline ? <p className="menu-header__tagline">{brand.tagline}</p> : null}
+          <span className="menu-header__meta">
+            <span>{tenant.locationName}</span>
+            <ServiceModeChip />
+          </span>
+        </div>
+        {coverUrl ? null : <LanguageToggle />}
+      </div>
+      {brand?.salutation ? <p className="menu-greeting">{copy.greeting(brand.salutation)}</p> : null}
+    </header>
+  );
+}
+
+const LINK_ICONS: Record<BrandLinkKind, ComponentType<{ size?: number; "aria-hidden"?: boolean }>> = {
+  instagram: Instagram,
+  tiktok: Music2,
+  whatsapp: MessageCircle,
+  website: Globe,
+  maps: MapPin,
+};
+
+/** Where else guests can find the merchant, at the end of the menu. Hidden when Studio has none. */
+export function BrandFooter() {
+  const { tenant, copy } = useOrder();
+  const links = tenant.brand ? brandLinks(tenant.brand) : [];
+  if (!links.length) return null;
+
+  return (
+    <footer className="brand-footer" aria-labelledby="brand-footer-heading">
+      <h2 id="brand-footer-heading">{copy.findUs}</h2>
+      <ul>
+        {links.map((link, index) => {
+          const Icon = LINK_ICONS[link.kind];
+          // Handles and hosts say where a link goes; a phone number or a maps URL does not, so those show only their kind.
+          const detail = link.kind === "whatsapp" || link.kind === "maps" ? null : link.label;
+          return (
+            <li key={link.kind} style={{ "--i": index } as CSSProperties}>
+              <a href={link.href} target="_blank" rel="noopener noreferrer">
+                <Icon size={17} aria-hidden />
+                <span>
+                  <strong>{copy.brandLink[link.kind]}</strong>
+                  {detail ? <small>{detail}</small> : null}
+                </span>
+                <ArrowUpRight size={15} aria-hidden />
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </footer>
+  );
+}
