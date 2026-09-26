@@ -1,0 +1,66 @@
+# Motion
+
+One set of motion tokens for every Servana service, so a sheet, a toast or a saved row moves the same way wherever it appears. Servana Order and Servana Studio use them today; CRM screens and Servana Counter are meant to adopt them as they are built. The web tokens live in `src/app/motion.css` (CSS) and `src/lib/motion.ts` (scripts). `tests/motion-tokens.test.ts` keeps the two equal and fails when a stylesheet declares its own duration or curve (in a transition, an animation or a custom property) or when a `.ts`/`.tsx` file writes its own curve, `ease` keyword or duration string. The Compose values below are for native parts of Servana Counter; nothing in this repository checks them, so keep them in step by hand.
+
+## Rules
+
+1. Motion explains a change: where a dish went, what was removed, which store is live, that a save worked. Decoration alone does not earn motion.
+2. Use a token for every duration, delay and curve. In CSS, write `var(--motion-*)` and `var(--ease-*)`; stagger with `calc(var(--i) * var(--motion-stagger))`. In scripts, import `motionDuration`, `motionEasing` and `prefersReducedMotion` from `@/lib/motion`.
+3. Things arrive with `enter` and leave with `exit`. Leaving is one step shorter than arriving.
+4. Animate `transform` and `opacity`. Avoid animating layout properties except for a row folding away.
+5. Reduced motion: `motion.css` turns every animation and transition into an instant change for guests and staff who ask for it. Scripted motion must check `prefersReducedMotion()` and jump to the end state. Animated dish photos show their still frame (ADR-013).
+6. Nothing waits on motion. Controls stay usable while something animates, and an exit that holds an element on screen uses the same token as its CSS animation.
+
+## Durations
+
+| Token | ms | Use |
+| --- | --- | --- |
+| `press` | 120 | A control acknowledges a tap. |
+| `fast` | 160 | Hover, colour, a toggle or checked option. A small thing leaving. |
+| `base` | 240 | A chip, toast, count or removed row appears or leaves. A sheet closes. |
+| `emphasis` | 320 | A surface arrives: sheet, dock, panel, toast. |
+| `slow` | 480 | A page or section settles in. A result is celebrated. |
+| `travel` | 640 | Something moves between two places (a dish flying to the cart). |
+| `ambient` | 1600 | Loops that show ongoing work or a live state (a pulse, a shimmer). |
+| `stagger` | 40 | Delay between items in a list that enters together. |
+
+## Curves
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `standard` | `cubic-bezier(0.2, 0, 0, 1)` | State changes in place. |
+| `enter` | `cubic-bezier(0.22, 1, 0.36, 1)` | Things arriving. |
+| `exit` | `cubic-bezier(0.4, 0, 1, 1)` | Things leaving. |
+| `travel` | `cubic-bezier(0.65, 0, 0.35, 1)` | Moving between two places. |
+| `pop` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | Feedback worth noticing: a count going up, an item landing. |
+
+`linear` is allowed for spinners and scroll-driven animation.
+
+## Shared keyframes
+
+`motion.css` defines `motion-fade-in`, `motion-rise-in`, `motion-pop-in`, `motion-shake` (a rejected form), `motion-spin`, `motion-pulse` (a live dot, in `currentColor`) and `motion-shimmer` (loading placeholders). A service keeps its own keyframes only for motion that exists nowhere else, such as the route curtain in Servana Order.
+
+## Servana Counter (Android)
+
+Use the same numbers in Jetpack Compose:
+
+```kotlin
+object ServanaMotion {
+    const val PRESS = 120
+    const val FAST = 160
+    const val BASE = 240
+    const val EMPHASIS = 320
+    const val SLOW = 480
+    const val TRAVEL = 640
+    const val AMBIENT = 1600
+    const val STAGGER = 40
+
+    val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val Enter = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    val Exit = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    val Travel = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+    val Pop = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
+}
+```
+
+When the system animator scale is 0 (Android's reduced-motion setting), skip to the end state.
