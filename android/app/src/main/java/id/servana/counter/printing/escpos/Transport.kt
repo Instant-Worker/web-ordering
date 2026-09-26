@@ -80,7 +80,8 @@ class TcpTransport(private val host: String, private val port: Int) : Transport 
 
     companion object {
         const val DEFAULT_PORT = 9100
-        const val CONNECT_TIMEOUT_MS = 5_000
+        /** LAN printers answer in milliseconds; a slow connect is an offline printer, and PrintRunner retries. */
+        const val CONNECT_TIMEOUT_MS = 1_500
 
         /** "192.168.1.20" or "192.168.1.20:9100". */
         fun parse(address: String): Pair<String, Int> {

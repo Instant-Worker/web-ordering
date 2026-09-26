@@ -9,6 +9,8 @@ import org.junit.Test
 /** A driver whose connection does whatever the test says, and records the steps PrintRunner took. */
 private class ScriptedDriver(
     val connectError: PrinterException? = null,
+    /** How many connects fail with [connectError] before one succeeds; all of them when null. */
+    val failingConnects: Int? = null,
     val status: PrinterStatus = PrinterStatus(true, emptyList()),
     val send: suspend () -> SendResult = { SendResult.Confirmed() },
 ) : PrinterDriver {
@@ -20,7 +22,8 @@ private class ScriptedDriver(
 
     override suspend fun connect(target: PrinterTarget): PrinterSession {
         steps += "connect"
-        connectError?.let { throw it }
+        val attempts = steps.count { it == "connect" }
+        if (connectError != null && (failingConnects == null || attempts <= failingConnects)) throw connectError
         return object : PrinterSession {
             override suspend fun status() = status.also { steps += "status" }
             override suspend fun send(job: PrintJob) = send().also { steps += if (job.isDrawerOnly) "drawer" else "send" }
@@ -81,5 +84,26 @@ class PrintRunnerTest {
         val driver = ScriptedDriver(status = PrinterStatus.notReady(ErrorCodes.PAPER_OUT))
         assertTrue(PrintRunner(driver).openDrawer(target) is PrintOutcome.Printed)
         assertEquals(listOf("connect", "drawer", "close"), driver.steps)
+    }
+
+    @Test
+    fun `a transient connect failure is retried, and the job is sent once`() = runTest {
+        val driver = ScriptedDriver(connectError = PrinterException(ErrorCodes.PRINTER_OFFLINE, "busy radio"), failingConnects = 1)
+        assertTrue(PrintRunner(driver).print(request) is PrintOutcome.Printed)
+        assertEquals(listOf("connect", "connect", "status", "send", "close"), driver.steps)
+    }
+
+    @Test
+    fun `connect retries stop after three attempts`() = runTest {
+        val driver = ScriptedDriver(connectError = PrinterException(ErrorCodes.PRINTER_OFFLINE, "off"))
+        assertTrue(PrintRunner(driver).print(request) is PrintOutcome.Failed)
+        assertEquals(3, driver.steps.count { it == "connect" })
+    }
+
+    @Test
+    fun `a problem a retry cannot fix is not retried`() = runTest {
+        val driver = ScriptedDriver(connectError = PrinterException(ErrorCodes.BLUETOOTH_OFF, "off"))
+        PrintRunner(driver).print(request)
+        assertEquals(1, driver.steps.count { it == "connect" })
     }
 }

@@ -161,9 +161,12 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
         .firstOrNull { it.isSiteLocalAddress }
 
     companion object {
-        private const val SHORT_CONFIRM_WAIT_MS = 8_000L
+        private const val SHORT_CONFIRM_WAIT_MS = 3_000L
 
-        /** A printer that did not answer the status query cannot answer GS ( H either. */
-        private const val SILENT_CONFIRM_WAIT_MS = 5_000L
+        /**
+         * A printer that did not answer the status query cannot answer GS ( H either; this only lets
+         * the data drain before the socket closes (some SPP stacks drop the tail otherwise).
+         */
+        private const val SILENT_CONFIRM_WAIT_MS = 2_000L
     }
 }

@@ -17,9 +17,10 @@ class EscPosJob(
 ) {
     /**
      * DLE EOT 1..4. Null when the printer does not talk back at all (write-only Bluetooth or USB
-     * printers); then nothing is known about its state.
+     * printers); then nothing is known about its state. Real-time status is answered ahead of queued
+     * data, within tens of milliseconds, so the short timeouts only cost time on silent printers.
      */
-    fun readStatus(firstReplyTimeoutMs: Int = 1_500, replyTimeoutMs: Int = 1_000): PrinterStatus? {
+    fun readStatus(firstReplyTimeoutMs: Int = 800, replyTimeoutMs: Int = 500): PrinterStatus? {
         val problems = mutableListOf<String>()
         for (n in 1..4) {
             transport.write(EscPosProtocol.statusQuery(n))

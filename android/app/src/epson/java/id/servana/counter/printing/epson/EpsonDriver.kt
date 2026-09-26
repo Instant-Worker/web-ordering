@@ -166,7 +166,7 @@ class EpsonDriver(private val context: Context, private val permissions: Permiss
     }
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val CONNECT_TIMEOUT_MS = 3_000
         private const val SEND_TIMEOUT_MS = 50_000
 
         /**
