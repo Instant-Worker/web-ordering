@@ -1,0 +1,78 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { importMenuDraft } from "@/server/menu/import";
+import { getDishDetail, getMenuOverview, type Actor } from "@/server/menu/service";
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const size = {
+  name: "Ukuran",
+  minSelect: 1,
+  maxSelect: 1,
+  options: [
+    { name: "Regular", priceDelta: 0 },
+    { name: "Large", priceDelta: 5000 },
+  ],
+};
+
+describe.skipIf(!testDatabaseUrl)("menu import against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let actor: Actor;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    const merchant = await db.insertInto("merchants").values({ name: "Cafe", slug: "cafe" }).returning("id").executeTakeFirstOrThrow();
+    actor = { merchantId: merchant.id, membershipId: null };
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("saves dishes, categories and customizations, and keeps unpriced dishes inactive", async () => {
+    const summary = await importMenuDraft(db, actor, {
+      dishes: [
+        { category: "Kopi", name: "Es Kopi Susu", description: null, price: 25000, groups: [size] },
+        { category: "Kopi", name: "Americano", description: "Double shot", price: 22000, groups: [size] },
+        { category: "Makanan", name: "Roti Bakar", description: null, price: null, groups: [] },
+      ],
+    });
+    expect(summary).toEqual({ categories: 2, dishes: 3, withoutPrice: 1, groups: 2 });
+
+    const menu = await getMenuOverview(db, actor.merchantId);
+    expect(menu.categories.map((c) => [c.name, c.dishes.map((d) => [d.name, d.basePrice, d.isActive])])).toEqual([
+      ["Kopi", [["Es Kopi Susu", 25000, true], ["Americano", 22000, true]]],
+      ["Makanan", [["Roti Bakar", 0, false]]],
+    ]);
+    // "Regular" and "Large" are one modifier each, shared by both coffees.
+    expect(menu.modifiers.map((m) => m.name).sort()).toEqual(["Large", "Regular"]);
+
+    const coffee = await getDishDetail(db, actor.merchantId, menu.categories[0].dishes[0].id);
+    expect(coffee?.groups[0]).toMatchObject({ name: "Ukuran", minSelect: 1, maxSelect: 1 });
+    expect(coffee?.groups[0].options.map((o) => [o.childName, o.priceDelta])).toEqual([
+      ["Regular", 0],
+      ["Large", 5000],
+    ]);
+  });
+
+  it("reuses categories and choices by name on a second import", async () => {
+    const summary = await importMenuDraft(db, actor, {
+      dishes: [{ category: "kopi", name: "Latte", description: null, price: 28000, groups: [size] }],
+    });
+    expect(summary.categories).toBe(0);
+    const menu = await getMenuOverview(db, actor.merchantId);
+    expect(menu.categories.find((c) => c.name === "Kopi")?.dishes.map((d) => d.name)).toContain("Latte");
+    expect(menu.modifiers).toHaveLength(2);
+    const audit = await db.selectFrom("settings_audit_log").select("table_name").where("table_name", "=", "menu_import").execute();
+    expect(audit).toHaveLength(2);
+  });
+});
