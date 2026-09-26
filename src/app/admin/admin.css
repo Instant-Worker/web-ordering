@@ -407,6 +407,17 @@ form > .admin-saved:empty {
   text-decoration: none;
 }
 
+.admin-ai {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  margin: 8px 0;
+}
+
+.admin-ai > p:empty {
+  display: none;
+}
+
 .admin-steps {
   display: grid;
   gap: 12px;

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { AiDescribeButton, AiSuggestions } from "@/components/admin/AiDishHelpers";
+import { getMenuAssistant } from "@/server/ai/anthropic";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -16,6 +18,9 @@ import { getDishStorePrices, type StoreDishPrice } from "@/server/menu/store-pri
 import { isUuid } from "@/server/menu/validation";
 import {
   addOptionAction,
+  addSuggestedGroupAction,
+  aiDescribeAction,
+  aiSuggestAction,
   createGroupAction,
   deleteDishAction,
   deleteGroupAction,
@@ -388,6 +393,7 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
   if (!dish) notFound();
   const permissions = { canWrite: hasPermission(access, "menu.write"), canPrice: hasPermission(access, "menu.price") };
   const disabled = !permissions.canWrite;
+  const aiEnabled = getMenuAssistant() !== null;
 
   return (
     <>
@@ -416,6 +422,9 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
             <input id="dish-name" name="name" defaultValue={dish.name} required maxLength={120} />
             <label htmlFor="dish-description">Deskripsi</label>
             <textarea id="dish-description" name="description" defaultValue={dish.description ?? ""} rows={3} maxLength={1000} />
+            {aiEnabled && permissions.canWrite && (
+              <AiDescribeButton action={aiDescribeAction.bind(null, slug, dish.id)} textareaId="dish-description" />
+            )}
             <label htmlFor="dish-price">Harga dasar (Rp)</label>
             <input
               id="dish-price"
@@ -493,6 +502,12 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
             permissions={permissions}
           />
         ))}
+        {aiEnabled && permissions.canWrite && (
+          <AiSuggestions
+            suggestAction={aiSuggestAction.bind(null, slug, dish.id)}
+            addAction={addSuggestedGroupAction.bind(null, slug, dish.id)}
+          />
+        )}
         {permissions.canWrite && (
           <details className="admin-details" open={dish.groups.length === 0}>
             <summary>Tambah grup kustomisasi</summary>
