@@ -10,8 +10,8 @@ import {
 import type { CartLine, MenuItem } from "@/types/ordering";
 
 const configurableMenuItem: MenuItem = {
-  id: "test-custom-item", tenantId: "tenant_nostro_cafe", categoryId: "test", name: "Test custom item",
-  priceRupiah: 50000, artworkTone: "terracotta", imageSrc: "/test.png", imageAlt: "Test item", imageSource: "GENERATED", animationVariant: "drift", available: true,
+  id: "test-custom-item", tenantId: "tenant_nostro_cafe", categoryId: "test", section: "Foods", name: "Test custom item",
+  priceRupiah: 50000, artworkTone: "terracotta", imageSrc: "/test.png", imageAlt: "Test item", imageSource: "GENERATED", hasDishPhoto: true, animationVariant: "drift", available: true,
   modifierGroups: [
     { id: "test-base", name: "Base", helperText: "Choose one", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: "test-a", name: "A", priceDeltaRupiah: 0 }, { id: "test-b", name: "B", priceDeltaRupiah: 0 }] },
     { id: "test-size", name: "Size", helperText: "Choose one", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: "test-regular", name: "Regular", priceDeltaRupiah: 0 }, { id: "test-large", name: "Large", priceDeltaRupiah: 15000 }] },

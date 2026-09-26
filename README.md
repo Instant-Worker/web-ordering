@@ -30,7 +30,7 @@ This repository starts with product and technical decisions before application c
 
 ## Status
 
-The first customer-facing preview is implemented at `/order/nostro-cafe`. It covers guest entry, dine-in or takeaway selection, a fixture menu, dish customization, cart review, and the handoff point to Midtrans Snap.
+The first customer-facing preview is implemented at `/order/nostro-cafe`. Guests land on the menu, which covers dine-in or takeaway selection, recommended dishes, one-tap add, "goes well with" suggestions, dish customization, cart review, and the handoff point to Midtrans Snap. Guest copy is in Bahasa Indonesia by default with an English toggle (`src/lib/ordering/copy.ts`).
 
 The visible menu is marked as fixture data. Replace it with the menu Nostro sets up in Servana Studio and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
 
