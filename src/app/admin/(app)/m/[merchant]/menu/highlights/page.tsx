@@ -169,8 +169,9 @@ export default async function HighlightsPage({
           <div>
             <h2 id="judul-pasangan">Cocok dengan</h2>
             <p>
-              Kalau keranjang berisi dish dari kategori kiri, tamu ditawari dish
-              dari kategori yang dipilih. Berlaku di semua toko.
+              Buka satu kategori, lalu pilih sampai {PAIRING_SUGGEST_MAX}{" "}
+              kategori yang ditawarkan saat dish dari kategori itu ada di
+              keranjang. Berlaku di semua toko.
             </p>
           </div>
         </header>
