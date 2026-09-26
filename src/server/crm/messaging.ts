@@ -91,7 +91,8 @@ export class FakeMessageSender implements MessageSender {
 let fakeSender: FakeMessageSender | null = null;
 /** The configured sender, or null when none is configured (messages then wait in the queue). */
 export function configuredSender(env: NodeJS.ProcessEnv = process.env): MessageSender | null {
-  if (env.CRM_MESSAGE_SENDER === "fake") return (fakeSender ??= new FakeMessageSender());
+  // The fake would mark real members' messages as sent, so production never uses it.
+  if (env.CRM_MESSAGE_SENDER === "fake" && env.NODE_ENV !== "production") return (fakeSender ??= new FakeMessageSender());
   return null;
 }
 
@@ -528,6 +529,16 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
  * Turns due campaigns into messages. The segment is re-snapshotted at send time; each member's
  * message has a dedupe key, so a crash half way and a re-run never double-sends.
  */
+/**
+ * Scheduled queueing (campaigns, time-based automations) for one merchant runs in one tick at a
+ * time. Two overlapping ticks would otherwise race on the same dedupe keys. Held until the batch
+ * transaction ends; false means another tick holds it.
+ */
+async function claimMerchantMessaging(trx: CrmTx, merchantId: string): Promise<boolean> {
+  const { rows } = await sql<{ ok: boolean }>`SELECT pg_try_advisory_xact_lock(hashtext(${`crm:messaging:${merchantId}`})) AS ok`.execute(trx);
+  return rows[0]?.ok === true;
+}
+
 export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaigns: number; queued: number }> {
   const due = await db
     .selectFrom("crm_campaigns")
@@ -537,6 +548,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
     .limit(20)
     .execute();
   let queued = 0;
+  let campaigns = 0;
   for (const { id, merchant_id: merchantId } of due) {
     const campaign = await db
       .updateTable("crm_campaigns")
@@ -550,6 +562,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
     if (!template) continue;
     await refreshSegment(db, merchantId, campaign.segment_id, now);
     let after = "00000000-0000-0000-0000-000000000000";
+    let complete = true;
     for (;;) {
       const members = await db
         .selectFrom("crm_segment_members")
@@ -560,7 +573,8 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
         .limit(200)
         .execute();
       if (!members.length) break;
-      await inTransaction(db, async (trx) => {
+      const claimed = await inTransaction(db, async (trx) => {
+        if (!(await claimMerchantMessaging(trx, merchantId))) return false;
         for (const { customer_id: customerId } of members) {
           const outcome = await enqueueMessage(trx, {
             merchantId,
@@ -575,12 +589,20 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
           });
           if (outcome === "queued") queued++;
         }
+        return true;
       });
+      // Another tick is queueing for this merchant; it finishes the campaign, or the next tick resumes it.
+      if (!claimed) {
+        complete = false;
+        break;
+      }
       after = members[members.length - 1].customer_id;
     }
-    await db.updateTable("crm_campaigns").set({ status: "sent" }).where("id", "=", id).where("status", "=", "sending").execute();
+    if (!complete) continue;
+    const finished = await db.updateTable("crm_campaigns").set({ status: "sent" }).where("id", "=", id).where("status", "=", "sending").returning("id").executeTakeFirst();
+    if (finished) campaigns++;
   }
-  return { campaigns: due.length, queued };
+  return { campaigns, queued };
 }
 
 export interface CampaignGroupResult {
@@ -906,11 +928,15 @@ export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<n
       }
       for (let i = 0; i < targets.length; i += 200) {
         const batch = targets.slice(i, i + 200);
-        await inTransaction(db, async (trx) => {
+        const claimed = await inTransaction(db, async (trx) => {
+          if (!(await claimMerchantMessaging(trx, merchantId))) return false;
           for (const target of batch) {
             if ((await fire(trx, merchantId, automation, target.id, target.key, now, target.vars)) === "queued") queued++;
           }
+          return true;
         });
+        // Another tick is on this merchant; the dedupe keys let the next tick pick up what is left.
+        if (!claimed) break;
       }
     }
   }

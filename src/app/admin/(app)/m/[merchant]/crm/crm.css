@@ -18,7 +18,7 @@
   --crm-bad: var(--danger, #b3261e);
   --crm-bad-soft: var(--studio-danger-soft, #fbe5e3);
   --crm-radius: var(--studio-radius, 14px);
-  --crm-ease: var(--ease-enter, var(--studio-ease));
+  --crm-ease: var(--ease-enter);
   --crm-shadow: var(--studio-shadow-md, 0 6px 18px -8px rgb(29 28 26 / 22%));
 }
 
@@ -76,9 +76,9 @@
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background-color var(--motion-fast, 160ms) var(--crm-ease),
-    color var(--motion-fast, 160ms) var(--crm-ease),
-    transform var(--motion-fast, 160ms) var(--crm-ease);
+    background-color var(--motion-fast) var(--crm-ease),
+    color var(--motion-fast) var(--crm-ease),
+    transform var(--motion-fast) var(--crm-ease);
 }
 
 .crm-tabs a:hover {
@@ -299,7 +299,7 @@
 }
 
 .crm-table tbody tr {
-  transition: background-color var(--motion-fast, 160ms) var(--crm-ease);
+  transition: background-color var(--motion-fast) var(--crm-ease);
 }
 
 .crm-table tbody tr:hover {
@@ -646,8 +646,8 @@
   margin-bottom: 0;
   width: 100%;
   transition:
-    border-color var(--motion-fast, 160ms) var(--crm-ease),
-    box-shadow var(--motion-fast, 160ms) var(--crm-ease);
+    border-color var(--motion-fast) var(--crm-ease),
+    box-shadow var(--motion-fast) var(--crm-ease);
 }
 
 .crm .admin-form input:focus,
@@ -699,8 +699,8 @@
   font-size: 0.85rem;
   cursor: pointer;
   transition:
-    background-color var(--motion-fast, 160ms) var(--crm-ease),
-    border-color var(--motion-fast, 160ms) var(--crm-ease);
+    background-color var(--motion-fast) var(--crm-ease),
+    border-color var(--motion-fast) var(--crm-ease);
 }
 
 .crm-choices label:has(input:checked) {
@@ -796,7 +796,7 @@
   border-right: 2px solid var(--crm-muted);
   border-bottom: 2px solid var(--crm-muted);
   transform: rotate(45deg);
-  transition: transform var(--motion-base, 240ms) var(--crm-ease);
+  transition: transform var(--motion-base) var(--crm-ease);
 }
 
 .crm-details[open] > summary::after {
@@ -873,38 +873,38 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .crm-rise {
-    animation: crm-rise var(--motion-slow, 480ms) var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms));
+    animation: crm-rise var(--motion-slow) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger));
   }
 
   .crm-kpi::after {
-    animation: crm-grow-x var(--motion-travel, 640ms) var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms) + var(--motion-base, 240ms));
+    animation: crm-grow-x var(--motion-travel) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger) + var(--motion-base));
   }
 
   .crm-chart .bar {
-    animation: crm-grow-y var(--motion-travel, 640ms) var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms) / 3 + var(--motion-fast, 160ms));
+    animation: crm-grow-y var(--motion-travel) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger) / 3 + var(--motion-fast));
   }
 
   .crm-chart .line {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    animation: crm-draw var(--motion-travel, 640ms) var(--crm-ease) var(--motion-emphasis, 320ms) forwards;
+    animation: crm-draw var(--motion-travel) var(--crm-ease) var(--motion-emphasis) forwards;
   }
 
   .crm-stack > span,
   .crm-meter-fill {
-    animation: crm-grow-x var(--motion-travel, 640ms) var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms) * 2 + var(--motion-fast, 160ms));
+    animation: crm-grow-x var(--motion-travel) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 2 + var(--motion-fast));
   }
 
   .crm-ring .progress {
-    animation: crm-ring var(--motion-travel, 640ms) var(--crm-ease) var(--motion-base, 240ms) both;
+    animation: crm-ring var(--motion-travel) var(--crm-ease) var(--motion-base) both;
   }
 
   .crm-details-body {
-    animation: crm-open var(--motion-base, 240ms) var(--crm-ease);
+    animation: crm-open var(--motion-base) var(--crm-ease);
   }
 
   .crm-tabs a:active {
@@ -913,8 +913,8 @@
 
   .crm-card {
     transition:
-      transform var(--motion-base, 240ms) var(--crm-ease),
-      box-shadow var(--motion-base, 240ms) var(--crm-ease);
+      transform var(--motion-base) var(--crm-ease),
+      box-shadow var(--motion-base) var(--crm-ease);
   }
 
   a.crm-card:hover,
@@ -924,20 +924,20 @@
   }
 
   .crm .admin-saved:not(:empty) {
-    animation: crm-pop var(--motion-emphasis, 320ms) var(--crm-ease);
+    animation: crm-pop var(--motion-emphasis) var(--crm-ease);
   }
 
   .crm .admin-error:not(:empty) {
-    animation: crm-shake var(--motion-emphasis, 320ms) var(--crm-ease);
+    animation: crm-shake var(--motion-emphasis) var(--crm-ease);
   }
 
   .crm-timeline li {
-    animation: crm-rise var(--motion-emphasis, 320ms) var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms));
+    animation: crm-rise var(--motion-emphasis) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger));
   }
 
   .crm-live {
-    animation: crm-pulse var(--motion-ambient, 1600ms) var(--ease-standard, linear) infinite;
+    animation: crm-pulse var(--motion-ambient) var(--ease-standard) infinite;
   }
 }
 
@@ -1018,7 +1018,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .crm-skeleton {
-    animation: crm-shimmer var(--motion-ambient, 1600ms) linear infinite;
+    animation: crm-shimmer var(--motion-ambient) linear infinite;
   }
 }
 

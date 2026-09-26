@@ -25,6 +25,7 @@ import {
 } from "@/server/crm/messaging";
 import { computeAffinities, getRecommendations, identifySession, recordBehavior, recordOfferOutcome, saveOfferRule } from "@/server/crm/recommendations";
 import { issueMemberToken, redeemMemberToken } from "@/server/crm/members";
+import { runCrmMaintenance } from "@/server/crm/maintenance";
 import { crmOverview } from "@/server/crm/reports";
 import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
@@ -735,6 +736,40 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(overview.daily.reduce((s, d) => s + d.memberRevenue, 0)).toBe(overview.memberRevenue);
       const outstanding = await crm.selectFrom("crm_customers").select((eb) => eb.fn.sum<string>("points_balance").as("s")).where("merchant_id", "=", menu.merchantId).where("status", "=", "active").executeTakeFirstOrThrow();
       expect(overview.points.outstanding).toBe(toInt(outstanding.s));
+    });
+  });
+
+  describe("scheduler", () => {
+    it("lets two overlapping ticks run without sending or expiring anything twice", async () => {
+      const merchant = await seedMerchant(db, "jadwal");
+      const c = crmDb(db);
+      for (let i = 0; i < 40; i++) {
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133400${String(i).padStart(4, "0")}`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
+      }
+      const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(1));
+      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Halo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}, poin kamu {{poin}}.", providerTemplateName: "halo_v1" });
+      const campaignId = await saveCampaign(c, merchant.merchantId, null, { name: "Halo semua", segmentId, templateId, voucherProgramId: null, holdoutPercent: 0, attributionDays: 7 });
+      await scheduleCampaign(c, merchant.merchantId, campaignId, at(2), at(1));
+
+      // A year later the points expire in the same ticks.
+      const now = at(400);
+      const sender = new FakeMessageSender();
+      const [a, b] = await Promise.all([runCrmMaintenance(c, sender, now), runCrmMaintenance(c, sender, now)]);
+      expect(a.campaignsRun + b.campaignsRun).toBe(1);
+      expect(a.nightlyMerchants + b.nightlyMerchants).toBeGreaterThanOrEqual(1);
+      const messages = await c.selectFrom("crm_messages").select(["customer_id", "status", "to_address"]).where("campaign_id", "=", campaignId).execute();
+      expect(messages).toHaveLength(40);
+      expect(new Set(messages.map((m) => m.customer_id)).size).toBe(40);
+      expect(messages.every((m) => m.status === "sent")).toBe(true);
+      // The sender also delivers other merchants' queued messages; count only this campaign's.
+      const addresses = new Set(messages.map((m) => m.to_address));
+      const delivered = sender.sent.filter((m) => addresses.has(m.to));
+      expect(delivered).toHaveLength(40);
+      expect(new Set(delivered.map((m) => m.to)).size).toBe(40);
+      expect(await ledgerViolations(c, merchant.merchantId)).toEqual([]);
+      const balances = await c.selectFrom("crm_customers").select("points_balance").where("merchant_id", "=", merchant.merchantId).execute();
+      expect(balances.every((row) => Number(row.points_balance) === 0)).toBe(true);
     });
   });
 });
