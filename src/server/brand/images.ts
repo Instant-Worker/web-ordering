@@ -8,7 +8,7 @@ import sharp from "sharp";
  */
 
 export const BRAND_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const MAX_INPUT_PIXELS = 40_000_000;
+export const MAX_INPUT_PIXELS = 40_000_000;
 const ACCEPTED = new Set(["png", "webp", "jpeg"]);
 /** Dots across a 58 mm printer; 80 mm printers centre it. */
 export const RECEIPT_LOGO_WIDTH = 384;
@@ -26,7 +26,8 @@ export interface ProcessedBrandImage {
   height: number;
 }
 
-async function readFormat(input: Uint8Array): Promise<string> {
+/** Checks an upload is a PNG, WebP or JPG under the size limit and returns its format. */
+export async function readFormat(input: Uint8Array): Promise<string> {
   if (input.byteLength === 0) throw new BrandImageError("Pilih file gambar dulu.");
   if (input.byteLength > BRAND_IMAGE_MAX_BYTES) throw new BrandImageError("Gambar terlalu besar. Maksimal 5 MB.");
   let format: string | undefined;

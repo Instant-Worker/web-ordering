@@ -818,6 +818,33 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     await db.deleteFrom("printers").where("id", "=", both).execute();
   });
 
+  it("prints the receipt with the merchant's own template and photo", async () => {
+    // One-colour photo, 16 dots wide, as Studio's template editor stores it.
+    const photo = await db
+      .insertInto("receipt_images")
+      .values({ merchant_id: MERCHANT, source: "upload", width: 16, height: 2, raster: Buffer.from([0xff, 0x00, 0x0f, 0xf0]) })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const blocks = [
+      { id: "photo", type: "image", source: "upload", imageId: photo.id, width: "full" },
+      { id: "hi", type: "text", text: "Terima kasih, {{customer_name}}!\nMeja {{table}}", align: "center", size: "small", bold: false },
+      { id: "items", type: "items", size: "normal", showOptions: false, showNotes: true },
+      { id: "totals", type: "totals", totalSize: "large" },
+    ];
+    await db.insertInto("receipt_templates").values({ merchant_id: MERCHANT, blocks: JSON.stringify(blocks) }).execute();
+    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
+    expect(receipt.document.template).toEqual([
+      { ...blocks[0], imageId: photo.id, raster: { width: 16, height: 2, data: Buffer.from([0xff, 0x00, 0x0f, 0xf0]).toString("base64") } },
+      ...blocks.slice(1),
+    ]);
+    // The document carries the design, so the job prints the same on any device, and on a reprint later.
+    const job = await db.selectFrom("print_jobs").select("document").where("id", "=", receipt.id).executeTakeFirstOrThrow();
+    expect((job.document as { template: unknown[] }).template).toHaveLength(4);
+    data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "cancel" } }));
+    await db.deleteFrom("receipt_templates").where("merchant_id", "=", MERCHANT).execute();
+    await db.deleteFrom("receipt_images").where("merchant_id", "=", MERCHANT).execute();
+  });
+
   it("lets one printer print the customer receipt and the kitchen tickets", async () => {
     const both = randomUUID();
     const body = { name: "Kasir + dapur", role: "receipt_kitchen", driver: "epson", connection: "lan", address: "192.168.1.34:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false, opensDrawer: true };

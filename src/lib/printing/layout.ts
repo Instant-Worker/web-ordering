@@ -13,6 +13,8 @@ import type {
   TableQrDocument,
   VoidTicketDocument,
 } from "./documents";
+import { scaleRaster } from "./raster";
+import { DEFAULT_RECEIPT_TEMPLATE, fillLine, fillText, resolvedBlocks, type ResolvedTemplateBlock } from "./template";
 
 /*
  * Lays a print document out as fixed-width blocks for a thermal printer. The same blocks feed the
@@ -20,13 +22,16 @@ import type {
  * on-screen preview, so all of them show the same ticket.
  */
 
-export type TextSize = "normal" | "tall" | "large";
+/** small is Font B (about 30% more characters a line), tall is double height, large double width and height. */
+export type TextSize = "small" | "normal" | "tall" | "large";
 export type Align = "left" | "center" | "right";
 
 export type Block =
   | { type: "text"; text: string; align: Align; bold: boolean; size: TextSize }
   | { type: "rule"; char: "-" | "=" }
   | { type: "qr"; data: string; moduleSize: number }
+  /** A one-colour bitmap, `width` dots wide (a multiple of 8), rows packed 8 dots a byte, 1 = black; see raster.ts. */
+  | { type: "image"; width: number; height: number; data: string }
   | { type: "feed"; lines: number }
   | { type: "cut" };
 
@@ -39,6 +44,16 @@ export interface LayoutOptions {
 /** Characters per line in Font A: 32 on 58 mm paper, 48 on 80 mm. */
 export function columnsFor(paperWidthMm: number): number {
   return paperWidthMm >= 80 ? 48 : 32;
+}
+
+/** Characters per line in Font B: 42 on 58 mm paper, 64 on 80 mm. */
+export function smallColumnsFor(paperWidthMm: number): number {
+  return paperWidthMm >= 80 ? 64 : 42;
+}
+
+/** Printable dots per line: 384 on 58 mm paper, 576 on 80 mm, at 203 dpi. */
+export function dotsFor(paperWidthMm: number): number {
+  return paperWidthMm >= 80 ? 576 : 384;
 }
 
 const CHANNELS: Record<string, string> = {
@@ -109,8 +124,9 @@ class Sheet {
   readonly blocks: Block[] = [];
   constructor(readonly columns: number) {}
 
-  /** Columns available at a size: large text is double width. */
+  /** Columns available at a size: large text is double width, small text is Font B. */
   width(size: TextSize) {
+    if (size === "small") return this.columns >= 48 ? 64 : 42;
     return size === "large" ? Math.floor(this.columns / 2) : this.columns;
   }
 
@@ -145,6 +161,10 @@ class Sheet {
     this.blocks.push({ type: "qr", data, moduleSize });
   }
 
+  image(width: number, height: number, data: string) {
+    this.blocks.push({ type: "image", width, height, data });
+  }
+
   feed(lines = 1) {
     this.blocks.push({ type: "feed", lines });
   }
@@ -166,21 +186,27 @@ function reprintMark(sheet: Sheet, reprint: boolean) {
   if (reprint) sheet.text("*** CETAK ULANG ***", { align: "center", bold: true });
 }
 
-function receiptItems(sheet: Sheet, items: readonly ReceiptItem[]) {
+interface ItemStyle {
+  size?: TextSize;
+  showOptions?: boolean;
+  showNotes?: boolean;
+}
+
+function receiptItems(sheet: Sheet, items: readonly ReceiptItem[], style: ItemStyle = {}) {
   for (const item of items) {
     const qty = `${formatQty(item.qty)} x `;
-    sheet.row(qty + item.name, formatRupiah(item.lineTotal), { hang: qty.length });
-    optionLines(sheet, item.options, 2);
-    if (item.note) sheet.text(`* ${item.note}`, { indent: 2 });
+    sheet.row(qty + item.name, formatRupiah(item.lineTotal), { hang: qty.length, size: style.size });
+    if (style.showOptions !== false) optionLines(sheet, item.options, 2, style.showNotes !== false);
+    if (item.note && style.showNotes !== false) sheet.text(`* ${item.note}`, { indent: 2 });
   }
 }
 
-function optionLines(sheet: Sheet, options: readonly ReceiptItem[], indent: number) {
+function optionLines(sheet: Sheet, options: readonly ReceiptItem[], indent: number, notes: boolean) {
   for (const option of options) {
     const qty = option.qty === 1 ? "" : `${formatQty(option.qty)} x `;
     sheet.row(`+ ${qty}${option.name}`, option.lineTotal ? formatRupiah(option.lineTotal) : "", { indent });
-    optionLines(sheet, option.options, indent + 2);
-    if (option.note) sheet.text(`* ${option.note}`, { indent: indent + 2 });
+    optionLines(sheet, option.options, indent + 2, notes);
+    if (option.note && notes) sheet.text(`* ${option.note}`, { indent: indent + 2 });
   }
 }
 
@@ -198,30 +224,97 @@ function payments(sheet: Sheet, list: readonly DocumentPayment[]) {
   }
 }
 
+/** The values of the template variables for one receipt (template.ts lists them). */
+export function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record<string, string> {
+  const placed = formatDateTime(doc.placedAt, opts.timeZone);
+  const channel = CHANNELS[doc.channel] ?? doc.channel;
+  const itemCount = doc.items.reduce((sum, item) => sum + item.qty, 0);
+  return {
+    merchant_name: doc.merchantName,
+    store_name: doc.storeName && doc.storeName !== doc.merchantName ? doc.storeName : "",
+    store_address: doc.address ?? "",
+    store_phone: doc.phone ?? "",
+    header_text: doc.headerText ?? "",
+    tagline: doc.tagline ?? "",
+    footer: doc.footer ?? "",
+    order_no: doc.orderNo,
+    queue_number: doc.queueNumber ?? "",
+    datetime: placed,
+    date: placed.slice(0, 10),
+    time: placed.slice(11),
+    channel: doc.tableCode ? `${channel} · Meja ${doc.tableCode}` : channel,
+    table: doc.tableCode ?? "",
+    customer_name: doc.customerName ?? "",
+    cashier: doc.cashier ?? "",
+    item_count: itemCount ? formatQty(itemCount) : "",
+    grand_total: formatRupiah(doc.grandTotal),
+    instagram: doc.instagram ?? "",
+    tiktok: doc.tiktok ?? "",
+    whatsapp: doc.whatsapp ?? "",
+    website: doc.website ?? "",
+  };
+}
+
+const IMAGE_WIDTH = { small: 0.5, medium: 0.75, full: 1 } as const;
+const QR_MODULE = { small: 4, medium: 6, large: 8 } as const;
+
+/**
+ * Lays a receipt out from its template (ADR-026), or from the default template when the document has
+ * none. A reprint is marked just under the header: before the first divider, row or item list.
+ */
 function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
-  storeHeader(sheet, doc);
-  reprintMark(sheet, doc.reprint);
-  sheet.rule();
-  sheet.row(`No ${doc.orderNo}`, formatDateTime(doc.placedAt, opts.timeZone));
-  if (doc.queueNumber) sheet.text(`Antrean ${doc.queueNumber}`, { bold: true, size: "tall" });
-  sheet.text(doc.tableCode ? `${CHANNELS[doc.channel] ?? doc.channel} · Meja ${doc.tableCode}` : (CHANNELS[doc.channel] ?? doc.channel));
-  if (doc.customerName) sheet.text(`Nama: ${doc.customerName}`);
-  if (doc.cashier) sheet.text(`Kasir: ${doc.cashier}`);
-  sheet.rule();
-  receiptItems(sheet, doc.items);
-  sheet.rule();
-  sheet.row("Subtotal", formatRupiah(doc.subtotal));
-  adjustments(sheet, doc.discounts, doc.charges);
-  if (doc.roundingAmount) sheet.row("Pembulatan", formatRupiah(doc.roundingAmount));
-  sheet.row("TOTAL", formatRupiah(doc.grandTotal), { bold: true, size: "tall" });
-  if (doc.payments.length) {
-    sheet.rule();
-    payments(sheet, doc.payments);
-  }
-  if (doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
-  sheet.rule();
-  if (doc.instagram) sheet.text(`IG @${doc.instagram}`, { align: "center" });
-  if (doc.footer) sheet.text(doc.footer, { align: "center" });
+  const blocks: readonly ResolvedTemplateBlock[] =
+    resolvedBlocks(doc.template) ?? DEFAULT_RECEIPT_TEMPLATE.filter((b): b is Exclude<typeof b, { type: "image" }> => b.type !== "image");
+  const values = receiptValues(doc, opts);
+  const hasPayments = blocks.some((b) => b.type === "payments");
+  const markAt = blocks.findIndex((b) => b.type === "divider" || b.type === "row" || b.type === "items");
+  blocks.forEach((block, index) => {
+    if (index === Math.max(markAt, 0)) reprintMark(sheet, doc.reprint);
+    switch (block.type) {
+      case "image": {
+        const raster = scaleRaster(block.raster, Math.min(dotsFor(opts.paperWidthMm), 384) * IMAGE_WIDTH[block.width]);
+        sheet.image(raster.width, raster.height, raster.data);
+        break;
+      }
+      case "text":
+        for (const line of fillText(block.text, values)) sheet.text(line, { align: block.align, bold: block.bold, size: block.size });
+        break;
+      case "row": {
+        const left = fillLine(block.left, values);
+        const right = fillLine(block.right, values);
+        if (left === null && right === null) break;
+        if (!left?.trim() && !right?.trim()) break;
+        sheet.row(left ?? "", right ?? "", { bold: block.bold, size: block.size });
+        break;
+      }
+      case "divider":
+        if (block.style === "blank") sheet.feed(1);
+        else sheet.rule(block.style === "double" ? "=" : "-");
+        break;
+      case "items":
+        receiptItems(sheet, doc.items, { size: block.size, showOptions: block.showOptions, showNotes: block.showNotes });
+        break;
+      case "totals":
+        sheet.row("Subtotal", formatRupiah(doc.subtotal));
+        adjustments(sheet, doc.discounts, doc.charges);
+        if (doc.roundingAmount) sheet.row("Pembulatan", formatRupiah(doc.roundingAmount));
+        sheet.row("TOTAL", formatRupiah(doc.grandTotal), { bold: true, size: block.totalSize });
+        if (!hasPayments && doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
+        break;
+      case "payments":
+        if (doc.payments.length) {
+          sheet.rule();
+          payments(sheet, doc.payments);
+        }
+        if (doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
+        break;
+      case "qr": {
+        const data = fillText(block.data, values).join(" ").trim();
+        if (data) sheet.qr(data, opts.paperWidthMm >= 80 ? QR_MODULE[block.size] + 1 : QR_MODULE[block.size]);
+        break;
+      }
+    }
+  });
   sheet.cut();
 }
 
@@ -373,6 +466,10 @@ export function renderText(blocks: readonly Block[], paperWidthMm: number): stri
     else if (block.type === "feed") for (let i = 0; i < block.lines; i++) lines.push("");
     else if (block.type === "qr") lines.push(`[QR ${block.data}]`);
     else if (block.type === "cut") lines.push("~~ potong ~~");
+    else if (block.type === "image") {
+      const label = `[gambar ${block.width}x${block.height}]`;
+      lines.push(" ".repeat(Math.max(Math.floor((columns - label.length) / 2), 0)) + label);
+    }
     else {
       // Large text is double width: shown with a space after each character.
       const text = block.size === "large" ? block.text.split("").join(" ") : block.text;

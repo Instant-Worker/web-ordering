@@ -8,6 +8,7 @@ import {
   Palette,
   Percent,
   QrCode,
+  Receipt,
   Rocket,
   SlidersHorizontal,
   Store,
@@ -27,6 +28,7 @@ const ICONS = {
   charges: Percent,
   brand: Palette,
   staff: UserCog,
+  receipt: Receipt,
   home: LayoutGrid,
   crm: Users,
 } as const;

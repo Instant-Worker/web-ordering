@@ -9,6 +9,7 @@ import { getOrder, type OrderItemView, type OrderView } from "./orders";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
 import { getBrand } from "@/server/brand/read";
+import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
@@ -185,6 +186,10 @@ async function header(ctx: CounterContext) {
     logoUrl: brand?.receiptLogoUrl ?? null,
     headerText: brand?.receiptHeader ?? null,
     instagram: brand?.instagram ?? null,
+    tagline: brand?.tagline ?? null,
+    tiktok: brand?.tiktok ?? null,
+    whatsapp: brand?.whatsapp ? `0${brand.whatsapp.slice(2)}` : null,
+    website: brand?.websiteUrl ? brand.websiteUrl.replace(/^https:\/\//, "").replace(/\/$/, "") : null,
   };
 }
 
@@ -221,9 +226,14 @@ async function cashierName(db: Kysely<DB>, membershipId: string | null): Promise
 
 async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: boolean) {
   const names = await paymentNames(ctx.db);
+  const store = await header(ctx);
+  // The merchant's receipt design travels with the job, so a reprint looks like the paper it replaces.
+  const { blocks } = await getReceiptTemplate(ctx.db, ctx.device.merchantId);
+  const template = await resolveReceiptTemplate(ctx.db, ctx.device.merchantId, blocks, store.logoUrl);
   return {
     kind: "receipt",
-    ...(await header(ctx)),
+    ...store,
+    template,
     reprint,
     orderNo: order.orderNo,
     queueNumber: order.queueNumber,

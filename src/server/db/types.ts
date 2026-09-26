@@ -1200,6 +1200,27 @@ export interface RateEvents {
   subject: string;
 }
 
+export interface ReceiptImages {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  height: number;
+  id: Generated<string>;
+  merchant_id: string;
+  raster: Buffer;
+  source: string;
+  source_url: string | null;
+  width: number;
+}
+
+export interface ReceiptTemplates {
+  blocks: Json;
+  kind: Generated<string>;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+  version: Generated<number>;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -1547,6 +1568,8 @@ export interface DB {
   promotion_stores: PromotionStores;
   promotions: Promotions;
   rate_events: RateEvents;
+  receipt_images: ReceiptImages;
+  receipt_templates: ReceiptTemplates;
   refund_items: RefundItems;
   refunds: Refunds;
   role_permissions: RolePermissions;

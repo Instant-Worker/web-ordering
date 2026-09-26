@@ -128,6 +128,8 @@ ADR-022 has the reasons, `src/lib/printing` the code the app uses, and `docs/COU
 
 `printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer }, document }`. The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
 
+A receipt's `document.template` carries the merchant's receipt design from Servana Studio (ADR-026), with its images as one-colour rasters, so the job prints the same on any device and on a reprint. The layout reads it with `resolvedBlocks` in `src/lib/printing/template.ts` and falls back to the default design when it is missing or does not check out.
+
 | Driver | Connections | SDK in the Android shell |
 | --- | --- | --- |
 | `escpos` | `bluetooth`, `lan`, `usb` | Raw ESC/POS: Xprinter, Rongta, Gprinter, Panda and other generic printers |

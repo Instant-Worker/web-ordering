@@ -13,8 +13,13 @@ export interface StoreHeader {
   headerText?: string | null;
   /** Instagram handle without the @, printed above the footer. */
   instagram?: string | null;
-  /** One-colour receipt logo, already sized for 58 mm paper. Printing it is up to the driver. */
+  /** One-colour receipt logo, already sized for 58 mm paper. Receipts print it through their template. */
   logoUrl?: string | null;
+  tagline?: string | null;
+  tiktok?: string | null;
+  /** As people dial it, e.g. 0812-3456-7890. */
+  whatsapp?: string | null;
+  website?: string | null;
 }
 
 export interface ReceiptItem {
@@ -72,6 +77,11 @@ export interface ReceiptDocument extends StoreHeader {
   payments: DocumentPayment[];
   paidTotal: number;
   outstanding: number;
+  /**
+   * The merchant's receipt template with its images (template.ts, ADR-026). Absent on receipts printed
+   * before templates existed; those print with the default template.
+   */
+  template?: unknown;
 }
 
 export interface KitchenTicketDocument {
