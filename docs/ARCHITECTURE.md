@@ -35,7 +35,7 @@ Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the dat
 | `menu` | Dishes, categories and multi-level customizations managed in Servana Studio; enforce min/max selection rules. |
 | `ordering` | Cart validation, IDR pricing, charge rules, order status, and the jobs that push orders to the POS. |
 | `payments` | Provider-neutral payments, checkout sessions, server-side payment verification, refunds/manual review. |
-| `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. |
+| `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. Lives in `src/server/pos` (neutral contract, flattening, push jobs) and `src/server/pos/esb`. |
 | `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. |
 | `operations` | Audit trail, reconciliation, alerts, support tools, and retries. |
 

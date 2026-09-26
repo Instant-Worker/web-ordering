@@ -1,0 +1,165 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { EsbPosAdapter } from "@/server/pos/esb/adapter";
+import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
+import { MAX_ATTEMPTS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const ids = { merchant: "", store: "", integration: "", pizza: "", cola: "", option: "" };
+  let orderSeq = 0;
+
+  async function paidOrder(paymentStatus = "paid") {
+    const order = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: ids.merchant,
+        store_id: ids.store,
+        channel: "takeaway",
+        business_date: "2026-09-26",
+        order_no: `W-${++orderSeq}`,
+        subtotal: 125000,
+        grand_total: 125000,
+        status: "placed",
+        payment_status: paymentStatus,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const top = await db
+      .insertInto("order_items")
+      .values({ order_id: order.id, dish_id: ids.pizza, name_snapshot: "Pizza Bundle", unit_price: 120000, qty: 1, line_total: 120000 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("order_items")
+      .values({
+        order_id: order.id,
+        parent_order_item_id: top.id,
+        customization_option_id: ids.option,
+        depth: 1,
+        dish_id: ids.cola,
+        name_snapshot: "Coca Cola",
+        unit_price: 5000,
+        qty: 1,
+        line_total: 5000,
+      })
+      .execute();
+    return order.id;
+  }
+
+  const job = (id: string) => db.selectFrom("integration_jobs").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+  const orderStatus = async (id: string) =>
+    (await db.selectFrom("orders").select("status").where("id", "=", id).executeTakeFirstOrThrow()).status;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    ids.merchant = (await db.insertInto("merchants").values({ name: "Nostro", slug: "nostro" }).returning("id").executeTakeFirstOrThrow()).id;
+    ids.store = (await db.insertInto("stores").values({ merchant_id: ids.merchant, code: "TEBET", name: "Tebet" }).returning("id").executeTakeFirstOrThrow()).id;
+    ids.integration = (await db.insertInto("integrations").values({ merchant_id: ids.merchant, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow()).id;
+    const [pizza, cola] = await db
+      .insertInto("dishes")
+      .values([
+        { merchant_id: ids.merchant, name: "Pizza Bundle", base_price: 120000 },
+        { merchant_id: ids.merchant, name: "Coca Cola", base_price: 15000 },
+      ])
+      .returning("id")
+      .execute();
+    ids.pizza = pizza.id;
+    ids.cola = cola.id;
+    const group = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: ids.merchant, parent_dish_id: ids.pizza, name: "Minuman" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.option = (await db
+      .insertInto("customization_options")
+      .values({ merchant_id: ids.merchant, group_id: group.id, child_dish_id: ids.cola, price_delta: 5000 })
+      .returning("id")
+      .executeTakeFirstOrThrow()).id;
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: ids.integration, entity_type: "store", entity_id: ids.store, external_code: "NOSTRO-TEBET" },
+        { integration_id: ids.integration, entity_type: "dish", entity_id: ids.pizza, external_code: "P01" },
+        { integration_id: ids.integration, entity_type: "customization_option", entity_id: ids.option, external_code: "C01" },
+      ])
+      .execute();
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("pushes a paid order once and marks it sent_to_pos", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport))).toBe("succeeded");
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport))).toBe("skipped");
+
+    expect(await job(jobId)).toMatchObject({ status: "succeeded", attempts: 1, external_ref: "ESB-00001" });
+    expect(await orderStatus(orderId)).toBe("sent_to_pos");
+    expect(transport.requests).toHaveLength(1);
+    expect(transport.requests[0].body).toMatchObject({ branchCode: "NOSTRO-TEBET", items: [{ menuCode: "P01", extras: [{ menuCode: "C01" }] }] });
+  });
+
+  it("does not queue an unpaid order", async () => {
+    await expect(enqueueOrderPush(db, await paidOrder("pending"))).rejects.toThrow("after payment");
+  });
+
+  it("retries with backoff, then gives up and marks the order pos_failed without touching payment", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const transport = new FixtureEsbTransport().failNext(...Array.from({ length: MAX_ATTEMPTS }, () => ({ status: 503, body: null })));
+    const adapter = new EsbPosAdapter(transport);
+
+    let now = new Date();
+    expect(await runOrderPushJob(db, jobId, adapter, now)).toBe("retry");
+    expect(await runOrderPushJob(db, jobId, adapter, now)).toBe("skipped"); // not due yet
+    expect(await duePushJobs(db, now)).not.toContain(jobId);
+
+    for (let attempt = 2; attempt <= MAX_ATTEMPTS; attempt++) {
+      now = new Date((await job(jobId)).next_run_at);
+      expect(await runOrderPushJob(db, jobId, adapter, now)).toBe(attempt < MAX_ATTEMPTS ? "retry" : "dead");
+    }
+
+    expect(await job(jobId)).toMatchObject({ status: "dead", attempts: MAX_ATTEMPTS, last_error: "ESB replied 503 to POST /oms/orders" });
+    const order = await db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+    expect(order).toEqual({ status: "pos_failed", payment_status: "paid" });
+  });
+
+  it("fails at once when a dish has no ESB code, and succeeds after staff add it", async () => {
+    const orderId = await paidOrder();
+    await db.deleteFrom("external_mappings").where("entity_type", "=", "dish").execute();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const adapter = new EsbPosAdapter(new FixtureEsbTransport());
+
+    expect(await runOrderPushJob(db, jobId, adapter)).toBe("dead");
+    expect((await job(jobId)).last_error).toContain('dish "Pizza Bundle"');
+    expect(await orderStatus(orderId)).toBe("pos_failed");
+
+    await db
+      .insertInto("external_mappings")
+      .values({ integration_id: ids.integration, entity_type: "dish", entity_id: ids.pizza, external_code: "P01" })
+      .execute();
+    const retryJob = (await enqueueOrderPush(db, orderId))!;
+    expect(retryJob).not.toBe(jobId);
+    expect(await runOrderPushJob(db, retryJob, adapter)).toBe("succeeded");
+    expect(await orderStatus(orderId)).toBe("sent_to_pos");
+  });
+});
