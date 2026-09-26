@@ -17,6 +17,10 @@ const id = {
     DINE_IN: "Makan di sini",
     TAKEAWAY: "Bawa pulang",
   } satisfies Record<ServiceMode, string>,
+  serviceModeShort: {
+    DINE_IN: "Dine in",
+    TAKEAWAY: "Takeaway",
+  } satisfies Record<ServiceMode, string>,
   serviceModeLabel: "Cara pesan",
   searchLabel: "Cari menu",
   searchPlaceholder: "Cari kopi, pasta, croissant…",
@@ -122,6 +126,10 @@ const en: OrderingCopy = {
   languageName: "English",
   switchLanguage: "Ganti ke Bahasa Indonesia",
   serviceMode: {
+    DINE_IN: "Dine in",
+    TAKEAWAY: "Takeaway",
+  },
+  serviceModeShort: {
     DINE_IN: "Dine in",
     TAKEAWAY: "Takeaway",
   },

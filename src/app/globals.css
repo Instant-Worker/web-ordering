@@ -285,6 +285,10 @@ p {
   padding: 8px 16px 2px;
 }
 
+.menu-service .service-switch {
+  width: fit-content;
+}
+
 .service-switch {
   padding: 4px;
   display: grid;
@@ -297,6 +301,11 @@ p {
 
 .service-switch__option {
   min-height: 40px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   border: 0;
   border-radius: 10px;
   color: var(--tenant-muted-ink);
@@ -307,7 +316,7 @@ p {
 }
 
 .service-switch__option--active {
-  color: var(--tenant-ink);
+  color: var(--tenant-primary-strong);
   background: white;
   box-shadow: 0 2px 8px rgb(49 36 27 / 12%);
 }

@@ -1,8 +1,8 @@
 "use client";
 
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed } from "lucide-react";
 import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
-import type { MenuItem, MenuSnapshot } from "@/types/ordering";
+import type { MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 
@@ -21,24 +21,35 @@ export function LanguageToggle() {
   );
 }
 
+const serviceModeIcons: Record<ServiceMode, typeof ShoppingBag> = {
+  DINE_IN: UtensilsCrossed,
+  TAKEAWAY: ShoppingBag,
+};
+
 export function ServiceModeSwitch() {
   const { tenant, cart, setServiceMode, copy } = useOrder();
   if (tenant.serviceModes.length < 2) return null;
 
   return (
     <div className="service-switch" role="radiogroup" aria-label={copy.serviceModeLabel}>
-      {tenant.serviceModes.map((serviceMode) => (
-        <button
-          key={serviceMode}
-          type="button"
-          role="radio"
-          aria-checked={cart.serviceMode === serviceMode}
-          className={cart.serviceMode === serviceMode ? "service-switch__option service-switch__option--active" : "service-switch__option"}
-          onClick={() => setServiceMode(serviceMode)}
-        >
-          {copy.serviceMode[serviceMode]}
-        </button>
-      ))}
+      {tenant.serviceModes.map((serviceMode) => {
+        const Icon = serviceModeIcons[serviceMode];
+        return (
+          <button
+            key={serviceMode}
+            type="button"
+            role="radio"
+            aria-checked={cart.serviceMode === serviceMode}
+            aria-label={copy.serviceMode[serviceMode]}
+            title={copy.serviceMode[serviceMode]}
+            className={cart.serviceMode === serviceMode ? "service-switch__option service-switch__option--active" : "service-switch__option"}
+            onClick={() => setServiceMode(serviceMode)}
+          >
+            <Icon size={17} aria-hidden="true" />
+            <span aria-hidden="true">{copy.serviceModeShort[serviceMode]}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
