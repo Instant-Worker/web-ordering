@@ -1776,3 +1776,279 @@ details[open] > :not(summary) {
   border-top: 1px solid var(--studio-border);
   font-weight: 750;
 }
+
+/* ---------------------------------------------------------------- mobile nav edge fade */
+
+@media (max-width: 959px) {
+  /* The row scrolls sideways; the fade says there is more past the edge. */
+  .studio-nav ul {
+    padding-inline: 12px;
+    margin-inline: -12px;
+    mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 28px), transparent);
+  }
+}
+
+/* Cards in one row stretch to the tallest; keep the head at the top instead of centring it in spare space. */
+.studio-channel {
+  align-content: start;
+}
+
+/* ---------------------------------------------------------------- menu toolbar and add sheet */
+
+.studio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 16px;
+}
+
+.studio-toolbar .admin-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.studio-add-sheet {
+  margin-bottom: 20px;
+}
+
+.studio-add-sheet > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.studio-add-sheet > summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-add-sheet > summary svg {
+  transition: transform var(--studio-medium) var(--studio-ease);
+}
+
+.studio-add-sheet[open] > summary svg {
+  transform: rotate(45deg);
+}
+
+.studio-add-sheet[open] > .admin-panel {
+  margin-top: 12px;
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+/* ---------------------------------------------------------------- store scope */
+
+.studio-scope {
+  display: flex;
+  max-width: 100%;
+  margin-bottom: 20px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+}
+
+.studio-scope a {
+  flex: none;
+  text-decoration: none;
+}
+
+.studio-scope a span {
+  white-space: nowrap;
+}
+
+.studio-scope a:hover span {
+  color: var(--studio-ink);
+}
+
+.studio-scope a[aria-current="page"] span {
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  box-shadow: var(--studio-shadow-sm);
+  animation: studio-pop var(--studio-medium) var(--studio-ease);
+}
+
+.studio-scope a:focus-visible {
+  outline: none;
+}
+
+.studio-scope a:focus-visible span {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+}
+
+/* ---------------------------------------------------------------- featured dishes */
+
+.studio-featured {
+  display: grid;
+  gap: 16px;
+}
+
+.studio-featured-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-featured-list > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-featured-list > li:first-child {
+  border-color: color-mix(in srgb, var(--studio-accent) 45%, var(--studio-border));
+  background: linear-gradient(90deg, var(--studio-accent-soft), var(--studio-surface) 60%);
+}
+
+.studio-featured-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-featured-name strong,
+.studio-featured-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-featured-name small {
+  color: var(--studio-muted);
+}
+
+.studio-featured-add label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.studio-featured-matches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-featured-matches button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px dashed var(--studio-border-strong);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition:
+    background var(--studio-fast) var(--studio-ease),
+    border-color var(--studio-fast) var(--studio-ease),
+    transform var(--studio-fast) var(--studio-ease);
+}
+
+.studio-featured-matches button:hover {
+  border-style: solid;
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+}
+
+.studio-featured-matches button:active {
+  transform: scale(0.97);
+}
+
+.studio-featured-matches button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-featured-matches small {
+  color: var(--studio-muted);
+}
+
+/* ---------------------------------------------------------------- pairings */
+
+.studio-pairings {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-pairings details {
+  padding: 14px 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-pairings summary .admin-muted,
+.studio-pairing-summary {
+  margin-left: auto;
+  font-size: 0.88rem;
+  text-align: right;
+}
+
+.studio-pairing-summary {
+  color: var(--studio-primary-strong);
+  font-weight: 600;
+}
+
+.studio-pairing {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.studio-pairing fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------------------------------------------------------------- category schedules */
+
+.studio-schedule-list {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-schedule-list summary .admin-muted {
+  margin-left: auto;
+  font-size: 0.88rem;
+  text-align: right;
+}
+
+.studio-schedule-list details[open] > :not(summary) {
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+/* ---------------------------------------------------------------- sign-in brand mark */
+
+.studio-auth-mark {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  font-size: 1.4rem;
+  font-weight: 800;
+  box-shadow: var(--studio-shadow-md);
+  animation: studio-pop var(--studio-slow) var(--studio-ease) both;
+}
+
+.studio-auth-card {
+  animation: studio-rise var(--studio-slow) var(--studio-ease) both;
+}
