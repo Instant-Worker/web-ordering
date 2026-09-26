@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getMenuAssistant } from "@/server/ai/anthropic";
+import { consumeRate } from "@/server/limits";
 import {
   MENU_FILES_MAX,
   MENU_FILES_MAX_BYTES,
   MENU_FILE_TYPES,
+  AI_LIMIT_MESSAGE,
   MenuAssistantError,
   type MenuFile,
   type MenuFileType,
@@ -36,7 +38,8 @@ async function requireMenuWriter(slug: string) {
 }
 
 export async function extractMenuAction(slug: string, _prev: ExtractState, formData: FormData): Promise<ExtractState> {
-  if (!(await requireMenuWriter(slug))) return { error: "Akun Anda tidak punya izin mengubah menu." };
+  const writer = await requireMenuWriter(slug);
+  if (!writer) return { error: "Akun Anda tidak punya izin mengubah menu." };
   const assistant = getMenuAssistant();
   if (!assistant) return { error: "AI belum aktif di server ini. Masukkan menu secara manual." };
 
@@ -52,6 +55,7 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
   const files: MenuFile[] = await Promise.all(
     uploads.map(async (file) => ({ mediaType: file.type as MenuFileType, data: Buffer.from(await file.arrayBuffer()) })),
   );
+  if (!(await consumeRate(getDb(), "ai_merchant", writer.actor.merchantId))) return { error: AI_LIMIT_MESSAGE };
   let raw: unknown;
   try {
     raw = await assistant.extractMenu(files);
