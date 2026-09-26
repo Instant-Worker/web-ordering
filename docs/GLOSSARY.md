@@ -55,6 +55,10 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | payment method | metode bayar | A system method (QRIS, GoPay, a virtual account, cash) that a merchant enables and a store can narrow. | `payment_methods`, `merchant_payment_methods`, `store_payment_methods` | |
 | charge rule | aturan biaya | Tax or service charge, with its order of calculation, set per merchant and overridable per store. | `charge_rules` | |
 | refund | refund | Money returned against a payment, optionally per order item. | `refunds`, `refund_items` | |
+| kitchen status | status dapur | Where one order item is in the kitchen: `queued`, `preparing`, `ready`, `served` or `cancelled`. | `order_items.kitchen_status` | |
+| cashier shift | shift kasir | One cashier's session on a Counter device, from opening cash to the counted drawer. | `cashier_shifts` | |
+| daily close | tutup hari | The locked end-of-day report for one store and business date. Closing again writes a new version. | `daily_closings` | Z-report, EOD |
+| offline sync | sinkron offline | Counter replaying rows it wrote without a connection, using ids it generated itself. | `device_sync_runs` | |
 
 ## Integrations
 
