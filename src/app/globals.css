@@ -253,6 +253,7 @@ p {
 }
 
 .language-toggle {
+  position: relative;
   min-height: 44px;
   padding: 4px;
   display: inline-flex;
@@ -268,17 +269,35 @@ p {
 }
 
 .language-toggle span {
-  min-width: 32px;
-  padding: 7px 8px;
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  padding: 7px 0;
   border-radius: 999px;
   color: var(--tenant-muted-ink);
   text-align: center;
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+  transition: color 220ms ease;
+}
+
+/* The dark thumb slides between ID and EN. */
+.language-toggle::before {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: 34px;
+  content: "";
+  border-radius: 999px;
+  background: var(--tenant-primary-strong);
+  transition: transform 280ms cubic-bezier(.3,.9,.3,1.15);
+}
+
+.language-toggle[data-locale="en"]::before {
+  transform: translateX(36px);
 }
 
 .language-toggle .language-toggle__active {
   color: white;
-  background: var(--tenant-primary-strong);
 }
 
 .menu-header__meta {
@@ -322,8 +341,20 @@ button.service-chip::after {
   content: "";
 }
 
+.service-chip__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  animation: chip-swap 260ms cubic-bezier(.2,.85,.25,1);
+}
+
 .service-chip__swap {
   opacity: 0.7;
+  transition: transform 300ms ease;
+}
+
+button.service-chip:active .service-chip__swap {
+  transform: rotate(180deg);
 }
 
 .menu-sticky {
@@ -401,11 +432,11 @@ button.service-chip::after {
 }
 
 .category-pill {
+  position: relative;
   min-height: 44px;
   padding: 0 12px;
   white-space: nowrap;
   border: 0;
-  border-bottom: 3px solid transparent;
   color: var(--tenant-muted-ink);
   background: transparent;
   font-size: 0.86rem;
@@ -416,9 +447,25 @@ button.service-chip::after {
 
 .category-pill:hover { color: var(--tenant-ink); }
 
+.category-pill::after {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 3px;
+  content: "";
+  border-radius: 3px 3px 0 0;
+  background: var(--tenant-primary);
+  transform: scaleX(0);
+  transition: transform 260ms cubic-bezier(.3,.9,.3,1);
+}
+
 .category-pill--active {
   color: var(--tenant-primary-strong);
-  border-bottom-color: var(--tenant-primary);
+}
+
+.category-pill--active::after {
+  transform: scaleX(1);
 }
 
 .featured-section {
@@ -441,16 +488,23 @@ button.service-chip::after {
   letter-spacing: -0.03em;
 }
 
+/* Small and quiet on purpose; the 44px box keeps it easy to tap. */
 .motion-toggle {
   width: 44px;
   height: 44px;
+  margin-right: -12px;
   display: grid;
   place-items: center;
   border: 0;
   border-radius: 50%;
-  color: var(--tenant-primary-strong);
-  background: color-mix(in srgb, var(--tenant-primary) 9%, white);
+  color: #8b837c;
+  background: transparent;
   cursor: pointer;
+  transition: color var(--motion-fast) ease;
+}
+
+.motion-toggle:hover {
+  color: var(--tenant-primary-strong);
 }
 
 .featured-rail {
@@ -709,6 +763,11 @@ button.service-chip::after {
 
 .dish-stepper button:hover {
   background: rgb(255 255 255 / 12%);
+}
+
+.dish-stepper__count {
+  display: block;
+  animation: count-pop 240ms cubic-bezier(.2,.9,.25,1.4);
 }
 
 .dish-stepper > span {
@@ -1722,6 +1781,18 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .success-screen--empty h1 { margin-top: 15px; }
 .success-screen--empty p { max-width: 330px; margin: 12px 0 26px; color: var(--tenant-muted-ink); }
 
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fade-in-soft { from { opacity: 0; } to { opacity: 1; } }
+@keyframes count-pop { 0% { transform: translateY(-40%) scale(.7); opacity: 0; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
+@keyframes chip-swap { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+/* Uses translate/scale, not transform, so the docks keep their translateX(-50%) centring. */
+@keyframes dock-in { from { opacity: 0; translate: 0 24px; scale: .97; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes sheet-out { from { transform: translateY(0); opacity: 1; } to { transform: translateY(40px); opacity: 0; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes nudge-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes line-out { from { opacity: 1; transform: translateX(0); max-height: 240px; } to { opacity: 0; transform: translateX(-24px); max-height: 0; padding-top: 0; padding-bottom: 0; } }
+@keyframes hero-settle { from { transform: scale(1.08); } to { transform: scale(1); } }
 @keyframes cart-bump { 0% { transform: scale(1); } 40% { transform: scale(1.14); } 100% { transform: scale(1); } }
 @keyframes stepper-in { from { opacity: .6; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
 @keyframes nudge-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -1740,6 +1811,127 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 @keyframes sheet-in {
   from { transform: translateY(18px) scale(.992); opacity: 0.7; }
   to { transform: translateY(0); opacity: 1; }
+}
+
+/* Motion: entrances and exits that tell guests what just changed. */
+
+.menu-header,
+.menu-sticky {
+  animation: fade-in-soft 320ms ease-out both;
+}
+
+.featured-section__heading,
+.featured-card {
+  animation: rise-in 420ms cubic-bezier(.2,.8,.25,1) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 80ms);
+}
+
+.menu-results .dish-row {
+  animation: rise-in 300ms cubic-bezier(.2,.8,.25,1) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+
+.dish-row--in-cart::before {
+  transform-origin: center;
+  animation: bar-grow 260ms cubic-bezier(.2,.85,.25,1);
+}
+
+.cart-bar-wrap {
+  animation: dock-in 340ms cubic-bezier(.2,.85,.25,1.1);
+}
+
+.fly-to-cart {
+  position: fixed;
+  z-index: 400;
+  pointer-events: none;
+  border: 2px solid white;
+  border-radius: 50%;
+  background-color: var(--tenant-primary, #b44e2b);
+  background-position: center;
+  background-size: cover;
+  box-shadow: 0 8px 20px rgb(43 30 22 / 28%);
+}
+
+.animated-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-backdrop--closing {
+  animation: fade-out 220ms ease-in forwards;
+}
+
+.item-sheet--closing {
+  animation: sheet-out 220ms cubic-bezier(.4,0,.7,.2) forwards;
+}
+
+.item-sheet .preview-artwork--hero > img {
+  animation: hero-settle 700ms cubic-bezier(.2,.8,.25,1);
+}
+
+.item-sheet__header,
+.item-sheet__description,
+.item-sheet .modifier-group,
+.item-sheet .note-field {
+  animation: rise-in 360ms cubic-bezier(.2,.8,.25,1) both;
+  animation-delay: 90ms;
+}
+
+.pairing-nudge--closing {
+  animation: nudge-out 180ms ease-in forwards;
+}
+
+.pairing-card {
+  animation: rise-in 380ms cubic-bezier(.2,.8,.25,1) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 120ms);
+}
+
+.cart-line {
+  overflow: hidden;
+  animation: rise-in 360ms cubic-bezier(.2,.8,.25,1) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+.cart-line--removing {
+  animation: line-out 240ms ease-in forwards;
+}
+
+.cart-paper,
+.cart-summary,
+.checkout-section,
+.success-card div {
+  animation: rise-in 400ms cubic-bezier(.2,.8,.25,1) both;
+}
+
+.cart-summary { animation-delay: 120ms; }
+.checkout-section + .checkout-section { animation-delay: 110ms; }
+.success-card div:nth-child(1) { animation-delay: 260ms; }
+.success-card div:nth-child(2) { animation-delay: 330ms; }
+.success-card div:nth-child(3) { animation-delay: 400ms; }
+
+.payment-option {
+  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease, transform 160ms ease;
+}
+
+.payment-option:has(input:checked) {
+  transform: translateY(-1px);
+}
+
+.checkout-dock,
+.payment-dock {
+  animation: dock-in 360ms cubic-bezier(.2,.85,.25,1.1) both;
+  animation-delay: 150ms;
+}
+
+/* Rows fade up as they scroll in, where the browser supports scroll-driven animation. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .menu-category .dish-row,
+    .menu-category__heading {
+      animation: rise-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
+  }
 }
 
 @media (min-width: 620px) {
@@ -1785,6 +1977,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

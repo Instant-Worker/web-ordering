@@ -287,17 +287,34 @@ export interface DishImages {
 
 export interface EffectiveStoreSettings {
   accept_mode: string | null;
+  accept_timeout_min: number | null;
   allow_guest: boolean | null;
+  allow_item_notes: boolean | null;
   business_day_cutoff: string | null;
+  customer_can_cancel: boolean | null;
+  default_prep_min: number | null;
   is_paused: boolean | null;
+  last_order_before_close_min: number | null;
   max_modifier_depth: number | null;
+  max_orders_per_slot: number | null;
+  max_qty_per_item: number | null;
+  notify_sound: boolean | null;
   order_number_mode: string | null;
+  paused_until: Timestamp | null;
   payment_timeout_min: number | null;
   queue_prefix: string | null;
   queue_reset: string | null;
+  queue_start: number | null;
+  receipt_channel: string | null;
+  receipt_footer: string | null;
+  require_email: boolean | null;
+  require_name: boolean | null;
+  require_otp: boolean | null;
   require_phone: boolean | null;
+  slot_min: number | null;
   sold_out_display: string | null;
   store_id: string | null;
+  tracking_consent_required: boolean | null;
   web_ordering_mode: string | null;
 }
 
@@ -723,6 +740,13 @@ export interface PromotionStores {
   store_id: string;
 }
 
+export interface RateEvents {
+  id: Generated<Int8>;
+  kind: string;
+  occurred_at: Generated<Timestamp>;
+  subject: string;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -1018,6 +1042,7 @@ export interface DB {
   printers: Printers;
   promotion_stores: PromotionStores;
   promotions: Promotions;
+  rate_events: RateEvents;
   refund_items: RefundItems;
   refunds: Refunds;
   role_permissions: RolePermissions;

@@ -1,0 +1,424 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { CalendarX, Clock, PauseCircle, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { HoursEditor } from "@/components/admin/HoursEditor";
+import { SettingsForm } from "@/components/admin/SettingsForm";
+import { formatIdr } from "@/lib/ordering/cart";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { isUuid } from "@/server/menu/validation";
+import {
+  getStore,
+  getStoreChannels,
+  getStoreClosures,
+  getStoreHours,
+  getStoreSettings,
+  isPausedNow,
+  type ChannelConfig,
+} from "@/server/stores/config";
+import { localClock, openState } from "@/server/stores/hours";
+import { listStoreQr } from "@/server/stores/tables";
+import {
+  addClosureAction,
+  pauseAction,
+  removeClosureAction,
+  saveChannelAction,
+  saveHoursAction,
+  saveStoreSettingsAction,
+  updateStoreAction,
+  updateTableAction,
+} from "../actions";
+import { CHANNEL_NAMES, PAYMENT_TIMING_NAMES } from "../labels";
+
+export const metadata = { title: "Toko · Servana Studio" };
+
+function formatDate(date: string): string {
+  return new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+}
+
+function formatTime(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("id-ID", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone }).format(date);
+}
+
+const CLOSED_REASON: Record<string, string> = {
+  closed_day: "Tutup hari ini",
+  outside_hours: "Di luar jam buka",
+  paused: "Pesanan dijeda",
+};
+
+function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeId: string; config: ChannelConfig; canWrite: boolean }) {
+  const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
+  const timings = config.channel === "dine_in" ? ["pay_per_order", "pay_at_counter", "open_bill"] : ["pay_per_order", "pay_at_counter"];
+  return (
+    <ActionForm action={saveChannelAction.bind(null, slug)} className="admin-form studio-channel" aria-label={CHANNEL_NAMES[config.channel]}>
+      <input type="hidden" name="storeId" value={storeId} />
+      <input type="hidden" name="channel" value={config.channel} />
+      <div className="studio-channel-head">
+        <span className="studio-icon-tile" aria-hidden="true">
+          <Icon size={20} />
+        </span>
+        <strong>{CHANNEL_NAMES[config.channel]}</strong>
+        <label className="studio-switch">
+          <input type="checkbox" name="isEnabled" defaultChecked={config.isEnabled} disabled={!canWrite} />
+          <span className="studio-switch-track" aria-hidden="true" />
+          <span className="admin-visually-hidden">Aktifkan {CHANNEL_NAMES[config.channel]}</span>
+        </label>
+      </div>
+      <div className="studio-channel-body">
+        {config.channel === "dine_in" && (
+          <fieldset>
+            <legend>Tamu memesan lewat</legend>
+            <div className="studio-segments">
+              <label>
+                <input type="radio" name="dineInMode" value="table_qr" defaultChecked={config.dineInMode === "table_qr"} disabled={!canWrite} />
+                <span>QR di meja</span>
+              </label>
+              <label>
+                <input type="radio" name="dineInMode" value="counter" defaultChecked={config.dineInMode === "counter"} disabled={!canWrite} />
+                <span>QR di kasir</span>
+              </label>
+            </div>
+          </fieldset>
+        )}
+        <fieldset>
+          <legend>Cara bayar</legend>
+          <div className="studio-choice-list">
+            {timings.map((timing) => (
+              <label key={timing} className="studio-choice">
+                <input type="radio" name="paymentTiming" value={timing} defaultChecked={config.paymentTiming === timing} disabled={!canWrite} />
+                <span>
+                  <strong>{PAYMENT_TIMING_NAMES[timing].label}</strong>
+                  <small>{PAYMENT_TIMING_NAMES[timing].help}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label>
+          Minimal pesanan (Rp)
+          <input
+            name="minOrderAmount"
+            inputMode="numeric"
+            pattern="[0-9.]*"
+            defaultValue={config.minOrderAmount ? String(config.minOrderAmount) : ""}
+            placeholder="Tanpa minimal"
+            disabled={!canWrite}
+          />
+          {config.minOrderAmount > 0 && <small className="admin-muted">Sekarang {formatIdr(config.minOrderAmount)}</small>}
+        </label>
+      </div>
+      {canWrite && (
+        <div className="studio-form-actions">
+          <SubmitButton>Simpan {CHANNEL_NAMES[config.channel].toLowerCase()}</SubmitButton>
+        </div>
+      )}
+    </ActionForm>
+  );
+}
+
+export default async function StorePage({ params }: { params: Promise<{ merchant: string; storeId: string }> }) {
+  const { merchant: slug, storeId } = await params;
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "store.read")) {
+    return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
+  }
+  if (!isUuid(storeId)) notFound();
+  const db = getDb();
+  const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
+  const store = await getStore(db, actor, storeId);
+  if (!store) notFound();
+  const canWrite = hasPermission(access, "store.write");
+  const now = new Date();
+  const today = localClock(now, store.timezone).date;
+  const [settings, channels, hours, closures, qr] = await Promise.all([
+    getStoreSettings(db, access.merchantId, storeId),
+    getStoreChannels(db, storeId),
+    getStoreHours(db, storeId),
+    getStoreClosures(db, storeId, today),
+    listStoreQr(db, access.merchantId, access.membershipId),
+  ]);
+  const tables = qr.find((entry) => entry.id === storeId)?.tables ?? [];
+  const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
+  const state = paused
+    ? { open: false, reason: "paused" as const }
+    : openState(hours, new Set(closures.map((c) => c.date)), store.timezone, now, Number(settings.effective.last_order_before_close_min ?? 0));
+  const base = `/admin/m/${slug}/stores`;
+
+  return (
+    <>
+      <nav aria-label="Lokasi" className="admin-breadcrumb">
+        <Link href={base}>Toko</Link> / <span>{store.name}</span>
+      </nav>
+      <header className="studio-page-head studio-store-head">
+        <div>
+          <p className="studio-eyebrow">Kode {store.code}</p>
+          <h1>{store.name}</h1>
+          <p>{store.address ?? "Alamat belum diisi"}</p>
+        </div>
+        {!store.is_active ? (
+          <span className="studio-chip">Nonaktif</span>
+        ) : state.open ? (
+          <span className="studio-chip studio-chip-lg" data-tone="success">
+            <span className="studio-dot" data-live="true" aria-hidden="true" /> Menerima pesanan
+          </span>
+        ) : (
+          <span className="studio-chip studio-chip-lg" data-tone="warning">
+            <span className="studio-dot" aria-hidden="true" /> {CLOSED_REASON[state.reason ?? "outside_hours"]}
+          </span>
+        )}
+      </header>
+
+      <ul className="studio-anchor-nav" aria-label="Bagian halaman">
+        <li><a href="#jeda"><PauseCircle size={16} aria-hidden="true" /> Jeda</a></li>
+        <li><a href="#channel"><ShoppingBag size={16} aria-hidden="true" /> Channel</a></li>
+        <li><a href="#jam"><Clock size={16} aria-hidden="true" /> Jam buka</a></li>
+        <li><a href="#tutup"><CalendarX size={16} aria-hidden="true" /> Tanggal tutup</a></li>
+        <li><a href="#pengaturan"><Settings2 size={16} aria-hidden="true" /> Pengaturan</a></li>
+        <li><a href="#meja"><Table2 size={16} aria-hidden="true" /> Meja</a></li>
+        <li><a href="#detail"><Store size={16} aria-hidden="true" /> Detail</a></li>
+      </ul>
+
+      <section id="jeda" className="studio-section" aria-labelledby="judul-jeda" data-tone={paused ? "warning" : undefined}>
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><PauseCircle size={20} /></span>
+          <div>
+            <h2 id="judul-jeda">Jeda pesanan</h2>
+            <p>
+              {paused
+                ? settings.pausedUntil
+                  ? `Pesanan tamu dijeda sampai ${formatTime(settings.pausedUntil, store.timezone)}.`
+                  : "Pesanan tamu dijeda sampai dibuka lagi."
+                : "Hentikan pesanan online sementara saat dapur penuh atau bahan habis. Menu tetap bisa dilihat."}
+            </p>
+          </div>
+        </header>
+        {canWrite && (
+          <ActionForm action={pauseAction.bind(null, slug)} className="admin-form studio-inline-form" aria-label="Jeda pesanan">
+            <input type="hidden" name="storeId" value={storeId} />
+            {paused ? (
+              <SubmitButton name="pause" value="resume">Buka pesanan lagi</SubmitButton>
+            ) : (
+              <>
+                <div className="studio-segments" role="radiogroup" aria-label="Lama jeda">
+                  {[
+                    ["30", "30 menit"],
+                    ["60", "1 jam"],
+                    ["120", "2 jam"],
+                    ["240", "4 jam"],
+                    ["indefinite", "Sampai dibuka"],
+                  ].map(([value, label], index) => (
+                    <label key={value}>
+                      <input type="radio" name="pause" value={value} defaultChecked={index === 0} />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+                <SubmitButton variant="quiet">Jeda sekarang</SubmitButton>
+              </>
+            )}
+          </ActionForm>
+        )}
+      </section>
+
+      <section id="channel" className="studio-section" aria-labelledby="judul-channel">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
+          <div>
+            <h2 id="judul-channel">Channel</h2>
+            <p>Cara tamu memesan di toko ini dan kapan mereka membayar.</p>
+          </div>
+        </header>
+        <div className="studio-channel-grid">
+          {channels.map((config) => (
+            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} />
+          ))}
+        </div>
+      </section>
+
+      <section id="jam" className="studio-section" aria-labelledby="judul-jam">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><Clock size={20} /></span>
+          <div>
+            <h2 id="judul-jam">Jam buka</h2>
+            <p>Di luar jam ini tamu tetap bisa melihat menu, tapi tidak bisa memesan. Zona waktu {store.timezone}.</p>
+          </div>
+        </header>
+        <HoursEditor action={saveHoursAction.bind(null, slug)} storeId={storeId} initial={hours} disabled={!canWrite} />
+      </section>
+
+      <section id="tutup" className="studio-section" aria-labelledby="judul-tutup">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><CalendarX size={20} /></span>
+          <div>
+            <h2 id="judul-tutup">Tanggal tutup</h2>
+            <p>Hari libur atau acara khusus. Toko tutup seharian di tanggal ini.</p>
+          </div>
+        </header>
+        {closures.length === 0 ? (
+          <p className="studio-empty">Tidak ada tanggal tutup yang akan datang.</p>
+        ) : (
+          <ul className="studio-list">
+            {closures.map((closure) => (
+              <li key={closure.date}>
+                <span>
+                  <strong>{formatDate(closure.date)}</strong>
+                  {closure.reason && <span className="admin-muted"> · {closure.reason}</span>}
+                </span>
+                {canWrite && (
+                  <ActionForm action={removeClosureAction.bind(null, slug)} className="studio-inline-form" announceSaved={false}>
+                    <input type="hidden" name="storeId" value={storeId} />
+                    <input type="hidden" name="date" value={closure.date} />
+                    <SubmitButton variant="quiet" aria-label={`Hapus tanggal tutup ${formatDate(closure.date)}`}>
+                      Hapus
+                    </SubmitButton>
+                  </ActionForm>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canWrite && (
+          <ActionForm action={addClosureAction.bind(null, slug)} className="admin-form studio-form-grid" resetOnSave aria-label="Tambah tanggal tutup">
+            <input type="hidden" name="storeId" value={storeId} />
+            <input type="hidden" name="timezone" value={store.timezone} />
+            <label>
+              Tanggal
+              <input type="date" name="date" min={today} required />
+            </label>
+            <label>
+              Alasan (opsional)
+              <input name="reason" maxLength={120} placeholder="Idul Fitri" />
+            </label>
+            <div className="studio-form-actions">
+              <SubmitButton>Tandai tutup</SubmitButton>
+            </div>
+          </ActionForm>
+        )}
+      </section>
+
+      <section id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><Settings2 size={20} /></span>
+          <div>
+            <h2 id="judul-pengaturan">Pengaturan pesanan</h2>
+            <p>
+              Toko ini mengikuti <Link href={`/admin/m/${slug}/settings`}>pengaturan semua toko</Link>. Ubah hanya yang perlu berbeda di sini.
+            </p>
+          </div>
+        </header>
+        <SettingsForm
+          action={saveStoreSettingsAction.bind(null, slug)}
+          merchant={settings.merchant}
+          overrides={settings.overrides}
+          storeId={storeId}
+          version={settings.version}
+          disabled={!canWrite}
+        />
+      </section>
+
+      <section id="meja" className="studio-section" aria-labelledby="judul-meja">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><Table2 size={20} /></span>
+          <div>
+            <h2 id="judul-meja">Meja</h2>
+            <p>
+              Ubah nomor, area dan kapasitas. Meja yang dimatikan QR-nya langsung berhenti.{" "}
+              <Link href={`/admin/m/${slug}/qr`}>Tambah meja dan cetak QR</Link>
+            </p>
+          </div>
+        </header>
+        {tables.length === 0 ? (
+          <p className="studio-empty">Belum ada meja. Tambahkan di halaman QR.</p>
+        ) : (
+          <ul className="studio-table-grid">
+            {tables.map((table) => (
+              <li key={table.id} className="studio-table" data-active={table.isActive}>
+                <ActionForm action={updateTableAction.bind(null, slug)} className="admin-form" aria-label={`Meja ${table.code}`}>
+                  <input type="hidden" name="tableId" value={table.id} />
+                  <div className="studio-table-head">
+                    <strong>Meja {table.code}</strong>
+                    <label className="studio-switch">
+                      <input type="checkbox" name="isActive" defaultChecked={table.isActive} disabled={!canWrite} />
+                      <span className="studio-switch-track" aria-hidden="true" />
+                      <span className="admin-visually-hidden">Meja {table.code} aktif</span>
+                    </label>
+                  </div>
+                  <div className="studio-table-fields">
+                    <label>
+                      Nomor
+                      <input name="code" defaultValue={table.code} maxLength={20} required disabled={!canWrite} />
+                    </label>
+                    <label>
+                      Area
+                      <input name="area" defaultValue={table.area ?? ""} maxLength={40} placeholder="Indoor" disabled={!canWrite} />
+                    </label>
+                    <label>
+                      Kursi
+                      <input name="capacity" inputMode="numeric" defaultValue={table.capacity ?? ""} maxLength={3} disabled={!canWrite} />
+                    </label>
+                  </div>
+                  {canWrite && <SubmitButton variant="quiet">Simpan</SubmitButton>}
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section id="detail" className="studio-section" aria-labelledby="judul-detail">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><Store size={20} /></span>
+          <div>
+            <h2 id="judul-detail">Detail toko</h2>
+            <p>Nama dan kode tampil di struk dan link bawa pulang.</p>
+          </div>
+        </header>
+        <ActionForm action={updateStoreAction.bind(null, slug)} className="admin-form studio-form-grid" aria-label="Detail toko">
+          <input type="hidden" name="storeId" value={storeId} />
+          <label>
+            Nama toko
+            <input name="name" defaultValue={store.name} required maxLength={120} disabled={!canWrite} />
+          </label>
+          <label>
+            Kode toko
+            <input name="code" defaultValue={store.code} required maxLength={32} disabled={!canWrite} style={{ textTransform: "uppercase" }} />
+            <small className="admin-muted">Mengubah kode membuat link bawa pulang lama berhenti bekerja.</small>
+          </label>
+          <label>
+            Alamat
+            <input name="address" defaultValue={store.address ?? ""} maxLength={300} disabled={!canWrite} />
+          </label>
+          <label>
+            Telepon
+            <input name="phone" type="tel" defaultValue={store.phone ?? ""} maxLength={20} disabled={!canWrite} />
+          </label>
+          <label>
+            Zona waktu
+            <select name="timezone" defaultValue={store.timezone} disabled={!canWrite}>
+              <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
+              <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
+              <option value="Asia/Jayapura">WIT (Asia/Jayapura)</option>
+              {!["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura"].includes(store.timezone) && (
+                <option value={store.timezone}>{store.timezone}</option>
+              )}
+            </select>
+          </label>
+          <label className="studio-switch studio-switch-row">
+            <input type="checkbox" name="isActive" defaultChecked={store.is_active} disabled={!canWrite} />
+            <span className="studio-switch-track" aria-hidden="true" />
+            Toko aktif
+          </label>
+          {canWrite && (
+            <div className="studio-form-actions">
+              <SubmitButton>Simpan detail</SubmitButton>
+            </div>
+          )}
+        </ActionForm>
+      </section>
+    </>
+  );
+}

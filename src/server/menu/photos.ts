@@ -199,3 +199,27 @@ export async function deleteDishPhoto(
     if (key) await storage.delete(key).catch((error) => warnOrphan(key, error));
   }
 }
+
+/**
+ * Removes every photo of a dish that was deleted, rows first and files after. A file that cannot be
+ * deleted is logged and left, because the dish is already gone and nothing points to it.
+ */
+export async function deleteAllDishPhotos(
+  db: Kysely<DB>,
+  storage: ObjectStorage,
+  actor: Actor,
+  dishId: string,
+): Promise<void> {
+  const removed = await db
+    .deleteFrom("dish_images")
+    .where("dish_id", "=", dishId)
+    .where("dish_id", "in", (eb) =>
+      eb.selectFrom("dishes").select("id").where("merchant_id", "=", actor.merchantId).where("deleted_at", "is not", null),
+    )
+    .returning(["url", "still_url"])
+    .execute();
+  for (const url of removed.flatMap((row) => [row.url, row.still_url])) {
+    const key = url ? storage.keyFromUrl(url) : null;
+    if (key) await storage.delete(key).catch((error) => warnOrphan(key, error));
+  }
+}

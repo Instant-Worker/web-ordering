@@ -9,7 +9,10 @@ export default async function AdminAppLayout({ children }: Readonly<{ children: 
   return (
     <div className="admin-shell">
       <header className="admin-header">
-        <span className="admin-brand">Servana Studio</span>
+        <a href="/admin" className="admin-brand">
+          <span className="admin-brand-mark" aria-hidden="true">S</span>
+          Servana Studio
+        </a>
         <div className="admin-header-user">
           <span>{user.fullName}</span>
           <form action={logout}>

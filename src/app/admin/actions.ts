@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/server/db/client";
 import { PASSWORD_MAX_LENGTH, passwordProblem } from "@/server/auth/password";
+import { consumeRate } from "@/server/limits";
 import { createMerchantAccount } from "@/server/onboarding/service";
 import { authenticate, createSession, revokeSession } from "@/server/auth/service";
 import { SESSION_COOKIE, clearSessionCookie, requestMeta, setSessionCookie } from "@/server/auth/session";
@@ -75,12 +76,17 @@ export async function signup(_previous: SignupState, formData: FormData): Promis
   if (problem) return { error: problem, values };
 
   const db = getDb();
+  const meta = await requestMeta();
+  // Without an address (no proxy header) every sign-up shares one bucket, which still caps a flood.
+  if (!(await consumeRate(db, "signup_ip", meta.ip ?? "unknown"))) {
+    return { error: "Terlalu banyak pendaftaran dari jaringan ini. Coba lagi dalam satu jam.", values };
+  }
   const result = await createMerchantAccount(db, { ...values, password });
   if (!result.ok) {
     return { error: "Email ini sudah terdaftar. Silakan masuk.", values };
   }
 
-  const session = await createSession(db, result.userId, await requestMeta());
+  const session = await createSession(db, result.userId, meta);
   await setSessionCookie(session.token, session.expiresAt);
   redirect(`/admin/m/${result.merchantSlug}/setup`);
 }

@@ -7,7 +7,8 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getMenuAssistant } from "@/server/ai/anthropic";
-import { MenuAssistantError } from "@/server/ai/menu-assistant";
+import { AI_LIMIT_MESSAGE, MenuAssistantError } from "@/server/ai/menu-assistant";
+import { consumeRate } from "@/server/limits";
 import { parseDescription, parseSuggestedGroups, type SuggestedGroup } from "@/server/menu/ai-suggestions";
 import {
   MenuError,
@@ -46,7 +47,7 @@ import {
   type Parsed,
 } from "@/server/menu/validation";
 import { PhotoError } from "@/server/menu/photo";
-import { deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
+import { deleteAllDishPhotos, deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
 import { StorageError, getObjectStorage } from "@/server/storage/object-storage";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
@@ -168,6 +169,8 @@ export async function deleteDishAction(slug: string, dishId: string) {
   return run(slug, "menu.write", async ({ actor }) => {
     if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
     await deleteDish(getDb(), actor, dishId);
+    const storage = getObjectStorage();
+    if (storage) await deleteAllDishPhotos(getDb(), storage, actor, dishId);
     return `/admin/m/${slug}/menu`;
   });
 }
@@ -280,6 +283,7 @@ async function aiContext(slug: string, dishId: string) {
   if (!assistant) throw new InputError("AI belum aktif di server ini.");
   const dish = await getDishContext(getDb(), access.merchantId, dishId);
   if (!dish) throw new InputError("Dish tidak ditemukan.");
+  if (!(await consumeRate(getDb(), "ai_merchant", access.merchantId))) throw new InputError(AI_LIMIT_MESSAGE);
   return { assistant, dish };
 }
 

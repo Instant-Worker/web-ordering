@@ -1,0 +1,57 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+vi.mock("server-only", () => ({}));
+
+const { consumeRate, rateRule } = await import("@/server/limits");
+
+describe("rate rules", () => {
+  it("caps sign-ups per address per hour and AI calls per merchant per day", () => {
+    expect(rateRule("signup_ip")).toEqual({ limit: 5, windowMs: 60 * 60 * 1000 });
+    expect(rateRule("ai_merchant", {})).toEqual({ limit: 100, windowMs: 24 * 60 * 60 * 1000 });
+    expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "250" }).limit).toBe(250);
+    expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "-1" }).limit).toBe(100);
+  });
+});
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("rate limits against PostgreSQL", () => {
+  let db: Kysely<DB>;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("allows up to the limit in the window, then refuses without recording", async () => {
+    const rule = { limit: 3, windowMs: 60_000 };
+    const now = new Date("2026-09-26T10:00:00Z");
+    const results = [];
+    for (let i = 0; i < 5; i++) results.push(await consumeRate(db, "signup_ip", "10.0.0.1", rule, now));
+    expect(results).toEqual([true, true, true, false, false]);
+    expect(await consumeRate(db, "signup_ip", "10.0.0.2", rule, now)).toBe(true);
+    expect(await consumeRate(db, "signup_ip", "10.0.0.1", rule, new Date(now.getTime() + 61_000))).toBe(true);
+    const rows = await db.selectFrom("rate_events").select("id").where("subject", "=", "10.0.0.1").execute();
+    expect(rows).toHaveLength(4);
+  });
+
+  it("holds the limit under parallel requests", async () => {
+    const rule = { limit: 4, windowMs: 60_000 };
+    const results = await Promise.all(Array.from({ length: 12 }, () => consumeRate(db, "ai_merchant", "m-1", rule)));
+    expect(results.filter(Boolean)).toHaveLength(4);
+  });
+});

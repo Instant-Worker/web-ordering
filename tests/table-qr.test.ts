@@ -1,11 +1,14 @@
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { nextTableCodes, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
-import { StoreError, addTables, listStoreQr, rotateTableQr } from "@/server/stores/tables";
+
+vi.mock("server-only", () => ({}));
+
+const { StoreError, addTables, listStoreQr, rotateTableQr } = await import("@/server/stores/tables");
 
 describe("QR links", () => {
   it("point to the merchant's Servana Order page", () => {
@@ -93,5 +96,17 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
     const [store] = await listStoreQr(db, actor.merchantId);
     await expect(rotateTableQr(db, other, store.tables[0].id)).rejects.toThrow(StoreError);
     expect(await listStoreQr(db, other.merchantId)).toEqual([]);
+  });
+});
+
+describe("QR base address", () => {
+  it("uses ORDER_BASE_URL, and the request address only outside production", async () => {
+    const { resolveOrderBaseUrl } = await import("@/server/stores/qr");
+    expect(resolveOrderBaseUrl({ ORDER_BASE_URL: "https://order.servana.id", NODE_ENV: "production" }, "http://x")).toBe(
+      "https://order.servana.id",
+    );
+    expect(resolveOrderBaseUrl({ NODE_ENV: "production" }, "http://internal:3000")).toBeNull();
+    expect(resolveOrderBaseUrl({ ORDER_BASE_URL: "javascript:alert(1)", NODE_ENV: "production" }, "http://x")).toBeNull();
+    expect(resolveOrderBaseUrl({ NODE_ENV: "development" }, "http://localhost:3100")).toBe("http://localhost:3100");
   });
 });
