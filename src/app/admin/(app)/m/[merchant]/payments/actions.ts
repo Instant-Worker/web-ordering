@@ -1,0 +1,82 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { ActionState } from "@/components/admin/action-state";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import type { Actor } from "@/server/menu/service";
+import { isUuid } from "@/server/menu/validation";
+import {
+  FEE_FIXED_MAX,
+  PaymentConfigError,
+  parseRupiahAmount,
+  saveMerchantMethods,
+  saveStoreMethods,
+  type StoreMethod,
+} from "@/server/payments/methods";
+import { StoreAccessError } from "@/server/stores/access";
+import { OWN_CHANNELS, type OwnChannel } from "@/server/stores/config";
+
+const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
+
+async function run(slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "payment.config")) return { error: "Akun Anda tidak punya izin mengatur pembayaran." };
+  try {
+    await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+  } catch (error) {
+    if (error instanceof PaymentConfigError) return { error: error.message };
+    if (error instanceof StoreAccessError) return { error: "Toko tidak ditemukan." };
+    throw error;
+  }
+  revalidatePath(`/admin/m/${slug}`, "layout");
+  return { saved: Date.now() };
+}
+
+export async function saveMerchantMethodsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => {
+    const codes = formData.getAll("code").map(String);
+    const inputs = codes.map((code) => ({
+      code,
+      isEnabled: formData.get(`enabled:${code}`) === "on",
+      feePercent: field(formData, `feePercent:${code}`),
+      feeFixed: parseRupiahAmount(field(formData, `feeFixed:${code}`), "Biaya tetap", FEE_FIXED_MAX) ?? 0,
+      feeChargedToCustomer: formData.get(`feeCustomer:${code}`) === "on",
+    }));
+    return saveMerchantMethods(getDb(), actor, inputs);
+  });
+}
+
+/** Reads the store editor's JSON: null to follow the merchant, or the store's own list in order. */
+function readStoreMethods(raw: string): StoreMethod[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new PaymentConfigError("Data pembayaran tidak terbaca. Muat ulang halaman.");
+  }
+  if (parsed === null) return null;
+  if (!Array.isArray(parsed) || parsed.length > 30) throw new PaymentConfigError("Data pembayaran tidak terbaca. Muat ulang halaman.");
+  return parsed.map((item) => {
+    const m = item as Record<string, unknown>;
+    if (typeof m.code !== "string" || typeof m.isEnabled !== "boolean") throw new PaymentConfigError("Data pembayaran tidak terbaca.");
+    const channels = Array.isArray(m.channels) ? m.channels.map(String) : null;
+    if (channels && !channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new PaymentConfigError("Channel tidak dikenal.");
+    return {
+      code: m.code,
+      isEnabled: m.isEnabled,
+      channels: channels as OwnChannel[] | null,
+      minAmount: parseRupiahAmount(String(m.minAmount ?? ""), "Batas bawah"),
+      maxAmount: parseRupiahAmount(String(m.maxAmount ?? ""), "Batas atas"),
+    };
+  });
+}
+
+export async function saveStoreMethodsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, (actor) => {
+    const storeId = field(formData, "storeId");
+    if (!isUuid(storeId)) throw new PaymentConfigError("Toko tidak ditemukan.");
+    return saveStoreMethods(getDb(), actor, storeId, readStoreMethods(field(formData, "methods")));
+  });
+}
