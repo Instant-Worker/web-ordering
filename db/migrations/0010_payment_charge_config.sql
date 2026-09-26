@@ -1,4 +1,4 @@
--- Servana Studio payment and charge configuration (ADR-019).
+-- Servana Studio payment and charge configuration (ADR-020).
 -- One rounding row per merchant and per store; Studio replaces it rather than adding a second one.
 DELETE FROM merchant_rounding a
 USING merchant_rounding b
