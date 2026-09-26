@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { flattenOrderItems, type OrderItemNode } from "./flatten";
 import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type SendAs } from "./types";
@@ -173,12 +173,22 @@ async function setOrderStatus(db: Kysely<DB>, orderId: string, from: string[], t
 
 export type JobOutcome = "succeeded" | "retry" | "dead" | "skipped";
 
+/*
+ * Due times are compared on the database clock. `next_run_at` defaults to the database's now(),
+ * which has microseconds; a JavaScript Date has milliseconds and comes from another clock, so a job
+ * queued and run within the same millisecond (or on a runner whose clock is behind the database)
+ * would look not yet due. Tests pass an explicit `now` to step through backoff.
+ */
+const clock = (now: Date | undefined) => now ?? sql<Date>`now()`;
+const after = (now: Date | undefined, ms: number) =>
+  now ? new Date(now.getTime() + ms) : sql<Date>`now() + make_interval(secs => ${ms / 1000})`;
+
 /** Runs one push_order job if it is due. Safe to call from several workers: only one claims it. */
 export async function runOrderPushJob(
   db: Kysely<DB>,
   jobId: string,
   adapter: PosAdapter,
-  now: Date = new Date(),
+  now?: Date,
 ): Promise<JobOutcome> {
   const job = await db
     .updateTable("integration_jobs")
@@ -186,7 +196,7 @@ export async function runOrderPushJob(
     .where("id", "=", jobId)
     .where("action", "=", PUSH_ORDER)
     .where("status", "in", ["queued", "failed"])
-    .where("next_run_at", "<=", now)
+    .where("next_run_at", "<=", clock(now))
     .returning(["id", "integration_id", "entity_id", "attempts"])
     .executeTakeFirst();
   if (!job) return "skipped";
@@ -216,7 +226,7 @@ export async function runOrderPushJob(
       .updateTable("integration_jobs")
       .set({
         status: dead ? "dead" : "failed",
-        next_run_at: new Date(now.getTime() + backoffMs(job.attempts)),
+        next_run_at: after(now, backoffMs(job.attempts)),
         request: request ? JSON.stringify(request) : null,
         response: error instanceof PosError && error.detail !== undefined ? JSON.stringify(error.detail) : null,
         last_error: (error as Error).message,
@@ -229,13 +239,13 @@ export async function runOrderPushJob(
 }
 
 /** Ids of push_order jobs that are due, oldest first, for a worker loop. */
-export async function duePushJobs(db: Kysely<DB>, now: Date = new Date(), limit = 20): Promise<string[]> {
+export async function duePushJobs(db: Kysely<DB>, now?: Date, limit = 20): Promise<string[]> {
   const rows = await db
     .selectFrom("integration_jobs")
     .select("id")
     .where("action", "=", PUSH_ORDER)
     .where("status", "in", ["queued", "failed"])
-    .where("next_run_at", "<=", now)
+    .where("next_run_at", "<=", clock(now))
     .orderBy("next_run_at")
     .limit(limit)
     .execute();
