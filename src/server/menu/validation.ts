@@ -1,4 +1,4 @@
-/** Form input rules for the Web Admin menu. Pure functions, so they are tested without a database. */
+/** Form input rules for the Servana Studio menu. Pure functions, so they are tested without a database. */
 
 export const NAME_MAX_LENGTH = 120;
 export const DESCRIPTION_MAX_LENGTH = 1000;

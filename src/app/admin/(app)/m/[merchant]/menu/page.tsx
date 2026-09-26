@@ -13,7 +13,7 @@ import {
   renameCategoryAction,
 } from "./actions";
 
-export const metadata = { title: "Menu · Web Admin" };
+export const metadata = { title: "Menu · Servana Studio" };
 
 function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
   return (

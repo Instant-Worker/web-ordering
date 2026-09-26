@@ -26,7 +26,7 @@ import {
   updateOptionAction,
 } from "../actions";
 
-export const metadata = { title: "Dish · Web Admin" };
+export const metadata = { title: "Dish · Servana Studio" };
 
 interface Permissions {
   canWrite: boolean;
