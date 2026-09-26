@@ -1,6 +1,6 @@
 # Telemetry
 
-Servana sends errors to [Sentry](https://sentry.io) and product events and feature flags to [PostHog](https://posthog.com) (ADR-027). This page lists every event, what it carries, and what never leaves Servana.
+Servana sends errors to [Sentry](https://sentry.io) and product events and feature flags to [PostHog](https://posthog.com) (ADR-029). This page lists every event, what it carries, and what never leaves Servana.
 
 ## Setup
 
