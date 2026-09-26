@@ -1,6 +1,6 @@
-# Web Ordering
+# Servana
 
-A multi-merchant restaurant ordering platform with three services: Web Ordering, Web Admin and Console. The first merchant is **Nostro Cafe**, whose menu, options, availability, and submitted orders will integrate with ESB POS. Checkout is designed around **Midtrans Snap**, with QRIS and Indonesian payment methods in IDR.
+Servana is a multi-merchant restaurant ordering platform with three services: Servana Order, Servana Studio and Servana Counter. The first merchant is **Nostro Cafe**, whose menu, options, availability, and submitted orders will integrate with ESB POS. Checkout is designed around **Midtrans Snap**, with QRIS and Indonesian payment methods in IDR.
 
 This repository starts with product and technical decisions before application code. Read these in order:
 
@@ -16,14 +16,14 @@ This repository starts with product and technical decisions before application c
 
 | Service | Who uses it | What it does | Where |
 | --- | --- | --- | --- |
-| **Web Ordering** | Guests | QR table ordering, QR takeaway/dine-in, and e-menu (view only) | `/order/[merchant]` |
-| **Web Admin** | Merchant staff | Menu setup and store configuration | `/admin` |
-| **Console** | Cashiers | Android app: ordering, payment, printing, stock in/out, open/close tables, table QR | separate app, not in this repository yet |
+| **Servana Order** | Guests | QR table ordering, QR takeaway/dine-in, and e-menu (view only) | `/order/[merchant]` |
+| **Servana Studio** | Merchant staff | Menu setup and store configuration | `/admin` |
+| **Servana Counter** | Cashiers | Android app: ordering, payment, printing, stock in/out, open/close tables, table QR | separate app, not in this repository yet |
 
 ## Principles
 
 - Make ordering feel like a polished cafe experience, not a POS screen.
-- The merchant owns the menu in Web Admin; POS integrations such as ESB receive it and fulfil orders (ADR-007).
+- The merchant owns the menu in Servana Studio; POS integrations such as ESB receive it and fulfil orders (ADR-007).
 - Build one configurable platform, not a one-off Nostro site.
 - A confirmed payment and a successful ESB order are separate facts. Both must be recorded and reconciled.
 - Do not put POS credentials, Midtrans Server Keys, or webhook secrets in browser code.
@@ -32,7 +32,7 @@ This repository starts with product and technical decisions before application c
 
 The first customer-facing preview is implemented at `/order/nostro-cafe`. It covers guest entry, dine-in or takeaway selection, a fixture menu, dish customization, cart review, and the handoff point to Midtrans Snap.
 
-The visible menu is marked as fixture data. Replace it with the menu Nostro sets up in Web Admin and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
+The visible menu is marked as fixture data. Replace it with the menu Nostro sets up in Servana Studio and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
 
 ## Local development
 
@@ -46,7 +46,7 @@ npm run db:seed              # development fixture: Nostro Cafe, one store
 npm run dev
 ```
 
-Open `http://localhost:3000`. To sign in to Web Admin at `/admin`, create a staff user first:
+Open `http://localhost:3000`. To sign in to Servana Studio at `/admin`, create a staff user first:
 
 ```bash
 ADMIN_PASSWORD='choose-a-password' npm run admin:create-user -- --email you@example.com --name "Your Name" --merchant nostro-cafe --role Owner

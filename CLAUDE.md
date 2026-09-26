@@ -1,8 +1,8 @@
-# Project Instructions: Web Ordering
+# Project Instructions: Servana
 
 ## Product context
 
-This repository holds two of the platform's three services: **Web Ordering** (guests order from a QR table, QR takeaway/dine-in, or view the e-menu) and **Web Admin** (merchant staff set up the menu and store configuration). The third, **Console**, is the Android cashier app. Build a beautiful, frictionless ordering experience. Nostro Cafe is the launch merchant. It uses ESB POS for order fulfilment. The menu (dishes, prices, customizations, availability) is managed per store in Web Admin and sent to ESB in flattened form (ADR-007). The product must later be configurable for other merchants without forking the codebase. Use the terms in `docs/GLOSSARY.md`.
+This repository holds two of Servana's three services: **Servana Order** (guests order from a QR table, QR takeaway/dine-in, or view the e-menu) and **Servana Studio** (merchant staff set up the menu and store configuration). The third, **Servana Counter**, is the Android cashier app. Build a beautiful, frictionless ordering experience. Nostro Cafe is the launch merchant. It uses ESB POS for order fulfilment. The menu (dishes, prices, customizations, availability) is managed per store in Servana Studio and sent to ESB in flattened form (ADR-007). The product must later be configurable for other merchants without forking the codebase. Use the terms in `docs/GLOSSARY.md`.
 
 The initial payment provider is Midtrans Snap, transacting in IDR. Launch with QRIS and the Indonesian payment channels activated for the merchant. Use the payment-provider interface in `docs/ARCHITECTURE.md`; no UI or order-domain code may depend directly on the Midtrans SDK.
 

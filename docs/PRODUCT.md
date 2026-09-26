@@ -2,7 +2,7 @@
 
 ## Vision
 
-Web Ordering turns the restaurant menu into a warm, confident mobile experience: customers discover food visually, understand options easily, pay smoothly, and know what happens next. It replaces the presentation layer of ESB Order. The merchant manages the menu in Web Admin (ADR-007); ESB stays the restaurant's system for fulfilment.
+Servana Order turns the restaurant menu into a warm, confident mobile experience: customers discover food visually, understand options easily, pay smoothly, and know what happens next. It replaces the presentation layer of ESB Order. The merchant manages the menu in Servana Studio (ADR-007); ESB stays the restaurant's system for fulfilment.
 
 The same platform must be launchable for another merchant mostly through configuration: a merchant record, theme, domain, stores, channels, menu, POS integration, payment provider, and content—not copied source code.
 
@@ -40,9 +40,9 @@ Each merchant needs: identity/theme, domains, stores, channels, operating hours,
 ## Non-goals for the first release
 
 - Replacing ESB POS, kitchen display, inventory, or accounting.
-- Native customer apps, customer accounts/loyalty, delivery dispatch, and promotions. (Web Admin for menu and store configuration, and Console for cashiers, are in scope; see ADR-007.)
+- Native customer apps, customer accounts/loyalty, delivery dispatch, and promotions. (Servana Studio for menu and store configuration, and Servana Counter for cashiers, are in scope; see ADR-007.)
 - Storing raw card data or acting as a payment processor.
-- Inventing menu facts. Menu content comes from the merchant through Web Admin.
+- Inventing menu facts. Menu content comes from the merchant through Servana Studio.
 
 ## Open business decisions
 
