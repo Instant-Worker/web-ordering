@@ -19,11 +19,16 @@ export interface StoreDishPriceInput {
   isAvailable: boolean;
 }
 
-/** Active stores × the channels each has enabled, with any override saved for this dish. */
+/**
+ * Active stores × the channels each has enabled, with any override saved for this dish.
+ * A membership with rows in `membership_stores` sees only those stores; one without rows, or a
+ * platform admin (null), sees every store of the merchant.
+ */
 export async function getDishStorePrices(
   db: Kysely<DB>,
   merchantId: string,
   dishId: string,
+  membershipId: string | null,
 ): Promise<StoreDishPrice[]> {
   const rows = await db
     .selectFrom("stores as s")
@@ -36,6 +41,24 @@ export async function getDishStorePrices(
     .where("s.is_active", "=", true)
     .where("s.deleted_at", "is", null)
     .where("sc.is_enabled", "=", true)
+    .$if(membershipId !== null, (query) =>
+      query.where((eb) =>
+        eb.or([
+          eb.not(
+            eb.exists(
+              eb.selectFrom("membership_stores as ms").select("ms.store_id").where("ms.membership_id", "=", membershipId!),
+            ),
+          ),
+          eb.exists(
+            eb
+              .selectFrom("membership_stores as ms")
+              .select("ms.store_id")
+              .where("ms.membership_id", "=", membershipId!)
+              .whereRef("ms.store_id", "=", "s.id"),
+          ),
+        ]),
+      ),
+    )
     .orderBy("s.name")
     .orderBy("sc.channel")
     .execute();
@@ -71,12 +94,13 @@ export async function saveDishStorePrices(
       .executeTakeFirst();
     if (!dish) throw new MenuError("Dish tidak ditemukan.");
 
-    const current = await getDishStorePrices(trx, actor.merchantId, dishId);
+    // Only the stores this staff member may manage are loaded, so a row for any other store is refused below.
+    const current = await getDishStorePrices(trx, actor.merchantId, dishId, actor.membershipId);
     const byKey = new Map(current.map((row) => [`${row.storeId}:${row.channel}`, row]));
 
     for (const row of input) {
       const before = byKey.get(`${row.storeId}:${row.channel}`);
-      // Only stores of this merchant with the channel enabled are offered, so anything else is refused.
+      // Only this staff member's stores of this merchant with the channel enabled are offered.
       if (!before) throw new MenuError("Toko atau channel tidak ditemukan. Muat ulang halaman.");
       const priceChanged = before.price !== row.price;
       const availabilityChanged = before.isAvailable !== row.isAvailable;

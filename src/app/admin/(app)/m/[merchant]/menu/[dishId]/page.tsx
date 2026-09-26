@@ -383,7 +383,7 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
     getDishDetail(db, access.merchantId, dishId),
     getMenuOverview(db, access.merchantId),
     listOptionCandidates(db, access.merchantId, dishId),
-    getDishStorePrices(db, access.merchantId, dishId),
+    getDishStorePrices(db, access.merchantId, dishId, access.membershipId),
   ]);
   if (!dish) notFound();
   const permissions = { canWrite: hasPermission(access, "menu.write"), canPrice: hasPermission(access, "menu.price") };

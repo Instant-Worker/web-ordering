@@ -71,7 +71,7 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
   });
 
   it("lists active stores with their enabled channels, defaulting to base price and available", async () => {
-    expect(await getDishStorePrices(db, actor.merchantId, dishId)).toEqual([
+    expect(await getDishStorePrices(db, actor.merchantId, dishId, null)).toEqual([
       { storeId: tebet, storeName: "Tebet", channel: "dine_in", price: null, isAvailable: true },
       { storeId: tebet, storeName: "Tebet", channel: "takeaway", price: null, isAvailable: true },
     ]);
@@ -88,7 +88,7 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
       ],
       all,
     );
-    const saved = await getDishStorePrices(db, actor.merchantId, dishId);
+    const saved = await getDishStorePrices(db, actor.merchantId, dishId, null);
     expect(saved.map((r) => [r.channel, r.price, r.isAvailable])).toEqual([
       ["dine_in", 22000, true],
       ["takeaway", null, false],
@@ -117,8 +117,47 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
     await expect(saveDishStorePrices(db, actor, dishId, row(otherStore, "dine_in"), all)).rejects.toThrow(MenuError);
     await expect(saveDishStorePrices(db, actor, dishId, row(tebet, "gofood"), all)).rejects.toThrow(MenuError);
     await expect(saveDishStorePrices(db, other, dishId, row(otherStore, "dine_in"), all)).rejects.toThrow(MenuError);
-    expect(await getDishStorePrices(db, other.merchantId, dishId)).toEqual([
+    expect(await getDishStorePrices(db, other.merchantId, dishId, null)).toEqual([
       { storeId: otherStore, storeName: "Toko B", channel: "dine_in", price: null, isAvailable: true },
     ]);
+  });
+  it("limits a staff member assigned to some stores to those stores", async () => {
+    const [kemang] = await db
+      .insertInto("stores")
+      .values({ merchant_id: actor.merchantId, code: "KMG", name: "Kemang" })
+      .returning("id")
+      .execute();
+    await db.insertInto("store_channels").values({ store_id: kemang.id, channel: "dine_in" }).execute();
+    const user = await db
+      .insertInto("users")
+      .values({ email: "tebet@cafe-a.test", full_name: "Manajer Tebet" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const role = await db
+      .insertInto("roles")
+      .values({ merchant_id: actor.merchantId, name: "Manajer toko" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: actor.merchantId, role_id: role.id, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const manager: Actor = { merchantId: actor.merchantId, membershipId: membership.id };
+
+    // No membership_stores rows yet: every store.
+    const everyStore = await getDishStorePrices(db, actor.merchantId, dishId, membership.id);
+    expect(new Set(everyStore.map((r) => r.storeName))).toEqual(new Set(["Kemang", "Tebet"]));
+
+    await db
+      .insertInto("membership_stores")
+      .values({ membership_id: membership.id, merchant_id: actor.merchantId, store_id: tebet })
+      .execute();
+    const own = await getDishStorePrices(db, actor.merchantId, dishId, membership.id);
+    expect(new Set(own.map((r) => r.storeName))).toEqual(new Set(["Tebet"]));
+
+    const kemangRow = [{ storeId: kemang.id, channel: "dine_in", price: 1000, isAvailable: true }];
+    await expect(saveDishStorePrices(db, manager, dishId, kemangRow, all)).rejects.toThrow(MenuError);
+    await saveDishStorePrices(db, actor, dishId, kemangRow, all);
   });
 });
