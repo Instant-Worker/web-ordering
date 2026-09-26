@@ -342,3 +342,60 @@ form > .admin-saved:empty {
     padding: 12px 16px;
   }
 }
+
+.admin-steps {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.admin-step {
+  position: relative;
+  padding: 16px 16px 16px 60px;
+  background: #fff;
+  border: 1px solid #dfe3e8;
+  border-radius: 12px;
+  counter-increment: step;
+}
+
+.admin-step::before {
+  content: counter(step);
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #e8eaed;
+  font-weight: 700;
+}
+
+.admin-step[data-done="true"]::before {
+  content: "✓";
+  background: #1e6b34;
+  color: #fff;
+}
+
+.admin-step h2 {
+  margin: 4px 0 4px;
+}
+
+.admin-step-state {
+  margin: 8px 0 0;
+  color: #1e6b34;
+  font-weight: 600;
+}
+
+.admin-button-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.admin .admin-button-link {
+  color: #fff;
+}

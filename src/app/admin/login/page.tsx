@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
 import { LoginForm } from "./LoginForm";
@@ -13,6 +14,9 @@ export default async function AdminLoginPage() {
         <h1 id="login-title">Masuk ke web admin</h1>
         <p className="admin-muted">Gunakan email dan password akun staf Anda.</p>
         <LoginForm />
+        <p className="admin-muted">
+          Belum punya akun? <Link href="/admin/signup">Daftar</Link>
+        </p>
       </section>
     </main>
   );
