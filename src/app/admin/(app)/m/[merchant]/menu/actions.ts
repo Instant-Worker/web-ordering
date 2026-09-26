@@ -45,6 +45,9 @@ import {
   parseSelectionRange,
   type Parsed,
 } from "@/server/menu/validation";
+import { PhotoError } from "@/server/menu/photo";
+import { deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
+import { StorageError, getObjectStorage } from "@/server/storage/object-storage";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 /** An id from a hidden field. A tampered or stale value reads as "not found", never as a database error. */
@@ -80,7 +83,10 @@ async function run(
   try {
     destination = await change({ ...context, actor });
   } catch (error) {
-    if (error instanceof InputError || error instanceof MenuError) return { error: error.message };
+    if (error instanceof InputError || error instanceof MenuError || error instanceof PhotoError) {
+      return { error: error.message };
+    }
+    if (error instanceof StorageError) return { error: "Penyimpanan foto sedang bermasalah. Coba lagi sebentar lagi." };
     throw error;
   }
   revalidatePath(`/admin/m/${slug}/menu`, "layout");
@@ -343,4 +349,30 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
     });
     await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability });
   });
+}
+
+// ---------------------------------------------------------------- photos
+
+function photoStorage() {
+  const storage = getObjectStorage();
+  if (!storage) throw new InputError("Upload foto belum diaktifkan di server ini.");
+  return storage;
+}
+
+export async function uploadPhotoAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    const file = formData.get("photo");
+    if (!(file instanceof File) || file.size === 0) throw new InputError("Pilih foto dulu.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await uploadDishPhoto(getDb(), photoStorage(), actor, dishId, bytes, { tidy: formData.get("tidy") === "on" });
+  });
+}
+
+export async function setPrimaryPhotoAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) => setPrimaryDishPhoto(getDb(), actor, id(formData, "photoId")));
+}
+
+export async function deletePhotoAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) => deleteDishPhoto(getDb(), photoStorage(), actor, id(formData, "photoId")));
 }

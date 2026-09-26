@@ -4,7 +4,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   experimental: {
     serverActions: {
-      // Menu photos and PDFs for the AI import (10 MB in total, see MENU_FILES_MAX_BYTES), plus form overhead.
+      // AI menu import (10 MB of photos/PDFs, see MENU_FILES_MAX_BYTES) and dish photos (up to 10 MB each),
+      // plus form overhead.
       bodySizeLimit: "12mb",
     },
   },

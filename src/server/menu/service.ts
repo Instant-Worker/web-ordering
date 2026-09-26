@@ -72,7 +72,7 @@ export interface DishDetail extends DishInput {
 
 const toNumber = (value: string | number | bigint): number => Number(value);
 
-async function audit(
+export async function audit(
   db: Kysely<DB> | Transaction<DB>,
   actor: Actor,
   tableName: string,

@@ -16,6 +16,9 @@ import {
 } from "@/server/menu/service";
 import { getDishStorePrices, type StoreDishPrice } from "@/server/menu/store-prices";
 import { isUuid } from "@/server/menu/validation";
+import { PHOTOS_PER_DISH } from "@/server/menu/photo";
+import { listDishPhotos, type DishPhoto } from "@/server/menu/photos";
+import { getObjectStorage } from "@/server/storage/object-storage";
 import {
   addOptionAction,
   addSuggestedGroupAction,
@@ -24,13 +27,16 @@ import {
   createGroupAction,
   deleteDishAction,
   deleteGroupAction,
+  deletePhotoAction,
   moveGroupAction,
   moveOptionAction,
   removeOptionAction,
   saveStorePricesAction,
+  setPrimaryPhotoAction,
   updateDishAction,
   updateGroupAction,
   updateOptionAction,
+  uploadPhotoAction,
 } from "../actions";
 
 export const metadata = { title: "Dish · Servana Studio" };
@@ -284,6 +290,84 @@ function GroupFields({ idPrefix, group }: { idPrefix: string; group?: Customizat
   );
 }
 
+function Photos({
+  slug,
+  dishId,
+  dishName,
+  photos,
+  canWrite,
+  uploadEnabled,
+}: {
+  slug: string;
+  dishId: string;
+  dishName: string;
+  photos: DishPhoto[];
+  canWrite: boolean;
+  uploadEnabled: boolean;
+}) {
+  return (
+    <section aria-labelledby="photos-title" className="admin-panel">
+      <h2 id="photos-title">Foto</h2>
+      {photos.length === 0 ? (
+        <p className="admin-muted">Belum ada foto. Tamu melihat nama dan harga saja.</p>
+      ) : (
+        <ul className="admin-photos">
+          {photos.map((photo, index) => (
+            <li key={photo.id} className="admin-photo">
+              {/* Served straight from the merchant's bucket; the photo is already sized and compressed. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photo.url} alt={`Foto ${index + 1} ${dishName}`} loading="lazy" width={160} height={160} />
+              {photo.isPrimary && <span className="admin-badge">Foto utama</span>}
+              {canWrite && (
+                <div className="admin-photo-actions">
+                  {!photo.isPrimary && (
+                    <ActionForm action={setPrimaryPhotoAction.bind(null, slug)} announceSaved={false}>
+                      <input type="hidden" name="photoId" value={photo.id} />
+                      <SubmitButton variant="quiet" aria-label={`Jadikan foto ${index + 1} utama`}>
+                        Jadikan utama
+                      </SubmitButton>
+                    </ActionForm>
+                  )}
+                  <ActionForm
+                    action={deletePhotoAction.bind(null, slug)}
+                    confirm={`Hapus foto ${index + 1} ${dishName}?`}
+                    announceSaved={false}
+                  >
+                    <input type="hidden" name="photoId" value={photo.id} />
+                    <SubmitButton variant="danger" aria-label={`Hapus foto ${index + 1}`}>
+                      Hapus
+                    </SubmitButton>
+                  </ActionForm>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canWrite && !uploadEnabled && (
+        <p className="admin-muted">Upload foto belum diaktifkan di server ini. Hubungi admin Servana.</p>
+      )}
+      {canWrite && uploadEnabled && photos.length < PHOTOS_PER_DISH && (
+        <ActionForm action={uploadPhotoAction.bind(null, slug, dishId)} resetOnSave className="admin-form admin-form-grid">
+          <label htmlFor="dish-photo">Tambah foto</label>
+          <input id="dish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" required />
+          <label className="admin-check admin-span">
+            <input type="checkbox" name="tidy" defaultChecked /> Rapikan otomatis: luruskan, potong persegi, dan seimbangkan
+            terang
+          </label>
+          <p className="admin-muted admin-span">
+            Pakai foto asli dish Anda. JPG, PNG, WebP, atau GIF animasi (sampai 10 detik), maksimal 10 MB. Foto
+            utama tampil di menu tamu.
+          </p>
+          <div className="admin-span">
+            <SubmitButton>Upload foto</SubmitButton>
+          </div>
+        </ActionForm>
+      )}
+    </section>
+  );
+}
+
 const CHANNEL_LABELS: Record<string, string> = {
   dine_in: "Makan di tempat",
   takeaway: "Bawa pulang",
@@ -384,11 +468,12 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
   }
   if (!isUuid(dishId)) notFound();
   const db = getDb();
-  const [dish, overview, candidates, storePrices] = await Promise.all([
+  const [dish, overview, candidates, storePrices, photos] = await Promise.all([
     getDishDetail(db, access.merchantId, dishId),
     getMenuOverview(db, access.merchantId),
     listOptionCandidates(db, access.merchantId, dishId),
     getDishStorePrices(db, access.merchantId, dishId, access.membershipId),
+    listDishPhotos(db, access.merchantId, dishId),
   ]);
   if (!dish) notFound();
   const permissions = { canWrite: hasPermission(access, "menu.write"), canPrice: hasPermission(access, "menu.price") };
@@ -484,6 +569,15 @@ export default async function DishPage({ params }: { params: Promise<{ merchant:
         rows={storePrices}
         canPrice={permissions.canPrice}
         canAvailability={hasPermission(access, "menu.availability")}
+      />
+
+      <Photos
+        slug={slug}
+        dishId={dish.id}
+        dishName={dish.name}
+        photos={photos}
+        canWrite={permissions.canWrite}
+        uploadEnabled={getObjectStorage() !== null}
       />
 
       <section aria-labelledby="groups-title">
