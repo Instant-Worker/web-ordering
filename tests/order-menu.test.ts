@@ -1,0 +1,373 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+vi.mock("server-only", () => ({}));
+
+const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadOrderPage, parseEntryRequest, readTheme } = await import(
+  "@/server/order/menu"
+);
+
+describe("guest entry links", () => {
+  it("reads a table QR and a takeaway link", () => {
+    expect(parseEntryRequest(new URLSearchParams("t=abc_-1"))).toEqual({ kind: "table", qrToken: "abc_-1" });
+    expect(parseEntryRequest(new URLSearchParams("store=UTAMA&channel=takeaway"))).toEqual({
+      kind: "store",
+      storeCode: "UTAMA",
+      channel: "takeaway",
+    });
+  });
+
+  it("treats anything else as the plain menu link", () => {
+    for (const query of ["", "t=", "t=a:b", "store=UTAMA", "store=UTAMA&channel=delivery", "store=a%3Ab&channel=takeaway"]) {
+      expect(parseEntryRequest(new URLSearchParams(query))).toEqual({ kind: "none" });
+    }
+  });
+
+  it("round-trips through the cookie and re-checks what comes back", () => {
+    const table = parseEntryRequest(new URLSearchParams("t=tok"));
+    const store = parseEntryRequest(new URLSearchParams("store=UTAMA&channel=takeaway"));
+    expect(decodeEntryRequest(encodeEntryRequest(table)!)).toEqual(table);
+    expect(decodeEntryRequest(encodeEntryRequest(store)!)).toEqual(store);
+    expect(encodeEntryRequest({ kind: "none" })).toBeNull();
+    expect(decodeEntryRequest("s:UTAMA:dine_in")).toEqual({ kind: "none" });
+    expect(decodeEntryRequest("x:whatever")).toEqual({ kind: "none" });
+    expect(decodeEntryRequest(undefined)).toEqual({ kind: "none" });
+  });
+
+  it("takes only well-formed theme colours", () => {
+    expect(readTheme({})).toEqual(defaultTheme);
+    expect(readTheme({ theme: { primary: "#112233", ink: "red", accent: "#12345" } })).toEqual({
+      ...defaultTheme,
+      primary: "#112233",
+    });
+  });
+});
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let merchantId: string;
+  let storeId: string;
+  let otherStoreId: string;
+  const ids: Record<string, string> = {};
+
+  const dish = async (name: string, basePrice: number, extra: Partial<{ track_stock: boolean; kind: string; is_active: boolean }> = {}) => {
+    const row = await db
+      .insertInto("dishes")
+      .values({ merchant_id: merchantId, name, base_price: basePrice, ...extra })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids[name] = row.id;
+    return row.id;
+  };
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    const [a, b, closed] = await db
+      .insertInto("merchants")
+      .values([
+        { name: "Kopi Senja", slug: "kopi-senja" },
+        { name: "Warung B", slug: "warung-b" },
+        { name: "Tutup", slug: "tutup", status: "suspended" },
+      ])
+      .returning("id")
+      .execute();
+    merchantId = a.id;
+    await db
+      .insertInto("merchant_settings")
+      .values([
+        { merchant_id: a.id, extra: JSON.stringify({ theme: { primary: "#123456" } }) },
+        { merchant_id: b.id },
+        { merchant_id: closed.id },
+      ])
+      .execute();
+    const stores = await db
+      .insertInto("stores")
+      .values([
+        { merchant_id: a.id, code: "A1", name: "Senja Tebet" },
+        { merchant_id: a.id, code: "B2", name: "Senja Kemang" },
+        { merchant_id: b.id, code: "A1", name: "Warung B" },
+      ])
+      .returning("id")
+      .execute();
+    [storeId, otherStoreId] = [stores[0].id, stores[1].id];
+    await db
+      .insertInto("store_channels")
+      .values([
+        { store_id: storeId, channel: "dine_in", dine_in_mode: "table_qr" },
+        { store_id: storeId, channel: "takeaway" },
+        { store_id: otherStoreId, channel: "dine_in", dine_in_mode: "counter" },
+        { store_id: otherStoreId, channel: "takeaway", is_enabled: false },
+        { store_id: stores[2].id, channel: "dine_in", dine_in_mode: "table_qr" },
+      ])
+      .execute();
+    await db
+      .insertInto("dining_tables")
+      .values([
+        { store_id: storeId, code: "7", area: "Teras", qr_token: "table-7" },
+        { store_id: storeId, code: "8", qr_token: "table-8-off", is_active: false },
+        { store_id: stores[2].id, code: "1", qr_token: "other-merchant" },
+      ])
+      .execute();
+
+    const [drinks, food] = await db
+      .insertInto("categories")
+      .values([
+        { merchant_id: a.id, name: "Minuman", sort_order: 2 },
+        { merchant_id: a.id, name: "Makanan", sort_order: 1 },
+      ])
+      .returning("id")
+      .execute();
+    ids.drinks = drinks.id;
+    ids.food = food.id;
+
+    await dish("Es Kopi", 20000);
+    await dish("Nasi Goreng", 30000);
+    await dish("Croissant", 25000, { track_stock: true });
+    await dish("Mie Ayam", 28000);
+    await dish("Arsip", 10000, { is_active: false });
+    await dish("Gula Aren", 0, { kind: "modifier" });
+    await dish("Oat Milk", 0, { kind: "modifier" });
+    await dish("Susu Almond", 0, { kind: "modifier" });
+    await dish("Telur", 0, { kind: "modifier" });
+    await db
+      .insertInto("category_dishes")
+      .values([
+        { category_id: drinks.id, dish_id: ids["Es Kopi"] },
+        { category_id: food.id, dish_id: ids["Es Kopi"], sort_order: 9 },
+        { category_id: food.id, dish_id: ids["Nasi Goreng"] },
+        { category_id: food.id, dish_id: ids["Croissant"] },
+        { category_id: food.id, dish_id: ids["Mie Ayam"] },
+        { category_id: food.id, dish_id: ids["Arsip"] },
+      ])
+      .execute();
+
+    await db
+      .insertInto("store_dish_prices")
+      .values([
+        { store_id: storeId, dish_id: ids["Es Kopi"], channel: "takeaway", price: 18000 },
+        { store_id: storeId, dish_id: ids["Mie Ayam"], channel: "dine_in", is_available: false },
+        { store_id: storeId, dish_id: ids["Susu Almond"], channel: "dine_in", is_available: false },
+      ])
+      .execute();
+
+    const [milk, topping] = await db
+      .insertInto("customization_groups")
+      .values([
+        { merchant_id: a.id, parent_dish_id: ids["Es Kopi"], name: "Susu", min_select: 1, max_select: 1 },
+        { merchant_id: a.id, parent_dish_id: ids["Nasi Goreng"], name: "Topping", min_select: 1, max_select: 2 },
+      ])
+      .returning("id")
+      .execute();
+    const options = await db
+      .insertInto("customization_options")
+      .values([
+        { merchant_id: a.id, group_id: milk.id, child_dish_id: ids["Gula Aren"], price_delta: 0, sort_order: 0 },
+        { merchant_id: a.id, group_id: milk.id, child_dish_id: ids["Oat Milk"], price_delta: 5000, sort_order: 1 },
+        { merchant_id: a.id, group_id: milk.id, child_dish_id: ids["Susu Almond"], price_delta: 6000, sort_order: 2 },
+        { merchant_id: a.id, group_id: topping.id, child_dish_id: ids["Susu Almond"], price_delta: 0 },
+      ])
+      .returning("id")
+      .execute();
+    await db
+      .insertInto("option_price_overrides")
+      .values([
+        { option_id: options[1].id, price_delta: 7000 },
+        { option_id: options[1].id, store_id: storeId, price_delta: 6000 },
+        { option_id: options[1].id, store_id: storeId, channel: "dine_in", price_delta: 4000 },
+        { option_id: options[1].id, store_id: otherStoreId, channel: "dine_in", price_delta: 1 },
+      ])
+      .execute();
+
+    await db
+      .insertInto("dish_images")
+      .values([
+        { dish_id: ids["Es Kopi"], url: "https://img.test/kopi.webp", still_url: "https://img.test/kopi.still.webp", is_animated: true, is_primary: true },
+        { dish_id: ids["Es Kopi"], url: "https://img.test/kopi-2.webp", sort_order: 1 },
+        { dish_id: ids["Nasi Goreng"], url: "https://img.test/nasi.webp", alt: "Nasi goreng di piring putih", is_primary: true },
+      ])
+      .execute();
+
+    await db
+      .insertInto("merchant_payment_methods")
+      .values([
+        { merchant_id: a.id, payment_method_code: "qris" },
+        { merchant_id: a.id, payment_method_code: "va_bca" },
+        { merchant_id: a.id, payment_method_code: "va_bni" },
+        { merchant_id: a.id, payment_method_code: "gopay", is_enabled: false },
+        { merchant_id: a.id, payment_method_code: "cash_at_counter" },
+      ])
+      .execute();
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("opens a table QR as dine in at that table with the dine-in menu", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: { id: expect.any(String), code: "7", area: "Teras" } });
+    expect(page?.tenant).toMatchObject({
+      id: merchantId,
+      slug: "kopi-senja",
+      name: "Kopi Senja",
+      locationName: "Senja Tebet",
+      serviceModes: ["DINE_IN"],
+      paymentChannels: ["QRIS", "VIRTUAL_ACCOUNT"],
+      theme: { ...defaultTheme, primary: "#123456" },
+    });
+    const menu = page!.menu;
+    expect(menu).toMatchObject({ source: "DATABASE", tenantId: merchantId, featuredMenuItemIds: [], pairingRules: [] });
+    // Minuman's only dish is also in Makanan, which comes first, so Minuman has nothing left to show.
+    expect(menu.categories.map((c) => c.name)).toEqual(["All", "Makanan"]);
+
+    const byName = Object.fromEntries(menu.menuItems.map((item) => [item.name, item]));
+    expect(Object.keys(byName)).toEqual(["Croissant", "Mie Ayam", "Nasi Goreng", "Es Kopi"]);
+    expect(byName["Es Kopi"]).toMatchObject({ categoryId: ids.food, section: "Makanan", priceRupiah: 20000 });
+  });
+
+  it("shows a dish listed in two categories once", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    expect(page!.menu.menuItems.filter((item) => item.name === "Es Kopi")).toHaveLength(1);
+  });
+
+  it("marks sold-out dishes: switched off for the channel, out of stock, or a required choice with no options", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const available = Object.fromEntries(page!.menu.menuItems.map((item) => [item.name, item.available]));
+    // Mie Ayam is off for dine in, Croissant tracks stock and has none, Nasi Goreng's only topping is off.
+    expect(available).toEqual({ "Nasi Goreng": false, Croissant: false, "Mie Ayam": false, "Es Kopi": true });
+  });
+
+  it("uses the store's price, the most specific option price and leaves out unavailable options", async () => {
+    const dineIn = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const kopi = dineIn!.menu.menuItems.find((item) => item.name === "Es Kopi")!;
+    expect(kopi.modifierGroups).toEqual([
+      {
+        id: expect.any(String),
+        name: "Susu",
+        helperText: "",
+        minSelections: 1,
+        maxSelections: 1,
+        modifierOptions: [
+          { id: expect.any(String), name: "Gula Aren", priceDeltaRupiah: 0 },
+          { id: expect.any(String), name: "Oat Milk", priceDeltaRupiah: 4000 },
+        ],
+      },
+    ]);
+
+    const takeaway = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
+    const takeawayKopi = takeaway!.menu.menuItems.find((item) => item.name === "Es Kopi")!;
+    expect(takeawayKopi.priceRupiah).toBe(18000);
+    expect(takeawayKopi.modifierGroups[0].modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])).toEqual([
+      ["Gula Aren", 0],
+      ["Oat Milk", 6000],
+      ["Susu Almond", 6000],
+    ]);
+    expect(takeaway!.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+    expect(takeaway!.entry.table).toBeNull();
+  });
+
+  it("shows the main photo, with the still frame first for an animation", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const byName = Object.fromEntries(page!.menu.menuItems.map((item) => [item.name, item]));
+    expect(byName["Es Kopi"]).toMatchObject({
+      hasDishPhoto: true,
+      imageSource: "MERCHANT",
+      imageSrc: "https://img.test/kopi.still.webp",
+      animatedImageSrc: "https://img.test/kopi.webp",
+      imageAlt: "Es Kopi",
+    });
+    expect(byName["Nasi Goreng"]).toMatchObject({
+      hasDishPhoto: true,
+      imageSrc: "https://img.test/nasi.webp",
+      imageAlt: "Nasi goreng di piring putih",
+    });
+    expect(byName["Nasi Goreng"].animatedImageSrc).toBeUndefined();
+    expect(byName["Croissant"]).toMatchObject({ hasDishPhoto: false, imageSrc: "" });
+  });
+
+  it("hides sold-out dishes when the store says so", async () => {
+    await db.insertInto("store_settings").values({ store_id: storeId, sold_out_display: "hide" }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+      expect(page!.menu.menuItems.map((item) => item.name)).toEqual(["Es Kopi"]);
+      expect(page!.menu.categories.map((c) => c.name)).toEqual(["All", "Makanan"]);
+    } finally {
+      await db.deleteFrom("store_settings").where("store_id", "=", storeId).execute();
+    }
+  });
+
+  it("falls back to the plain menu for a switched-off, unknown or other merchant's table", async () => {
+    for (const qrToken of ["table-8-off", "nope", "other-merchant"]) {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken });
+      expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: null });
+      // The first store needs a table QR for dine in, so the plain link offers takeaway only.
+      expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+    }
+  });
+
+  it("accepts a takeaway link only where takeaway is on", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "B2", channel: "takeaway" });
+    expect(page?.entry.storeCode).toBe("A1");
+  });
+
+  it("takes payment methods from the store when it has its own", async () => {
+    const qris = await db
+      .selectFrom("merchant_payment_methods")
+      .select("id")
+      .where("merchant_id", "=", merchantId)
+      .where("payment_method_code", "=", "qris")
+      .executeTakeFirstOrThrow();
+    const bni = await db
+      .selectFrom("merchant_payment_methods")
+      .select("id")
+      .where("merchant_id", "=", merchantId)
+      .where("payment_method_code", "=", "va_bni")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("store_payment_methods")
+      .values([
+        { store_id: storeId, merchant_payment_method_id: bni.id, sort_order: 0 },
+        { store_id: storeId, merchant_payment_method_id: qris.id, sort_order: 1, channels: ["takeaway"] },
+      ])
+      .execute();
+    try {
+      const dineIn = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+      expect(dineIn!.tenant.paymentChannels).toEqual(["VIRTUAL_ACCOUNT"]);
+      const takeaway = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
+      expect(takeaway!.tenant.paymentChannels).toEqual(["VIRTUAL_ACCOUNT", "QRIS"]);
+    } finally {
+      await db.deleteFrom("store_payment_methods").where("store_id", "=", storeId).execute();
+    }
+  });
+
+  it("opens nothing for an unknown or suspended merchant", async () => {
+    expect(await loadOrderPage(db, "tidak-ada", { kind: "none" })).toBeNull();
+    expect(await loadOrderPage(db, "tutup", { kind: "none" })).toBeNull();
+  });
+
+  it("offers dine in on the plain link where the store takes dine-in orders at the counter", async () => {
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", storeId).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "none" });
+      expect(page?.entry.storeCode).toBe("B2");
+      expect(page?.tenant.serviceModes).toEqual(["DINE_IN"]);
+      // Kemang has no prices or menu of its own, so it sells every active dish at its base price.
+      expect(page?.menu.menuItems.find((item) => item.name === "Mie Ayam")).toMatchObject({ available: true, priceRupiah: 28000 });
+    } finally {
+      await db.updateTable("stores").set({ is_active: true }).where("id", "=", storeId).execute();
+    }
+  });
+});

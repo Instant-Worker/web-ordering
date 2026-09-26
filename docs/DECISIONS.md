@@ -67,6 +67,10 @@ The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_fa
 
 New permissions: `order.kitchen`, `report.read`, `report.close_day`.
 
+### ADR-015: Servana Order reads the menu from the database, per store and channel
+
+**Status:** accepted (2026-09-26).  Guest pages load the merchant, store, menu and payment methods from PostgreSQL on every request, through `loadOrderPage` in `src/server/order/menu.ts`, and hand them to the guest components in the same `TenantConfig` and `MenuSnapshot` shapes the fixture used. A table QR (`/order/<slug>?t=<qr token>`) means dine in at that table; a takeaway link (`?store=<code>&channel=takeaway`) means takeaway at that store. The link is kept in an HttpOnly cookie scoped to `/order/<slug>` for 12 hours and holds only what the link held, so it is checked against the database on every page: a rotated or switched-off QR stops working at once and falls back to the plain menu link. The plain link opens the merchant's first active store (by code) with takeaway, plus dine in when the store takes dine-in orders at the counter. The menu uses the store's price and availability for the channel, the most specific option price override, stock when a dish tracks it, and hides sold-out dishes when the store says so. A required choice with no options left makes its dish sold out. A dish listed in two categories shows once, in the first. Only the first level of customizations is shown. Menu schedules and opening hours are not applied yet. An animated photo stores a still first frame next to it (`dish_images.still_url`), which guests who ask for reduced motion see. Featured dishes and pairing rules stay empty until Servana Studio has settings for them. Without `DATABASE_URL`, development serves the bundled Nostro demo menu; production needs the database. The dev seed loads that demo menu into the database with Nostro's own photos only.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

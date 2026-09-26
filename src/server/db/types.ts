@@ -256,8 +256,10 @@ export interface DishImages {
   alt: string | null;
   dish_id: string;
   id: Generated<string>;
+  is_animated: Generated<boolean>;
   is_primary: Generated<boolean>;
   sort_order: Generated<number>;
+  still_url: string | null;
   url: string;
 }
 

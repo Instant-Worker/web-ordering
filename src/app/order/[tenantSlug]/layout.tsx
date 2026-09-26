@@ -2,11 +2,7 @@ import { notFound } from "next/navigation";
 import { OrderProvider } from "@/components/ordering/OrderProvider";
 import { OrderToast } from "@/components/ordering/OrderToast";
 import { RouteTransition } from "@/components/ordering/RouteTransition";
-import { getTenantBySlug, getTenantStaticParams } from "@/lib/tenancy/config";
-
-export function generateStaticParams() {
-  return getTenantStaticParams();
-}
+import { getOrderPage } from "@/server/order/page-data";
 
 export default async function TenantOrderLayout({
   children,
@@ -16,11 +12,12 @@ export default async function TenantOrderLayout({
   params: Promise<{ tenantSlug: string }>;
 }>) {
   const { tenantSlug } = await params;
-  const tenant = getTenantBySlug(tenantSlug);
+  const page = await getOrderPage(tenantSlug);
 
-  if (!tenant) {
+  if (!page) {
     notFound();
   }
+  const { tenant, menu, entry } = page;
 
   const themeStyle = {
     "--tenant-primary": tenant.theme.primary,
@@ -33,7 +30,7 @@ export default async function TenantOrderLayout({
   } as React.CSSProperties;
 
   return (
-    <OrderProvider tenant={tenant}>
+    <OrderProvider tenant={tenant} menu={menu} entry={entry}>
       <div className="tenant-canvas" style={themeStyle}>
         <main className="app-shell">
           <RouteTransition />

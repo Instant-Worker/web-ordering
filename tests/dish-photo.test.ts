@@ -68,6 +68,14 @@ describe("processDishPhoto", () => {
     expect(metadata.delay).toEqual([200, 200, 200]);
   });
 
+  it("adds a still first frame of the same size for reduced motion", async () => {
+    const result = await processDishPhoto(await gif(3), { tidy: true });
+    expect(result.still).toBeDefined();
+    const still = await sharp(result.still!.body).metadata();
+    expect(still).toMatchObject({ format: "webp", width: ANIMATED_TIDY_SIZE, height: ANIMATED_TIDY_SIZE });
+    expect(still.pages ?? 1).toBe(1);
+  });
+
   it("keeps an untidied animation's shape", async () => {
     const result = await processDishPhoto(await gif(2, 400, 300), { tidy: false });
     expect(result).toMatchObject({ animated: true, width: 400, height: 300 });
@@ -76,6 +84,7 @@ describe("processDishPhoto", () => {
   it("treats a one-frame GIF as a still photo", async () => {
     const result = await processDishPhoto(await gif(1), { tidy: true });
     expect(result).toMatchObject({ animated: false, width: TIDY_SIZE, height: TIDY_SIZE });
+    expect(result.still).toBeUndefined();
   });
 
   it("refuses an animation longer than the frame limit", async () => {

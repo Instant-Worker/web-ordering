@@ -1,0 +1,414 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import type {
+  MenuCategory,
+  MenuItem,
+  MenuSnapshot,
+  ModifierGroup,
+  OrderEntry,
+  PaymentChannel,
+  ServiceMode,
+  TenantConfig,
+  TenantTheme,
+} from "@/types/ordering";
+
+/** What the link a guest opened asks for, before it is checked against the database. */
+export type EntryRequest =
+  | { kind: "table"; qrToken: string }
+  | { kind: "store"; storeCode: string; channel: "takeaway" }
+  | { kind: "none" };
+
+export interface OrderPage {
+  tenant: TenantConfig;
+  menu: MenuSnapshot;
+  entry: OrderEntry;
+}
+
+type GuestChannel = "dine_in" | "takeaway";
+
+const serviceModeOf: Record<GuestChannel, ServiceMode> = { dine_in: "DINE_IN", takeaway: "TAKEAWAY" };
+
+/** Payment method codes Servana Order can show today; card and pay-at-counter wait for checkout. */
+const paymentChannelOf: Record<string, PaymentChannel> = {
+  qris: "QRIS",
+  gopay: "GOPAY",
+  shopeepay: "SHOPEEPAY",
+  dana: "DANA",
+  ovo: "OVO",
+  va_bca: "VIRTUAL_ACCOUNT",
+  va_bni: "VIRTUAL_ACCOUNT",
+  va_bri: "VIRTUAL_ACCOUNT",
+  va_mandiri: "VIRTUAL_ACCOUNT",
+  va_permata: "VIRTUAL_ACCOUNT",
+};
+
+/** Neutral colours for a merchant that has not chosen its own in `merchant_settings.extra.theme`. */
+export const defaultTheme: TenantTheme = {
+  primary: "#2f5d50",
+  primaryStrong: "#1d3c33",
+  accent: "#d89245",
+  canvas: "#ebe7e1",
+  surface: "#fffdf8",
+  ink: "#211c18",
+  mutedInk: "#6b625a",
+};
+
+const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+const STORE_CODE = /^[A-Za-z0-9_-]{1,32}$/;
+
+/** Reads `?t=<qr token>` or `?store=<code>&channel=takeaway`; anything else is the plain menu link. */
+export function parseEntryRequest(params: URLSearchParams): EntryRequest {
+  const token = params.get("t");
+  if (token !== null) return QR_TOKEN.test(token) ? { kind: "table", qrToken: token } : { kind: "none" };
+  const storeCode = params.get("store");
+  if (storeCode !== null && STORE_CODE.test(storeCode) && params.get("channel") === "takeaway") {
+    return { kind: "store", storeCode, channel: "takeaway" };
+  }
+  return { kind: "none" };
+}
+
+/** The entry kept in a cookie between pages. It holds only what the link held, so it is re-checked on every read. */
+export function encodeEntryRequest(request: EntryRequest): string | null {
+  if (request.kind === "table") return `t:${request.qrToken}`;
+  if (request.kind === "store") return `s:${request.storeCode}:${request.channel}`;
+  return null;
+}
+
+export function decodeEntryRequest(value: string | undefined): EntryRequest {
+  if (!value) return { kind: "none" };
+  const [kind, first, second] = value.split(":");
+  if (kind === "t" && first) return parseEntryRequest(new URLSearchParams({ t: first }));
+  if (kind === "s" && first && second) return parseEntryRequest(new URLSearchParams({ store: first, channel: second }));
+  return { kind: "none" };
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** A merchant's theme from settings; any missing or malformed colour falls back to the default. */
+export function readTheme(extra: unknown): TenantTheme {
+  const theme = typeof extra === "object" && extra !== null ? (extra as { theme?: unknown }).theme : undefined;
+  if (typeof theme !== "object" || theme === null) return defaultTheme;
+  const result = { ...defaultTheme };
+  for (const key of Object.keys(defaultTheme) as (keyof TenantTheme)[]) {
+    const value = (theme as Record<string, unknown>)[key];
+    if (typeof value === "string" && HEX.test(value)) result[key] = value;
+  }
+  return result;
+}
+
+interface ResolvedEntry extends OrderEntry {
+  storeName: string;
+  channels: GuestChannel[];
+}
+
+/**
+ * Turns the link into a store and the channels a guest may order on. A table QR always means dine in
+ * at that table. A takeaway link means takeaway at that store. The plain link (or a QR that was
+ * rotated or switched off) opens the merchant's first store with the channels that need no table.
+ */
+async function resolveEntry(db: Kysely<DB>, merchantId: string, request: EntryRequest): Promise<ResolvedEntry | null> {
+  const stores = db
+    .selectFrom("stores as s")
+    .where("s.merchant_id", "=", merchantId)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null);
+
+  if (request.kind === "table") {
+    const table = await stores
+      .innerJoin("dining_tables as t", "t.store_id", "s.id")
+      .innerJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").on("c.channel", "=", "dine_in"))
+      .select(["s.id as storeId", "s.code as storeCode", "s.name as storeName", "t.id as tableId", "t.code as tableCode", "t.area"])
+      .where("t.qr_token", "=", request.qrToken)
+      .where("t.is_active", "=", true)
+      .where("c.is_enabled", "=", true)
+      .executeTakeFirst();
+    if (table) {
+      return {
+        storeId: table.storeId,
+        storeCode: table.storeCode,
+        storeName: table.storeName,
+        table: { id: table.tableId, code: table.tableCode, area: table.area },
+        channels: ["dine_in"],
+      };
+    }
+    return resolveEntry(db, merchantId, { kind: "none" });
+  }
+
+  if (request.kind === "store") {
+    const store = await stores
+      .innerJoin("store_channels as c", "c.store_id", "s.id")
+      .select(["s.id", "s.code", "s.name"])
+      .where("s.code", "=", request.storeCode)
+      .where("c.channel", "=", request.channel)
+      .where("c.is_enabled", "=", true)
+      .executeTakeFirst();
+    if (store) return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel] };
+    return resolveEntry(db, merchantId, { kind: "none" });
+  }
+
+  const rows = await stores
+    .leftJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").on("c.is_enabled", "=", true))
+    .select(["s.id", "s.code", "s.name", "c.channel", "c.dine_in_mode"])
+    .orderBy("s.code")
+    .execute();
+  if (!rows.length) return null;
+  const first = rows[0];
+  const channels: GuestChannel[] = [];
+  for (const row of rows.filter((r) => r.id === first.id)) {
+    // Dine in at a table-QR store needs the table's QR, so the plain link offers it only for counter dine in.
+    if (row.channel === "dine_in" && row.dine_in_mode === "counter") channels.push("dine_in");
+    if (row.channel === "takeaway") channels.push("takeaway");
+  }
+  channels.sort((a, b) => (a === "dine_in" ? -1 : b === "dine_in" ? 1 : 0));
+  return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels };
+}
+
+async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: string, channel: GuestChannel) {
+  const merchantMethods = db
+    .selectFrom("merchant_payment_methods as m")
+    .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.is_enabled", "=", true)
+    .where("p.is_active", "=", true);
+
+  const storeRows = await db
+    .selectFrom("store_payment_methods as sp")
+    .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
+    .select(["m.payment_method_code as code", "m.is_enabled as merchantEnabled", "sp.is_enabled", "sp.channels"])
+    .where("sp.store_id", "=", storeId)
+    .where("m.merchant_id", "=", merchantId)
+    .orderBy("sp.sort_order")
+    .execute();
+
+  // A store with no rows of its own takes every method the merchant turned on.
+  const codes = storeRows.length
+    ? storeRows
+        .filter((row) => row.is_enabled && row.merchantEnabled && (!row.channels || row.channels.includes(channel)))
+        .map((row) => row.code)
+    : (await merchantMethods.select("m.payment_method_code as code").orderBy("p.code").execute()).map((row) => row.code);
+
+  const active = new Set(
+    (await merchantMethods.select("m.payment_method_code as code").execute()).map((row) => row.code),
+  );
+  const result: PaymentChannel[] = [];
+  for (const code of codes) {
+    const mapped = paymentChannelOf[code];
+    if (active.has(code) && mapped && !result.includes(mapped)) result.push(mapped);
+  }
+  return result;
+}
+
+const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
+const variants: MenuItem["animationVariant"][] = ["drift", "lift", "glow"];
+
+/** The menu one store sells on one channel: its prices, availability, customizations and photos. */
+export async function loadMenuSnapshot(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string,
+  channel: GuestChannel,
+): Promise<MenuSnapshot> {
+  const settings = await db
+    .selectFrom("effective_store_settings")
+    .select("sold_out_display")
+    .where("store_id", "=", storeId)
+    .executeTakeFirst();
+  const hideSoldOut = settings?.sold_out_display === "hide";
+
+  const dishRows = await db
+    .selectFrom("dishes as d")
+    .innerJoin("category_dishes as cd", "cd.dish_id", "d.id")
+    .innerJoin("categories as c", "c.id", "cd.category_id")
+    .leftJoin("store_dish_prices as p", (join) =>
+      join.onRef("p.dish_id", "=", "d.id").on("p.store_id", "=", storeId).on("p.channel", "=", channel),
+    )
+    .leftJoin("store_stock as st", (join) => join.onRef("st.dish_id", "=", "d.id").on("st.store_id", "=", storeId))
+    .select([
+      "d.id",
+      "d.name",
+      "d.description",
+      "d.base_price",
+      "d.track_stock",
+      "c.id as categoryId",
+      "c.name as categoryName",
+      "p.price",
+      "p.is_available",
+      "st.qty_on_hand",
+      "st.auto_sold_out",
+    ])
+    .where("d.merchant_id", "=", merchantId)
+    .where("c.merchant_id", "=", merchantId)
+    .where("d.deleted_at", "is", null)
+    .where("d.is_active", "=", true)
+    .where("d.kind", "=", "item")
+    .orderBy("c.sort_order")
+    .orderBy("c.name")
+    .orderBy("c.id")
+    .orderBy("cd.sort_order")
+    .orderBy("d.name")
+    .execute();
+
+  // A dish listed in several categories shows once, in the first; the guest cart keys lines by dish id.
+  const seen = new Set<string>();
+  const dishes = dishRows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+  const dishIds = dishes.map((row) => row.id);
+
+  const [groups, options, photos] = dishIds.length
+    ? await Promise.all([
+        db
+          .selectFrom("customization_groups")
+          .select(["id", "parent_dish_id", "name", "min_select", "max_select"])
+          .where("merchant_id", "=", merchantId)
+          .where("parent_dish_id", "in", dishIds)
+          .orderBy("sort_order")
+          .orderBy("name")
+          .execute(),
+        db
+          .selectFrom("customization_options as o")
+          .innerJoin("customization_groups as g", "g.id", "o.group_id")
+          .innerJoin("dishes as child", "child.id", "o.child_dish_id")
+          .leftJoin("store_dish_prices as cp", (join) =>
+            join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", storeId).on("cp.channel", "=", channel),
+          )
+          .select(["o.id", "o.group_id", "o.price_delta", "child.name", "cp.is_available"])
+          .where("o.merchant_id", "=", merchantId)
+          .where("g.parent_dish_id", "in", dishIds)
+          .where("child.deleted_at", "is", null)
+          .where("child.is_active", "=", true)
+          .orderBy("o.sort_order")
+          .orderBy("child.name")
+          .execute(),
+        db
+          .selectFrom("dish_images")
+          .select(["dish_id", "url", "alt", "is_animated", "still_url"])
+          .where("dish_id", "in", dishIds)
+          .where("is_primary", "=", true)
+          .execute(),
+      ])
+    : [[], [], []];
+
+  const optionIds = options.map((option) => option.id);
+  const overrides = optionIds.length
+    ? await db
+        .selectFrom("option_price_overrides")
+        .select(["option_id", "store_id", "channel", "price_delta"])
+        .where("option_id", "in", optionIds)
+        .where((eb) => eb.or([eb("store_id", "is", null), eb("store_id", "=", storeId)]))
+        .where((eb) => eb.or([eb("channel", "is", null), eb("channel", "=", channel)]))
+        .execute()
+    : [];
+  // The most specific override wins: store and channel, then store, then channel, then none.
+  const overrideFor = new Map<string, { rank: number; delta: number }>();
+  for (const row of overrides) {
+    const rank = (row.store_id ? 2 : 0) + (row.channel ? 1 : 0);
+    const current = overrideFor.get(row.option_id);
+    if (!current || rank > current.rank) overrideFor.set(row.option_id, { rank, delta: Number(row.price_delta) });
+  }
+
+  const groupsByDish = new Map<string, ModifierGroup[]>();
+  for (const group of groups) {
+    const list = groupsByDish.get(group.parent_dish_id) ?? [];
+    list.push({
+      id: group.id,
+      name: group.name,
+      helperText: "",
+      minSelections: group.min_select,
+      maxSelections: group.max_select,
+      modifierOptions: options
+        .filter((option) => option.group_id === group.id && option.is_available !== false)
+        .map((option) => ({
+          id: option.id,
+          name: option.name,
+          priceDeltaRupiah: overrideFor.get(option.id)?.delta ?? Number(option.price_delta),
+        })),
+    });
+    groupsByDish.set(group.parent_dish_id, list);
+  }
+  const photoByDish = new Map(photos.map((photo) => [photo.dish_id, photo]));
+
+  const categories: MenuCategory[] = [];
+  const menuItems: MenuItem[] = [];
+  for (const [index, row] of dishes.entries()) {
+    const modifierGroups = groupsByDish.get(row.id) ?? [];
+    const soldOut = row.track_stock && (row.auto_sold_out ?? true) && Number(row.qty_on_hand ?? 0) <= 0;
+    // A required choice with too few options left cannot be completed, so the dish cannot be ordered.
+    const choicesComplete = modifierGroups.every((group) => group.modifierOptions.length >= group.minSelections);
+    const available = row.is_available !== false && !soldOut && choicesComplete;
+    if (!available && hideSoldOut) continue;
+
+    if (!categories.some((category) => category.id === row.categoryId)) {
+      categories.push({ id: row.categoryId, name: row.categoryName, section: row.categoryName });
+    }
+    const photo = photoByDish.get(row.id);
+    menuItems.push({
+      id: row.id,
+      tenantId: merchantId,
+      categoryId: row.categoryId,
+      section: row.categoryName,
+      name: row.name,
+      description: row.description ?? undefined,
+      priceRupiah: Number(row.price ?? row.base_price),
+      artworkTone: tones[categories.length % tones.length],
+      imageSrc: photo ? (photo.is_animated && photo.still_url ? photo.still_url : photo.url) : "",
+      animatedImageSrc: photo?.is_animated ? photo.url : undefined,
+      imageAlt: photo?.alt || row.name,
+      imageSource: "MERCHANT",
+      hasDishPhoto: Boolean(photo),
+      animationVariant: variants[index % variants.length],
+      available,
+      modifierGroups,
+    });
+  }
+
+  return {
+    id: `db:${storeId}:${channel}`,
+    tenantId: merchantId,
+    source: "DATABASE",
+    categories: [{ id: "all", name: "All" }, ...categories],
+    menuItems,
+    // Servana Studio has no settings for these yet.
+    featuredMenuItemIds: [],
+    pairingRules: [],
+  };
+}
+
+/** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
+export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, request: EntryRequest): Promise<OrderPage | null> {
+  const merchant = await db
+    .selectFrom("merchants as m")
+    .leftJoin("merchant_settings as s", "s.merchant_id", "m.id")
+    .select(["m.id", "m.name", "m.slug", "s.extra"])
+    .where("m.slug", "=", merchantSlug)
+    .where("m.status", "=", "active")
+    .where("m.deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!merchant) return null;
+
+  const entry = await resolveEntry(db, merchant.id, request);
+  if (!entry) return null;
+  const priceChannel = entry.channels[0] ?? "takeaway";
+
+  const [menu, paymentChannels] = await Promise.all([
+    loadMenuSnapshot(db, merchant.id, entry.storeId, priceChannel),
+    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel),
+  ]);
+
+  return {
+    tenant: {
+      id: merchant.id,
+      slug: merchant.slug,
+      name: merchant.name,
+      shortName: merchant.name,
+      locationName: entry.storeName,
+      currency: "IDR",
+      theme: readTheme(merchant.extra),
+      serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
+      paymentChannels,
+      // Checkout still runs the demo payment until Midtrans is wired in.
+      preview: true,
+    },
+    menu,
+    entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table },
+  };
+}

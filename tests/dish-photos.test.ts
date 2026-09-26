@@ -134,6 +134,23 @@ describe.skipIf(!testDatabaseUrl)("dish photos against PostgreSQL", () => {
     expect(storage.files.size).toBe(1);
   });
 
+  it("stores an animation with its still frame and deletes both", async () => {
+    const dishId = await newDish("Es Kopi Gif");
+    const frame = (color: string) => sharp({ create: { width: 64, height: 64, channels: 3, background: color } }).png().toBuffer();
+    const gif = new Uint8Array(
+      await sharp([await frame("#ff0000"), await frame("#00ff00")], { join: { animated: true } }).gif({ delay: [200, 200] }).toBuffer(),
+    );
+    const photoId = await uploadDishPhoto(db, storage, actor, dishId, gif, { tidy: true });
+
+    const row = await db.selectFrom("dish_images").select(["url", "still_url", "is_animated"]).where("id", "=", photoId).executeTakeFirstOrThrow();
+    expect(row.is_animated).toBe(true);
+    expect(row.still_url).toBe(row.url.replace(/\.webp$/, ".still.webp"));
+    expect(storage.files.size).toBe(2);
+
+    await deleteDishPhoto(db, storage, actor, photoId);
+    expect(storage.files.size).toBe(0);
+  });
+
   it("keeps one main photo when the only photo is deleted during an upload", async () => {
     const dishId = await newDish("Pisang Goreng");
     const only = await uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true });

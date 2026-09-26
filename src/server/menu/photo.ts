@@ -26,6 +26,8 @@ export interface ProcessedPhoto {
   width: number;
   height: number;
   animated: boolean;
+  /** First frame of an animation, shown to guests who ask for reduced motion. */
+  still?: { body: Uint8Array<ArrayBuffer>; contentType: "image/webp" };
 }
 
 /**
@@ -89,11 +91,19 @@ async function processAnimation(input: Uint8Array, pages: number, options: { tid
   if (result.data.byteLength > ANIMATED_MAX_OUTPUT_BYTES) {
     throw new PhotoError("Animasi masih terlalu berat untuk tamu. Pendekkan durasinya lalu coba lagi.");
   }
+  let still: Buffer;
+  try {
+    // Taken from the processed animation, so the still has the same crop and size.
+    still = await sharp(result.data, { pages: 1 }).webp({ quality: 80 }).toBuffer();
+  } catch {
+    throw new PhotoError("Animasi ini tidak bisa diproses. Coba simpan ulang sebagai GIF.");
+  }
   return {
     body: new Uint8Array(result.data),
     contentType: "image/webp",
     width: result.info.width,
     height: result.info.pageHeight ?? result.info.height,
     animated: true,
+    still: { body: new Uint8Array(still), contentType: "image/webp" },
   };
 }

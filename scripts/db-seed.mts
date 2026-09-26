@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { seedDemoMenu } from "./seed-demo-menu.mts";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -22,6 +23,7 @@ try {
     await client.query(await readFile(path.join(directory, file), "utf8"));
     console.log(`Seeded: ${file}`);
   }
+  if (await seedDemoMenu(client)) console.log("Seeded: Nostro demo menu");
 } finally {
   await client.end();
 }
