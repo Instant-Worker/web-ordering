@@ -129,6 +129,11 @@ const animatedPhotoBySourceId: Record<string, string> = {
   "205": "kopi-susu-gula-aren",
 };
 
+/** Nostro's own dish photos by source id, as public paths. */
+export const officialMenuPhotos: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(officialPhotoBySourceId).map(([sourceId, asset]) => [sourceId, `/nostro/menu/official/${asset}.webp`]),
+);
+
 function imageFor(sourceId: string, section: string) {
   const generatedAsset = generatedPhotoBySourceId[sourceId];
   if (generatedAsset) return {
@@ -138,7 +143,7 @@ function imageFor(sourceId: string, section: string) {
     hasDishPhoto: true,
   };
   const officialAsset = officialPhotoBySourceId[sourceId];
-  if (officialAsset) return { imageSrc: `/nostro/menu/official/${officialAsset}.webp`, imageSource: "MERCHANT" as const, hasDishPhoto: true };
+  if (officialAsset) return { imageSrc: officialMenuPhotos[sourceId], imageSource: "MERCHANT" as const, hasDishPhoto: true };
   const generated = section === "Foods" ? "savory-menu" : section === "Pastries & Cakes" ? "pastry-menu" : section === "Hot Drinks" ? "hot-drinks-menu" : "cold-drinks-menu";
   return { imageSrc: `/nostro/generated/${generated}.png`, imageSource: "GENERATED" as const, hasDishPhoto: false };
 }

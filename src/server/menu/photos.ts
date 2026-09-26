@@ -65,9 +65,20 @@ export async function uploadDishPhoto(
   if ((await photoCount(db, dishId)) >= PHOTOS_PER_DISH) throw tooMany();
 
   const photo = await processDishPhoto(file, options);
-  const key = `merchants/${actor.merchantId}/dishes/${dishId}/${randomUUID()}.webp`;
+  const name = `merchants/${actor.merchantId}/dishes/${dishId}/${randomUUID()}`;
+  const key = `${name}.webp`;
+  const stillKey = photo.still ? `${name}.still.webp` : null;
   await storage.put(key, photo.body, photo.contentType);
+  if (photo.still && stillKey) {
+    try {
+      await storage.put(stillKey, photo.still.body, photo.still.contentType);
+    } catch (error) {
+      await storage.delete(key).catch((cleanup) => warnOrphan(key, cleanup));
+      throw error;
+    }
+  }
   const url = storage.publicUrl(key);
+  const stillUrl = stillKey ? storage.publicUrl(stillKey) : null;
 
   try {
     return await db.transaction().execute(async (trx) => {
@@ -96,6 +107,8 @@ export async function uploadDishPhoto(
           url,
           sort_order: existing.last === null ? 0 : Number(existing.last) + 1,
           is_primary: count === 0,
+          is_animated: photo.animated,
+          still_url: stillUrl,
         })
         .returning("id")
         .executeTakeFirstOrThrow();
@@ -110,7 +123,9 @@ export async function uploadDishPhoto(
       return row.id;
     });
   } catch (error) {
-    await storage.delete(key).catch((cleanup) => warnOrphan(key, cleanup));
+    for (const file of [key, stillKey]) {
+      if (file) await storage.delete(file).catch((cleanup) => warnOrphan(file, cleanup));
+    }
     throw error;
   }
 }
@@ -132,7 +147,7 @@ async function findPhotoAndLockDish(trx: Transaction<DB>, merchantId: string, ph
   // Re-read after the lock: another transaction may have changed or removed it while we waited.
   const current = await trx
     .selectFrom("dish_images")
-    .select(["id", "dish_id", "url", "is_primary"])
+    .select(["id", "dish_id", "url", "still_url", "is_primary"])
     .where("id", "=", photo.id)
     .executeTakeFirst();
   return current;
@@ -161,7 +176,7 @@ export async function deleteDishPhoto(
   actor: Actor,
   photoId: string,
 ): Promise<void> {
-  const url = await db.transaction().execute(async (trx) => {
+  const urls = await db.transaction().execute(async (trx) => {
     const photo = await findPhotoAndLockDish(trx, actor.merchantId, photoId);
     if (!photo) throw new MenuError("Foto tidak ditemukan.");
     await trx.deleteFrom("dish_images").where("id", "=", photo.id).execute();
@@ -176,9 +191,11 @@ export async function deleteDishPhoto(
       if (next) await trx.updateTable("dish_images").set({ is_primary: true }).where("id", "=", next.id).execute();
     }
     await audit(trx, actor, "dish_images", photo.id, { dish_id: photo.dish_id, url: photo.url }, undefined);
-    return photo.url;
+    return [photo.url, photo.still_url];
   });
 
-  const key = storage.keyFromUrl(url);
-  if (key) await storage.delete(key).catch((error) => warnOrphan(key, error));
+  for (const url of urls) {
+    const key = url ? storage.keyFromUrl(url) : null;
+    if (key) await storage.delete(key).catch((error) => warnOrphan(key, error));
+  }
 }

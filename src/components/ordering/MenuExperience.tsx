@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
-import { getMenuForTenant } from "@/lib/catalog/fixture";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
@@ -34,8 +33,7 @@ function sectionId(category: MenuCategory) {
 
 export function MenuExperience() {
   const router = useMotionRouter();
-  const { tenant, cart, copy, lastAddedMenuItemId } = useOrder();
-  const menu = getMenuForTenant(tenant.id);
+  const { tenant, menu, cart, copy, lastAddedMenuItemId } = useOrder();
   const [search, setSearch] = useState("");
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const motionAllowed = useMotionAllowed();

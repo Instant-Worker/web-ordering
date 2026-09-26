@@ -2,7 +2,6 @@
 
 import { ArrowLeft, ClipboardList, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
 import { useState } from "react";
-import { getMenuForTenant, getMenuItem } from "@/lib/catalog/fixture";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem } from "@/types/ordering";
@@ -15,9 +14,8 @@ import { useMotionRouter } from "./RouteTransition";
 
 export function CartExperience() {
   const router = useMotionRouter();
-  const { tenant, cart, copy, updateLineQuantity } = useOrder();
+  const { tenant, menu, cart, copy, updateLineQuantity } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
-  const menu = getMenuForTenant(tenant.id);
   const total = getCartTotal(cart.lines);
   const suggestions = menu && cart.lines.length ? getPairingSuggestions(menu, cart.lines) : [];
   const menuHref = `/order/${tenant.slug}/menu`;
@@ -42,7 +40,7 @@ export function CartExperience() {
           <>
             <div className="cart-lines">
               {cart.lines.map((line) => {
-                const menuItem = getMenuItem(line.menuItemId);
+                const menuItem = menu.menuItems.find((item) => item.id === line.menuItemId);
                 return (
                   <article className="cart-line" key={line.id}>
                     <div className="cart-line__top">

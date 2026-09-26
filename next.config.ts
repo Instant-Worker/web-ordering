@@ -1,7 +1,30 @@
 import type { NextConfig } from "next";
 
+/**
+ * Where dish photos are served from (see readS3Config), so guest pages can resize them for each
+ * screen. Read when the app is built: set STORAGE_PUBLIC_BASE_URL in the build environment too.
+ */
+function photoOrigin(): URL | null {
+  const endpoint = process.env.STORAGE_S3_ENDPOINT?.trim();
+  const bucket = process.env.STORAGE_S3_BUCKET?.trim();
+  const base = process.env.STORAGE_PUBLIC_BASE_URL?.trim() || (endpoint && bucket ? `${endpoint.replace(/\/+$/, "")}/${bucket}` : "");
+  if (!base) return null;
+  try {
+    return new URL(`${base.replace(/\/+$/, "")}/**`);
+  } catch {
+    return null;
+  }
+}
+
+const photos = photoOrigin();
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  images: {
+    remotePatterns: photos ? [photos] : [],
+    // Local development serves photos from a bucket on localhost, which Next refuses by default.
+    dangerouslyAllowLocalIP: process.env.NODE_ENV === "development",
+  },
   experimental: {
     serverActions: {
       // AI menu import (10 MB of photos/PDFs, see MENU_FILES_MAX_BYTES) and dish photos (up to 10 MB each),

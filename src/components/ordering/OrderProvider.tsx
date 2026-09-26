@@ -13,12 +13,16 @@ import {
 import { findPlainLine, getCartTotal, mergeCartLine } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
-import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, PaymentChannel, ServiceMode, TenantConfig } from "@/types/ordering";
+import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, PaymentChannel, ServiceMode, TenantConfig } from "@/types/ordering";
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
 
 interface OrderContextValue {
   tenant: TenantConfig;
+  /** The menu of the store and channel the guest came in through. */
+  menu: MenuSnapshot;
+  /** The store and, for a table QR, the table this visit belongs to. */
+  entry: OrderEntry;
   locale: Locale;
   copy: OrderingCopy;
   setLocale: (locale: Locale) => void;
@@ -46,9 +50,13 @@ const OrderContext = createContext<OrderContextValue | null>(null);
 
 export function OrderProvider({
   tenant,
+  menu,
+  entry,
   children,
 }: {
   tenant: TenantConfig;
+  menu: MenuSnapshot;
+  entry: OrderEntry;
   children: ReactNode;
 }) {
   const [cart, setCart] = useState<CartState>({
@@ -185,11 +193,11 @@ export function OrderProvider({
 
   const value = useMemo(
     () => ({
-      tenant, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu, entry, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
     }),
-    [tenant, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder],
+    [tenant, menu, entry, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;

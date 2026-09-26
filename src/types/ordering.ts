@@ -25,6 +25,13 @@ export interface TenantConfig {
   preview: boolean;
 }
 
+/** Where a guest's visit came from: a table QR, a store's takeaway link, or the plain menu link. */
+export interface OrderEntry {
+  storeId: string;
+  storeCode: string;
+  table: { id: string; code: string; area: string | null } | null;
+}
+
 export interface ModifierOption {
   id: string;
   name: string;
@@ -77,7 +84,7 @@ export interface PairingRule {
 export interface MenuSnapshot {
   id: string;
   tenantId: string;
-  source: "FIXTURE" | "ESB";
+  source: "FIXTURE" | "ESB" | "DATABASE";
   categories: MenuCategory[];
   menuItems: MenuItem[];
   /** Dishes the store wants shown first. Set by the merchant, never inferred. */
