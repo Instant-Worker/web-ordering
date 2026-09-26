@@ -10,6 +10,8 @@ vi.mock("server-only", () => ({}));
 const payments = await import("@/server/payments/methods");
 const charges = await import("@/server/charges/rules");
 const config = await import("@/server/stores/config");
+const { loadStorePricing } = await import("@/server/pricing/store-pricing");
+const { computeOrderTotals } = await import("@/server/pricing/order-pricing");
 
 const rule = (over: Partial<Parameters<typeof charges.checkChargeInput>[0]> = {}) => ({
   type: "tax" as const,
@@ -292,5 +294,30 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
     await expect(
       db.insertInto("merchant_rounding").values({ merchant_id: owner.merchantId, store_id: null, mode: "none" }).execute(),
     ).rejects.toThrow(/merchant_rounding_uq/);
+  });
+
+  it("prices an order with what Studio saved, through Counter's pricing module", async () => {
+    await charges.createChargeRule(db, owner, rule({ base: "running_total" }));
+    const total = async (storeId: string, channel: string) => {
+      const pricing = await loadStorePricing(db, owner.merchantId, storeId, channel);
+      return computeOrderTotals({ lines: [{ lineTotal: 100_000, taxCategoryId: null }], discount: 0, ...pricing });
+    };
+    let takeaway = await total(kemang, "takeaway");
+    expect(takeaway.charges.map((c) => [c.code, c.amount])).toEqual([
+      ["bag", 2000],
+      ["service", 5000],
+      ["pb1", 10700],
+    ]);
+    expect(takeaway.grandTotal).toBe(117_700);
+    expect((await total(kemang, "dine_in")).grandTotal).toBe(115_500);
+
+    await charges.saveStoreChargeOverride(db, limited, kemang, "pb1", { ...rule(), rate: "11" });
+    takeaway = await total(kemang, "takeaway");
+    expect(takeaway.charges.at(-1)?.amount).toBe(11_770);
+    expect(takeaway.grandTotal).toBe(118_700); // 118.770 rounded down to Rp100
+    expect((await total(tebet, "takeaway")).grandTotal).toBe(117_700);
+
+    await charges.saveStoreChargeOverride(db, owner, tebet, "service", { ...rule(), rate: "5", isActive: false });
+    expect((await total(tebet, "dine_in")).charges.map((c) => c.code)).toEqual(["pb1"]);
   });
 });

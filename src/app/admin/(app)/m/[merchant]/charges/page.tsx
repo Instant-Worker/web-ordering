@@ -5,6 +5,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getTotalRounding, listChargeRules, type ChargeRule } from "@/server/charges/rules";
+import { computeOrderTotals, selectChargeRules, type TotalRounding } from "@/server/pricing/order-pricing";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 import {
@@ -39,6 +40,60 @@ function amountText(rule: Pick<ChargeRule, "rate" | "fixedAmount">): string {
 function channelText(channels: string[] | null): string {
   if (!channels) return "Semua channel";
   return channels.map((c) => (c === "dine_in" ? "Makan di tempat" : "Bawa pulang")).join(", ");
+}
+
+const SAMPLE_SUBTOTAL = 100_000;
+
+/** A Rp100.000 order on one channel, priced by the same code checkout and Counter use. */
+function Sample({ rules, storeId, channel, rounding }: { rules: ChargeRule[]; storeId: string; channel: "dine_in" | "takeaway"; rounding: TotalRounding }) {
+  const totals = computeOrderTotals({
+    lines: [{ lineTotal: SAMPLE_SUBTOTAL, taxCategoryId: null }],
+    discount: 0,
+    rounding,
+    rules: selectChargeRules(rules, storeId, channel).map((rule) => ({
+      ruleId: rule.id,
+      type: rule.type,
+      code: rule.code,
+      name: rule.name,
+      sequence: rule.sequence,
+      base: rule.base,
+      rate: rule.rate,
+      fixedAmount: rule.fixedAmount,
+      isInclusive: rule.isInclusive,
+      exemptTaxCategoryIds: null,
+      rounding: rule.rounding,
+    })),
+  });
+  return (
+    <figure className="studio-receipt">
+      <figcaption>{channel === "dine_in" ? "Makan di tempat" : "Bawa pulang"}</figcaption>
+      <dl>
+        <div>
+          <dt>Subtotal</dt>
+          <dd>{formatIdr(totals.subtotal)}</dd>
+        </div>
+        {totals.charges.map((charge) => (
+          <div key={charge.code} data-inclusive={charge.isInclusive}>
+            <dt>
+              {charge.name}
+              {charge.isInclusive ? " (termasuk)" : ""}
+            </dt>
+            <dd>{formatIdr(charge.amount)}</dd>
+          </div>
+        ))}
+        {totals.roundingAmount !== 0 && (
+          <div>
+            <dt>Pembulatan</dt>
+            <dd>{formatIdr(totals.roundingAmount)}</dd>
+          </div>
+        )}
+        <div data-total="true">
+          <dt>Total</dt>
+          <dd>{formatIdr(totals.grandTotal)}</dd>
+        </div>
+      </dl>
+    </figure>
+  );
 }
 
 /** The fields of a rule, for adding one or editing a merchant rule. */
@@ -165,9 +220,13 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
           <span className="studio-icon-tile" aria-hidden="true"><Calculator size={20} /></span>
           <div>
             <h2 id="judul-urutan">Urutan hitung</h2>
-            <p>Setiap biaya memakai dasar hitungnya sendiri. Total berjalan sudah memuat biaya di atasnya.</p>
+            <p>Contoh pesanan Rp100.000 dengan pengaturan semua toko. Setiap biaya memakai dasar hitungnya sendiri; total berjalan sudah memuat biaya di atasnya.</p>
           </div>
         </header>
+        <div className="studio-receipts" aria-label="Contoh pesanan Rp100.000">
+          <Sample rules={rules} storeId="" channel="dine_in" rounding={rounding.merchant} />
+          <Sample rules={rules} storeId="" channel="takeaway" rounding={rounding.merchant} />
+        </div>
         <ol className="studio-flow" aria-label="Urutan hitung">
           <li><span>Subtotal</span></li>
           <li><span>Diskon</span></li>
@@ -351,6 +410,10 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
                         </ActionForm>
                       );
                     })}
+                    <div className="studio-receipts">
+                      <Sample rules={rules} storeId={store.id} channel="dine_in" rounding={storeRounding ?? rounding.merchant} />
+                      <Sample rules={rules} storeId={store.id} channel="takeaway" rounding={storeRounding ?? rounding.merchant} />
+                    </div>
                     <ActionForm action={saveRoundingAction.bind(null, slug)} className="admin-form studio-inline-form" aria-label={`Pembulatan ${store.name}`}>
                       <input type="hidden" name="storeId" value={store.id} />
                       <label>
