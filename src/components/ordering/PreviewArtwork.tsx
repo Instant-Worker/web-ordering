@@ -3,29 +3,40 @@ import type { MenuItem } from "@/types/ordering";
 
 export function PreviewArtwork({
   menuItem,
-  compact = false,
+  variant = "compact",
   playAnimation = false,
+  illustrativeLabel,
+  priority = false,
 }: {
   menuItem: MenuItem;
-  compact?: boolean;
+  variant?: "compact" | "row" | "feature" | "hero";
   playAnimation?: boolean;
+  /** Shown on generated pictures so guests can tell them from merchant photos. */
+  illustrativeLabel?: string;
+  priority?: boolean;
 }) {
   const animated = playAnimation && Boolean(menuItem.animatedImageSrc);
   const imageSrc = animated ? menuItem.animatedImageSrc! : menuItem.imageSrc;
+  const sizes = {
+    compact: "66px",
+    row: "104px",
+    feature: "220px",
+    hero: "(max-width: 620px) 100vw, 620px",
+  }[variant];
 
   return (
-    <span
-      className={`preview-artwork preview-artwork--${menuItem.animationVariant}${compact ? " preview-artwork--compact" : ""}${animated ? " preview-artwork--animated" : ""}`}
-    >
+    <span className={`preview-artwork preview-artwork--${variant}`}>
       <Image
         src={imageSrc}
-        alt={compact ? "" : menuItem.imageAlt}
+        alt={variant === "hero" || variant === "feature" ? menuItem.imageAlt : ""}
         fill
+        priority={priority}
         unoptimized={animated}
-        sizes={compact ? "66px" : "(max-width: 374px) 100vw, (max-width: 620px) 50vw, 300px"}
+        sizes={sizes}
       />
-      {animated ? <span className="preview-artwork__motion" aria-hidden="true"><span /> Moving preview</span> : null}
-      {menuItem.imageSource === "GENERATED" ? <span className="preview-artwork__label">Illustrative</span> : null}
+      {illustrativeLabel && menuItem.imageSource === "GENERATED" ? (
+        <span className="preview-artwork__label">{illustrativeLabel}</span>
+      ) : null}
     </span>
   );
 }

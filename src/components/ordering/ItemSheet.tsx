@@ -7,13 +7,23 @@ import {
   resolveSelectedModifierOptions,
   validateModifierSelections,
 } from "@/lib/ordering/cart";
-import type { MenuItem } from "@/types/ordering";
+import type { MenuItem, MenuSnapshot } from "@/types/ordering";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { useOrder } from "./OrderProvider";
 
-export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => void }) {
-  const { tenant, addCartLine, showToast } = useOrder();
+export function ItemSheet({
+  menu,
+  item,
+  onClose,
+  playAnimation = false,
+}: {
+  menu: MenuSnapshot;
+  item: MenuItem;
+  onClose: () => void;
+  playAnimation?: boolean;
+}) {
+  const { tenant, copy, addCartLine, showToast } = useOrder();
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   const [selectionsByGroup, setSelectionsByGroup] = useState<Record<string, string[]>>({});
@@ -69,7 +79,7 @@ export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => vo
 
     addCartLine({
       tenantId: tenant.id,
-      menuSnapshotId: "menu_fixture_nostro_tebet_2026_09_22",
+      menuSnapshotId: menu.id,
       menuItemId: item.id,
       menuItemName: item.name,
       basePriceRupiah: item.priceRupiah,
@@ -77,24 +87,33 @@ export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => vo
       selectedModifierOptions,
       note: note.trim(),
     });
-    showToast(`${item.name} added to your order`);
+    showToast(copy.addedToCart(item.name));
     onClose();
+  }
+
+  function selectionHint(min: number, max: number, selectedCount: number) {
+    if (selectedCount > max) return max === 1 ? copy.chooseOne : copy.chooseAtMost(max);
+    return min === 1 ? copy.chooseOne : copy.chooseAtLeast(min);
   }
 
   return (
     <div className="sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="item-sheet" role="dialog" aria-modal="true" aria-labelledby="item-sheet-title">
         <div className="item-sheet__scroll">
-          <header className="item-sheet__header">
-            <PreviewArtwork menuItem={item} compact />
-            <div>
-              <span className={item.available ? "preview-chip" : "preview-chip preview-chip--sold-out"}>{item.available ? (item.stockLabel ?? "Available") : "Sold out"}</span>
-              <h2 id="item-sheet-title">{item.name}</h2>
-              <p>{formatIdr(item.priceRupiah)}</p>
-            </div>
-            <button ref={closeButtonRef} className="icon-button" type="button" onClick={onClose} aria-label="Close item details">
-              <X size={21} aria-hidden="true" />
-            </button>
+          <button ref={closeButtonRef} className="icon-button item-sheet__close" type="button" onClick={onClose} aria-label={copy.closeDish}>
+            <X size={21} aria-hidden="true" />
+          </button>
+          {item.hasDishPhoto ? (
+            <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />
+          ) : null}
+          <header className={item.hasDishPhoto ? "item-sheet__header" : "item-sheet__header item-sheet__header--plain"}>
+            {!item.available ? (
+              <span className="dish-tag dish-tag--sold-out">{copy.soldOut}</span>
+            ) : item.stockLabel ? (
+              <span className="dish-tag">{copy.limitedStock}</span>
+            ) : null}
+            <h2 id="item-sheet-title">{item.name}</h2>
+            <p>{formatIdr(item.priceRupiah)}</p>
           </header>
 
           {item.description ? <p className="item-sheet__description">{item.description}</p> : null}
@@ -119,10 +138,10 @@ export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => vo
                   {modifierGroup.minSelections > 0 ? (
                     <span className={completed ? "status-chip status-chip--complete" : "status-chip"}>
                       {completed ? <Check size={14} aria-hidden="true" /> : null}
-                      {completed ? "Done" : "Required"}
+                      {completed ? copy.done : copy.required}
                     </span>
                   ) : (
-                    <span className="status-chip status-chip--optional">Optional</span>
+                    <span className="status-chip status-chip--optional">{copy.optional}</span>
                   )}
                 </div>
                 <div className="modifier-options">
@@ -151,7 +170,7 @@ export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => vo
                 </div>
                 {errors[modifierGroup.id] ? (
                   <p className="field-error" id={`error-${modifierGroup.id}`} role="alert">
-                    {errors[modifierGroup.id]}
+                    {selectionHint(modifierGroup.minSelections, modifierGroup.maxSelections, selected.length)}
                   </p>
                 ) : null}
               </fieldset>
@@ -159,13 +178,13 @@ export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => vo
           })}
 
           <div className="note-field">
-            <label htmlFor="item-note">Special request</label>
+            <label htmlFor="item-note">{copy.noteLabel}</label>
             <textarea
               id="item-note"
               value={note}
               maxLength={200}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="Add a note for the kitchen"
+              placeholder={copy.notePlaceholder}
             />
             <span>{note.length}/200</span>
           </div>
@@ -179,7 +198,7 @@ export function ItemSheet({ item, onClose }: { item: MenuItem; onClose: () => vo
             onIncrease={() => setQuantity((current) => current + 1)}
           />
           <button className="primary-button" type="button" onClick={addItem} disabled={!item.available}>
-            {item.available ? `Add · ${formatIdr(unitPrice * quantity)}` : "Currently sold out"}
+            {item.available ? copy.addToCart(formatIdr(unitPrice * quantity)) : copy.soldOutButton}
           </button>
         </footer>
       </section>

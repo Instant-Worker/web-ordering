@@ -3,8 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   experimental: {
-    // Dish photos are up to 10 MB; the multipart envelope needs a little room on top.
-    serverActions: { bodySizeLimit: "12mb" },
+    serverActions: {
+      // AI menu import (10 MB of photos/PDFs, see MENU_FILES_MAX_BYTES) and dish photos (up to 10 MB each),
+      // plus form overhead.
+      bodySizeLimit: "12mb",
+    },
   },
 };
 

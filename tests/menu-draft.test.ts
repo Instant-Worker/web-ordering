@@ -1,0 +1,161 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { AnthropicMenuAssistant, buildExtractRequest } from "@/server/ai/anthropic";
+import { MenuAssistantError } from "@/server/ai/menu-assistant";
+import { EXTRACT_MENU_INSTRUCTIONS } from "@/server/ai/menu-prompt";
+import { DRAFT_MAX_DISHES, parseMenuDraft } from "@/server/menu/draft";
+
+describe("parseMenuDraft", () => {
+  it("keeps a clean dish and its groups", () => {
+    const result = parseMenuDraft({
+      dishes: [
+        {
+          category: " Kopi ",
+          name: "Es Kopi  Susu",
+          description: null,
+          price: 25000,
+          groups: [
+            {
+              name: "Ukuran",
+              minSelect: 1,
+              maxSelect: 1,
+              options: [
+                { name: "Regular", priceDelta: 0 },
+                { name: "Large", priceDelta: 5000 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        dishes: [
+          {
+            category: "Kopi",
+            name: "Es Kopi Susu",
+            description: null,
+            price: 25000,
+            groups: [
+              {
+                name: "Ukuran",
+                minSelect: 1,
+                maxSelect: 1,
+                options: [
+                  { name: "Regular", priceDelta: 0 },
+                  { name: "Large", priceDelta: 5000 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it.each([25000.5, "25000", -1000, 1e12, null, undefined])("treats a dish price of %j as not printed", (price) => {
+    const result = parseMenuDraft({ dishes: [{ name: "Teh", price }] });
+    expect(result.ok && result.value.dishes[0].price).toBeNull();
+  });
+
+  it("allows a negative option price (a discount) but not a fractional one", () => {
+    const result = parseMenuDraft({
+      dishes: [{ name: "Teh", price: 8000, groups: [{ name: "Gula", options: [{ name: "Tanpa gula", priceDelta: -1000 }, { name: "Madu", priceDelta: 1.5 }] }] }],
+    });
+    expect(result.ok && result.value.dishes[0].groups[0].options).toEqual([
+      { name: "Tanpa gula", priceDelta: -1000 },
+      { name: "Madu", priceDelta: null },
+    ]);
+  });
+
+  it("drops nameless dishes, empty groups and duplicate options, and clamps selection counts", () => {
+    const result = parseMenuDraft({
+      dishes: [
+        { name: "  " },
+        "not a dish",
+        {
+          name: "Nasi Goreng",
+          price: 30000,
+          groups: [
+            { name: "Kosong", options: [] },
+            { name: "Topping", minSelect: 5, maxSelect: 9, options: [{ name: "Telur" }, { name: "telur" }, { name: "Kerupuk" }] },
+          ],
+        },
+      ],
+    });
+    expect(result.ok && result.value.dishes).toEqual([
+      {
+        category: null,
+        name: "Nasi Goreng",
+        description: null,
+        price: 30000,
+        groups: [
+          {
+            name: "Topping",
+            minSelect: 2,
+            maxSelect: 2,
+            options: [
+              { name: "Telur", priceDelta: null },
+              { name: "Kerupuk", priceDelta: null },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("refuses input that is not a menu or is too long", () => {
+    expect(parseMenuDraft("menu").ok).toBe(false);
+    expect(parseMenuDraft({ dishes: "x" }).ok).toBe(false);
+    expect(parseMenuDraft({ dishes: Array.from({ length: DRAFT_MAX_DISHES + 1 }, () => ({ name: "a" })) }).ok).toBe(false);
+  });
+});
+
+describe("menu extraction prompt", () => {
+  it("keeps the guardrails the owner relies on", () => {
+    expect(EXTRACT_MENU_INSTRUCTIONS).toMatch(/Never estimate a price/);
+    expect(EXTRACT_MENU_INSTRUCTIONS).toMatch(/halal/);
+    expect(EXTRACT_MENU_INSTRUCTIONS).toMatch(/Transcribe only what is printed/);
+  });
+});
+
+describe("Anthropic menu assistant", () => {
+  const photo = { mediaType: "image/jpeg" as const, data: Buffer.from("jpeg") };
+  const pdf = { mediaType: "application/pdf" as const, data: Buffer.from("pdf") };
+
+  it("sends images and PDFs and forces the record_menu tool", () => {
+    const request = buildExtractRequest([photo, pdf], "test-model");
+    expect(request.model).toBe("test-model");
+    expect(request.tool_choice).toEqual({ type: "tool", name: "record_menu" });
+    const content = request.messages[0].content as { type: string; source?: { media_type: string; data: string } }[];
+    expect(content.map((block) => block.type)).toEqual(["image", "document", "text"]);
+    expect(content[0].source).toMatchObject({ media_type: "image/jpeg", data: Buffer.from("jpeg").toString("base64") });
+  });
+
+  it("returns the tool input", async () => {
+    const assistant = new AnthropicMenuAssistant(async () => ({
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", id: "t", name: "record_menu", input: { dishes: [] } }],
+    }) as never);
+    expect(await assistant.extractMenu([photo])).toEqual({ dishes: [] });
+  });
+
+  it("turns API failures, missing tool calls and truncation into messages staff can act on", async () => {
+    const failing = new AnthropicMenuAssistant(async () => {
+      throw new Error("503");
+    });
+    await expect(failing.extractMenu([photo])).rejects.toThrow(MenuAssistantError);
+
+    const noTool = new AnthropicMenuAssistant(async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "hi" }] }) as never);
+    await expect(noTool.extractMenu([photo])).rejects.toThrow(/tidak mengembalikan menu/);
+
+    const truncated = new AnthropicMenuAssistant(async () => ({
+      stop_reason: "max_tokens",
+      content: [{ type: "tool_use", id: "t", name: "record_menu", input: { dishes: [] } }],
+    }) as never);
+    await expect(truncated.extractMenu([photo])).rejects.toThrow(/per halaman/);
+  });
+});

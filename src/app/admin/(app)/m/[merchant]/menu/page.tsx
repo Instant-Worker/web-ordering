@@ -58,6 +58,14 @@ export default async function MenuPage({ params }: { params: Promise<{ merchant:
       </p>
 
       {canWrite && (
+        <p>
+          <Link href={`/admin/m/${slug}/menu/import`} className="admin-button admin-import-link">
+            Import dari foto menu
+          </Link>
+        </p>
+      )}
+
+      {canWrite && (
         <section aria-labelledby="new-dish-title" className="admin-panel">
           <h2 id="new-dish-title">Tambah dish</h2>
           <ActionForm action={createDishAction.bind(null, slug)} className="admin-form admin-form-grid">

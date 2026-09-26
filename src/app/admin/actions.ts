@@ -3,7 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { PASSWORD_MAX_LENGTH } from "@/server/auth/password";
+import { PASSWORD_MAX_LENGTH, passwordProblem } from "@/server/auth/password";
+import { createMerchantAccount } from "@/server/onboarding/service";
 import { authenticate, createSession, revokeSession } from "@/server/auth/service";
 import { SESSION_COOKIE, clearSessionCookie, requestMeta, setSessionCookie } from "@/server/auth/session";
 
@@ -46,4 +47,40 @@ export async function logout(): Promise<void> {
   if (token) await revokeSession(getDb(), token);
   await clearSessionCookie();
   redirect("/admin/login");
+}
+
+export interface SignupState {
+  error?: string;
+  values?: { businessName: string; fullName: string; email: string };
+}
+
+export async function signup(_previous: SignupState, formData: FormData): Promise<SignupState> {
+  const values = {
+    businessName: String(formData.get("businessName") ?? "").trim().replace(/\s+/g, " "),
+    fullName: String(formData.get("fullName") ?? "").trim().replace(/\s+/g, " "),
+    email: String(formData.get("email") ?? "").trim(),
+  };
+  const password = String(formData.get("password") ?? "");
+
+  if (!values.businessName || !values.fullName || !values.email || !password) {
+    return { error: "Isi semua kolom.", values };
+  }
+  if (values.businessName.length > 120 || values.fullName.length > 120) {
+    return { error: "Nama usaha dan nama Anda maksimal 120 karakter.", values };
+  }
+  if (values.email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) {
+    return { error: "Format email belum benar.", values };
+  }
+  const problem = passwordProblem(password);
+  if (problem) return { error: problem, values };
+
+  const db = getDb();
+  const result = await createMerchantAccount(db, { ...values, password });
+  if (!result.ok) {
+    return { error: "Email ini sudah terdaftar. Silakan masuk.", values };
+  }
+
+  const session = await createSession(db, result.userId, await requestMeta());
+  await setSessionCookie(session.token, session.expiresAt);
+  redirect(`/admin/m/${result.merchantSlug}/setup`);
 }
