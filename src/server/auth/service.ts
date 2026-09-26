@@ -136,6 +136,8 @@ export interface MerchantAccess {
   merchantId: string;
   merchantName: string;
   merchantSlug: string;
+  /** Null for a platform admin, who has no membership. Used as `changed_by` in the audit log. */
+  membershipId: string | null;
   roleName: string | null;
   permissions: ReadonlySet<string>;
 }
@@ -157,6 +159,7 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
       merchantId: m.id,
       merchantName: m.name,
       merchantSlug: m.slug,
+      membershipId: null,
       roleName: null,
       permissions: all,
     }));
@@ -167,7 +170,7 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
     .innerJoin("merchants as m", "m.id", "ms.merchant_id")
     .innerJoin("roles as r", "r.id", "ms.role_id")
     .leftJoin("role_permissions as rp", "rp.role_id", "r.id")
-    .select(["m.id", "m.name", "m.slug", "r.name as roleName", "rp.permission_code"])
+    .select(["m.id", "m.name", "m.slug", "ms.id as membershipId", "r.name as roleName", "rp.permission_code"])
     .where("ms.user_id", "=", user.userId)
     .where("ms.status", "=", "active")
     .where("m.deleted_at", "is", null)
@@ -182,6 +185,7 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
         merchantId: row.id,
         merchantName: row.name,
         merchantSlug: row.slug,
+        membershipId: row.membershipId,
         roleName: row.roleName,
         permissions: new Set(),
       };

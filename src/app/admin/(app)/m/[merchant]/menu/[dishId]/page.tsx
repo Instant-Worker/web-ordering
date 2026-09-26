@@ -1,0 +1,418 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { formatIdr } from "@/lib/ordering/cart";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import {
+  getDishDetail,
+  getMenuOverview,
+  listOptionCandidates,
+  type CustomizationGroup,
+  type CustomizationOption,
+} from "@/server/menu/service";
+import { isUuid } from "@/server/menu/validation";
+import {
+  addOptionAction,
+  createGroupAction,
+  deleteDishAction,
+  deleteGroupAction,
+  moveGroupAction,
+  moveOptionAction,
+  removeOptionAction,
+  updateDishAction,
+  updateGroupAction,
+  updateOptionAction,
+} from "../actions";
+
+export const metadata = { title: "Dish · Web Admin" };
+
+interface Permissions {
+  canWrite: boolean;
+  canPrice: boolean;
+}
+
+/** Plain digits so the field round-trips through parseRupiah; the formatted amount is shown beside it. */
+const priceValue = (rupiah: number) => String(rupiah);
+
+function selectionRule(group: CustomizationGroup): string {
+  if (group.minSelect === 0) return group.maxSelect === 1 ? "Opsional, pilih 1" : `Opsional, sampai ${group.maxSelect}`;
+  if (group.minSelect === group.maxSelect) return `Wajib pilih ${group.minSelect}`;
+  return `Pilih ${group.minSelect} sampai ${group.maxSelect}`;
+}
+
+function OptionRow({
+  slug,
+  option,
+  index,
+  count,
+  permissions,
+}: {
+  slug: string;
+  option: CustomizationOption;
+  index: number;
+  count: number;
+  permissions: Permissions;
+}) {
+  const label = option.childName;
+  return (
+    <li className="admin-option">
+      <div className="admin-option-head">
+        <span>
+          <strong>{label}</strong>
+          {!option.childIsActive && <span className="admin-badge">Nonaktif</span>}
+          <span className="admin-muted">
+            {" "}
+            · {option.priceDelta === 0 ? "tanpa tambahan" : `${option.priceDelta > 0 ? "+" : "−"}${formatIdr(Math.abs(option.priceDelta))}`}
+            {option.isDefault && " · bawaan"}
+          </span>
+        </span>
+        <Link href={`/admin/m/${slug}/menu/${option.childDishId}`} className="admin-link">
+          {option.childGroupCount > 0
+            ? `Atur ${option.childGroupCount} grup di dalam ${label}`
+            : `Tambah tingkat di dalam ${label}`}
+        </Link>
+      </div>
+      {permissions.canWrite && (
+        <details className="admin-details">
+          <summary>Ubah pilihan {label}</summary>
+          <ActionForm action={updateOptionAction.bind(null, slug)} className="admin-form admin-form-grid">
+            <input type="hidden" name="optionId" value={option.id} />
+            <label htmlFor={`delta-${option.id}`}>Tambahan harga (Rp)</label>
+            <input
+              id={`delta-${option.id}`}
+              name="priceDelta"
+              inputMode="numeric"
+              defaultValue={priceValue(option.priceDelta)}
+              readOnly={!permissions.canPrice}
+            />
+            <label htmlFor={`qty-${option.id}`}>Jumlah maksimal</label>
+            <input id={`qty-${option.id}`} name="maxQty" inputMode="numeric" defaultValue={option.maxQty} />
+            <label className="admin-check admin-span">
+              <input type="checkbox" name="isDefault" defaultChecked={option.isDefault} /> Terpilih otomatis
+            </label>
+            <div className="admin-span">
+              <SubmitButton variant="quiet">Simpan pilihan</SubmitButton>
+            </div>
+          </ActionForm>
+          <div className="admin-actions">
+            <ActionForm action={moveOptionAction.bind(null, slug)} announceSaved={false} className="admin-inline">
+              <input type="hidden" name="optionId" value={option.id} />
+              {index > 0 && (
+                <SubmitButton variant="quiet" name="direction" value="up" aria-label={`Naikkan ${label}`}>
+                  ↑
+                </SubmitButton>
+              )}
+              {index < count - 1 && (
+                <SubmitButton variant="quiet" name="direction" value="down" aria-label={`Turunkan ${label}`}>
+                  ↓
+                </SubmitButton>
+              )}
+            </ActionForm>
+            <ActionForm
+              action={removeOptionAction.bind(null, slug)}
+              confirm={`Keluarkan ${label} dari grup ini? Dish ${label} sendiri tidak terhapus.`}
+            >
+              <input type="hidden" name="optionId" value={option.id} />
+              <SubmitButton variant="danger">Keluarkan dari grup</SubmitButton>
+            </ActionForm>
+          </div>
+        </details>
+      )}
+    </li>
+  );
+}
+
+function GroupCard({
+  slug,
+  group,
+  index,
+  count,
+  candidates,
+  permissions,
+}: {
+  slug: string;
+  group: CustomizationGroup;
+  index: number;
+  count: number;
+  candidates: { id: string; name: string; kind: string }[];
+  permissions: Permissions;
+}) {
+  const used = new Set(group.options.map((o) => o.childDishId));
+  const available = candidates.filter((c) => !used.has(c.id));
+  const tooFew = group.minSelect > group.options.length;
+  return (
+    <article className="admin-panel" aria-labelledby={`group-${group.id}`}>
+      <div className="admin-panel-head">
+        <h3 id={`group-${group.id}`}>
+          {group.name} <span className="admin-muted">· {selectionRule(group)}</span>
+        </h3>
+        {permissions.canWrite && (
+          <ActionForm action={moveGroupAction.bind(null, slug)} announceSaved={false} className="admin-inline">
+            <input type="hidden" name="groupId" value={group.id} />
+            {index > 0 && (
+              <SubmitButton variant="quiet" name="direction" value="up" aria-label={`Naikkan grup ${group.name}`}>
+                ↑
+              </SubmitButton>
+            )}
+            {index < count - 1 && (
+              <SubmitButton variant="quiet" name="direction" value="down" aria-label={`Turunkan grup ${group.name}`}>
+                ↓
+              </SubmitButton>
+            )}
+          </ActionForm>
+        )}
+      </div>
+      {tooFew && (
+        <p className="admin-warning">
+          Grup ini wajib dipilih {group.minSelect}, tapi baru punya {group.options.length} pilihan. Tamu tidak akan bisa
+          memesan dish ini.
+        </p>
+      )}
+      {group.options.length === 0 ? (
+        <p className="admin-muted">Belum ada pilihan.</p>
+      ) : (
+        <ul className="admin-list admin-list-plain">
+          {group.options.map((option, optionIndex) => (
+            <OptionRow
+              key={option.id}
+              slug={slug}
+              option={option}
+              index={optionIndex}
+              count={group.options.length}
+              permissions={permissions}
+            />
+          ))}
+        </ul>
+      )}
+
+      {permissions.canWrite && (
+        <>
+          <details className="admin-details">
+            <summary>Tambah pilihan ke {group.name}</summary>
+            <ActionForm action={addOptionAction.bind(null, slug)} resetOnSave className="admin-form admin-form-grid">
+              <input type="hidden" name="groupId" value={group.id} />
+              <label htmlFor={`new-option-name-${group.id}`}>Pilihan baru</label>
+              <input
+                id={`new-option-name-${group.id}`}
+                name="newName"
+                maxLength={120}
+                autoComplete="off"
+                aria-describedby={`new-option-hint-${group.id}`}
+              />
+              <label htmlFor={`existing-${group.id}`}>atau dish yang sudah ada</label>
+              <select id={`existing-${group.id}`} name="childDishId" defaultValue="">
+                <option value="">Tidak</option>
+                {available.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.kind === "item" ? " (menu utama)" : ""}
+                  </option>
+                ))}
+              </select>
+              <p id={`new-option-hint-${group.id}`} className="admin-muted admin-span">
+                Pilih dish yang sudah ada untuk paket, misalnya minuman di dalam bundle. Pilihan baru cocok untuk ukuran
+                atau level gula.
+              </p>
+              <label htmlFor={`new-option-delta-${group.id}`}>Tambahan harga (Rp)</label>
+              <input
+                id={`new-option-delta-${group.id}`}
+                name="priceDelta"
+                inputMode="numeric"
+                defaultValue="0"
+                readOnly={!permissions.canPrice}
+              />
+              <label htmlFor={`new-option-qty-${group.id}`}>Jumlah maksimal</label>
+              <input id={`new-option-qty-${group.id}`} name="maxQty" inputMode="numeric" defaultValue="1" />
+              <label className="admin-check admin-span">
+                <input type="checkbox" name="isDefault" /> Terpilih otomatis
+              </label>
+              <div className="admin-span">
+                <SubmitButton variant="quiet">Tambah pilihan</SubmitButton>
+              </div>
+            </ActionForm>
+          </details>
+          <details className="admin-details">
+            <summary>Ubah grup {group.name}</summary>
+            <ActionForm action={updateGroupAction.bind(null, slug)} className="admin-form admin-form-grid">
+              <input type="hidden" name="groupId" value={group.id} />
+              <GroupFields idPrefix={group.id} group={group} />
+              <div className="admin-span">
+                <SubmitButton variant="quiet">Simpan grup</SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm
+              action={deleteGroupAction.bind(null, slug)}
+              confirm={`Hapus grup ${group.name} beserta ${group.options.length} pilihannya?`}
+            >
+              <input type="hidden" name="groupId" value={group.id} />
+              <SubmitButton variant="danger">Hapus grup</SubmitButton>
+            </ActionForm>
+          </details>
+        </>
+      )}
+    </article>
+  );
+}
+
+function GroupFields({ idPrefix, group }: { idPrefix: string; group?: CustomizationGroup }) {
+  return (
+    <>
+      <label htmlFor={`${idPrefix}-name`}>Nama grup</label>
+      <input
+        id={`${idPrefix}-name`}
+        name="name"
+        defaultValue={group?.name}
+        required
+        maxLength={120}
+        autoComplete="off"
+        placeholder={group ? undefined : "Ukuran"}
+      />
+      <label htmlFor={`${idPrefix}-min`}>Minimal dipilih</label>
+      <input id={`${idPrefix}-min`} name="minSelect" inputMode="numeric" defaultValue={group?.minSelect ?? 0} />
+      <label htmlFor={`${idPrefix}-max`}>Maksimal dipilih</label>
+      <input id={`${idPrefix}-max`} name="maxSelect" inputMode="numeric" defaultValue={group?.maxSelect ?? 1} />
+    </>
+  );
+}
+
+export default async function DishPage({ params }: { params: Promise<{ merchant: string; dishId: string }> }) {
+  const { merchant: slug, dishId } = await params;
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "menu.read")) {
+    return <p className="admin-error">Akun Anda tidak punya izin melihat menu {access.merchantName}.</p>;
+  }
+  if (!isUuid(dishId)) notFound();
+  const db = getDb();
+  const [dish, overview, candidates] = await Promise.all([
+    getDishDetail(db, access.merchantId, dishId),
+    getMenuOverview(db, access.merchantId),
+    listOptionCandidates(db, access.merchantId, dishId),
+  ]);
+  if (!dish) notFound();
+  const permissions = { canWrite: hasPermission(access, "menu.write"), canPrice: hasPermission(access, "menu.price") };
+  const disabled = !permissions.canWrite;
+
+  return (
+    <>
+      <nav aria-label="Lokasi" className="admin-breadcrumb">
+        <Link href="/admin">Beranda</Link> / <Link href={`/admin/m/${slug}/menu`}>Menu {access.merchantName}</Link> /{" "}
+        <span>{dish.name}</span>
+      </nav>
+      <h1>{dish.name}</h1>
+      {dish.usedIn.length > 0 && (
+        <p className="admin-muted">
+          Dipakai sebagai pilihan di:{" "}
+          {dish.usedIn.map((use, i) => (
+            <span key={`${use.dishId}-${use.groupName}`}>
+              {i > 0 && ", "}
+              <Link href={`/admin/m/${slug}/menu/${use.dishId}`}>{use.dishName}</Link> ({use.groupName})
+            </span>
+          ))}
+        </p>
+      )}
+
+      <section aria-labelledby="details-title" className="admin-panel">
+        <h2 id="details-title">Detail</h2>
+        <ActionForm action={updateDishAction.bind(null, slug, dish.id)} className="admin-form admin-form-grid">
+          <fieldset disabled={disabled} className="admin-fieldset">
+            <label htmlFor="dish-name">Nama</label>
+            <input id="dish-name" name="name" defaultValue={dish.name} required maxLength={120} />
+            <label htmlFor="dish-description">Deskripsi</label>
+            <textarea id="dish-description" name="description" defaultValue={dish.description ?? ""} rows={3} maxLength={1000} />
+            <label htmlFor="dish-price">Harga dasar (Rp)</label>
+            <input
+              id="dish-price"
+              name="basePrice"
+              inputMode="numeric"
+              defaultValue={priceValue(dish.basePrice)}
+              readOnly={!permissions.canPrice}
+            />
+            <label htmlFor="dish-sku">SKU</label>
+            <input id="dish-sku" name="sku" defaultValue={dish.sku ?? ""} maxLength={64} />
+            <label htmlFor="dish-plu">PLU</label>
+            <input id="dish-plu" name="plu" defaultValue={dish.plu ?? ""} maxLength={64} />
+            <fieldset className="admin-span">
+              <legend>Jenis</legend>
+              <label className="admin-check">
+                <input type="radio" name="kind" value="item" defaultChecked={dish.kind === "item"} /> Menu utama, tampil di
+                kategori
+              </label>
+              <label className="admin-check">
+                <input type="radio" name="kind" value="modifier" defaultChecked={dish.kind === "modifier"} /> Hanya pilihan
+                kustomisasi
+              </label>
+            </fieldset>
+            {overview.categories.length > 0 && (
+              <fieldset className="admin-span">
+                <legend>Kategori (untuk menu utama)</legend>
+                {overview.categories.map((category) => (
+                  <label key={category.id} className="admin-check">
+                    <input
+                      type="checkbox"
+                      name="categoryIds"
+                      value={category.id}
+                      defaultChecked={dish.categoryIds.includes(category.id)}
+                    />{" "}
+                    {category.name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <label className="admin-check admin-span">
+              <input type="checkbox" name="isActive" defaultChecked={dish.isActive} /> Aktif di semua toko
+            </label>
+            {permissions.canWrite && (
+              <div className="admin-span">
+                <SubmitButton>Simpan detail</SubmitButton>
+              </div>
+            )}
+          </fieldset>
+        </ActionForm>
+      </section>
+
+      <section aria-labelledby="groups-title">
+        <h2 id="groups-title">Kustomisasi</h2>
+        <p className="admin-muted">
+          Setiap pilihan bisa punya grup kustomisasi sendiri. Buka pilihannya untuk menambah tingkat berikutnya.
+        </p>
+        {dish.groups.map((group, index) => (
+          <GroupCard
+            key={group.id}
+            slug={slug}
+            group={group}
+            index={index}
+            count={dish.groups.length}
+            candidates={candidates}
+            permissions={permissions}
+          />
+        ))}
+        {permissions.canWrite && (
+          <details className="admin-details" open={dish.groups.length === 0}>
+            <summary>Tambah grup kustomisasi</summary>
+            <ActionForm
+              action={createGroupAction.bind(null, slug, dish.id)}
+              resetOnSave
+              className="admin-form admin-form-grid"
+            >
+              <GroupFields idPrefix="new-group" />
+              <div className="admin-span">
+                <SubmitButton variant="quiet">Tambah grup</SubmitButton>
+              </div>
+            </ActionForm>
+          </details>
+        )}
+      </section>
+
+      {permissions.canWrite && (
+        <section aria-labelledby="danger-title" className="admin-panel">
+          <h2 id="danger-title">Hapus dish</h2>
+          <ActionForm action={deleteDishAction.bind(null, slug, dish.id)} confirm={`Hapus ${dish.name} dari menu?`}>
+            <SubmitButton variant="danger">Hapus {dish.name}</SubmitButton>
+          </ActionForm>
+        </section>
+      )}
+    </>
+  );
+}

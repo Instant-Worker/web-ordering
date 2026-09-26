@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireUser } from "@/server/auth/session";
 
 export default async function AdminHomePage() {
@@ -17,7 +19,13 @@ export default async function AdminHomePage() {
           <ul className="admin-list">
             {merchants.map((merchant) => (
               <li key={merchant.merchantId}>
-                <strong>{merchant.merchantName}</strong>
+                <strong>
+                  {hasPermission(merchant, "menu.read") ? (
+                    <Link href={`/admin/m/${merchant.merchantSlug}/menu`}>Menu {merchant.merchantName}</Link>
+                  ) : (
+                    merchant.merchantName
+                  )}
+                </strong>
                 <span className="admin-muted">
                   {merchant.roleName ?? "Admin platform"} · {merchant.permissions.size} izin
                 </span>

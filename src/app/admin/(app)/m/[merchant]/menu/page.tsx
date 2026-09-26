@@ -1,0 +1,192 @@
+import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { formatIdr } from "@/lib/ordering/cart";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { getMenuOverview, type DishSummary } from "@/server/menu/service";
+import {
+  createCategoryAction,
+  createDishAction,
+  deleteCategoryAction,
+  moveCategoryAction,
+  renameCategoryAction,
+} from "./actions";
+
+export const metadata = { title: "Menu · Web Admin" };
+
+function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
+  return (
+    <li>
+      <Link href={`/admin/m/${slug}/menu/${dish.id}`} className="admin-row-link">
+        <span>
+          <strong>{dish.name}</strong>
+          {!dish.isActive && <span className="admin-badge">Nonaktif</span>}
+        </span>
+        <span className="admin-muted">
+          {[
+            // A modifier's price lives on each option that offers it, so its own base price says nothing here.
+            dish.kind === "item" ? formatIdr(dish.basePrice) : null,
+            dish.groupCount > 0 ? `${dish.groupCount} grup kustomisasi` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+export default async function MenuPage({ params }: { params: Promise<{ merchant: string }> }) {
+  const { merchant: slug } = await params;
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "menu.read")) {
+    return <p className="admin-error">Akun Anda tidak punya izin melihat menu {access.merchantName}.</p>;
+  }
+  const canWrite = hasPermission(access, "menu.write");
+  const canPrice = hasPermission(access, "menu.price");
+  const menu = await getMenuOverview(getDb(), access.merchantId);
+
+  return (
+    <>
+      <nav aria-label="Lokasi" className="admin-breadcrumb">
+        <Link href="/admin">Beranda</Link> / <span>{access.merchantName}</span>
+      </nav>
+      <h1>Menu {access.merchantName}</h1>
+      <p className="admin-muted">
+        Menu ini berlaku untuk semua toko. Harga dan ketersediaan per toko diatur terpisah.
+      </p>
+
+      {canWrite && (
+        <section aria-labelledby="new-dish-title" className="admin-panel">
+          <h2 id="new-dish-title">Tambah dish</h2>
+          <ActionForm action={createDishAction.bind(null, slug)} className="admin-form admin-form-grid">
+            <label htmlFor="new-dish-name">Nama</label>
+            <input id="new-dish-name" name="name" required maxLength={120} autoComplete="off" />
+            <label htmlFor="new-dish-price">Harga dasar (Rp)</label>
+            <input
+              id="new-dish-price"
+              name="basePrice"
+              inputMode="numeric"
+              defaultValue="0"
+              readOnly={!canPrice}
+              aria-describedby={canPrice ? undefined : "new-dish-price-note"}
+            />
+            {!canPrice && (
+              <p id="new-dish-price-note" className="admin-muted admin-span">
+                Hanya akun dengan izin harga yang bisa mengisi harga.
+              </p>
+            )}
+            {menu.categories.length > 0 && (
+              <fieldset className="admin-span">
+                <legend>Kategori</legend>
+                {menu.categories.map((category) => (
+                  <label key={category.id} className="admin-check">
+                    <input type="checkbox" name="categoryIds" value={category.id} /> {category.name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <input type="hidden" name="kind" value="item" />
+            <input type="hidden" name="isActive" value="on" />
+            <div className="admin-span">
+              <SubmitButton>Tambah dan atur detail</SubmitButton>
+            </div>
+          </ActionForm>
+        </section>
+      )}
+
+      <section aria-labelledby="categories-title">
+        <h2 id="categories-title">Kategori</h2>
+        {menu.categories.length === 0 && <p className="admin-muted">Belum ada kategori.</p>}
+        {menu.categories.map((category, index) => (
+          <article key={category.id} className="admin-panel" aria-labelledby={`category-${category.id}`}>
+            <div className="admin-panel-head">
+              <h3 id={`category-${category.id}`}>{category.name}</h3>
+              {canWrite && (
+                <div className="admin-actions">
+                  <ActionForm action={moveCategoryAction.bind(null, slug)} announceSaved={false} className="admin-inline">
+                    <input type="hidden" name="categoryId" value={category.id} />
+                    {index > 0 && (
+                      <SubmitButton variant="quiet" name="direction" value="up" aria-label={`Naikkan ${category.name}`}>
+                        ↑
+                      </SubmitButton>
+                    )}
+                    {index < menu.categories.length - 1 && (
+                      <SubmitButton variant="quiet" name="direction" value="down" aria-label={`Turunkan ${category.name}`}>
+                        ↓
+                      </SubmitButton>
+                    )}
+                  </ActionForm>
+                </div>
+              )}
+            </div>
+            {category.dishes.length === 0 ? (
+              <p className="admin-muted">Belum ada dish di kategori ini.</p>
+            ) : (
+              <ul className="admin-list">
+                {category.dishes.map((dish) => (
+                  <DishRow key={dish.id} slug={slug} dish={dish} />
+                ))}
+              </ul>
+            )}
+            {canWrite && (
+              <details className="admin-details">
+                <summary>Ubah kategori</summary>
+                <ActionForm action={renameCategoryAction.bind(null, slug)} className="admin-form admin-form-row">
+                  <input type="hidden" name="categoryId" value={category.id} />
+                  <label htmlFor={`rename-${category.id}`}>Nama kategori</label>
+                  <input id={`rename-${category.id}`} name="name" defaultValue={category.name} required maxLength={120} />
+                  <SubmitButton variant="quiet">Simpan nama</SubmitButton>
+                </ActionForm>
+                <ActionForm
+                  action={deleteCategoryAction.bind(null, slug)}
+                  confirm={`Hapus kategori ${category.name}? Dish di dalamnya tidak ikut terhapus.`}
+                >
+                  <input type="hidden" name="categoryId" value={category.id} />
+                  <SubmitButton variant="danger">Hapus kategori</SubmitButton>
+                </ActionForm>
+              </details>
+            )}
+          </article>
+        ))}
+        {canWrite && (
+          <ActionForm action={createCategoryAction.bind(null, slug)} resetOnSave className="admin-form admin-form-row">
+            <label htmlFor="new-category">Kategori baru</label>
+            <input id="new-category" name="name" required maxLength={120} autoComplete="off" />
+            <SubmitButton variant="quiet">Tambah kategori</SubmitButton>
+          </ActionForm>
+        )}
+      </section>
+
+      {menu.uncategorized.length > 0 && (
+        <section aria-labelledby="uncategorized-title" className="admin-panel">
+          <h2 id="uncategorized-title">Belum masuk kategori</h2>
+          <p className="admin-muted">Tamu tidak bisa menemukan dish ini sampai dimasukkan ke kategori.</p>
+          <ul className="admin-list">
+            {menu.uncategorized.map((dish) => (
+              <DishRow key={dish.id} slug={slug} dish={dish} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section aria-labelledby="modifiers-title" className="admin-panel">
+        <h2 id="modifiers-title">Pilihan kustomisasi</h2>
+        <p className="admin-muted">
+          Dish yang hanya muncul sebagai pilihan, misalnya ukuran atau &ldquo;less ice&rdquo;. Tambahkan dari halaman dish
+          induknya.
+        </p>
+        {menu.modifiers.length === 0 ? (
+          <p className="admin-muted">Belum ada.</p>
+        ) : (
+          <ul className="admin-list">
+            {menu.modifiers.map((dish) => (
+              <DishRow key={dish.id} slug={slug} dish={dish} />
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import {
+  isUuid,
+  moveInOrder,
+  parseCode,
+  parseMaxQty,
+  parseName,
+  parseRupiah,
+  parseSelectionRange,
+} from "@/server/menu/validation";
+
+describe("parseRupiah", () => {
+  it.each([
+    ["25000", 25000],
+    ["25.000", 25000],
+    ["Rp 25.000", 25000],
+    ["rp25000", 25000],
+    ["1.250.000", 1250000],
+    ["0", 0],
+    [" 18000 ", 18000],
+  ])("reads %j as %i rupiah", (input, expected) => {
+    expect(parseRupiah(input)).toEqual({ ok: true, value: expected });
+  });
+
+  it.each(["", "25,5", "25.5", "25.00", "1.25.000", "abc", "25 ribu", "1e5"])("refuses %j", (input) => {
+    expect(parseRupiah(input).ok).toBe(false);
+  });
+
+  it("refuses negative amounts unless allowed, for option discounts", () => {
+    expect(parseRupiah("-5000").ok).toBe(false);
+    expect(parseRupiah("-5.000", { allowNegative: true })).toEqual({ ok: true, value: -5000 });
+    expect(parseRupiah("-0", { allowNegative: true })).toEqual({ ok: true, value: 0 });
+  });
+
+  it("refuses amounts above the cap", () => {
+    expect(parseRupiah("100.000.000").ok).toBe(true);
+    expect(parseRupiah("100.000.001").ok).toBe(false);
+    expect(parseRupiah("99999999999999999999").ok).toBe(false);
+  });
+});
+
+describe("parseSelectionRange", () => {
+  it("accepts optional and required groups", () => {
+    expect(parseSelectionRange("0", "1")).toEqual({ ok: true, value: { min: 0, max: 1 } });
+    expect(parseSelectionRange("1", "1")).toEqual({ ok: true, value: { min: 1, max: 1 } });
+    expect(parseSelectionRange("2", "5")).toEqual({ ok: true, value: { min: 2, max: 5 } });
+  });
+
+  it.each([
+    ["2", "1"],
+    ["0", "0"],
+    ["-1", "1"],
+    ["a", "1"],
+    ["0", "51"],
+    ["1.5", "2"],
+  ])("refuses min %j max %j", (min, max) => {
+    expect(parseSelectionRange(min, max).ok).toBe(false);
+  });
+});
+
+describe("text fields", () => {
+  it("trims and collapses names, and requires one", () => {
+    expect(parseName("  Es   Kopi Susu ")).toEqual({ ok: true, value: "Es Kopi Susu" });
+    expect(parseName("   ").ok).toBe(false);
+    expect(parseName("x".repeat(121)).ok).toBe(false);
+  });
+
+  it("treats an empty SKU as none and refuses spaces", () => {
+    expect(parseCode("", "SKU")).toEqual({ ok: true, value: null });
+    expect(parseCode("KOPI-01", "SKU")).toEqual({ ok: true, value: "KOPI-01" });
+    expect(parseCode("KOPI 01", "SKU").ok).toBe(false);
+  });
+
+  it("defaults max quantity to 1", () => {
+    expect(parseMaxQty("")).toEqual({ ok: true, value: 1 });
+    expect(parseMaxQty("3")).toEqual({ ok: true, value: 3 });
+    expect(parseMaxQty("0").ok).toBe(false);
+    expect(parseMaxQty("100").ok).toBe(false);
+  });
+
+  it("recognises uuids only", () => {
+    expect(isUuid("4e0d0000-0000-4000-8000-000000000001")).toBe(true);
+    expect(isUuid("1 OR 1=1")).toBe(false);
+    expect(isUuid("")).toBe(false);
+  });
+});
+
+describe("moveInOrder", () => {
+  it("swaps with the neighbour", () => {
+    expect(moveInOrder(["a", "b", "c"], "b", "up")).toEqual(["b", "a", "c"]);
+    expect(moveInOrder(["a", "b", "c"], "b", "down")).toEqual(["a", "c", "b"]);
+  });
+
+  it("leaves the order alone at either end or for an unknown id", () => {
+    expect(moveInOrder(["a", "b"], "a", "up")).toEqual(["a", "b"]);
+    expect(moveInOrder(["a", "b"], "b", "down")).toEqual(["a", "b"]);
+    expect(moveInOrder(["a", "b"], "z", "up")).toEqual(["a", "b"]);
+  });
+});

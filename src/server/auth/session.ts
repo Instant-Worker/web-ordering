@@ -1,9 +1,15 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDb } from "@/server/db/client";
-import { getSessionUser, listMerchantAccess, type RequestMeta, type SessionUser } from "./service";
+import {
+  getSessionUser,
+  listMerchantAccess,
+  type MerchantAccess,
+  type RequestMeta,
+  type SessionUser,
+} from "./service";
 
 export const SESSION_COOKIE = "admin_session";
 
@@ -42,3 +48,16 @@ export async function requireUser(): Promise<SessionUser> {
 }
 
 export const getMerchantAccess = cache(async (user: SessionUser) => listMerchantAccess(getDb(), user));
+
+export interface MerchantContext {
+  user: SessionUser;
+  access: MerchantAccess;
+}
+
+/** The signed-in user and their access to the merchant in the URL. 404 when they have none, so slugs are not probed. */
+export async function requireMerchant(slug: string): Promise<MerchantContext> {
+  const user = await requireUser();
+  const access = (await getMerchantAccess(user)).find((m) => m.merchantSlug === slug);
+  if (!access) notFound();
+  return { user, access };
+}

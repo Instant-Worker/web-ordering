@@ -24,8 +24,8 @@ export function isLockedOut(
 }
 
 export function hasPermission(
-  access: { isPlatformAdmin: boolean; permissions: ReadonlySet<string> },
+  access: { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> },
   permission: string,
 ): boolean {
-  return access.isPlatformAdmin || access.permissions.has(permission);
+  return access.isPlatformAdmin === true || access.permissions.has(permission);
 }
