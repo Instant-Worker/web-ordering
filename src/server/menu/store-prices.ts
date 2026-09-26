@@ -1,0 +1,126 @@
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { MenuError, type Actor } from "./service";
+
+/** One store and channel where a dish can be sold. No saved row means base price and available. */
+export interface StoreDishPrice {
+  storeId: string;
+  storeName: string;
+  channel: string;
+  /** Null means the dish's base price. */
+  price: number | null;
+  isAvailable: boolean;
+}
+
+export interface StoreDishPriceInput {
+  storeId: string;
+  channel: string;
+  price: number | null;
+  isAvailable: boolean;
+}
+
+/** Active stores × the channels each has enabled, with any override saved for this dish. */
+export async function getDishStorePrices(
+  db: Kysely<DB>,
+  merchantId: string,
+  dishId: string,
+): Promise<StoreDishPrice[]> {
+  const rows = await db
+    .selectFrom("stores as s")
+    .innerJoin("store_channels as sc", "sc.store_id", "s.id")
+    .leftJoin("store_dish_prices as p", (join) =>
+      join.onRef("p.store_id", "=", "s.id").onRef("p.channel", "=", "sc.channel").on("p.dish_id", "=", dishId),
+    )
+    .select(["s.id as storeId", "s.name as storeName", "sc.channel", "p.price", "p.is_available"])
+    .where("s.merchant_id", "=", merchantId)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null)
+    .where("sc.is_enabled", "=", true)
+    .orderBy("s.name")
+    .orderBy("sc.channel")
+    .execute();
+  return rows.map((row) => ({
+    storeId: row.storeId,
+    storeName: row.storeName,
+    channel: row.channel,
+    price: row.price === null ? null : Number(row.price),
+    isAvailable: row.is_available ?? true,
+  }));
+}
+
+/**
+ * Saves every store/channel row for one dish. A row back at the defaults (base price, available)
+ * is deleted rather than stored. Changing a price needs `canChangePrice`; changing availability
+ * needs `canChangeAvailability`; rows the user may not change must come back unchanged.
+ */
+export async function saveDishStorePrices(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  input: StoreDishPriceInput[],
+  { canChangePrice, canChangeAvailability }: { canChangePrice: boolean; canChangeAvailability: boolean },
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const dish = await trx
+      .selectFrom("dishes")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .where("deleted_at", "is", null)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!dish) throw new MenuError("Dish tidak ditemukan.");
+
+    const current = await getDishStorePrices(trx, actor.merchantId, dishId);
+    const byKey = new Map(current.map((row) => [`${row.storeId}:${row.channel}`, row]));
+
+    for (const row of input) {
+      const before = byKey.get(`${row.storeId}:${row.channel}`);
+      // Only stores of this merchant with the channel enabled are offered, so anything else is refused.
+      if (!before) throw new MenuError("Toko atau channel tidak ditemukan. Muat ulang halaman.");
+      const priceChanged = before.price !== row.price;
+      const availabilityChanged = before.isAvailable !== row.isAvailable;
+      if (!priceChanged && !availabilityChanged) continue;
+      if (priceChanged && !canChangePrice) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+      if (availabilityChanged && !canChangeAvailability) {
+        throw new MenuError("Akun Anda tidak punya izin mengubah ketersediaan.");
+      }
+
+      if (row.price === null && row.isAvailable) {
+        await trx
+          .deleteFrom("store_dish_prices")
+          .where("store_id", "=", row.storeId)
+          .where("dish_id", "=", dishId)
+          .where("channel", "=", row.channel)
+          .execute();
+      } else {
+        await trx
+          .insertInto("store_dish_prices")
+          .values({
+            store_id: row.storeId,
+            dish_id: dishId,
+            channel: row.channel,
+            price: row.price,
+            is_available: row.isAvailable,
+          })
+          .onConflict((oc) =>
+            oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ price: row.price, is_available: row.isAvailable }),
+          )
+          .execute();
+      }
+      await trx
+        .insertInto("settings_audit_log")
+        .values({
+          merchant_id: actor.merchantId,
+          store_id: row.storeId,
+          table_name: "store_dish_prices",
+          record_id: `${dishId}:${row.channel}`,
+          changed_by: actor.membershipId,
+          changed_via: "web_admin",
+          old_value: JSON.stringify({ price: before.price, isAvailable: before.isAvailable }),
+          new_value: JSON.stringify({ price: row.price, isAvailable: row.isAvailable }),
+        })
+        .execute();
+    }
+  });
+}
