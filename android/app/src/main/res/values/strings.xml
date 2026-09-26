@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Servana Counter</string>
+    <string name="offline_title">Tidak bisa membuka Servana Counter</string>
+    <string name="offline_body">Periksa koneksi internet perangkat ini, lalu coba lagi.</string>
+    <string name="retry">Coba lagi</string>
+</resources>

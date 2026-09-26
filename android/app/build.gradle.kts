@@ -1,0 +1,87 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+/*
+ * The Epson ePOS SDK is proprietary and not in the repository (README.md, "Epson ePOS SDK"). The build
+ * stops with instructions when it is missing, unless -Pservana.withoutEpson=true builds an app that
+ * reports the epson driver as unavailable.
+ */
+val epsonJar = file("libs/ePOS2.jar")
+val epsonNative = file("src/main/jniLibs/arm64-v8a/libepos2.so")
+val withoutEpson = providers.gradleProperty("servana.withoutEpson").map { it.toBoolean() }.getOrElse(false)
+val hasEpson = epsonJar.exists() && epsonNative.exists()
+if (!hasEpson && !withoutEpson) {
+    throw GradleException(
+        """
+        |Epson ePOS SDK for Android is missing.
+        |  Expected: ${epsonJar.relativeTo(rootDir)} and ${epsonNative.relativeTo(rootDir)}
+        |  1. Download "Epson ePOS SDK for Android" (Ver.2.30.0a or later) from Epson and accept its licence.
+        |  2. Run: android/scripts/install-epson-sdk.sh ~/Downloads/<the downloaded zip>
+        |  Or build without Epson support: ./gradlew assembleDebug -Pservana.withoutEpson=true
+        """.trimMargin(),
+    )
+}
+
+/** Where the WebView loads Counter from. Debug defaults to the dev server on the emulator's host. */
+val serverUrl: String = providers.gradleProperty("servana.serverUrl").getOrElse("")
+
+android {
+    namespace = "id.servana.counter"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "id.servana.counter"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField("String", "SERVER_URL", "\"${serverUrl.ifEmpty { "http://10.0.2.2:3000" }}\"")
+        }
+        release {
+            buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    sourceSets {
+        getByName("main").java.srcDir(if (hasEpson) "src/epson/java" else "src/noEpson/java")
+    }
+
+    buildFeatures { buildConfig = true }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+kotlin { jvmToolchain(17) }
+
+// A release build without a server URL would open a blank screen on every till.
+tasks.matching { it.name.startsWith("assembleRelease") || it.name.startsWith("bundleRelease") }.configureEach {
+    doFirst {
+        if (serverUrl.isEmpty()) throw GradleException("Set the Counter server for release builds: -Pservana.serverUrl=https://<server>")
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.activity:activity-ktx:1.11.0")
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    if (hasEpson) implementation(files(epsonJar))
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+}
