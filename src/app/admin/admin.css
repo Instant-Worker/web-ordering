@@ -343,6 +343,70 @@ form > .admin-saved:empty {
   }
 }
 
+.admin-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.admin-import-list {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-import-dish {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-import-groups {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-import-groups li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #f4f5f7;
+  border-radius: 8px;
+}
+
+.admin-import-save {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 16px;
+  background: #f4f5f7;
+}
+
+.admin-form input[type="file"] {
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+}
+
+.admin .admin-import-link {
+  display: inline-flex;
+  align-items: center;
+  color: #fff;
+  text-decoration: none;
+}
+
 .admin-steps {
   display: grid;
   gap: 12px;
