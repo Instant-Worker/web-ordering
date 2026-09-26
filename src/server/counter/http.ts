@@ -182,9 +182,11 @@ route("POST", "stock/movements", command("stock.movement"));
 route("POST", "stock/counts", command("stock.count"));
 route("PATCH", "stock/:dishId", command("stock.settings", (body, [dishId]) => ({ ...body, dishId })));
 
-route("GET", "print-jobs", async (env, _params, { device }) => ok(await listQueuedPrintJobs({ db: env.db, device })));
+route("GET", "print-jobs", async (env, _params, { device }) => ok(await listQueuedPrintJobs({ db: env.db, device }, env.now)));
 route("POST", "print-jobs", command("print.document"));
+route("POST", "print-jobs/:id/claim", command("print.claim", (body, [id]) => ({ ...body, jobId: id })));
 route("PATCH", "print-jobs/:id", command("print.status", (body, [id]) => ({ ...body, jobId: id })));
+route("POST", "print-jobs/:id/resolve", command("print.resolve", (body, [id]) => ({ ...body, jobId: id })));
 
 route("GET", "store-config", async (env, _params, { device }) => ok(await getStoreConfig({ db: env.db, device })));
 route("PATCH", "store-config", command("store.update"));
