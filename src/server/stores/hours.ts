@@ -107,12 +107,17 @@ export function openState(
   const clock = localClock(now, timeZone);
   if (closedDates.has(clock.date)) return { open: false, reason: "closed_day" };
   if (ranges.length === 0) return { open: true };
+  return rangesContain(ranges, clock, lastOrderBeforeCloseMin) ? { open: true } : { open: false, reason: "outside_hours" };
+}
+
+/** Whether a local weekday and minute falls inside any range, ending `endEarlyMin` before each close. */
+export function rangesContain(ranges: readonly HoursRange[], clock: { day: number; minute: number }, endEarlyMin = 0): boolean {
   const at = (clock.day - 1) * 1440 + clock.minute;
   for (const range of ranges) {
     const [start, end] = interval(range);
     for (const shift of [0, -WEEK]) {
-      if (at >= start + shift && at < end + shift - lastOrderBeforeCloseMin) return { open: true };
+      if (at >= start + shift && at < end + shift - endEarlyMin) return true;
     }
   }
-  return { open: false, reason: "outside_hours" };
+  return false;
 }

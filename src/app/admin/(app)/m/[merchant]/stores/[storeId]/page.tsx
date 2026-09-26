@@ -247,7 +247,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
             <p>Di luar jam ini tamu tetap bisa melihat menu, tapi tidak bisa memesan. Zona waktu {store.timezone}.</p>
           </div>
         </header>
-        <HoursEditor action={saveHoursAction.bind(null, slug)} storeId={storeId} initial={hours} disabled={!canWrite} />
+        <HoursEditor action={saveHoursAction.bind(null, slug)} fields={{ storeId }} initial={hours} disabled={!canWrite} />
       </section>
 
       <section id="tutup" className="studio-section" aria-labelledby="judul-tutup">
