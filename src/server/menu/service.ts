@@ -816,3 +816,90 @@ export async function moveOption(db: Kysely<DB>, actor: Actor, optionId: string,
     }
   });
 }
+
+/**
+ * Adds a customization group with new or existing choices in one step, for AI suggestions.
+ * Choices reuse a customization-only dish with the same name (ignoring case); every extra price starts at 0.
+ */
+export async function addGroupWithOptions(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  group: GroupInput & { options: string[] },
+): Promise<string> {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await assertDishOwned(trx, actor.merchantId, dishId);
+      const last = await trx
+        .selectFrom("customization_groups")
+        .select((eb) => eb.fn.max("sort_order").as("max"))
+        .where("merchant_id", "=", actor.merchantId)
+        .where("parent_dish_id", "=", dishId)
+        .executeTakeFirst();
+      const created = await trx
+        .insertInto("customization_groups")
+        .values({
+          merchant_id: actor.merchantId,
+          parent_dish_id: dishId,
+          name: group.name,
+          min_select: group.minSelect,
+          max_select: group.maxSelect,
+          sort_order: (last?.max ?? -1) + 1,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const modifiers = await trx
+        .selectFrom("dishes")
+        .select(["id", "name"])
+        .where("merchant_id", "=", actor.merchantId)
+        .where("kind", "=", "modifier")
+        .where("deleted_at", "is", null)
+        .execute();
+      const byName = new Map(modifiers.map((m) => [m.name.toLowerCase(), m.id]));
+      for (const [index, name] of group.options.entries()) {
+        let childId = byName.get(name.toLowerCase());
+        if (!childId) {
+          const modifier = await trx
+            .insertInto("dishes")
+            .values({ merchant_id: actor.merchantId, name, kind: "modifier", base_price: 0 })
+            .returning("id")
+            .executeTakeFirstOrThrow();
+          childId = modifier.id;
+          byName.set(name.toLowerCase(), childId);
+        }
+        await trx
+          .insertInto("customization_options")
+          .values({ merchant_id: actor.merchantId, group_id: created.id, child_dish_id: childId, sort_order: index })
+          .execute();
+      }
+      await audit(trx, actor, "customization_groups", created.id, undefined, { dishId, ...group, source: "ai_suggestion" });
+      return created.id;
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
+}
+
+/** What the AI helpers may see about a dish: only what the merchant entered. */
+export async function getDishContext(db: Kysely<DB>, merchantId: string, dishId: string) {
+  const [dish, merchant] = await Promise.all([
+    getDishDetail(db, merchantId, dishId),
+    db.selectFrom("merchants").select("name").where("id", "=", merchantId).executeTakeFirstOrThrow(),
+  ]);
+  if (!dish) return null;
+  const category = dish.categoryIds[0]
+    ? await db
+        .selectFrom("categories")
+        .select("name")
+        .where("merchant_id", "=", merchantId)
+        .where("id", "=", dish.categoryIds[0])
+        .executeTakeFirst()
+    : undefined;
+  return {
+    merchantName: merchant.name,
+    name: dish.name,
+    category: category?.name ?? null,
+    description: dish.description,
+    existingGroups: dish.groups.map((g) => ({ name: g.name, options: g.options.map((o) => o.childName) })),
+  };
+}
