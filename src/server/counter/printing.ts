@@ -717,3 +717,61 @@ async function jobViews(ctx: Pick<CounterContext, "db" | "device">, filter: (qb:
     }),
   }));
 }
+
+/**
+ * Kitchen tickets for an order that came in without a Counter device (a guest order from Servana
+ * Order), one per kitchen printer by print route, for items not sent to the kitchen yet. The items are
+ * claimed under a row lock and marked in the same transaction, so a second call, or Counter's own
+ * "print to kitchen" at the same moment, never prints them twice. Counter devices print the queued
+ * jobs as they do their own.
+ */
+export async function queueKitchenTicketsForOrder(db: Kysely<DB>, storeId: string, orderId: string, at: Date): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const pending = await trx
+      .selectFrom("order_items")
+      .select("id")
+      .where("order_id", "=", orderId)
+      .where("depth", "=", 0)
+      .where("kitchen_printed_at", "is", null)
+      .where("voided_at", "is", null)
+      .forUpdate()
+      .execute();
+    if (!pending.length) return;
+    const order = await getOrder(trx, storeId, orderId);
+    const wanted = order.items.filter((item) => !item.voided && pending.some((p) => p.id === item.id));
+    const { byPrinter } = await routeKitchenItems(trx, storeId, wanted);
+    const printers = await storePrinters(trx, storeId);
+    for (const [printerId, itemIds] of byPrinter) {
+      const printer = printers.find((p) => p.id === printerId)!;
+      await trx
+        .insertInto("print_jobs")
+        .values({
+          store_id: storeId,
+          printer_id: printer.id,
+          type: "kitchen_ticket",
+          order_id: order.id,
+          is_reprint: false,
+          document: JSON.stringify({
+            kind: "kitchen_ticket",
+            station: printer.name,
+            reprint: false,
+            orderNo: order.orderNo,
+            queueNumber: order.queueNumber,
+            channel: order.channel,
+            tableCode: order.table?.code ?? null,
+            customerName: order.customerName,
+            placedAt: order.placedAt,
+            orderNote: order.notes,
+            items: kitchenLines(wanted.filter((item) => itemIds.includes(item.id)).map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
+          }) as unknown as Json,
+          created_at: at,
+        })
+        .execute();
+    }
+    // Items with no kitchen printer stay unmarked, so Counter still shows them as not sent.
+    const sent = [...byPrinter.values()].flat();
+    if (sent.length) {
+      await trx.updateTable("order_items").set({ kitchen_printed_at: at }).where("id", "in", sent).where("kitchen_printed_at", "is", null).execute();
+    }
+  });
+}

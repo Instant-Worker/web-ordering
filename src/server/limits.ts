@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 
-export type RateKind = "signup_ip" | "ai_merchant";
+export type RateKind = "signup_ip" | "ai_merchant" | "guest_order_ip";
 
 export interface RateRule {
   limit: number;
@@ -19,6 +19,8 @@ function positiveInt(value: string | undefined, fallback: number): number {
 /** Limits by kind. AI calls per merchant can be raised with AI_DAILY_LIMIT_PER_MERCHANT. */
 export function rateRule(kind: RateKind, env: Record<string, string | undefined> = process.env): RateRule {
   if (kind === "signup_ip") return { limit: 5, windowMs: HOUR };
+  // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
+  if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 

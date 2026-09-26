@@ -1,0 +1,35 @@
+import { cookies } from "next/headers";
+import { NextResponse, type NextRequest } from "next/server";
+import { getDb } from "@/server/db/client";
+import { decodeEntryRequest } from "@/server/order/menu";
+import { ENTRY_COOKIE } from "@/server/order/page-data";
+import { GuestOrderError, parseGuestQuoteInput, quoteGuestOrder } from "@/server/order/place";
+
+// Checkout asks for the server's total (charges and rounding included) before the guest sends the order.
+export const dynamic = "force-dynamic";
+
+const problem = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
+  NextResponse.json({ error: { code, message, details } }, { status });
+
+export async function POST(request: NextRequest, ctx: { params: Promise<{ tenantSlug: string }> }) {
+  if (!process.env.DATABASE_URL) return problem(503, "no_database", "Pemesanan online belum aktif di server ini.");
+  if (!request.headers.get("content-type")?.startsWith("application/json")) {
+    return problem(415, "invalid_input", "Kirim keranjang sebagai JSON.");
+  }
+  const { tenantSlug } = await ctx.params;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return problem(400, "invalid_input", "Isi permintaan tidak valid.");
+  }
+  try {
+    const cart = parseGuestQuoteInput(body);
+    const entry = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
+    return NextResponse.json({ quote: await quoteGuestOrder(getDb(), tenantSlug, entry, cart) });
+  } catch (error) {
+    if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message, error.details);
+    console.error("guest quote failed", error);
+    return problem(500, "server_error", "Total belum bisa dihitung. Coba lagi.");
+  }
+}

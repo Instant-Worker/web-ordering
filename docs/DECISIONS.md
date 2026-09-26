@@ -121,6 +121,24 @@ A ticket must neither go missing nor print twice. A device claims a job on the s
 
 **Status:** accepted (2026-09-26).  Staff join a merchant through an invite link made in Studio (`staff_invites`, migration `0014`). Sending email is a third-party integration, so the platform only makes the link and the owner shares it by WhatsApp, chat or in person. The link carries a random token; only its SHA-256 is stored, it works for the one email it was made for, and it expires after seven days. A new link for the same email replaces the open one. A new person sets a name and password on the invite page; someone who already has a Servana account signs in with the invited email and accepts. Every merchant starts with Owner (fixed, every permission) plus Manajer toko, Kasir and Dapur, which are ordinary roles the owner can change or delete. A staff manager can only give a role whose permissions they hold, only manage members whose role is no stronger than theirs, and, when limited to some stores, only give those stores. Nobody changes their own role, stores or access, or edits the role they hold, so the last owner cannot lock the merchant out. Disabling a member, or narrowing their role or stores, signs them out of Servana Counter at once; Studio already reads only active memberships. A role is deleted only when no member holds it and no invite ever used it.
 
+### ADR-028: Guest orders are saved on the server; only counter and open-bill channels take them until online payment exists
+
+**Status:** accepted (2026-09-26).  Servana Order saves guest orders through `POST /order/{merchant}/orders` (`src/server/order/place.ts`). The store, table and channel come from the link the guest scanned (the entry cookie), never from the request body. A table QR that was rotated or switched off is refused, so an order never silently loses its table. The server checks the order the same way Servana Counter does, with Counter's line builder and the shared pricing:
+- the store's e-menu mode, pause, closure days, opening hours and "last order before close";
+- whether the channel is on, and its minimum order;
+- each dish's availability, schedule and stock;
+- every customization level against the menu in the database;
+- the store's charge rules and rounding.
+
+Checkout first asks `POST /order/{merchant}/orders/quote` for the server's total. It then sends that total as `expectedGrandTotal`, and any difference is refused as `price_changed` so the guest sees the new total first. Each checkout carries a browser-made idempotency key. A repeat, or two taps that race, returns the one order saved under `UNIQUE (store_id, idempotency_key)`.
+
+What happens next depends on the store's payment timing:
+- **`pay_at_counter`:** the order is `placed` with `payment_status = pay_at_counter`.
+- **`open_bill`** from a table QR: the order joins that table's open bill (`on_bill`), and the bill is opened if needed.
+- **`pay_per_order`:** refused with `online_payment_unavailable` until the Midtrans adapter lands. An unpaid order must not reach the kitchen.
+
+After the transaction commits, the order is queued for the POS push and for kitchen tickets through Counter's `queueKitchenTicketsForOrder`, once per new order. A replay never prints again. Guest orders have `source` `web` or `qr_table`, no device and no cashier. Stock is taken under a row lock, as on Counter. The status page reads the order by its random id through `GET /order/{merchant}/orders/{id}`, scoped to the merchant, and shows only the order number, status, lines and totals.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
