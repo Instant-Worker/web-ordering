@@ -109,24 +109,26 @@ export async function addTables(db: Kysely<DB>, actor: Actor, storeId: string, c
 
 /** Replaces a table's QR token, so a copied or stolen QR stops working. */
 export async function rotateTableQr(db: Kysely<DB>, actor: Actor, tableId: string): Promise<void> {
-  const updated = await db
-    .updateTable("dining_tables")
-    .set({ qr_token: newQrToken(), qr_rotated_at: new Date() })
-    .where("id", "=", tableId)
-    .where("store_id", "in", (eb) => eb.selectFrom("stores").select("id").where("merchant_id", "=", actor.merchantId))
-    .returning(["store_id", "code"])
-    .executeTakeFirst();
-  if (!updated) throw new StoreError("Meja tidak ditemukan.");
-  await db
-    .insertInto("settings_audit_log")
-    .values({
-      merchant_id: actor.merchantId,
-      store_id: updated.store_id,
-      table_name: "dining_tables",
-      record_id: tableId,
-      changed_by: actor.membershipId,
-      changed_via: "web_admin",
-      new_value: JSON.stringify({ rotated: updated.code }),
-    })
-    .execute();
+  await db.transaction().execute(async (trx) => {
+    const updated = await trx
+      .updateTable("dining_tables")
+      .set({ qr_token: newQrToken(), qr_rotated_at: new Date() })
+      .where("id", "=", tableId)
+      .where("store_id", "in", (eb) => eb.selectFrom("stores").select("id").where("merchant_id", "=", actor.merchantId))
+      .returning(["store_id", "code"])
+      .executeTakeFirst();
+    if (!updated) throw new StoreError("Meja tidak ditemukan.");
+    await trx
+      .insertInto("settings_audit_log")
+      .values({
+        merchant_id: actor.merchantId,
+        store_id: updated.store_id,
+        table_name: "dining_tables",
+        record_id: tableId,
+        changed_by: actor.membershipId,
+        changed_via: "web_admin",
+        new_value: JSON.stringify({ rotated: updated.code }),
+      })
+      .execute();
+  });
 }
