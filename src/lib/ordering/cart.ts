@@ -87,3 +87,37 @@ export function getCartTotal(lines: CartLine[]): number {
 export function getCartQuantity(lines: CartLine[]): number {
   return lines.reduce((total, line) => total + line.quantity, 0);
 }
+
+function sameChoices(a: CartLine, b: Omit<CartLine, "id">): boolean {
+  if (a.menuItemId !== b.menuItemId || a.note !== b.note) return false;
+  const aIds = a.selectedModifierOptions.map((option) => option.modifierOptionId).sort();
+  const bIds = b.selectedModifierOptions.map((option) => option.modifierOptionId).sort();
+  return aIds.length === bIds.length && aIds.every((id, index) => id === bIds[index]);
+}
+
+/**
+ * Adds a line to the cart, or raises the quantity of an existing line with the
+ * same dish, choices and note so the cart does not list the same thing twice.
+ */
+export function mergeCartLine(
+  lines: CartLine[],
+  line: Omit<CartLine, "id">,
+  createId: () => string,
+): CartLine[] {
+  const match = lines.find((existing) => sameChoices(existing, line));
+  if (!match) return [...lines, { ...line, id: createId() }];
+  return lines.map((existing) =>
+    existing.id === match.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing,
+  );
+}
+
+/** The line a quick "+" or "−" on the menu acts on: the dish with no choices and no note. */
+export function findPlainLine(lines: CartLine[], menuItemId: string): CartLine | undefined {
+  return lines.find(
+    (line) => line.menuItemId === menuItemId && !line.selectedModifierOptions.length && !line.note,
+  );
+}
+
+export function getMenuItemQuantity(lines: CartLine[], menuItemId: string): number {
+  return lines.reduce((total, line) => (line.menuItemId === menuItemId ? total + line.quantity : total), 0);
+}

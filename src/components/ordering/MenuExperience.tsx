@@ -1,177 +1,317 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { ArrowLeft, CirclePause, CirclePlay, Search, ShoppingBag } from "lucide-react";
-import Image from "next/image";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
 import { getMenuForTenant } from "@/lib/catalog/fixture";
-import { formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
-import type { MenuItem } from "@/types/ordering";
+import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
+import { getPairingSuggestions } from "@/lib/ordering/pairing";
+import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
+import { DishAddControl, LanguageToggle, ServiceModeSwitch } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { TenantMark } from "./TenantMark";
 import { useMotionRouter } from "./RouteTransition";
 
-function serviceModeLabel(serviceMode: "DINE_IN" | "TAKEAWAY" | null) {
-  if (serviceMode === "DINE_IN") return "Dine in";
-  if (serviceMode === "TAKEAWAY") return "Takeaway";
-  return "Choose service";
+function useMotionAllowed() {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setAllowed(!query.matches);
+    const frame = window.requestAnimationFrame(sync);
+    query.addEventListener("change", sync);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      query.removeEventListener("change", sync);
+    };
+  }, []);
+  return allowed;
+}
+
+function sectionId(category: MenuCategory) {
+  return `menu-section-${category.id}`;
 }
 
 export function MenuExperience() {
   const router = useMotionRouter();
-  const { tenant, cart } = useOrder();
+  const { tenant, cart, copy, lastAddedMenuItemId } = useOrder();
   const menu = getMenuForTenant(tenant.id);
-  const [activeCategoryId, setActiveCategoryId] = useState("all");
   const [search, setSearch] = useState("");
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
-  const [motionEnabled, setMotionEnabled] = useState(false);
+  const motionAllowed = useMotionAllowed();
+  const [motionPaused, setMotionPaused] = useState(false);
+  const playMotion = motionAllowed && !motionPaused;
 
-  useEffect(() => {
-    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const syncMotionPreference = () => setMotionEnabled(!motionPreference.matches);
-    const frame = window.requestAnimationFrame(syncMotionPreference);
-    motionPreference.addEventListener("change", syncMotionPreference);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      motionPreference.removeEventListener("change", syncMotionPreference);
-    };
-  }, []);
-
-  const visibleItems = useMemo(() => {
+  const sections = useMemo(() => {
     if (!menu) return [];
-    const normalizedSearch = search.trim().toLocaleLowerCase();
-    return menu.menuItems.filter((menuItem) => {
-      const matchesCategory = activeCategoryId === "all" || menuItem.categoryId === activeCategoryId;
-      const matchesSearch = !normalizedSearch || menuItem.name.toLocaleLowerCase().includes(normalizedSearch);
-      return matchesCategory && matchesSearch;
-    });
-  }, [activeCategoryId, menu, search]);
+    return menu.categories
+      .filter((category) => category.id !== "all")
+      .map((category) => ({
+        category,
+        // Sold-out dishes stay visible but move to the end of their category.
+        items: menu.menuItems
+          .filter((menuItem) => menuItem.categoryId === category.id)
+          .sort((a, b) => Number(b.available) - Number(a.available)),
+      }))
+      .filter((section) => section.items.length);
+  }, [menu]);
+
+  const featured = useMemo(
+    () => (menu ? menu.featuredMenuItemIds.map((id) => menu.menuItems.find((menuItem) => menuItem.id === id)).filter((menuItem): menuItem is MenuItem => Boolean(menuItem?.available)) : []),
+    [menu],
+  );
+
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const searchResults = useMemo(() => {
+    if (!menu || !normalizedSearch) return [];
+    return menu.menuItems
+      .filter((menuItem) => `${menuItem.name} ${menuItem.description ?? ""}`.toLocaleLowerCase().includes(normalizedSearch))
+      .sort((a, b) => Number(b.available) - Number(a.available));
+  }, [menu, normalizedSearch]);
+
+  const openItem = useCallback((menuItem: MenuItem) => setActiveItem(menuItem), []);
 
   if (!menu) return <p>Menu unavailable.</p>;
 
   const cartQuantity = getCartQuantity(cart.lines);
   const cartTotal = getCartTotal(cart.lines);
-  const movingPreviewIds = new Set(
-    visibleItems.filter((menuItem) => menuItem.animatedImageSrc).slice(0, 2).map((menuItem) => menuItem.id),
-  );
+  const hasMotion = featured.some((menuItem) => menuItem.animatedImageSrc);
 
   return (
     <div className="menu-screen">
       <header className="menu-header">
-        <button
-          className="icon-button icon-button--plain"
-          type="button"
-          onClick={() => router.push(`/order/${tenant.slug}`)}
-          aria-label="Back to guest entry"
-        >
-          <ArrowLeft size={23} aria-hidden="true" />
-        </button>
-        <button
-          className="service-pill"
-          type="button"
-          onClick={() => router.push(`/order/${tenant.slug}/service`)}
-        >
-          {serviceModeLabel(cart.serviceMode)}
-        </button>
         <TenantMark compact />
+        <div className="menu-header__store">
+          <strong>{tenant.name}</strong>
+          <span>{tenant.locationName}</span>
+        </div>
+        <LanguageToggle />
       </header>
+
+      <div className="menu-service">
+        <ServiceModeSwitch />
+      </div>
 
       <div className="menu-sticky">
         <label className="search-field">
-          <span className="sr-only">Search menu</span>
+          <span className="sr-only">{copy.searchLabel}</span>
           <Search size={19} aria-hidden="true" />
           <input
+            type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search the menu"
+            placeholder={copy.searchPlaceholder}
           />
-        </label>
-
-        <nav className="category-rail" aria-label="Menu categories">
-          {menu.categories.map((category) => (
-            <button
-              key={category.id}
-              type="button"
-              className={activeCategoryId === category.id ? "category-pill category-pill--active" : "category-pill"}
-              onClick={() => setActiveCategoryId(category.id)}
-            >
-              {category.name}
+          {search ? (
+            <button className="search-field__clear" type="button" onClick={() => setSearch("")} aria-label={copy.dismiss}>
+              <X size={17} aria-hidden="true" />
             </button>
-          ))}
-        </nav>
-        <div className="motion-control-row">
-          <span>Dish motion</span>
-          <button type="button" aria-pressed={motionEnabled} onClick={() => setMotionEnabled((current) => !current)}>
-            {motionEnabled ? <CirclePause size={17} aria-hidden="true" /> : <CirclePlay size={17} aria-hidden="true" />}
-            {motionEnabled ? "Pause" : "Play"}
-          </button>
-        </div>
+          ) : null}
+        </label>
+        {normalizedSearch ? null : <CategoryRail sections={sections} />}
       </div>
 
-      <section className="menu-promo" aria-label="Nostro menu promotion">
-        <Image src="/nostro/generated/promo-banner.png" alt="" fill sizes="(max-width: 620px) 100vw, 620px" />
-        <div className="menu-promo__shade" aria-hidden="true" />
-        <div className="menu-promo__copy">
-          <p className="eyebrow">Nostro Cafe Tebet</p>
-          <strong>Coffee, plates, pastries.</strong>
-          <span>Browse the full menu in one place.</span>
-        </div>
-      </section>
+      {normalizedSearch ? (
+        <section className="menu-results" aria-live="polite" aria-label={copy.searchResults(searchResults.length)}>
+          <p className="menu-results__count">{copy.searchResults(searchResults.length)}</p>
+          {searchResults.length ? (
+            <div className="dish-list">
+              {searchResults.map((menuItem) => (
+                <DishRow key={menuItem.id} menu={menu} menuItem={menuItem} onOpen={openItem} />
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <Search size={24} aria-hidden="true" />
+              <h2>{copy.noResultsTitle}</h2>
+              <p>{copy.noResultsBody}</p>
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          {featured.length ? (
+            <section className="featured-section" aria-labelledby="featured-heading">
+              <div className="featured-section__heading">
+                <h2 id="featured-heading">{copy.recommended}</h2>
+                {hasMotion && motionAllowed ? (
+                  <button
+                    className="motion-toggle"
+                    type="button"
+                    onClick={() => setMotionPaused((paused) => !paused)}
+                    aria-label={motionPaused ? copy.playMotion : copy.pauseMotion}
+                  >
+                    {motionPaused ? <CirclePlay size={18} aria-hidden="true" /> : <CirclePause size={18} aria-hidden="true" />}
+                  </button>
+                ) : null}
+              </div>
+              <div className="featured-rail">
+                {featured.map((menuItem, index) => (
+                  <article className="featured-card" key={menuItem.id}>
+                    <button className="featured-card__open" type="button" onClick={() => openItem(menuItem)} aria-label={copy.openDish(menuItem.name)}>
+                      <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
+                      <span className="featured-card__copy">
+                        <strong>{menuItem.name}</strong>
+                        <span>{formatIdr(menuItem.priceRupiah)}</span>
+                      </span>
+                    </button>
+                    <div className="featured-card__action">
+                      <DishAddControl menu={menu} menuItem={menuItem} onCustomize={openItem} />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
-      <section className="menu-section" aria-labelledby="menu-items-heading">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">Live-menu snapshot</p>
-            <h1 id="menu-items-heading">Choose your order</h1>
-          </div>
-          <span>{visibleItems.length} items</span>
-        </div>
-
-        {visibleItems.length ? (
-          <div className="menu-grid">
-            {visibleItems.map((menuItem, index) => (
-              <article className={menuItem.available ? "menu-card" : "menu-card menu-card--sold-out"} key={menuItem.id} style={{ "--menu-item-index": index } as CSSProperties}>
-                <button type="button" onClick={() => setActiveItem(menuItem)} aria-label={`Open ${menuItem.name}${menuItem.available ? "" : ", sold out"}`}>
-                  <PreviewArtwork menuItem={menuItem} playAnimation={motionEnabled && movingPreviewIds.has(menuItem.id)} />
-                  <span className="menu-card__copy">
-                    <span className={menuItem.available ? "preview-chip" : "preview-chip preview-chip--sold-out"}>{menuItem.available ? (menuItem.stockLabel ?? "Available") : "Sold out"}</span>
-                    <strong>{menuItem.name}</strong>
-                    <small>{menuItem.description || (menuItem.imageSource === "GENERATED" ? "Illustrative image" : "Photo from the merchant menu")}</small>
-                    <span className="menu-card__price-row">
-                      <span>{formatIdr(menuItem.priceRupiah)}</span>
-                      <span className="menu-card__add">{menuItem.available ? "Add" : "View"}</span>
-                    </span>
-                  </span>
-                </button>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state">
-            <Search size={24} aria-hidden="true" />
-            <h2>No matching menu items</h2>
-            <p>Try another search or category.</p>
-          </div>
-        )}
-      </section>
+          {sections.map(({ category, items }) => (
+            <section className="menu-category" id={sectionId(category)} key={category.id} aria-labelledby={`${sectionId(category)}-heading`}>
+              <div className="menu-category__heading">
+                {category.section ? <p className="eyebrow">{category.section}</p> : null}
+                <h2 id={`${sectionId(category)}-heading`}>{category.name}</h2>
+              </div>
+              <div className="dish-list">
+                {items.map((menuItem) => (
+                  <DishRow key={menuItem.id} menu={menu} menuItem={menuItem} onOpen={openItem} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </>
+      )}
 
       {cartQuantity > 0 ? (
         <div className="cart-bar-wrap">
+          {lastAddedMenuItemId ? <PairingNudge key={lastAddedMenuItemId} menu={menu} onOpen={openItem} /> : null}
           <button className="cart-bar" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>
-            <span className="cart-bar__quantity">
+            <span className="cart-bar__quantity" key={cartQuantity}>
               <ShoppingBag size={18} aria-hidden="true" />
-              {cartQuantity}
+              {copy.cartItems(cartQuantity)}
             </span>
-            <span>{formatIdr(cartTotal)}</span>
-            <strong>View cart</strong>
+            <strong>{copy.viewCart}</strong>
+            <span className="cart-bar__total">{formatIdr(cartTotal)}</span>
           </button>
         </div>
       ) : null}
 
       {activeItem ? (
-        <ItemSheet key={activeItem.id} item={activeItem} onClose={() => setActiveItem(null)} />
+        <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation={playMotion} onClose={() => setActiveItem(null)} />
       ) : null}
     </div>
+  );
+}
+
+function CategoryRail({ sections }: { sections: { category: MenuCategory }[] }) {
+  const { copy } = useOrder();
+  const [activeId, setActiveId] = useState(sections[0]?.category.id ?? "");
+  const railRef = useRef<HTMLElement>(null);
+  const scrollingToRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const targets = sections
+      .map(({ category }) => document.getElementById(sectionId(category)))
+      .filter((element): element is HTMLElement => Boolean(element));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (scrollingToRef.current) return;
+        const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (visible) setActiveId(visible.target.id.replace("menu-section-", ""));
+      },
+      { rootMargin: "-150px 0px -65% 0px" },
+    );
+    targets.forEach((target) => observer.observe(target));
+    return () => observer.disconnect();
+  }, [sections]);
+
+  useEffect(() => {
+    const pill = railRef.current?.querySelector<HTMLElement>(`[data-category="${activeId}"]`);
+    const rail = railRef.current;
+    if (!pill || !rail) return;
+    rail.scrollTo({ left: pill.offsetLeft - rail.clientWidth / 2 + pill.clientWidth / 2, behavior: "smooth" });
+  }, [activeId]);
+
+  function jumpTo(category: MenuCategory) {
+    setActiveId(category.id);
+    scrollingToRef.current = category.id;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(sectionId(category))?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    window.setTimeout(() => {
+      scrollingToRef.current = null;
+    }, 700);
+  }
+
+  return (
+    <nav className="category-rail" aria-label={copy.categoriesLabel} ref={railRef}>
+      {sections.map(({ category }) => (
+        <button
+          key={category.id}
+          type="button"
+          data-category={category.id}
+          aria-current={activeId === category.id ? "true" : undefined}
+          className={activeId === category.id ? "category-pill category-pill--active" : "category-pill"}
+          onClick={() => jumpTo(category)}
+        >
+          {category.name}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function DishRow({ menu, menuItem, onOpen }: { menu: MenuSnapshot; menuItem: MenuItem; onOpen: (menuItem: MenuItem) => void }) {
+  const { cart, copy } = useOrder();
+  const quantity = getMenuItemQuantity(cart.lines, menuItem.id);
+  const className = [
+    "dish-row",
+    menuItem.available ? "" : "dish-row--sold-out",
+    menuItem.hasDishPhoto ? "dish-row--photo" : "",
+    quantity ? "dish-row--in-cart" : "",
+  ].filter(Boolean).join(" ");
+
+  return (
+    <article className={className}>
+      <button className="dish-row__open" type="button" onClick={() => onOpen(menuItem)} aria-label={copy.openDish(menuItem.name)}>
+        <span className="dish-row__copy">
+          <strong>{menuItem.name}</strong>
+          {menuItem.description ? <small>{menuItem.description}</small> : null}
+          <span className="dish-row__meta">
+            <span className="dish-row__price">{formatIdr(menuItem.priceRupiah)}</span>
+            {!menuItem.available ? (
+              <span className="dish-tag dish-tag--sold-out">{copy.soldOut}</span>
+            ) : menuItem.stockLabel ? (
+              <span className="dish-tag">{copy.limitedStock}</span>
+            ) : null}
+          </span>
+        </span>
+        {menuItem.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="row" illustrativeLabel={copy.illustrative} /> : null}
+      </button>
+      <div className="dish-row__action">
+        <DishAddControl menu={menu} menuItem={menuItem} onCustomize={onOpen} />
+      </div>
+      {quantity && menuItem.modifierGroups.length ? <span className="dish-row__count">{copy.inCart(quantity)}</span> : null}
+    </article>
+  );
+}
+
+function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem: MenuItem) => void }) {
+  const { cart, copy, clearLastAdded } = useOrder();
+  const [suggestion] = getPairingSuggestions(menu, cart.lines, { limit: 1, includeFeatured: false });
+  if (!suggestion) return null;
+
+  return (
+    <aside className="pairing-nudge" aria-label={copy.pairingTitle}>
+      <button className="pairing-nudge__open" type="button" onClick={() => onOpen(suggestion)} aria-label={copy.openDish(suggestion.name)}>
+        <PreviewArtwork menuItem={suggestion} variant="compact" />
+        <span>
+          <small>{copy.pairingNudge}</small>
+          <strong>{suggestion.name}</strong>
+          <span>{formatIdr(suggestion.priceRupiah)}</span>
+        </span>
+      </button>
+      <DishAddControl menu={menu} menuItem={suggestion} onCustomize={onOpen} />
+      <button className="pairing-nudge__close" type="button" onClick={clearLastAdded} aria-label={copy.dismiss}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </aside>
   );
 }
