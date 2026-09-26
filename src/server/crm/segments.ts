@@ -238,7 +238,12 @@ export async function saveSegment(
 }
 
 export async function deleteSegment(db: CrmConn, merchantId: string, segmentId: string): Promise<void> {
-  const used = await db.selectFrom("crm_campaigns").select("id").where("segment_id", "=", segmentId).executeTakeFirst();
+  const used = await db
+    .selectFrom("crm_campaigns")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("segment_id", "=", segmentId)
+    .executeTakeFirst();
   if (used) throw new CrmError("Segmen ini dipakai kampanye, jadi tidak bisa dihapus.");
   await db.deleteFrom("crm_segments").where("merchant_id", "=", merchantId).where("id", "=", segmentId).execute();
 }

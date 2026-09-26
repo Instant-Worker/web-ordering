@@ -1,0 +1,144 @@
+import { sql } from "kysely";
+import { toInt, type CrmConn } from "./db";
+import { ensureProgram, listTiers } from "./program";
+
+export interface CrmOverview {
+  members: number;
+  newMembers: number;
+  /** Members with a completed order in the period. */
+  activeMembers: number;
+  /** Share of members with at least one order who came back for a second. */
+  repeatRate: number;
+  /** Share of completed-order revenue in the period that came from identified customers. */
+  memberRevenueShare: number;
+  memberRevenue: number;
+  averageMemberOrder: number;
+  points: { earned: number; redeemed: number; expired: number; outstanding: number; outstandingValue: number };
+  tiers: { id: string; name: string; color: string; members: number }[];
+  /** Orders identified to a member, per ordering source. */
+  identification: { source: string; orders: number; identified: number }[];
+  /** One row per day in the period, oldest first. */
+  daily: { day: string; newMembers: number; memberOrders: number; memberRevenue: number }[];
+}
+
+/** The CRM home numbers for one merchant over [from, to). */
+export async function crmOverview(db: CrmConn, merchantId: string, from: Date, to: Date): Promise<CrmOverview> {
+  const program = await ensureProgram(db, merchantId);
+  const [customers, orders, points, outstanding, tiers, tierCounts, identification, daily] = await Promise.all([
+    db
+      .selectFrom("crm_customers")
+      .select([
+        sql<string>`count(*)`.as("members"),
+        sql<string>`count(*) filter (where created_at >= ${from} and created_at < ${to})`.as("new_members"),
+        sql<string>`count(*) filter (where order_count >= 1)`.as("buyers"),
+        sql<string>`count(*) filter (where order_count >= 2)`.as("repeaters"),
+      ])
+      .where("merchant_id", "=", merchantId)
+      .where("status", "=", "active")
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("crm_orders")
+      .select([
+        sql<string>`coalesce(sum(counted_spend), 0)`.as("member_revenue"),
+        sql<string>`count(*) filter (where customer_id is not null and counted_spend > 0)`.as("member_orders"),
+        sql<string>`count(distinct customer_id) filter (where counted_spend > 0)`.as("active"),
+        sql<string>`coalesce(sum(grand_total - refunded_amount) filter (where status = 'completed'), 0)`.as("all_revenue"),
+      ])
+      .where("merchant_id", "=", merchantId)
+      .where("ordered_at", ">=", from)
+      .where("ordered_at", "<", to)
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("crm_point_transactions")
+      .select([
+        sql<string>`coalesce(sum(points) filter (where kind in ('earn','bonus')), 0)`.as("earned"),
+        sql<string>`coalesce(-sum(points) filter (where kind = 'redeem'), 0) - coalesce(sum(points) filter (where kind = 'restore'), 0)`.as("redeemed"),
+        sql<string>`coalesce(-sum(points) filter (where kind = 'expire'), 0)`.as("expired"),
+      ])
+      .where("merchant_id", "=", merchantId)
+      .where("status", "=", "posted")
+      .where("created_at", ">=", from)
+      .where("created_at", "<", to)
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("crm_customers")
+      .select(sql<string>`coalesce(sum(points_balance), 0)`.as("points"))
+      .where("merchant_id", "=", merchantId)
+      .where("status", "=", "active")
+      .executeTakeFirstOrThrow(),
+    listTiers(db, merchantId),
+    db
+      .selectFrom("crm_customers")
+      .select(["tier_id", (eb) => eb.fn.countAll<string>().as("n")])
+      .where("merchant_id", "=", merchantId)
+      .where("status", "=", "active")
+      .groupBy("tier_id")
+      .execute(),
+    db
+      .selectFrom("crm_orders")
+      .select(["source", (eb) => eb.fn.countAll<string>().as("orders"), sql<string>`count(customer_id)`.as("identified")])
+      .where("merchant_id", "=", merchantId)
+      .where("ordered_at", ">=", from)
+      .where("ordered_at", "<", to)
+      .where("status", "not in", ["cancelled", "expired", "pending_payment"])
+      .groupBy("source")
+      .orderBy("orders", "desc")
+      .execute(),
+    sql<{ day: string; new_members: string; member_orders: string; member_revenue: string }>`
+      WITH days AS (
+        SELECT generate_series(
+                 date_trunc('day', ${from}::timestamptz AT TIME ZONE 'Asia/Jakarta'),
+                 date_trunc('day', (${to}::timestamptz - interval '1 second') AT TIME ZONE 'Asia/Jakarta'),
+                 interval '1 day') AS day
+      )
+      SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+             (SELECT count(*) FROM crm_customers c
+               WHERE c.merchant_id = ${merchantId} AND c.status = 'active'
+                 AND (c.created_at AT TIME ZONE 'Asia/Jakarta') >= d.day
+                 AND (c.created_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day')::text AS new_members,
+             (SELECT count(*) FROM crm_orders o
+               WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND o.counted_spend > 0
+                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') >= d.day
+                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day')::text AS member_orders,
+             (SELECT coalesce(sum(o.counted_spend), 0) FROM crm_orders o
+               WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL
+                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') >= d.day
+                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day')::text AS member_revenue
+        FROM days d
+       ORDER BY d.day`.execute(db),
+  ]);
+  const memberRevenue = toInt(orders.member_revenue);
+  const allRevenue = toInt(orders.all_revenue);
+  const memberOrders = toInt(orders.member_orders);
+  const buyers = toInt(customers.buyers);
+  const outstandingPoints = toInt(outstanding.points);
+  return {
+    members: toInt(customers.members),
+    newMembers: toInt(customers.new_members),
+    activeMembers: toInt(orders.active),
+    repeatRate: buyers ? toInt(customers.repeaters) / buyers : 0,
+    memberRevenueShare: allRevenue ? Math.min(1, memberRevenue / allRevenue) : 0,
+    memberRevenue,
+    averageMemberOrder: memberOrders ? Math.round(memberRevenue / memberOrders) : 0,
+    points: {
+      earned: toInt(points.earned),
+      redeemed: Math.max(0, toInt(points.redeemed)),
+      expired: toInt(points.expired),
+      outstanding: outstandingPoints,
+      outstandingValue: outstandingPoints * program.pointValue,
+    },
+    tiers: tiers.map((t) => ({
+      id: t.id,
+      name: t.name,
+      color: t.color,
+      members: toInt(tierCounts.find((c) => c.tier_id === t.id)?.n),
+    })),
+    identification: identification.map((r) => ({ source: r.source, orders: toInt(r.orders), identified: toInt(r.identified) })),
+    daily: daily.rows.map((r) => ({
+      day: r.day,
+      newMembers: toInt(r.new_members),
+      memberOrders: toInt(r.member_orders),
+      memberRevenue: toInt(r.member_revenue),
+    })),
+  };
+}

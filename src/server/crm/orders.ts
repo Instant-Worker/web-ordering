@@ -11,6 +11,7 @@ import {
   settlePointHolds,
 } from "./points";
 import { ensureProgram, pointsForSpend, reevaluateTiers, type TierChange } from "./program";
+import { onOrderApplied } from "./messaging";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
 /** Payment states in which the order's money is settled or promised, so held points and vouchers become final. */
@@ -222,6 +223,16 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
 
     if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
       await markPurchasedImpressions(trx, merchantId, customerId, snapshot);
+    }
+
+    if (customerId) {
+      await onOrderApplied(trx, {
+        merchantId,
+        customerId,
+        firstOrder,
+        upgradedToTierIds: tierChanges.filter((c) => c.customerId === customerId && c.upgraded && c.toTierId).map((c) => c.toTierId!),
+        now,
+      });
     }
 
     return { crmOrderId: order.id, customerId, pointsDelta, firstOrder, tierChanges };

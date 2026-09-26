@@ -261,7 +261,7 @@ export async function windowSpend(db: CrmConn, merchantId: string, customerIds: 
     .select(["customer_id", sql<string>`sum(counted_spend)`.as("spend")])
     .where("merchant_id", "=", merchantId)
     .where("customer_id", "is not", null)
-    .where("completed_at", ">=", since)
+    .where("ordered_at", ">=", since)
     .groupBy("customer_id");
   if (customerIds) {
     if (customerIds.length === 0) return new Map<string, number>();

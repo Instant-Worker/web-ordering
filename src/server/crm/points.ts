@@ -315,23 +315,32 @@ export async function settlePointHolds(trx: CrmTx, merchantId: string, orderId: 
   return held.length;
 }
 
+/** Days a customer keeps restored points that were close to expiring when they were spent. */
+export const RESTORE_GRACE_DAYS = 30;
+
 /**
- * Gives back points a cancelled or refunded order had paid with, as a new lot with a fresh expiry.
+ * Gives back points a cancelled or refunded order had paid with, as a new lot. The lot keeps the
+ * latest expiry of the points that were spent, so cancelling an order is not a way to renew old
+ * points, but it gets at least RESTORE_GRACE_DAYS since the cancellation is rarely the guest's doing.
  * Runs once per order.
  */
 export async function restoreRedeemedPoints(trx: CrmTx, merchantId: string, orderId: string, program: Program, now: Date) {
   const redeemed = await trx
-    .selectFrom("crm_point_transactions")
-    .select(["customer_id", sql<string>`sum(-points)`.as("points")])
-    .where("merchant_id", "=", merchantId)
-    .where("reference", "=", orderId)
-    .where("kind", "=", "redeem")
-    .where("status", "=", "posted")
-    .groupBy("customer_id")
+    .selectFrom("crm_point_transactions as t")
+    .innerJoin("crm_point_lot_usages as u", "u.transaction_id", "t.id")
+    .innerJoin("crm_point_lots as l", "l.id", "u.lot_id")
+    .select(["t.customer_id", sql<string>`sum(u.points)`.as("points"), (eb) => eb.fn.max("l.expires_at").as("latest_expiry")])
+    .where("t.merchant_id", "=", merchantId)
+    .where("t.reference", "=", orderId)
+    .where("t.kind", "=", "redeem")
+    .where("t.status", "=", "posted")
+    .groupBy("t.customer_id")
     .execute();
+  const grace = new Date(now.getTime() + RESTORE_GRACE_DAYS * 86_400_000);
   for (const row of redeemed) {
     const points = toInt(row.points);
     if (points <= 0) continue;
+    const latest = row.latest_expiry ? new Date(row.latest_expiry as unknown as string | Date) : addMonths(now, program.pointsExpiryMonths);
     await creditPoints(trx, {
       merchantId,
       customerId: row.customer_id,
@@ -341,7 +350,7 @@ export async function restoreRedeemedPoints(trx: CrmTx, merchantId: string, orde
       reference: orderId,
       note: "Poin dikembalikan karena pesanan dibatalkan atau di-refund.",
       now,
-      expiresAt: addMonths(now, program.pointsExpiryMonths),
+      expiresAt: latest > grace ? latest : grace,
     });
   }
 }

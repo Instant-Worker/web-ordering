@@ -176,8 +176,8 @@ export async function refreshCustomerTotals(db: CrmConn, customerId: string): Pr
       points_balance: sql`(SELECT coalesce(sum(points_remaining), 0) FROM crm_point_lots WHERE customer_id = ${customerId})`,
       order_count: sql`(SELECT count(*) FROM crm_orders WHERE customer_id = ${customerId} AND counted_spend > 0)`,
       total_spent: sql`(SELECT coalesce(sum(counted_spend), 0) FROM crm_orders WHERE customer_id = ${customerId})`,
-      first_order_at: sql`(SELECT min(completed_at) FROM crm_orders WHERE customer_id = ${customerId} AND counted_spend > 0)`,
-      last_order_at: sql`(SELECT max(completed_at) FROM crm_orders WHERE customer_id = ${customerId} AND counted_spend > 0)`,
+      first_order_at: sql`(SELECT min(ordered_at) FROM crm_orders WHERE customer_id = ${customerId} AND counted_spend > 0)`,
+      last_order_at: sql`(SELECT max(ordered_at) FROM crm_orders WHERE customer_id = ${customerId} AND counted_spend > 0)`,
     })
     .where("id", "=", customerId)
     .execute();

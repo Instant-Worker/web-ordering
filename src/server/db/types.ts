@@ -382,6 +382,7 @@ export interface CrmPrograms {
   max_redeem_percent: Generated<number>;
   merchant_id: string;
   min_redeem_points: Generated<number>;
+  nightly_run_at: Timestamp | null;
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
   redeem_requires_verified: Generated<boolean>;

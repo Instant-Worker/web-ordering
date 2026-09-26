@@ -17,6 +17,7 @@ CREATE TABLE crm_programs (
   max_redeem_percent       int     NOT NULL DEFAULT 50 CHECK (max_redeem_percent BETWEEN 1 AND 100),
   redeem_requires_verified boolean NOT NULL DEFAULT true,
   tier_window_months       int     NOT NULL DEFAULT 12 CHECK (tier_window_months BETWEEN 1 AND 36),
+  nightly_run_at           timestamptz,                                                  -- last tier and score recompute
   created_at               timestamptz NOT NULL DEFAULT now(),
   updated_at               timestamptz NOT NULL DEFAULT now()
 );

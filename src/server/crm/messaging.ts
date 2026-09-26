@@ -1,0 +1,1037 @@
+import { createHash } from "node:crypto";
+import { sql } from "kysely";
+import { formatIdr } from "@/lib/ordering/cart";
+import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { CrmError } from "./errors";
+import { refreshSegment } from "./segments";
+import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
+
+/**
+ * WhatsApp and email for CRM: templates, one-off campaigns to a segment, and automations that fire
+ * on a customer's own events. CRM decides who gets what and records it in crm_messages; a
+ * MessageSender delivers it. No real provider is wired yet, so without one messages stay queued.
+ */
+
+export type MessageChannel = "whatsapp" | "email";
+export type MessagePurpose = "transactional" | "marketing";
+export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
+
+/** Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM. */
+export const CRM_TIME_ZONE = "Asia/Jakarta";
+
+export const TEMPLATE_VARIABLES = [
+  { key: "nama", label: "Nama depan pelanggan", example: "Rani" },
+  { key: "poin", label: "Saldo poin", example: "1.250" },
+  { key: "tier", label: "Nama tier", example: "Silver" },
+  { key: "kode_voucher", label: "Kode voucher", example: "K7PQ-3XMA" },
+  { key: "nilai_voucher", label: "Nilai voucher", example: "Rp25.000" },
+  { key: "berlaku_sampai", label: "Voucher atau poin berlaku sampai", example: "12 Oktober 2026" },
+  { key: "poin_hangus", label: "Poin yang akan hangus", example: "300" },
+] as const;
+export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]["key"];
+const VARIABLE_KEYS = new Set<string>(TEMPLATE_VARIABLES.map((v) => v.key));
+const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
+
+export function templateVariables(body: string): string[] {
+  return [...new Set([...body.matchAll(PLACEHOLDER)].map((m) => m[1]))];
+}
+
+/** Fills {{placeholders}}. A variable with no value becomes empty rather than leaking braces to a customer. */
+export function renderTemplate(body: string, vars: Partial<Record<TemplateVariable, string>>): string {
+  return body.replace(PLACEHOLDER, (_, key: string) => vars[key as TemplateVariable] ?? "").replace(/[ \t]{2,}/g, " ");
+}
+
+export function formatDateId(date: Date): string {
+  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: CRM_TIME_ZONE }).format(date);
+}
+
+/** The calendar date in CRM_TIME_ZONE as { year, month, day }. */
+export function localDate(now: Date): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: CRM_TIME_ZONE }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return { year: get("year"), month: get("month"), day: get("day") };
+}
+
+// ---------------------------------------------------------------- Sender
+
+export interface OutgoingMessage {
+  id: string;
+  channel: MessageChannel;
+  to: string;
+  subject: string | null;
+  body: string;
+  providerTemplateName: string | null;
+}
+
+export interface SendResult {
+  providerMessageId: string;
+  /** Provider charge in rupiah, when the provider reports it. */
+  cost?: number;
+}
+
+/** The only door to WhatsApp and email providers. A real adapter implements this; CRM never calls a provider itself. */
+export interface MessageSender {
+  send(message: OutgoingMessage): Promise<SendResult>;
+}
+
+/** Records messages in memory. Used in tests and in development with CRM_MESSAGE_SENDER=fake. */
+export class FakeMessageSender implements MessageSender {
+  readonly sent: OutgoingMessage[] = [];
+  failNext = 0;
+  async send(message: OutgoingMessage): Promise<SendResult> {
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error("Fake provider refused the message");
+    }
+    this.sent.push(message);
+    return { providerMessageId: `fake-${message.id}`, cost: message.channel === "whatsapp" ? 350 : 0 };
+  }
+}
+
+let fakeSender: FakeMessageSender | null = null;
+/** The configured sender, or null when none is configured (messages then wait in the queue). */
+export function configuredSender(env: NodeJS.ProcessEnv = process.env): MessageSender | null {
+  if (env.CRM_MESSAGE_SENDER === "fake") return (fakeSender ??= new FakeMessageSender());
+  return null;
+}
+
+// ---------------------------------------------------------------- Templates
+
+export interface Template {
+  id: string;
+  name: string;
+  channel: MessageChannel;
+  purpose: MessagePurpose;
+  subject: string | null;
+  body: string;
+  providerTemplateName: string | null;
+  approvalStatus: "draft" | "pending" | "approved" | "rejected";
+}
+
+export type TemplateInput = Omit<Template, "id" | "approvalStatus">;
+
+export function validateTemplate(input: TemplateInput): void {
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama template wajib diisi, maksimal 80 karakter.");
+  if (!["whatsapp", "email"].includes(input.channel)) throw new CrmError("Pilih WhatsApp atau email.");
+  if (!["transactional", "marketing"].includes(input.purpose)) throw new CrmError("Pilih tujuan template.");
+  if (!input.body.trim()) throw new CrmError("Isi pesan wajib diisi.");
+  if (input.body.length > 1024) throw new CrmError("Isi pesan maksimal 1.024 karakter.");
+  if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
+  const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
+  if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
+}
+
+const templateColumns = [
+  "id",
+  "name",
+  "channel",
+  "purpose",
+  "subject",
+  "body",
+  "provider_template_name",
+  "approval_status",
+] as const;
+
+type TemplateRow = {
+  id: string;
+  name: string;
+  channel: string;
+  purpose: string;
+  subject: string | null;
+  body: string;
+  provider_template_name: string | null;
+  approval_status: string;
+};
+
+function toTemplate(row: TemplateRow): Template {
+  return {
+    id: row.id,
+    name: row.name,
+    channel: row.channel as MessageChannel,
+    purpose: row.purpose as MessagePurpose,
+    subject: row.subject,
+    body: row.body,
+    providerTemplateName: row.provider_template_name,
+    approvalStatus: row.approval_status as Template["approvalStatus"],
+  };
+}
+
+export async function listTemplates(db: CrmConn, merchantId: string): Promise<Template[]> {
+  const rows = await db.selectFrom("crm_message_templates").select(templateColumns).where("merchant_id", "=", merchantId).orderBy("name").execute();
+  return rows.map(toTemplate);
+}
+
+export async function getTemplate(db: CrmConn, merchantId: string, id: string): Promise<Template | null> {
+  const row = await db
+    .selectFrom("crm_message_templates")
+    .select(templateColumns)
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return row ? toTemplate(row) : null;
+}
+
+export async function saveTemplate(db: CrmConn, merchantId: string, id: string | null, input: TemplateInput, now = new Date()): Promise<string> {
+  validateTemplate(input);
+  const values = {
+    name: input.name.trim(),
+    channel: input.channel,
+    purpose: input.purpose,
+    subject: input.channel === "email" ? input.subject!.trim() : null,
+    body: input.body.trim(),
+    provider_template_name: input.providerTemplateName?.trim() || null,
+  };
+  if (id) {
+    const row = await db
+      .updateTable("crm_message_templates")
+      .set({ ...values, updated_at: now })
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", id)
+      .returning("id")
+      .executeTakeFirst();
+    if (!row) throw new CrmError("Template tidak ditemukan.", "not_found");
+    return row.id;
+  }
+  const row = await db
+    .insertInto("crm_message_templates")
+    .values({ merchant_id: merchantId, ...values })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+// ---------------------------------------------------------------- Queueing one message
+
+interface EnqueueInput {
+  merchantId: string;
+  customerId: string;
+  template: Template;
+  dedupeKey: string;
+  now: Date;
+  campaignId?: string | null;
+  automationId?: string | null;
+  voucherProgramId?: string | null;
+  voucherReason?: VoucherReason;
+  holdout?: boolean;
+  extraVars?: Partial<Record<TemplateVariable, string>>;
+}
+
+export type EnqueueOutcome = "queued" | "holdout" | "suppressed" | "duplicate";
+
+/**
+ * Decides one message: skipped when it was already decided (dedupe key), held back for the control
+ * group, suppressed when there is no address or no marketing consent, otherwise rendered and queued.
+ * A voucher is issued only for a message that will actually go out.
+ */
+export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<EnqueueOutcome> {
+  const { template } = input;
+  const existing = await trx
+    .selectFrom("crm_messages")
+    .select("id")
+    .where("merchant_id", "=", input.merchantId)
+    .where("dedupe_key", "=", input.dedupeKey)
+    .executeTakeFirst();
+  if (existing) return "duplicate";
+
+  const base = {
+    merchant_id: input.merchantId,
+    customer_id: input.customerId,
+    campaign_id: input.campaignId ?? null,
+    automation_id: input.automationId ?? null,
+    template_id: template.id,
+    channel: template.channel,
+    purpose: template.purpose,
+    dedupe_key: input.dedupeKey,
+    created_at: input.now,
+    send_after: input.now,
+  };
+  const insert = async (values: Record<string, unknown>): Promise<boolean> => {
+    const row = await trx
+      .insertInto("crm_messages")
+      .values({ ...base, ...values })
+      .onConflict((oc) => oc.columns(["merchant_id", "dedupe_key"]).doNothing())
+      .returning("id")
+      .executeTakeFirst();
+    return Boolean(row);
+  };
+  const suppress = async (reason: string): Promise<EnqueueOutcome> =>
+    (await insert({ status: "suppressed", suppressed_reason: reason })) ? "suppressed" : "duplicate";
+
+  const customer = await trx
+    .selectFrom("crm_customers as c")
+    .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
+    .select(["c.full_name", "c.status", "c.points_balance", "t.name as tier_name"])
+    .where("c.merchant_id", "=", input.merchantId)
+    .where("c.id", "=", input.customerId)
+    .executeTakeFirst();
+  if (!customer || customer.status !== "active") return suppress("customer_inactive");
+
+  if (template.approvalStatus !== "approved") return suppress("template_not_approved");
+
+  const address = await trx
+    .selectFrom("crm_identities")
+    .select("value")
+    .where("customer_id", "=", input.customerId)
+    .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
+    .orderBy(sql`verified_at IS NULL`)
+    .orderBy("created_at", "desc")
+    .executeTakeFirst();
+  if (!address) return suppress("no_address");
+
+  if (template.purpose === "marketing") {
+    const consent = await trx
+      .selectFrom("crm_current_consents")
+      .select("granted")
+      .where("customer_id", "=", input.customerId)
+      .where("channel", "=", template.channel)
+      .where("purpose", "=", "marketing")
+      .executeTakeFirst();
+    if (!consent?.granted) return suppress("no_consent");
+  }
+
+  if (input.holdout) return (await insert({ status: "holdout", to_address: address.value })) ? "holdout" : "duplicate";
+
+  const vars: Partial<Record<TemplateVariable, string>> = {
+    nama: customer.full_name?.trim().split(/\s+/)[0] ?? "Kak",
+    poin: new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance)),
+    tier: customer.tier_name ?? "",
+    ...input.extraVars,
+  };
+  let voucherId: string | null = null;
+  if (input.voucherProgramId) {
+    const program = await getVoucherProgram(trx, input.merchantId, input.voucherProgramId);
+    if (!program?.isActive) return suppress("voucher_unavailable");
+    const voucher = await issueVoucher(trx, {
+      merchantId: input.merchantId,
+      programId: input.voucherProgramId,
+      customerId: input.customerId,
+      reason: input.voucherReason ?? "campaign",
+      now: input.now,
+    });
+    voucherId = voucher.id;
+    vars.kode_voucher = voucher.code;
+    vars.berlaku_sampai = formatDateId(voucher.expiresAt);
+    vars.nilai_voucher =
+      program.discountType === "percent"
+        ? `${program.value}%`
+        : program.discountType === "amount"
+          ? formatIdr(program.value)
+          : program.name;
+  }
+  const body = renderTemplate(template.body, vars);
+  const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId });
+  if (!ok) throw new Error("Message dedupe key taken inside the same transaction");
+  return "queued";
+}
+
+// ---------------------------------------------------------------- Campaigns
+
+export type CampaignStatus = "draft" | "scheduled" | "sending" | "sent" | "cancelled";
+
+export interface CampaignInput {
+  name: string;
+  segmentId: string;
+  templateId: string;
+  voucherProgramId: string | null;
+  holdoutPercent: number;
+  attributionDays: number;
+}
+
+export interface CampaignSummary extends CampaignInput {
+  id: string;
+  status: CampaignStatus;
+  scheduledAt: Date | null;
+  startedAt: Date | null;
+  createdAt: Date;
+  segmentName: string;
+  templateName: string;
+  channel: MessageChannel;
+  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "holdout", number>;
+}
+
+export function validateCampaign(input: CampaignInput): void {
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama kampanye wajib diisi, maksimal 80 karakter.");
+  if (!input.segmentId) throw new CrmError("Pilih segmen penerima.");
+  if (!input.templateId) throw new CrmError("Pilih template pesan.");
+  if (!Number.isInteger(input.holdoutPercent) || input.holdoutPercent < 0 || input.holdoutPercent > 50) {
+    throw new CrmError("Kelompok pembanding 0 sampai 50%.");
+  }
+  if (!Number.isInteger(input.attributionDays) || input.attributionDays < 1 || input.attributionDays > 60) {
+    throw new CrmError("Jendela atribusi 1 sampai 60 hari.");
+  }
+}
+
+/** Stable per customer and campaign, so re-running a campaign never moves someone between groups. */
+export function inHoldout(campaignId: string, customerId: string, percent: number): boolean {
+  if (percent <= 0) return false;
+  const bucket = createHash("sha256").update(`${campaignId}:${customerId}`).digest().readUInt32BE(0) % 100;
+  return bucket < percent;
+}
+
+const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, holdout: 0 };
+
+export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?: string): Promise<CampaignSummary[]> {
+  const rows = await db
+    .selectFrom("crm_campaigns as c")
+    .innerJoin("crm_segments as s", "s.id", "c.segment_id")
+    .innerJoin("crm_message_templates as t", "t.id", "c.template_id")
+    .select([
+      "c.id",
+      "c.name",
+      "c.segment_id",
+      "c.template_id",
+      "c.voucher_program_id",
+      "c.holdout_percent",
+      "c.attribution_days",
+      "c.status",
+      "c.scheduled_at",
+      "c.started_at",
+      "c.created_at",
+      "s.name as segment_name",
+      "t.name as template_name",
+      "t.channel",
+    ])
+    .where("c.merchant_id", "=", merchantId)
+    .$if(Boolean(campaignId), (q) => q.where("c.id", "=", campaignId!))
+    .orderBy("c.created_at", "desc")
+    .execute();
+  const counts = rows.length
+    ? await db
+        .selectFrom("crm_messages")
+        .select(["campaign_id", "status", (eb) => eb.fn.countAll<string>().as("n")])
+        .where("merchant_id", "=", merchantId)
+        .where(
+          "campaign_id",
+          "in",
+          rows.map((r) => r.id),
+        )
+        .groupBy(["campaign_id", "status"])
+        .execute()
+    : [];
+  return rows.map((row) => {
+    const own = { ...EMPTY_COUNTS };
+    for (const c of counts) if (c.campaign_id === row.id) own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n);
+    return {
+      id: row.id,
+      name: row.name,
+      segmentId: row.segment_id,
+      templateId: row.template_id,
+      voucherProgramId: row.voucher_program_id,
+      holdoutPercent: row.holdout_percent,
+      attributionDays: row.attribution_days,
+      status: row.status as CampaignStatus,
+      scheduledAt: row.scheduled_at,
+      startedAt: row.started_at,
+      createdAt: row.created_at,
+      segmentName: row.segment_name,
+      templateName: row.template_name,
+      channel: row.channel as MessageChannel,
+      counts: own,
+    };
+  });
+}
+
+export async function getCampaign(db: CrmConn, merchantId: string, campaignId: string): Promise<CampaignSummary | null> {
+  return (await listCampaigns(db, merchantId, campaignId))[0] ?? null;
+}
+
+async function assertOwned(db: CrmConn, merchantId: string, input: CampaignInput) {
+  const [segment, template] = await Promise.all([
+    db.selectFrom("crm_segments").select("id").where("merchant_id", "=", merchantId).where("id", "=", input.segmentId).executeTakeFirst(),
+    getTemplate(db, merchantId, input.templateId),
+  ]);
+  if (!segment) throw new CrmError("Segmen tidak ditemukan.", "not_found");
+  if (!template) throw new CrmError("Template tidak ditemukan.", "not_found");
+  if (template.purpose !== "marketing") throw new CrmError("Kampanye memakai template marketing.");
+  if (input.voucherProgramId) {
+    const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
+    if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
+    if (program.sharedCode) throw new CrmError("Kampanye membagikan voucher pribadi, bukan kode bersama.");
+  }
+  return template;
+}
+
+export async function saveCampaign(
+  db: CrmConn,
+  merchantId: string,
+  id: string | null,
+  input: CampaignInput,
+  createdBy: string | null = null,
+): Promise<string> {
+  validateCampaign(input);
+  await assertOwned(db, merchantId, input);
+  const values = {
+    name: input.name.trim(),
+    segment_id: input.segmentId,
+    template_id: input.templateId,
+    voucher_program_id: input.voucherProgramId,
+    holdout_percent: input.holdoutPercent,
+    attribution_days: input.attributionDays,
+  };
+  if (id) {
+    const row = await db
+      .updateTable("crm_campaigns")
+      .set(values)
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", id)
+      .where("status", "=", "draft")
+      .returning("id")
+      .executeTakeFirst();
+    if (!row) throw new CrmError("Hanya kampanye draf yang bisa diubah.");
+    return row.id;
+  }
+  const row = await db
+    .insertInto("crm_campaigns")
+    .values({ merchant_id: merchantId, ...values, created_by: createdBy })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+/** Schedules a draft. `at` in the past or omitted means "send on the next tick". */
+export async function scheduleCampaign(db: CrmConn, merchantId: string, campaignId: string, at: Date, now = new Date()) {
+  const when = at < now ? now : at;
+  const row = await db
+    .updateTable("crm_campaigns")
+    .set({ status: "scheduled", scheduled_at: when })
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", campaignId)
+    .where("status", "=", "draft")
+    .returning("id")
+    .executeTakeFirst();
+  if (!row) throw new CrmError("Hanya kampanye draf yang bisa dijadwalkan.");
+}
+
+/** Stops a campaign that has not started sending and drops anything it queued but never sent. */
+export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId: string) {
+  await inTransaction(db, async (trx) => {
+    const row = await trx
+      .updateTable("crm_campaigns")
+      .set({ status: "cancelled" })
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", campaignId)
+      .where("status", "in", ["draft", "scheduled", "sending"])
+      .returning("id")
+      .executeTakeFirst();
+    if (!row) throw new CrmError("Kampanye ini sudah terkirim atau dibatalkan.");
+    await trx
+      .updateTable("crm_messages")
+      .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" })
+      .where("merchant_id", "=", merchantId)
+      .where("campaign_id", "=", campaignId)
+      .where("status", "=", "queued")
+      .execute();
+  });
+}
+
+/**
+ * Turns due campaigns into messages. The segment is re-snapshotted at send time; each member's
+ * message has a dedupe key, so a crash half way and a re-run never double-sends.
+ */
+export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaigns: number; queued: number }> {
+  const due = await db
+    .selectFrom("crm_campaigns")
+    .select(["id", "merchant_id"])
+    .where((eb) => eb.or([eb("status", "=", "sending"), eb.and([eb("status", "=", "scheduled"), eb("scheduled_at", "<=", now)])]))
+    .orderBy("scheduled_at")
+    .limit(20)
+    .execute();
+  let queued = 0;
+  for (const { id, merchant_id: merchantId } of due) {
+    const campaign = await db
+      .updateTable("crm_campaigns")
+      .set({ status: "sending", started_at: sql`coalesce(started_at, ${now})` })
+      .where("id", "=", id)
+      .where("status", "in", ["scheduled", "sending"])
+      .returning(["segment_id", "template_id", "voucher_program_id", "holdout_percent", "started_at"])
+      .executeTakeFirst();
+    if (!campaign) continue;
+    const template = await getTemplate(db, merchantId, campaign.template_id);
+    if (!template) continue;
+    await refreshSegment(db, merchantId, campaign.segment_id, now);
+    let after = "00000000-0000-0000-0000-000000000000";
+    for (;;) {
+      const members = await db
+        .selectFrom("crm_segment_members")
+        .select("customer_id")
+        .where("segment_id", "=", campaign.segment_id)
+        .where("customer_id", ">", after)
+        .orderBy("customer_id")
+        .limit(200)
+        .execute();
+      if (!members.length) break;
+      await inTransaction(db, async (trx) => {
+        for (const { customer_id: customerId } of members) {
+          const outcome = await enqueueMessage(trx, {
+            merchantId,
+            customerId,
+            template,
+            dedupeKey: `campaign:${id}:${customerId}`,
+            now,
+            campaignId: id,
+            voucherProgramId: campaign.voucher_program_id,
+            voucherReason: "campaign",
+            holdout: inHoldout(id, customerId, campaign.holdout_percent),
+          });
+          if (outcome === "queued") queued++;
+        }
+      });
+      after = members[members.length - 1].customer_id;
+    }
+    await db.updateTable("crm_campaigns").set({ status: "sent" }).where("id", "=", id).where("status", "=", "sending").execute();
+  }
+  return { campaigns: due.length, queued };
+}
+
+export interface CampaignGroupResult {
+  customers: number;
+  converted: number;
+  revenue: number;
+  conversionRate: number;
+}
+
+export interface CampaignReport {
+  treated: CampaignGroupResult;
+  holdout: CampaignGroupResult;
+  /** Extra conversion in percentage points, treated minus holdout. Null until both groups have people. */
+  liftPoints: number | null;
+  vouchersIssued: number;
+  vouchersUsed: number;
+  cost: number;
+  windowEndsAt: Date | null;
+}
+
+/**
+ * Compares customers who got the message with the held-back group over the attribution window:
+ * how many ordered and what they spent. The difference is what the campaign added.
+ */
+export async function campaignReport(db: CrmConn, merchantId: string, campaignId: string): Promise<CampaignReport | null> {
+  const campaign = await db
+    .selectFrom("crm_campaigns")
+    .select(["started_at", "attribution_days"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", campaignId)
+    .executeTakeFirst();
+  if (!campaign) return null;
+  const empty: CampaignGroupResult = { customers: 0, converted: 0, revenue: 0, conversionRate: 0 };
+  if (!campaign.started_at) {
+    return { treated: empty, holdout: empty, liftPoints: null, vouchersIssued: 0, vouchersUsed: 0, cost: 0, windowEndsAt: null };
+  }
+  const start = campaign.started_at;
+  const end = new Date(start.getTime() + campaign.attribution_days * 86_400_000);
+  const rows = await db
+    .selectFrom("crm_messages as m")
+    .leftJoin(
+      (eb) =>
+        eb
+          .selectFrom("crm_orders")
+          .select(["customer_id", (e) => e.fn.sum<string>("counted_spend").as("spend")])
+          .where("merchant_id", "=", merchantId)
+          .where("counted_spend", ">", "0")
+          .where("ordered_at", ">=", start)
+          .where("ordered_at", "<", end)
+          .groupBy("customer_id")
+          .as("o"),
+      (join) => join.onRef("o.customer_id", "=", "m.customer_id"),
+    )
+    .select([
+      sql<string>`case when m.status = 'holdout' then 'holdout' else 'treated' end`.as("grp"),
+      (eb) => eb.fn.countAll<string>().as("customers"),
+      sql<string>`count(o.customer_id)`.as("converted"),
+      sql<string>`coalesce(sum(o.spend), 0)`.as("revenue"),
+      sql<string>`coalesce(sum(m.cost), 0)`.as("cost"),
+    ])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.campaign_id", "=", campaignId)
+    .where("m.status", "not in", ["suppressed"])
+    .groupBy(sql`1`)
+    .execute();
+  const group = (name: string): CampaignGroupResult => {
+    const row = rows.find((r) => r.grp === name);
+    if (!row) return empty;
+    const customers = toInt(row.customers);
+    const converted = toInt(row.converted);
+    return { customers, converted, revenue: toInt(row.revenue), conversionRate: customers ? converted / customers : 0 };
+  };
+  const treated = group("treated");
+  const holdout = group("holdout");
+  const vouchers = await db
+    .selectFrom("crm_messages as m")
+    .innerJoin("crm_vouchers as v", "v.id", "m.voucher_id")
+    .select([(eb) => eb.fn.countAll<string>().as("issued"), sql<string>`count(*) filter (where v.status = 'used')`.as("used")])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.campaign_id", "=", campaignId)
+    .executeTakeFirstOrThrow();
+  return {
+    treated,
+    holdout,
+    liftPoints: treated.customers && holdout.customers ? (treated.conversionRate - holdout.conversionRate) * 100 : null,
+    vouchersIssued: toInt(vouchers.issued),
+    vouchersUsed: toInt(vouchers.used),
+    cost: rows.reduce((sum, r) => sum + toInt(r.cost), 0),
+    windowEndsAt: end,
+  };
+}
+
+// ---------------------------------------------------------------- Automations
+
+export const AUTOMATION_TRIGGERS: readonly { key: AutomationTrigger; name: string; daysLabel: string | null; description: string }[] = [
+  { key: "first_order", name: "Order pertama", daysLabel: null, description: "Terima kasih setelah order pertama selesai." },
+  { key: "birthday", name: "Ulang tahun", daysLabel: null, description: "Dikirim pagi hari di tanggal ulang tahun." },
+  { key: "inactive", name: "Lama tidak order", daysLabel: "Tidak order selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak order." },
+  { key: "points_expiring", name: "Poin akan hangus", daysLabel: "Ingatkan sebelum (hari)", description: "Mengingatkan poin yang akan hangus." },
+  { key: "tier_upgraded", name: "Naik tier", daysLabel: null, description: "Ucapan selamat saat pelanggan naik tier." },
+];
+
+export interface Automation {
+  id: string;
+  name: string;
+  trigger: AutomationTrigger;
+  days: number;
+  templateId: string;
+  voucherProgramId: string | null;
+  cooldownDays: number;
+  isActive: boolean;
+}
+
+export type AutomationInput = Omit<Automation, "id">;
+
+export async function listAutomations(db: CrmConn, merchantId: string, onlyActive = false) {
+  const rows = await db
+    .selectFrom("crm_automations as a")
+    .innerJoin("crm_message_templates as t", "t.id", "a.template_id")
+    .select([
+      "a.id",
+      "a.name",
+      "a.trigger",
+      "a.days",
+      "a.template_id",
+      "a.voucher_program_id",
+      "a.cooldown_days",
+      "a.is_active",
+      "t.name as template_name",
+      "t.channel",
+      (eb) =>
+        eb
+          .selectFrom("crm_messages as m")
+          .select(sql<string>`count(*) filter (where m.status in ('sent','delivered','read'))`.as("n"))
+          .whereRef("m.automation_id", "=", "a.id")
+          .as("sent_count"),
+    ])
+    .where("a.merchant_id", "=", merchantId)
+    .$if(onlyActive, (q) => q.where("a.is_active", "=", true))
+    .orderBy("a.created_at")
+    .execute();
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    trigger: row.trigger as AutomationTrigger,
+    days: row.days,
+    templateId: row.template_id,
+    voucherProgramId: row.voucher_program_id,
+    cooldownDays: row.cooldown_days,
+    isActive: row.is_active,
+    templateName: row.template_name,
+    channel: row.channel as MessageChannel,
+    sentCount: toInt(row.sent_count),
+  }));
+}
+
+export async function saveAutomation(db: CrmConn, merchantId: string, id: string | null, input: AutomationInput): Promise<string> {
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama otomasi wajib diisi, maksimal 80 karakter.");
+  if (!AUTOMATION_TRIGGERS.some((t) => t.key === input.trigger)) throw new CrmError("Pemicu tidak dikenal.");
+  if (!Number.isInteger(input.days) || input.days < 0 || input.days > 365) throw new CrmError("Jumlah hari 0 sampai 365.");
+  if ((input.trigger === "inactive" || input.trigger === "points_expiring") && input.days < 1) {
+    throw new CrmError("Isi jumlah hari untuk pemicu ini.");
+  }
+  if (!Number.isInteger(input.cooldownDays) || input.cooldownDays < 0 || input.cooldownDays > 365) {
+    throw new CrmError("Jeda antar pesan 0 sampai 365 hari.");
+  }
+  const template = await getTemplate(db, merchantId, input.templateId);
+  if (!template) throw new CrmError("Template tidak ditemukan.", "not_found");
+  if (input.voucherProgramId) {
+    const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
+    if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
+    if (program.sharedCode) throw new CrmError("Otomasi membagikan voucher pribadi, bukan kode bersama.");
+  }
+  const values = {
+    name: input.name.trim(),
+    trigger: input.trigger,
+    days: input.days,
+    template_id: input.templateId,
+    voucher_program_id: input.voucherProgramId,
+    cooldown_days: input.cooldownDays,
+    is_active: input.isActive,
+  };
+  if (id) {
+    const row = await db
+      .updateTable("crm_automations")
+      .set(values)
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", id)
+      .returning("id")
+      .executeTakeFirst();
+    if (!row) throw new CrmError("Otomasi tidak ditemukan.", "not_found");
+    return row.id;
+  }
+  return (await db.insertInto("crm_automations").values({ merchant_id: merchantId, ...values }).returning("id").executeTakeFirstOrThrow()).id;
+}
+
+export async function setAutomationActive(db: CrmConn, merchantId: string, id: string, isActive: boolean) {
+  await db.updateTable("crm_automations").set({ is_active: isActive }).where("merchant_id", "=", merchantId).where("id", "=", id).execute();
+}
+
+type AutomationRow = Awaited<ReturnType<typeof listAutomations>>[number];
+
+/** True when this automation already reached the customer inside its cooldown. */
+async function inCooldown(trx: CrmTx, automation: AutomationRow, customerId: string, now: Date): Promise<boolean> {
+  if (automation.cooldownDays <= 0) return false;
+  const since = new Date(now.getTime() - automation.cooldownDays * 86_400_000);
+  const recent = await trx
+    .selectFrom("crm_messages")
+    .select("id")
+    .where("automation_id", "=", automation.id)
+    .where("customer_id", "=", customerId)
+    .where("status", "not in", ["suppressed"])
+    .where("created_at", ">", since)
+    .executeTakeFirst();
+  return Boolean(recent);
+}
+
+async function fire(
+  trx: CrmTx,
+  merchantId: string,
+  automation: AutomationRow,
+  customerId: string,
+  key: string,
+  now: Date,
+  extraVars?: Partial<Record<TemplateVariable, string>>,
+): Promise<EnqueueOutcome | "cooldown"> {
+  if (await inCooldown(trx, automation, customerId, now)) return "cooldown";
+  const template = await getTemplate(trx, merchantId, automation.templateId);
+  if (!template) return "suppressed";
+  const reason: VoucherReason =
+    automation.trigger === "birthday" ? "birthday" : automation.trigger === "inactive" ? "winback" : automation.trigger === "first_order" ? "welcome" : "automation";
+  return enqueueMessage(trx, {
+    merchantId,
+    customerId,
+    template,
+    dedupeKey: `auto:${automation.id}:${customerId}:${key}`,
+    now,
+    automationId: automation.id,
+    voucherProgramId: automation.voucherProgramId,
+    voucherReason: reason,
+    extraVars,
+  });
+}
+
+/** Event-driven automations, called in the same transaction that applied an order. */
+export async function onOrderApplied(
+  trx: CrmTx,
+  input: { merchantId: string; customerId: string; firstOrder: boolean; upgradedToTierIds: string[]; now: Date },
+): Promise<number> {
+  if (!input.firstOrder && !input.upgradedToTierIds.length) return 0;
+  const automations = (await listAutomations(trx, input.merchantId, true)).filter(
+    (a) => a.trigger === "first_order" || a.trigger === "tier_upgraded",
+  );
+  let queued = 0;
+  for (const automation of automations) {
+    if (automation.trigger === "first_order" && input.firstOrder) {
+      if ((await fire(trx, input.merchantId, automation, input.customerId, "first", input.now)) === "queued") queued++;
+    }
+    if (automation.trigger === "tier_upgraded") {
+      for (const tierId of input.upgradedToTierIds) {
+        if ((await fire(trx, input.merchantId, automation, input.customerId, `tier:${tierId}`, input.now)) === "queued") queued++;
+      }
+    }
+  }
+  return queued;
+}
+
+/** Time-based automations: birthdays, lapsed customers, points about to expire. Safe to run many times a day. */
+export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<number> {
+  const automations = await db
+    .selectFrom("crm_automations")
+    .select(["merchant_id"])
+    .distinct()
+    .where("is_active", "=", true)
+    .where("trigger", "in", ["birthday", "inactive", "points_expiring"])
+    .execute();
+  const today = localDate(now);
+  let queued = 0;
+  for (const { merchant_id: merchantId } of automations) {
+    for (const automation of await listAutomations(db, merchantId, true)) {
+      let targets: { id: string; key: string; vars?: Partial<Record<TemplateVariable, string>> }[] = [];
+      if (automation.trigger === "birthday") {
+        const rows = await db
+          .selectFrom("crm_customers")
+          .select("id")
+          .where("merchant_id", "=", merchantId)
+          .where("status", "=", "active")
+          .where(sql<boolean>`extract(month from birth_date) = ${today.month} and extract(day from birth_date) = ${today.day}`)
+          .execute();
+        targets = rows.map((r) => ({ id: r.id, key: String(today.year) }));
+      } else if (automation.trigger === "inactive") {
+        const cutoff = new Date(now.getTime() - automation.days * 86_400_000);
+        const rows = await db
+          .selectFrom("crm_customers")
+          .select(["id", "last_order_at"])
+          .where("merchant_id", "=", merchantId)
+          .where("status", "=", "active")
+          .where("last_order_at", "<", cutoff)
+          .execute();
+        // One reminder per lapse: a new order starts a new lapse with a new key.
+        targets = rows.map((r) => ({ id: r.id, key: `lapse:${r.last_order_at!.toISOString()}` }));
+      } else if (automation.trigger === "points_expiring") {
+        const horizon = new Date(now.getTime() + automation.days * 86_400_000);
+        const rows = await db
+          .selectFrom("crm_point_lots as l")
+          .innerJoin("crm_customers as c", "c.id", "l.customer_id")
+          .select(["l.customer_id", (eb) => eb.fn.min("l.expires_at").as("first_expiry"), (eb) => eb.fn.sum<string>("l.points_remaining").as("points")])
+          .where("l.merchant_id", "=", merchantId)
+          .where("c.status", "=", "active")
+          .where("l.points_remaining", ">", 0)
+          .where("l.expires_at", ">", now)
+          .where("l.expires_at", "<=", horizon)
+          .groupBy("l.customer_id")
+          .execute();
+        targets = rows.map((r) => {
+          const expiry = new Date(r.first_expiry as unknown as string | Date);
+          return {
+            id: r.customer_id,
+            key: `expiry:${expiry.toISOString().slice(0, 10)}`,
+            vars: { poin_hangus: new Intl.NumberFormat("id-ID").format(toInt(r.points)), berlaku_sampai: formatDateId(expiry) },
+          };
+        });
+      }
+      for (let i = 0; i < targets.length; i += 200) {
+        const batch = targets.slice(i, i + 200);
+        await inTransaction(db, async (trx) => {
+          for (const target of batch) {
+            if ((await fire(trx, merchantId, automation, target.id, target.key, now, target.vars)) === "queued") queued++;
+          }
+        });
+      }
+    }
+  }
+  return queued;
+}
+
+// ---------------------------------------------------------------- Delivery
+
+const MAX_ATTEMPTS = 5;
+
+/** Sends due messages through the sender. Rows are locked with SKIP LOCKED so two workers never send the same one. */
+export async function dispatchDueMessages(
+  db: CrmConn,
+  sender: MessageSender | null,
+  now: Date,
+  limit = 100,
+): Promise<{ sent: number; failed: number }> {
+  if (!sender) return { sent: 0, failed: 0 };
+  let sent = 0;
+  let failed = 0;
+  await inTransaction(db, async (trx) => {
+    const due = await trx
+      .selectFrom("crm_messages as m")
+      .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
+      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.attempts", "t.subject", "t.provider_template_name"])
+      .where("m.status", "=", "queued")
+      .where("m.send_after", "<=", now)
+      .orderBy("m.send_after")
+      .limit(limit)
+      .forUpdate("m")
+      .skipLocked()
+      .execute();
+    for (const message of due) {
+      try {
+        const result = await sender.send({
+          id: message.id,
+          channel: message.channel as MessageChannel,
+          to: message.to_address!,
+          subject: message.subject,
+          body: message.body ?? "",
+          providerTemplateName: message.provider_template_name,
+        });
+        await trx
+          .updateTable("crm_messages")
+          .set({
+            status: "sent",
+            sent_at: now,
+            provider_message_id: result.providerMessageId,
+            cost: result.cost ?? 0,
+            attempts: message.attempts + 1,
+            error: null,
+          })
+          .where("id", "=", message.id)
+          .execute();
+        sent++;
+      } catch (error) {
+        const attempts = message.attempts + 1;
+        const giveUp = attempts >= MAX_ATTEMPTS;
+        await trx
+          .updateTable("crm_messages")
+          .set({
+            status: giveUp ? "failed" : "queued",
+            attempts,
+            error: error instanceof Error ? error.message.slice(0, 500) : "send failed",
+            send_after: new Date(now.getTime() + 2 ** attempts * 60_000),
+          })
+          .where("id", "=", message.id)
+          .execute();
+        if (giveUp) failed++;
+      }
+    }
+  });
+  return { sent, failed };
+}
+
+const DELIVERY_ORDER = ["sent", "delivered", "read"] as const;
+
+/** Applies a provider delivery receipt. Receipts arrive out of order, so status only moves forward. */
+export async function recordDeliveryStatus(
+  db: CrmConn,
+  input: { channel: MessageChannel; providerMessageId: string; status: "sent" | "delivered" | "read" | "failed"; error?: string },
+): Promise<boolean> {
+  const row = await db
+    .selectFrom("crm_messages")
+    .select(["id", "status"])
+    .where("channel", "=", input.channel)
+    .where("provider_message_id", "=", input.providerMessageId)
+    .executeTakeFirst();
+  if (!row) return false;
+  if (input.status === "failed") {
+    if (row.status === "read" || row.status === "delivered") return false;
+    await db.updateTable("crm_messages").set({ status: "failed", error: input.error?.slice(0, 500) ?? null }).where("id", "=", row.id).execute();
+    return true;
+  }
+  const current = DELIVERY_ORDER.indexOf(row.status as (typeof DELIVERY_ORDER)[number]);
+  if (current === -1 || DELIVERY_ORDER.indexOf(input.status) <= current) return false;
+  await db.updateTable("crm_messages").set({ status: input.status }).where("id", "=", row.id).execute();
+  return true;
+}
+
+export async function listCustomerMessages(db: CrmConn, merchantId: string, customerId: string, limit = 30) {
+  const rows = await db
+    .selectFrom("crm_messages as m")
+    .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
+    .leftJoin("crm_campaigns as c", "c.id", "m.campaign_id")
+    .leftJoin("crm_automations as a", "a.id", "m.automation_id")
+    .select(["m.id", "m.channel", "m.status", "m.suppressed_reason", "m.body", "m.created_at", "m.sent_at", "t.name as template_name", "c.name as campaign_name", "a.name as automation_name"])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.customer_id", "=", customerId)
+    .orderBy("m.created_at", "desc")
+    .limit(limit)
+    .execute();
+  return rows.map((r) => ({
+    id: r.id,
+    channel: r.channel as MessageChannel,
+    status: r.status,
+    suppressedReason: r.suppressed_reason,
+    body: r.body,
+    createdAt: r.created_at,
+    sentAt: r.sent_at,
+    source: r.campaign_name ?? r.automation_name ?? r.template_name,
+  }));
+}
+
