@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
+import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
@@ -79,7 +80,7 @@ export function MenuExperience() {
   return (
     <div className="menu-screen">
       <header className="menu-header">
-        <TenantMark compact />
+        <TenantMark name={tenant.name} compact />
         <div className="menu-header__store">
           <strong>{tenant.name}</strong>
           <span className="menu-header__meta">
@@ -231,7 +232,7 @@ function CategoryRail({ sections }: { sections: { category: MenuCategory }[] }) 
   function jumpTo(category: MenuCategory) {
     setActiveId(category.id);
     scrollingToRef.current = category.id;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = prefersReducedMotion();
     document.getElementById(sectionId(category))?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
     window.setTimeout(() => {
       scrollingToRef.current = null;
@@ -293,7 +294,7 @@ function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuIt
 
 function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem: MenuItem) => void }) {
   const { cart, copy, clearLastAdded } = useOrder();
-  const { closing, close } = useExit(clearLastAdded, 180);
+  const { closing, close } = useExit(clearLastAdded, motionDuration.fast);
   const [suggestion] = getPairingSuggestions(menu, cart.lines, { limit: 1, includeFeatured: false });
   if (!suggestion) return null;
 

@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, ClipboardList, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
+import { ArrowLeft, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { motionDuration } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
@@ -29,7 +30,7 @@ export function CartExperience() {
     window.setTimeout(() => {
       updateLineQuantity(lineId, 0);
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
-    }, 240);
+    }, motionDuration.base);
   }
   const total = getCartTotal(cart.lines);
   const suggestions = menu && cart.lines.length ? getPairingSuggestions(menu, cart.lines) : [];
@@ -99,7 +100,7 @@ export function CartExperience() {
           </>
         ) : (
           <div className="empty-state empty-state--cart">
-            <ClipboardList size={27} aria-hidden="true" />
+            <ShoppingBag size={27} aria-hidden="true" />
             <h2>{copy.emptyCartTitle}</h2>
             <p>{copy.emptyCartBody}</p>
             <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>
