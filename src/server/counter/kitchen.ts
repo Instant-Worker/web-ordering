@@ -1,0 +1,150 @@
+import { requirePermission } from "./auth";
+import type { CounterContext } from "./context";
+import { CounterError } from "./errors";
+import { setOrderStatus } from "./orders";
+
+/*
+ * Kitchen status per item (ADR-014): queued > preparing > ready > served. The database refuses going
+ * back; here a request for a step the item already passed is treated as done, so a replayed tap from an
+ * offline device changes nothing. The order's own status follows its items.
+ */
+
+const RANK: Record<string, number> = { queued: 1, preparing: 2, ready: 3, served: 4, cancelled: 5 };
+const FOLLOWS_ITEMS = ["placed", "sent_to_pos", "preparing", "ready"];
+
+export type KitchenStatus = "preparing" | "ready" | "served";
+
+export async function updateKitchenStatus(ctx: CounterContext, input: { itemIds: string[]; status: KitchenStatus }) {
+  requirePermission(ctx.actor, "order.kitchen");
+  const items = await ctx.db
+    .selectFrom("order_items as oi")
+    .innerJoin("orders as o", "o.id", "oi.order_id")
+    .select(["oi.id", "oi.order_id", "oi.depth", "oi.kitchen_status"])
+    .where("oi.id", "in", input.itemIds)
+    .where("o.store_id", "=", ctx.device.storeId)
+    .where("o.merchant_id", "=", ctx.device.merchantId)
+    .forUpdate()
+    .execute();
+  for (const id of input.itemIds) {
+    const item = items.find((row) => row.id === id);
+    if (!item) throw new CounterError("not_found", "Item tidak ditemukan.", { itemId: id });
+    if (item.depth !== 0) throw new CounterError("unprocessable", "Status dapur diatur per item, bukan per pilihan.", { itemId: id });
+  }
+
+  const moving = items.filter((item) => RANK[item.kitchen_status ?? "queued"] < RANK[input.status]);
+  if (moving.length) {
+    await ctx.db
+      .updateTable("order_items")
+      .set({ kitchen_status: input.status, kitchen_updated_by: ctx.actor.membershipId })
+      .where("id", "in", moving.map((item) => item.id))
+      .execute();
+  }
+  const orderIds = [...new Set(items.map((item) => item.order_id))];
+  for (const orderId of orderIds) await syncOrderWithItems(ctx, orderId);
+  return listKitchenItems(ctx, { orderIds });
+}
+
+/** placed > preparing when cooking starts, > ready when every item is ready, > completed when served and paid. */
+export async function syncOrderWithItems(ctx: CounterContext, orderId: string) {
+  const order = await ctx.db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+  if (!FOLLOWS_ITEMS.includes(order.status)) return;
+  const items = await ctx.db
+    .selectFrom("order_items")
+    .select("kitchen_status")
+    .where("order_id", "=", orderId)
+    .where("depth", "=", 0)
+    .where("kitchen_status", "!=", "cancelled")
+    .execute();
+  if (!items.length) return;
+  const ranks = items.map((item) => RANK[item.kitchen_status ?? "queued"]);
+  const lowest = Math.min(...ranks);
+
+  let next = order.status;
+  if (lowest === RANK.served && order.payment_status === "paid") next = "completed";
+  else if (lowest >= RANK.ready) next = "ready";
+  else if (Math.max(...ranks) >= RANK.preparing && order.status !== "ready") next = "preparing";
+  // An order never moves back from ready because one more item was marked.
+  if (next !== order.status && !(order.status === "ready" && next === "preparing")) {
+    await setOrderStatus(ctx, orderId, order.status, next, "Status dapur");
+  }
+}
+
+/** Items the kitchen still has to finish, oldest order first, with their customizations as text. */
+export async function listKitchenItems(
+  ctx: Pick<CounterContext, "db" | "device">,
+  filter: { orderIds?: string[]; statuses?: string[] } = {},
+) {
+  let query = ctx.db
+    .selectFrom("order_items as oi")
+    .innerJoin("orders as o", "o.id", "oi.order_id")
+    .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    .select([
+      "oi.id",
+      "oi.order_id",
+      "oi.name_snapshot",
+      "oi.qty",
+      "oi.note",
+      "oi.kitchen_status",
+      "oi.preparing_at",
+      "oi.ready_at",
+      "oi.served_at",
+      "o.order_no",
+      "o.queue_number",
+      "o.channel",
+      "o.placed_at",
+      "o.notes as order_note",
+      "t.code as table_code",
+    ])
+    .where("o.store_id", "=", ctx.device.storeId)
+    .where("o.merchant_id", "=", ctx.device.merchantId)
+    .where("oi.depth", "=", 0);
+  if (filter.orderIds) {
+    query = query.where("oi.order_id", "in", filter.orderIds.length ? filter.orderIds : ["00000000-0000-0000-0000-000000000000"]);
+  } else {
+    query = query
+      .where("oi.kitchen_status", "in", filter.statuses ?? ["queued", "preparing", "ready"])
+      .where("o.status", "not in", ["cancelled", "expired", "pending_payment"]);
+  }
+  const rows = await query.orderBy("o.placed_at").orderBy("oi.sort_order").limit(500).execute();
+  if (!rows.length) return [];
+
+  const children = await ctx.db
+    .selectFrom("order_items")
+    .select(["id", "parent_order_item_id", "name_snapshot", "qty", "note", "depth"])
+    .where("order_id", "in", [...new Set(rows.map((row) => row.order_id))])
+    .where("depth", ">", 0)
+    .where("voided_at", "is", null)
+    .orderBy("depth")
+    .orderBy("sort_order")
+    .execute();
+  const byParent = new Map<string, typeof children>();
+  for (const child of children) {
+    if (!child.parent_order_item_id) continue;
+    byParent.set(child.parent_order_item_id, [...(byParent.get(child.parent_order_item_id) ?? []), child]);
+  }
+  const describe = (parentId: string, parentQty: number, path: string): string[] =>
+    (byParent.get(parentId) ?? []).flatMap((child) => {
+      const perUnit = child.qty / parentQty;
+      const label = `${path}${perUnit > 1 ? `${perUnit}x ` : ""}${child.name_snapshot}${child.note ? ` (${child.note})` : ""}`;
+      return [label, ...describe(child.id, child.qty, `${path}  `)];
+    });
+
+  return rows.map((row) => ({
+    id: row.id,
+    orderId: row.order_id,
+    orderNo: row.order_no,
+    queueNumber: row.queue_number,
+    channel: row.channel,
+    tableCode: row.table_code,
+    placedAt: row.placed_at,
+    name: row.name_snapshot,
+    qty: row.qty,
+    note: row.note,
+    orderNote: row.order_note,
+    options: describe(row.id, row.qty, ""),
+    status: row.kitchen_status,
+    preparingAt: row.preparing_at,
+    readyAt: row.ready_at,
+    servedAt: row.served_at,
+  }));
+}

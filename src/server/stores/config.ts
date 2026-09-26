@@ -1,0 +1,566 @@
+import "server-only";
+import type { Kysely, Transaction } from "kysely";
+import type { DB } from "@/server/db/types";
+import { audit, type Actor } from "@/server/menu/service";
+import { PRICE_MAX_RUPIAH } from "@/server/menu/validation";
+import {
+  FIELD_BY_KEY,
+  SETTING_FIELDS,
+  STORE_FIELDS,
+  crossCheck,
+  fromDb,
+  mergeSettings,
+  type SettingKey,
+  type SettingValue,
+  type SettingValues,
+} from "@/server/settings/fields";
+import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
+import { hoursProblem, isValidTimeZone, type HoursRange } from "./hours";
+
+export class StoreConfigError extends Error {}
+
+type Db = Kysely<DB> | Transaction<DB>;
+
+// ---------------------------------------------------------------- stores
+
+export interface StoreSummary {
+  id: string;
+  code: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  timezone: string;
+  isActive: boolean;
+  isPaused: boolean;
+  channels: string[];
+  tableCount: number;
+}
+
+export async function listStores(db: Kysely<DB>, merchantId: string, membershipId: string | null): Promise<StoreSummary[]> {
+  const allowed = await accessibleStoreIds(db, merchantId, membershipId);
+  const rows = await db
+    .selectFrom("stores as s")
+    .leftJoin("store_settings as ss", "ss.store_id", "s.id")
+    .select((eb) => [
+      "s.id",
+      "s.code",
+      "s.name",
+      "s.address",
+      "s.phone",
+      "s.timezone",
+      "s.is_active",
+      "ss.is_paused",
+      eb
+        .selectFrom("store_channels as c")
+        .select((inner) => inner.fn.agg<string[]>("array_agg", ["c.channel"]).as("channels"))
+        .whereRef("c.store_id", "=", "s.id")
+        .where("c.is_enabled", "=", true)
+        .as("channels"),
+      eb
+        .selectFrom("dining_tables as t")
+        .select((inner) => inner.fn.countAll<string>().as("n"))
+        .whereRef("t.store_id", "=", "s.id")
+        .where("t.is_active", "=", true)
+        .as("tables"),
+    ])
+    .where("s.merchant_id", "=", merchantId)
+    .where("s.deleted_at", "is", null)
+    .orderBy("s.is_active", "desc")
+    .orderBy("s.name")
+    .execute();
+  return rows
+    .filter((row) => !allowed || allowed.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      address: row.address,
+      phone: row.phone,
+      timezone: row.timezone,
+      isActive: row.is_active,
+      isPaused: row.is_paused ?? false,
+      channels: [...(row.channels ?? [])].sort(),
+      tableCount: Number(row.tables ?? 0),
+    }));
+}
+
+export interface StoreInput {
+  code: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  timezone: string;
+  isActive: boolean;
+}
+
+const STORE_CODE = /^[A-Za-z0-9_-]{1,32}$/;
+const PHONE = /^\+?[0-9 ()-]{6,20}$/;
+
+/** Checks and tidies store details; throws StoreConfigError with the first problem. */
+export function parseStoreInput(raw: {
+  code: string;
+  name: string;
+  address: string;
+  phone: string;
+  timezone: string;
+  isActive: boolean;
+}): StoreInput {
+  const code = raw.code.trim().toUpperCase();
+  const name = raw.name.trim().replace(/\s+/g, " ");
+  const address = raw.address.trim();
+  const phone = raw.phone.trim();
+  const timezone = raw.timezone.trim() || "Asia/Jakarta";
+  if (!name) throw new StoreConfigError("Nama toko wajib diisi.");
+  if (name.length > 120) throw new StoreConfigError("Nama toko maksimal 120 karakter.");
+  if (!STORE_CODE.test(code)) throw new StoreConfigError("Kode toko 1–32 huruf, angka, - atau _. Kode ini ada di link takeaway.");
+  if (address.length > 300) throw new StoreConfigError("Alamat maksimal 300 karakter.");
+  if (phone && !PHONE.test(phone)) throw new StoreConfigError("Nomor telepon toko belum benar.");
+  if (!isValidTimeZone(timezone)) throw new StoreConfigError("Zona waktu tidak dikenal.");
+  return { code, name, address: address || null, phone: phone || null, timezone, isActive: raw.isActive };
+}
+
+function friendlyStoreError(error: unknown): never {
+  const pg = error as { code?: string; constraint?: string };
+  if (pg.code === "23505" && pg.constraint === "stores_merchant_id_code_key") {
+    throw new StoreConfigError("Kode toko sudah dipakai toko lain.");
+  }
+  throw error;
+}
+
+/** Adds a store with takeaway and table-QR dine in, both paid per order. Only staff for every store may add one. */
+export async function createStore(db: Kysely<DB>, actor: Actor, input: StoreInput): Promise<string> {
+  if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
+    throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa menambah toko.");
+  }
+  try {
+    return await db.transaction().execute(async (trx) => {
+      const store = await trx
+        .insertInto("stores")
+        .values({
+          merchant_id: actor.merchantId,
+          code: input.code,
+          name: input.name,
+          address: input.address,
+          phone: input.phone,
+          timezone: input.timezone,
+          is_active: input.isActive,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await trx
+        .insertInto("store_channels")
+        .values([
+          { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
+          { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
+        ])
+        .execute();
+      await audit(trx, actor, "stores", store.id, undefined, input);
+      return store.id;
+    });
+  } catch (error) {
+    friendlyStoreError(error);
+  }
+}
+
+export async function updateStore(db: Kysely<DB>, actor: Actor, storeId: string, input: StoreInput): Promise<void> {
+  try {
+    await db.transaction().execute(async (trx) => {
+      const before = await lockStore(trx, actor, storeId);
+      if (before.is_active && !input.isActive) {
+        const others = await trx
+          .selectFrom("stores")
+          .select("id")
+          .where("merchant_id", "=", actor.merchantId)
+          .where("id", "!=", storeId)
+          .where("is_active", "=", true)
+          .where("deleted_at", "is", null)
+          .executeTakeFirst();
+        if (!others) throw new StoreConfigError("Ini toko aktif terakhir. Aktifkan toko lain dulu sebelum menonaktifkan yang ini.");
+      }
+      await trx
+        .updateTable("stores")
+        .set({
+          code: input.code,
+          name: input.name,
+          address: input.address,
+          phone: input.phone,
+          timezone: input.timezone,
+          is_active: input.isActive,
+          updated_at: new Date(),
+        })
+        .where("id", "=", storeId)
+        .execute();
+      await audit(
+        trx,
+        actor,
+        "stores",
+        storeId,
+        { code: before.code, name: before.name, address: before.address, phone: before.phone, timezone: before.timezone, isActive: before.is_active },
+        input,
+      );
+    });
+  } catch (error) {
+    if (error instanceof StoreConfigError || error instanceof StoreAccessError) throw error;
+    friendlyStoreError(error);
+  }
+}
+
+export async function getStore(db: Kysely<DB>, actor: Actor, storeId: string) {
+  const allowed = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (allowed && !allowed.has(storeId)) return null;
+  return (
+    (await db
+      .selectFrom("stores")
+      .selectAll()
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", storeId)
+      .where("deleted_at", "is", null)
+      .executeTakeFirst()) ?? null
+  );
+}
+
+// ---------------------------------------------------------------- settings
+
+const SETTING_COLUMNS = SETTING_FIELDS.map((field) => field.key);
+type StoreColumn = Exclude<SettingKey, "max_modifier_depth" | "tracking_consent_required">;
+const STORE_COLUMNS = STORE_FIELDS.map((field) => field.key) as StoreColumn[];
+
+export async function getMerchantSettings(db: Db, merchantId: string): Promise<SettingValues> {
+  const row = await db.selectFrom("merchant_settings").select(SETTING_COLUMNS).where("merchant_id", "=", merchantId).executeTakeFirst();
+  if (!row) throw new StoreConfigError("Pengaturan merchant tidak ditemukan.");
+  const values = {} as SettingValues;
+  for (const key of SETTING_COLUMNS) values[key] = fromDb(key, row[key]);
+  return values;
+}
+
+export interface StoreSettings {
+  merchant: SettingValues;
+  overrides: Partial<Record<SettingKey, SettingValue>>;
+  effective: SettingValues;
+  isPaused: boolean;
+  pausedUntil: Date | null;
+  version: number;
+}
+
+export async function getStoreSettings(db: Db, merchantId: string, storeId: string): Promise<StoreSettings> {
+  const merchant = await getMerchantSettings(db, merchantId);
+  const row = await db
+    .selectFrom("store_settings")
+    .select([...STORE_COLUMNS, "is_paused", "paused_until", "version"])
+    .where("store_id", "=", storeId)
+    .executeTakeFirst();
+  const overrides: Partial<Record<SettingKey, SettingValue>> = {};
+  if (row) {
+    for (const key of STORE_COLUMNS) {
+      const value = fromDb(key, row[key as keyof typeof row]);
+      if (value !== null) overrides[key] = value;
+    }
+  }
+  return {
+    merchant,
+    overrides,
+    effective: mergeSettings(merchant, overrides),
+    isPaused: row?.is_paused ?? false,
+    pausedUntil: row?.paused_until ?? null,
+    version: row?.version ?? 0,
+  };
+}
+
+/** Validates and applies merchant defaults. A change that breaks a store's own combination is refused by name. */
+export async function saveMerchantSettings(
+  db: Kysely<DB>,
+  actor: Actor,
+  changes: Partial<Record<SettingKey, SettingValue>>,
+): Promise<void> {
+  if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
+    throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah pengaturan semua toko.");
+  }
+  for (const [key, value] of Object.entries(changes)) {
+    const field = FIELD_BY_KEY.get(key as SettingKey);
+    if (!field) throw new StoreConfigError("Pengaturan tidak dikenal.");
+    const optional = (field.kind.type === "int" || field.kind.type === "text") && field.kind.optional;
+    if (value === null && !optional) throw new StoreConfigError(`${field.label} wajib diisi.`);
+  }
+  await db.transaction().execute(async (trx) => {
+    await trx.selectFrom("merchant_settings").select("merchant_id").where("merchant_id", "=", actor.merchantId).forUpdate().execute();
+    const before = await getMerchantSettings(trx, actor.merchantId);
+    const after = { ...before, ...changes } as SettingValues;
+    const problem = crossCheck(after);
+    if (problem) throw new StoreConfigError(problem);
+    const stores = await trx
+      .selectFrom("stores")
+      .select(["id", "name"])
+      .where("merchant_id", "=", actor.merchantId)
+      .where("deleted_at", "is", null)
+      .execute();
+    for (const store of stores) {
+      const settings = await getStoreSettings(trx, actor.merchantId, store.id);
+      const storeProblem = crossCheck(mergeSettings(after, settings.overrides));
+      if (storeProblem) throw new StoreConfigError(`${store.name}: ${storeProblem}`);
+    }
+    const changed = Object.fromEntries(Object.entries(changes).filter(([key, value]) => before[key as SettingKey] !== value));
+    if (Object.keys(changed).length === 0) return;
+    await trx.updateTable("merchant_settings").set(changed).where("merchant_id", "=", actor.merchantId).execute();
+    await audit(
+      trx,
+      actor,
+      "merchant_settings",
+      actor.merchantId,
+      Object.fromEntries(Object.keys(changed).map((key) => [key, before[key as SettingKey]])),
+      changed,
+    );
+  });
+}
+
+/**
+ * Replaces a store's overrides: a key set to null follows the merchant again. `expectedVersion` is the
+ * version the form was loaded with; a save over someone else's newer change is refused, not merged.
+ */
+export async function saveStoreSettings(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  overrides: Partial<Record<SettingKey, SettingValue>>,
+  expectedVersion: number,
+): Promise<void> {
+  for (const key of Object.keys(overrides)) {
+    const field = FIELD_BY_KEY.get(key as SettingKey);
+    if (!field || field.merchantOnly) throw new StoreConfigError("Pengaturan ini hanya bisa diubah untuk semua toko.");
+  }
+  await db.transaction().execute(async (trx) => {
+    await lockStore(trx, actor, storeId);
+    const current = await getStoreSettings(trx, actor.merchantId, storeId);
+    if (current.version !== expectedVersion) {
+      throw new StoreConfigError("Pengaturan toko ini baru diubah orang lain. Muat ulang halaman lalu simpan lagi.");
+    }
+    const next = { ...current.overrides };
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === null) delete next[key as SettingKey];
+      else next[key as SettingKey] = value;
+    }
+    const problem = crossCheck(mergeSettings(current.merchant, next));
+    if (problem) throw new StoreConfigError(problem);
+    const columns = Object.fromEntries(STORE_COLUMNS.map((key) => [key, next[key] ?? null]));
+    await writeStoreSettings(trx, actor, storeId, columns, current.version);
+    await audit(trx, actor, "store_settings", storeId, current.overrides, next);
+  });
+}
+
+async function writeStoreSettings(
+  trx: Transaction<DB>,
+  actor: Actor,
+  storeId: string,
+  columns: Record<string, unknown>,
+  version: number,
+) {
+  const meta = { version: version + 1, updated_at: new Date(), updated_by: actor.membershipId, updated_via: "web_admin" };
+  await trx
+    .insertInto("store_settings")
+    .values({ store_id: storeId, ...columns, ...meta })
+    .onConflict((oc) => oc.column("store_id").doUpdateSet({ ...columns, ...meta }))
+    .execute();
+}
+
+/** Stops or resumes guest orders at one store. `until` resumes it automatically. */
+export async function setStorePause(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  paused: boolean,
+  until: Date | null,
+  now: Date = new Date(),
+): Promise<void> {
+  if (paused && until && until <= now) throw new StoreConfigError("Waktu buka lagi harus di masa depan.");
+  if (paused && until && until.getTime() - now.getTime() > 7 * 24 * 3600 * 1000) {
+    throw new StoreConfigError("Jeda paling lama 7 hari. Untuk libur panjang, pakai tanggal tutup.");
+  }
+  await db.transaction().execute(async (trx) => {
+    await lockStore(trx, actor, storeId);
+    const current = await getStoreSettings(trx, actor.merchantId, storeId);
+    await writeStoreSettings(trx, actor, storeId, { is_paused: paused, paused_until: paused ? until : null }, current.version);
+    await audit(
+      trx,
+      actor,
+      "store_settings",
+      storeId,
+      { is_paused: current.isPaused, paused_until: current.pausedUntil },
+      { is_paused: paused, paused_until: paused ? until : null },
+    );
+  });
+}
+
+/** Whether a pause is in force now; one whose `until` has passed no longer is. */
+export function isPausedNow(isPaused: boolean, pausedUntil: Date | null, now: Date = new Date()): boolean {
+  return isPaused && (!pausedUntil || pausedUntil > now);
+}
+
+// ---------------------------------------------------------------- channels
+
+/** Channels Servana runs itself. Aggregators come through their integrations, not this form. */
+export const OWN_CHANNELS = ["dine_in", "takeaway"] as const;
+export type OwnChannel = (typeof OWN_CHANNELS)[number];
+
+export type PaymentTiming = "pay_per_order" | "pay_at_counter" | "open_bill";
+export type DineInMode = "table_qr" | "counter";
+
+export interface ChannelConfig {
+  channel: OwnChannel;
+  isEnabled: boolean;
+  paymentTiming: PaymentTiming;
+  dineInMode: DineInMode | null;
+  minOrderAmount: number;
+}
+
+export async function getStoreChannels(db: Db, storeId: string): Promise<ChannelConfig[]> {
+  const rows = await db
+    .selectFrom("store_channels")
+    .select(["channel", "is_enabled", "payment_timing", "dine_in_mode", "min_order_amount"])
+    .where("store_id", "=", storeId)
+    .where("channel", "in", [...OWN_CHANNELS])
+    .execute();
+  return OWN_CHANNELS.map((channel) => {
+    const row = rows.find((r) => r.channel === channel);
+    return {
+      channel,
+      isEnabled: row?.is_enabled ?? false,
+      paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
+      dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
+      minOrderAmount: Number(row?.min_order_amount ?? 0),
+    };
+  });
+}
+
+/** Checks a channel's settings; throws StoreConfigError with the first problem. */
+export function checkChannel(config: ChannelConfig): void {
+  if (!OWN_CHANNELS.includes(config.channel)) throw new StoreConfigError("Channel tidak dikenal.");
+  if (!["pay_per_order", "pay_at_counter", "open_bill"].includes(config.paymentTiming)) {
+    throw new StoreConfigError("Cara bayar tidak dikenal.");
+  }
+  if (config.paymentTiming === "open_bill" && config.channel !== "dine_in") {
+    throw new StoreConfigError("Open bill hanya untuk makan di tempat.");
+  }
+  if (config.channel === "dine_in" && config.dineInMode !== "table_qr" && config.dineInMode !== "counter") {
+    throw new StoreConfigError("Pilih cara tamu makan di tempat memesan.");
+  }
+  if (config.channel !== "dine_in" && config.dineInMode !== null) throw new StoreConfigError("Mode meja hanya untuk makan di tempat.");
+  if (config.paymentTiming === "open_bill" && config.dineInMode !== "table_qr") {
+    throw new StoreConfigError("Open bill butuh QR meja, supaya pesanan tercatat per meja.");
+  }
+  if (!Number.isInteger(config.minOrderAmount) || config.minOrderAmount < 0 || config.minOrderAmount > PRICE_MAX_RUPIAH) {
+    throw new StoreConfigError("Minimal pesanan tidak valid.");
+  }
+}
+
+export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: string, config: ChannelConfig): Promise<void> {
+  checkChannel(config);
+  await db.transaction().execute(async (trx) => {
+    await lockStore(trx, actor, storeId);
+    const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
+    const values = {
+      is_enabled: config.isEnabled,
+      payment_timing: config.paymentTiming,
+      dine_in_mode: config.dineInMode,
+      min_order_amount: config.minOrderAmount,
+    };
+    await trx
+      .insertInto("store_channels")
+      .values({ store_id: storeId, channel: config.channel, ...values })
+      .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
+      .execute();
+    await audit(trx, actor, "store_channels", storeId, before, config);
+  });
+}
+
+// ---------------------------------------------------------------- hours and closures
+
+export async function getStoreHours(db: Db, storeId: string): Promise<HoursRange[]> {
+  const rows = await db
+    .selectFrom("store_hours")
+    .select(["day_of_week", "open_time", "close_time"])
+    .where("store_id", "=", storeId)
+    .where("channel", "is", null)
+    .orderBy("day_of_week")
+    .orderBy("open_time")
+    .execute();
+  return rows.map((row) => ({ day: row.day_of_week, open: row.open_time.slice(0, 5), close: row.close_time.slice(0, 5) }));
+}
+
+/** Replaces a store's opening hours. An empty list means the store has not set hours and is always open. */
+export async function saveStoreHours(db: Kysely<DB>, actor: Actor, storeId: string, ranges: HoursRange[]): Promise<void> {
+  const problem = hoursProblem(ranges);
+  if (problem) throw new StoreConfigError(problem);
+  await db.transaction().execute(async (trx) => {
+    await lockStore(trx, actor, storeId);
+    const before = await getStoreHours(trx, storeId);
+    await trx.deleteFrom("store_hours").where("store_id", "=", storeId).where("channel", "is", null).execute();
+    if (ranges.length) {
+      await trx
+        .insertInto("store_hours")
+        .values(ranges.map((r) => ({ store_id: storeId, channel: null, day_of_week: r.day, open_time: r.open, close_time: r.close })))
+        .execute();
+    }
+    await audit(trx, actor, "store_hours", storeId, before, ranges);
+  });
+}
+
+export interface Closure {
+  date: string;
+  reason: string | null;
+}
+
+export async function getStoreClosures(db: Db, storeId: string, fromDate?: string): Promise<Closure[]> {
+  let query = db.selectFrom("store_closures").select(["closed_on", "reason"]).where("store_id", "=", storeId);
+  if (fromDate) query = query.where("closed_on", ">=", fromDate as unknown as Date);
+  const rows = await query.orderBy("closed_on").execute();
+  return rows.map((row) => ({ date: toDateString(row.closed_on), reason: row.reason }));
+}
+
+function toDateString(value: Date | string): string {
+  if (typeof value === "string") return value.slice(0, 10);
+  // pg returns DATE as a local-midnight Date; format it back without shifting the day.
+  const y = value.getFullYear();
+  const m = String(value.getMonth() + 1).padStart(2, "0");
+  const d = String(value.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export async function addStoreClosure(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  date: string,
+  reason: string | null,
+  today: string,
+): Promise<void> {
+  if (!DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new StoreConfigError("Tanggal tidak valid.");
+  if (date < today) throw new StoreConfigError("Tanggal tutup tidak boleh di masa lalu.");
+  if (reason && reason.length > 120) throw new StoreConfigError("Alasan maksimal 120 karakter.");
+  await db.transaction().execute(async (trx) => {
+    await lockStore(trx, actor, storeId);
+    const inserted = await trx
+      .insertInto("store_closures")
+      .values({ store_id: storeId, closed_on: date as unknown as Date, reason })
+      .onConflict((oc) => oc.columns(["store_id", "closed_on"]).doNothing())
+      .returning("closed_on")
+      .executeTakeFirst();
+    if (!inserted) throw new StoreConfigError("Tanggal itu sudah ditandai tutup.");
+    await audit(trx, actor, "store_closures", storeId, undefined, { date, reason });
+  });
+}
+
+export async function removeStoreClosure(db: Kysely<DB>, actor: Actor, storeId: string, date: string): Promise<void> {
+  if (!DATE.test(date)) throw new StoreConfigError("Tanggal tidak valid.");
+  await db.transaction().execute(async (trx) => {
+    await lockStore(trx, actor, storeId);
+    const removed = await trx
+      .deleteFrom("store_closures")
+      .where("store_id", "=", storeId)
+      .where("closed_on", "=", date as unknown as Date)
+      .returning("reason")
+      .executeTakeFirst();
+    if (!removed) throw new StoreConfigError("Tanggal tutup tidak ditemukan.");
+    await audit(trx, actor, "store_closures", storeId, { date, reason: removed.reason }, undefined);
+  });
+}

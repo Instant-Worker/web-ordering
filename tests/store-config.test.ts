@@ -1,0 +1,436 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import {
+  FIELD_BY_KEY,
+  SETTING_FIELDS,
+  crossCheck,
+  mergeSettings,
+  parseSetting,
+  type SettingValues,
+} from "@/server/settings/fields";
+import { hoursProblem, localClock, openState } from "@/server/stores/hours";
+
+vi.mock("server-only", () => ({}));
+
+const config = await import("@/server/stores/config");
+const tables = await import("@/server/stores/tables");
+const { StoreAccessError } = await import("@/server/stores/access");
+const { StoreConfigError } = config;
+
+const field = (key: string) => FIELD_BY_KEY.get(key as never)!;
+
+describe("setting fields", () => {
+  it("parses each kind and refuses what is out of range", () => {
+    expect(parseSetting(field("payment_timeout_min"), "15")).toEqual({ ok: true, value: 15 });
+    expect(parseSetting(field("payment_timeout_min"), "0").ok).toBe(false);
+    expect(parseSetting(field("payment_timeout_min"), "121").ok).toBe(false);
+    expect(parseSetting(field("payment_timeout_min"), "1.5").ok).toBe(false);
+    expect(parseSetting(field("max_orders_per_slot"), "")).toEqual({ ok: true, value: null });
+    expect(parseSetting(field("queue_start"), "").ok).toBe(false);
+    expect(parseSetting(field("require_phone"), "true")).toEqual({ ok: true, value: true });
+    expect(parseSetting(field("require_phone"), "on").ok).toBe(false);
+    expect(parseSetting(field("accept_mode"), "manual")).toEqual({ ok: true, value: "manual" });
+    expect(parseSetting(field("accept_mode"), "later").ok).toBe(false);
+    expect(parseSetting(field("business_day_cutoff"), "04:00:00")).toEqual({ ok: true, value: "04:00" });
+    expect(parseSetting(field("business_day_cutoff"), "24:00").ok).toBe(false);
+    expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
+    expect(parseSetting(field("queue_prefix"), "ABCDE").ok).toBe(false);
+    expect(parseSetting(field("queue_prefix"), "A-").ok).toBe(false);
+    expect(parseSetting(field("receipt_footer"), "   ")).toEqual({ ok: true, value: null });
+    expect(parseSetting(field("receipt_footer"), "x".repeat(301)).ok).toBe(false);
+  });
+
+  it("covers every column of merchant_settings it names, and nothing twice", () => {
+    const keys = SETTING_FIELDS.map((f) => f.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  const base: SettingValues = {
+    web_ordering_mode: "order",
+    sold_out_display: "show_disabled",
+    allow_item_notes: true,
+    max_qty_per_item: 20,
+    max_modifier_depth: 5,
+    allow_guest: true,
+    require_name: true,
+    require_phone: true,
+    require_otp: false,
+    require_email: false,
+    tracking_consent_required: true,
+    payment_timeout_min: 15,
+    accept_mode: "auto",
+    accept_timeout_min: 5,
+    customer_can_cancel: true,
+    default_prep_min: 15,
+    slot_min: 15,
+    max_orders_per_slot: null,
+    last_order_before_close_min: 30,
+    business_day_cutoff: "04:00",
+    order_number_mode: "queue",
+    queue_prefix: "A",
+    queue_start: 1,
+    queue_reset: "daily",
+    receipt_channel: "whatsapp",
+    receipt_footer: null,
+    notify_sound: true,
+  };
+
+  it("checks combinations across settings", () => {
+    expect(crossCheck(base)).toBeNull();
+    expect(crossCheck({ ...base, require_otp: true, require_phone: false, receipt_channel: "none" })).toMatch(/OTP/);
+    expect(crossCheck({ ...base, allow_guest: false, require_phone: false, receipt_channel: "none" })).toMatch(/tamu/);
+    expect(crossCheck({ ...base, require_phone: false })).toMatch(/WhatsApp/);
+    expect(crossCheck({ ...base, receipt_channel: "email" })).toMatch(/email/);
+    expect(crossCheck({ ...base, receipt_channel: "email", require_email: true })).toBeNull();
+  });
+
+  it("lets a store override only store settings", () => {
+    const merged = mergeSettings(base, { payment_timeout_min: 30, max_modifier_depth: 1 } as never);
+    expect(merged.payment_timeout_min).toBe(30);
+    expect(merged.max_modifier_depth).toBe(5);
+  });
+});
+
+describe("opening hours", () => {
+  it("refuses bad times, equal open and close, too many ranges and overlaps", () => {
+    expect(hoursProblem([{ day: 1, open: "08:00", close: "22:00" }])).toBeNull();
+    expect(hoursProblem([{ day: 8, open: "08:00", close: "22:00" }])).toMatch(/Hari/);
+    expect(hoursProblem([{ day: 1, open: "8:00", close: "22:00" }])).toMatch(/JJ:MM/);
+    expect(hoursProblem([{ day: 1, open: "08:00", close: "08:00" }])).toMatch(/sama/);
+    expect(
+      hoursProblem([
+        { day: 1, open: "08:00", close: "12:00" },
+        { day: 1, open: "11:00", close: "14:00" },
+      ]),
+    ).toMatch(/bertabrakan/);
+    expect(
+      hoursProblem([
+        { day: 1, open: "08:00", close: "12:00" },
+        { day: 1, open: "12:00", close: "14:00" },
+      ]),
+    ).toBeNull();
+    // Friday 22:00–03:00 runs into Saturday 02:00–10:00.
+    expect(
+      hoursProblem([
+        { day: 5, open: "22:00", close: "03:00" },
+        { day: 6, open: "02:00", close: "10:00" },
+      ]),
+    ).toMatch(/bertabrakan/);
+    // Sunday night into Monday morning wraps the week.
+    expect(
+      hoursProblem([
+        { day: 7, open: "20:00", close: "02:00" },
+        { day: 1, open: "01:00", close: "09:00" },
+      ]),
+    ).toMatch(/bertabrakan/);
+    expect(hoursProblem(Array.from({ length: 5 }, (_, i) => ({ day: 2, open: `0${i}:00`, close: `0${i}:30` })))).toMatch(/paling banyak/);
+  });
+
+  // 2026-09-28 is a Monday. Jakarta is UTC+7.
+  const at = (local: string) => new Date(`${local}+07:00`);
+
+  it("reads the local clock in the store's time zone", () => {
+    expect(localClock(at("2026-09-28T08:30:00"), "Asia/Jakarta")).toEqual({ day: 1, date: "2026-09-28", minute: 510 });
+    expect(localClock(new Date("2026-09-27T23:30:00Z"), "Asia/Jakarta")).toEqual({ day: 1, date: "2026-09-28", minute: 390 });
+  });
+
+  it("is open inside a range, closed outside, and honours closures, overnight ranges and last order", () => {
+    const hours = [
+      { day: 1, open: "08:00", close: "22:00" },
+      { day: 5, open: "18:00", close: "02:00" },
+      { day: 7, open: "20:00", close: "01:00" },
+    ];
+    const none = new Set<string>();
+    expect(openState(hours, none, "Asia/Jakarta", at("2026-09-28T09:00:00")).open).toBe(true);
+    expect(openState(hours, none, "Asia/Jakarta", at("2026-09-28T07:59:00"))).toEqual({ open: false, reason: "outside_hours" });
+    expect(openState(hours, none, "Asia/Jakarta", at("2026-09-28T21:45:00"), 30).open).toBe(false);
+    expect(openState(hours, none, "Asia/Jakarta", at("2026-09-28T21:29:00"), 30).open).toBe(true);
+    // Friday night range still open at 01:00 Saturday.
+    expect(openState(hours, none, "Asia/Jakarta", at("2026-10-03T01:00:00")).open).toBe(true);
+    // Sunday 20:00–01:00 still open at 00:30 Monday (week wrap).
+    expect(openState(hours, none, "Asia/Jakarta", at("2026-09-28T00:30:00")).open).toBe(true);
+    expect(openState(hours, new Set(["2026-09-28"]), "Asia/Jakarta", at("2026-09-28T09:00:00"))).toEqual({
+      open: false,
+      reason: "closed_day",
+    });
+    expect(openState([], none, "Asia/Jakarta", at("2026-09-28T03:00:00")).open).toBe(true);
+  });
+});
+
+describe("store details", () => {
+  const raw = { code: " tbt-2 ", name: "  Nostro   Kemang ", address: "", phone: "", timezone: "", isActive: true };
+  it("tidies and checks store details", () => {
+    expect(config.parseStoreInput(raw)).toEqual({
+      code: "TBT-2",
+      name: "Nostro Kemang",
+      address: null,
+      phone: null,
+      timezone: "Asia/Jakarta",
+      isActive: true,
+    });
+    expect(() => config.parseStoreInput({ ...raw, code: "a b" })).toThrow(StoreConfigError);
+    expect(() => config.parseStoreInput({ ...raw, name: " " })).toThrow(/wajib/);
+    expect(() => config.parseStoreInput({ ...raw, phone: "abc" })).toThrow(/telepon/);
+    expect(() => config.parseStoreInput({ ...raw, timezone: "Mars/Olympus" })).toThrow(/Zona/);
+  });
+
+  it("checks channel combinations", () => {
+    const ok = { channel: "dine_in" as const, isEnabled: true, paymentTiming: "open_bill" as const, dineInMode: "table_qr" as const, minOrderAmount: 0 };
+    expect(() => config.checkChannel(ok)).not.toThrow();
+    expect(() => config.checkChannel({ ...ok, dineInMode: "counter" })).toThrow(/QR meja/);
+    expect(() => config.checkChannel({ ...ok, channel: "takeaway", dineInMode: null })).toThrow(/Open bill/);
+    expect(() => config.checkChannel({ ...ok, paymentTiming: "pay_per_order", dineInMode: null })).toThrow(/makan di tempat/);
+    expect(() => config.checkChannel({ ...ok, channel: "takeaway", paymentTiming: "pay_at_counter", dineInMode: "counter" })).toThrow(/Mode meja/);
+    expect(() => config.checkChannel({ ...ok, minOrderAmount: -1 })).toThrow(/Minimal/);
+    expect(() => config.checkChannel({ ...ok, channel: "delivery" as never, dineInMode: null })).toThrow(/Channel/);
+  });
+});
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let owner: { merchantId: string; membershipId: string | null };
+  let limited: { merchantId: string; membershipId: string | null };
+  let other: { merchantId: string; membershipId: string | null };
+  let mainStore: string;
+  let kemang: string;
+
+  const auditCount = async (table: string) =>
+    Number(
+      (
+        await db
+          .selectFrom("settings_audit_log")
+          .select((eb) => eb.fn.countAll<string>().as("n"))
+          .where("table_name", "=", table)
+          .executeTakeFirstOrThrow()
+      ).n,
+    );
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    const [a, b] = await db
+      .insertInto("merchants")
+      .values([
+        { name: "Nostro", slug: "nostro" },
+        { name: "Lain", slug: "lain" },
+      ])
+      .returning("id")
+      .execute();
+    await db.insertInto("merchant_settings").values([{ merchant_id: a.id }, { merchant_id: b.id }]).execute();
+    owner = { merchantId: a.id, membershipId: null };
+    other = { merchantId: b.id, membershipId: null };
+    mainStore = await config.createStore(db, owner, config.parseStoreInput({ code: "TBT", name: "Tebet", address: "", phone: "", timezone: "", isActive: true }));
+    kemang = await config.createStore(db, owner, config.parseStoreInput({ code: "KMG", name: "Kemang", address: "", phone: "", timezone: "", isActive: true }));
+
+    const user = await db.insertInto("users").values({ email: "kasir@nostro.test", full_name: "Kasir" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.insertInto("roles").values({ merchant_id: a.id, name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: a.id, role_id: role.id, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("membership_stores").values({ merchant_id: a.id, membership_id: membership.id, store_id: kemang }).execute();
+    limited = { merchantId: a.id, membershipId: membership.id };
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("creates stores with default channels and refuses a duplicate code", async () => {
+    const stores = await config.listStores(db, owner.merchantId, null);
+    expect(stores.map((s) => [s.code, s.channels])).toEqual([
+      ["KMG", ["dine_in", "takeaway"]],
+      ["TBT", ["dine_in", "takeaway"]],
+    ]);
+    await expect(
+      config.createStore(db, owner, config.parseStoreInput({ code: "tbt", name: "Dobel", address: "", phone: "", timezone: "", isActive: true })),
+    ).rejects.toThrow(/sudah dipakai/);
+    expect(await auditCount("stores")).toBe(2);
+  });
+
+  it("limits a membership to its stores", async () => {
+    expect((await config.listStores(db, limited.merchantId, limited.membershipId)).map((s) => s.code)).toEqual(["KMG"]);
+    await expect(
+      config.createStore(db, limited, config.parseStoreInput({ code: "NEW", name: "Baru", address: "", phone: "", timezone: "", isActive: true })),
+    ).rejects.toThrow(/toko tertentu/);
+    const input = config.parseStoreInput({ code: "TBT", name: "Diubah", address: "", phone: "", timezone: "", isActive: true });
+    await expect(config.updateStore(db, limited, mainStore, input)).rejects.toThrow(StoreAccessError);
+    await expect(config.saveStoreHours(db, limited, mainStore, [])).rejects.toThrow(StoreAccessError);
+    expect(await config.getStore(db, limited, mainStore)).toBeNull();
+    expect(await config.getStore(db, limited, kemang)).not.toBeNull();
+    await expect(config.saveMerchantSettings(db, limited, { payment_timeout_min: 20 })).rejects.toThrow(/toko tertentu/);
+    await expect(config.updateStore(db, other, kemang, input)).rejects.toThrow(StoreAccessError);
+  });
+
+  it("updates a store, and keeps at least one store active", async () => {
+    await config.updateStore(
+      db,
+      owner,
+      kemang,
+      config.parseStoreInput({ code: "kmg", name: "Nostro Kemang", address: "Jl. Kemang Raya 1", phone: "021-555 0101", timezone: "Asia/Jakarta", isActive: false }),
+    );
+    const store = await config.getStore(db, owner, kemang);
+    expect(store).toMatchObject({ code: "KMG", name: "Nostro Kemang", address: "Jl. Kemang Raya 1", is_active: false });
+    await expect(
+      config.updateStore(db, owner, mainStore, config.parseStoreInput({ code: "TBT", name: "Tebet", address: "", phone: "", timezone: "", isActive: false })),
+    ).rejects.toThrow(/aktif terakhir/);
+    await config.updateStore(
+      db,
+      owner,
+      kemang,
+      config.parseStoreInput({ code: "KMG", name: "Nostro Kemang", address: "", phone: "", timezone: "", isActive: true }),
+    );
+    await expect(
+      config.updateStore(db, owner, kemang, config.parseStoreInput({ code: "TBT", name: "x", address: "", phone: "", timezone: "", isActive: true })),
+    ).rejects.toThrow(/sudah dipakai/);
+  });
+
+  it("saves merchant defaults, refusing a bad combination and one that breaks a store", async () => {
+    await config.saveMerchantSettings(db, owner, { payment_timeout_min: 20, queue_prefix: "N" });
+    expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N" });
+    await expect(config.saveMerchantSettings(db, owner, { require_phone: false })).rejects.toThrow(/WhatsApp/);
+    await expect(config.saveMerchantSettings(db, owner, { payment_timeout_min: null })).rejects.toThrow(/wajib/);
+    await expect(config.saveMerchantSettings(db, owner, { unknown: 1 } as never)).rejects.toThrow(/tidak dikenal/);
+
+    // Kemang wants email receipts, so it requires email itself.
+    const kemangSettings = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { receipt_channel: "email", require_email: true }, kemangSettings.version);
+    // Now a merchant-wide switch to "email not required" would still be fine for Kemang (its own override),
+    // but turning off email receipts' requirement at Kemang alone must be refused.
+    const reloaded = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await expect(config.saveStoreSettings(db, owner, kemang, { require_email: null }, reloaded.version)).rejects.toThrow(/email/);
+    // A merchant change that breaks Kemang's combination names Kemang.
+    await config.saveStoreSettings(db, owner, kemang, { receipt_channel: null, require_email: null }, reloaded.version);
+    const again = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { require_otp: true }, again.version);
+    await expect(config.saveMerchantSettings(db, owner, { require_phone: false, receipt_channel: "none" })).rejects.toThrow(/Kemang: OTP/);
+  });
+
+  it("stores overrides with a version, refuses a stale save and merchant-only keys", async () => {
+    const before = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    expect(before.version).toBe(0);
+    expect(before.effective.payment_timeout_min).toBe(20);
+    await config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: 10, business_day_cutoff: "03:30" }, 0);
+    const after = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    expect(after).toMatchObject({ version: 1, overrides: { payment_timeout_min: 10, business_day_cutoff: "03:30" } });
+    expect(after.effective.payment_timeout_min).toBe(10);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: 12 }, 0)).rejects.toThrow(/orang lain/);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { max_modifier_depth: 2 } as never, 1)).rejects.toThrow(/semua toko/);
+    // Clearing an override follows the merchant again.
+    await config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: null }, 1);
+    const cleared = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    expect(cleared.overrides.payment_timeout_min).toBeUndefined();
+    expect(cleared.effective.payment_timeout_min).toBe(20);
+    const view = await db.selectFrom("effective_store_settings").selectAll().where("store_id", "=", mainStore).executeTakeFirstOrThrow();
+    expect(view).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N", queue_start: 1, require_name: true });
+    expect(String(view.business_day_cutoff)).toMatch(/^03:30/);
+  });
+
+  it("pauses a store until a time, and refuses a pause in the past or longer than a week", async () => {
+    const now = new Date("2026-09-28T10:00:00Z");
+    await config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T12:00:00Z"), now);
+    const paused = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    expect(paused.isPaused).toBe(true);
+    expect(config.isPausedNow(paused.isPaused, paused.pausedUntil, now)).toBe(true);
+    expect(config.isPausedNow(paused.isPaused, paused.pausedUntil, new Date("2026-09-28T12:00:01Z"))).toBe(false);
+    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T09:00:00Z"), now)).rejects.toThrow(/masa depan/);
+    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-10-06T10:00:00Z"), now)).rejects.toThrow(/7 hari/);
+    await config.setStorePause(db, owner, mainStore, false, null, now);
+    expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).isPaused).toBe(false);
+    // A pause keeps the overrides saved before it.
+    expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).overrides.business_day_cutoff).toBe("03:30");
+  });
+
+  it("saves channels", async () => {
+    expect(await config.getStoreChannels(db, mainStore)).toEqual([
+      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0 },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 },
+    ]);
+    await config.saveStoreChannel(db, owner, mainStore, {
+      channel: "dine_in",
+      isEnabled: true,
+      paymentTiming: "open_bill",
+      dineInMode: "table_qr",
+      minOrderAmount: 0,
+    });
+    await config.saveStoreChannel(db, owner, mainStore, {
+      channel: "takeaway",
+      isEnabled: false,
+      paymentTiming: "pay_at_counter",
+      dineInMode: null,
+      minOrderAmount: 25000,
+    });
+    expect(await config.getStoreChannels(db, mainStore)).toEqual([
+      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
+      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000 },
+    ]);
+    await expect(
+      config.saveStoreChannel(db, limited, mainStore, { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 }),
+    ).rejects.toThrow(StoreAccessError);
+  });
+
+  it("replaces opening hours and refuses overlaps", async () => {
+    const hours = [
+      { day: 1, open: "08:00", close: "15:00" },
+      { day: 1, open: "17:00", close: "22:00" },
+      { day: 6, open: "09:00", close: "01:00" },
+    ];
+    await config.saveStoreHours(db, owner, mainStore, hours);
+    expect(await config.getStoreHours(db, mainStore)).toEqual(hours);
+    await expect(
+      config.saveStoreHours(db, owner, mainStore, [...hours, { day: 7, open: "00:30", close: "08:00" }]),
+    ).rejects.toThrow(/bertabrakan/);
+    expect(await config.getStoreHours(db, mainStore)).toEqual(hours);
+    await config.saveStoreHours(db, owner, mainStore, []);
+    expect(await config.getStoreHours(db, mainStore)).toEqual([]);
+  });
+
+  it("adds and removes closure dates", async () => {
+    await config.addStoreClosure(db, owner, mainStore, "2026-12-25", "Natal", "2026-09-28");
+    await config.addStoreClosure(db, owner, mainStore, "2026-10-01", null, "2026-09-28");
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-12-25", null, "2026-09-28")).rejects.toThrow(/sudah/);
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-09-27", null, "2026-09-28")).rejects.toThrow(/masa lalu/);
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-02-30x", null, "2026-09-28")).rejects.toThrow(/tidak valid/);
+    expect(await config.getStoreClosures(db, mainStore)).toEqual([
+      { date: "2026-10-01", reason: null },
+      { date: "2026-12-25", reason: "Natal" },
+    ]);
+    expect(await config.getStoreClosures(db, mainStore, "2026-10-02")).toEqual([{ date: "2026-12-25", reason: "Natal" }]);
+    await config.removeStoreClosure(db, owner, mainStore, "2026-10-01");
+    await expect(config.removeStoreClosure(db, owner, mainStore, "2026-10-01")).rejects.toThrow(/tidak ditemukan/);
+  });
+
+  it("edits tables, and a switched-off table disappears from the printed QR but keeps its token", async () => {
+    await tables.addTables(db, owner, kemang, 3);
+    await expect(tables.addTables(db, limited, mainStore, 1)).rejects.toThrow(/Toko tidak ditemukan/);
+    await tables.addTables(db, limited, kemang, 1);
+    const [store] = await tables.listStoreQr(db, limited.merchantId, limited.membershipId);
+    expect(store.tables.map((t) => t.code)).toEqual(["1", "2", "3", "4"]);
+    const first = store.tables[0];
+    await tables.updateTable(db, owner, first.id, tables.parseTableInput({ code: "VIP 1", area: "Teras", capacity: "6", isActive: false }));
+    const [after] = (await tables.listStoreQr(db, owner.merchantId)).filter((s) => s.id === kemang);
+    expect(after.tables.find((t) => t.id === first.id)).toMatchObject({ code: "VIP 1", area: "Teras", capacity: 6, isActive: false, qrToken: first.qrToken });
+    await expect(
+      tables.updateTable(db, owner, store.tables[1].id, tables.parseTableInput({ code: "VIP 1", area: "", capacity: "", isActive: true })),
+    ).rejects.toThrow(/sudah ada/);
+    await expect(
+      tables.updateTable(db, other, first.id, tables.parseTableInput({ code: "X", area: "", capacity: "", isActive: true })),
+    ).rejects.toThrow(/tidak ditemukan/);
+    await expect(tables.rotateTableQr(db, other, first.id)).rejects.toThrow(/tidak ditemukan/);
+    expect(() => tables.parseTableInput({ code: "", area: "", capacity: "", isActive: true })).toThrow();
+    expect(() => tables.parseTableInput({ code: "1", area: "", capacity: "0", isActive: true })).toThrow(/Kapasitas/);
+  });
+});
