@@ -1,0 +1,271 @@
+"use client";
+
+import { useState } from "react";
+import type { OrderItemView, OrderView } from "@/lib/counter/types";
+import { useCounter } from "./CounterProvider";
+import { PaySheet } from "./PaySheet";
+import { Sheet } from "./Sheet";
+import { useResource } from "./useResource";
+import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, rupiah, timeOf } from "./format";
+
+/* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
+
+interface OrderRow {
+  id: string;
+  orderNo: string;
+  queueNumber: string | null;
+  channel: "dine_in" | "takeaway";
+  source: string;
+  status: string;
+  paymentStatus: string;
+  tableCode: string | null;
+  tableSessionId: string | null;
+  customerName: string | null;
+  grandTotal: number;
+  placedAt: string | null;
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  console: "Kasir",
+  web: "Servana Order",
+  qr_table: "QR meja",
+  kiosk: "Kiosk",
+  aggregator: "Aplikasi mitra",
+  pos: "POS",
+};
+
+export function optionNames(options: readonly OrderItemView[]): string[] {
+  return options.flatMap((o) => [o.qty > 1 ? `${o.qty}× ${o.name}` : o.name, ...optionNames(o.options)]);
+}
+
+export function StatusTag({ map, value }: { map: Record<string, { label: string; tone: string }>; value: string }) {
+  const entry = map[value] ?? { label: value, tone: "" };
+  return <span className={`c-status${entry.tone ? ` c-status-${entry.tone}` : ""}`}>{entry.label}</span>;
+}
+
+export function OrdersScreen() {
+  const { snapshot } = useCounter();
+  const [scope, setScope] = useState<"open" | "today">("open");
+  const { data: rows, reload } = useResource<OrderRow[]>(`orders?scope=${scope}`);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
+
+  return (
+    <div className="c-page">
+      <div className="c-toolbar">
+        <div className="c-segment" role="group" aria-label="Tampilkan">
+          <button type="button" aria-pressed={scope === "open"} onClick={() => setScope("open")}>
+            Belum selesai
+          </button>
+          <button type="button" aria-pressed={scope === "today"} onClick={() => setScope("today")}>
+            Hari ini
+          </button>
+        </div>
+        <button type="button" className="c-btn c-btn-ghost" onClick={reload}>
+          Muat ulang
+        </button>
+      </div>
+      {rows === null ? (
+        <div className="c-boot" aria-live="polite">
+          <span className="c-spinner" aria-label="Memuat pesanan" />
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="c-empty">{scope === "open" ? "Tidak ada pesanan yang belum selesai." : "Belum ada pesanan hari ini."}</p>
+      ) : (
+        <ul className="c-rows">
+          {rows.map((row, i) => (
+            <li key={row.id} style={{ "--i": i } as React.CSSProperties}>
+              <button type="button" className="c-row" onClick={() => setOpenId(row.id)}>
+                <span className="c-row-main">
+                  <strong>
+                    {row.queueNumber ? `#${row.queueNumber}` : row.orderNo}
+                    {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
+                    {row.customerName ? ` · ${row.customerName}` : ""}
+                  </strong>
+                  <span>
+                    {timeOf(row.placedAt, tz)} · {CHANNEL_LABEL[row.channel]} · {SOURCE_LABEL[row.source] ?? row.source}
+                  </span>
+                </span>
+                <span className="c-row-side">
+                  {rupiah(row.grandTotal)}
+                  <span className="c-row-tags">
+                    <StatusTag map={PAYMENT_STATUS} value={row.paymentStatus} />
+                    <StatusTag map={ORDER_STATUS} value={row.status} />
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {openId ? <OrderSheet orderId={openId} onClose={() => setOpenId(null)} onChanged={reload} /> : null}
+    </div>
+  );
+}
+
+function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose: () => void; onChanged: () => void }) {
+  const { client, attempt, notify, syncPrints, snapshot } = useCounter();
+  const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`);
+  const [paying, setPaying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;
+
+  async function run(label: string, action: () => Promise<unknown>) {
+    setBusy(true);
+    const done = await attempt(action);
+    setBusy(false);
+    if (done === undefined) return;
+    notify("success", label);
+    void syncPrints().catch(() => undefined);
+    load();
+    onChanged();
+  }
+
+  if (paying && order) {
+    return (
+      <PaySheet
+        title={`Bayar ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}`}
+        due={order.outstanding}
+        target={{ orderId: order.id }}
+        onClose={() => {
+          setPaying(false);
+          load();
+          onChanged();
+        }}
+      />
+    );
+  }
+
+  const title = order ? `Pesanan ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}` : "Pesanan";
+  const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) : true;
+
+  return (
+    <Sheet
+      title={title}
+      onClose={onClose}
+      wide
+      footer={
+        order && !closed ? (
+          cancelling ? (
+            <>
+              <button type="button" className="c-btn c-btn-ghost" onClick={() => setCancelling(false)}>
+                Kembali
+              </button>
+              <button
+                type="button"
+                className="c-btn c-btn-danger c-btn-xl"
+                disabled={busy || !reason.trim()}
+                onClick={() => run("Pesanan dibatalkan.", () => client.send("POST", `orders/${order.id}/cancel`, { reason: reason.trim() })).then(() => setCancelling(false))}
+              >
+                Batalkan pesanan
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={() => run("Tiket dapur dikirim ulang.", () => client.send("POST", `orders/${order.id}/print-kitchen`, { reprint: true }))}>
+                Cetak ulang dapur
+              </button>
+              {order.paidTotal > 0 && !order.tableSessionId ? (
+                <button
+                  type="button"
+                  className="c-btn c-btn-ghost"
+                  disabled={busy}
+                  onClick={() => run("Struk dikirim ke printer.", () => client.send("POST", "print-jobs", { kind: "receipt", orderId: order.id, reprint: true }))}
+                >
+                  Cetak ulang struk
+                </button>
+              ) : null}
+              {can("order.cancel") && order.paidTotal === 0 ? (
+                <button type="button" className="c-btn c-btn-quiet" onClick={() => setCancelling(true)}>
+                  Batalkan
+                </button>
+              ) : null}
+              {order.outstanding > 0 && !order.tableSessionId && can("payment.take") ? (
+                <button type="button" className="c-btn c-btn-primary c-btn-xl" onClick={() => setPaying(true)}>
+                  Bayar {rupiah(order.outstanding)}
+                </button>
+              ) : null}
+            </>
+          )
+        ) : undefined
+      }
+    >
+      {!order ? (
+        <div className="c-boot">
+          <span className="c-spinner" aria-label="Memuat" />
+        </div>
+      ) : (
+        <>
+          <div className="c-row-tags">
+            <StatusTag map={PAYMENT_STATUS} value={order.paymentStatus} />
+            <StatusTag map={ORDER_STATUS} value={order.status} />
+            <span className="c-status">{CHANNEL_LABEL[order.channel]}</span>
+            {order.table ? <span className="c-status">Meja {order.table.code}</span> : null}
+          </div>
+          {order.tableSessionId && order.outstanding > 0 ? <p className="c-muted">Pesanan ini masuk bill meja. Bayar lewat menu Meja.</p> : null}
+          <ul className="c-rows">
+            {order.items.map((item) => (
+              <li key={item.id} className={`c-row c-row-flat${item.voided ? " c-voided" : ""}`}>
+                <span className="c-row-main">
+                  <strong>
+                    {item.qty}× {item.name}
+                  </strong>
+                  {item.options.length ? <span>{optionNames(item.options).join(", ")}</span> : null}
+                  {item.note ? <span>“{item.note}”</span> : null}
+                  {item.voided ? <span>Dibatalkan</span> : null}
+                </span>
+                <span className="c-row-side">{rupiah(item.lineTotal)}</span>
+              </li>
+            ))}
+          </ul>
+          <dl className="c-totals">
+            <div>
+              <dt>Subtotal</dt>
+              <dd>{rupiah(order.subtotal)}</dd>
+            </div>
+            {order.discounts.map((d) => (
+              <div key={d.id}>
+                <dt>{d.name}</dt>
+                <dd>−{rupiah(d.amount)}</dd>
+              </div>
+            ))}
+            {order.charges.map((c, i) => (
+              <div key={`${c.type}-${i}`}>
+                <dt>
+                  {c.name}
+                  {c.isInclusive ? " (termasuk)" : ""}
+                </dt>
+                <dd>{rupiah(c.amount)}</dd>
+              </div>
+            ))}
+            {order.roundingAmount ? (
+              <div>
+                <dt>Pembulatan</dt>
+                <dd>{rupiah(order.roundingAmount)}</dd>
+              </div>
+            ) : null}
+            <div className="c-grand">
+              <dt>Total</dt>
+              <dd>{rupiah(order.grandTotal)}</dd>
+            </div>
+            {order.paidTotal ? (
+              <div>
+                <dt>Dibayar</dt>
+                <dd>{rupiah(order.paidTotal)}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {cancelling ? (
+            <label className="c-field">
+              <span>Alasan pembatalan</span>
+              <input className="c-input" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-autofocus />
+            </label>
+          ) : null}
+        </>
+      )}
+    </Sheet>
+  );
+}

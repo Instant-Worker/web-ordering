@@ -1,0 +1,169 @@
+import type { ChargeRuleInput, TotalRounding } from "@/server/pricing/order-pricing";
+
+/*
+ * What the Counter app reads from /api/counter/v1 (docs/COUNTER_API.md). Only the fields the screens
+ * use are typed; the server sends more.
+ */
+
+export type Channel = "dine_in" | "takeaway";
+
+export interface SnapshotOption {
+  id: string;
+  dishId: string;
+  name: string;
+  isDefault: boolean;
+  maxQty: number;
+  priceDelta: Partial<Record<Channel, number>>;
+}
+
+export interface SnapshotGroup {
+  id: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number | null;
+  options: SnapshotOption[];
+}
+
+export interface SnapshotDish {
+  id: string;
+  name: string;
+  kind: string;
+  sku: string | null;
+  taxCategoryId: string | null;
+  imageUrl: string | null;
+  trackStock: boolean;
+  qtyOnHand: string | number | null;
+  soldOut: boolean;
+  price: Partial<Record<Channel, number | null>>;
+  available: Partial<Record<Channel, boolean>>;
+  groups: SnapshotGroup[];
+}
+
+export interface SnapshotTable {
+  id: string;
+  code: string;
+  area: string | null;
+  capacity: number | null;
+  session?: TableSessionSummary | null;
+}
+
+export interface TableSessionSummary {
+  id: string;
+  status: string;
+  guestCount: number | null;
+  openedAt: string;
+  grandTotal: number;
+  orderCount?: number;
+}
+
+export interface CounterPrinter {
+  id: string;
+  name: string;
+  role: "receipt" | "kitchen" | "label";
+  driver: string;
+  connection: string;
+  address: string | null;
+  paperWidthMm: number;
+  deviceId: string | null;
+  copies: number;
+  isActive: boolean;
+  opensDrawer: boolean;
+}
+
+export interface PaymentMethod {
+  code: string;
+  name: string;
+  type: "cash" | "card_present";
+  needsReference: boolean;
+}
+
+export interface Cashier {
+  membershipId: string;
+  name: string;
+  role: string;
+  permissions: string[];
+}
+
+export interface ShiftSummary {
+  id: string;
+  status: string;
+  openedAt: string;
+  openingCash: number;
+  expectedCash: number;
+  countedCash: number | null;
+  cashDifference: number | null;
+  orderCount: number;
+  salesTotal: number;
+  cashIn: number;
+  cashOut: number;
+  cashSales: number;
+  payments: { method: string; name: string; count: number; amount: number }[];
+}
+
+export interface Snapshot {
+  unchanged: boolean;
+  cursor: string;
+  cashier: Cashier;
+  shift: ShiftSummary | null;
+  tables: SnapshotTable[];
+  store: { id: string; code: string; name: string; timezone: string; merchant: { id: string; name: string; slug: string } };
+  device: { id: string; code: string; name: string };
+  channels: Channel[];
+  menu: { categories: { id: string; name: string; dishIds: string[] }[]; dishes: SnapshotDish[] };
+  pricing: Partial<Record<Channel, { rules: ChargeRuleInput[]; rounding: TotalRounding }>>;
+  paymentMethods: PaymentMethod[];
+  printers: CounterPrinter[];
+  /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
+  brand?: unknown;
+}
+
+export interface OrderView {
+  id: string;
+  orderNo: string;
+  queueNumber: string | null;
+  channel: Channel;
+  status: string;
+  paymentStatus: string;
+  table: { id: string; code: string } | null;
+  tableSessionId: string | null;
+  customerName: string | null;
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  roundingAmount: number;
+  grandTotal: number;
+  paidTotal: number;
+  outstanding: number;
+  placedAt: string | null;
+  items: OrderItemView[];
+  charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
+  discounts: { id: string; name: string; amount: number; reason: string | null }[];
+  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string }[];
+}
+
+export interface OrderItemView {
+  id: string;
+  name: string;
+  qty: number;
+  lineTotal: number;
+  voided: boolean;
+  kitchenStatus: string | null;
+  note: string | null;
+  options: OrderItemView[];
+}
+
+export interface TableSessionView {
+  id: string;
+  status: string;
+  table: { id: string; code: string };
+  guestCount: number | null;
+  openedAt: string;
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  grandTotal: number;
+  paidTotal: number;
+  outstanding: number;
+  orders: OrderView[];
+  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null }[];
+}
