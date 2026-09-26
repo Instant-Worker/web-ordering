@@ -1,5 +1,5 @@
 /*
- * What a printer is for (ADR-024). A shop sets each printer for the customer receipt, the kitchen
+ * What a printer is for (ADR-025). A shop sets each printer for the customer receipt, the kitchen
  * tickets, or both at once; label printers are separate. Server routing, Counter and Servana Studio
  * all read roles through these helpers, so "both" behaves the same everywhere.
  */
