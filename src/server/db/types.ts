@@ -28,10 +28,12 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface CashierShifts {
+  business_date: Timestamp | null;
   cash_difference: Generated<Int8 | null>;
   closed_at: Timestamp | null;
   closed_by: string | null;
   counted_cash: Int8 | null;
+  device_created_at: Timestamp | null;
   device_id: string | null;
   expected_cash: Int8 | null;
   id: Generated<string>;
@@ -41,15 +43,19 @@ export interface CashierShifts {
   opening_cash: Generated<Int8>;
   status: Generated<string>;
   store_id: string;
+  synced_at: Timestamp | null;
 }
 
 export interface CashMovements {
   amount: Int8;
   created_at: Generated<Timestamp>;
   created_by: string;
+  device_created_at: Timestamp | null;
+  device_id: string | null;
   id: Generated<string>;
   reason: string;
   shift_id: string;
+  synced_at: Timestamp | null;
   type: string;
 }
 
@@ -119,6 +125,103 @@ export interface CustomizationOptions {
   merchant_id: string;
   price_delta: Generated<Int8>;
   sort_order: Generated<number>;
+}
+
+export interface DailyClosingCashiers {
+  cash_counted: Int8;
+  cash_difference: Generated<Int8 | null>;
+  cash_expected: Int8;
+  cashier_name: string;
+  closing_id: string;
+  membership_id: string;
+  net_sales: Int8;
+  order_count: number;
+  payment_total: Int8;
+  shift_count: number;
+}
+
+export interface DailyClosingChannels {
+  channel: string;
+  closing_id: string;
+  net_sales: Int8;
+  order_count: number;
+  source: string;
+}
+
+export interface DailyClosingDishes {
+  amount: Int8;
+  closing_id: string;
+  dish_id: string;
+  dish_name: string;
+  qty: number;
+}
+
+export interface DailyClosingPayments {
+  amount: Int8;
+  closing_id: string;
+  display_name: string;
+  fee_amount: Int8;
+  payment_count: number;
+  payment_method_code: string;
+  refund_amount: Int8;
+}
+
+export interface DailyClosings {
+  business_date: Timestamp;
+  cancelled_order_count: number;
+  cash_counted: Int8;
+  cash_difference: Generated<Int8 | null>;
+  cash_expected: Int8;
+  charge_total: Int8;
+  closed_at: Generated<Timestamp>;
+  closed_by: string | null;
+  closed_via: string;
+  device_id: string | null;
+  discount_total: Int8;
+  gross_sales: Int8;
+  guest_count: number;
+  id: Generated<string>;
+  merchant_id: string;
+  net_sales: Int8;
+  note: string | null;
+  open_shift_count: number;
+  order_count: number;
+  paid_total: Int8;
+  refund_count: number;
+  refund_total: Int8;
+  rounding_total: Int8;
+  shift_count: number;
+  store_id: string;
+  supersedes_id: string | null;
+  version: Generated<number>;
+  void_amount: Int8;
+  void_item_count: number;
+}
+
+export interface DeviceSyncRejects {
+  created_at: Generated<Timestamp>;
+  id: Generated<Int8>;
+  payload: Json;
+  reason: string;
+  record_id: string;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
+  run_id: string;
+  table_name: string;
+}
+
+export interface DeviceSyncRuns {
+  app_version: string | null;
+  device_id: string;
+  direction: string;
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  records_applied: Generated<number>;
+  records_received: Generated<number>;
+  records_rejected: Generated<number>;
+  started_at: Generated<Timestamp>;
+  status: Generated<string>;
 }
 
 export interface DiningTables {
@@ -228,6 +331,38 @@ export interface Integrations {
   provider_code: string;
   status: Generated<string>;
   store_id: string | null;
+}
+
+export interface LatestDailyClosings {
+  business_date: Timestamp | null;
+  cancelled_order_count: number | null;
+  cash_counted: Int8 | null;
+  cash_difference: Int8 | null;
+  cash_expected: Int8 | null;
+  charge_total: Int8 | null;
+  closed_at: Timestamp | null;
+  closed_by: string | null;
+  closed_via: string | null;
+  device_id: string | null;
+  discount_total: Int8 | null;
+  gross_sales: Int8 | null;
+  guest_count: number | null;
+  id: string | null;
+  merchant_id: string | null;
+  net_sales: Int8 | null;
+  note: string | null;
+  open_shift_count: number | null;
+  order_count: number | null;
+  paid_total: Int8 | null;
+  refund_count: number | null;
+  refund_total: Int8 | null;
+  rounding_total: Int8 | null;
+  shift_count: number | null;
+  store_id: string | null;
+  supersedes_id: string | null;
+  version: number | null;
+  void_amount: Int8 | null;
+  void_item_count: number | null;
 }
 
 export interface LoginAttempts {
@@ -368,6 +503,7 @@ export interface OrderingDevices {
   id: Generated<string>;
   idle_reset_sec: Generated<number>;
   last_seen_at: Timestamp | null;
+  last_synced_at: Timestamp | null;
   name: string;
   pairing_code: string | null;
   payment_terminal_integration_id: string | null;
@@ -376,6 +512,7 @@ export interface OrderingDevices {
   require_phone: boolean | null;
   status: Generated<string>;
   store_id: string;
+  sync_cursor: string | null;
   type: string;
 }
 
@@ -386,13 +523,18 @@ export interface OrderItems {
   group_name_snapshot: string | null;
   id: Generated<string>;
   kitchen_printed_at: Timestamp | null;
+  kitchen_status: string | null;
+  kitchen_updated_by: string | null;
   line_total: Int8;
   name_snapshot: string;
   note: string | null;
   order_id: string;
   parent_order_item_id: string | null;
   plu_snapshot: string | null;
+  preparing_at: Timestamp | null;
   qty: number;
+  ready_at: Timestamp | null;
+  served_at: Timestamp | null;
   sku_snapshot: string | null;
   sort_order: Generated<number>;
   unit_price: Int8;
@@ -414,6 +556,7 @@ export interface Orders {
   customer_name: string | null;
   customer_phone: string | null;
   delivery_address: Json | null;
+  device_created_at: Timestamp | null;
   device_id: string | null;
   discount_total: Generated<Int8>;
   external_order_id: string | null;
@@ -436,6 +579,7 @@ export interface Orders {
   status: Generated<string>;
   store_id: string;
   subtotal: Generated<Int8>;
+  synced_at: Timestamp | null;
   table_id: string | null;
   table_session_id: string | null;
 }
@@ -464,6 +608,7 @@ export interface Payments {
   change_amount: Generated<Int8 | null>;
   checkout_url: string | null;
   created_at: Generated<Timestamp>;
+  device_created_at: Timestamp | null;
   device_id: string | null;
   expires_at: Timestamp | null;
   fee_amount: Generated<Int8>;
@@ -479,6 +624,7 @@ export interface Payments {
   reference_no: string | null;
   shift_id: string | null;
   status: Generated<string>;
+  synced_at: Timestamp | null;
   table_session_id: string | null;
 }
 
@@ -503,6 +649,8 @@ export interface Printers {
 
 export interface PrintJobs {
   created_at: Generated<Timestamp>;
+  device_created_at: Timestamp | null;
+  device_id: string | null;
   error: string | null;
   id: Generated<string>;
   is_reprint: Generated<boolean>;
@@ -513,6 +661,7 @@ export interface PrintJobs {
   shift_id: string | null;
   status: Generated<string>;
   store_id: string;
+  synced_at: Timestamp | null;
   table_id: string | null;
   table_session_id: string | null;
   type: string;
@@ -596,6 +745,8 @@ export interface SettingsAuditLog {
 export interface StockMovements {
   created_at: Generated<Timestamp>;
   created_by: string | null;
+  device_created_at: Timestamp | null;
+  device_id: string | null;
   dish_id: string;
   id: Generated<string>;
   order_item_id: string | null;
@@ -603,6 +754,7 @@ export interface StockMovements {
   reason: string | null;
   shift_id: string | null;
   store_id: string;
+  synced_at: Timestamp | null;
   type: string;
   unit_cost: Int8 | null;
 }
@@ -726,6 +878,8 @@ export interface TableSessions {
   closed_at: Timestamp | null;
   closed_by: string | null;
   customer_id: string | null;
+  device_created_at: Timestamp | null;
+  device_id: string | null;
   discount_total: Generated<Int8>;
   grand_total: Generated<Int8>;
   guest_count: number | null;
@@ -737,6 +891,7 @@ export interface TableSessions {
   status: Generated<string>;
   store_id: string;
   subtotal: Generated<Int8>;
+  synced_at: Timestamp | null;
   table_id: string;
 }
 
@@ -793,6 +948,13 @@ export interface DB {
   customers: Customers;
   customization_groups: CustomizationGroups;
   customization_options: CustomizationOptions;
+  daily_closing_cashiers: DailyClosingCashiers;
+  daily_closing_channels: DailyClosingChannels;
+  daily_closing_dishes: DailyClosingDishes;
+  daily_closing_payments: DailyClosingPayments;
+  daily_closings: DailyClosings;
+  device_sync_rejects: DeviceSyncRejects;
+  device_sync_runs: DeviceSyncRuns;
   dining_tables: DiningTables;
   dish_images: DishImages;
   dishes: Dishes;
@@ -802,6 +964,7 @@ export interface DB {
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integrations: Integrations;
+  latest_daily_closings: LatestDailyClosings;
   login_attempts: LoginAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
