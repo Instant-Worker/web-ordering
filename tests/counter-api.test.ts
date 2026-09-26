@@ -826,6 +826,19 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const imin = data(await save({ driver: "imin", connection: "imin_builtin" }));
     expect(imin).toMatchObject({ driver: "imin", opensDrawer: false });
     await db.deleteFrom("printers").where("id", "in", [sunmi.id, imin.id]).execute();
+
+    // Studio and Counter share the rules, so both store the same address and drop routes the same way.
+    const lower = data(await save({ driver: "escpos", connection: "bluetooth", address: "66-22-b3-10-4c-09" }));
+    expect(lower.address).toBe("66:22:B3:10:4C:09");
+    expect((await save({ driver: "escpos", connection: "lan", address: "http://10.0.0.2", onThisDevice: false })).body.error?.details).toMatchObject({ field: "address" });
+    const kitchenId = randomUUID();
+    const kitchenBody = { name: "Dapur 2", role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.40:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false };
+    data(await call("PUT", `printers/${kitchenId}`, { session: budi, body: kitchenBody }));
+    data(await call("PUT", `printers/${kitchenId}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
+    data(await call("PUT", `printers/${kitchenId}`, { session: budi, body: { ...kitchenBody, role: "label" } }));
+    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", kitchenId).execute()).toEqual([]);
+    expect((await call("PUT", `printers/${kitchenId}/routes`, { session: budi, body: { categoryIds: [], dishIds: [] } })).status).toBe(422);
+    await db.deleteFrom("printers").where("id", "in", [lower.id, kitchenId]).execute();
   });
 
   // ---------------------------------------------------------------- Offline
