@@ -94,6 +94,7 @@ export type EventCatalog = {
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
+  "studio.invite_accepted": { new_account: boolean };
 } & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents;
 
 /** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */
@@ -118,6 +119,9 @@ export const STUDIO_ACTIONS = [
   "merchant_payment_methods_saved", "store_payment_methods_saved",
   // brand
   "brand_saved", "brand_image_saved", "store_cover_saved",
+  // staff and roles
+  "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
+  "role_created", "role_updated", "role_deleted",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };

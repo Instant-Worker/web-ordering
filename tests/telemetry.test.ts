@@ -96,7 +96,7 @@ describe("the event catalogue matches the code and the docs", () => {
     for (const file of files) {
       const text = await readFile(file, "utf8");
       const service = file.includes(`${path.sep}crm${path.sep}`) ? "crm" : "studio";
-      for (const match of text.matchAll(/\brun\("([a-z_]+)"/g)) used[service].add(match[1]);
+      for (const match of text.matchAll(/\brun(?:Link)?\("([a-z_]+)"/g)) used[service].add(match[1]);
     }
     expect([...used.studio].sort()).toEqual([...STUDIO_ACTIONS].sort());
     expect([...used.crm].sort()).toEqual([...CRM_ACTIONS].sort());

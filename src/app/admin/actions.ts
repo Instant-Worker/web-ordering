@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/server/db/client";
 import { PASSWORD_MAX_LENGTH, passwordProblem } from "@/server/auth/password";
+import { safeNext } from "@/server/auth/next";
 import { consumeRate } from "@/server/limits";
 import { createMerchantAccount } from "@/server/onboarding/service";
 import { authenticate, createSession, revokeSession } from "@/server/auth/service";
@@ -48,7 +49,7 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
   const session = await createSession(db, result.userId, meta);
   await setSessionCookie(session.token, session.expiresAt);
   trackServer("studio.signed_in", { method: "password" }, { distinctId: result.userId });
-  redirect("/admin");
+  redirect(safeNext(String(formData.get("next") ?? "")));
 }
 
 export async function logout(): Promise<void> {

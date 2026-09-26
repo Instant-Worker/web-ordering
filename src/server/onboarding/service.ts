@@ -2,6 +2,7 @@ import type { Kysely } from "kysely";
 import { hashPassword } from "@/server/auth/password";
 import { normalizeEmail } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
+import { addStarterRoles } from "@/server/staff/roles";
 import { firstFreeSlug, slugify } from "./slug";
 
 export interface SignupInput {
@@ -16,7 +17,7 @@ export type SignupResult = { ok: true; userId: string; merchantId: string; merch
 /**
  * Creates everything a new merchant needs to take a first order, so sign-up is the only setup step
  * before the menu: the owner account, the merchant with default settings, an Owner role with every
- * permission, one store named after the business with dine-in (table QR) and takeaway, and QRIS.
+ * permission plus the starting staff roles, one store named after the business with dine-in (table QR) and takeaway, and QRIS.
  * Everything else keeps the schema defaults and can be changed later in Servana Studio.
  */
 export async function createMerchantAccount(db: Kysely<DB>, input: SignupInput): Promise<SignupResult> {
@@ -85,6 +86,7 @@ async function createInTransaction(
       .insertInto("memberships")
       .values({ user_id: user.id, merchant_id: merchant.id, role_id: role.id, status: "active" })
       .execute();
+    await addStarterRoles(trx, merchant.id);
 
     const store = await trx
       .insertInto("stores")

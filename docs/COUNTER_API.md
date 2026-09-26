@@ -83,8 +83,8 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST print-jobs/:id/resolve` | `print.resolve` | `{ outcome: printed\|reprint\|cancel\|move, printerId? }` | |
 | `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |
 | `POST dishes/:id/availability` | `dish.availability` | `{ isAvailable, channels? }` | `menu.availability` |
-| `PUT printers/:id` | `printer.save` | `{ name, role, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
-| `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }` | `store.write` |
+| `PUT printers/:id` | `printer.save` | `{ name, role: receipt\|kitchen\|receipt_kitchen\|label, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
+| `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }`, on `kitchen` and `receipt_kitchen` printers | `store.write` |
 | `POST day-closings` | `day.close` | `{ businessDate?, note?, allowOpenShifts? }` | `report.close_day` |
 
 ### Creating an order
@@ -142,7 +142,7 @@ Each job goes through these steps, so it is printed once and never lost:
 2. `POST print-jobs/:id/claim`. The answer is `{ claimed: true, attempt, job }`, or `{ claimed: false, reason, job }` with `reason` `claimed_elsewhere`, `uncertain`, `printed`, `cancelled`. A claim lasts two minutes. Claiming a job this device already holds makes it `uncertain`: the app lost track of it.
 3. Print, then `PATCH print-jobs/:id` with the attempt number and the outcome. `failed` means nothing reached the paper and needs an `errorCode`; the app may try again with a new claim. `uncertain` means the printer may have printed it; the job waits for a person. A report for an old attempt, or after a person decided, is answered `{ applied: false }` and changes nothing.
 4. A job whose claim ran out without a report becomes `uncertain`.
-5. `POST print-jobs/:id/resolve`: for an `uncertain` job, `printed` or `reprint` (queued again with `reprint: true`, so the paper says CETAK ULANG; `printerId` picks another printer). A `queued` or `failed` job can be `move`d to another printer. Any unfinished job can be `cancel`led.
+5. `POST print-jobs/:id/resolve`: for an `uncertain` job, `printed` or `reprint` (queued again with `reprint: true`, so the paper says CETAK ULANG; `printerId` picks another printer). A `queued` or `failed` job can be `move`d to another printer. The other printer must print that kind of job: kitchen and void tickets need a `kitchen` or `receipt_kitchen` printer, everything else a `receipt` or `receipt_kitchen` one. Any unfinished job can be `cancel`led.
 
 `errorCode` is one of `printer_offline`, `not_found`, `busy`, `timeout`, `disconnected`, `service_disconnected`, `bluetooth_off`, `permission_denied`, `paper_out`, `paper_near_end`, `cover_open`, `cutter_error`, `overheated`, `mechanical_error`, `auto_recover_error`, `unrecoverable_error`, `battery_low`, `wait_removal`, `bad_response`, `memory`, `unsupported`, `invalid_job`, `unknown`. `src/lib/printing/errors.ts` gives each one its Indonesian title, what the cashier should do, and whether the app retries by itself.
 

@@ -797,13 +797,20 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(data(await call("POST", `print-jobs/${receipt.id}/claim`))).toMatchObject({ claimed: false, reason: "uncertain" });
     expect(data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "printed" } }))).toMatchObject({ status: "printed" });
 
-    // A failed job can move to another printer; a waiting one can be cancelled.
+    // A failed job can move to another printer that prints its kind; a waiting one can be cancelled.
+    const both = randomUUID();
+    data(await call("PUT", `printers/${both}`, {
+      session: budi,
+      body: { name: "Kasir + dapur", role: "receipt_kitchen", driver: "escpos", connection: "lan", address: "192.168.1.33:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+    }));
     const bill = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
     data(await call("POST", `print-jobs/${bill.id}/claim`));
     data(await call("PATCH", `print-jobs/${bill.id}`, { body: { attempt: 1, outcome: "failed", errorCode: "unsupported" } }));
-    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } }))).toMatchObject({
+    const wrong = await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } });
+    expect(wrong.body.error).toMatchObject({ code: "invalid_input", details: { reason: "role" } });
+    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: both } }))).toMatchObject({
       status: "queued",
-      printer: { name: "Dapur" },
+      printer: { name: "Kasir + dapur" },
       isReprint: true,
     });
     expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "cancel" } })).status).toBe("cancelled");
@@ -816,6 +823,30 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(refused.status).toBe(422);
     expect(refused.body.error?.details).toMatchObject({ reason: "printer_elsewhere" });
     data(await call("POST", `print-jobs/${held.id}/resolve`, { body: { outcome: "cancel" } }));
+    await db.deleteFrom("print_jobs").where("printer_id", "=", both).execute();
+    await db.deleteFrom("printers").where("id", "=", both).execute();
+  });
+
+  it("lets one printer print the customer receipt and the kitchen tickets", async () => {
+    const both = randomUUID();
+    const body = { name: "Kasir + dapur", role: "receipt_kitchen", driver: "epson", connection: "lan", address: "192.168.1.34:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false, opensDrawer: true };
+    expect(data(await call("PUT", `printers/${both}`, { session: budi, body }))).toMatchObject({ role: "receipt_kitchen", opensDrawer: true });
+    data(await call("PUT", `printers/${both}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
+
+    // Cold drinks now go to this printer instead of the bar; the receipt goes to it when named.
+    const jobs = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs as { type: string; printer: { name: string } }[];
+    expect(jobs.map((j) => j.printer.name)).toContain("Kasir + dapur");
+    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true, printerId: both } }));
+    expect(receipt).toMatchObject({ type: "receipt", printer: { name: "Kasir + dapur" } });
+    // A kitchen-only printer does not take the receipt.
+    expect((await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true, printerId: printer.kitchen } })).status).toBe(422);
+
+    // Switched to receipts only, it keeps the drawer and loses its kitchen routes.
+    data(await call("PUT", `printers/${both}`, { session: budi, body: { ...body, role: "receipt" } }));
+    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", both).execute()).toEqual([]);
+    expect((await call("PUT", `printers/${both}/routes`, { session: budi, body: { categoryIds: [], dishIds: [] } })).status).toBe(422);
+    await db.deleteFrom("print_jobs").where("printer_id", "=", both).execute();
+    await db.deleteFrom("printers").where("id", "=", both).execute();
   });
 
   it("checks that a printer's driver can use its connection", async () => {

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, ChefHat, Plus, Printer, Monitor, Receipt, Tag, Tablet } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PrinterForm } from "@/components/admin/PrinterForm";
+import { printsKitchen } from "@/lib/printing/roles";
 import { DRIVER_CONNECTIONS, PRINTER_DRIVERS, type PrinterDriver } from "@/lib/printing/bridge";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -44,9 +45,10 @@ const DRIVER_NAMES: Record<PrinterDriver, string> = {
 const ROLE_NAMES: Record<StorePrinter["role"], string> = {
   receipt: "Struk kasir",
   kitchen: "Dapur",
+  receipt_kitchen: "Struk kasir + dapur",
   label: "Label",
 };
-const ROLE_ICONS = { receipt: Receipt, kitchen: ChefHat, label: Tag } as const;
+const ROLE_ICONS = { receipt: Receipt, kitchen: ChefHat, receipt_kitchen: Receipt, label: Tag } as const;
 
 const JOB_NAMES: Record<string, string> = {
   receipt: "Struk",
@@ -432,7 +434,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
                         </span>
                       </span>
                       {!printer.isActive && <span className="studio-chip">Nonaktif</span>}
-                      {printer.role === "kitchen" && printer.isActive && (
+                      {printsKitchen(printer.role) && printer.isActive && (
                         <span className="studio-chip">
                           {printer.routes.categoryIds.length + printer.routes.dishIds.length === 0
                             ? "Semua menu"
@@ -449,7 +451,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
                         devices={deviceOptions}
                         canWrite={canWrite}
                       />
-                      {printer.role === "kitchen" && (
+                      {printsKitchen(printer.role) && (
                         <RoutesForm slug={slug} storeId={storeId} printer={printer} choices={choices} canWrite={canWrite} />
                       )}
                       {canWrite && (

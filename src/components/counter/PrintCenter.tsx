@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { canPrintJob, PRINTER_ROLE_LABELS } from "@/lib/printing/roles";
 import type { SpoolerAlert, SpoolerJob } from "@/lib/printing/spooler";
 import { useCounter } from "./CounterProvider";
 import { timeOf } from "./format";
@@ -45,7 +46,7 @@ export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob
   const [busy, setBusy] = useState(false);
   const [moveTo, setMoveTo] = useState("");
   const now = useNow(1000);
-  const others = (snapshot?.printers ?? []).filter((p) => p.isActive && p.id !== alert.printerId && p.role === snapshot?.printers.find((x) => x.id === alert.printerId)?.role);
+  const others = (snapshot?.printers ?? []).filter((p) => p.isActive && p.id !== alert.printerId && canPrintJob(p.role, alert.jobType));
 
   async function act(label: string, action: () => Promise<void>) {
     setBusy(true);
@@ -217,7 +218,7 @@ export function PrintCenter() {
                 <span className="c-row-main">
                   <strong>{p.name}</strong>
                   <span>
-                    {{ receipt: "Kasir", kitchen: "Dapur", label: "Label" }[p.role]} · {p.driver.toUpperCase()} · {p.connection.replace("_", " ")} · {p.paperWidthMm} mm
+                    {PRINTER_ROLE_LABELS[p.role]} · {p.driver.toUpperCase()} · {p.connection.replace("_", " ")} · {p.paperWidthMm} mm
                     {p.opensDrawer ? " · buka laci" : ""}
                   </span>
                 </span>

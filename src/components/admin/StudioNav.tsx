@@ -11,6 +11,7 @@ import {
   Rocket,
   SlidersHorizontal,
   Store,
+  UserCog,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -25,6 +26,7 @@ const ICONS = {
   payments: Wallet,
   charges: Percent,
   brand: Palette,
+  staff: UserCog,
   home: LayoutGrid,
   crm: Users,
 } as const;

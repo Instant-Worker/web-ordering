@@ -128,7 +128,9 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     const transport = new FixtureEsbTransport().failNext(...Array.from({ length: MAX_ATTEMPTS }, () => ({ status: 503, body: null })));
     const adapter = new EsbPosAdapter(transport);
 
-    let now = new Date();
+    // The job was queued at the database's now(), which carries microseconds; a JS Date made in the same
+    // millisecond can read as earlier and find the job not yet due.
+    let now = new Date(Date.now() + 1);
     expect(await runOrderPushJob(db, jobId, adapter, now)).toBe("retry");
     expect(await runOrderPushJob(db, jobId, adapter, now)).toBe("skipped"); // not due yet
     expect(await duePushJobs(db, now)).not.toContain(jobId);
