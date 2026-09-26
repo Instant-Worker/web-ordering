@@ -399,3 +399,28 @@ form > .admin-saved:empty {
 .admin .admin-button-link {
   color: #fff;
 }
+
+.admin-store-prices {
+  margin: 0 0 12px;
+}
+
+.admin-store-price-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.admin-store-price-row input[inputmode] {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .admin-store-price-row {
+    grid-template-columns: 1fr auto;
+  }
+  .admin-store-channel {
+    grid-column: 1 / -1;
+    font-weight: 600;
+  }
+}
