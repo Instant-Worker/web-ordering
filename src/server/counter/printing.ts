@@ -21,11 +21,13 @@ interface PrinterRow {
   id: string;
   name: string;
   role: string;
+  driver: string;
   connection: string;
   address: string | null;
   paper_width_mm: number;
   copies: number;
   device_id: string | null;
+  opens_drawer: boolean;
 }
 
 export interface PrintJobView {
@@ -33,15 +35,19 @@ export interface PrintJobView {
   type: string;
   status: string;
   isReprint: boolean;
-  printer: { id: string; name: string; connection: string; address: string | null; paperWidthMm: number; copies: number; deviceId: string | null };
+  printer: ReturnType<typeof printerView>;
   document: unknown;
   createdAt: Date;
+  attempts: number;
+  errorCode: string | null;
+  error: string | null;
+  claimedByDevice: string | null;
 }
 
 async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRow[]> {
   return db
     .selectFrom("printers")
-    .select(["id", "name", "role", "connection", "address", "paper_width_mm", "copies", "device_id"])
+    .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "copies", "device_id", "opens_drawer"])
     .where("store_id", "=", storeId)
     .where("is_active", "=", true)
     .orderBy("name")
@@ -137,17 +143,24 @@ async function insertJob(
     printer: printerView(printer),
     document: values.document,
     createdAt: job.created_at,
+    attempts: 0,
+    errorCode: null,
+    error: null,
+    claimedByDevice: null,
   };
 }
 
 const printerView = (p: PrinterRow) => ({
   id: p.id,
   name: p.name,
+  role: p.role,
+  driver: p.driver,
   connection: p.connection,
   address: p.address,
   paperWidthMm: p.paper_width_mm,
   copies: p.copies,
   deviceId: p.device_id,
+  opensDrawer: p.opens_drawer,
 });
 
 async function header(ctx: CounterContext) {
@@ -394,28 +407,175 @@ export async function printDocument(
   });
 }
 
-export async function markPrintJob(ctx: CounterContext, input: { jobId: string; status: "printed" | "failed"; error?: string }) {
+/** How long a device may hold a job while printing before nobody can tell whether it printed. */
+export const PRINT_LEASE_MS = 120_000;
+
+/** A device that went quiet while printing leaves the job uncertain: it may or may not have printed. */
+async function expirePrintLeases(db: Kysely<DB>, storeId: string, now: Date) {
+  await db
+    .updateTable("print_jobs")
+    .set({ status: "uncertain", error_code: "timeout", error: "Perangkat tidak melaporkan hasil cetak." })
+    .where("store_id", "=", storeId)
+    .where("status", "=", "printing")
+    .where("claim_expires_at", "<", now)
+    .execute();
+}
+
+async function lockJob(ctx: CounterContext, jobId: string) {
   const job = await ctx.db
     .selectFrom("print_jobs")
-    .select(["id", "status"])
-    .where("id", "=", input.jobId)
+    .select(["id", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution"])
+    .where("id", "=", jobId)
     .where("store_id", "=", ctx.device.storeId)
     .forUpdate()
     .executeTakeFirst();
   if (!job) throw notFound("Tugas cetak");
-  // Printed is final; a failed job can still be printed on a retry.
-  if (job.status !== "printed") {
+  return job;
+}
+
+async function jobView(ctx: Pick<CounterContext, "db" | "device">, jobId: string): Promise<PrintJobView> {
+  const [view] = await jobViews(ctx, (qb) => qb.where("j.id", "=", jobId));
+  return view;
+}
+
+/**
+ * A device takes a job before printing it, so no two devices print the same job. It gets the attempt
+ * number it reports the outcome with. A job this device already held counts as uncertain: the app
+ * lost track of it mid-print (a crash or restart), so it must not print it blindly again.
+ */
+export async function claimPrintJob(ctx: CounterContext, input: { jobId: string }) {
+  const job = await lockJob(ctx, input.jobId);
+  const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === job.printer_id);
+  if (!printer) throw new CounterError("unprocessable", "Printer untuk cetakan ini sudah tidak aktif.", { reason: "printer_inactive" });
+  if (printer.device_id && printer.device_id !== ctx.device.id) {
+    throw new CounterError("unprocessable", "Printer ini tersambung ke perangkat lain.", { reason: "printer_elsewhere" });
+  }
+
+  const refuse = (reason: string) => ({ claimed: false as const, reason });
+  if (job.status === "printing") {
+    const expired = job.claim_expires_at !== null && job.claim_expires_at < ctx.now;
+    if (job.claimed_by_device !== ctx.device.id && !expired) return { ...refuse("claimed_elsewhere"), job: await jobView(ctx, job.id) };
+    await ctx.db
+      .updateTable("print_jobs")
+      .set({ status: "uncertain", error_code: "unknown", error: "Cetakan terputus sebelum ada kabar dari printer." })
+      .where("id", "=", job.id)
+      .execute();
+    return { ...refuse("uncertain"), job: await jobView(ctx, job.id) };
+  }
+  if (job.status !== "queued" && job.status !== "failed") return { ...refuse(job.status), job: await jobView(ctx, job.id) };
+
+  const attempt = job.attempts + 1;
+  await ctx.db
+    .updateTable("print_jobs")
+    .set({
+      status: "printing",
+      attempts: attempt,
+      claimed_by_device: ctx.device.id,
+      claimed_at: ctx.now,
+      claim_expires_at: new Date(ctx.now.getTime() + PRINT_LEASE_MS),
+    })
+    .where("id", "=", job.id)
+    .execute();
+  return { claimed: true as const, attempt, job: await jobView(ctx, job.id) };
+}
+
+/**
+ * The outcome of one attempt, from the device that holds it. `failed` means nothing printed and the
+ * job may be tried again; `uncertain` means the printer may have printed it, so it waits for a person.
+ * A report for an attempt that is no longer current changes nothing.
+ */
+export async function reportPrintJob(
+  ctx: CounterContext,
+  input: { jobId: string; attempt: number; outcome: "printed" | "failed" | "uncertain"; errorCode?: string; error?: string },
+) {
+  const job = await lockJob(ctx, input.jobId);
+  if (input.outcome !== "printed" && !input.errorCode) throw new CounterError("invalid_input", "errorCode: wajib kalau cetakan gagal");
+  const current = job.claimed_by_device === ctx.device.id && job.attempts === input.attempt;
+  // Still printing, or its lease ran out and nobody has decided yet: the device's own report wins.
+  const open = job.status === "printing" || (job.status === "uncertain" && job.resolution === null);
+  if (!current || !open) return { applied: false, job: await jobView(ctx, job.id) };
+
+  await ctx.db
+    .updateTable("print_jobs")
+    .set({
+      status: input.outcome,
+      error_code: input.outcome === "printed" ? null : input.errorCode!,
+      error: input.outcome === "printed" ? null : (input.error ?? null),
+      printed_at: input.outcome === "printed" ? ctx.at : null,
+      claim_expires_at: null,
+    })
+    .where("id", "=", job.id)
+    .execute();
+  return { applied: true, job: await jobView(ctx, job.id) };
+}
+
+/**
+ * A cashier decides what happens to a job the app will not retry by itself:
+ *   printed  it did come out (uncertain jobs)
+ *   reprint  it did not come out: queue it again, marked as a reprint, optionally on another printer
+ *   cancel   do not print it
+ *   move     print a waiting or failed job on another printer
+ */
+export async function resolvePrintJob(
+  ctx: CounterContext,
+  input: { jobId: string; outcome: "printed" | "reprint" | "cancel" | "move"; printerId?: string },
+) {
+  const job = await lockJob(ctx, input.jobId);
+  const allowed: Record<typeof input.outcome, string[]> = {
+    printed: ["uncertain"],
+    reprint: ["uncertain"],
+    cancel: ["queued", "failed", "uncertain"],
+    move: ["queued", "failed"],
+  };
+  if (!allowed[input.outcome].includes(job.status)) {
+    throw new CounterError("invalid_state", "Status cetakan ini tidak bisa diubah begitu.", { reason: job.status });
+  }
+  let printerId = job.printer_id;
+  if (input.printerId || input.outcome === "move") {
+    if (!input.printerId) throw new CounterError("invalid_input", "printerId: wajib untuk pindah printer");
+    const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === input.printerId);
+    if (!printer) throw notFound("Printer");
+    printerId = printer.id;
+  }
+  const resolved = { resolved_by: ctx.actor.membershipId, resolved_at: ctx.at };
+  if (input.outcome === "printed") {
+    await ctx.db
+      .updateTable("print_jobs")
+      .set({ status: "printed", printed_at: ctx.at, resolution: "printed", ...resolved })
+      .where("id", "=", job.id)
+      .execute();
+  } else if (input.outcome === "cancel") {
+    await ctx.db
+      .updateTable("print_jobs")
+      .set({ status: "cancelled", resolution: "cancel", claim_expires_at: null, ...resolved })
+      .where("id", "=", job.id)
+      .execute();
+  } else {
+    const reprint = input.outcome === "reprint";
     await ctx.db
       .updateTable("print_jobs")
       .set({
-        status: input.status,
-        error: input.status === "failed" ? (input.error ?? "Gagal cetak") : null,
-        printed_at: input.status === "printed" ? ctx.at : null,
+        status: "queued",
+        printer_id: printerId,
+        claimed_by_device: null,
+        claimed_at: null,
+        claim_expires_at: null,
+        error_code: null,
+        error: null,
+        ...(reprint
+          ? {
+              is_reprint: true,
+              resolution: "reprint",
+              // The paper says it is a copy, so a ticket that did come out after all is not taken as a second order.
+              document: sql<Json>`CASE WHEN document ? 'reprint' THEN jsonb_set(document, '{reprint}', 'true') ELSE document END`,
+              ...resolved,
+            }
+          : {}),
       })
       .where("id", "=", job.id)
       .execute();
   }
-  return { id: job.id, status: job.status === "printed" ? "printed" : input.status };
+  return jobView(ctx, job.id);
 }
 
 /** A print the device made offline, kept in the print history. */
@@ -431,6 +591,7 @@ export async function recordOfflinePrint(
     shiftId?: string;
     isReprint: boolean;
     status: "printed" | "failed";
+    errorCode?: string;
     error?: string;
   },
 ) {
@@ -449,6 +610,7 @@ export async function recordOfflinePrint(
       shift_id: input.shiftId ?? null,
       is_reprint: input.isReprint,
       status: input.status,
+      error_code: input.status === "failed" ? (input.errorCode ?? "unknown") : null,
       error: input.error ?? null,
       requested_by: ctx.actor.membershipId,
       created_at: ctx.at,
@@ -470,9 +632,25 @@ export async function recordOfflinePrint(
   return { id: input.id, status: input.status };
 }
 
-/** Jobs waiting for a printer this device drives (its own, or a network printer nobody holds). */
-export async function listQueuedPrintJobs(ctx: Pick<CounterContext, "db" | "device">) {
-  const rows = await ctx.db
+/**
+ * Jobs this device has to deal with: waiting, failed, uncertain, or in its hands, for printers it
+ * drives (its own, or a network printer nobody holds).
+ */
+export async function listQueuedPrintJobs(ctx: Pick<CounterContext, "db" | "device">, now: Date) {
+  await expirePrintLeases(ctx.db, ctx.device.storeId, now);
+  return jobViews(ctx, (qb) =>
+    qb
+      .where("j.status", "in", ["queued", "failed", "printing", "uncertain"])
+      .where((eb) => eb.or([eb("p.device_id", "=", ctx.device.id), eb("p.device_id", "is", null)]))
+      .orderBy("j.created_at")
+      .limit(100),
+  );
+}
+
+type JobQuery = ReturnType<typeof jobQuery>;
+
+function jobQuery(ctx: Pick<CounterContext, "db" | "device">) {
+  return ctx.db
     .selectFrom("print_jobs as j")
     .innerJoin("printers as p", "p.id", "j.printer_id")
     .select([
@@ -482,39 +660,48 @@ export async function listQueuedPrintJobs(ctx: Pick<CounterContext, "db" | "devi
       "j.is_reprint",
       "j.document",
       "j.created_at",
+      "j.attempts",
+      "j.error_code",
+      "j.error",
+      "j.claimed_by_device",
       "p.id as printer_id",
       "p.name",
       "p.role",
+      "p.driver",
       "p.connection",
       "p.address",
       "p.paper_width_mm",
       "p.copies",
       "p.device_id",
+      "p.opens_drawer",
     ])
-    .where("j.store_id", "=", ctx.device.storeId)
-    .where("j.status", "in", ["queued", "failed"])
-    .where((eb) => eb.or([eb("p.device_id", "=", ctx.device.id), eb("p.device_id", "is", null)]))
-    .orderBy("j.created_at")
-    .limit(100)
-    .execute();
-  return rows.map(
-    (row): PrintJobView => ({
-      id: row.id,
-      type: row.type,
-      status: row.status,
-      isReprint: row.is_reprint,
-      document: row.document,
-      createdAt: row.created_at,
-      printer: printerView({
-        id: row.printer_id,
-        name: row.name,
-        role: row.role,
-        connection: row.connection,
-        address: row.address,
-        paper_width_mm: row.paper_width_mm,
-        copies: row.copies,
-        device_id: row.device_id,
-      }),
+    .where("j.store_id", "=", ctx.device.storeId);
+}
+
+async function jobViews(ctx: Pick<CounterContext, "db" | "device">, filter: (qb: JobQuery) => JobQuery): Promise<PrintJobView[]> {
+  const rows = await filter(jobQuery(ctx)).execute();
+  return rows.map((row) => ({
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    isReprint: row.is_reprint,
+    document: row.document,
+    createdAt: row.created_at,
+    attempts: row.attempts,
+    errorCode: row.error_code,
+    error: row.error,
+    claimedByDevice: row.claimed_by_device,
+    printer: printerView({
+      id: row.printer_id,
+      name: row.name,
+      role: row.role,
+      driver: row.driver,
+      connection: row.connection,
+      address: row.address,
+      paper_width_mm: row.paper_width_mm,
+      copies: row.copies,
+      device_id: row.device_id,
+      opens_drawer: row.opens_drawer,
     }),
-  );
+  }));
 }

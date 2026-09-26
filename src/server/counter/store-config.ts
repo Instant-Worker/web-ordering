@@ -3,6 +3,7 @@ import type { Json } from "@/server/db/types";
 import { requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
+import { isDriverConnection, type PrinterConnection, type PrinterDriver } from "@/lib/printing/bridge";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -153,7 +154,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
   const [printers, routes] = await Promise.all([
     ctx.db
       .selectFrom("printers")
-      .select(["id", "name", "role", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active"])
+      .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active", "opens_drawer"])
       .where("store_id", "=", ctx.device.storeId)
       .orderBy("name")
       .execute(),
@@ -168,12 +169,14 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
     id: p.id,
     name: p.name,
     role: p.role,
+    driver: p.driver,
     connection: p.connection,
     address: p.address,
     paperWidthMm: p.paper_width_mm,
     deviceId: p.device_id,
     copies: p.copies,
     isActive: p.is_active,
+    opensDrawer: p.opens_drawer,
     routes: {
       categoryIds: routes.filter((r) => r.printer_id === p.id && r.category_id).map((r) => r.category_id!),
       dishIds: routes.filter((r) => r.printer_id === p.id && r.dish_id).map((r) => r.dish_id!),
@@ -185,17 +188,26 @@ export interface PrinterInput {
   id: string;
   name: string;
   role: "receipt" | "kitchen" | "label";
-  connection: "bluetooth" | "lan" | "usb" | "sunmi_builtin";
+  driver: PrinterDriver;
+  connection: PrinterConnection;
   address?: string;
   paperWidthMm: 58 | 80;
   copies: number;
   isActive: boolean;
   /** Bluetooth, USB and built-in printers belong to the device that drives them. */
   onThisDevice: boolean;
+  /** A cash drawer is wired to this receipt printer. */
+  opensDrawer?: boolean;
 }
 
 export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
   requirePermission(ctx.actor, "store.write");
+  if (!isDriverConnection(input.driver, input.connection)) {
+    throw new CounterError("invalid_input", `connection: printer ${input.driver} tidak bisa lewat ${input.connection}`, { field: "connection" });
+  }
+  if (input.opensDrawer && input.role !== "receipt") {
+    throw new CounterError("invalid_input", "opensDrawer: laci kas hanya tersambung ke printer struk", { field: "opensDrawer" });
+  }
   if ((input.connection === "bluetooth" || input.connection === "lan") && !input.address) {
     throw new CounterError("invalid_input", "address: wajib untuk printer Bluetooth (MAC) atau LAN (IP:port)");
   }
@@ -207,12 +219,14 @@ export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
   const values = {
     name: input.name,
     role: input.role,
+    driver: input.driver,
     connection: input.connection,
     address: input.address ?? null,
     paper_width_mm: input.paperWidthMm,
     copies: input.copies,
     is_active: input.isActive,
     device_id: input.onThisDevice ? ctx.device.id : null,
+    opens_drawer: input.opensDrawer ?? false,
   };
   if (existing) await ctx.db.updateTable("printers").set(values).where("id", "=", input.id).execute();
   else await ctx.db.insertInto("printers").values({ id: input.id, store_id: ctx.device.storeId, ...values }).execute();

@@ -333,15 +333,15 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     printer.receipt = randomUUID();
     data(await call("PUT", `printers/${printer.receipt}`, {
       session: budi,
-      body: { name: "Struk", role: "receipt", connection: "bluetooth", address: "66:22:B3:10:4C:01", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true },
+      body: { name: "Struk", role: "receipt", driver: "escpos", connection: "bluetooth", address: "66:22:B3:10:4C:01", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true, opensDrawer: true },
     }));
     data(await call("PUT", `printers/${printer.bar}`, {
       session: budi,
-      body: { name: "Bar", role: "kitchen", connection: "lan", address: "192.168.1.31:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+      body: { name: "Bar", role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.31:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
     }));
     data(await call("PUT", `printers/${printer.kitchen}`, {
       session: budi,
-      body: { name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.32:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+      body: { name: "Dapur", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.32:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
     }));
     const routed = data(await call("PUT", `printers/${printer.bar}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
     expect(routed.routes.categoryIds).toEqual([category["Cold · Specialties"]]);
@@ -696,14 +696,127 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(job.printer.name).toBe("Struk");
 
     const queued = data(await call("GET", "print-jobs"));
-    expect(queued.some((j: { id: string }) => j.id === job.id)).toBe(true);
-    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { status: "failed", error: "Kertas habis" } })).status).toBe("failed");
-    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { status: "printed" } })).status).toBe("printed");
-    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { status: "failed" } })).status).toBe("printed");
+    expect(queued.find((j: { id: string }) => j.id === job.id)).toMatchObject({
+      status: "queued",
+      attempts: 0,
+      printer: { driver: "escpos", connection: "bluetooth", opensDrawer: true },
+    });
+
+    // Paper ran out before anything printed: failed, and the next claim is attempt 2.
+    const first = data(await call("POST", `print-jobs/${job.id}/claim`));
+    expect(first).toMatchObject({ claimed: true, attempt: 1, job: { status: "printing" } });
+    expect((await call("PATCH", `print-jobs/${job.id}`, { body: { attempt: 1, outcome: "failed" } })).status).toBe(400);
+    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { attempt: 1, outcome: "failed", errorCode: "paper_out", error: "CODE_ERR_EMPTY" } }))).toMatchObject({
+      applied: true,
+      job: { status: "failed", errorCode: "paper_out", error: "CODE_ERR_EMPTY" },
+    });
+    expect((await call("PATCH", `print-jobs/${job.id}`, { body: { attempt: 1, outcome: "failed", errorCode: "laser_jam" } })).status).toBe(400);
+    const second = data(await call("POST", `print-jobs/${job.id}/claim`));
+    expect(second).toMatchObject({ claimed: true, attempt: 2 });
+    // A late report for attempt 1 changes nothing.
+    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { attempt: 1, outcome: "printed" } })).applied).toBe(false);
+    const reportKey = randomUUID();
+    const printed = data(await call("PATCH", `print-jobs/${job.id}`, { key: reportKey, body: { attempt: 2, outcome: "printed" } }));
+    expect(printed).toMatchObject({ applied: true, job: { status: "printed", errorCode: null } });
+    expect((await call("PATCH", `print-jobs/${job.id}`, { key: reportKey, body: { attempt: 2, outcome: "printed" } })).replayed).toBe(true);
+    // Printed is final: no claim, no report, no decision changes it.
+    expect(data(await call("POST", `print-jobs/${job.id}/claim`))).toMatchObject({ claimed: false, reason: "printed" });
+    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { attempt: 2, outcome: "failed", errorCode: "unknown" } })).applied).toBe(false);
+    expect((await call("POST", `print-jobs/${job.id}/resolve`, { body: { outcome: "cancel" } })).status).toBe(409);
+    expect(data(await call("GET", "print-jobs")).some((j: { id: string }) => j.id === job.id)).toBe(false);
 
     const reprint = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
     expect(reprint.document).toMatchObject({ reprint: true, footer: "Terima kasih, sampai jumpa lagi." });
     expect((await call("POST", "print-jobs", { body: { kind: "receipt" } })).status).toBe(400);
+  });
+
+  it("lets one device at a time print a shared printer's job and never reprints an unknown outcome by itself", async () => {
+    const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-03", name: "Kasir bar" }, at("07:00:00"));
+    const token = data(await call("POST", "devices/pair", { body: { pairingCode: other.pairingCode }, device: null, session: null })).deviceToken;
+    const session = data(await call("POST", "auth/login", { device: token, session: null, body: { email: "budi@nostro.test", password: PASSWORD } })).sessionToken;
+    const onOther = (method: string, route: string, opts: { body?: unknown; now?: Date } = {}) => call(method, route, { ...opts, device: token, session });
+
+    // The bar printer is on the network, so both devices see its tickets; only one gets each.
+    const ticket = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs.find(
+      (j: { printer: { name: string } }) => j.printer.name === "Bar",
+    );
+    expect(data(await onOther("GET", "print-jobs")).some((j: { id: string }) => j.id === ticket.id)).toBe(true);
+    const [mine, theirs] = await Promise.all([call("POST", `print-jobs/${ticket.id}/claim`), onOther("POST", `print-jobs/${ticket.id}/claim`)]);
+    const results = [data(mine), data(theirs)];
+    expect(results.filter((r) => r.claimed)).toHaveLength(1);
+    expect(results.find((r) => !r.claimed)).toMatchObject({ reason: "claimed_elsewhere" });
+    const winner = data(mine).claimed ? call : onOther;
+    const loser = data(mine).claimed ? onOther : call;
+    // The other device cannot report on an attempt it does not hold.
+    expect(data(await loser("PATCH", `print-jobs/${ticket.id}`, { body: { attempt: 1, outcome: "printed" } })).applied).toBe(false);
+
+    // The winner goes quiet past the lease: nobody knows whether the ticket came out.
+    const later = new Date(NOON.getTime() + 121_000);
+    const listed = data(await loser("GET", "print-jobs", { now: later })).find((j: { id: string }) => j.id === ticket.id);
+    expect(listed).toMatchObject({ status: "uncertain", errorCode: "timeout" });
+    expect(data(await loser("POST", `print-jobs/${ticket.id}/claim`, { now: later }))).toMatchObject({ claimed: false, reason: "uncertain" });
+    // Its late report still settles it, because nobody decided yet.
+    expect(data(await winner("PATCH", `print-jobs/${ticket.id}`, { now: later, body: { attempt: 1, outcome: "printed" } }))).toMatchObject({
+      applied: true,
+      job: { status: "printed" },
+    });
+
+    // An uncertain receipt: the cashier says it did not come out, so it goes again marked as a copy.
+    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId } }));
+    expect(receipt.document.reprint).toBe(false);
+    data(await call("POST", `print-jobs/${receipt.id}/claim`));
+    expect(data(await call("PATCH", `print-jobs/${receipt.id}`, { body: { attempt: 1, outcome: "uncertain", errorCode: "disconnected", error: "socket closed after 812 bytes" } })).job).toMatchObject({
+      status: "uncertain",
+      errorCode: "disconnected",
+    });
+    expect((await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } })).status).toBe(409);
+    const again = data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "reprint" } }));
+    expect(again).toMatchObject({ status: "queued", isReprint: true, attempts: 1, errorCode: null, document: { kind: "receipt", reprint: true } });
+    const row = await db.selectFrom("print_jobs").select(["resolution", "resolved_by"]).where("id", "=", receipt.id).executeTakeFirstOrThrow();
+    expect(row).toEqual({ resolution: "reprint", resolved_by: user.rina.membershipId });
+    // The same device claiming a job it held without a report means it lost track mid-print.
+    data(await call("POST", `print-jobs/${receipt.id}/claim`));
+    expect(data(await call("POST", `print-jobs/${receipt.id}/claim`))).toMatchObject({ claimed: false, reason: "uncertain" });
+    expect(data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "printed" } }))).toMatchObject({ status: "printed" });
+
+    // A failed job can move to another printer; a waiting one can be cancelled.
+    const bill = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
+    data(await call("POST", `print-jobs/${bill.id}/claim`));
+    data(await call("PATCH", `print-jobs/${bill.id}`, { body: { attempt: 1, outcome: "failed", errorCode: "unsupported" } }));
+    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } }))).toMatchObject({
+      status: "queued",
+      printer: { name: "Dapur" },
+      isReprint: true,
+    });
+    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "cancel" } })).status).toBe("cancelled");
+    expect(data(await call("POST", `print-jobs/${bill.id}/claim`))).toMatchObject({ claimed: false, reason: "cancelled" });
+
+    // A Bluetooth printer belongs to the device it is paired with.
+    const held = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
+    expect(data(await onOther("GET", "print-jobs")).some((j: { id: string }) => j.id === held.id)).toBe(false);
+    const refused = await onOther("POST", `print-jobs/${held.id}/claim`);
+    expect(refused.status).toBe(422);
+    expect(refused.body.error?.details).toMatchObject({ reason: "printer_elsewhere" });
+    data(await call("POST", `print-jobs/${held.id}/resolve`, { body: { outcome: "cancel" } }));
+  });
+
+  it("checks that a printer's driver can use its connection", async () => {
+    const save = (body: Record<string, unknown>) =>
+      call("PUT", `printers/${randomUUID()}`, {
+        session: budi,
+        body: { name: "Tes", role: "receipt", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true, ...body },
+      });
+    expect((await save({ driver: "sunmi", connection: "lan", address: "10.0.0.2:9100" })).body.error).toMatchObject({ code: "invalid_input", details: { field: "connection" } });
+    expect((await save({ driver: "escpos", connection: "sunmi_builtin" })).status).toBe(400);
+    expect((await save({ driver: "star", connection: "bluetooth", address: "00:11:62:AA:BB:CC", role: "kitchen", opensDrawer: true })).body.error?.details).toMatchObject({
+      field: "opensDrawer",
+    });
+    expect((await save({ driver: "epson", connection: "zigbee" })).status).toBe(400);
+    const sunmi = data(await save({ driver: "sunmi", connection: "sunmi_builtin", opensDrawer: true }));
+    expect(sunmi).toMatchObject({ driver: "sunmi", connection: "sunmi_builtin", opensDrawer: true });
+    const imin = data(await save({ driver: "imin", connection: "imin_builtin" }));
+    expect(imin).toMatchObject({ driver: "imin", opensDrawer: false });
+    await db.deleteFrom("printers").where("id", "in", [sunmi.id, imin.id]).execute();
   });
 
   // ---------------------------------------------------------------- Offline

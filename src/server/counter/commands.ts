@@ -25,7 +25,9 @@ import {
 import { updateKitchenStatus } from "./kitchen";
 import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
-import { markPrintJob, printDocument, printKitchenTickets, printVoidTickets, recordOfflinePrint } from "./printing";
+import { claimPrintJob, printDocument, printKitchenTickets, printVoidTickets, recordOfflinePrint, reportPrintJob, resolvePrintJob } from "./printing";
+import { PRINTER_ERROR_CODES } from "@/lib/printing/errors";
+import { PRINTER_CONNECTIONS, PRINTER_DRIVERS } from "@/lib/printing/bridge";
 import { addCashMovement, closeShift, openShift } from "./shifts";
 import { recordStockCount, recordStockMovement, updateStockSettings } from "./stock";
 import { savePrinter, setDishAvailability, setPrintRoutes, updateStoreConfig } from "./store-config";
@@ -272,10 +274,27 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: () => undefined,
     run: printDocument,
   }),
-  "print.status": define(object({ jobId: uuid, status: oneOf(["printed", "failed"] as const), error: optional(string({ max: 300 })) }), {
+  "print.claim": define(object({ jobId: uuid }), {
+    onlineOnly: true,
     table: "print_jobs",
     recordId: (i) => i.jobId,
-    run: markPrintJob,
+    run: claimPrintJob,
+  }),
+  "print.status": define(object({
+      jobId: uuid,
+      attempt: int({ min: 1, max: 10_000 }),
+      outcome: oneOf(["printed", "failed", "uncertain"] as const),
+      errorCode: optional(oneOf(PRINTER_ERROR_CODES)),
+      error: optional(string({ max: 300 })),
+    }), {
+    table: "print_jobs",
+    recordId: (i) => i.jobId,
+    run: reportPrintJob,
+  }),
+  "print.resolve": define(object({ jobId: uuid, outcome: oneOf(["printed", "reprint", "cancel", "move"] as const), printerId: optional(uuid) }), {
+    table: "print_jobs",
+    recordId: (i) => i.jobId,
+    run: resolvePrintJob,
   }),
   "print.record": define(object({
       id: uuid,
@@ -287,6 +306,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       shiftId: optional(uuid),
       isReprint: boolean,
       status: oneOf(["printed", "failed"] as const),
+      errorCode: optional(oneOf(PRINTER_ERROR_CODES)),
       error: optional(string({ max: 300 })),
     }), {
     table: "print_jobs",
@@ -315,12 +335,14 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       id: uuid,
       name: string({ max: 60 }),
       role: oneOf(["receipt", "kitchen", "label"] as const),
-      connection: oneOf(["bluetooth", "lan", "usb", "sunmi_builtin"] as const),
+      driver: oneOf(PRINTER_DRIVERS),
+      connection: oneOf(PRINTER_CONNECTIONS),
       address: optional(string({ max: 100 })),
       paperWidthMm: paperWidth,
       copies: int({ min: 1, max: 5 }),
       isActive: boolean,
       onThisDevice: boolean,
+      opensDrawer: optional(boolean),
     }), {
     onlineOnly: true,
     table: "printers",
