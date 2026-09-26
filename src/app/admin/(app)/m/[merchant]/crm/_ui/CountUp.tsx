@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { formatIdr } from "@/lib/ordering/cart";
 
 const formatters = {
   number: new Intl.NumberFormat("id-ID"),
-  rupiah: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }),
+  rupiah: { format: (value: number) => formatIdr(Math.round(value)) },
   percent: new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: 0 }),
 };
 

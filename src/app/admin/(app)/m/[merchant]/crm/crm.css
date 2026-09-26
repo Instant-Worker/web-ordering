@@ -87,7 +87,7 @@
 }
 
 .crm-tabs a[aria-current="page"] {
-  background: var(--crm-ink);
+  background: var(--crm-accent);
   color: #fff;
 }
 
@@ -509,6 +509,8 @@
 }
 
 .crm-ring-label {
+  max-width: 84px;
+  overflow-wrap: anywhere;
   text-align: center;
   font-size: 0.78rem;
   color: var(--crm-muted);
@@ -517,7 +519,8 @@
 .crm-ring-label strong {
   display: block;
   color: var(--crm-ink);
-  font-size: 1rem;
+  font-size: 0.95rem;
+  line-height: 1.15;
 }
 
 .crm-timeline {

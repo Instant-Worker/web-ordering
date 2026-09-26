@@ -197,7 +197,7 @@ export default async function RecommendationsPage({ params }: { params: Promise<
           );
         })}
       </div>
-      <p className="admin-muted crm-rise" style={{ "--i": 5 } as CSSProperties}>
+      <p className="admin-muted crm-rise" style={{ "--i": 5, marginTop: 12 } as CSSProperties}>
         Tambahan omzet {PERIOD_DAYS} hari terakhir dari saran yang dibeli: {formatIdr(totalRevenue)}.
       </p>
 

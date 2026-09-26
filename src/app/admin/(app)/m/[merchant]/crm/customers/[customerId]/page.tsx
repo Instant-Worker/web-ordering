@@ -70,7 +70,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   if (!customer || customer.status === "merged") notFound();
   const [orders, ledger, vouchers, messages, interests, programs] = await Promise.all([
     listCustomerOrders(crm, merchantId, customerId, 15),
-    listLedger(crm, merchantId, customerId, 30),
+    listLedger(crm, merchantId, customerId, 15),
     listCustomerVouchers(crm, merchantId, customerId),
     listCustomerMessages(crm, merchantId, customerId, 15),
     customerInterests(crm, merchantId, customerId),
@@ -115,7 +115,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           <Ring
             value={progress}
             color={customer.nextTier?.color ?? customer.tier.color}
-            title={customer.nextTier ? customer.nextTier.name : "Tier tertinggi"}
+            title={customer.nextTier ? customer.nextTier.name : "Tier puncak"}
             caption={customer.nextTier ? `kurang ${formatIdr(Math.max(0, customer.nextTier.minSpend - customer.windowSpend))}` : `${customer.tier.earnMultiplier}x poin`}
           />
         )}
@@ -197,6 +197,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties}>
             <header>
               <h2>Riwayat poin</h2>
+              <span className="admin-muted">15 terakhir</span>
             </header>
             {ledger.length === 0 ? (
               <p className="admin-muted">Belum ada poin.</p>
