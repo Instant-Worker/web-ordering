@@ -34,6 +34,11 @@ jobs:
       count: ${{ steps.detect.outputs.count }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits: a push run diffs HEAD^1..HEAD to classify the change
+          # set, and a depth-1 clone has no HEAD^1 (it would fall back to
+          # "run everything" on every push).
+          fetch-depth: 2
 
       # Classify the changed paths. Product code (everything that can change
       # what the app builds or serves) selects the test and build suites;
