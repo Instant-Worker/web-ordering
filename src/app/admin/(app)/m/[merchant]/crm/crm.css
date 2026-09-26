@@ -45,7 +45,7 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: linear-gradient(140deg, var(--crm-warm), #e0a050);
+  background: linear-gradient(140deg, var(--crm-warm), color-mix(in srgb, var(--crm-warm) 70%, #fff));
   color: #fff;
 }
 
@@ -82,7 +82,7 @@
 }
 
 .crm-tabs a:hover {
-  background: #fff;
+  background: var(--crm-surface);
   color: var(--crm-ink);
 }
 
@@ -420,7 +420,7 @@
   padding: 0 10px;
   border: 1px solid #b9c0c9;
   border-radius: 8px;
-  background: #fff;
+  background: var(--crm-surface);
 }
 
 .crm-toolbar .crm-search {
@@ -694,7 +694,7 @@
   padding: 0 12px;
   border: 1px solid var(--crm-line);
   border-radius: 999px;
-  background: #fff;
+  background: var(--crm-surface);
   font-weight: 600;
   font-size: 0.85rem;
   cursor: pointer;
@@ -727,7 +727,7 @@
 
 .crm-template-preview[data-channel="email"] {
   border-radius: 10px;
-  background: #fff;
+  background: var(--crm-surface);
   border: 1px solid var(--crm-line);
   color: var(--crm-ink);
 }
@@ -752,7 +752,7 @@
   padding: 0 10px;
   border: 1px dashed #b9c0c9;
   border-radius: 999px;
-  background: #fff;
+  background: var(--crm-surface);
   font-family: ui-monospace, monospace;
   font-size: 0.8rem;
   cursor: pointer;
@@ -766,7 +766,7 @@
 .crm-details {
   border: 1px solid var(--crm-line);
   border-radius: var(--crm-radius);
-  background: #fff;
+  background: var(--crm-surface);
   overflow: hidden;
 }
 
