@@ -343,13 +343,14 @@ function Photos({
       {canWrite && uploadEnabled && photos.length < PHOTOS_PER_DISH && (
         <ActionForm action={uploadPhotoAction.bind(null, slug, dishId)} resetOnSave className="admin-form admin-form-grid">
           <label htmlFor="dish-photo">Tambah foto</label>
-          <input id="dish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required />
+          <input id="dish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" required />
           <label className="admin-check admin-span">
             <input type="checkbox" name="tidy" defaultChecked /> Rapikan otomatis: luruskan, potong persegi, dan seimbangkan
             terang
           </label>
           <p className="admin-muted admin-span">
-            Pakai foto asli dish Anda. JPG, PNG, atau WebP, maksimal 10 MB. Foto utama tampil di menu tamu.
+            Pakai foto asli dish Anda. JPG, PNG, WebP, atau GIF animasi (sampai 10 detik), maksimal 10 MB. Foto
+            utama tampil di menu tamu.
           </p>
           <div className="admin-span">
             <SubmitButton>Upload foto</SubmitButton>

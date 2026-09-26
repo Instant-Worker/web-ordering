@@ -105,6 +105,7 @@ export async function uploadDishPhoto(
         tidy: options.tidy,
         width: photo.width,
         height: photo.height,
+        animated: photo.animated,
       });
       return row.id;
     });

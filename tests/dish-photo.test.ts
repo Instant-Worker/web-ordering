@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { PhotoError, TIDY_SIZE, processDishPhoto } = await import("@/server/menu/photo");
+const { ANIMATED_MAX_FRAMES, ANIMATED_TIDY_SIZE, PhotoError, TIDY_SIZE, processDishPhoto } = await import(
+  "@/server/menu/photo"
+);
 const { S3ObjectStorage, readS3Config } = await import("@/server/storage/object-storage");
 
 /** A plain JPEG, optionally tagged with a camera orientation and GPS-bearing EXIF. */
@@ -11,6 +13,18 @@ async function jpeg(width: number, height: number, orientation?: number): Promis
   let image = sharp({ create: { width, height, channels: 3, background: { r: 180, g: 120, b: 60 } } });
   if (orientation) image = image.withMetadata({ orientation, exif: { IFD0: { Make: "TestCam" } } });
   return new Uint8Array(await image.jpeg().toBuffer());
+}
+
+/** An animated GIF of solid frames, each shown for 200 ms. */
+async function gif(frames: number, width = 400, height = 300): Promise<Uint8Array> {
+  const colours = ["#c05030", "#30a050", "#3050c0"];
+  const images = await Promise.all(
+    Array.from({ length: frames }, (_, i) =>
+      sharp({ create: { width, height, channels: 3, background: colours[i % colours.length] } }).png().toBuffer(),
+    ),
+  );
+  const joined = frames === 1 ? sharp(images[0]) : sharp(images, { join: { animated: true } });
+  return new Uint8Array(await joined.gif({ delay: Array(frames).fill(200), loop: 0 }).toBuffer());
 }
 
 describe("processDishPhoto", () => {
@@ -42,8 +56,32 @@ describe("processDishPhoto", () => {
     await expect(processDishPhoto(new TextEncoder().encode("bukan foto"), { tidy: true })).rejects.toThrow(PhotoError);
     await expect(processDishPhoto(new Uint8Array(), { tidy: true })).rejects.toThrow("Pilih foto dulu.");
     await expect(processDishPhoto(new Uint8Array(10 * 1024 * 1024 + 1), { tidy: true })).rejects.toThrow("10 MB");
-    const gif = new Uint8Array(await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).gif().toBuffer());
-    await expect(processDishPhoto(gif, { tidy: true })).rejects.toThrow("belum didukung");
+    const tiff = new Uint8Array(await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).tiff().toBuffer());
+    await expect(processDishPhoto(tiff, { tidy: true })).rejects.toThrow("belum didukung");
+  });
+
+  it("keeps a GIF's animation and timing as an animated WebP", async () => {
+    const result = await processDishPhoto(await gif(3), { tidy: true });
+    expect(result).toMatchObject({ animated: true, width: ANIMATED_TIDY_SIZE, height: ANIMATED_TIDY_SIZE });
+    const metadata = await sharp(result.body).metadata();
+    expect(metadata).toMatchObject({ format: "webp", pages: 3, loop: 0 });
+    expect(metadata.delay).toEqual([200, 200, 200]);
+  });
+
+  it("keeps an untidied animation's shape", async () => {
+    const result = await processDishPhoto(await gif(2, 400, 300), { tidy: false });
+    expect(result).toMatchObject({ animated: true, width: 400, height: 300 });
+  });
+
+  it("treats a one-frame GIF as a still photo", async () => {
+    const result = await processDishPhoto(await gif(1), { tidy: true });
+    expect(result).toMatchObject({ animated: false, width: TIDY_SIZE, height: TIDY_SIZE });
+  });
+
+  it("refuses an animation longer than the frame limit", async () => {
+    await expect(processDishPhoto(await gif(ANIMATED_MAX_FRAMES + 1, 16, 16), { tidy: true })).rejects.toThrow(
+      "terlalu panjang",
+    );
   });
 });
 
