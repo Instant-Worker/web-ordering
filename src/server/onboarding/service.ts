@@ -23,15 +23,21 @@ export async function createMerchantAccount(db: Kysely<DB>, input: SignupInput):
   const email = normalizeEmail(input.email);
   const passwordHash = await hashPassword(input.password);
 
-  try {
-    return await createInTransaction(db, input, email, passwordHash);
-  } catch (error) {
-    // Two sign-ups racing for one email: the loser gets the same answer as a later attempt.
-    const pg = error as { code?: string; constraint?: string };
-    if (pg.code === "23505" && pg.constraint === "users_email_key") return { ok: false, reason: "email_taken" };
-    throw error;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await createInTransaction(db, input, email, passwordHash);
+    } catch (error) {
+      const pg = error as { code?: string; constraint?: string };
+      // Two sign-ups racing for one email: the loser gets the same answer as a later attempt.
+      if (pg.code === "23505" && pg.constraint === "users_email_key") return { ok: false, reason: "email_taken" };
+      // Two businesses with the same name racing for one slug: a fresh read picks the next free one.
+      if (pg.code === "23505" && pg.constraint === "merchants_slug_key" && attempt < SLUG_ATTEMPTS) continue;
+      throw error;
+    }
   }
 }
+
+const SLUG_ATTEMPTS = 5;
 
 async function createInTransaction(
   db: Kysely<DB>,

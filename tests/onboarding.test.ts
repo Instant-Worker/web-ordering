@@ -97,4 +97,12 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
   it("gives a second business with the same name its own slug", async () => {
     expect(await createMerchantAccount(db, signup("budi@example.id"))).toMatchObject({ merchantSlug: "kopi-senja-2" });
   });
+
+  it("gives each of several same-name sign-ups at once its own slug", async () => {
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => createMerchantAccount(db, { ...signup(`serentak${n}@example.id`), businessName: "Warung Serentak" })),
+    );
+    const slugs = results.map((result) => (result.ok ? result.merchantSlug : result.reason));
+    expect(new Set(slugs)).toEqual(new Set(["warung-serentak", "warung-serentak-2", "warung-serentak-3", "warung-serentak-4"]));
+  });
 });

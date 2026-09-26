@@ -28,6 +28,7 @@ import {
   type DishKind,
   type OptionChild,
 } from "@/server/menu/service";
+import { saveDishStorePrices } from "@/server/menu/store-prices";
 import {
   DESCRIPTION_MAX_LENGTH,
   isUuid,
@@ -244,4 +245,31 @@ export async function moveOptionAction(slug: string, _prev: ActionState, formDat
   return run(slug, "menu.write", ({ actor }) =>
     moveOption(getDb(), actor, id(formData, "optionId"), direction(formData)),
   );
+}
+
+// ---------------------------------------------------------------- per-store prices and availability
+
+/**
+ * Each row arrives as `row=<storeId>:<channel>` with `price:<key>` (empty = base price) and
+ * `available:<key>` (checkbox). Price and availability each need their own permission; the
+ * service refuses changes the account may not make.
+ */
+export async function saveStorePricesAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.read", async ({ actor, access }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    const canChangePrice = hasPermission(access, "menu.price");
+    const canChangeAvailability = hasPermission(access, "menu.availability");
+    if (!canChangePrice && !canChangeAvailability) {
+      throw new InputError("Akun Anda tidak punya izin mengubah harga atau ketersediaan.");
+    }
+    const rows = formData.getAll("row").map((value) => {
+      const key = String(value);
+      const [storeId, channel] = key.split(":");
+      if (!storeId || !channel || !isUuid(storeId)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+      const priceText = field(formData, `price:${key}`);
+      const price = priceText.trim() === "" ? null : take(parseRupiah(priceText));
+      return { storeId, channel, price, isAvailable: formData.get(`available:${key}`) === "on" };
+    });
+    await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability });
+  });
 }
