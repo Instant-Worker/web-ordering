@@ -79,6 +79,7 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
     expect(await getSetupProgress(db, access.merchantId)).toEqual({
       stores: [{ name: "Kopi Senja", channels: ["dine_in", "takeaway"] }],
       dishCount: 0,
+      tableCount: 0,
     });
     const qris = await db
       .selectFrom("store_payment_methods as spm")
