@@ -42,7 +42,7 @@ export default async function QrPage({ params }: { params: Promise<{ merchant: s
     return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
   }
   const canWrite = hasPermission(access, "store.write");
-  const [stores, baseUrl] = await Promise.all([listStoreQr(getDb(), access.merchantId), orderBaseUrl()]);
+  const [stores, baseUrl] = await Promise.all([listStoreQr(getDb(), access.merchantId, access.membershipId), orderBaseUrl()]);
   if (!baseUrl) {
     return (
       <p className="admin-error">
@@ -98,7 +98,7 @@ export default async function QrPage({ params }: { params: Promise<{ merchant: s
               />
             )}
             {store.dineIn &&
-              store.tables.map((table) => (
+              store.tables.filter((table) => table.isActive).map((table) => (
                 <div key={table.id} className="admin-qr-cell">
                   <QrCard url={tableOrderUrl(baseUrl, slug, table.qrToken)} title={`Meja ${table.code}`} subtitle={store.name} />
                   {canWrite && (
