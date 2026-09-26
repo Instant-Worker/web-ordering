@@ -30,8 +30,9 @@ interface PrinterSession {
     /**
      * Sends one job (every copy, and the drawer kick when asked) and waits for the SDK's completion
      * signal. [SendResult.Confirmed] when the printer confirmed it, [SendResult.NotSent] when the SDK
-     * refused it before any byte went out, [SendResult.Unconfirmed] otherwise. Throwing counts as
-     * Unconfirmed.
+     * refused it before any byte went out, [SendResult.Written] when every byte was written and flushed
+     * but this printer has no way to confirm (plain ESC/POS without a GS ( H answer),
+     * [SendResult.Unconfirmed] otherwise. Throwing counts as Unconfirmed.
      */
     suspend fun send(job: PrintJob): SendResult
 
@@ -39,8 +40,17 @@ interface PrinterSession {
     suspend fun close()
 }
 
-/** One job for one printer. A drawer-only job has no content and [openDrawer] set. */
-class PrintJob(val copies: Int, val escpos: ByteArray, val blocks: List<Block>, val openDrawer: Boolean) {
+/**
+ * One job for one printer. A drawer-only job has no content and [openDrawer] set. [acceptUnconfirmed]
+ * is the store's "Anggap tercetak begitu terkirim" setting (ADR-027): a Written job counts as printed.
+ */
+class PrintJob(
+    val copies: Int,
+    val escpos: ByteArray,
+    val blocks: List<Block>,
+    val openDrawer: Boolean,
+    val acceptUnconfirmed: Boolean = false,
+) {
     val isDrawerOnly: Boolean get() = openDrawer && escpos.isEmpty() && blocks.isEmpty()
 
     companion object {
@@ -51,6 +61,7 @@ class PrintJob(val copies: Int, val escpos: ByteArray, val blocks: List<Block>, 
 sealed class SendResult {
     data class Confirmed(val warnings: List<String> = emptyList()) : SendResult()
     data class NotSent(val code: String, val detail: String) : SendResult()
+    data class Written(val warnings: List<String> = emptyList()) : SendResult()
     data class Unconfirmed(val code: String, val detail: String) : SendResult()
 }
 

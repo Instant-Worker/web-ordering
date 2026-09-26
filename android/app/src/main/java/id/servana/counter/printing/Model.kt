@@ -48,6 +48,9 @@ object ErrorCodes {
     const val MEMORY = "memory"
     const val UNSUPPORTED = "unsupported"
     const val INVALID_JOB = "invalid_job"
+
+    /** Every byte was written but the printer cannot confirm, and the store did not accept that as printed. */
+    const val UNCONFIRMED = "unconfirmed"
     const val UNKNOWN = "unknown"
 
     /** Problems that still let the printer print; everything else means "not ready". */
@@ -83,6 +86,7 @@ data class PrintRequest(val target: PrinterTarget, val job: PrintJob) {
                     escpos = decodeBase64(json.getString("escpos")),
                     blocks = (0 until blocks.length()).mapNotNull { Block.fromJson(blocks.getJSONObject(it)) },
                     openDrawer = json.optBoolean("openDrawer", false),
+                    acceptUnconfirmed = json.optBoolean("acceptUnconfirmed", false),
                 ),
             )
         }
@@ -94,6 +98,9 @@ sealed class Block {
     data class Text(val text: String, val align: String, val bold: Boolean, val size: String) : Block()
     data class Rule(val char: String) : Block()
     data class Qr(val data: String, val moduleSize: Int) : Block()
+
+    /** One-colour bitmap: [width] dots (a multiple of 8), rows packed 8 dots a byte, MSB first, 1 = black. */
+    class Image(val width: Int, val height: Int, val data: ByteArray) : Block()
     data class Feed(val lines: Int) : Block()
     data object Cut : Block()
 
@@ -102,6 +109,13 @@ sealed class Block {
             "text" -> Text(json.optString("text"), json.optString("align", "left"), json.optBoolean("bold"), json.optString("size", "normal"))
             "rule" -> Rule(json.optString("char", "-"))
             "qr" -> Qr(json.optString("data"), json.optInt("moduleSize", 6))
+            "image" -> {
+                val width = json.optInt("width")
+                val height = json.optInt("height")
+                val data = runCatching { decodeBase64(json.optString("data")) }.getOrNull()
+                // A malformed image is left out, as a driver that cannot print images would.
+                if (width > 0 && width % 8 == 0 && height > 0 && data != null && data.size == width / 8 * height) Image(width, height, data) else null
+            }
             "feed" -> Feed(json.optInt("lines", 1))
             "cut" -> Cut
             else -> null

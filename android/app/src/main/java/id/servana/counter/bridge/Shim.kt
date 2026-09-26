@@ -37,7 +37,8 @@ internal val BRIDGE_SHIM = """
     status: function (target) { return call("status", target); },
     openDrawer: function (target) { return call("openDrawer", target); },
     secureGet: function (key) { return call("secureGet", { key: key }); },
-    secureSet: function (key, value) { return call("secureSet", { key: key, value: value === undefined ? null : value }); }
+    secureSet: function (key, value) { return call("secureSet", { key: key, value: value === undefined ? null : value }); },
+    setDeviceId: function (deviceId) { return call("setDeviceId", { deviceId: deviceId === undefined ? null : deviceId }); }
   });
   window.dispatchEvent(new Event("servana-native-ready"));
 })();

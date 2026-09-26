@@ -47,9 +47,11 @@ class EscPosJob(
 
     /**
      * Sends [payload] [copies] times as one job, then GS ( H, and waits up to [confirmWaitMs] for the
-     * printer to answer it. Any byte may already be on the paper, so every failure is uncertain.
+     * printer to answer it. Any byte may already be on the paper, so every failure is unconfirmed. When
+     * the wait ends without an answer but every byte was written, the result is [SendResult.Written] if
+     * [writtenOnSilence], else [SendResult.Unconfirmed].
      */
-    fun send(payload: ByteArray, copies: Int, confirmWaitMs: Long): Result {
+    fun send(payload: ByteArray, copies: Int, confirmWaitMs: Long, writtenOnSilence: Boolean = false): Result {
         val id = jobId()
         val job = java.io.ByteArrayOutputStream()
         repeat(copies.coerceIn(1, 5)) { job.write(payload) }
@@ -71,6 +73,7 @@ class EscPosJob(
         } catch (e: IOException) {
             return Result(SendResult.Unconfirmed(ErrorCodes.DISCONNECTED, "Sambungan terputus sebelum printer menjawab: ${e.message}"))
         }
+        if (writtenOnSilence) return Result(SendResult.Written())
         return Result(SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Printer tidak mengonfirmasi cetakan. Periksa apakah kertasnya keluar."))
     }
 

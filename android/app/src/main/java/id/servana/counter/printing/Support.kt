@@ -7,3 +7,15 @@ class PrinterException(val code: String, message: String, cause: Throwable? = nu
 fun interface PermissionGate {
     suspend fun request(permissions: List<String>): Boolean
 }
+
+/**
+ * Where unexpected exceptions go (Sentry in the app, nothing in tests). Tags name the driver, the
+ * connection or the bridge method; never the job content, which carries customer names.
+ */
+fun interface ErrorReporter {
+    fun report(error: Throwable, tags: Map<String, String>)
+
+    companion object {
+        val NONE = ErrorReporter { _, _ -> }
+    }
+}

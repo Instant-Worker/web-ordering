@@ -106,4 +106,12 @@ class PrintRunnerTest {
         PrintRunner(driver).print(request)
         assertEquals(1, driver.steps.count { it == "connect" })
     }
+
+    @Test
+    fun `Written is printed only when the store accepts unconfirmed jobs`() = runTest {
+        val written = ScriptedDriver(send = { SendResult.Written() })
+        val accepting = PrintRequest(target, PrintJob(1, byteArrayOf(1), emptyList(), false, acceptUnconfirmed = true))
+        assertTrue(PrintRunner(written).print(accepting) is PrintOutcome.Printed)
+        assertEquals(ErrorCodes.UNCONFIRMED, (PrintRunner(written).print(request) as PrintOutcome.Uncertain).code)
+    }
 }

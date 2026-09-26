@@ -39,10 +39,12 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
     override val connections = listOf(Connections.BLUETOOTH, Connections.LAN, Connections.USB)
 
     /**
-     * Printers that answered the status query but never GS ( H (many non-Epson models). After one
-     * unconfirmed print the shell stops waiting the full minute for them; the outcome is still uncertain.
+     * Printers that have answered GS ( H before (Epson TM and compatibles). For them a missing answer is
+     * a real problem and the shell waits the full minute. Any other printer is probed for 3 s: no answer
+     * by then means it has no completion signal, and a job whose bytes all went out is Written
+     * (docs/COUNTER_PRINTING.md, "Completion signals").
      */
-    private val noCompletionReply = ConcurrentHashMap.newKeySet<String>()
+    private val confirmsCompletion = ConcurrentHashMap.newKeySet<String>()
 
     private fun transportFor(target: PrinterTarget): Transport? {
         val address = target.address ?: return null
@@ -82,19 +84,16 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
         }
 
         override suspend fun send(job: PrintJob): SendResult = withContext(Dispatchers.IO) {
-            if (job.isDrawerOnly) return@withContext protocol.send(EscPosProtocol.DRAWER_PULSE, 1, SHORT_CONFIRM_WAIT_MS).outcome
-            val wait = when {
-                talksBack == false -> SILENT_CONFIRM_WAIT_MS
-                key in noCompletionReply -> SHORT_CONFIRM_WAIT_MS
-                else -> PRINT_TIMEOUT_MS
+            val payload = if (job.isDrawerOnly) EscPosProtocol.DRAWER_PULSE else job.escpos
+            val copies = if (job.isDrawerOnly) 1 else job.copies
+            val result = when {
+                // It did not even answer the status query, so no answer is coming: only let the data drain.
+                talksBack == false -> protocol.send(payload, copies, SILENT_DRAIN_MS, writtenOnSilence = true)
+                key in confirmsCompletion -> protocol.send(payload, copies, PRINT_TIMEOUT_MS)
+                else -> protocol.send(payload, copies, PROBE_WAIT_MS, writtenOnSilence = true)
             }
-            val result = protocol.send(job.escpos, job.copies, wait)
-            val outcome = result.outcome
-            when {
-                result.confirmed -> noCompletionReply.remove(key)
-                talksBack == true && outcome is SendResult.Unconfirmed && outcome.code == ErrorCodes.TIMEOUT -> noCompletionReply.add(key)
-            }
-            outcome
+            if (result.confirmed) confirmsCompletion += key
+            result.outcome
         }
 
         override suspend fun close() = withContext(Dispatchers.IO) { transport.close() }
@@ -161,12 +160,13 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
         .firstOrNull { it.isSiteLocalAddress }
 
     companion object {
-        private const val SHORT_CONFIRM_WAIT_MS = 3_000L
+        /** How long a printer not yet known to answer GS ( H gets to answer it. */
+        private const val PROBE_WAIT_MS = 3_000L
 
         /**
-         * A printer that did not answer the status query cannot answer GS ( H either; this only lets
-         * the data drain before the socket closes (some SPP stacks drop the tail otherwise).
+         * For a printer that cannot talk back: lets the data drain before the socket closes (some SPP
+         * stacks drop the tail otherwise).
          */
-        private const val SILENT_CONFIRM_WAIT_MS = 2_000L
+        private const val SILENT_DRAIN_MS = 1_000L
     }
 }

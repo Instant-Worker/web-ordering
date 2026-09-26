@@ -24,6 +24,9 @@ if (!hasEpson && !withoutEpson) {
     )
 }
 
+/** Sentry DSN for native crashes and driver errors; empty leaves Sentry off (local and CI builds). */
+val sentryDsn: String = providers.gradleProperty("servana.sentryDsn").getOrElse("")
+
 /** Where the WebView loads Counter from. Debug defaults to the dev server on the emulator's host. */
 val serverUrl: String = providers.gradleProperty("servana.serverUrl").getOrElse("")
 
@@ -38,6 +41,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
     }
 
     buildTypes {
@@ -80,6 +84,10 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.11.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Sentry core plus NDK (crashes in native printer SDKs such as libepos2.so). Not io.sentry:sentry-android,
+    // which also bundles session replay.
+    implementation("io.sentry:sentry-android-core:8.58.0")
+    implementation("io.sentry:sentry-android-ndk:8.58.0")
     implementation("com.sunmi:printerx:1.0.20")
     implementation("com.starmicronics:stario10:1.12.1")
     implementation("com.github.iminsoftware:IminPrinterLibrary:V2.0.0.19")

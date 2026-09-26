@@ -12,6 +12,7 @@ cd android
 ./gradlew assembleDebug -Pservana.serverUrl=http://192.168.1.10:3000
 ./gradlew assembleRelease -Pservana.serverUrl=https://<server>  # release builds refuse to build without a server
 ./gradlew testDebugUnitTest
+./gradlew assembleRelease -Pservana.serverUrl=https://<server> -Pservana.sentryDsn=<dsn>  # native error reporting on
 ```
 
 The build stops with instructions when the Epson SDK is missing. To build without Epson support, add `-Pservana.withoutEpson=true`; the app then does not offer the `epson` driver.
@@ -35,7 +36,7 @@ Every printer is driven the same way (docs/COUNTER_PRINTING.md, "One driver inte
 
 | Driver | Library | Notes |
 | --- | --- | --- |
-| `escpos` | our code (`printing/escpos`) | LAN (TCP 9100), Bluetooth SPP, USB bulk. Waits for the `GS ( H` answer; printers that cannot answer end as `uncertain`. |
+| `escpos` | our code (`printing/escpos`) | LAN (TCP 9100), Bluetooth SPP, USB bulk. Waits for the `GS ( H` answer. A printer that gives none within 3 s returns `Written`, which prints as `printed` when the store accepts unconfirmed jobs (`acceptUnconfirmed`, ADR-027) and as `uncertain` (`unconfirmed`) otherwise. |
 | `epson` | Epson ePOS SDK (local, see above) | Sends the web app's ESC/POS through `addCommand`; confirmed by `onPtrReceive`. |
 | `sunmi` | `com.sunmi:printerx` (Apache-2.0) | Transaction mode, confirmed by `printTrans`. Only on Sunmi devices. |
 | `star` | `com.starmicronics:stario10` 1.12.1 | Builds StarXpand commands from the layout blocks. Only on Android 8+. 1.13 and later need compileSdk 37. |
@@ -48,3 +49,7 @@ Items marked [A] in the code still need a check on a real printer.
 `bridge/Shim.kt` defines `window.ServanaCounterNative` at document start, only on the Counter server's origin. Calls travel over `WebViewCompat.addWebMessageListener` (limited to that origin); WebView versions before 83 fall back to a `JavascriptInterface` that checks the page's origin on every call. `bridge/NativeBridge.kt` answers each call with JSON in the shape of `bridge.ts` and never rejects; one job at a time per printer.
 
 `secureGet` / `secureSet` store values encrypted with an AES-GCM key held in the Android Keystore (`storage/SecureStore.kt`). The web app keeps the device token under `servana.counter.device`.
+
+## Error reporting
+
+`telemetry/Telemetry.kt` sends native crashes (Java and NDK, including the printer SDKs' native libraries), ANRs and unexpected driver or bridge exceptions to Sentry. It is off unless the build has `-Pservana.sentryDsn`. Events carry `service=counter`, the build type as environment, and `device_id` once the web app calls `ServanaCounterNative.setDeviceId(id)` after pairing. There is no default PII, screenshot, view hierarchy or session replay (the replay module is not a dependency), and no print payload, receipt text or bridge argument is ever attached: they contain customer names.

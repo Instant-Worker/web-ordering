@@ -86,4 +86,10 @@ class EscPosJobTest {
         val result = job(FakePrinter(failWriteAfterStatus = true)).send(byteArrayOf(1), 1, 60_000)
         assertEquals(ErrorCodes.DISCONNECTED, (result.outcome as SendResult.Unconfirmed).code)
     }
+
+    @Test
+    fun `silence after every byte went out is Written when asked`() {
+        val result = job(FakePrinter(confirms = false)).send(byteArrayOf(1), 1, confirmWaitMs = 3_000, writtenOnSilence = true)
+        assertEquals(SendResult.Written(), result.outcome)
+    }
 }

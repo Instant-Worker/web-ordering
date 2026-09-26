@@ -1,5 +1,6 @@
 package id.servana.counter.bridge
 
+import id.servana.counter.printing.Block
 import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PrinterSession
@@ -11,6 +12,7 @@ import id.servana.counter.printing.PrinterTarget
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,7 +44,14 @@ class NativeBridgeTest {
     private val request = JSONObject()
         .put("driver", "escpos").put("connection", "lan").put("address", "10.0.0.9").put("paperWidthMm", 58)
         .put("copies", 2).put("escpos", "G0AK").put("openDrawer", false)
-        .put("blocks", JSONArray().put(JSONObject().put("type", "text").put("text", "Halo").put("align", "center").put("bold", true).put("size", "large")))
+        .put("acceptUnconfirmed", true)
+        .put(
+            "blocks",
+            JSONArray()
+                .put(JSONObject().put("type", "text").put("text", "Halo").put("align", "center").put("bold", true).put("size", "small"))
+                .put(JSONObject().put("type", "image").put("width", 8).put("height", 2).put("data", "gP8="))
+                .put(JSONObject().put("type", "image").put("width", 7).put("height", 1).put("data", "gA==")),
+        )
 
     @Test
     fun `print passes the decoded job to the driver and returns its outcome`() = runTest {
@@ -53,6 +62,10 @@ class NativeBridgeTest {
         assertEquals("paper_near_end", result.getJSONArray("warnings").getString(0))
         assertEquals(2, driver.sent.single().copies)
         assertEquals(3, driver.sent.single().escpos.size)
+        assertTrue(driver.sent.single().acceptUnconfirmed)
+        // The malformed image (width not a multiple of 8) is left out.
+        assertEquals(2, driver.sent.single().blocks.size)
+        assertArrayEquals(byteArrayOf(0x80.toByte(), 0xff.toByte()), (driver.sent.single().blocks[1] as Block.Image).data)
     }
 
     @Test
@@ -99,5 +112,16 @@ class NativeBridgeTest {
         assertEquals("tok\"en", JSONArray("[" + bridge.handle("secureGet", JSONObject().put("key", "servana.counter.device")) + "]").getString(0))
         bridge.handle("secureSet", JSONObject().put("key", "servana.counter.device").put("value", JSONObject.NULL))
         assertTrue(store.values.isEmpty())
+    }
+
+    @Test
+    fun `unexpected errors are reported with the method only, and device ids reach telemetry`() = runTest {
+        val reports = mutableListOf<Map<String, String>>()
+        var deviceId: String? = "unset"
+        val bridge = NativeBridge("0.1.0", emptyList(), MemoryStore(), { _, tags -> reports += tags }, { deviceId = it })
+        bridge.handle("secureGet", JSONObject())
+        assertEquals(listOf(mapOf("bridge_method" to "secureGet")), reports)
+        bridge.handle("setDeviceId", JSONObject().put("deviceId", "dev_123"))
+        assertEquals("dev_123", deviceId)
     }
 }

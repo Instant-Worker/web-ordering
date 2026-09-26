@@ -2,6 +2,7 @@ package id.servana.counter.bridge
 
 import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.ErrorCodes
+import id.servana.counter.printing.ErrorReporter
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
 import id.servana.counter.printing.PrintRunner
 import id.servana.counter.printing.PrintOutcome
@@ -30,9 +31,12 @@ class NativeBridge(
     private val shellVersion: String,
     drivers: List<PrinterDriver>,
     private val store: KeyValueStore,
+    private val reporter: ErrorReporter = ErrorReporter.NONE,
+    /** Receives the paired device's id for telemetry tags; null after unpairing. */
+    private val onDeviceId: (String?) -> Unit = {},
 ) {
     private val drivers = drivers.associateBy { it.name }
-    private val runners = drivers.associate { it.name to PrintRunner(it) }
+    private val runners = drivers.associate { it.name to PrintRunner(it, reporter) }
 
     /** One job at a time per printer, so two tickets never interleave on the paper. */
     private val printerLocks = ConcurrentHashMap<String, Mutex>()
@@ -44,6 +48,7 @@ class NativeBridge(
     suspend fun handle(method: String, arg: JSONObject?): String = try {
         dispatch(method, arg ?: JSONObject())
     } catch (e: Exception) {
+        reporter.report(e, mapOf("bridge_method" to method))
         fallback(method, e)
     }
 
@@ -54,6 +59,11 @@ class NativeBridge(
         "status" -> status(PrinterTarget.fromJson(arg)).toJson().toString()
         "openDrawer" -> openDrawer(PrinterTarget.fromJson(arg)).toJson().toString()
         "secureGet" -> store.get(arg.getString("key"))?.let(JSONObject::quote) ?: "null"
+        // Not in bridge.ts yet: the web app may call it after pairing so native reports carry device_id.
+        "setDeviceId" -> {
+            onDeviceId(arg.optNullableStringOrEmpty("deviceId"))
+            "null"
+        }
         "secureSet" -> {
             store.set(arg.getString("key"), arg.optNullableStringOrEmpty("value"))
             "null"

@@ -29,6 +29,7 @@ import id.servana.counter.bridge.NativeBridge
 import id.servana.counter.printing.PermissionGate
 import id.servana.counter.printing.PrinterDrivers
 import id.servana.counter.storage.SecureStore
+import id.servana.counter.telemetry.Telemetry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -76,6 +77,8 @@ class MainActivity : ComponentActivity() {
                 override fun get(key: String) = secure.get(key)
                 override fun set(key: String, value: String?) = secure.set(key, value)
             },
+            reporter = { error, tags -> Telemetry.report(error, tags) },
+            onDeviceId = Telemetry::setDeviceId,
         )
 
         webView = WebView(this)

@@ -12,13 +12,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   status() has a blocking problem        -> failed with that problem; nothing is sent
  *   send Confirmed                         -> printed, with the warnings
  *   send NotSent                           -> failed
+ *   send Written                           -> printed when the job accepts unconfirmed, else uncertain "unconfirmed"
  *   send Unconfirmed, throws or times out  -> uncertain
  *   always                                 -> close() in a finally
  *
  * Each call opens and closes its own connection. A connect that fails for a transient reason is
  * retried within a short budget; a send is never retried here, so a job cannot print twice.
  */
-class PrintRunner(private val driver: PrinterDriver, private val clock: () -> Long = System::currentTimeMillis) {
+class PrintRunner(
+    private val driver: PrinterDriver,
+    private val reporter: ErrorReporter = ErrorReporter.NONE,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
 
     suspend fun print(request: PrintRequest): PrintOutcome = withSession(request.target, ::failed) { session ->
         val status = try {
@@ -27,12 +32,12 @@ class PrintRunner(private val driver: PrinterDriver, private val clock: () -> Lo
             return@withSession PrintOutcome.Failed(e.code, e.message.orEmpty())
         }
         status.blocking?.let { return@withSession PrintOutcome.Failed(it, "Printer belum siap.") }
-        outcome(sending { session.send(request.job) }, status.warnings)
+        outcome(sending(request.target) { session.send(request.job) }, status.warnings, request.job.acceptUnconfirmed)
     }
 
     /** A send with an empty job and openDrawer set. The drawer opens even when the paper is out, so no status check. */
     suspend fun openDrawer(target: PrinterTarget): PrintOutcome = withSession(target, ::failed) { session ->
-        outcome(sending { session.send(PrintJob.DRAWER_ONLY) }, emptyList())
+        outcome(sending(target) { session.send(PrintJob.DRAWER_ONLY) }, emptyList(), acceptUnconfirmed = true)
     }
 
     suspend fun status(target: PrinterTarget): PrinterStatus = withSession(target, { code, _ -> PrinterStatus.notReady(code) }) { session ->
@@ -72,6 +77,7 @@ class PrintRunner(private val driver: PrinterDriver, private val clock: () -> Lo
             } catch (e: PrinterException) {
                 e
             } catch (e: Exception) {
+                reporter.report(e, tags(target, "connect"))
                 PrinterException(ErrorCodes.PRINTER_OFFLINE, e.message ?: e.javaClass.simpleName, e)
             }
             val backoff = CONNECT_BACKOFF_MS.getOrNull(attempt - 1)
@@ -81,7 +87,7 @@ class PrintRunner(private val driver: PrinterDriver, private val clock: () -> Lo
     }
 
     /** Once send starts, bytes may be out: a timeout or a throw is Unconfirmed. */
-    private suspend fun sending(send: suspend () -> SendResult): SendResult = try {
+    private suspend fun sending(target: PrinterTarget, send: suspend () -> SendResult): SendResult = try {
         withTimeoutOrNull(PRINT_TIMEOUT_MS) { send() }
             ?: SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Printer tidak mengonfirmasi dalam batas waktu. Periksa apakah kertasnya keluar.")
     } catch (e: CancellationException) {
@@ -89,11 +95,21 @@ class PrintRunner(private val driver: PrinterDriver, private val clock: () -> Lo
     } catch (e: PrinterException) {
         SendResult.Unconfirmed(e.code, e.message.orEmpty())
     } catch (e: Exception) {
+        reporter.report(e, tags(target, "send"))
         SendResult.Unconfirmed(ErrorCodes.UNKNOWN, e.message ?: e.javaClass.simpleName)
     }
 
-    private fun outcome(result: SendResult, statusWarnings: List<String>): PrintOutcome = when (result) {
+    private fun tags(target: PrinterTarget, step: String) =
+        mapOf("driver" to target.driver, "connection" to target.connection, "print_step" to step)
+
+    private fun outcome(result: SendResult, statusWarnings: List<String>, acceptUnconfirmed: Boolean): PrintOutcome = when (result) {
         is SendResult.Confirmed -> PrintOutcome.Printed((statusWarnings + result.warnings).distinct())
+        is SendResult.Written ->
+            if (acceptUnconfirmed) {
+                PrintOutcome.Printed((statusWarnings + result.warnings).distinct())
+            } else {
+                PrintOutcome.Uncertain(ErrorCodes.UNCONFIRMED, "Semua data terkirim, tetapi printer ini tidak bisa mengonfirmasi cetakan.")
+            }
         is SendResult.NotSent -> PrintOutcome.Failed(result.code, result.detail)
         is SendResult.Unconfirmed -> PrintOutcome.Uncertain(result.code, result.detail)
     }
