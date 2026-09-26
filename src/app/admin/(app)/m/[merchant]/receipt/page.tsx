@@ -1,0 +1,77 @@
+import Link from "next/link";
+import { ReceiptTemplateEditor } from "@/components/admin/ReceiptTemplateEditor";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getBrand } from "@/server/brand/read";
+import { getDb } from "@/server/db/client";
+import { receiptSample } from "@/server/receipts/sample";
+import { brandLogoRaster, getReceiptTemplate, uploadedRasters } from "@/server/receipts/template";
+import { accessibleStoreIds } from "@/server/stores/access";
+import { listStores } from "@/server/stores/config";
+import { saveReceiptTemplateAction, uploadReceiptImageAction } from "./actions";
+
+export const metadata = { title: "Struk · Servana Studio" };
+
+export default async function ReceiptPage({ params }: { params: Promise<{ merchant: string }> }) {
+  const { merchant: slug } = await params;
+  const { user, access } = await requireMerchant(slug);
+  const canBrand = hasPermission(access, "brand.manage");
+  if (!canBrand && !hasPermission(access, "store.read")) {
+    return <p className="admin-error">Akun Anda tidak punya izin melihat tampilan struk {access.merchantName}.</p>;
+  }
+  const db = getDb();
+  const [template, brand, stores, restricted, footer] = await Promise.all([
+    getReceiptTemplate(db, access.merchantId),
+    getBrand(db, access.merchantId),
+    listStores(db, access.merchantId, access.membershipId),
+    accessibleStoreIds(db, access.merchantId, access.membershipId),
+    db.selectFrom("merchant_settings").select("receipt_footer").where("merchant_id", "=", access.merchantId).executeTakeFirst(),
+  ]);
+  const store = stores[0] ?? null;
+  const [brandLogo, uploads, sample] = await Promise.all([
+    // Converts a logo uploaded before receipt templates existed, once; printing then finds it kept.
+    brandLogoRaster(db, access.merchantId, brand?.receiptLogoUrl ?? null),
+    uploadedRasters(
+      db,
+      access.merchantId,
+      template.blocks.flatMap((b) => (b.type === "image" && b.imageId ? [b.imageId] : [])),
+    ),
+    receiptSample(
+      db,
+      access.merchantId,
+      store ? { name: store.name, address: store.address, phone: store.phone, footer: footer?.receipt_footer ?? null } : null,
+      user.fullName,
+    ),
+  ]);
+  const canEdit = canBrand && !restricted;
+
+  return (
+    <>
+      <header className="studio-page-head">
+        <p className="studio-eyebrow">Struk</p>
+        <h1>Tampilan struk pelanggan</h1>
+        <p>
+          Susun kepala, isi dan catatan kaki struk untuk semua toko. Logo, teks kepala dan media sosial diambil dari{" "}
+          <Link href={`/admin/m/${slug}/brand`}>Brand</Link>.
+        </p>
+      </header>
+      {restricted && canBrand && (
+        <p className="studio-notice" data-tone="warning">
+          Akun Anda hanya mengelola toko tertentu. Struk berlaku untuk semua toko, jadi hanya bisa dilihat di sini.
+        </p>
+      )}
+      <ReceiptTemplateEditor
+        initialBlocks={template.blocks}
+        version={template.version}
+        custom={template.custom}
+        canEdit={canEdit}
+        brandLogo={brandLogo}
+        uploads={Object.fromEntries(uploads)}
+        sample={sample}
+        timeZone={store?.timezone ?? "Asia/Jakarta"}
+        saveAction={saveReceiptTemplateAction.bind(null, slug)}
+        uploadAction={uploadReceiptImageAction.bind(null, slug)}
+      />
+    </>
+  );
+}

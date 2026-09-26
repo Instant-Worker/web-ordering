@@ -119,6 +119,7 @@ export const STUDIO_ACTIONS = [
   "merchant_payment_methods_saved", "store_payment_methods_saved",
   // brand
   "brand_saved", "brand_image_saved", "store_cover_saved",
+  "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
   "role_created", "role_updated", "role_deleted",

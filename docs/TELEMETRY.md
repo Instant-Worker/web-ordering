@@ -107,6 +107,7 @@ Studio form actions, each sent as `studio.<action>`:
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
 - charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`
+- receipt: `receipt_template_saved`, `receipt_image_uploaded`
 - staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `role_created`, `role_updated`, `role_deleted`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
