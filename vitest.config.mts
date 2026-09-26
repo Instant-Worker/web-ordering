@@ -10,5 +10,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
+    // Database suites share one disposable database and reset its schema, so they must not overlap.
+    fileParallelism: !process.env.TEST_DATABASE_URL,
   },
 });

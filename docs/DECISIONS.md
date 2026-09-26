@@ -41,6 +41,10 @@ Consequences: `menu.*` data is edited only through the admin (or an import tool)
 
 The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_failed`, ...) and the lifecycle in `ARCHITECTURE.md` will be reconciled when checkout is wired to the database.
 
+### ADR-010: Staff sign in with email and password
+
+**Status:** accepted (2026-09-26).  Web admin staff always sign in with email and password. Passwords are hashed with scrypt (parameters stored with the hash). A session is a random token in an `httpOnly` cookie scoped to `/admin`; the database keeps only its SHA-256 in `user_sessions`, so sessions can be listed and revoked, and expire after 7 days. Five failed attempts for one email within 15 minutes lock that email until the window passes; attempts are logged in `login_attempts`. A wrong password and an unknown email return the same message and take the same time. Access is per merchant through `memberships` and role permissions; `is_platform_admin` sees every merchant.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

@@ -1,0 +1,19 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/server/auth/session";
+import { LoginForm } from "./LoginForm";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminLoginPage() {
+  if (await getCurrentUser()) redirect("/admin");
+
+  return (
+    <main className="admin-auth">
+      <section className="admin-card" aria-labelledby="login-title">
+        <h1 id="login-title">Masuk ke web admin</h1>
+        <p className="admin-muted">Gunakan email dan password akun staf Anda.</p>
+        <LoginForm />
+      </section>
+    </main>
+  );
+}
