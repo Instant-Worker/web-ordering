@@ -1,0 +1,57 @@
+import "server-only";
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+
+export type RateKind = "signup_ip" | "ai_merchant";
+
+export interface RateRule {
+  limit: number;
+  windowMs: number;
+}
+
+const HOUR = 60 * 60 * 1000;
+
+function positiveInt(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/** Limits by kind. AI calls per merchant can be raised with AI_DAILY_LIMIT_PER_MERCHANT. */
+export function rateRule(kind: RateKind, env: Record<string, string | undefined> = process.env): RateRule {
+  if (kind === "signup_ip") return { limit: 5, windowMs: HOUR };
+  return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
+}
+
+/**
+ * Records one action and says whether it is allowed. The count and the insert run under a lock on
+ * the subject, so parallel requests cannot all slip past the limit. A refused action is not recorded.
+ */
+export async function consumeRate(
+  db: Kysely<DB>,
+  kind: RateKind,
+  subject: string,
+  rule: RateRule = rateRule(kind),
+  now: Date = new Date(),
+): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`${kind}:${subject}`}))`.execute(trx);
+    const since = new Date(now.getTime() - rule.windowMs);
+    const row = await trx
+      .selectFrom("rate_events")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("kind", "=", kind)
+      .where("subject", "=", subject)
+      .where("occurred_at", ">", since)
+      .executeTakeFirstOrThrow();
+    if (Number(row.count) >= rule.limit) return false;
+    await trx.insertInto("rate_events").values({ kind, subject, occurred_at: now }).execute();
+    // Old rows only slow the count down; keep the table small.
+    await trx
+      .deleteFrom("rate_events")
+      .where("kind", "=", kind)
+      .where("subject", "=", subject)
+      .where("occurred_at", "<", new Date(now.getTime() - 24 * HOUR))
+      .execute();
+    return true;
+  });
+}

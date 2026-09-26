@@ -28,6 +28,9 @@ export interface DishContext {
 
 export class MenuAssistantError extends Error {}
 
+/** Shown when a merchant has used today's AI calls (see rateRule in src/server/limits.ts). */
+export const AI_LIMIT_MESSAGE = "Batas pemakaian AI hari ini sudah habis. Coba lagi besok, atau isi manual dulu.";
+
 export const MENU_FILE_TYPES: readonly MenuFileType[] = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 /** Total size of one upload. The server action body limit in next.config.ts is set just above it. */
 export const MENU_FILES_MAX_BYTES = 10 * 1024 * 1024;
