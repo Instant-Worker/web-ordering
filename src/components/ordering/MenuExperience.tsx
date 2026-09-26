@@ -8,10 +8,10 @@ import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, useExit } from "./motion";
-import { DishAddControl, LanguageToggle, ServiceModeChip } from "./OrderControls";
+import { BrandFooter, MenuHeader } from "./BrandHeader";
+import { DishAddControl } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
-import { TenantMark } from "./TenantMark";
 import { useMotionRouter } from "./RouteTransition";
 
 function useMotionAllowed() {
@@ -79,17 +79,7 @@ export function MenuExperience() {
 
   return (
     <div className="menu-screen">
-      <header className="menu-header">
-        <TenantMark name={tenant.name} imageUrl={tenant.brand?.markUrl ?? tenant.brand?.logoUrl ?? null} fixture={!tenant.brand} compact />
-        <div className="menu-header__store">
-          <strong>{tenant.name}</strong>
-          <span className="menu-header__meta">
-            <span>{tenant.locationName}</span>
-            <ServiceModeChip />
-          </span>
-        </div>
-        <LanguageToggle />
-      </header>
+      <MenuHeader />
 
       <div className="menu-sticky">
         <label className="search-field">
@@ -176,6 +166,7 @@ export function MenuExperience() {
               </div>
             </section>
           ))}
+          <BrandFooter />
         </>
       )}
 
