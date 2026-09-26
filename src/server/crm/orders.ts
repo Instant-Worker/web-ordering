@@ -1,0 +1,381 @@
+import { sql } from "kysely";
+import { ORDER_SOURCES, type OrderSnapshot } from "./contracts";
+import { identifyCustomer, refreshCustomerTotals, resolveCustomerId } from "./customers";
+import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { CrmError } from "./errors";
+import {
+  addMonths,
+  creditPoints,
+  debitPoints,
+  restoreRedeemedPoints,
+  settlePointHolds,
+} from "./points";
+import { ensureProgram, pointsForSpend, reevaluateTiers, type TierChange } from "./program";
+import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
+
+/** Payment states in which the order's money is settled or promised, so held points and vouchers become final. */
+const SETTLED_PAYMENT = new Set(["paid", "paid_by_partner", "on_bill", "pay_at_counter", "partially_refunded", "refunded"]);
+const NOT_YET_REAL = new Set(["pending_payment", "expired"]);
+const UNDONE = new Set(["cancelled", "refunded"]);
+
+export interface OrderSyncResult {
+  crmOrderId: string | null;
+  customerId: string | null;
+  pointsDelta: number;
+  firstOrder: boolean;
+  tierChanges: TierChange[];
+  skipped?: "not_placed";
+}
+
+export function validateSnapshot(snapshot: OrderSnapshot): void {
+  const money = [snapshot.subtotal, snapshot.discountTotal, snapshot.grandTotal, snapshot.refundedAmount];
+  if (money.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new CrmError("Nominal pesanan tidak valid.");
+  if (!ORDER_SOURCES.includes(snapshot.source)) throw new CrmError(`Sumber pesanan tidak dikenal: ${snapshot.source}`);
+  for (const item of snapshot.items) {
+    if (!Number.isSafeInteger(item.qty) || item.qty <= 0) throw new CrmError("Jumlah item tidak valid.");
+    if (!Number.isSafeInteger(item.lineTotal) || !Number.isSafeInteger(item.unitPrice)) throw new CrmError("Harga item tidak valid.");
+  }
+}
+
+/** What an order adds to a customer's spend now: its total minus refunds, once it is completed. */
+export function countedSpend(snapshot: Pick<OrderSnapshot, "status" | "paymentStatus" | "grandTotal" | "refundedAmount">): number {
+  if (snapshot.status !== "completed" || snapshot.paymentStatus === "refunded") return 0;
+  return Math.max(0, snapshot.grandTotal - snapshot.refundedAmount);
+}
+
+/**
+ * Brings CRM in line with one order's current state: the order log, the customer behind it, the
+ * points it earns (or gives back after a refund), held points and vouchers, spend totals and tier.
+ *
+ * It works from state, not from the change that happened, so the same snapshot applied twice, or
+ * snapshots applied out of order, end in the same result as the latest one applied once.
+ */
+export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, now: Date = new Date()): Promise<OrderSyncResult> {
+  validateSnapshot(snapshot);
+  const { merchantId, orderId } = snapshot;
+  return inTransaction(db, async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:order:${orderId}`}))`.execute(trx);
+    const existing = await trx
+      .selectFrom("crm_orders")
+      .selectAll()
+      .where("merchant_id", "=", merchantId)
+      .where("source_order_id", "=", orderId)
+      .forUpdate()
+      .executeTakeFirst();
+
+    // Holds follow payment, whatever else happens to the order.
+    if (SETTLED_PAYMENT.has(snapshot.paymentStatus) && !NOT_YET_REAL.has(snapshot.status)) {
+      await settlePointHolds(trx, merchantId, orderId, "commit", now, existing?.id);
+      await settleVoucherHolds(trx, merchantId, orderId, "commit", now);
+    } else if (snapshot.status === "expired" || snapshot.status === "cancelled") {
+      await settlePointHolds(trx, merchantId, orderId, "release", now);
+      await settleVoucherHolds(trx, merchantId, orderId, "release", now);
+    }
+
+    if (!existing && NOT_YET_REAL.has(snapshot.status)) {
+      return { crmOrderId: null, customerId: null, pointsDelta: 0, firstOrder: false, tierChanges: [], skipped: "not_placed" };
+    }
+
+    const program = await ensureProgram(trx, merchantId);
+    let customerId: string | null = null;
+    if (snapshot.contact && (snapshot.contact.phone || snapshot.contact.email)) {
+      customerId = (await identifyCustomer(trx, merchantId, snapshot.contact, now))?.customerId ?? null;
+    }
+    if (!customerId && existing?.customer_id) customerId = await resolveCustomerId(trx, merchantId, existing.customer_id);
+
+    const identifiedBy =
+      snapshot.identifiedBy ??
+      (existing?.identified_by && existing.identified_by !== "none"
+        ? existing.identified_by
+        : snapshot.contact?.phone
+          ? "phone_typed"
+          : snapshot.contact?.email
+            ? "email_typed"
+            : "none");
+
+    const values = {
+      customer_id: customerId,
+      store_id: snapshot.storeId,
+      order_no: snapshot.orderNo,
+      source: snapshot.source,
+      channel: snapshot.channel,
+      device_id: snapshot.deviceId,
+      identified_by: identifiedBy,
+      status: snapshot.status,
+      payment_status: snapshot.paymentStatus,
+      subtotal: snapshot.subtotal,
+      discount_total: snapshot.discountTotal,
+      grand_total: snapshot.grandTotal,
+      refunded_amount: snapshot.refundedAmount,
+      ordered_at: snapshot.orderedAt,
+      completed_at: snapshot.completedAt,
+      synced_at: now,
+    };
+    const order = existing
+      ? await trx.updateTable("crm_orders").set(values).where("id", "=", existing.id).returningAll().executeTakeFirstOrThrow()
+      : await trx
+          .insertInto("crm_orders")
+          .values({ ...values, merchant_id: merchantId, source_order_id: orderId })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+    await replaceItems(trx, order.id, snapshot);
+    await trx
+      .updateTable("crm_point_transactions")
+      .set({ crm_order_id: order.id })
+      .where("merchant_id", "=", merchantId)
+      .where("reference", "=", orderId)
+      .where("kind", "=", "redeem")
+      .where("crm_order_id", "is", null)
+      .execute();
+
+    let pointsDelta = 0;
+    const previousCustomer = existing?.customer_id ? await resolveCustomerId(trx, merchantId, existing.customer_id) : null;
+    let pointsEarned = order.points_earned;
+    let multiplier = order.earn_multiplier === null ? null : Number(order.earn_multiplier);
+
+    // The order was moved to another customer (a phone number corrected at the counter): the first
+    // customer's points for it are taken back before the new one earns.
+    if (previousCustomer && previousCustomer !== customerId && pointsEarned > 0) {
+      await debitPoints(trx, {
+        merchantId,
+        customerId: previousCustomer,
+        kind: "reverse",
+        points: pointsEarned,
+        allowPartial: true,
+        idempotencyKey: `order:${orderId}:move:${now.getTime()}`,
+        crmOrderId: order.id,
+        note: "Pesanan dipindah ke pelanggan lain.",
+        now,
+      });
+      pointsDelta -= pointsEarned;
+      pointsEarned = 0;
+      multiplier = null;
+    }
+
+    const counted = countedSpend(snapshot);
+    if (customerId) {
+      if (multiplier === null) multiplier = await currentMultiplier(trx, customerId);
+      let target = pointsForSpend(counted, program.spendPerPoint, multiplier);
+      // A paused programme stops new points but still takes back points of refunded orders.
+      if (!program.isActive) target = Math.min(target, pointsEarned);
+      const sequence = await nextSequence(trx, merchantId, order.id);
+      if (target > pointsEarned) {
+        const earned = target - pointsEarned;
+        await creditPoints(trx, {
+          merchantId,
+          customerId,
+          kind: "earn",
+          points: earned,
+          idempotencyKey: `order:${orderId}:${sequence}`,
+          crmOrderId: order.id,
+          reference: orderId,
+          now,
+          expiresAt: addMonths(now, program.pointsExpiryMonths),
+        });
+        pointsDelta += earned;
+      } else if (target < pointsEarned) {
+        const firstEarn = await trx
+          .selectFrom("crm_point_transactions")
+          .select("id")
+          .where("crm_order_id", "=", order.id)
+          .where("kind", "=", "earn")
+          .orderBy("created_at")
+          .executeTakeFirst();
+        const reversal = await debitPoints(trx, {
+          merchantId,
+          customerId,
+          kind: "reverse",
+          points: pointsEarned - target,
+          allowPartial: true,
+          preferLotTransactionId: firstEarn?.id ?? null,
+          idempotencyKey: `order:${orderId}:${sequence}`,
+          crmOrderId: order.id,
+          reference: orderId,
+          note: counted === 0 ? "Pesanan dibatalkan atau di-refund." : "Sebagian pesanan di-refund.",
+          now,
+        });
+        pointsDelta -= reversal.taken;
+      }
+      pointsEarned = target;
+    }
+
+    if (UNDONE.has(snapshot.status) || snapshot.paymentStatus === "refunded") {
+      await restoreRedeemedPoints(trx, merchantId, orderId, program, now);
+      await restoreOrderVouchers(trx, merchantId, orderId, now);
+    }
+
+    await trx
+      .updateTable("crm_orders")
+      .set({ counted_spend: customerId ? counted : 0, points_earned: pointsEarned, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
+      .where("id", "=", order.id)
+      .execute();
+
+    let firstOrder = false;
+    let tierChanges: TierChange[] = [];
+    for (const id of new Set([previousCustomer, customerId].filter(Boolean) as string[])) {
+      const before = await trx.selectFrom("crm_customers").select("order_count").where("id", "=", id).executeTakeFirstOrThrow();
+      await refreshCustomerTotals(trx, id);
+      const after = await trx.selectFrom("crm_customers").select("order_count").where("id", "=", id).executeTakeFirstOrThrow();
+      if (id === customerId && before.order_count === 0 && after.order_count === 1) firstOrder = true;
+      tierChanges = tierChanges.concat(await reevaluateTiers(trx, merchantId, [id], now, "spend"));
+    }
+
+    if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
+      await markPurchasedImpressions(trx, merchantId, customerId, snapshot);
+    }
+
+    return { crmOrderId: order.id, customerId, pointsDelta, firstOrder, tierChanges };
+  });
+}
+
+async function currentMultiplier(trx: CrmTx, customerId: string): Promise<number> {
+  const row = await trx
+    .selectFrom("crm_customers as c")
+    .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
+    .select("t.earn_multiplier")
+    .where("c.id", "=", customerId)
+    .executeTakeFirst();
+  return row?.earn_multiplier ? Number(row.earn_multiplier) : 1;
+}
+
+async function nextSequence(trx: CrmTx, merchantId: string, crmOrderId: string): Promise<number> {
+  const row = await trx
+    .selectFrom("crm_point_transactions")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("merchant_id", "=", merchantId)
+    .where("crm_order_id", "=", crmOrderId)
+    .where("kind", "in", ["earn", "reverse"])
+    .executeTakeFirstOrThrow();
+  return toInt(row.count);
+}
+
+async function replaceItems(trx: CrmTx, crmOrderId: string, snapshot: OrderSnapshot) {
+  await trx.deleteFrom("crm_order_items").where("crm_order_id", "=", crmOrderId).execute();
+  if (snapshot.items.length === 0) return;
+  const known = new Set(snapshot.items.map((item) => item.id));
+  // Parents first. An item whose parent was voided is left out with it.
+  const items = [...snapshot.items].sort((a, b) => a.depth - b.depth);
+  const idBySource = new Map<string, string>();
+  for (const item of items) {
+    if (item.parentId && (!known.has(item.parentId) || !idBySource.has(item.parentId))) continue;
+    const row = await trx
+      .insertInto("crm_order_items")
+      .values({
+        crm_order_id: crmOrderId,
+        parent_id: item.parentId ? idBySource.get(item.parentId)! : null,
+        source_item_id: item.id,
+        dish_id: item.dishId,
+        customization_option_id: item.customizationOptionId,
+        depth: item.parentId ? Math.max(1, item.depth) : 0,
+        name: item.name.slice(0, 200),
+        qty: item.qty,
+        unit_price: item.unitPrice,
+        line_total: item.lineTotal,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    idBySource.set(item.id, row.id);
+  }
+}
+
+/** Recommendations shown to this customer shortly before the order, whose dish they then bought. */
+async function markPurchasedImpressions(trx: CrmTx, merchantId: string, customerId: string, snapshot: OrderSnapshot) {
+  const topLevel = snapshot.items.filter((item) => item.depth === 0 || !item.parentId);
+  if (topLevel.length === 0) return;
+  const revenue = new Map<string, number>();
+  for (const item of snapshot.items) {
+    const root = rootOf(item.id, snapshot.items);
+    if (root) revenue.set(root.dishId, (revenue.get(root.dishId) ?? 0) + item.lineTotal);
+  }
+  const since = new Date(snapshot.orderedAt.getTime() - 3 * 60 * 60 * 1000);
+  const impressions = await trx
+    .selectFrom("crm_offer_impressions")
+    .select(["id", "dish_id"])
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("shown_at", ">=", since)
+    .where("shown_at", "<=", snapshot.orderedAt)
+    .where("outcome", "in", ["shown", "accepted"])
+    .where("dish_id", "in", topLevel.map((item) => item.dishId))
+    .execute();
+  const seen = new Set<string>();
+  for (const impression of impressions) {
+    // One sale is credited to one impression of that dish.
+    if (seen.has(impression.dish_id)) continue;
+    seen.add(impression.dish_id);
+    await trx
+      .updateTable("crm_offer_impressions")
+      .set({
+        outcome: "purchased",
+        outcome_at: snapshot.orderedAt,
+        source_order_id: snapshot.orderId,
+        added_revenue: revenue.get(impression.dish_id) ?? 0,
+      })
+      .where("id", "=", impression.id)
+      .execute();
+  }
+}
+
+function rootOf(id: string, items: OrderSnapshot["items"]) {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  let current = byId.get(id);
+  for (let hop = 0; current?.parentId && hop < 20; hop++) current = byId.get(current.parentId);
+  return current;
+}
+
+export interface CustomerOrder {
+  id: string;
+  orderNo: string;
+  source: string;
+  channel: string;
+  status: string;
+  grandTotal: number;
+  refundedAmount: number;
+  pointsEarned: number;
+  orderedAt: Date;
+  items: { name: string; qty: number; options: string[] }[];
+}
+
+export async function listCustomerOrders(db: CrmConn, merchantId: string, customerId: string, limit = 20): Promise<CustomerOrder[]> {
+  const orders = await db
+    .selectFrom("crm_orders")
+    .selectAll()
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .orderBy("ordered_at", "desc")
+    .limit(limit)
+    .execute();
+  if (orders.length === 0) return [];
+  const items = await db
+    .selectFrom("crm_order_items")
+    .select(["id", "crm_order_id", "parent_id", "name", "qty", "depth"])
+    .where("crm_order_id", "in", orders.map((order) => order.id))
+    .orderBy("depth")
+    .execute();
+  return orders.map((order) => {
+    const mine = items.filter((item) => item.crm_order_id === order.id);
+    const tops = mine.filter((item) => item.depth === 0);
+    return {
+      id: order.id,
+      orderNo: order.order_no,
+      source: order.source,
+      channel: order.channel,
+      status: order.status,
+      grandTotal: toInt(order.grand_total),
+      refundedAmount: toInt(order.refunded_amount),
+      pointsEarned: order.points_earned,
+      orderedAt: order.ordered_at,
+      items: tops.map((top) => ({
+        name: top.name,
+        qty: top.qty,
+        options: descendants(top.id, mine).map((item) => item.name),
+      })),
+    };
+  });
+}
+
+function descendants<T extends { id: string; parent_id: string | null }>(id: string, items: T[]): T[] {
+  const children = items.filter((item) => item.parent_id === id);
+  return children.flatMap((child) => [child, ...descendants(child.id, items)]);
+}
+
