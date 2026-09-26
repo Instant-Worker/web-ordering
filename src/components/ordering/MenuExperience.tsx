@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
+import { AnimatedRupiah, useExit } from "./motion";
 import { DishAddControl, LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
@@ -113,8 +114,8 @@ export function MenuExperience() {
           <p className="menu-results__count">{copy.searchResults(searchResults.length)}</p>
           {searchResults.length ? (
             <div className="dish-list">
-              {searchResults.map((menuItem) => (
-                <DishRow key={menuItem.id} menu={menu} menuItem={menuItem} onOpen={openItem} />
+              {searchResults.map((menuItem, index) => (
+                <DishRow key={menuItem.id} menu={menu} menuItem={menuItem} onOpen={openItem} index={index} />
               ))}
             </div>
           ) : (
@@ -144,7 +145,7 @@ export function MenuExperience() {
               </div>
               <div className="featured-rail">
                 {featured.map((menuItem, index) => (
-                  <article className="featured-card" key={menuItem.id}>
+                  <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
                     <button className="featured-card__open" type="button" onClick={() => openItem(menuItem)} aria-label={copy.openDish(menuItem.name)}>
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
                       <span className="featured-card__copy">
@@ -186,7 +187,7 @@ export function MenuExperience() {
               {copy.cartItems(cartQuantity)}
             </span>
             <strong>{copy.viewCart}</strong>
-            <span className="cart-bar__total">{formatIdr(cartTotal)}</span>
+            <span className="cart-bar__total"><AnimatedRupiah value={cartTotal} /></span>
           </button>
         </div>
       ) : null}
@@ -255,7 +256,7 @@ function CategoryRail({ sections }: { sections: { category: MenuCategory }[] }) 
   );
 }
 
-function DishRow({ menu, menuItem, onOpen }: { menu: MenuSnapshot; menuItem: MenuItem; onOpen: (menuItem: MenuItem) => void }) {
+function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuItem: MenuItem; onOpen: (menuItem: MenuItem) => void; index?: number }) {
   const { cart, copy } = useOrder();
   const quantity = getMenuItemQuantity(cart.lines, menuItem.id);
   const className = [
@@ -266,7 +267,7 @@ function DishRow({ menu, menuItem, onOpen }: { menu: MenuSnapshot; menuItem: Men
   ].filter(Boolean).join(" ");
 
   return (
-    <article className={className}>
+    <article className={className} style={index === undefined ? undefined : ({ "--i": Math.min(index, 8) } as CSSProperties)}>
       <button className="dish-row__open" type="button" onClick={() => onOpen(menuItem)} aria-label={copy.openDish(menuItem.name)}>
         <span className="dish-row__copy">
           <strong>{menuItem.name}</strong>
@@ -292,11 +293,12 @@ function DishRow({ menu, menuItem, onOpen }: { menu: MenuSnapshot; menuItem: Men
 
 function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem: MenuItem) => void }) {
   const { cart, copy, clearLastAdded } = useOrder();
+  const { closing, close } = useExit(clearLastAdded, 180);
   const [suggestion] = getPairingSuggestions(menu, cart.lines, { limit: 1, includeFeatured: false });
   if (!suggestion) return null;
 
   return (
-    <aside className="pairing-nudge" aria-label={copy.pairingTitle}>
+    <aside className={closing ? "pairing-nudge pairing-nudge--closing" : "pairing-nudge"} aria-label={copy.pairingTitle}>
       <button className="pairing-nudge__open" type="button" onClick={() => onOpen(suggestion)} aria-label={copy.openDish(suggestion.name)}>
         <PreviewArtwork menuItem={suggestion} variant="compact" />
         <span>
@@ -306,7 +308,7 @@ function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem:
         </span>
       </button>
       <DishAddControl menu={menu} menuItem={suggestion} onCustomize={onOpen} />
-      <button className="pairing-nudge__close" type="button" onClick={clearLastAdded} aria-label={copy.dismiss}>
+      <button className="pairing-nudge__close" type="button" onClick={close} aria-label={copy.dismiss}>
         <X size={16} aria-hidden="true" />
       </button>
     </aside>

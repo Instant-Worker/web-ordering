@@ -10,6 +10,7 @@ import {
 import type { MenuItem, MenuSnapshot } from "@/types/ordering";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
+import { flyToCart, useExit } from "./motion";
 import { useOrder } from "./OrderProvider";
 
 export function ItemSheet({
@@ -38,13 +39,19 @@ export function ItemSheet({
     item.priceRupiah +
     selectedModifierOptions.reduce((total, option) => total + option.priceDeltaRupiah, 0);
 
+  const { closing, close } = useExit(onClose, 220);
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+
   useEffect(() => {
     closeButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") closeRef.current();
     }
 
     window.addEventListener("keydown", closeOnEscape);
@@ -52,7 +59,7 @@ export function ItemSheet({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", closeOnEscape);
     };
-  }, [onClose]);
+  }, []);
 
   function selectOption(groupId: string, optionId: string, maxSelections: number) {
     setSelectionsByGroup((current) => {
@@ -67,7 +74,8 @@ export function ItemSheet({
     setErrors((current) => ({ ...current, [groupId]: "" }));
   }
 
-  function addItem() {
+  function addItem(event: React.MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget;
     const nextErrors = validateModifierSelections(item, selectionsByGroup);
     setErrors(nextErrors);
 
@@ -88,7 +96,8 @@ export function ItemSheet({
       note: note.trim(),
     });
     showToast(copy.addedToCart(item.name));
-    onClose();
+    flyToCart(button, item.imageSrc);
+    close();
   }
 
   function selectionHint(min: number, max: number, selectedCount: number) {
@@ -97,10 +106,10 @@ export function ItemSheet({
   }
 
   return (
-    <div className="sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="item-sheet" role="dialog" aria-modal="true" aria-labelledby="item-sheet-title">
+    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onMouseDown={(event) => event.target === event.currentTarget && close()}>
+      <section className={closing ? "item-sheet item-sheet--closing" : "item-sheet"} role="dialog" aria-modal="true" aria-labelledby="item-sheet-title">
         <div className="item-sheet__scroll">
-          <button ref={closeButtonRef} className="icon-button item-sheet__close" type="button" onClick={onClose} aria-label={copy.closeDish}>
+          <button ref={closeButtonRef} className="icon-button item-sheet__close" type="button" onClick={close} aria-label={copy.closeDish}>
             <X size={21} aria-hidden="true" />
           </button>
           {item.hasDishPhoto ? (
