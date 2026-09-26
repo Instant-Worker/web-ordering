@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
+import { easeOutCubic, motionDuration, motionEasing, prefersReducedMotion } from "@/lib/motion";
 
-export function prefersReducedMotion() {
-  return typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+export { prefersReducedMotion };
 
 /**
  * Flies a small copy of the dish photo from the button that added it to the
@@ -40,7 +39,7 @@ export function flyToCart(from: HTMLElement, imageSrc: string) {
       { transform: `translate(${dx * 0.35}px, ${lift}px) scale(1.05)`, opacity: 1, offset: 0.35 },
       { transform: `translate(${dx}px, ${dy}px) scale(0.35)`, opacity: 0.6 },
     ],
-    { duration: 620, easing: "cubic-bezier(.45,.05,.35,1)" },
+    { duration: motionDuration.travel, easing: motionEasing.travel },
   );
   animation.onfinish = () => dot.remove();
   animation.oncancel = () => dot.remove();
@@ -62,11 +61,11 @@ export function AnimatedRupiah({ value }: { value: number }) {
       return () => window.cancelAnimationFrame(frame);
     }
     const startedAt = performance.now();
-    const duration = 420;
+    const duration = motionDuration.slow;
     let frame = 0;
     const step = (now: number) => {
       const progress = Math.min(1, (now - startedAt) / duration);
-      const eased = 1 - Math.pow(1 - progress, 3);
+      const eased = easeOutCubic(progress);
       const next = Math.round(from + (value - from) * eased);
       shownRef.current = next;
       setShown(next);
@@ -83,7 +82,7 @@ export function AnimatedRupiah({ value }: { value: number }) {
  * Keeps a closing element mounted long enough to play its exit animation.
  * Returns `closing` for the class name and `close` to start it.
  */
-export function useExit(onDone: () => void, duration = 200) {
+export function useExit(onDone: () => void, duration: number = motionDuration.base) {
   const [closing, setClosing] = useState(false);
   const doneRef = useRef(onDone);
   useEffect(() => {

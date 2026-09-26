@@ -7,9 +7,6 @@
   --focus: #1667d9;
   --danger: #b42318;
   --success: #18794e;
-  --motion-press: 120ms;
-  --motion-fast: 180ms;
-  --motion-sheet: 280ms;
 }
 
 * {
@@ -42,7 +39,7 @@ button {
 }
 
 button:not(:disabled) {
-  transition: transform var(--motion-press) ease, box-shadow var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+  transition: transform var(--motion-press) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
 
 button:not(:disabled):active {
@@ -114,7 +111,7 @@ p {
   gap: 10px;
   font-weight: 800;
   cursor: pointer;
-  transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  transition: transform var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .primary-button {
@@ -276,7 +273,7 @@ p {
   border-radius: 999px;
   color: var(--tenant-muted-ink);
   text-align: center;
-  transition: color 220ms ease;
+  transition: color var(--motion-base) var(--ease-standard);
 }
 
 /* The dark thumb slides between ID and EN. */
@@ -289,7 +286,7 @@ p {
   content: "";
   border-radius: 999px;
   background: var(--tenant-primary-strong);
-  transition: transform 280ms cubic-bezier(.3,.9,.3,1.15);
+  transition: transform var(--motion-emphasis) var(--ease-pop);
 }
 
 .language-toggle[data-locale="en"]::before {
@@ -345,12 +342,12 @@ button.service-chip::after {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  animation: chip-swap 260ms cubic-bezier(.2,.85,.25,1);
+  animation: chip-swap var(--motion-base) var(--ease-enter);
 }
 
 .service-chip__swap {
   opacity: 0.7;
-  transition: transform 300ms ease;
+  transition: transform var(--motion-emphasis) var(--ease-standard);
 }
 
 button.service-chip:active .service-chip__swap {
@@ -442,7 +439,7 @@ button.service-chip:active .service-chip__swap {
   font-size: 0.86rem;
   font-weight: 750;
   cursor: pointer;
-  transition: color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+  transition: color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
 
 .category-pill:hover { color: var(--tenant-ink); }
@@ -457,7 +454,7 @@ button.service-chip:active .service-chip__swap {
   border-radius: 3px 3px 0 0;
   background: var(--tenant-primary);
   transform: scaleX(0);
-  transition: transform 260ms cubic-bezier(.3,.9,.3,1);
+  transition: transform var(--motion-base) var(--ease-enter);
 }
 
 .category-pill--active {
@@ -500,7 +497,7 @@ button.service-chip:active .service-chip__swap {
   color: #8b837c;
   background: transparent;
   cursor: pointer;
-  transition: color var(--motion-fast) ease;
+  transition: color var(--motion-fast) var(--ease-standard);
 }
 
 .motion-toggle:hover {
@@ -747,7 +744,7 @@ button.service-chip:active .service-chip__swap {
   color: white;
   background: var(--tenant-primary-strong);
   box-shadow: 0 6px 16px color-mix(in srgb, var(--tenant-primary-strong) 30%, transparent);
-  animation: stepper-in 200ms ease-out;
+  animation: stepper-in var(--motion-base) var(--ease-enter);
 }
 
 .dish-stepper button {
@@ -767,7 +764,7 @@ button.service-chip:active .service-chip__swap {
 
 .dish-stepper__count {
   display: block;
-  animation: count-pop 240ms cubic-bezier(.2,.9,.25,1.4);
+  animation: count-pop var(--motion-base) var(--ease-pop);
 }
 
 .dish-stepper > span {
@@ -787,7 +784,7 @@ button.service-chip:active .service-chip__swap {
 }
 
 .preview-artwork::before, .preview-artwork::after, .preview-artwork__ring, .preview-artwork__initials { display: none; }
-.preview-artwork > img { object-fit: cover; transition: transform 700ms cubic-bezier(.2,.75,.25,1), filter 300ms ease; }
+.preview-artwork > img { object-fit: cover; transition: transform var(--motion-travel) var(--ease-enter), filter var(--motion-emphasis) var(--ease-standard); }
 .preview-artwork__label { position: absolute; z-index: 2; right: 8px; bottom: 8px; padding: 4px 6px; border-radius: 999px; color: white; background: rgb(26 20 17 / 70%); font-size: .58rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
 .preview-artwork--compact .preview-artwork__label { display: none; }
 
@@ -912,6 +909,17 @@ button.service-chip:active .service-chip__swap {
   font-size: 0.86rem;
 }
 
+/* The empty-state icon lands first, then the words, so the eye goes to the way out. */
+.empty-state > svg {
+  color: var(--tenant-primary);
+  animation: motion-pop-in var(--motion-emphasis) var(--ease-pop) both;
+}
+
+.empty-state > :not(svg) {
+  animation: motion-rise-in var(--motion-emphasis) var(--ease-enter) both;
+  animation-delay: calc(var(--motion-stagger) * 2);
+}
+
 .cart-bar-wrap {
   position: fixed;
   display: grid;
@@ -949,7 +957,7 @@ button.service-chip:active .service-chip__swap {
   align-items: center;
   gap: 7px;
   font-size: 0.86rem;
-  animation: cart-bump 360ms cubic-bezier(.2,.9,.25,1.3);
+  animation: cart-bump var(--motion-emphasis) var(--ease-pop);
 }
 
 .cart-bar__total {
@@ -967,7 +975,7 @@ button.service-chip:active .service-chip__swap {
   border-radius: 16px;
   background: white;
   box-shadow: 0 10px 28px rgb(49 36 27 / 14%);
-  animation: nudge-in 260ms cubic-bezier(.2,.85,.25,1);
+  animation: nudge-in var(--motion-base) var(--ease-enter);
 }
 
 .pairing-nudge__open {
@@ -1040,7 +1048,7 @@ button.service-chip:active .service-chip__swap {
   align-items: flex-end;
   justify-content: center;
   background: rgb(20 17 15 / 68%);
-  animation: fade-in var(--motion-fast) ease-out;
+  animation: fade-in var(--motion-fast) var(--ease-enter);
 }
 
 .item-sheet,
@@ -1050,7 +1058,7 @@ button.service-chip:active .service-chip__swap {
   border-radius: 26px 26px 0 0;
   background: white;
   box-shadow: 0 -24px 70px rgb(20 17 15 / 24%);
-  animation: sheet-in var(--motion-sheet) cubic-bezier(0.2, 0.82, 0.24, 1);
+  animation: sheet-in var(--motion-emphasis) var(--ease-enter);
 }
 
 .item-sheet {
@@ -1485,7 +1493,13 @@ button.service-chip:active .service-chip__swap {
   border-radius: 0 0 22px 22px;
 }
 
-.empty-state--cart .secondary-button {
+.empty-state--checkout {
+  margin: 0;
+  border: 0;
+}
+
+.empty-state--cart .secondary-button,
+.empty-state--checkout .secondary-button {
   margin-top: 10px;
 }
 
@@ -1754,21 +1768,21 @@ button.service-chip:active .service-chip__swap {
 .payment-demo--va button { min-height: 36px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--tenant-primary); border-radius: 10px; color: var(--tenant-primary-strong); background: white; font-weight: 750; cursor: pointer; }
 .payment-sheet__disclaimer { margin: 8px auto 16px !important; font-size: .73rem; }
 
-.order-toast { position: fixed; z-index: 250; left: 50%; top: max(12px, env(safe-area-inset-top)); width: min(calc(100% - 32px), 455px); padding: 13px 13px 13px 15px; display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; border: 1px solid #c7e7d4; border-radius: 15px; color: #145c38; background: #f4fff8; box-shadow: 0 16px 35px rgb(29 57 40 / 17%); font-size: .88rem; font-weight: 750; animation: toast-in 280ms cubic-bezier(.2,.85,.25,1); transform: translateX(-50%); }
+.order-toast { position: fixed; z-index: 250; left: 50%; top: max(12px, env(safe-area-inset-top)); width: min(calc(100% - 32px), 455px); padding: 13px 13px 13px 15px; display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; border: 1px solid #c7e7d4; border-radius: 15px; color: #145c38; background: #f4fff8; box-shadow: 0 16px 35px rgb(29 57 40 / 17%); font-size: .88rem; font-weight: 750; animation: toast-in var(--motion-emphasis) var(--ease-enter); transform: translateX(-50%); }
 .order-toast button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; color: inherit; background: transparent; cursor: pointer; }
 .order-toast button:hover { background: #dff4e6; }
 
 .route-curtain { position: fixed; z-index: 300; inset: 0; pointer-events: none; display: grid; place-items: center; overflow: hidden; color: #f5e9df; background: #211914; box-shadow: 0 -18px 44px rgb(24 16 12 / 24%); transform: translateY(101%); will-change: transform; }
 .route-curtain__rule { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, transparent 0 12%, #b96c45 34%, #e7b18f 50%, #b96c45 66%, transparent 88%); }
 .route-curtain__mark { width: 58px; height: 58px; display: grid; place-items: center; border: 1px solid rgb(232 187 158 / 36%); border-radius: 50%; font-family: var(--font-display), Georgia, serif; font-size: 1.75rem; font-weight: 700; opacity: 0; transform: translateY(8px) scale(.96); }
-html[data-route-transition="leaving"] .route-curtain { animation: route-cover 180ms cubic-bezier(.32,.72,.28,1) forwards; }
-html[data-route-transition="leaving"] .route-curtain__mark { animation: route-mark-in 160ms 55ms ease-out forwards; }
-html[data-route-transition="entering"] .route-curtain { transform: translateY(0); animation: route-reveal 420ms cubic-bezier(.68,0,.22,1) forwards; }
-html[data-route-transition="entering"] .route-curtain__mark { opacity: 1; transform: translateY(0) scale(1); animation: route-mark-out 230ms 35ms ease-in forwards; }
-html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacity: .94; transform: scale(.997); transition: opacity 140ms ease, transform 140ms ease; }
+html[data-route-transition="leaving"] .route-curtain { animation: route-cover var(--motion-fast) var(--ease-exit) forwards; }
+html[data-route-transition="leaving"] .route-curtain__mark { animation: route-mark-in var(--motion-fast) var(--motion-stagger) var(--ease-enter) forwards; }
+html[data-route-transition="entering"] .route-curtain { transform: translateY(0); animation: route-reveal var(--motion-slow) var(--ease-travel) forwards; }
+html[data-route-transition="entering"] .route-curtain__mark { opacity: 1; transform: translateY(0) scale(1); animation: route-mark-out var(--motion-base) var(--motion-stagger) var(--ease-exit) forwards; }
+html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacity: .94; transform: scale(.997); transition: opacity var(--motion-press) var(--ease-exit), transform var(--motion-press) var(--ease-exit); }
 
 .success-screen { min-height: 100dvh; padding: max(80px, env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle at top, #f9e4d6, transparent 42%), #fffdfb; }
-.success-screen__seal { width: 92px; height: 92px; margin-bottom: 24px; display: grid; place-items: center; border-radius: 30px; color: var(--success); background: #e6f6ed; animation: seal-in 500ms cubic-bezier(.2,.9,.25,1) both; }
+.success-screen__seal { width: 92px; height: 92px; margin-bottom: 24px; display: grid; place-items: center; border-radius: 30px; color: var(--success); background: #e6f6ed; animation: seal-in var(--motion-slow) var(--ease-pop) both; }
 .success-screen h1 { margin-top: 8px; font-family: var(--font-display), Georgia, serif; font-size: clamp(2rem, 9vw, 3rem); line-height: 1; letter-spacing: -.05em; }
 .success-screen__lead { max-width: 360px; margin-top: 14px; color: var(--tenant-muted-ink); line-height: 1.5; }
 .success-card { width: min(100%, 440px); margin: 26px 0; padding: 5px 18px; border: 1px solid #ebe4dd; border-radius: 20px; text-align: left; background: white; box-shadow: var(--shadow-soft); }
@@ -1817,27 +1831,27 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 
 .menu-header,
 .menu-sticky {
-  animation: fade-in-soft 320ms ease-out both;
+  animation: fade-in-soft var(--motion-emphasis) var(--ease-enter) both;
 }
 
 .featured-section__heading,
 .featured-card {
-  animation: rise-in 420ms cubic-bezier(.2,.8,.25,1) both;
-  animation-delay: calc(var(--i, 0) * 70ms + 80ms);
+  animation: rise-in var(--motion-slow) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 2 + var(--motion-stagger) * 2);
 }
 
 .menu-results .dish-row {
-  animation: rise-in 300ms cubic-bezier(.2,.8,.25,1) both;
-  animation-delay: calc(var(--i, 0) * 35ms);
+  animation: rise-in var(--motion-emphasis) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger));
 }
 
 .dish-row--in-cart::before {
   transform-origin: center;
-  animation: bar-grow 260ms cubic-bezier(.2,.85,.25,1);
+  animation: bar-grow var(--motion-base) var(--ease-enter);
 }
 
 .cart-bar-wrap {
-  animation: dock-in 340ms cubic-bezier(.2,.85,.25,1.1);
+  animation: dock-in var(--motion-emphasis) var(--ease-enter);
 }
 
 .fly-to-cart {
@@ -1857,59 +1871,59 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 }
 
 .sheet-backdrop--closing {
-  animation: fade-out 220ms ease-in forwards;
+  animation: fade-out var(--motion-base) var(--ease-exit) forwards;
 }
 
 .item-sheet--closing {
-  animation: sheet-out 220ms cubic-bezier(.4,0,.7,.2) forwards;
+  animation: sheet-out var(--motion-base) var(--ease-exit) forwards;
 }
 
 .item-sheet .preview-artwork--hero > img {
-  animation: hero-settle 700ms cubic-bezier(.2,.8,.25,1);
+  animation: hero-settle var(--motion-travel) var(--ease-enter);
 }
 
 .item-sheet__header,
 .item-sheet__description,
 .item-sheet .modifier-group,
 .item-sheet .note-field {
-  animation: rise-in 360ms cubic-bezier(.2,.8,.25,1) both;
-  animation-delay: 90ms;
+  animation: rise-in var(--motion-emphasis) var(--ease-enter) both;
+  animation-delay: calc(var(--motion-stagger) * 2);
 }
 
 .pairing-nudge--closing {
-  animation: nudge-out 180ms ease-in forwards;
+  animation: nudge-out var(--motion-fast) var(--ease-exit) forwards;
 }
 
 .pairing-card {
-  animation: rise-in 380ms cubic-bezier(.2,.8,.25,1) both;
-  animation-delay: calc(var(--i, 0) * 60ms + 120ms);
+  animation: rise-in var(--motion-emphasis) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 1.5 + var(--motion-stagger) * 3);
 }
 
 .cart-line {
   overflow: hidden;
-  animation: rise-in 360ms cubic-bezier(.2,.8,.25,1) both;
-  animation-delay: calc(var(--i, 0) * 50ms);
+  animation: rise-in var(--motion-emphasis) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger));
 }
 
 .cart-line--removing {
-  animation: line-out 240ms ease-in forwards;
+  animation: line-out var(--motion-base) var(--ease-exit) forwards;
 }
 
 .cart-paper,
 .cart-summary,
 .checkout-section,
 .success-card div {
-  animation: rise-in 400ms cubic-bezier(.2,.8,.25,1) both;
+  animation: rise-in var(--motion-slow) var(--ease-enter) both;
 }
 
-.cart-summary { animation-delay: 120ms; }
-.checkout-section + .checkout-section { animation-delay: 110ms; }
-.success-card div:nth-child(1) { animation-delay: 260ms; }
-.success-card div:nth-child(2) { animation-delay: 330ms; }
-.success-card div:nth-child(3) { animation-delay: 400ms; }
+.cart-summary { animation-delay: calc(var(--motion-stagger) * 3); }
+.checkout-section + .checkout-section { animation-delay: calc(var(--motion-stagger) * 3); }
+.success-card div:nth-child(1) { animation-delay: calc(var(--motion-stagger) * 6); }
+.success-card div:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 8); }
+.success-card div:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 10); }
 
 .payment-option {
-  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease, transform 160ms ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-pop);
 }
 
 .payment-option:has(input:checked) {
@@ -1918,8 +1932,8 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 
 .checkout-dock,
 .payment-dock {
-  animation: dock-in 360ms cubic-bezier(.2,.85,.25,1.1) both;
-  animation-delay: 150ms;
+  animation: dock-in var(--motion-emphasis) var(--ease-enter) both;
+  animation-delay: calc(var(--motion-stagger) * 4);
 }
 
 /* Rows fade up as they scroll in, where the browser supports scroll-driven animation. */
@@ -1971,17 +1985,8 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   }
 }
 
+/* The shared reduced-motion rule lives in motion.css. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-delay: 0s !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-
   .route-curtain {
     display: none;
   }

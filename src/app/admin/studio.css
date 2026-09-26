@@ -29,10 +29,11 @@
   --studio-shadow-sm: 0 1px 2px rgb(29 28 26 / 6%);
   --studio-shadow-md: 0 6px 18px -8px rgb(29 28 26 / 22%), 0 1px 2px rgb(29 28 26 / 6%);
   --studio-shadow-lg: 0 18px 40px -16px rgb(29 28 26 / 30%);
-  --studio-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --studio-fast: 160ms;
-  --studio-medium: 280ms;
-  --studio-slow: 480ms;
+  /* Studio's names for the shared motion tokens in motion.css (docs/MOTION.md). */
+  --studio-ease: var(--ease-enter);
+  --studio-fast: var(--motion-fast);
+  --studio-medium: var(--motion-base);
+  --studio-slow: var(--motion-slow);
 
   min-height: 100vh;
   background: var(--studio-bg);
@@ -44,7 +45,7 @@
 .admin a {
   color: var(--studio-primary);
   text-underline-offset: 3px;
-  transition: color var(--studio-fast) ease;
+  transition: color var(--studio-fast) var(--ease-standard);
 }
 
 .admin a:hover {
@@ -187,8 +188,8 @@
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background var(--studio-fast) ease,
-    color var(--studio-fast) ease,
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
     transform var(--studio-fast) var(--studio-ease);
 }
 
@@ -237,11 +238,11 @@
   animation: studio-rise var(--studio-slow) var(--studio-ease) both;
 }
 
-.studio-page > :nth-child(2) { animation-delay: 40ms; }
-.studio-page > :nth-child(3) { animation-delay: 80ms; }
-.studio-page > :nth-child(4) { animation-delay: 120ms; }
-.studio-page > :nth-child(5) { animation-delay: 160ms; }
-.studio-page > :nth-child(n + 6) { animation-delay: 200ms; }
+.studio-page > :nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-page > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-page > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-page > :nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+.studio-page > :nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 5); }
 
 .studio-page-head {
   display: flex;
@@ -343,7 +344,7 @@
   transition:
     transform var(--studio-medium) var(--studio-ease),
     box-shadow var(--studio-medium) var(--studio-ease),
-    border-color var(--studio-fast) ease;
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 a.studio-card:hover,
@@ -405,7 +406,7 @@ a.studio-card:hover,
 
 .studio-dot[data-live="true"] {
   box-shadow: 0 0 0 0 currentColor;
-  animation: studio-pulse 2.2s ease-out infinite;
+  animation: studio-pulse var(--motion-ambient) var(--ease-enter) infinite;
 }
 
 /* ---------------------------------------------------------------- buttons */
@@ -424,10 +425,10 @@ a.studio-card:hover,
   font-weight: 650;
   box-shadow: 0 1px 0 rgb(255 255 255 / 18%) inset, var(--studio-shadow-sm);
   transition:
-    background var(--studio-fast) ease,
+    background var(--studio-fast) var(--ease-standard),
     transform var(--studio-fast) var(--studio-ease),
-    box-shadow var(--studio-fast) ease,
-    opacity var(--studio-fast) ease;
+    box-shadow var(--studio-fast) var(--ease-standard),
+    opacity var(--studio-fast) var(--ease-standard);
 }
 
 .admin-button:hover:not(:disabled) {
@@ -452,7 +453,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: studio-spin 700ms linear infinite;
+  animation: studio-spin var(--motion-travel) linear infinite;
 }
 
 .admin-button-quiet {
@@ -496,8 +497,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   color: inherit;
   font: inherit;
   transition:
-    border-color var(--studio-fast) ease,
-    box-shadow var(--studio-fast) ease;
+    border-color var(--studio-fast) var(--ease-standard),
+    box-shadow var(--studio-fast) var(--ease-standard);
 }
 
 .admin-form textarea {
@@ -539,7 +540,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 }
 
 .admin-error:not(:empty) {
-  animation: studio-shake 360ms var(--studio-ease);
+  animation: studio-shake var(--motion-emphasis) var(--studio-ease);
 }
 
 /* A setting row: label and help on the left, the control on the right, and where its value comes from. */
@@ -549,7 +550,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   gap: 8px 20px;
   padding: 14px 0;
   border-top: 1px solid var(--studio-border);
-  transition: background var(--studio-medium) ease;
+  transition: background var(--studio-medium) var(--ease-standard);
 }
 
 .studio-setting:first-of-type {
@@ -704,9 +705,9 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   font-weight: 600;
   font-size: 0.9rem;
   transition:
-    background var(--studio-fast) ease,
-    color var(--studio-fast) ease,
-    box-shadow var(--studio-fast) ease;
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
+    box-shadow var(--studio-fast) var(--ease-standard);
 }
 
 .studio-segments input:checked + span {
@@ -729,9 +730,9 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: var(--studio-radius-sm);
   background: var(--studio-surface);
   transition:
-    border-color var(--studio-medium) ease,
-    background var(--studio-medium) ease,
-    opacity var(--studio-medium) ease;
+    border-color var(--studio-medium) var(--ease-standard),
+    background var(--studio-medium) var(--ease-standard),
+    opacity var(--studio-medium) var(--ease-standard);
 }
 
 .studio-channel:has(.studio-switch input:not(:checked)) {
@@ -745,7 +746,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 .studio-channel-body {
   display: grid;
   gap: 12px;
-  transition: opacity var(--studio-medium) ease;
+  transition: opacity var(--studio-medium) var(--ease-standard);
 }
 
 /* ---------------------------------------------------------------- week hours */
@@ -872,8 +873,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background var(--studio-fast) ease,
-    border-color var(--studio-fast) ease;
+    background var(--studio-fast) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 .admin .studio-anchor-nav a:hover {
@@ -899,8 +900,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: var(--studio-radius-sm);
   background: var(--studio-surface);
   transition:
-    opacity var(--studio-medium) ease,
-    border-color var(--studio-fast) ease;
+    opacity var(--studio-medium) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 .studio-table[data-active="false"] {
@@ -925,7 +926,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: 8px;
   background: linear-gradient(90deg, var(--studio-sunken) 25%, #f8f6f2 45%, var(--studio-sunken) 65%);
   background-size: 300% 100%;
-  animation: studio-shimmer 1.4s ease-in-out infinite;
+  animation: studio-shimmer var(--motion-ambient) var(--ease-standard) infinite;
 }
 
 .studio-skeleton > span:nth-child(1) { width: 40%; height: 28px; }
@@ -1115,8 +1116,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 
 .studio-sticky-save {
   transition:
-    border-color var(--studio-medium) ease,
-    box-shadow var(--studio-medium) ease,
+    border-color var(--studio-medium) var(--ease-standard),
+    box-shadow var(--studio-medium) var(--ease-standard),
     transform var(--studio-medium) var(--studio-ease);
 }
 
@@ -1177,8 +1178,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border-radius: var(--studio-radius-sm);
   cursor: pointer;
   transition:
-    border-color var(--studio-fast) ease,
-    background var(--studio-fast) ease;
+    border-color var(--studio-fast) var(--ease-standard),
+    background var(--studio-fast) var(--ease-standard);
 }
 
 .studio-choice:hover {
@@ -1284,16 +1285,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   to { background-position: 0 0; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .admin *,
-  .admin *::before,
-  .admin *::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    animation-delay: 0ms !important;
-    transition-duration: 1ms !important;
-  }
-}
+/* Reduced motion is handled for every service in motion.css. */
 
 /* ---------------------------------------------------------------- late fixes */
 
@@ -1321,4 +1313,458 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   display: grid;
   gap: 6px;
   font-weight: 650;
+}
+
+/* ---------------------------------------------------------------- payments and charges */
+
+.studio-callout {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border-radius: var(--studio-radius);
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 30%, var(--studio-border));
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 550;
+}
+
+.studio-pay-merchant {
+  display: grid;
+  gap: 18px;
+}
+
+.studio-pay-group {
+  display: grid;
+  gap: 6px;
+}
+
+.studio-pay-group legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.studio-pay-method {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  transition:
+    background var(--studio-medium) var(--ease-standard),
+    border-color var(--studio-medium) var(--ease-standard);
+}
+
+.studio-pay-method:has(> .studio-switch input:checked) {
+  border-color: color-mix(in srgb, var(--studio-primary) 35%, var(--studio-border));
+  background: color-mix(in srgb, var(--studio-primary-soft) 45%, var(--studio-surface));
+}
+
+.studio-fee summary,
+.studio-rule-edit summary,
+.studio-add summary,
+.studio-store-charges summary {
+  cursor: pointer;
+  color: var(--studio-primary);
+  font-weight: 600;
+  list-style: none;
+}
+
+.studio-fee summary::-webkit-details-marker,
+.studio-rule-edit summary::-webkit-details-marker,
+.studio-add summary::-webkit-details-marker,
+.studio-store-charges summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-fee summary::after,
+.studio-rule-edit summary::after,
+.studio-store-charges summary::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-3px) rotate(45deg);
+  transition: transform var(--studio-medium) var(--studio-ease);
+}
+
+.studio-fee[open] summary::after,
+.studio-rule-edit[open] summary::after,
+.studio-store-charges[open] summary::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+
+details[open] > :not(summary) {
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-fee {
+  flex-basis: 100%;
+}
+
+@media (min-width: 720px) {
+  .studio-fee {
+    flex-basis: auto;
+  }
+}
+
+.studio-fee-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.studio-fee-fields label:not(.studio-switch) {
+  display: grid;
+  gap: 4px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.studio-fee-fields input:not([type="checkbox"]) {
+  width: 110px;
+}
+
+.studio-pay-stores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+}
+
+.studio-pay-store-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-pay-store-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.studio-store-charges summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--studio-ink);
+}
+
+.studio-pay-store {
+  display: grid;
+  gap: 12px;
+}
+
+.studio-fade {
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-pay-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-pay-row {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  transition: background var(--studio-medium) var(--ease-standard);
+}
+
+.studio-pay-row[data-enabled="false"] {
+  background: var(--studio-sunken);
+}
+
+.studio-pay-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-pay-row-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-pay-row-body fieldset {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-pay-row-body label:not(.studio-check-chip) {
+  display: grid;
+  gap: 4px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.studio-pay-row-body input {
+  min-width: 0;
+  width: 100%;
+}
+
+.studio-check-chip {
+  position: relative;
+  cursor: pointer;
+}
+
+.studio-check-chip input {
+  position: absolute;
+  opacity: 0;
+}
+
+.studio-check-chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: 999px;
+  color: var(--studio-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  transition:
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
+}
+
+.studio-check-chip input:checked + span {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+}
+
+.studio-check-chip input:checked + span::before {
+  content: "✓";
+  margin-right: 6px;
+  animation: studio-pop var(--studio-medium) var(--studio-ease);
+}
+
+.studio-check-chip input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-order-buttons {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.studio-order-buttons .studio-inline-form {
+  gap: 4px;
+}
+
+.studio-order-buttons .admin-button {
+  min-width: 40px;
+  padding-inline: 10px;
+}
+
+.studio-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: flow;
+}
+
+.studio-flow li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: studio-rise var(--studio-medium) var(--studio-ease) both;
+}
+
+.studio-flow li:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-flow li:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-flow li:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-flow li:nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+.studio-flow li:nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 5); }
+
+.studio-flow li + li::before {
+  content: "→";
+  color: var(--studio-muted);
+}
+
+.studio-flow span {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--studio-sunken);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.studio-flow li[data-inactive="true"] span {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.studio-flow li[data-final="true"] span {
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+.studio-rules > li {
+  display: grid;
+  justify-content: stretch;
+}
+
+.studio-rules > li[data-inactive="true"] {
+  background: var(--studio-sunken);
+}
+
+.studio-rule-summary {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+}
+
+.studio-rule-summary > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-rule-summary p {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+}
+
+.studio-rule-step {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--studio-primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.studio-rule-edit,
+.studio-add {
+  display: grid;
+  gap: 12px;
+}
+
+.studio-add {
+  margin-top: 14px;
+}
+
+.studio-amount {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-store-charge {
+  margin: 0;
+}
+
+.studio-store-charge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-radius: var(--studio-radius-sm);
+  transition: background var(--studio-medium) var(--ease-standard);
+}
+
+.studio-store-charge-row[data-overridden="true"] {
+  background: var(--studio-accent-soft);
+}
+
+.studio-store-charge-row > strong {
+  flex: 1 0 100%;
+}
+
+.studio-store-charge-row .studio-input-unit input {
+  width: 110px;
+}
+
+.studio-receipts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.studio-receipt {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--studio-border-strong);
+  border-radius: var(--studio-radius-sm);
+  background:
+    radial-gradient(circle at 8px 0, transparent 6px, var(--studio-surface) 6.5px) top left / 16px 8px repeat-x,
+    var(--studio-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-receipt figcaption {
+  margin-bottom: 8px;
+  color: var(--studio-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.studio-receipt dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.studio-receipt dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  animation: studio-rise var(--studio-medium) var(--studio-ease) both;
+}
+
+.studio-receipt dl > div:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-receipt dl > div:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-receipt dl > div:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-receipt dl > div:nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
+
+.studio-receipt dd {
+  margin: 0;
+}
+
+.studio-receipt [data-inclusive="true"] {
+  color: var(--studio-muted);
+}
+
+.studio-receipt [data-total="true"] {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--studio-border);
+  font-weight: 750;
 }

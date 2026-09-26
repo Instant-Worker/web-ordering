@@ -9,7 +9,7 @@
 **Project:** Servana Order (Nostro Cafe theme)
 **Generated:** 2026-09-22 20:29:14
 **Category:** Restaurant/Food Service
-**Design Dials:** Variance 5/10 (Balanced / Modern) | Motion 3/10 (Subtle) | Density 6/10 (Standard)
+**Design Dials:** Variance 5/10 (Balanced / Modern) | Motion 6/10 (Informative, see docs/MOTION.md) | Density 6/10 (Standard)
 
 ---
 
@@ -187,17 +187,7 @@
 
 ## Motion
 
-**Scroll Reveal** (Subtle) — Trigger: scroll (viewport enter) | Duration: 300-400ms | Easing: `power1.out`
-
-```js
-gsap.from(el, { opacity: 0, y: 12, duration: 0.35, ease: 'power1.out', scrollTrigger: { trigger: el, start: 'top 90%', toggleActions: 'play none none reverse' } });
-```
-
-**Framework notes:** Requires the ScrollTrigger plugin registered once via gsap.registerPlugin(ScrollTrigger); Use matchMedia('(prefers-reduced-motion: reduce)') to skip non-essential motion and render the final state immediately
-
-- ✅ Keep the y offset small (8-16px) so it reads as a fade, not a slide
-- ❌ Don't reveal below-the-fold content needed for SEO/crawlers as invisible-by-default without a no-JS fallback
-- ⚡ toggleActions 'play none none reverse' avoids re-triggering on every scroll direction change
+Use the shared Servana motion tokens in `docs/MOTION.md` (`src/app/motion.css`). They replace the scroll-reveal snippet this file used to carry; the app does not use GSAP.
 
 ---
 
