@@ -1,4 +1,5 @@
 import { DRIVER_CONNECTIONS, isDriverConnection, type PrinterConnection, type PrinterDriver } from "@/lib/printing/bridge";
+import { printsKitchen, printsReceipts, type PrinterRole } from "@/lib/printing/roles";
 
 /**
  * The rules for a printer row, shared by Servana Studio and Servana Counter so both store identical rows.
@@ -15,7 +16,7 @@ export class PrinterRuleError extends Error {
   }
 }
 
-export type PrinterRole = "receipt" | "kitchen" | "label";
+export type { PrinterRole };
 
 export const CONNECTION_NAMES: Record<PrinterConnection, string> = {
   bluetooth: "Bluetooth",
@@ -60,21 +61,21 @@ export function checkPrinter(input: PrinterRuleInput): { connection: PrinterConn
   if (address && address.length > 100) throw new PrinterRuleError("Alamat printer terlalu panjang.", "address");
   if (input.paperWidthMm !== 58 && input.paperWidthMm !== 80) throw new PrinterRuleError("Lebar kertas 58 atau 80 mm.", "paperWidthMm");
   if (!Number.isInteger(input.copies) || input.copies < 1 || input.copies > 5) throw new PrinterRuleError("Jumlah salinan 1 sampai 5.", "copies");
-  if (input.opensDrawer && input.role !== "receipt") throw new PrinterRuleError("Laci kas hanya tersambung ke printer struk.", "opensDrawer");
+  if (input.opensDrawer && !printsReceipts(input.role)) throw new PrinterRuleError("Laci kas hanya tersambung ke printer struk.", "opensDrawer");
   if (connection !== "lan" && !input.onDevice) {
     throw new PrinterRuleError("Printer Bluetooth, USB dan bawaan dipakai lewat satu perangkat kasir. Pilih perangkatnya.", "deviceId");
   }
   return { connection, address };
 }
 
-/** Only kitchen printers have routes; a printer that becomes another role loses them. */
-export function keepsRoutes(role: PrinterRole): boolean {
-  return role === "kitchen";
+/** Only printers that print kitchen tickets have routes; a printer that stops printing them loses them. */
+export function keepsRoutes(role: string): boolean {
+  return printsKitchen(role);
 }
 
-/** Routes are set on kitchen printers only. */
+/** Routes are set on printers that print kitchen tickets only. */
 export function requireRoutable(role: string): void {
-  if (!keepsRoutes(role as PrinterRole)) throw new PrinterRuleError("Rute hanya untuk printer dapur.", "printerId");
+  if (!keepsRoutes(role)) throw new PrinterRuleError("Rute hanya untuk printer dapur.", "printerId");
 }
 
 /** Checks a kitchen printer's routes and returns them without duplicates. */

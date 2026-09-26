@@ -23,6 +23,7 @@ export default async function MerchantLayout({
   if (hasPermission(access, "charge.config")) items.push({ href: `${base}/charges`, label: "Pajak & biaya", icon: "charges" });
   if (hasPermission(access, "brand.manage") || hasPermission(access, "store.write")) {
     items.push({ href: `${base}/brand`, label: "Brand", icon: "brand" });
+    items.push({ href: `${base}/receipt`, label: "Struk", icon: "receipt" });
   }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
   if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });

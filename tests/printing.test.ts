@@ -269,10 +269,10 @@ describe("ESC/POS", () => {
     const blocks = layoutDocument(receipt, { paperWidthMm: 58, timeZone: "Asia/Jakarta" });
     const out = bytes(encodeEscPos(blocks, { paperWidthMm: 58, openDrawer: true }));
     expect(out.slice(0, 2)).toEqual([0x1b, 0x40]);
-    // Merchant name: centred, bold, double width and height.
-    const title = indexOf(out, [0x1b, 0x61, 1, 0x1b, 0x45, 1, 0x1d, 0x21, 0x11]);
+    // Merchant name: centred, bold, Font A, double width and height.
+    const title = indexOf(out, [0x1b, 0x61, 1, 0x1b, 0x45, 1, 0x1b, 0x4d, 0, 0x1d, 0x21, 0x11]);
     expect(title).toBeGreaterThan(0);
-    expect(String.fromCharCode(...out.slice(title + 9, title + 9 + 11))).toBe("Nostro Cafe");
+    expect(String.fromCharCode(...out.slice(title + 12, title + 12 + 11))).toBe("Nostro Cafe");
     expect(indexOf(out, [0x1d, 0x56, 0x42, 0x00])).toBeGreaterThan(title);
     expect(out.slice(-5)).toEqual([0x1b, 0x70, 0x00, 0x19, 0xfa]);
     expect(out.every((b) => b >= 0 && b <= 255)).toBe(true);

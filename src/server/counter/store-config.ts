@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import type { PrinterRole } from "@/lib/printing/roles";
 import type { Json } from "@/server/db/types";
 import { requirePermission } from "./auth";
 import type { CounterContext } from "./context";
@@ -188,7 +189,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
 export interface PrinterInput {
   id: string;
   name: string;
-  role: "receipt" | "kitchen" | "label";
+  role: PrinterRole;
   driver: PrinterDriver;
   connection: PrinterConnection;
   address?: string;

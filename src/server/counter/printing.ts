@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { canPrintJob, printsKitchen, printsReceipts } from "@/lib/printing/roles";
 import type { DB, Json } from "@/server/db/types";
 import { tableOrderUrl } from "@/server/stores/qr";
 import { requirePermission } from "./auth";
@@ -8,6 +9,7 @@ import { getOrder, type OrderItemView, type OrderView } from "./orders";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
 import { getBrand } from "@/server/brand/read";
+import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
@@ -59,11 +61,11 @@ async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRo
 async function receiptPrinter(ctx: CounterContext, printerId: string | undefined): Promise<PrinterRow> {
   const printers = await storePrinters(ctx.db, ctx.device.storeId);
   const printer = printerId
-    ? printers.find((p) => p.id === printerId)
-    : (printers.find((p) => p.role === "receipt" && p.device_id === ctx.device.id) ??
-      printers.find((p) => p.role === "receipt" && p.device_id === null));
+    ? printers.find((p) => p.id === printerId && printsReceipts(p.role))
+    : (printers.find((p) => printsReceipts(p.role) && p.device_id === ctx.device.id) ??
+      printers.find((p) => printsReceipts(p.role) && p.device_id === null));
   if (!printer) {
-    throw new CounterError("unprocessable", printerId ? "Printer tidak ditemukan." : "Belum ada printer struk untuk perangkat ini.", {
+    throw new CounterError("unprocessable", printerId ? "Printer ini tidak mencetak struk." : "Belum ada printer struk untuk perangkat ini.", {
       reason: "no_printer",
     });
   }
@@ -79,7 +81,7 @@ export async function routeKitchenItems(
   storeId: string,
   items: readonly { id: string; dishId: string }[],
 ): Promise<{ byPrinter: Map<string, string[]>; unrouted: string[] }> {
-  const kitchen = (await storePrinters(db, storeId)).filter((p) => p.role === "kitchen");
+  const kitchen = (await storePrinters(db, storeId)).filter((p) => printsKitchen(p.role));
   const byPrinter = new Map<string, string[]>();
   if (!kitchen.length || !items.length) return { byPrinter, unrouted: items.map((i) => i.id) };
 
@@ -184,6 +186,10 @@ async function header(ctx: CounterContext) {
     logoUrl: brand?.receiptLogoUrl ?? null,
     headerText: brand?.receiptHeader ?? null,
     instagram: brand?.instagram ?? null,
+    tagline: brand?.tagline ?? null,
+    tiktok: brand?.tiktok ?? null,
+    whatsapp: brand?.whatsapp ? `0${brand.whatsapp.slice(2)}` : null,
+    website: brand?.websiteUrl ? brand.websiteUrl.replace(/^https:\/\//, "").replace(/\/$/, "") : null,
   };
 }
 
@@ -220,9 +226,14 @@ async function cashierName(db: Kysely<DB>, membershipId: string | null): Promise
 
 async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: boolean) {
   const names = await paymentNames(ctx.db);
+  const store = await header(ctx);
+  // The merchant's receipt design travels with the job, so a reprint looks like the paper it replaces.
+  const { blocks } = await getReceiptTemplate(ctx.db, ctx.device.merchantId);
+  const template = await resolveReceiptTemplate(ctx.db, ctx.device.merchantId, blocks, store.logoUrl);
   return {
     kind: "receipt",
-    ...(await header(ctx)),
+    ...store,
+    template,
     reprint,
     orderNo: order.orderNo,
     queueNumber: order.queueNumber,
@@ -436,7 +447,7 @@ async function expirePrintLeases(db: Kysely<DB>, storeId: string, now: Date) {
 async function lockJob(ctx: CounterContext, jobId: string) {
   const job = await ctx.db
     .selectFrom("print_jobs")
-    .select(["id", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution"])
+    .select(["id", "type", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution"])
     .where("id", "=", jobId)
     .where("store_id", "=", ctx.device.storeId)
     .forUpdate()
@@ -547,6 +558,9 @@ export async function resolvePrintJob(
     if (!input.printerId) throw new CounterError("invalid_input", "printerId: wajib untuk pindah printer");
     const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === input.printerId);
     if (!printer) throw notFound("Printer");
+    if (!canPrintJob(printer.role, job.type)) {
+      throw new CounterError("invalid_input", `Printer ${printer.name} tidak mencetak jenis cetakan ini.`, { reason: "role" });
+    }
     printerId = printer.id;
   }
   const resolved = { resolved_by: ctx.actor.membershipId, resolved_at: ctx.at };

@@ -7,6 +7,7 @@ import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import type { ObjectStorage } from "@/server/storage/object-storage";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "@/server/stores/access";
+import { keepBrandLogoRaster } from "@/server/receipts/template";
 import { processBrandImage, type BrandImageKind } from "./images";
 
 /** Saving a merchant's brand and its images (ADR-023). Reading lives in `./read`. */
@@ -228,6 +229,12 @@ export async function setBrandImage(
   }
   const replaced = oldKey as string | null;
   if (replaced) await storage.delete(replaced).catch((cleanup) => warnOrphan(replaced, cleanup));
+  // Receipts print the logo from a kept raster (ADR-026); a failure here only leaves the logo off paper.
+  if (slot === "receipt" && stored) {
+    await keepBrandLogoRaster(db, actor.merchantId, stored.url, stored.image.body).catch((error) =>
+      console.warn("receipt logo raster not kept", { merchantId: actor.merchantId, error: error instanceof Error ? error.message : String(error) }),
+    );
+  }
 }
 
 /** Replaces or removes a store's cover photo. Staff limited to some stores can change only theirs. */

@@ -62,6 +62,7 @@ describe("device and printer input", () => {
     expect(() => parsePrinterInput(printer({ driver: "sunmi", connection: "sunmi_builtin", deviceId: "" }))).toThrow(/perangkat kasir/);
     expect(parsePrinterInput(printer({ opensDrawer: "true" })).opensDrawer).toBe(true);
     expect(() => parsePrinterInput(printer({ role: "kitchen", opensDrawer: "true" }))).toThrow(/Laci kas/);
+    expect(parsePrinterInput(printer({ role: "receipt_kitchen", opensDrawer: "true" })).opensDrawer).toBe(true);
   });
 
   it("limits paper, copies and names", () => {
@@ -295,6 +296,15 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
 
   it("drops a printer's routes when it stops being a kitchen printer", async () => {
     await devices.setPrinterRoutes(db, owner, tebet, kitchen, [cat.Rice], []);
+    // Printing the receipt as well keeps its kitchen routes.
+    await devices.savePrinter(
+      db,
+      owner,
+      parsePrinterInput(
+        printer({ id: kitchen, storeId: tebet, name: "Kasir + dapur", role: "receipt_kitchen", driver: "epson", connection: "lan", address: "192.168.1.60", deviceId: "" }),
+      ),
+    );
+    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", kitchen).execute()).toHaveLength(1);
     await devices.savePrinter(
       db,
       owner,

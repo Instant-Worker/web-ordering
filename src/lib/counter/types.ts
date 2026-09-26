@@ -1,3 +1,4 @@
+import type { PrinterRole } from "@/lib/printing/roles";
 import type { ChargeRuleInput, TotalRounding } from "@/server/pricing/order-pricing";
 
 /*
@@ -59,7 +60,7 @@ export interface TableSessionSummary {
 export interface CounterPrinter {
   id: string;
   name: string;
-  role: "receipt" | "kitchen" | "label";
+  role: PrinterRole;
   driver: string;
   connection: string;
   address: string | null;
