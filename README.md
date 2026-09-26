@@ -46,7 +46,7 @@ npm run db:seed              # development fixture: Nostro Cafe, one store
 npm run dev
 ```
 
-Open `http://localhost:3000`. To sign in to the web admin at `/admin`, create a staff user first:
+Open `http://localhost:3000`. To sign in to Web Admin at `/admin`, create a staff user first:
 
 ```bash
 ADMIN_PASSWORD='choose-a-password' npm run admin:create-user -- --email you@example.com --name "Your Name" --merchant nostro-cafe --role Owner
