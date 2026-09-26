@@ -1,12 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
-import { DRIVER_CONNECTIONS, PRINTER_DRIVERS, isDriverConnection, type PrinterConnection, type PrinterDriver } from "@/lib/printing/bridge";
+import { PRINTER_DRIVERS, type PrinterConnection, type PrinterDriver } from "@/lib/printing/bridge";
 import { printerError } from "@/lib/printing/errors";
 import { registerCounterDevice, resetDevicePairing, revokeDeviceSessions } from "@/server/counter/auth";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
+import { CONNECTION_NAMES, PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 
 /**
@@ -394,8 +395,14 @@ export interface PrinterInput {
   deviceId: string | null;
 }
 
-const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
-const HOST_PORT = /^[A-Za-z0-9.-]{1,63}(:[0-9]{1,5})?$/;
+function rule<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof PrinterRuleError) throw new DeviceConfigError(error.message);
+    throw error;
+  }
+}
 
 export function parsePrinterInput(form: Record<string, string | undefined>): PrinterInput {
   const name = (form.name ?? "").trim().replace(/\s+/g, " ");
@@ -404,34 +411,13 @@ export function parsePrinterInput(form: Record<string, string | undefined>): Pri
   if (!["receipt", "kitchen", "label"].includes(role)) throw new DeviceConfigError("Pilih fungsi printer.");
   const driver = form.driver as PrinterDriver;
   if (!(PRINTER_DRIVERS as readonly string[]).includes(driver)) throw new DeviceConfigError("Pilih merek atau jenis printer.");
-  const connection = form.connection ?? "";
-  if (!isDriverConnection(driver, connection)) {
-    throw new DeviceConfigError(
-      `Printer ini tersambung lewat ${DRIVER_CONNECTIONS[driver].map((c) => CONNECTION_NAMES[c]).join(" atau ")}.`,
-    );
-  }
-  let address = (form.address ?? "").trim() || null;
-  if (connection === "bluetooth") {
-    address = address?.toUpperCase().replace(/-/g, ":") ?? null;
-    if (!address || !MAC.test(address)) throw new DeviceConfigError("Alamat Bluetooth seperti 00:11:22:AA:BB:CC.");
-  } else if (connection === "lan") {
-    if (!address || !HOST_PORT.test(address)) throw new DeviceConfigError("Alamat printer LAN seperti 192.168.1.50:9100.");
-    const port = Number(address.split(":")[1] ?? 9100);
-    if (port < 1 || port > 65535) throw new DeviceConfigError("Port printer harus antara 1 dan 65535.");
-  } else if (connection !== "usb") {
-    address = null;
-  }
-  if (address && address.length > 100) throw new DeviceConfigError("Alamat printer terlalu panjang.");
-  const paper = Number(form.paperWidthMm);
-  if (paper !== 58 && paper !== 80) throw new DeviceConfigError("Lebar kertas 58 atau 80 mm.");
+  const paperWidthMm = Number(form.paperWidthMm) as 58 | 80;
   const copies = Number(form.copies ?? 1);
-  if (!Number.isInteger(copies) || copies < 1 || copies > 5) throw new DeviceConfigError("Jumlah salinan 1 sampai 5.");
   const opensDrawer = form.opensDrawer === "true" || form.opensDrawer === "on";
-  if (opensDrawer && role !== "receipt") throw new DeviceConfigError("Laci kas hanya tersambung ke printer struk.");
   const deviceId = form.deviceId || null;
-  if (connection !== "lan" && !deviceId) {
-    throw new DeviceConfigError("Printer Bluetooth, USB dan bawaan dipakai lewat satu perangkat kasir. Pilih perangkatnya.");
-  }
+  const { connection, address } = rule(() =>
+    checkPrinter({ role, driver, connection: form.connection ?? "", address: form.address, paperWidthMm, copies, opensDrawer, onDevice: Boolean(deviceId) }),
+  );
   return {
     id: form.id || null,
     storeId: form.storeId ?? "",
@@ -440,7 +426,7 @@ export function parsePrinterInput(form: Record<string, string | undefined>): Pri
     driver,
     connection,
     address,
-    paperWidthMm: paper,
+    paperWidthMm,
     copies,
     isActive: form.isActive !== "false",
     opensDrawer,
@@ -448,13 +434,7 @@ export function parsePrinterInput(form: Record<string, string | undefined>): Pri
   };
 }
 
-export const CONNECTION_NAMES: Record<PrinterConnection, string> = {
-  bluetooth: "Bluetooth",
-  lan: "LAN/Wi-Fi",
-  usb: "USB",
-  sunmi_builtin: "printer bawaan Sunmi",
-  imin_builtin: "printer bawaan iMin",
-};
+export { CONNECTION_NAMES };
 
 export async function savePrinter(db: Kysely<DB>, actor: Actor, input: PrinterInput): Promise<string> {
   return db.transaction().execute(async (trx) => {
@@ -494,8 +474,7 @@ export async function savePrinter(db: Kysely<DB>, actor: Actor, input: PrinterIn
         .executeTakeFirst();
       if (!existing) throw new DeviceConfigError("Printer tidak ditemukan.");
       await trx.updateTable("printers").set(values).where("id", "=", id).execute();
-      if (existing.role === "kitchen" && input.role !== "kitchen")
-        await trx.deleteFrom("print_routes").where("printer_id", "=", id).execute();
+      if (!keepsRoutes(input.role)) await trx.deleteFrom("print_routes").where("printer_id", "=", id).execute();
       const old = Object.fromEntries(Object.keys(values).map((k) => [k, existing[k as keyof typeof existing]]));
       await audit(trx, actor, "printers", id, old, values);
     } else {
@@ -558,9 +537,7 @@ export async function setPrinterRoutes(
   categoryIds: string[],
   dishIds: string[],
 ): Promise<void> {
-  const categories = [...new Set(categoryIds)];
-  const dishes = [...new Set(dishIds)];
-  if (categories.length > 200 || dishes.length > 500) throw new DeviceConfigError("Terlalu banyak rute untuk satu printer.");
+  const { categoryIds: categories, dishIds: dishes } = rule(() => checkRoutes(categoryIds, dishIds));
   if ([...categories, ...dishes].some((id) => !isUuid(id))) throw new DeviceConfigError("Kategori atau menu tidak ditemukan.");
   await db.transaction().execute(async (trx) => {
     await checkStore(trx, actor, storeId);
@@ -572,7 +549,7 @@ export async function setPrinterRoutes(
       .forUpdate()
       .executeTakeFirst();
     if (!printer) throw new DeviceConfigError("Printer tidak ditemukan.");
-    if (printer.role !== "kitchen") throw new DeviceConfigError("Rute hanya untuk printer dapur.");
+    rule(() => requireRoutable(printer.role));
     if (categories.length) {
       const found = await trx
         .selectFrom("categories")
