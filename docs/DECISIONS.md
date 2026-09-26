@@ -22,6 +22,10 @@
 
 **Status:** accepted.  Next.js plus a relational database is the initial deployable unit. Module boundaries and adapter contracts are preferred over premature services. Extract workers/services only when measured operational needs justify it.
 
+### ADR-006: CI runs on a self-hosted runner with one report gate
+
+**Status:** accepted.  Lint, typecheck, test and build run inside a single `CI Checks` job on the `webord-hetzner` self-hosted runner, so a run holds three runner slots and GitHub-hosted minutes are never billed. `CI Report` is the only check a deploy may gate on, and it fails unless the change detection and every selected suite succeeded. Test and build are selected by the changed paths: a documentation-only change skips them, while the job still runs lint and typecheck, and fails if a selected suite produced no result.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
