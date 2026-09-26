@@ -15,6 +15,8 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/stores`, label: "Toko", icon: "stores" });
     items.push({ href: `${base}/settings`, label: "Pengaturan", icon: "settings" });
   }
+  if (hasPermission(access, "payment.config")) items.push({ href: `${base}/payments`, label: "Pembayaran", icon: "payments" });
+  if (hasPermission(access, "charge.config")) items.push({ href: `${base}/charges`, label: "Pajak & biaya", icon: "charges" });
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
 
   return (
