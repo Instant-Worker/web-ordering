@@ -17,8 +17,8 @@ export default async function MerchantLayout({
   }
   if (hasPermission(access, "payment.config")) items.push({ href: `${base}/payments`, label: "Pembayaran", icon: "payments" });
   if (hasPermission(access, "charge.config")) items.push({ href: `${base}/charges`, label: "Pajak & biaya", icon: "charges" });
-  items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
+  items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
 
   return (
     <div className="studio-shell">
