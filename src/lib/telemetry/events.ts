@@ -82,7 +82,14 @@ export type EventCatalog = {
   "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
   "order.payment_completed": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
   "order.payment_cancelled": { channel: PaymentChannel };
-  "order.success_viewed": { channel: PaymentChannel | null; total_rupiah: number | null };
+  /** The server saved a guest order paid at the cashier or on a table's open bill. */
+  "order.order_sent": { order_id: string; payment_status: string; item_count: number; total_rupiah: number };
+  /** The server refused the order (closed, sold out, price changed…) or could not be reached. */
+  "order.order_failed": { error_code: string };
+  "order.success_viewed": { channel: PaymentChannel | null; total_rupiah: number | null; payment_status?: string };
+  // Servana Order (server)
+  "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
+  "order.order_refused": { merchant_slug: string; error_code: string };
 
   // ------------------------------------------------------------------ Servana Studio (server)
   "studio.signed_in": { method: "password" };

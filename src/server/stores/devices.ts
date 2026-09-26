@@ -50,6 +50,8 @@ export interface StorePrinter {
   copies: number;
   isActive: boolean;
   opensDrawer: boolean;
+  /** Plain ESC/POS printers only: a job whose bytes were all written counts as printed (ADR-027). */
+  acceptUnconfirmed: boolean;
   deviceId: string | null;
   routes: { categoryIds: string[]; dishIds: string[] };
 }
@@ -167,6 +169,7 @@ export async function listStorePrinters(db: Db, merchantId: string, membershipId
         "copies",
         "is_active",
         "opens_drawer",
+        "accept_unconfirmed",
       ])
       .where("store_id", "=", storeId)
       .orderBy("is_active", "desc")
@@ -191,6 +194,7 @@ export async function listStorePrinters(db: Db, merchantId: string, membershipId
     copies: p.copies,
     isActive: p.is_active,
     opensDrawer: p.opens_drawer,
+    acceptUnconfirmed: p.accept_unconfirmed,
     deviceId: p.device_id,
     routes: {
       categoryIds: routes.filter((r) => r.printer_id === p.id && r.category_id).map((r) => r.category_id!),
@@ -393,6 +397,7 @@ export interface PrinterInput {
   copies: number;
   isActive: boolean;
   opensDrawer: boolean;
+  acceptUnconfirmed: boolean;
   deviceId: string | null;
 }
 
@@ -431,6 +436,8 @@ export function parsePrinterInput(form: Record<string, string | undefined>): Pri
     copies,
     isActive: form.isActive !== "false",
     opensDrawer,
+    // Only plain ESC/POS printers lack a confirmation; the others always confirm.
+    acceptUnconfirmed: driver === "escpos" && (form.acceptUnconfirmed === "true" || form.acceptUnconfirmed === "on"),
     deviceId,
   };
 }
@@ -460,6 +467,7 @@ export async function savePrinter(db: Kysely<DB>, actor: Actor, input: PrinterIn
       copies: input.copies,
       is_active: input.isActive,
       opens_drawer: input.opensDrawer,
+      accept_unconfirmed: input.acceptUnconfirmed,
       // A LAN printer can be driven by any device of the store unless one is chosen.
       device_id: input.deviceId,
     };

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ChefHat, Plus, Printer, Monitor, Receipt, Tag, Tablet } from "lucide-react";
+import { AlertTriangle, ChefHat, Gauge, Plus, Printer, Monitor, Receipt, Tag, Tablet } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PrinterForm } from "@/components/admin/PrinterForm";
 import { printsKitchen } from "@/lib/printing/roles";
@@ -9,6 +9,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
+import { printStats, PRINT_TARGET_CASHIER_RATE, PRINT_TARGET_MS, type PrintStats } from "@/server/printing/stats";
 import { getStore } from "@/server/stores/config";
 import {
   CONNECTION_NAMES,
@@ -33,6 +34,51 @@ import {
 } from "./actions";
 
 export const metadata = { title: "Perangkat & printer · Servana Studio" };
+
+const STATS_DAYS = 7;
+
+const percent = (value: number) => `${(value * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
+const seconds = (ms: number) => `${(ms / 1000).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dtk`;
+
+/** Tickets out within 5 seconds and fewer than 3% left to the cashier (ADR-027), for the last week. */
+function PrintStatsPanel({ stats }: { stats: PrintStats }) {
+  const fastOk = stats.withinTarget !== null && stats.withinTarget >= 1 - PRINT_TARGET_CASHIER_RATE;
+  const cashierOk = stats.needCashierRate !== null && stats.needCashierRate < PRINT_TARGET_CASHIER_RATE;
+  return (
+    <section id="kinerja-cetak" className="studio-section" aria-labelledby="judul-kinerja-cetak">
+      <header>
+        <span className="studio-icon-tile" aria-hidden="true">
+          <Gauge size={20} />
+        </span>
+        <div>
+          <h2 id="judul-kinerja-cetak">Kinerja cetak</h2>
+          <p>
+            {stats.total.toLocaleString("id-ID")} cetakan otomatis dalam {STATS_DAYS} hari terakhir, tanpa cetak ulang dari kasir. Target: keluar dalam{" "}
+            {PRINT_TARGET_MS / 1000} detik, dan kurang dari {percent(PRINT_TARGET_CASHIER_RATE)} perlu kasir.
+          </p>
+        </div>
+      </header>
+      <dl className="studio-print-stats">
+        <div data-tone={stats.withinTarget === null ? undefined : fastOk ? "success" : "warning"}>
+          <dt>Keluar ≤ {PRINT_TARGET_MS / 1000} detik</dt>
+          <dd>{stats.withinTarget === null ? "–" : percent(stats.withinTarget)}</dd>
+        </div>
+        <div>
+          <dt>Waktu tengah</dt>
+          <dd>{stats.medianMs === null ? "–" : seconds(stats.medianMs)}</dd>
+          {stats.p95Ms !== null && <small>95% dalam {seconds(stats.p95Ms)}</small>}
+        </div>
+        <div data-tone={cashierOk ? "success" : "warning"}>
+          <dt>Perlu kasir</dt>
+          <dd>{stats.needCashierRate === null ? "–" : percent(stats.needCashierRate)}</dd>
+          <small>
+            {stats.needCashier.toLocaleString("id-ID")} cetakan · {stats.retried.toLocaleString("id-ID")} berhasil setelah dicoba ulang
+          </small>
+        </div>
+      </dl>
+    </section>
+  );
+}
 
 const DRIVER_NAMES: Record<PrinterDriver, string> = {
   escpos: "ESC/POS umum",
@@ -283,11 +329,13 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
   const canWrite = hasPermission(access, "store.write");
   const canManage = hasPermission(access, "device.manage");
   const now = new Date();
-  const [devices, printers, jobs, choices] = await Promise.all([
+  const [devices, printers, jobs, choices, stats] = await Promise.all([
     listStoreDevices(db, access.merchantId, access.membershipId, storeId, now),
     listStorePrinters(db, access.merchantId, access.membershipId, storeId),
     listOpenPrintJobs(db, access.merchantId, access.membershipId, storeId),
     listRouteChoices(db, access.merchantId),
+    // getStore above already checked that the store is this merchant's and visible to this account.
+    printStats(db, storeId, new Date(now.getTime() - STATS_DAYS * 24 * 60 * 60 * 1000), now),
   ]);
   const drivers = PRINTER_DRIVERS.map((driver) => ({
     value: driver,
@@ -351,6 +399,8 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
           </ul>
         </section>
       )}
+
+      {stats.total > 0 && <PrintStatsPanel stats={stats} />}
 
       <section id="perangkat" className="studio-section" aria-labelledby="judul-perangkat">
         <header>

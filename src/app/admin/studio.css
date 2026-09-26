@@ -703,6 +703,16 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   outline-offset: 2px;
 }
 
+.studio-switch-help {
+  display: block;
+  max-width: 52ch;
+  margin-top: 2px;
+  color: var(--studio-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
 /* ---------------------------------------------------------------- segmented choice */
 
 .studio-segments {
@@ -3635,4 +3645,63 @@ details[open] > :not(summary) {
   color: #888;
   font-size: 10px;
   text-align: center;
+}
+
+/* ---------------------------------------------------------------- print performance (ADR-027) */
+
+.studio-print-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.studio-print-stats > div {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: 14px;
+  background: var(--studio-surface);
+  animation: motion-rise-in var(--motion-base) var(--ease-enter) both;
+}
+
+.studio-print-stats > div:nth-child(2) {
+  animation-delay: var(--motion-stagger);
+}
+
+.studio-print-stats > div:nth-child(3) {
+  animation-delay: calc(var(--motion-stagger) * 2);
+}
+
+.studio-print-stats dt {
+  color: var(--studio-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.studio-print-stats dd {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.studio-print-stats small {
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+
+.studio-print-stats > div[data-tone="success"] dd {
+  color: var(--studio-success);
+}
+
+.studio-print-stats > div[data-tone="warning"] {
+  border-color: color-mix(in srgb, var(--studio-warning) 35%, var(--studio-border));
+  background: var(--studio-warning-soft);
+}
+
+.studio-print-stats > div[data-tone="warning"] dd {
+  color: var(--studio-warning);
 }

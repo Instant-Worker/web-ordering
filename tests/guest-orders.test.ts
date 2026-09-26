@@ -1,0 +1,379 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { nostroMenuGroups } from "@/lib/catalog/fixture";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+vi.mock("server-only", () => ({}));
+// The kitchen hook belongs to Servana Counter; here it is watched, so a test can tell it ran once per new order.
+const kitchen = vi.hoisted(() => ({ calls: [] as { storeId: string; orderId: string }[] }));
+vi.mock("@/server/counter/printing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/counter/printing")>();
+  return {
+    ...actual,
+    queueKitchenTicketsForOrder: async (...args: Parameters<typeof actual.queueKitchenTicketsForOrder>) => {
+      kitchen.calls.push({ storeId: args[1], orderId: args[2] });
+      return actual.queueKitchenTicketsForOrder(...args);
+    },
+  };
+});
+
+const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
+type GuestItemInput = import("@/server/order/place").GuestItemInput;
+
+/*
+ * Guest orders from Servana Order against PostgreSQL, on Nostro Cafe's real menu (the dev seed) with
+ * customizations, charges, stock and tables added the way Servana Studio would.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+// Saturday 12:00 in Jakarta.
+const NOON = new Date("2026-09-26T12:00:00+07:00");
+const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as const;
+const TABLE_1 = { kind: "table", qrToken: "dev-table-1" } as const;
+
+describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const dish: Record<string, string> = {};
+  const option: Record<string, string> = {};
+  const category: Record<string, string> = {};
+  const printer: Record<string, string> = {};
+
+  const setChannel = (channel: "dine_in" | "takeaway", values: { payment_timing?: string; min_order_amount?: number; is_enabled?: boolean }) =>
+    db.updateTable("store_channels").set(values).where("store_id", "=", STORE).where("channel", "=", channel).execute();
+
+  const kopi = (qty = 1, extra: Partial<GuestItemInput> = {}): GuestItemInput => ({
+    dishId: dish["Kopi Susu Gula Aren"],
+    qty,
+    note: null,
+    options: [
+      { optionId: option["Less sugar"], qty: 1, options: [] },
+      { optionId: option["Oat milk"], qty: 1, options: [{ optionId: option["Extra oat"], qty: 1, options: [] }] },
+      { optionId: option["Extra shot"], qty: 2, options: [] },
+    ],
+    ...extra,
+  });
+  const plainItem = (name: string, qty = 1): GuestItemInput => ({ dishId: dish[name], qty, note: null, options: [] });
+
+  const order = (items: GuestItemInput[], expectedGrandTotal: number, extra: { channel?: "dine_in" | "takeaway"; key?: string; name?: string } = {}) =>
+    parseGuestOrderInput({
+      idempotencyKey: extra.key ?? randomUUID(),
+      channel: extra.channel ?? "takeaway",
+      items,
+      customerName: extra.name,
+      expectedGrandTotal,
+    });
+
+  const errorOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof GuestOrderError) return error;
+      throw error;
+    }
+    throw new Error("expected a GuestOrderError");
+  };
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    // Nostro's menu as the dev seed loads it.
+    for (const [groupIndex, group] of nostroMenuGroups.entries()) {
+      const name = group.section === "Foods" || group.section === "Pastries & Cakes" ? group.category : `${group.section.replace(" Drinks", "")} · ${group.category}`;
+      const cat = await db.insertInto("categories").values({ merchant_id: MERCHANT, name, sort_order: groupIndex }).returning("id").executeTakeFirstOrThrow();
+      category[name] = cat.id;
+      for (const [itemIndex, [plu, dishName, price, available]] of group.items.entries()) {
+        const row = await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: dishName, base_price: price, plu }).returning("id").executeTakeFirstOrThrow();
+        dish[dishName] ??= row.id;
+        await db.insertInto("category_dishes").values({ category_id: cat.id, dish_id: row.id, sort_order: itemIndex }).execute();
+        if (!available) {
+          await db
+            .insertInto("store_dish_prices")
+            .values([
+              { store_id: STORE, dish_id: row.id, channel: "dine_in", is_available: false },
+              { store_id: STORE, dish_id: row.id, channel: "takeaway", is_available: false },
+            ])
+            .execute();
+        }
+      }
+    }
+
+    // Customizations on Kopi Susu Gula Aren, two levels deep, as set up in Servana Studio.
+    const modifier = async (name: string) =>
+      (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, kind: "modifier" }).returning("id").executeTakeFirstOrThrow()).id;
+    const group = async (parent: string, name: string, min: number, max: number, sort: number) =>
+      (
+        await db
+          .insertInto("customization_groups")
+          .values({ merchant_id: MERCHANT, parent_dish_id: parent, name, min_select: min, max_select: max, sort_order: sort })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    const addOption = async (groupId: string, name: string, delta: number, maxQty = 1) => {
+      dish[name] = await modifier(name);
+      option[name] = (
+        await db
+          .insertInto("customization_options")
+          .values({ merchant_id: MERCHANT, group_id: groupId, child_dish_id: dish[name], price_delta: delta, max_qty: maxQty })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    };
+    const kopiId = dish["Kopi Susu Gula Aren"];
+    const sugar = await group(kopiId, "Gula", 1, 1, 0);
+    await addOption(sugar, "Gula normal", 0);
+    await addOption(sugar, "Less sugar", 0);
+    const milk = await group(kopiId, "Susu", 0, 1, 1);
+    await addOption(milk, "Oat milk", 8_000);
+    const oatAmount = await group(dish["Oat milk"], "Takaran oat", 0, 1, 0);
+    await addOption(oatAmount, "Extra oat", 3_000);
+    const extras = await group(kopiId, "Tambahan", 0, 2, 2);
+    await addOption(extras, "Extra shot", 6_000, 2);
+    // A choice that belongs to another dish, to try sending it with the wrong one.
+    const croissantFilling = await group(dish["Almond Chocolate Croissant"], "Hangatkan", 0, 1, 0);
+    await addOption(croissantFilling, "Dihangatkan", 0);
+
+    // PB1 on everything, service charge on dine in only, totals rounded to Rp100.
+    await db
+      .insertInto("charge_rules")
+      .values([
+        { merchant_id: MERCHANT, type: "service", code: "service", name: "Service 5%", sequence: 1, base: "subtotal", rate: "5.000", channels: ["dine_in"] },
+        { merchant_id: MERCHANT, type: "tax", code: "pb1", name: "PB1 10%", sequence: 2, base: "running_total", rate: "10.000" },
+      ])
+      .execute();
+    await db.insertInto("merchant_rounding").values({ merchant_id: MERCHANT, mode: "nearest_100" }).execute();
+
+    // Almond Chocolate Croissant is counted; two are left.
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish["Almond Chocolate Croissant"]).execute();
+    await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: dish["Almond Chocolate Croissant"], type: "stock_in", qty: "2" }).execute();
+
+    // Coffee prints at the bar; everything else goes to the kitchen printer, which has no routes.
+    for (const [name, address] of [["Dapur", "192.168.1.21:9100"], ["Bar", "192.168.1.22:9100"]]) {
+      printer[name] = (
+        await db.insertInto("printers").values({ store_id: STORE, name, role: "kitchen", connection: "lan", address, paper_width_mm: 80 }).returning("id").executeTakeFirstOrThrow()
+      ).id;
+    }
+    const kopiCategory = (await db.selectFrom("category_dishes").select("category_id").where("dish_id", "=", kopiId).executeTakeFirstOrThrow()).category_id;
+    await db.insertInto("print_routes").values({ printer_id: printer["Bar"], category_id: kopiCategory }).execute();
+
+    // Open 07:00 to 22:00 every day.
+    await db
+      .insertInto("store_hours")
+      .values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" })))
+      .execute();
+  });
+
+  beforeEach(async () => {
+    kitchen.calls.length = 0;
+    await setChannel("takeaway", { payment_timing: "pay_at_counter", min_order_amount: 0, is_enabled: true });
+    await setChannel("dine_in", { payment_timing: "pay_at_counter", min_order_amount: 0, is_enabled: true });
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("prices a takeaway cart with the store's charges and rounding before it is sent", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [kopi(2)] }, NOON);
+    // Kopi Susu Gula Aren 20.000 + oat 8.000 + extra oat 3.000 + 2 extra shots 12.000 = 43.000, twice.
+    expect(quote.subtotal).toBe(86_000);
+    // Takeaway has no service charge; PB1 10% on 86.000.
+    expect(quote.charges).toEqual([{ name: "PB1 10%", amount: 8_600, isInclusive: false }]);
+    expect(quote).toMatchObject({ roundingAmount: 0, grandTotal: 94_600, payment: "counter" });
+  });
+
+  it("saves a takeaway order with every customization level, sends it to the kitchen once and records stock", async () => {
+    const input = order([kopi(2), plainItem("Almond Chocolate Croissant")], 0, { name: "Sari" });
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON);
+    input.expectedGrandTotal = quote.grandTotal;
+    const { order: placed, created } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON);
+
+    expect(created).toBe(true);
+    expect(placed).toMatchObject({ status: "placed", paymentStatus: "pay_at_counter", channel: "takeaway", tableCode: null, grandTotal: quote.grandTotal });
+    expect(placed.orderNo).toMatch(/\d{3}$/);
+    expect(placed.items[0]).toMatchObject({ name: "Kopi Susu Gula Aren", qty: 2, lineTotal: 86_000, options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"] });
+    expect(kitchen.calls).toEqual([{ storeId: STORE, orderId: placed.id }]);
+
+    const row = await db.selectFrom("orders").selectAll().where("id", "=", placed.id).executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ source: "web", merchant_id: MERCHANT, store_id: STORE, device_id: null, created_by: null, customer_name: "Sari" });
+    const items = await db
+      .selectFrom("order_items")
+      .select(["id", "parent_order_item_id", "depth", "name_snapshot", "qty", "unit_price", "line_total"])
+      .where("order_id", "=", placed.id)
+      .execute();
+    const byName = Object.fromEntries(items.map((item) => [item.name_snapshot, item]));
+    // Quantities multiply down the tree: 2 coffees, 2 oat milks, 2 extra oats, 4 extra shots.
+    expect(byName["Kopi Susu Gula Aren"]).toMatchObject({ depth: 0, qty: 2, parent_order_item_id: null });
+    expect(byName["Oat milk"]).toMatchObject({ depth: 1, qty: 2, parent_order_item_id: byName["Kopi Susu Gula Aren"].id });
+    expect(byName["Extra oat"]).toMatchObject({ depth: 2, qty: 2, parent_order_item_id: byName["Oat milk"].id, line_total: "6000" });
+    expect(byName["Extra shot"]).toMatchObject({ depth: 1, qty: 4, line_total: "24000" });
+    const charges = await db.selectFrom("order_charges").select(["name", "amount"]).where("order_id", "=", placed.id).execute();
+    expect(charges).toEqual([{ name: "PB1 10%", amount: String(quote.charges[0].amount) }]);
+
+    const stock = await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", dish["Almond Chocolate Croissant"]).executeTakeFirstOrThrow();
+    expect(Number(stock.qty_on_hand)).toBe(1);
+    const history = await db.selectFrom("order_status_history").select(["to_status", "actor_type"]).where("order_id", "=", placed.id).execute();
+    expect(history).toEqual([{ to_status: "placed", actor_type: "customer" }]);
+
+    // One ticket per station: the coffee with its choices at the bar, the croissant in the kitchen.
+    const jobs = await db.selectFrom("print_jobs").select(["printer_id", "type", "status", "document", "device_id"]).where("order_id", "=", placed.id).execute();
+    expect(jobs).toHaveLength(2);
+    const bar = jobs.find((job) => job.printer_id === printer["Bar"])!;
+    expect(bar).toMatchObject({ type: "kitchen_ticket", status: "queued", device_id: null });
+    expect(bar.document).toMatchObject({
+      kind: "kitchen_ticket",
+      station: "Bar",
+      orderNo: placed.orderNo,
+      channel: "takeaway",
+      customerName: "Sari",
+      items: [
+        {
+          qty: 2,
+          name: "Kopi Susu Gula Aren",
+          options: [
+            { qty: 1, name: "Less sugar" },
+            { qty: 1, name: "Oat milk", options: [{ qty: 1, name: "Extra oat" }] },
+            { qty: 2, name: "Extra shot" },
+          ],
+        },
+      ],
+    });
+    expect(jobs.find((job) => job.printer_id === printer["Dapur"])!.document).toMatchObject({ station: "Dapur", items: [{ qty: 1, name: "Almond Chocolate Croissant" }] });
+
+    // Asked again (a retry, or Counter at the same moment), nothing prints twice.
+    const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");
+    await Promise.all([queueKitchenTicketsForOrder(db, STORE, placed.id, NOON), queueKitchenTicketsForOrder(db, STORE, placed.id, NOON)]);
+    expect(await db.selectFrom("print_jobs").select("id").where("order_id", "=", placed.id).execute()).toHaveLength(2);
+  });
+
+  it("returns the same order for a repeated or double-tapped checkout, and prints it once", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
+    const input = order([plainItem("Ice Americano")], quote.grandTotal);
+    const [first, second] = await Promise.all([
+      placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON),
+      placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON),
+    ]);
+    expect(first.order.id).toBe(second.order.id);
+    expect([first.created, second.created].sort()).toEqual([false, true]);
+    const again = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON);
+    expect(again).toMatchObject({ created: false, order: { id: first.order.id } });
+
+    const rows = await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute();
+    expect(rows).toHaveLength(1);
+    expect(kitchen.calls).toEqual([{ storeId: STORE, orderId: first.order.id }]);
+  });
+
+  it("refuses a total the guest did not see, and saves nothing", async () => {
+    const input = order([plainItem("Ice Americano")], 1_000);
+    const error = await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON));
+    expect(error.code).toBe("price_changed");
+    expect(error.details).toMatchObject({ expectedGrandTotal: 1_000, grandTotal: expect.any(Number) });
+    expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute()).toHaveLength(0);
+    expect(kitchen.calls).toEqual([]);
+  });
+
+  it("checks customizations against the menu in the database", async () => {
+    const noSugar = kopi(1, { options: [{ optionId: option["Oat milk"], qty: 1, options: [] }] });
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([noSugar], 0), NOON))).code).toBe("invalid_choice");
+
+    const otherDish = kopi(1, { options: [{ optionId: option["Gula normal"], qty: 1, options: [] }, { optionId: option["Dihangatkan"], qty: 1, options: [] }] });
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([otherDish], 0), NOON))).code).toBe("invalid_choice");
+
+    const tooManyShots = kopi(1, { options: [{ optionId: option["Gula normal"], qty: 1, options: [] }, { optionId: option["Extra shot"], qty: 3, options: [] }] });
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([tooManyShots], 0), NOON))).code).toBe("invalid_choice");
+  });
+
+  it("refuses dishes that are switched off, sold out or off their schedule", async () => {
+    const unavailable = nostroMenuGroups.flatMap((g) => g.items).find(([, , , available]) => !available)![1];
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem(unavailable)], 0), NOON))).code).toBe("unavailable");
+
+    // One croissant left after the earlier order; two cannot be sold.
+    const error = await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Almond Chocolate Croissant", 2)], 0), NOON));
+    expect(error).toMatchObject({ code: "unavailable", message: "Stok Almond Chocolate Croissant tinggal 1." });
+
+    // Ice Americano only sells in the morning.
+    await db.insertInto("menu_schedules").values({ dish_id: dish["Ice Americano"], day_of_week: 6, start_time: "07:00", end_time: "11:00" }).execute();
+    expect((await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON))).code).toBe("unavailable");
+    await db.deleteFrom("menu_schedules").where("dish_id", "=", dish["Ice Americano"]).execute();
+  });
+
+  it("follows the store's pause, hours, e-menu mode, minimum and payment settings", async () => {
+    const cart = { channel: "takeaway" as const, items: [plainItem("Ice Americano")] };
+    const quote = (at = NOON, entry: Parameters<typeof quoteGuestOrder>[2] = TAKEAWAY, c: Parameters<typeof quoteGuestOrder>[3] = cart) =>
+      errorOf(quoteGuestOrder(db, "nostro-cafe", entry, c, at));
+
+    await db.insertInto("store_settings").values({ store_id: STORE, is_paused: true }).onConflict((oc) => oc.column("store_id").doUpdateSet({ is_paused: true })).execute();
+    expect((await quote()).code).toBe("paused");
+    await db.updateTable("store_settings").set({ is_paused: false }).where("store_id", "=", STORE).execute();
+
+    expect((await quote(new Date("2026-09-26T23:00:00+07:00"))).code).toBe("closed");
+
+    await db.updateTable("store_settings").set({ web_ordering_mode: "view_only" }).where("store_id", "=", STORE).execute();
+    expect((await quote()).code).toBe("view_only");
+    await db.updateTable("store_settings").set({ web_ordering_mode: null }).where("store_id", "=", STORE).execute();
+
+    await setChannel("takeaway", { min_order_amount: 50_000 });
+    expect((await quote()).code).toBe("below_minimum");
+    await setChannel("takeaway", { min_order_amount: 0 });
+
+    // Paid online first: the gateway is not connected, so nothing goes to the kitchen unpaid.
+    await setChannel("takeaway", { payment_timing: "pay_per_order" });
+    expect((await quote()).code).toBe("online_payment_unavailable");
+
+    // Dine in is not on a takeaway link.
+    expect((await quote(NOON, TAKEAWAY, { channel: "dine_in", items: [plainItem("Ice Americano")] })).code).toBe("channel_unavailable");
+  });
+
+  it("puts table orders on the table's open bill, one bill per table", async () => {
+    await setChannel("dine_in", { payment_timing: "open_bill" });
+    const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+    // Dine in: service 5% on the subtotal, then PB1 on the running total, rounded to Rp100.
+    expect(quote).toMatchObject({ payment: "bill" });
+    expect(quote.charges.map((c) => c.name)).toEqual(["Service 5%", "PB1 10%"]);
+
+    const first = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+    const second = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+    expect(first.order).toMatchObject({ paymentStatus: "on_bill", tableCode: "1" });
+
+    const rows = await db.selectFrom("orders").select(["source", "table_session_id", "grand_total"]).where("id", "in", [first.order.id, second.order.id]).execute();
+    expect(rows.map((r) => r.source)).toEqual(["qr_table", "qr_table"]);
+    expect(rows[0].table_session_id).toBe(rows[1].table_session_id);
+    const session = await db.selectFrom("table_sessions").selectAll().where("id", "=", rows[0].table_session_id!).executeTakeFirstOrThrow();
+    expect(session).toMatchObject({ status: "open", opened_via: "qr", grand_total: String(quote.grandTotal * 2) });
+    expect(kitchen.calls).toHaveLength(2);
+  });
+
+  it("keeps the table on a pay-at-counter table order and refuses a rotated table QR", async () => {
+    const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+    expect(quote.payment).toBe("counter");
+    const placed = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+    expect(placed.order).toMatchObject({ paymentStatus: "pay_at_counter", tableCode: "1" });
+
+    const stale = await errorOf(placeGuestOrder(db, "nostro-cafe", { kind: "table", qrToken: "rotated-token" }, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON));
+    expect(stale.code).toBe("table_unavailable");
+  });
+
+  it("shows a guest order only under its own merchant", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
+    const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Ice Americano")], quote.grandTotal), NOON);
+    expect(await getGuestOrder(db, MERCHANT, placed.id)).toMatchObject({ id: placed.id });
+    expect(await getGuestOrder(db, randomUUID(), placed.id)).toBeNull();
+  });
+});

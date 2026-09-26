@@ -69,6 +69,7 @@ export interface CounterPrinter {
   copies: number;
   isActive: boolean;
   opensDrawer: boolean;
+  acceptUnconfirmed: boolean;
 }
 
 export interface PaymentMethod {

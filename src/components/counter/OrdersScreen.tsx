@@ -46,7 +46,7 @@ export function StatusTag({ map, value }: { map: Record<string, { label: string;
 export function OrdersScreen() {
   const { snapshot } = useCounter();
   const [scope, setScope] = useState<"open" | "today">("open");
-  const { data: rows, reload } = useResource<OrderRow[]>(`orders?scope=${scope}`);
+  const { data: rows, reload } = useResource<OrderRow[]>(`orders?scope=${scope}`, { live: true });
   const [openId, setOpenId] = useState<string | null>(null);
 
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
@@ -106,7 +106,7 @@ export function OrdersScreen() {
 
 function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose: () => void; onChanged: () => void }) {
   const { client, attempt, notify, syncPrints, snapshot } = useCounter();
-  const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`);
+  const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`, { live: true });
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");

@@ -156,7 +156,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
   const [printers, routes] = await Promise.all([
     ctx.db
       .selectFrom("printers")
-      .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active", "opens_drawer"])
+      .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active", "opens_drawer", "accept_unconfirmed"])
       .where("store_id", "=", ctx.device.storeId)
       .orderBy("name")
       .execute(),
@@ -179,6 +179,7 @@ export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
     copies: p.copies,
     isActive: p.is_active,
     opensDrawer: p.opens_drawer,
+    acceptUnconfirmed: p.accept_unconfirmed,
     routes: {
       categoryIds: routes.filter((r) => r.printer_id === p.id && r.category_id).map((r) => r.category_id!),
       dishIds: routes.filter((r) => r.printer_id === p.id && r.dish_id).map((r) => r.dish_id!),
@@ -200,6 +201,8 @@ export interface PrinterInput {
   onThisDevice: boolean;
   /** A cash drawer is wired to this receipt printer. */
   opensDrawer?: boolean;
+  /** Plain ESC/POS only: count a fully written job as printed (ADR-027). Defaults to on for ESC/POS. */
+  acceptUnconfirmed?: boolean;
 }
 
 /** Runs a shared printer rule and answers its refusal as invalid input on the same field. */
@@ -239,6 +242,7 @@ export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
     is_active: input.isActive,
     device_id: input.onThisDevice ? ctx.device.id : null,
     opens_drawer: input.opensDrawer ?? false,
+    accept_unconfirmed: input.driver === "escpos" && (input.acceptUnconfirmed ?? true),
   };
   if (existing) {
     await ctx.db.updateTable("printers").set(values).where("id", "=", input.id).execute();

@@ -6,6 +6,9 @@ import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview"
 import { PrintSpooler, type SpoolerAlert, type SpoolerJob } from "@/lib/printing/spooler";
 import { CounterApiError, CounterClient } from "@/lib/counter/api";
 import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
+import { coalesce } from "@/lib/counter/coalesce";
+import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
+import type { LiveTopic } from "@/lib/counter/live-protocol";
 import { spoolerApi } from "@/lib/counter/print-api";
 import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
 import type { Snapshot } from "@/lib/counter/types";
@@ -14,6 +17,10 @@ import { forgetStaff, reportError, setTelemetryContext, track } from "@/lib/tele
 /*
  * State shared by every Counter screen: the API client with the device and cashier tokens, the last
  * snapshot of the store, the print spooler and its alerts, and short notices.
+ *
+ * New work reaches the device over the live socket (ADR-027): a print job starts printing as soon as
+ * the server has it. The API is polled as well, often while the socket is down and rarely while it is up,
+ * so a lost socket message only delays a print by one poll.
  */
 
 export type Phase = "boot" | "pair" | "signin" | "ready";
@@ -30,6 +37,10 @@ interface CounterState {
   snapshot: Snapshot | null;
   menu: MenuIndex | null;
   online: boolean;
+  /** Whether the live socket is connected; while it is not, the app polls every PRINT_POLL_DOWN_MS. */
+  live: LiveState;
+  /** Goes up when orders or tables changed at the store; screens that list them read again. */
+  storeVersion: number;
   alerts: SpoolerAlert[];
   printJobs: SpoolerJob[];
   previewEnabled: boolean;
@@ -59,8 +70,17 @@ export function useCounter(): CounterState {
   return value;
 }
 
-const PRINT_SYNC_MS = 4_000;
-const SNAPSHOT_SYNC_MS = 30_000;
+/**
+ * Print jobs are read this often while the live socket is down: a new job starts within this time, which
+ * leaves room in the 5 second budget for a printer that takes 2 seconds and one ticket ahead of it.
+ */
+const PRINT_POLL_DOWN_MS = 1_000;
+/** And this often while it is up, in case a socket message was lost. */
+const PRINT_POLL_LIVE_MS = 15_000;
+const SNAPSHOT_POLL_DOWN_MS = 30_000;
+const SNAPSHOT_POLL_LIVE_MS = 60_000;
+/** Events that arrive together (one order, several tickets) cause one read. */
+const EVENT_DEBOUNCE_MS = 60;
 
 export function CounterProvider({ children }: { children: ReactNode }) {
   // One client for the app's lifetime; its tokens change in place when the device pairs or a cashier signs in.
@@ -69,6 +89,8 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>("boot");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [online, setOnline] = useState(true);
+  const [live, setLive] = useState<LiveState>("down");
+  const [storeVersion, setStoreVersion] = useState(0);
   const [alerts, setAlerts] = useState<SpoolerAlert[]>([]);
   const [printJobs, setPrintJobs] = useState<SpoolerJob[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -76,6 +98,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [previewTickets, setPreviewTickets] = useState<PreviewTicket[]>([]);
   const [hasShell, setHasShell] = useState(false);
   const spoolerRef = useRef<PrintSpooler | null>(null);
+  const printSyncRef = useRef<(() => Promise<void>) | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
   const noticeId = useRef(0);
 
@@ -174,43 +197,80 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     });
     spoolerRef.current = spooler;
     const unsubscribe = spooler.subscribe(setAlerts);
-    const tick = async () => {
-      try {
-        await spooler.sync();
-        setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
-      } catch {
+    const sync = coalesce(async () => {
+      await spooler.sync();
+      setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+    });
+    printSyncRef.current = sync;
+    const tick = () =>
+      sync().catch(() => {
         // Offline: the journal keeps every step; the next tick continues.
-      }
-    };
+      });
     void tick();
-    const timer = window.setInterval(tick, PRINT_SYNC_MS);
     return () => {
-      window.clearInterval(timer);
       unsubscribe();
       spooler.stop();
       spoolerRef.current = null;
+      printSyncRef.current = null;
     };
     // The spooler depends on the device, not on every snapshot refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, snapshot?.device.id, hasShell, previewEnabled, client]);
 
+  // Polling: the fallback while the live socket is down, a safety net while it is up.
   useEffect(() => {
     if (phase !== "ready") return;
-    const timer = window.setInterval(() => void refresh().catch(() => undefined), SNAPSHOT_SYNC_MS);
-    const onOnline = () => void refresh().catch(() => undefined);
+    const up = live === "live";
+    const prints = window.setInterval(() => void printSyncRef.current?.().catch(() => undefined), up ? PRINT_POLL_LIVE_MS : PRINT_POLL_DOWN_MS);
+    const snapshots = window.setInterval(() => void refresh().catch(() => undefined), up ? SNAPSHOT_POLL_LIVE_MS : SNAPSHOT_POLL_DOWN_MS);
+    return () => {
+      window.clearInterval(prints);
+      window.clearInterval(snapshots);
+    };
+  }, [phase, live, refresh]);
+
+  // The live socket, while a cashier is signed in.
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const pending = new Set<LiveTopic>();
+    let debounce: number | null = null;
+    const flush = () => {
+      debounce = null;
+      const topics = new Set(pending);
+      pending.clear();
+      const all = topics.has("resync");
+      if (all || topics.has("print")) void printSyncRef.current?.().catch(() => undefined);
+      if (all || topics.has("orders") || topics.has("tables")) {
+        void refresh().catch(() => undefined);
+        setStoreVersion((v) => v + 1);
+      }
+    };
+    const connection = new CounterLive({
+      url: liveUrl(window.location),
+      tokens: () => (client.deviceToken && client.sessionToken ? { deviceToken: client.deviceToken, sessionToken: client.sessionToken } : null),
+      onEvent: (topic) => {
+        pending.add(topic);
+        debounce ??= window.setTimeout(flush, EVENT_DEBOUNCE_MS);
+      },
+      onState: setLive,
+    });
+    connection.start();
+    const onOnline = () => {
+      connection.reconnectNow();
+      void refresh().catch(() => undefined);
+      void printSyncRef.current?.().catch(() => undefined);
+    };
     window.addEventListener("online", onOnline);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("online", onOnline);
+      if (debounce !== null) window.clearTimeout(debounce);
+      connection.stop();
     };
-  }, [phase, refresh]);
+  }, [phase, client, refresh]);
 
   const syncPrints = useCallback(async () => {
-    const spooler = spoolerRef.current;
-    if (!spooler) return;
-    await spooler.sync();
-    setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
-  }, [client]);
+    await printSyncRef.current?.();
+  }, []);
 
   const attempt = useCallback(
     async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
@@ -237,6 +297,8 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     snapshot,
     menu: useMemo(() => (snapshot ? indexMenu(snapshot) : null), [snapshot]),
     online,
+    live,
+    storeVersion,
     alerts,
     printJobs,
     previewEnabled,
@@ -275,7 +337,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       const spooler = spoolerRef.current;
       if (spooler) await spooler.resolve(job, outcome, printerId);
       else await client.send("POST", `print-jobs/${job.id}/resolve`, { outcome, printerId });
-      setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+      await (printSyncRef.current?.() ?? client.get<SpoolerJob[]>("print-jobs").then(setPrintJobs));
     },
     async retryPrint(job) {
       await spoolerRef.current?.retryNow(job);

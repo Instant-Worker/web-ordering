@@ -70,9 +70,20 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The payment sheet opens. |
 | `order.payment_cancelled` | `channel` | The payment sheet is closed without paying. |
 | `order.payment_completed` | `channel`, `total_rupiah`, `demo` | Payment is confirmed. Today this is the demo payment (`demo: true`); the Midtrans integration must send it only after the server has verified payment. |
-| `order.success_viewed` | `channel`, `total_rupiah` | The confirmation page shows. |
+| `order.order_sent` | `order_id`, `payment_status`, `item_count`, `total_rupiah` | The server accepted an order paid at the cashier or on a table's open bill. |
+| `order.order_failed` | `error_code` | The server refused the order (`closed`, `unavailable`, `price_changed`…) or could not be reached (`network`). |
+| `order.success_viewed` | `channel`, `total_rupiah`, `payment_status` | The confirmation page shows. `channel` is set for the demo payment, `payment_status` for a saved order. |
 
 Page views (`$pageview`, `$pageleave`) and, when autocapture is on in the PostHog project, masked clicks (`$autocapture`) are sent by PostHog itself.
+
+### Servana Order (server)
+
+Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order id>`), so each one is counted once even when the guest's browser blocks PostHog.
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
+| `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
 
 ## Servana Studio (server)
 

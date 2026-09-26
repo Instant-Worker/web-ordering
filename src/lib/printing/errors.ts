@@ -121,6 +121,11 @@ export const PRINTER_ERRORS = {
     action: "Tutup aplikasi lain lalu coba lagi.",
     retry: "after_fix",
   },
+  unconfirmed: {
+    title: "Printer tidak mengonfirmasi cetakan",
+    action: "Lihat apakah kertasnya keluar. Printer ini tidak bisa memberi tahu; nyalakan \"Anggap tercetak begitu terkirim\" di pengaturan printer kalau selalu begini.",
+    retry: "manual",
+  },
   unsupported: {
     title: "Printer tidak didukung",
     action: "Model atau jenis sambungan ini belum didukung. Ubah pengaturan printer atau pakai printer lain.",
