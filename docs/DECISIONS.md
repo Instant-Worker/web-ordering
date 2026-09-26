@@ -49,6 +49,16 @@ The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_fa
 
 **Status:** accepted (2026-09-26).  The platform is named **Servana**, an English name that works outside Indonesia. The services are **Servana Order** (guest web ordering: QR table, QR takeaway/dine-in, e-menu, kiosk), **Servana Studio** (staff web app at `/admin`) and **Servana Counter** (Android cashier app). "ServQR" may name the QR feature inside Servana Order, such as table standees, but not the service, because Servana Order also covers e-menu, kiosk and shared links. Merchants keep their own brand on guest pages. Code identifiers, the `web-ordering` package and repository name, routes and database names are unchanged. Assumption: only a quick web search was done; trademark, domain and app-store checks are still pending.
 
+### ADR-014: Servana Counter works offline, tracks kitchen status per item, and closes the day
+
+**Status:** accepted (2026-09-26).  Migration `0004` covers three Servana Counter needs left open by the schema review.
+
+- **Offline sync.** Counter generates the uuid of every row it writes (orders, payments, table sessions, shifts, cash and stock movements, print jobs) and replays unsent rows on reconnect with `INSERT ... ON CONFLICT (id) DO NOTHING`, so a replay never duplicates an order or a stock change. `device_created_at` keeps the device clock and `synced_at` the arrival time; both are empty for rows written online. Offline order numbers carry the device code (`POS-01-0012`) because `next_queue_number` needs the server. Offline payments are cash or a standalone EDC only; a payment with a gateway integration cannot be marked offline. Each push or pull is logged in `device_sync_runs`, and a row the server refuses is kept with its payload in `device_sync_rejects` for staff to fix.
+- **Kitchen status.** Each top-level order item moves `queued` > `preparing` > `ready` > `served`, or to `cancelled`. A trigger stamps each step's time (including skipped steps), refuses moving back, and cancels an item voided before it was served. Customization rows follow their item and have no status of their own. Setting `orders.status` from its items stays in application code.
+- **Daily close.** `close_business_day()` writes an immutable snapshot per store and business date: totals, payments per method, orders per channel and source, per cashier, and dish sales. Everything is attributed to the business date of its order. Snapshot rows cannot be updated or deleted. An order synced after the close, or a later refund, is handled by closing the day again, which writes the next version; `latest_daily_closings` shows the current one. Cashier shifts now carry `business_date`.
+
+New permissions: `order.kitchen`, `report.read`, `report.close_day`.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
