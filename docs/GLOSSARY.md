@@ -6,9 +6,10 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 
 | Term | Meaning | Not |
 | --- | --- | --- |
-| Web Ordering | The guest-facing web app: QR table, QR takeaway/dine-in, and e-menu. | guest web app, Nostro Ordering |
-| Web Admin | The staff web app for menu setup and store configuration, at `/admin`. | back office, dashboard |
-| Console | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. | POS app, cashier app |
+| Servana | The platform and company brand. Merchants such as Nostro Cafe use it under their own brand. | Web Ordering (as the product name) |
+| Servana Order | The guest-facing web app: QR table, QR takeaway/dine-in, e-menu and kiosk. | Web Ordering, guest web app, Nostro Ordering, ServQR |
+| Servana Studio | The staff web app for menu setup and store configuration, at `/admin`. | Web Admin, back office, dashboard |
+| Servana Counter | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. | Console, POS app, cashier app |
 
 ## Accounts and setup
 
@@ -16,7 +17,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | --- | --- | --- | --- | --- |
 | merchant | merchant | The business that uses the platform, such as Nostro Cafe. Owns its menu, stores, staff and settings. | `merchants` | tenant, brand |
 | store | toko / cabang | One outlet of a merchant, with its own address, hours, tables, prices and stock. | `stores` | location, outlet |
-| staff user | staf | A person who signs in to Web Admin or Console with email and password. | `users` | admin user |
+| staff user | staf | A person who signs in to Servana Studio or Servana Counter with email and password. | `users` | admin user |
 | membership | keanggotaan | A staff user's link to one merchant, with a role and optionally a limited set of stores. | `memberships`, `membership_stores` | |
 | role, permission | role, izin | A merchant-defined role and the system permissions it grants, such as `menu.write`. | `roles`, `permissions` | |
 | platform admin | admin platform | A staff user who can manage every merchant. | `users.is_platform_admin` | |
@@ -25,7 +26,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | payment timing | waktu bayar | Per store and channel: `pay_per_order`, `pay_at_counter`, `open_bill` (dine-in only) or `partner`. | `store_channels.payment_timing` | |
 | e-menu | e-menu | View-only web ordering, set by `web_ordering_mode = view_only`. | settings | |
 | dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
-| ordering device | perangkat | A kiosk or Console device registered to a store. | `ordering_devices` | |
+| ordering device | perangkat | A kiosk or Servana Counter device registered to a store. | `ordering_devices` | |
 
 ## Menu
 

@@ -13,7 +13,7 @@ The resulting interface should be implemented as themeable tokens and reusable p
 Use the installed [`no-ai-slop`](https://github.com/petergyang/no-ai-slop) skill for product copy and documentation. Copy is part of the merchant content layer: the platform supplies structure and safe defaults, while each merchant supplies its own voice and approved facts. The rules in `docs/CONTENT_STANDARDS.md` apply to menus, checkout instructions, empty states, errors, confirmations, onboarding, and project documentation.
 
 ```
-Web Ordering + Web Admin (Next.js)    Console (Android)
+Servana Order + Servana Studio (Next.js)    Servana Counter (Android)
        │ HTTPS                             │ HTTPS
 Order application ── PostgreSQL
        │                 ├─ merchants, stores, channels, settings
@@ -32,7 +32,7 @@ Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the dat
 | Module | Responsibility |
 | --- | --- |
 | `merchants` | Resolve the merchant and store from hostname/slug; load channels, settings, theme and feature flags. |
-| `menu` | Dishes, categories and multi-level customizations managed in Web Admin; enforce min/max selection rules. |
+| `menu` | Dishes, categories and multi-level customizations managed in Servana Studio; enforce min/max selection rules. |
 | `ordering` | Cart validation, IDR pricing, charge rules, order status, and the jobs that push orders to the POS. |
 | `payments` | Provider-neutral payments, checkout sessions, server-side payment verification, refunds/manual review. |
 | `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. |
@@ -45,7 +45,7 @@ Every merchant-owned table carries `merchant_id`; store-scoped data also carries
 
 Core entities: `merchant`, `store`, `channel`, `dish`, `category`, `customization group`, `customization option`, `dining table`, `table session`, `order`, `order item`, `payment`, `integration`, `integration job`, and `webhook event`. See [GLOSSARY.md](GLOSSARY.md).
 
-The menu lives in the database and is edited in Web Admin (ADR-007). A cart lives only in the guest's browser; it records dish and customization option IDs, and checkout revalidates them against the current menu, prices and availability. Store the exact price, tax, service charge and settings used to create an order on the order itself.
+The menu lives in the database and is edited in Servana Studio (ADR-007). A cart lives only in the guest's browser; it records dish and customization option IDs, and checkout revalidates them against the current menu, prices and availability. Store the exact price, tax, service charge and settings used to create an order on the order itself.
 
 ## Order status
 

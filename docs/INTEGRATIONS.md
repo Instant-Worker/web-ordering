@@ -17,7 +17,7 @@ ESB publicly describes OMS as enabling external systems to interact with POS in 
 ### Implementation stance
 
 - The platform menu is authoritative (ADR-007). ESB receives a flattened copy mapped through `external_mappings`, and stays authoritative for submitted order status.
-- An ESB menu import may bootstrap a new store, after which Web Admin owns the data.
+- An ESB menu import may bootstrap a new store, after which Servana Studio owns the data.
 - At checkout, call ESB validation if available; otherwise refresh/revalidate according to an agreed freshness SLA.
 - Keep ESB source IDs alongside normalised records; never use menu labels as identifiers.
 - ESB errors must result in a recoverable customer message and an operator-visible event, never a duplicate payment.
