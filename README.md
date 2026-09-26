@@ -46,4 +46,10 @@ npm run db:seed              # development fixture: Nostro Cafe, one store
 npm run dev
 ```
 
-Open `http://localhost:3000`. After adding a migration, run `npm run db:types` to regenerate `src/server/db/types.ts`. Database tests run when `TEST_DATABASE_URL` points to a disposable database (its `public` schema is dropped). Run `npm run check` before opening a pull request.
+Open `http://localhost:3000`. To sign in to the web admin at `/admin`, create a staff user first:
+
+```bash
+ADMIN_PASSWORD='choose-a-password' npm run admin:create-user -- --email you@example.com --name "Your Name" --merchant nostro-cafe --role Owner
+```
+
+Without `ADMIN_PASSWORD` a random password is generated and printed once. After adding a migration, run `npm run db:types` to regenerate `src/server/db/types.ts`. Database tests run when `TEST_DATABASE_URL` points to a disposable database (its `public` schema is dropped). Run `npm run check` before opening a pull request.

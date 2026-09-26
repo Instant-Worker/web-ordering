@@ -230,6 +230,14 @@ export interface Integrations {
   store_id: string | null;
 }
 
+export interface LoginAttempts {
+  attempted_at: Generated<Timestamp>;
+  email: string;
+  id: Generated<Int8>;
+  ip: string | null;
+  succeeded: boolean;
+}
+
 export interface Memberships {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -741,12 +749,26 @@ export interface TaxCategories {
 
 export interface Users {
   created_at: Generated<Timestamp>;
+  disabled_at: Timestamp | null;
   email: string;
   full_name: string;
   id: Generated<string>;
   is_platform_admin: Generated<boolean>;
+  password_changed_at: Timestamp | null;
   password_hash: string | null;
   updated_at: Generated<Timestamp>;
+}
+
+export interface UserSessions {
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  ip: string | null;
+  last_seen_at: Generated<Timestamp>;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+  user_agent: string | null;
+  user_id: string;
 }
 
 export interface WebhookEvents {
@@ -780,6 +802,7 @@ export interface DB {
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integrations: Integrations;
+  login_attempts: LoginAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
   menu_schedules: MenuSchedules;
@@ -819,6 +842,7 @@ export interface DB {
   stores: Stores;
   table_sessions: TableSessions;
   tax_categories: TaxCategories;
+  user_sessions: UserSessions;
   users: Users;
   webhook_events: WebhookEvents;
 }
