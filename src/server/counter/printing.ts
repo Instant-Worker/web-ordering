@@ -286,10 +286,8 @@ export async function printKitchenTickets(ctx: CounterContext, input: { orderId:
  * in its own transaction. Counter devices at the store hear about the jobs at once (ADR-027) and print
  * them. Safe to call again for the same order: items already sent to the kitchen are not sent twice.
  */
-export async function queueKitchenTicketsForOrder(db: Kysely<DB>, input: { storeId: string; orderId: string; at?: Date }) {
-  return db.transaction().execute((trx) =>
-    kitchenTickets({ db: trx, storeId: input.storeId, deviceId: null, membershipId: null, at: input.at ?? new Date() }, input.orderId, false),
-  );
+export async function queueKitchenTicketsForOrder(db: Kysely<DB>, storeId: string, orderId: string, at: Date = new Date()) {
+  return db.transaction().execute((trx) => kitchenTickets({ db: trx, storeId, deviceId: null, membershipId: null, at }, orderId, false));
 }
 
 async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boolean) {

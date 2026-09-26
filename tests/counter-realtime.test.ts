@@ -455,8 +455,8 @@ describe.skipIf(!testDatabaseUrl)(
         });
         if (web) {
           await Promise.all([
-            queueKitchenTicketsForOrder(db, { storeId: STORE, orderId }),
-            queueKitchenTicketsForOrder(db, { storeId: STORE, orderId }),
+            queueKitchenTicketsForOrder(db, STORE, orderId, new Date()),
+            queueKitchenTicketsForOrder(db, STORE, orderId, new Date()),
           ]);
         }
         placed.push({ orderId, at: Date.now() });
