@@ -18,6 +18,8 @@ export default async function SetupPage({ params }: { params: Promise<{ merchant
   const progress = await getSetupProgress(getDb(), access.merchantId);
   const menuDone = progress.dishCount > 0;
   const canWriteMenu = hasPermission(access, "menu.write");
+  const tableCount = progress.tableCount;
+  const qrDone = tableCount > 0;
 
   return (
     <>
@@ -52,9 +54,15 @@ export default async function SetupPage({ params }: { params: Promise<{ merchant
           {menuDone && <p className="admin-step-state">Selesai</p>}
         </li>
 
-        <li className="admin-step" data-done="false">
+        <li className="admin-step" data-done={qrDone}>
           <h2>QR untuk meja dan bawa pulang</h2>
-          <p className="admin-muted">Cetak QR dan tempel di meja atau kasir. Halaman cetak QR sedang dibuat.</p>
+          <p className="admin-muted">
+            {qrDone ? `${tableCount} QR meja siap dicetak.` : "Isi jumlah meja, lalu cetak QR untuk meja dan kasir."}
+          </p>
+          <Link href={`/admin/m/${slug}/qr`} className={qrDone ? "admin-link" : "admin-button admin-button-link"}>
+            {qrDone ? "Lihat dan cetak QR" : "Buat QR"}
+          </Link>
+          {qrDone && <p className="admin-step-state">Selesai</p>}
         </li>
       </ol>
     </>

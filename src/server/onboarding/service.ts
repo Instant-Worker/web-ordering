@@ -114,10 +114,11 @@ async function createInTransaction(
 export interface SetupProgress {
   stores: { name: string; channels: string[] }[];
   dishCount: number;
+  tableCount: number;
 }
 
 export async function getSetupProgress(db: Kysely<DB>, merchantId: string): Promise<SetupProgress> {
-  const [storeRows, dishes] = await Promise.all([
+  const [storeRows, dishes, tables] = await Promise.all([
     db
       .selectFrom("stores as s")
       .leftJoin("store_channels as sc", (join) => join.onRef("sc.store_id", "=", "s.id").on("sc.is_enabled", "=", true))
@@ -134,6 +135,13 @@ export async function getSetupProgress(db: Kysely<DB>, merchantId: string): Prom
       .where("kind", "=", "item")
       .where("deleted_at", "is", null)
       .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("dining_tables as t")
+      .innerJoin("stores as s", "s.id", "t.store_id")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("s.merchant_id", "=", merchantId)
+      .where("t.is_active", "=", true)
+      .executeTakeFirstOrThrow(),
   ]);
   const stores = new Map<string, { name: string; channels: string[] }>();
   for (const row of storeRows) {
@@ -141,5 +149,5 @@ export async function getSetupProgress(db: Kysely<DB>, merchantId: string): Prom
     if (row.channel) store.channels.push(row.channel);
     stores.set(row.id, store);
   }
-  return { stores: [...stores.values()], dishCount: Number(dishes.n) };
+  return { stores: [...stores.values()], dishCount: Number(dishes.n), tableCount: Number(tables.n) };
 }

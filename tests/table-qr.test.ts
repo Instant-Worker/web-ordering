@@ -1,0 +1,97 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { nextTableCodes, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
+import { StoreError, addTables, listStoreQr, rotateTableQr } from "@/server/stores/tables";
+
+describe("QR links", () => {
+  it("point to the merchant's Servana Order page", () => {
+    expect(tableOrderUrl("https://order.servana.id/", "kopi-senja", "abc_-1")).toBe(
+      "https://order.servana.id/order/kopi-senja?t=abc_-1",
+    );
+    expect(takeawayOrderUrl("https://order.servana.id", "kopi-senja", "UTAMA")).toBe(
+      "https://order.servana.id/order/kopi-senja?store=UTAMA&channel=takeaway",
+    );
+  });
+
+  it("numbers new tables after the highest number", () => {
+    expect(nextTableCodes([], 3)).toEqual(["1", "2", "3"]);
+    expect(nextTableCodes(["1", "2", "VIP", "10"], 2)).toEqual(["11", "12"]);
+  });
+});
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let actor: { merchantId: string; membershipId: null };
+  let other: { merchantId: string; membershipId: null };
+  let storeId: string;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    const [a, b] = await db
+      .insertInto("merchants")
+      .values([
+        { name: "A", slug: "a" },
+        { name: "B", slug: "b" },
+      ])
+      .returning("id")
+      .execute();
+    actor = { merchantId: a.id, membershipId: null };
+    other = { merchantId: b.id, membershipId: null };
+    const store = await db
+      .insertInto("stores")
+      .values({ merchant_id: a.id, code: "UTAMA", name: "Toko A" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    storeId = store.id;
+    await db
+      .insertInto("store_channels")
+      .values([
+        { store_id: storeId, channel: "dine_in", dine_in_mode: "table_qr" },
+        { store_id: storeId, channel: "takeaway" },
+      ])
+      .execute();
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("adds numbered tables with unguessable tokens", async () => {
+    await addTables(db, actor, storeId, 3);
+    await addTables(db, actor, storeId, 2);
+    const [store] = await listStoreQr(db, actor.merchantId);
+    expect(store).toMatchObject({ code: "UTAMA", dineIn: true, takeaway: true });
+    expect(store.tables.map((t) => t.code)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(new Set(store.tables.map((t) => t.qrToken)).size).toBe(5);
+    expect(store.tables[0].qrToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it("rotates one table's token", async () => {
+    const [before] = await listStoreQr(db, actor.merchantId);
+    await rotateTableQr(db, actor, before.tables[0].id);
+    const [after] = await listStoreQr(db, actor.merchantId);
+    expect(after.tables[0].qrToken).not.toBe(before.tables[0].qrToken);
+    expect(after.tables[1].qrToken).toBe(before.tables[1].qrToken);
+  });
+
+  it("refuses bad counts and another merchant's store or table", async () => {
+    await expect(addTables(db, actor, storeId, 0)).rejects.toThrow(StoreError);
+    await expect(addTables(db, actor, storeId, 101)).rejects.toThrow(StoreError);
+    await expect(addTables(db, other, storeId, 1)).rejects.toThrow(StoreError);
+    const [store] = await listStoreQr(db, actor.merchantId);
+    await expect(rotateTableQr(db, other, store.tables[0].id)).rejects.toThrow(StoreError);
+    expect(await listStoreQr(db, other.merchantId)).toEqual([]);
+  });
+});

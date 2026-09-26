@@ -475,6 +475,70 @@ form > .admin-saved:empty {
   color: #fff;
 }
 
+.admin-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.admin-qr-card {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #dfe3e8;
+  border-radius: 12px;
+  text-align: center;
+  break-inside: avoid;
+}
+
+.admin-qr-card figcaption {
+  display: grid;
+}
+
+.admin-qr-card figcaption strong {
+  font-size: 1.25rem;
+}
+
+.admin-qr-card figcaption span,
+.admin-qr-card p {
+  margin: 0;
+  color: #5b6470;
+  font-size: 0.85rem;
+}
+
+.admin-qr-image svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.admin-qr-cell {
+  display: grid;
+  gap: 4px;
+}
+
+@media print {
+  .admin-header,
+  .admin-no-print {
+    display: none !important;
+  }
+  .admin,
+  .admin-main {
+    padding: 0;
+    background: #fff;
+  }
+  .admin-qr-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8mm;
+  }
+  .admin-qr-card {
+    border-color: #000;
+  }
+}
+
 .admin-store-prices {
   margin: 0 0 12px;
 }
