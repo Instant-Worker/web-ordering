@@ -2,15 +2,13 @@ package id.servana.counter.printing.escpos
 
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrinterException
+import id.servana.counter.printing.SendResult
 import id.servana.counter.printing.PrinterStatus
 import java.io.IOException
 
 /**
- * The print sequence for a raw ESC/POS printer, independent of how bytes travel (TCP, Bluetooth, USB),
- * so it can be tested with a fake transport. Follows docs/COUNTER_PRINTING.md:
- * status first, all copies as one job, then wait for the GS ( H answer.
+ * The ESC/POS protocol over an open transport (TCP, Bluetooth, USB alike), so it can be tested with a
+ * fake transport: DLE EOT for status, the job followed by GS ( H, then wait for the answer.
  */
 class EscPosJob(
     private val transport: Transport,
@@ -47,23 +45,10 @@ class EscPosJob(
     }
 
     /**
-     * Sends [payload] [copies] times as one job and waits for the printer to confirm it.
-     *
-     * @param confirmWaitMs how long to wait for the GS ( H answer after the last byte went out.
-     * @param silentWaitMs the shorter wait for a printer that did not answer the status query either:
-     *   it cannot talk back, so no confirmation is coming and the outcome will be uncertain.
-     * @param checkStatus false for the drawer, which should open even when the paper is out.
+     * Sends [payload] [copies] times as one job, then GS ( H, and waits up to [confirmWaitMs] for the
+     * printer to answer it. Any byte may already be on the paper, so every failure is uncertain.
      */
-    fun print(payload: ByteArray, copies: Int, confirmWaitMs: Long, silentWaitMs: Long = 5_000, checkStatus: Boolean = true): Result {
-        val started = clock()
-        val status = if (!checkStatus) PrinterStatus(true, emptyList()) else try {
-            readStatus()
-        } catch (e: IOException) {
-            return Result(PrintOutcome.Failed(ErrorCodes.PRINTER_OFFLINE, "Printer memutus sambungan: ${e.message}"), talksBack = false)
-        }
-        status?.blocking?.let { return Result(PrintOutcome.Failed(it, "Printer belum siap."), talksBack = true) }
-        val warnings = status?.warnings.orEmpty()
-
+    fun send(payload: ByteArray, copies: Int, confirmWaitMs: Long): Result {
         val id = jobId()
         val job = java.io.ByteArrayOutputStream()
         repeat(copies.coerceIn(1, 5)) { job.write(payload) }
@@ -72,42 +57,21 @@ class EscPosJob(
         try {
             transport.write(job.toByteArray())
         } catch (e: IOException) {
-            // Some bytes may already be on the paper.
-            return Result(PrintOutcome.Uncertain(ErrorCodes.DISCONNECTED, "Sambungan terputus saat mengirim: ${e.message}"), status != null)
+            return Result(SendResult.Unconfirmed(ErrorCodes.DISCONNECTED, "Sambungan terputus saat mengirim: ${e.message}"))
         }
 
         val matcher = StreamMatcher(EscPosProtocol.completionReply(id))
-        val wait = if (status == null) minOf(confirmWaitMs, silentWaitMs) else confirmWaitMs
-        val deadline = minOf(clock() + wait, started + PRINT_TIMEOUT_MS)
+        val deadline = clock() + minOf(confirmWaitMs, PRINT_TIMEOUT_MS)
         try {
             while (clock() < deadline) {
                 val bytes = transport.read((deadline - clock()).toInt().coerceAtLeast(1))
-                if (matcher.feed(bytes)) return Result(PrintOutcome.Printed(warnings), talksBack = true, confirmed = true)
+                if (matcher.feed(bytes)) return Result(SendResult.Confirmed(), confirmed = true)
             }
         } catch (e: IOException) {
-            return Result(PrintOutcome.Uncertain(ErrorCodes.DISCONNECTED, "Sambungan terputus sebelum printer menjawab: ${e.message}"), status != null)
+            return Result(SendResult.Unconfirmed(ErrorCodes.DISCONNECTED, "Sambungan terputus sebelum printer menjawab: ${e.message}"))
         }
-        return Result(
-            PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Printer tidak mengonfirmasi cetakan. Periksa apakah kertasnya keluar."),
-            talksBack = status != null,
-        )
+        return Result(SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Printer tidak mengonfirmasi cetakan. Periksa apakah kertasnya keluar."))
     }
 
-    data class Result(val outcome: PrintOutcome, val talksBack: Boolean, val confirmed: Boolean = false)
-}
-
-/** Runs [block] against an opened transport and always closes it. Open failures become [PrintOutcome.Failed]. */
-inline fun <T> withTransport(transport: Transport, onOpenFailure: (PrinterException) -> T, block: (Transport) -> T): T {
-    try {
-        transport.open()
-    } catch (e: PrinterException) {
-        return onOpenFailure(e)
-    } catch (e: Exception) {
-        return onOpenFailure(PrinterException(ErrorCodes.PRINTER_OFFLINE, e.message ?: "Tidak bisa tersambung.", e))
-    }
-    try {
-        return block(transport)
-    } finally {
-        transport.close()
-    }
+    data class Result(val outcome: SendResult, val confirmed: Boolean = false)
 }

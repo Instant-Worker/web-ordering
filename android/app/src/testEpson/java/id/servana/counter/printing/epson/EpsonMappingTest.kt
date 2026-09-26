@@ -3,7 +3,7 @@ package id.servana.counter.printing.epson
 import com.epson.epos2.Epos2CallbackCode
 import com.epson.epos2.Epos2Exception
 import id.servana.counter.printing.ErrorCodes
-import id.servana.counter.printing.PrintOutcome
+import id.servana.counter.printing.SendResult
 import id.servana.counter.printing.PrinterTarget
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,10 +26,10 @@ class EpsonMappingTest {
 
     @Test
     fun `success prints, busy fails, paper out mid-job is uncertain`() {
-        assertEquals(PrintOutcome.Printed(listOf(ErrorCodes.PAPER_NEAR_END)), EpsonMapping.receive(0, null, listOf(ErrorCodes.PAPER_NEAR_END)))
-        assertEquals(ErrorCodes.BUSY, (EpsonMapping.receive(33, null, emptyList()) as PrintOutcome.Failed).code)
-        assertEquals(ErrorCodes.PAPER_OUT, (EpsonMapping.receive(7, null, emptyList()) as PrintOutcome.Uncertain).code)
-        assertEquals(ErrorCodes.UNKNOWN, (EpsonMapping.receive(999, null, emptyList()) as PrintOutcome.Uncertain).code)
+        assertEquals(SendResult.Confirmed(listOf(ErrorCodes.PAPER_NEAR_END)), EpsonMapping.receive(0, null, listOf(ErrorCodes.PAPER_NEAR_END)))
+        assertEquals(ErrorCodes.BUSY, (EpsonMapping.receive(33, null, emptyList()) as SendResult.NotSent).code)
+        assertEquals(ErrorCodes.PAPER_OUT, (EpsonMapping.receive(7, null, emptyList()) as SendResult.Unconfirmed).code)
+        assertEquals(ErrorCodes.UNKNOWN, (EpsonMapping.receive(999, null, emptyList()) as SendResult.Unconfirmed).code)
     }
 
     @Test

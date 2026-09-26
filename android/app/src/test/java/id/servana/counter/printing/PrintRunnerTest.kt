@@ -1,0 +1,85 @@
+package id.servana.counter.printing
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A driver whose connection does whatever the test says, and records the steps PrintRunner took. */
+private class ScriptedDriver(
+    val connectError: PrinterException? = null,
+    val status: PrinterStatus = PrinterStatus(true, emptyList()),
+    val send: suspend () -> SendResult = { SendResult.Confirmed() },
+) : PrinterDriver {
+    override val name = "escpos"
+    override val connections = listOf("lan")
+    val steps = mutableListOf<String>()
+
+    override suspend fun discover(connection: String, timeoutMs: Long) = emptyList<DiscoveredPrinter>()
+
+    override suspend fun connect(target: PrinterTarget): PrinterSession {
+        steps += "connect"
+        connectError?.let { throw it }
+        return object : PrinterSession {
+            override suspend fun status() = status.also { steps += "status" }
+            override suspend fun send(job: PrintJob) = send().also { steps += if (job.isDrawerOnly) "drawer" else "send" }
+            override suspend fun close() {
+                steps += "close"
+            }
+        }
+    }
+}
+
+class PrintRunnerTest {
+    private val target = PrinterTarget("escpos", "lan", "10.0.0.9", 80)
+    private val request = PrintRequest(target, PrintJob(1, byteArrayOf(1), emptyList(), false))
+
+    @Test
+    fun `every print connects, checks status, sends and closes`() = runTest {
+        val driver = ScriptedDriver(status = PrinterStatus.of(listOf(ErrorCodes.PAPER_NEAR_END)))
+        assertEquals(PrintOutcome.Printed(listOf(ErrorCodes.PAPER_NEAR_END)), PrintRunner(driver).print(request))
+        assertEquals(listOf("connect", "status", "send", "close"), driver.steps)
+    }
+
+    @Test
+    fun `a printer that is not ready fails without sending`() = runTest {
+        val driver = ScriptedDriver(status = PrinterStatus.notReady(ErrorCodes.COVER_OPEN))
+        assertEquals(ErrorCodes.COVER_OPEN, (PrintRunner(driver).print(request) as PrintOutcome.Failed).code)
+        assertEquals(listOf("connect", "status", "close"), driver.steps)
+    }
+
+    @Test
+    fun `NotSent fails and Unconfirmed is uncertain`() = runTest {
+        val refused = ScriptedDriver(send = { SendResult.NotSent(ErrorCodes.BUSY, "busy") })
+        assertEquals(ErrorCodes.BUSY, (PrintRunner(refused).print(request) as PrintOutcome.Failed).code)
+        val unconfirmed = ScriptedDriver(send = { SendResult.Unconfirmed(ErrorCodes.PAPER_OUT, "mid-job") })
+        assertEquals(ErrorCodes.PAPER_OUT, (PrintRunner(unconfirmed).print(request) as PrintOutcome.Uncertain).code)
+    }
+
+    @Test
+    fun `a connection that cannot open fails`() = runTest {
+        val driver = ScriptedDriver(connectError = PrinterException(ErrorCodes.BLUETOOTH_OFF, "off"))
+        assertEquals(ErrorCodes.BLUETOOTH_OFF, (PrintRunner(driver).print(request) as PrintOutcome.Failed).code)
+    }
+
+    @Test
+    fun `an error while sending is uncertain and still closes`() = runTest {
+        val driver = ScriptedDriver(send = { throw IllegalStateException("socket gone") })
+        assertTrue(PrintRunner(driver).print(request) is PrintOutcome.Uncertain)
+        assertEquals("close", driver.steps.last())
+    }
+
+    @Test
+    fun `a send that never confirms times out as uncertain`() = runTest {
+        val driver = ScriptedDriver(send = { delay(10 * PRINT_TIMEOUT_MS); SendResult.Confirmed() })
+        assertEquals(ErrorCodes.TIMEOUT, (PrintRunner(driver).print(request) as PrintOutcome.Uncertain).code)
+    }
+
+    @Test
+    fun `the drawer skips the status check`() = runTest {
+        val driver = ScriptedDriver(status = PrinterStatus.notReady(ErrorCodes.PAPER_OUT))
+        assertTrue(PrintRunner(driver).openDrawer(target) is PrintOutcome.Printed)
+        assertEquals(listOf("connect", "drawer", "close"), driver.steps)
+    }
+}

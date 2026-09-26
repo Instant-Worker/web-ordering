@@ -27,6 +27,10 @@ The script copies `ePOS2.jar` and `EULA.en.txt` to `app/libs/` and `libepos2.so`
 
 A release build must ship Epson's EULA with the app (EULA 2.2): keep `EULA.en.txt` next to the jar and include it in the app's licence screen before the first store release.
 
+## Adding a printer
+
+Every printer is driven the same way (docs/COUNTER_PRINTING.md, "One driver interface"): `connect` opens it, `status()` reads it, `send(job)` prints one job (all copies, plus the drawer kick when asked) and waits for the SDK's confirmation, and `close()` releases it. A driver implements only those steps, in `printing/PrinterDriver.kt`. `printing/PrintRunner.kt` runs them in that order for every printer and turns the result into `printed`, `failed` or `uncertain`, so no driver repeats the rules. A new brand needs a `PrinterDriver`, its SDK errors mapped onto `ErrorCodes`, and an entry in `PrinterDrivers.create` and in `bridge.ts`.
+
 ## Drivers
 
 | Driver | Library | Notes |
@@ -37,7 +41,7 @@ A release build must ship Epson's EULA with the app (EULA 2.2): keep `EULA.en.tx
 | `star` | `com.starmicronics:stario10` 1.12.1 | Builds StarXpand commands from the layout blocks. Only on Android 8+. 1.13 and later need compileSdk 37. |
 | `imin` | `com.github.iminsoftware:IminPrinterLibrary` (JitPack) | Transaction buffer, confirmed by `onPrintResult`. Only on iMin devices. **The library states no licence; confirm with iMin before shipping.** |
 
-Every driver follows docs/COUNTER_PRINTING.md: status first and `failed` when not ready, all copies as one job, `printed` only on the SDK's confirmation, and `uncertain` whenever bytes may have reached the paper without one. Items marked [A] in the code still need a check on a real printer.
+Items marked [A] in the code still need a check on a real printer.
 
 ## Bridge
 

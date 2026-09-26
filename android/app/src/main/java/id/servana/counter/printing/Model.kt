@@ -71,23 +71,19 @@ data class PrinterTarget(
     }
 }
 
-data class PrintRequest(
-    val target: PrinterTarget,
-    val copies: Int,
-    /** ESC/POS bytes for one copy. */
-    val escpos: ByteArray,
-    val blocks: List<Block>,
-    val openDrawer: Boolean,
-) {
+/** A print call from the web app: where to print, and what. */
+data class PrintRequest(val target: PrinterTarget, val job: PrintJob) {
     companion object {
         fun fromJson(json: JSONObject): PrintRequest {
             val blocks = json.optJSONArray("blocks") ?: JSONArray()
             return PrintRequest(
                 target = PrinterTarget.fromJson(json),
-                copies = json.optInt("copies", 1).coerceIn(1, 5),
-                escpos = decodeBase64(json.getString("escpos")),
-                blocks = (0 until blocks.length()).mapNotNull { Block.fromJson(blocks.getJSONObject(it)) },
-                openDrawer = json.optBoolean("openDrawer", false),
+                job = PrintJob(
+                    copies = json.optInt("copies", 1).coerceIn(1, 5),
+                    escpos = decodeBase64(json.getString("escpos")),
+                    blocks = (0 until blocks.length()).mapNotNull { Block.fromJson(blocks.getJSONObject(it)) },
+                    openDrawer = json.optBoolean("openDrawer", false),
+                ),
             )
         }
     }

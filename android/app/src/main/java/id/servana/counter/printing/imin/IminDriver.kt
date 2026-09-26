@@ -10,9 +10,11 @@ import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.Drivers
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrintRequest
+import id.servana.counter.printing.SendResult
+import id.servana.counter.printing.PrintJob
+import id.servana.counter.printing.PrinterSession
 import id.servana.counter.printing.PrinterDriver
+import id.servana.counter.printing.PrinterException
 import id.servana.counter.printing.PrinterStatus
 import id.servana.counter.printing.PrinterTarget
 import kotlinx.coroutines.CompletableDeferred
@@ -60,17 +62,18 @@ class IminDriver(private val context: Context) : PrinterDriver {
     override suspend fun discover(connection: String, timeoutMs: Long): List<DiscoveredPrinter> =
         if (hasBuiltinPrinter()) listOf(DiscoveredPrinter(Drivers.IMIN, Connections.IMIN_BUILTIN, null, "Printer iMin")) else emptyList()
 
-    override suspend fun status(target: PrinterTarget): PrinterStatus {
-        if (!connect()) return PrinterStatus.notReady(ErrorCodes.SERVICE_DISCONNECTED)
-        return withContext(Dispatchers.IO) { mapStatus(helper.getPrinterStatus()) }
+    override suspend fun connect(target: PrinterTarget): PrinterSession {
+        if (!connect()) throw PrinterException(ErrorCodes.SERVICE_DISCONNECTED, "Layanan printer iMin tidak tersambung.")
+        return IminConnection(helper)
     }
 
-    override suspend fun print(request: PrintRequest): PrintOutcome {
-        if (!connect()) return PrintOutcome.Failed(ErrorCodes.SERVICE_DISCONNECTED, "Layanan printer iMin tidak tersambung.")
-        return withContext(Dispatchers.IO) {
-            val status = mapStatus(helper.getPrinterStatus())
-            status.blocking?.let { return@withContext PrintOutcome.Failed(it, "Printer belum siap.") }
+    /** The print service stays bound for the app's lifetime, so close only leaves the buffer mode. */
+    private class IminConnection(private val helper: PrinterHelper) : PrinterSession {
+        override suspend fun status(): PrinterStatus = withContext(Dispatchers.IO) { mapStatus(helper.getPrinterStatus()) }
 
+        override suspend fun send(job: PrintJob): SendResult = if (job.isDrawerOnly) openDrawer() else print(job)
+
+        private suspend fun print(job: PrintJob): SendResult = withContext(Dispatchers.IO) {
             val result = CompletableDeferred<Pair<Int, String?>>()
             val callback = object : INeoPrinterCallback() {
                 override fun onRunResult(isSuccess: Boolean) = Unit
@@ -83,32 +86,30 @@ class IminDriver(private val context: Context) : PrinterDriver {
                     result.complete(code to msg)
                 }
             }
-            try {
-                helper.enterPrinterBuffer(true)
-                repeat(request.copies) { helper.sendRAWData(request.escpos, null) }
-                helper.commitPrinterBuffer(callback)
-                val (code, message) = withTimeoutOrNull(PRINT_TIMEOUT_MS) { result.await() }
-                    ?: return@withContext PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Printer iMin tidak mengonfirmasi cetakan.")
-                // [A] IPrinterCallback in SDK 2.0 documents onPrintResult as 1 = success, 0 = failure.
-                if (code == PRINT_SUCCESS) {
-                    PrintOutcome.Printed(status.warnings)
-                } else {
-                    val after = mapStatus(helper.getPrinterStatus()).blocking
-                    PrintOutcome.Uncertain(after ?: ErrorCodes.UNKNOWN, "iMin onPrintResult $code: ${message.orEmpty()}")
-                }
-            } finally {
-                runCatching { helper.exitPrinterBuffer(false) }
+            helper.enterPrinterBuffer(true)
+            repeat(job.copies) { helper.sendRAWData(job.escpos, null) }
+            helper.commitPrinterBuffer(callback)
+            val (code, message) = withTimeoutOrNull(PRINT_TIMEOUT_MS) { result.await() }
+                ?: return@withContext SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Printer iMin tidak mengonfirmasi cetakan.")
+            // [A] IPrinterCallback in SDK 2.0 documents onPrintResult as 1 = success, 0 = failure.
+            if (code == PRINT_SUCCESS) {
+                SendResult.Confirmed()
+            } else {
+                val after = mapStatus(helper.getPrinterStatus()).blocking
+                SendResult.Unconfirmed(after ?: ErrorCodes.UNKNOWN, "iMin onPrintResult $code: ${message.orEmpty()}")
             }
         }
-    }
 
-    override suspend fun openDrawer(target: PrinterTarget): PrintOutcome {
-        if (!connect()) return PrintOutcome.Failed(ErrorCodes.SERVICE_DISCONNECTED, "Layanan printer iMin tidak tersambung.")
-        return withContext(Dispatchers.IO) {
-            if (!helper.supportCashBox()) return@withContext PrintOutcome.Failed(ErrorCodes.UNSUPPORTED, "Perangkat iMin ini tidak punya laci kasir.")
+        private suspend fun openDrawer(): SendResult = withContext(Dispatchers.IO) {
+            if (!helper.supportCashBox()) return@withContext SendResult.NotSent(ErrorCodes.UNSUPPORTED, "Perangkat iMin ini tidak punya laci kasir.")
             // openDrawer has no result; the service accepted the call.
             helper.openDrawer()
-            PrintOutcome.Printed()
+            SendResult.Confirmed()
+        }
+
+        override suspend fun close() = withContext(Dispatchers.IO) {
+            runCatching { helper.exitPrinterBuffer(false) }
+            Unit
         }
     }
 

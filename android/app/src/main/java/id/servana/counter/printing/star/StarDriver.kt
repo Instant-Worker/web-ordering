@@ -19,16 +19,16 @@ import com.starmicronics.stario10.StarIO10UnprintableException
 import com.starmicronics.stario10.StarIO10UnsupportedModelException
 import com.starmicronics.stario10.StarPrinter
 import com.starmicronics.stario10.StarPrinterStatus
-import id.servana.counter.printing.Block
 import id.servana.counter.printing.Connections
 import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.Drivers
 import id.servana.counter.printing.ErrorCodes
-import id.servana.counter.printing.PRINT_TIMEOUT_MS
 import id.servana.counter.printing.PermissionGate
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrintRequest
+import id.servana.counter.printing.SendResult
+import id.servana.counter.printing.PrintJob
+import id.servana.counter.printing.PrinterSession
 import id.servana.counter.printing.PrinterDriver
+import id.servana.counter.printing.PrinterException
 import id.servana.counter.printing.PrinterStatus
 import id.servana.counter.printing.PrinterTarget
 import id.servana.counter.printing.escpos.BluetoothTransport
@@ -64,62 +64,70 @@ class StarDriver(private val context: Context, private val permissions: Permissi
         permissions.request(needed)
     }
 
-    /** Opens the printer, runs [block], always closes. Failures to open are `failed`. */
-    private suspend fun <T> withPrinter(target: PrinterTarget, onOpenFailure: (String, String) -> T, block: suspend (StarPrinter) -> T): T {
-        val settings = settings(target) ?: return onOpenFailure(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
+    override suspend fun connect(target: PrinterTarget): PrinterSession {
+        val settings = settings(target)
+            ?: throw PrinterException(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
         ensurePermissions(target.connection)
         return withContext(Dispatchers.IO) {
             val printer = StarPrinter(settings, context)
             try {
                 printer.openAsync().await()
             } catch (e: Exception) {
-                return@withContext onOpenFailure(openCode(e), e.message.orEmpty())
+                throw PrinterException(openCode(e), e.message.orEmpty(), e)
             }
-            try {
-                block(printer)
-            } finally {
-                runCatching { printer.closeAsync().await() }
-            }
+            StarConnection(printer, target.paperWidthMm)
         }
     }
 
-    override suspend fun print(request: PrintRequest): PrintOutcome =
-        withPrinter(request.target, { code, detail -> PrintOutcome.Failed(code, detail) }) { printer ->
-            val status = try {
-                mapStatus(printer.getStatusAsync().await())
-            } catch (e: Exception) {
-                return@withPrinter PrintOutcome.Failed(openCode(e), e.message.orEmpty())
-            }
-            status.blocking?.let { return@withPrinter PrintOutcome.Failed(it, "Printer belum siap.") }
-            val commands = StarCommands.build(request.blocks, request.target.paperWidthMm, request.copies, request.openDrawer)
-            try {
-                withTimeoutOrNull(PRINT_TIMEOUT_MS) { printer.printAsync(commands).await() }
-                    ?: return@withPrinter PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Printer Star tidak mengonfirmasi cetakan.")
-                PrintOutcome.Printed(status.warnings)
-            } catch (e: Exception) {
-                printFailure(e, printer)
-            }
-        }
-
-    override suspend fun openDrawer(target: PrinterTarget): PrintOutcome =
-        withPrinter(target, { code, detail -> PrintOutcome.Failed(code, detail) }) { printer ->
-            try {
-                withTimeoutOrNull(20_000) { printer.printAsync(StarCommands.drawer()).await() }
-                    ?: return@withPrinter PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Laci kasir tidak menjawab.")
-                PrintOutcome.Printed()
-            } catch (e: Exception) {
-                printFailure(e, printer)
-            }
-        }
-
-    override suspend fun status(target: PrinterTarget): PrinterStatus =
-        withPrinter(target, { code, _ -> PrinterStatus.notReady(code) }) { printer ->
+    private class StarConnection(private val printer: StarPrinter, private val paperWidthMm: Int) : PrinterSession {
+        override suspend fun status(): PrinterStatus = withContext(Dispatchers.IO) {
             try {
                 mapStatus(printer.getStatusAsync().await())
             } catch (e: Exception) {
-                PrinterStatus.notReady(openCode(e))
+                throw PrinterException(openCode(e), e.message.orEmpty(), e)
             }
         }
+
+        override suspend fun send(job: PrintJob): SendResult = print(
+            if (job.isDrawerOnly) StarCommands.drawer() else StarCommands.build(job.blocks, paperWidthMm, job.copies, job.openDrawer),
+        )
+
+        private suspend fun print(commands: String): SendResult = withContext(Dispatchers.IO) {
+            try {
+                printer.printAsync(commands).await()
+                SendResult.Confirmed()
+            } catch (e: Exception) {
+                printFailure(e)
+            }
+        }
+
+        /** A failure from printAsync: bytes may have reached the printer unless the SDK refused up front. */
+        private suspend fun printFailure(e: Exception): SendResult {
+            val detail = e.message.orEmpty()
+            return when (e) {
+                is StarIO10InUseException -> SendResult.NotSent(ErrorCodes.BUSY, detail)
+                is StarIO10IllegalHostDeviceStateException -> SendResult.NotSent(ErrorCodes.BLUETOOTH_OFF, detail)
+                is StarIO10UnsupportedModelException -> SendResult.NotSent(ErrorCodes.UNSUPPORTED, detail)
+                is StarIO10ArgumentException, is StarIO10InvalidOperationException -> SendResult.NotSent(ErrorCodes.INVALID_JOB, detail)
+                is StarIO10NotFoundException -> SendResult.Unconfirmed(ErrorCodes.NOT_FOUND, detail)
+                is StarIO10CommunicationException -> SendResult.Unconfirmed(ErrorCodes.DISCONNECTED, detail)
+                is StarIO10BadResponseException -> SendResult.Unconfirmed(ErrorCodes.BAD_RESPONSE, detail)
+                is StarIO10UnprintableException -> SendResult.Unconfirmed(
+                    when (e.errorCode) {
+                        StarIO10ErrorCode.PrinterHoldingPaper -> ErrorCodes.WAIT_REMOVAL
+                        StarIO10ErrorCode.PrintingTimeout -> ErrorCodes.TIMEOUT
+                        else -> runCatching { mapStatus(printer.getStatusAsync().await()).blocking }.getOrNull() ?: ErrorCodes.UNKNOWN
+                    },
+                    detail,
+                )
+                else -> SendResult.Unconfirmed(ErrorCodes.UNKNOWN, detail)
+            }
+        }
+
+        override suspend fun close() {
+            withContext(Dispatchers.IO) { runCatching { printer.closeAsync().await() } }
+        }
+    }
 
     override suspend fun discover(connection: String, timeoutMs: Long): List<DiscoveredPrinter> {
         val type = when (connection) {
@@ -156,29 +164,6 @@ class StarDriver(private val context: Context, private val permissions: Permissi
         withTimeoutOrNull(timeoutMs + 2_000) { finished.await() }
         runCatching { manager.stopDiscovery() }
         return found.toList().distinctBy { it.address }
-    }
-
-    /** A failure from printAsync: bytes may have reached the printer unless the SDK refused up front. */
-    private suspend fun printFailure(e: Exception, printer: StarPrinter): PrintOutcome {
-        val detail = e.message.orEmpty()
-        return when (e) {
-            is StarIO10InUseException -> PrintOutcome.Failed(ErrorCodes.BUSY, detail)
-            is StarIO10IllegalHostDeviceStateException -> PrintOutcome.Failed(ErrorCodes.BLUETOOTH_OFF, detail)
-            is StarIO10UnsupportedModelException -> PrintOutcome.Failed(ErrorCodes.UNSUPPORTED, detail)
-            is StarIO10ArgumentException, is StarIO10InvalidOperationException -> PrintOutcome.Failed(ErrorCodes.INVALID_JOB, detail)
-            is StarIO10NotFoundException -> PrintOutcome.Uncertain(ErrorCodes.NOT_FOUND, detail)
-            is StarIO10CommunicationException -> PrintOutcome.Uncertain(ErrorCodes.DISCONNECTED, detail)
-            is StarIO10BadResponseException -> PrintOutcome.Uncertain(ErrorCodes.BAD_RESPONSE, detail)
-            is StarIO10UnprintableException -> PrintOutcome.Uncertain(
-                when (e.errorCode) {
-                    StarIO10ErrorCode.PrinterHoldingPaper -> ErrorCodes.WAIT_REMOVAL
-                    StarIO10ErrorCode.PrintingTimeout -> ErrorCodes.TIMEOUT
-                    else -> runCatching { mapStatus(printer.getStatusAsync().await()).blocking }.getOrNull() ?: ErrorCodes.UNKNOWN
-                },
-                detail,
-            )
-            else -> PrintOutcome.Uncertain(ErrorCodes.UNKNOWN, detail)
-        }
     }
 
     companion object {

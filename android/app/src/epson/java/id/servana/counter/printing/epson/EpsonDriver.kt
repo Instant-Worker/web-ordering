@@ -14,9 +14,11 @@ import id.servana.counter.printing.Drivers
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
 import id.servana.counter.printing.PermissionGate
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrintRequest
+import id.servana.counter.printing.SendResult
+import id.servana.counter.printing.PrintJob
+import id.servana.counter.printing.PrinterSession
 import id.servana.counter.printing.PrinterDriver
+import id.servana.counter.printing.PrinterException
 import id.servana.counter.printing.PrinterStatus
 import id.servana.counter.printing.PrinterTarget
 import id.servana.counter.printing.escpos.BluetoothTransport
@@ -45,102 +47,73 @@ class EpsonDriver(private val context: Context, private val permissions: Permiss
     /** Epos2 runs one discovery at a time per process. */
     private val discoveryLock = Mutex()
 
-    override suspend fun print(request: PrintRequest): PrintOutcome = run(request.target) { printer ->
-        val status = EpsonMapping.status(printer.status)
-        status.blocking?.let { return@run PrintOutcome.Failed(it, "Printer belum siap.") }
-        repeat(request.copies) { printer.addCommand(request.escpos) }
-        send(printer, status.warnings)
-    }
-
-    override suspend fun openDrawer(target: PrinterTarget): PrintOutcome = run(target) { printer ->
-        printer.addPulse(Printer.PARAM_DEFAULT, Printer.PARAM_DEFAULT)
-        send(printer, emptyList())
-    }
-
-    override suspend fun status(target: PrinterTarget): PrinterStatus {
-        val epsonTarget = epsonTarget(target) ?: return PrinterStatus.notReady(ErrorCodes.INVALID_JOB)
-        ensurePermissions(target)
-        return withContext(Dispatchers.IO) {
-            val printer = try {
-                newPrinter()
-            } catch (e: Epos2Exception) {
-                return@withContext PrinterStatus.notReady(EpsonMapping.exception(e.errorStatus))
-            }
-            try {
-                printer.connect(epsonTarget, CONNECT_TIMEOUT_MS)
-            } catch (e: Epos2Exception) {
-                return@withContext PrinterStatus.notReady(EpsonMapping.exception(e.errorStatus))
-            }
-            try {
-                EpsonMapping.status(printer.status)
-            } finally {
-                disconnect(printer)
-            }
-        }
-    }
-
-    /** Connects, lets [block] build and send a job, and always disconnects. Connection failures are `failed`. */
-    private suspend fun run(target: PrinterTarget, block: suspend (Printer) -> PrintOutcome): PrintOutcome {
+    override suspend fun connect(target: PrinterTarget): PrinterSession {
         val epsonTarget = epsonTarget(target)
-            ?: return PrintOutcome.Failed(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
-        ensurePermissions(target)
-        return withContext(Dispatchers.IO) {
-            val printer = try {
-                newPrinter()
-            } catch (e: Epos2Exception) {
-                return@withContext PrintOutcome.Failed(EpsonMapping.exception(e.errorStatus), "Epos2 Printer: ${e.errorStatus}")
-            }
-            try {
-                printer.connect(epsonTarget, CONNECT_TIMEOUT_MS)
-            } catch (e: Epos2Exception) {
-                return@withContext PrintOutcome.Failed(EpsonMapping.exception(e.errorStatus), "Tidak bisa tersambung ke $epsonTarget (${e.errorStatus}).")
-            }
-            try {
-                block(printer)
-            } catch (e: Epos2Exception) {
-                // addCommand or addPulse refused the job before anything was sent.
-                PrintOutcome.Failed(EpsonMapping.exception(e.errorStatus), "Epos2 menolak cetakan (${e.errorStatus}).")
-            } finally {
-                disconnect(printer)
-            }
-        }
-    }
-
-    /** sendData returns at once; the outcome arrives in onPtrReceive. */
-    private suspend fun send(printer: Printer, warnings: List<String>): PrintOutcome {
-        val received = CompletableDeferred<Pair<Int, PrinterStatusInfo?>>()
-        printer.setReceiveEventListener { _, code, status, _ -> received.complete(code to status) }
-        try {
-            printer.sendData(SEND_TIMEOUT_MS)
-        } catch (e: Epos2Exception) {
-            return PrintOutcome.Uncertain(EpsonMapping.exception(e.errorStatus), "sendData gagal (${e.errorStatus}).")
-        }
-        val (code, status) = withTimeoutOrNull(PRINT_TIMEOUT_MS) { received.await() }
-            ?: return PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Printer Epson tidak mengonfirmasi cetakan.")
-        val extra = status?.let { EpsonMapping.status(it).warnings }.orEmpty()
-        return EpsonMapping.receive(code, status?.autoRecoverError, (warnings + extra).distinct())
-    }
-
-    private fun newPrinter(): Printer = Printer(DEFAULT_SERIES, Printer.MODEL_ANK, context)
-
-    private fun disconnect(printer: Printer) {
-        printer.setReceiveEventListener(null)
-        printer.clearCommandBuffer()
-        // disconnect answers ERR_PROCESSING while the printer is still busy with the job.
-        repeat(20) {
-            try {
-                printer.disconnect()
-                return
-            } catch (e: Epos2Exception) {
-                if (e.errorStatus != Epos2Exception.ERR_PROCESSING) return
-                Thread.sleep(250)
-            }
-        }
-    }
-
-    private suspend fun ensurePermissions(target: PrinterTarget) {
+            ?: throw PrinterException(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
         if (target.connection == Connections.BLUETOOTH && !BluetoothTransport.hasBluetoothPermission(context)) {
             permissions.request(BluetoothTransport.permissions())
+        }
+        return withContext(Dispatchers.IO) {
+            val printer = try {
+                Printer(DEFAULT_SERIES, Printer.MODEL_ANK, context)
+            } catch (e: Epos2Exception) {
+                throw PrinterException(EpsonMapping.exception(e.errorStatus), "Epos2 Printer: ${e.errorStatus}", e)
+            }
+            try {
+                printer.connect(epsonTarget, CONNECT_TIMEOUT_MS)
+            } catch (e: Epos2Exception) {
+                throw PrinterException(EpsonMapping.exception(e.errorStatus), "Tidak bisa tersambung ke $epsonTarget (${e.errorStatus}).", e)
+            }
+            EpsonConnection(printer)
+        }
+    }
+
+    private class EpsonConnection(private val printer: Printer) : PrinterSession {
+        override suspend fun status(): PrinterStatus = withContext(Dispatchers.IO) { EpsonMapping.status(printer.status) }
+
+        override suspend fun send(job: PrintJob): SendResult = withContext(Dispatchers.IO) {
+            try {
+                printer.clearCommandBuffer()
+                if (job.isDrawerOnly) {
+                    printer.addPulse(Printer.PARAM_DEFAULT, Printer.PARAM_DEFAULT)
+                } else {
+                    repeat(job.copies) { printer.addCommand(job.escpos) }
+                }
+            } catch (e: Epos2Exception) {
+                // addCommand or addPulse refused the job before anything was sent.
+                return@withContext SendResult.NotSent(EpsonMapping.exception(e.errorStatus), "Epos2 menolak cetakan (${e.errorStatus}).")
+            }
+            sendBuffer()
+        }
+
+        /** sendData returns at once; the outcome arrives in onPtrReceive. */
+        private suspend fun sendBuffer(): SendResult {
+            val received = CompletableDeferred<Pair<Int, PrinterStatusInfo?>>()
+            printer.setReceiveEventListener { _, code, status, _ -> received.complete(code to status) }
+            try {
+                printer.sendData(SEND_TIMEOUT_MS)
+            } catch (e: Epos2Exception) {
+                return SendResult.Unconfirmed(EpsonMapping.exception(e.errorStatus), "sendData gagal (${e.errorStatus}).")
+            }
+            val (code, status) = withTimeoutOrNull(PRINT_TIMEOUT_MS) { received.await() }
+                ?: return SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Printer Epson tidak mengonfirmasi cetakan.")
+            val warnings = status?.let { EpsonMapping.status(it).warnings }.orEmpty()
+            return EpsonMapping.receive(code, status?.autoRecoverError, warnings)
+        }
+
+        override suspend fun close() = withContext(Dispatchers.IO) {
+            printer.setReceiveEventListener(null)
+            printer.clearCommandBuffer()
+            // disconnect answers ERR_PROCESSING while the printer is still busy with the job.
+            repeat(20) {
+                try {
+                    printer.disconnect()
+                    return@withContext
+                } catch (e: Epos2Exception) {
+                    if (e.errorStatus != Epos2Exception.ERR_PROCESSING) return@withContext
+                    Thread.sleep(250)
+                }
+            }
         }
     }
 
@@ -232,11 +205,11 @@ object EpsonMapping {
     }
 
     /** onPtrReceive: printed, or failed/uncertain with a code. */
-    fun receive(code: Int, autoRecoverError: Int?, warnings: List<String>): PrintOutcome {
-        fun uncertain(c: String) = PrintOutcome.Uncertain(c, "Epos2 onPtrReceive $code")
-        fun failed(c: String) = PrintOutcome.Failed(c, "Epos2 onPtrReceive $code")
+    fun receive(code: Int, autoRecoverError: Int?, warnings: List<String>): SendResult {
+        fun uncertain(c: String) = SendResult.Unconfirmed(c, "Epos2 onPtrReceive $code")
+        fun failed(c: String) = SendResult.NotSent(c, "Epos2 onPtrReceive $code")
         return when (code) {
-            Epos2CallbackCode.CODE_SUCCESS -> PrintOutcome.Printed(warnings)
+            Epos2CallbackCode.CODE_SUCCESS -> SendResult.Confirmed(warnings)
             Epos2CallbackCode.CODE_ERR_DEVICE_BUSY, Epos2CallbackCode.CODE_ERR_IN_USE,
             Epos2CallbackCode.CODE_ERR_TOO_MANY_REQUESTS -> failed(ErrorCodes.BUSY)
             Epos2CallbackCode.CODE_ERR_CONNECT -> failed(ErrorCodes.PRINTER_OFFLINE)

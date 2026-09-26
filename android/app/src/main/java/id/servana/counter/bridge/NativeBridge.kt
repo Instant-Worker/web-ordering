@@ -3,6 +3,7 @@ package id.servana.counter.bridge
 import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
+import id.servana.counter.printing.PrintRunner
 import id.servana.counter.printing.PrintOutcome
 import id.servana.counter.printing.PrintRequest
 import id.servana.counter.printing.PrinterDriver
@@ -31,6 +32,7 @@ class NativeBridge(
     private val store: KeyValueStore,
 ) {
     private val drivers = drivers.associateBy { it.name }
+    private val runners = drivers.associate { it.name to PrintRunner(it) }
 
     /** One job at a time per printer, so two tickets never interleave on the paper. */
     private val printerLocks = ConcurrentHashMap<String, Mutex>()
@@ -103,24 +105,24 @@ class NativeBridge(
             return PrintOutcome.Failed(ErrorCodes.UNSUPPORTED, "Driver ${driver.name} tidak mendukung sambungan ${request.target.connection}.")
         }
         return lockFor(request.target).withLock {
-            // Drivers time out on their own; this is the backstop. Once the driver was called, bytes may be out.
-            withTimeoutOrNull(PRINT_TIMEOUT_MS + 5_000) { driver.print(request) }
+            // PrintRunner times out on its own; this is the backstop. Once the driver was called, bytes may be out.
+            withTimeoutOrNull(PRINT_TIMEOUT_MS + 20_000) { runners.getValue(driver.name).print(request) }
                 ?: PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Printer tidak menjawab dalam batas waktu.")
         }
     }
 
     private suspend fun status(target: PrinterTarget): PrinterStatus {
-        val driver = drivers[target.driver] ?: return PrinterStatus.notReady(ErrorCodes.UNSUPPORTED)
+        val runner = runners[target.driver] ?: return PrinterStatus.notReady(ErrorCodes.UNSUPPORTED)
         return lockFor(target).withLock {
-            withTimeoutOrNull(20_000) { driver.status(target) } ?: PrinterStatus.notReady(ErrorCodes.TIMEOUT)
+            withTimeoutOrNull(30_000) { runner.status(target) } ?: PrinterStatus.notReady(ErrorCodes.TIMEOUT)
         }
     }
 
     private suspend fun openDrawer(target: PrinterTarget): PrintOutcome {
-        val driver = drivers[target.driver]
+        val runner = runners[target.driver]
             ?: return PrintOutcome.Failed(ErrorCodes.UNSUPPORTED, "Driver ${target.driver} tidak tersedia di aplikasi ini.")
         return lockFor(target).withLock {
-            withTimeoutOrNull(30_000) { driver.openDrawer(target) }
+            withTimeoutOrNull(40_000) { runner.openDrawer(target) }
                 ?: PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Laci kasir tidak menjawab.")
         }
     }

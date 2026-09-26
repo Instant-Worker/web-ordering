@@ -2,8 +2,9 @@ package id.servana.counter.bridge
 
 import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.ErrorCodes
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrintRequest
+import id.servana.counter.printing.PrinterSession
+import id.servana.counter.printing.PrintJob
+import id.servana.counter.printing.SendResult
 import id.servana.counter.printing.PrinterDriver
 import id.servana.counter.printing.PrinterStatus
 import id.servana.counter.printing.PrinterTarget
@@ -14,17 +15,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class RecordingDriver(private val outcome: PrintOutcome) : PrinterDriver {
+private class RecordingDriver(private val result: SendResult) : PrinterDriver {
     override val name = "escpos"
     override val connections = listOf("lan", "bluetooth", "usb")
-    val printed = mutableListOf<PrintRequest>()
+    val sent = mutableListOf<PrintJob>()
 
     override suspend fun discover(connection: String, timeoutMs: Long) =
         listOf(DiscoveredPrinter("escpos", connection, "10.0.0.9:9100", "Printer LAN 10.0.0.9"))
 
-    override suspend fun print(request: PrintRequest): PrintOutcome = outcome.also { printed += request }
-    override suspend fun status(target: PrinterTarget) = PrinterStatus.of(listOf(ErrorCodes.PAPER_NEAR_END))
-    override suspend fun openDrawer(target: PrinterTarget) = outcome
+    override suspend fun connect(target: PrinterTarget) = object : PrinterSession {
+        override suspend fun status() = PrinterStatus.of(listOf(ErrorCodes.PAPER_NEAR_END))
+        override suspend fun send(job: PrintJob): SendResult = result.also { sent += job }
+        override suspend fun close() = Unit
+    }
 }
 
 private class MemoryStore : KeyValueStore {
@@ -43,19 +46,18 @@ class NativeBridgeTest {
 
     @Test
     fun `print passes the decoded job to the driver and returns its outcome`() = runTest {
-        val driver = RecordingDriver(PrintOutcome.Printed(listOf(ErrorCodes.PAPER_NEAR_END)))
+        val driver = RecordingDriver(SendResult.Confirmed())
         val bridge = NativeBridge("0.1.0", listOf(driver), MemoryStore())
         val result = JSONObject(bridge.handle("print", request))
         assertEquals("printed", result.getString("outcome"))
         assertEquals("paper_near_end", result.getJSONArray("warnings").getString(0))
-        assertEquals(2, driver.printed.single().copies)
-        assertEquals(58, driver.printed.single().target.paperWidthMm)
-        assertEquals(3, driver.printed.single().escpos.size)
+        assertEquals(2, driver.sent.single().copies)
+        assertEquals(3, driver.sent.single().escpos.size)
     }
 
     @Test
     fun `a driver the app does not have fails without printing`() = runTest {
-        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(PrintOutcome.Printed())), MemoryStore())
+        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(SendResult.Confirmed())), MemoryStore())
         val result = JSONObject(bridge.handle("print", JSONObject(request.toString()).put("driver", "star")))
         assertEquals("failed", result.getString("outcome"))
         assertEquals(ErrorCodes.UNSUPPORTED, result.getString("code"))
@@ -63,7 +65,7 @@ class NativeBridgeTest {
 
     @Test
     fun `an unreadable request fails as invalid_job`() = runTest {
-        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(PrintOutcome.Printed())), MemoryStore())
+        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(SendResult.Confirmed())), MemoryStore())
         val result = JSONObject(bridge.handle("print", JSONObject().put("driver", "escpos")))
         assertEquals("failed", result.getString("outcome"))
         assertEquals(ErrorCodes.INVALID_JOB, result.getString("code"))
@@ -71,7 +73,7 @@ class NativeBridgeTest {
 
     @Test
     fun `capabilities list drivers and connections`() = runTest {
-        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(PrintOutcome.Printed())), MemoryStore())
+        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(SendResult.Confirmed())), MemoryStore())
         val caps = JSONObject(bridge.handle("capabilities", null))
         assertEquals("0.1.0", caps.getString("shellVersion"))
         assertEquals("escpos", caps.getJSONArray("drivers").getString(0))
@@ -81,7 +83,7 @@ class NativeBridgeTest {
 
     @Test
     fun `status and discovery answer in the contract shape`() = runTest {
-        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(PrintOutcome.Printed())), MemoryStore())
+        val bridge = NativeBridge("0.1.0", listOf(RecordingDriver(SendResult.Confirmed())), MemoryStore())
         val status = JSONObject(bridge.handle("status", request))
         assertTrue(status.getBoolean("ready"))
         val found = JSONArray(bridge.handle("discoverPrinters", JSONObject().put("driver", "escpos").put("connection", "lan").put("timeoutMs", 3000)))

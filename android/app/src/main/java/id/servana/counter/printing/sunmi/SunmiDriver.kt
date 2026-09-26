@@ -12,9 +12,11 @@ import id.servana.counter.printing.DiscoveredPrinter
 import id.servana.counter.printing.Drivers
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrintRequest
+import id.servana.counter.printing.SendResult
+import id.servana.counter.printing.PrintJob
+import id.servana.counter.printing.PrinterSession
 import id.servana.counter.printing.PrinterDriver
+import id.servana.counter.printing.PrinterException
 import id.servana.counter.printing.PrinterStatus
 import id.servana.counter.printing.PrinterTarget
 import kotlinx.coroutines.CompletableDeferred
@@ -62,40 +64,35 @@ class SunmiDriver(private val context: Context) : PrinterDriver {
         return listOf(DiscoveredPrinter(Drivers.SUNMI, Connections.SUNMI_BUILTIN, null, label ?: "Printer Sunmi"))
     }
 
-    override suspend fun status(target: PrinterTarget): PrinterStatus {
-        val p = printer() ?: return PrinterStatus.notReady(ErrorCodes.NOT_FOUND)
-        return withContext(Dispatchers.IO) {
+    override suspend fun connect(target: PrinterTarget): PrinterSession =
+        SunmiConnection(printer() ?: throw PrinterException(ErrorCodes.NOT_FOUND, "Printer Sunmi tidak ditemukan."))
+
+    /** The print service stays bound for the app's lifetime, so close has nothing to release. */
+    private class SunmiConnection(private val printer: PrinterSdk.Printer) : PrinterSession {
+        override suspend fun status(): PrinterStatus = withContext(Dispatchers.IO) {
             try {
-                PrinterStatus.of(listOfNotNull(mapStatus(p.queryApi().status)))
+                PrinterStatus.of(listOfNotNull(mapStatus(printer.queryApi().status)))
             } catch (e: SdkException) {
-                PrinterStatus.notReady(mapException(e))
+                throw PrinterException(mapException(e), e.message.orEmpty(), e)
             }
         }
-    }
 
-    override suspend fun print(request: PrintRequest): PrintOutcome {
-        val p = printer() ?: return PrintOutcome.Failed(ErrorCodes.NOT_FOUND, "Printer Sunmi tidak ditemukan.")
-        return withContext(Dispatchers.IO) {
-            val status = try {
-                PrinterStatus.of(listOfNotNull(mapStatus(p.queryApi().status)))
-            } catch (e: SdkException) {
-                return@withContext PrintOutcome.Failed(mapException(e), e.message.orEmpty())
-            }
-            status.blocking?.let { return@withContext PrintOutcome.Failed(it, "Printer belum siap.") }
+        override suspend fun send(job: PrintJob): SendResult = if (job.isDrawerOnly) openDrawer() else print(job)
 
-            val result = CompletableDeferred<Pair<Int, String?>>()
+        private suspend fun print(job: PrintJob): SendResult = withContext(Dispatchers.IO) {
             val line = try {
-                p.lineApi().also { it.enableTransMode(true) }
+                printer.lineApi().also { it.enableTransMode(true) }
             } catch (e: SdkException) {
-                return@withContext PrintOutcome.Failed(mapException(e), e.message.orEmpty())
+                return@withContext SendResult.NotSent(mapException(e), e.message.orEmpty())
             }
             try {
                 // [A] In transaction mode the raw commands are buffered until printTrans.
                 try {
-                    repeat(request.copies) { p.commandApi().sendEscCommand(request.escpos) }
+                    repeat(job.copies) { printer.commandApi().sendEscCommand(job.escpos) }
                 } catch (e: SdkException) {
-                    return@withContext PrintOutcome.Failed(mapException(e), e.message.orEmpty())
+                    return@withContext SendResult.NotSent(mapException(e), e.message.orEmpty())
                 }
+                val result = CompletableDeferred<Pair<Int, String?>>()
                 try {
                     line.printTrans(object : PrintResult() {
                         override fun onResult(resultCode: Int, message: String?) {
@@ -103,42 +100,42 @@ class SunmiDriver(private val context: Context) : PrinterDriver {
                         }
                     })
                 } catch (e: SdkException) {
-                    return@withContext PrintOutcome.Uncertain(mapException(e), e.message.orEmpty())
+                    return@withContext SendResult.Unconfirmed(mapException(e), e.message.orEmpty())
                 }
                 // printerx drops onRaiseException, so a missing callback is the only sign of trouble.
                 val (code, message) = withTimeoutOrNull(PRINT_TIMEOUT_MS) { result.await() }
-                    ?: return@withContext PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Printer Sunmi tidak mengonfirmasi cetakan.")
+                    ?: return@withContext SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Printer Sunmi tidak mengonfirmasi cetakan.")
                 if (code == 0) {
-                    PrintOutcome.Printed(status.warnings)
+                    SendResult.Confirmed()
                 } else {
-                    val after = runCatching { mapStatus(p.queryApi().status) }.getOrNull()
-                    PrintOutcome.Uncertain(after ?: ErrorCodes.UNKNOWN, "Sunmi printTrans $code: ${message.orEmpty()}")
+                    val after = runCatching { mapStatus(printer.queryApi().status) }.getOrNull()
+                    SendResult.Unconfirmed(after ?: ErrorCodes.UNKNOWN, "Sunmi printTrans $code: ${message.orEmpty()}")
                 }
             } finally {
                 runCatching { line.enableTransMode(false) }
             }
         }
-    }
 
-    override suspend fun openDrawer(target: PrinterTarget): PrintOutcome {
-        val p = printer() ?: return PrintOutcome.Failed(ErrorCodes.NOT_FOUND, "Printer Sunmi tidak ditemukan.")
-        return withContext(Dispatchers.IO) {
+        private suspend fun openDrawer(): SendResult = withContext(Dispatchers.IO) {
             val result = CompletableDeferred<Int>()
             try {
-                p.cashDrawerApi().open(object : PrintResult() {
+                printer.cashDrawerApi().open(object : PrintResult() {
                     override fun onResult(resultCode: Int, message: String?) {
                         result.complete(resultCode)
                     }
                 })
             } catch (e: SdkException) {
-                return@withContext PrintOutcome.Failed(mapException(e), e.message.orEmpty())
+                return@withContext SendResult.NotSent(mapException(e), e.message.orEmpty())
             }
+            // [A] 0 means the drawer opened, as for printTrans.
             when (withTimeoutOrNull(10_000) { result.await() }) {
-                0 -> PrintOutcome.Printed()
-                null -> PrintOutcome.Uncertain(ErrorCodes.TIMEOUT, "Laci kasir tidak menjawab.")
-                else -> PrintOutcome.Uncertain(ErrorCodes.UNKNOWN, "Laci kasir tidak terbuka.")
+                0 -> SendResult.Confirmed()
+                null -> SendResult.Unconfirmed(ErrorCodes.TIMEOUT, "Laci kasir tidak menjawab.")
+                else -> SendResult.Unconfirmed(ErrorCodes.UNKNOWN, "Laci kasir tidak terbuka.")
             }
         }
+
+        override suspend fun close() = Unit
     }
 
     companion object {

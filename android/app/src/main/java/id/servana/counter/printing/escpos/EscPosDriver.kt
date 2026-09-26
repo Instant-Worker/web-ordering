@@ -11,8 +11,10 @@ import id.servana.counter.printing.Drivers
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.PRINT_TIMEOUT_MS
 import id.servana.counter.printing.PermissionGate
-import id.servana.counter.printing.PrintOutcome
-import id.servana.counter.printing.PrintRequest
+import id.servana.counter.printing.SendResult
+import id.servana.counter.printing.PrinterSession
+import id.servana.counter.printing.PrinterException
+import id.servana.counter.printing.PrintJob
 import id.servana.counter.printing.PrinterDriver
 import id.servana.counter.printing.PrinterStatus
 import id.servana.counter.printing.PrinterTarget
@@ -24,6 +26,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -51,53 +54,50 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
         }
     }
 
-    private suspend fun ensurePermissions(target: PrinterTarget) {
+    override suspend fun connect(target: PrinterTarget): PrinterSession {
+        val transport = transportFor(target)
+            ?: throw PrinterException(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
         if (target.connection == Connections.BLUETOOTH && !BluetoothTransport.hasBluetoothPermission(context)) {
             permissions.request(BluetoothTransport.permissions())
         }
+        withContext(Dispatchers.IO) { transport.open() }
+        return EscPosConnection(transport, "${target.connection}:${target.address}")
     }
 
-    override suspend fun print(request: PrintRequest): PrintOutcome {
-        val target = request.target
-        val transport = transportFor(target)
-            ?: return PrintOutcome.Failed(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
-        ensurePermissions(target)
-        val key = "${target.connection}:${target.address}"
-        return withContext(Dispatchers.IO) {
-            withTransport(transport, { PrintOutcome.Failed(it.code, it.message.orEmpty()) }) { t ->
-                val confirmWait = if (key in noCompletionReply) SHORT_CONFIRM_WAIT_MS else PRINT_TIMEOUT_MS
-                val result = EscPosJob(t).print(request.escpos, request.copies, confirmWait)
-                when {
-                    result.confirmed -> noCompletionReply.remove(key)
-                    result.talksBack && result.outcome is PrintOutcome.Uncertain &&
-                        (result.outcome as PrintOutcome.Uncertain).code == ErrorCodes.TIMEOUT -> noCompletionReply.add(key)
-                }
-                result.outcome
-            }
-        }
-    }
+    private inner class EscPosConnection(private val transport: Transport, private val key: String) : PrinterSession {
+        private val protocol = EscPosJob(transport)
 
-    override suspend fun status(target: PrinterTarget): PrinterStatus {
-        val transport = transportFor(target) ?: return PrinterStatus.notReady(ErrorCodes.INVALID_JOB)
-        ensurePermissions(target)
-        return withContext(Dispatchers.IO) {
-            withTransport(transport, { PrinterStatus.notReady(it.code) }) { t ->
-                // A printer that cannot talk back but accepted the connection is as ready as we can tell.
-                runCatching { EscPosJob(t).readStatus() }.getOrElse { return@withTransport PrinterStatus.notReady(ErrorCodes.DISCONNECTED) }
-                    ?: PrinterStatus(true, emptyList())
-            }
-        }
-    }
+        /** Null until status() ran; false when the printer did not answer DLE EOT. */
+        private var talksBack: Boolean? = null
 
-    override suspend fun openDrawer(target: PrinterTarget): PrintOutcome {
-        val transport = transportFor(target)
-            ?: return PrintOutcome.Failed(ErrorCodes.INVALID_JOB, "Alamat atau jenis sambungan printer tidak valid.")
-        ensurePermissions(target)
-        return withContext(Dispatchers.IO) {
-            withTransport(transport, { PrintOutcome.Failed(it.code, it.message.orEmpty()) }) { t ->
-                EscPosJob(t).print(EscPosProtocol.DRAWER_PULSE, 1, SHORT_CONFIRM_WAIT_MS, checkStatus = false).outcome
+        override suspend fun status(): PrinterStatus = withContext(Dispatchers.IO) {
+            val status = try {
+                protocol.readStatus()
+            } catch (e: IOException) {
+                throw PrinterException(ErrorCodes.DISCONNECTED, "Printer memutus sambungan: ${e.message}", e)
             }
+            talksBack = status != null
+            // A printer that cannot talk back but accepted the connection is as ready as we can tell.
+            status ?: PrinterStatus(true, emptyList())
         }
+
+        override suspend fun send(job: PrintJob): SendResult = withContext(Dispatchers.IO) {
+            if (job.isDrawerOnly) return@withContext protocol.send(EscPosProtocol.DRAWER_PULSE, 1, SHORT_CONFIRM_WAIT_MS).outcome
+            val wait = when {
+                talksBack == false -> SILENT_CONFIRM_WAIT_MS
+                key in noCompletionReply -> SHORT_CONFIRM_WAIT_MS
+                else -> PRINT_TIMEOUT_MS
+            }
+            val result = protocol.send(job.escpos, job.copies, wait)
+            val outcome = result.outcome
+            when {
+                result.confirmed -> noCompletionReply.remove(key)
+                talksBack == true && outcome is SendResult.Unconfirmed && outcome.code == ErrorCodes.TIMEOUT -> noCompletionReply.add(key)
+            }
+            outcome
+        }
+
+        override suspend fun close() = withContext(Dispatchers.IO) { transport.close() }
     }
 
     override suspend fun discover(connection: String, timeoutMs: Long): List<DiscoveredPrinter> = when (connection) {
@@ -162,5 +162,8 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
 
     companion object {
         private const val SHORT_CONFIRM_WAIT_MS = 8_000L
+
+        /** A printer that did not answer the status query cannot answer GS ( H either. */
+        private const val SILENT_CONFIRM_WAIT_MS = 5_000L
     }
 }

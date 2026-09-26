@@ -1,9 +1,10 @@
 package id.servana.counter.printing.escpos
 
 import id.servana.counter.printing.ErrorCodes
-import id.servana.counter.printing.PrintOutcome
+import id.servana.counter.printing.SendResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -48,54 +49,41 @@ class EscPosJobTest {
     @Test
     fun `confirmed job is printed and carries every copy plus the completion request`() {
         val printer = FakePrinter()
-        val result = job(printer).print(byteArrayOf(1, 2, 3), copies = 2, confirmWaitMs = 60_000)
-        assertEquals(PrintOutcome.Printed(emptyList()), result.outcome)
+        val result = job(printer).send(byteArrayOf(1, 2, 3), copies = 2, confirmWaitMs = 60_000)
+        assertEquals(SendResult.Confirmed(), result.outcome)
+        assertTrue(result.confirmed)
         assertArrayEquals(byteArrayOf(1, 2, 3, 1, 2, 3) + EscPosProtocol.completionRequest(JOB_ID), printer.written.toByteArray())
     }
 
     @Test
-    fun `paper out before sending fails without sending anything`() {
-        val printer = FakePrinter(status = intArrayOf(0x1e, 0x32, 0x12, 0x72))
-        val result = job(printer).print(byteArrayOf(1), 1, 60_000)
-        assertEquals(PrintOutcome.Failed(ErrorCodes.PAPER_OUT, "Printer belum siap."), result.outcome)
-        assertEquals(0, printer.written.size())
+    fun `status reads paper out`() {
+        val status = job(FakePrinter(status = intArrayOf(0x1e, 0x32, 0x12, 0x72))).readStatus()!!
+        assertEquals(ErrorCodes.PAPER_OUT, status.blocking)
     }
 
     @Test
-    fun `paper near end prints with a warning`() {
-        val printer = FakePrinter(status = intArrayOf(0x16, 0x12, 0x12, 0x1e))
-        val result = job(printer).print(byteArrayOf(1), 1, 60_000)
-        assertEquals(PrintOutcome.Printed(listOf(ErrorCodes.PAPER_NEAR_END)), result.outcome)
+    fun `status reads paper near end as a warning`() {
+        val status = job(FakePrinter(status = intArrayOf(0x16, 0x12, 0x12, 0x1e))).readStatus()!!
+        assertTrue(status.ready)
+        assertEquals(listOf(ErrorCodes.PAPER_NEAR_END), status.warnings)
+    }
+
+    @Test
+    fun `a printer that never answers has no status`() {
+        assertNull(job(FakePrinter(status = null)).readStatus())
     }
 
     @Test
     fun `no confirmation is uncertain, never failed`() {
         val printer = FakePrinter(confirms = false)
-        val result = job(printer).print(byteArrayOf(1), 1, 60_000)
-        assertTrue(result.outcome is PrintOutcome.Uncertain)
-        assertEquals(ErrorCodes.TIMEOUT, (result.outcome as PrintOutcome.Uncertain).code)
-        assertTrue(result.talksBack)
+        val result = job(printer).send(byteArrayOf(1), 1, confirmWaitMs = 5_000)
+        assertEquals(ErrorCodes.TIMEOUT, (result.outcome as SendResult.Unconfirmed).code)
+        assertTrue("waited ${printer.now} ms", printer.now in 5_000..6_000)
     }
 
     @Test
-    fun `a printer that cannot talk back gets the short wait`() {
-        val printer = FakePrinter(status = null, confirms = false)
-        val result = job(printer).print(byteArrayOf(1), 1, confirmWaitMs = 60_000, silentWaitMs = 5_000)
-        assertTrue(result.outcome is PrintOutcome.Uncertain)
-        assertTrue("waited ${printer.now} ms", printer.now < 10_000)
-    }
-
-    @Test
-    fun `a write error after the status check is uncertain`() {
-        val printer = FakePrinter(failWriteAfterStatus = true)
-        val result = job(printer).print(byteArrayOf(1), 1, 60_000)
-        assertEquals(ErrorCodes.DISCONNECTED, (result.outcome as PrintOutcome.Uncertain).code)
-    }
-
-    @Test
-    fun `drawer skips the status check`() {
-        val printer = FakePrinter(status = intArrayOf(0x1e, 0x32, 0x12, 0x72))
-        val result = job(printer).print(EscPosProtocol.DRAWER_PULSE, 1, 8_000, checkStatus = false)
-        assertTrue(result.outcome is PrintOutcome.Printed)
+    fun `a write error is uncertain`() {
+        val result = job(FakePrinter(failWriteAfterStatus = true)).send(byteArrayOf(1), 1, 60_000)
+        assertEquals(ErrorCodes.DISCONNECTED, (result.outcome as SendResult.Unconfirmed).code)
     }
 }
