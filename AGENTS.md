@@ -2,7 +2,7 @@
 
 ## Scope and ownership
 
-This is a reusable, multi-tenant restaurant ordering platform. Nostro Cafe is a tenant, not the product's architecture. Preserve tenant isolation and configuration-driven branding in all changes.
+This is a reusable, multi-merchant restaurant ordering platform. Nostro Cafe is a merchant, not the product's architecture. Preserve merchant isolation and configuration-driven branding in all changes.
 
 Read `CLAUDE.md` and the relevant file in `docs/` before implementation. If requirements and an existing implementation conflict, preserve customer/payment correctness and flag the conflict.
 
@@ -12,7 +12,7 @@ For customer-facing copy, product prose, or documentation, use the installed `no
 
 ## Safe integration rules
 
-- The menu is owned by the platform and edited in the web admin (ADR-007). ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
+- The menu is owned by the platform and edited in Web Admin (ADR-007). ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
 - Midtrans Snap is the launch payment integration. Use IDR and enable only merchant-approved Indonesian channels such as QRIS, GoPay, ShopeePay, DANA, OVO, and virtual accounts. Sandbox and production credentials must never be committed.
 - Verify payments on the server. Never trust a client-supplied transaction signature without validating its decoded transfer and confirmation.
 - Webhooks and retries must be idempotent. Store provider event IDs/signatures and reject duplicate processing.
@@ -22,14 +22,14 @@ For customer-facing copy, product prose, or documentation, use the installed `no
 
 - Keep changes small and focused.
 - Include tests for business rules or integration mappings you change.
-- Explain tenant impact, migrations, and any API contract changes.
+- Explain merchant impact, migrations, and any API contract changes.
 - Run the relevant formatter, type check, tests, and build before declaring completion.
 - Review changed prose for generic filler, unsupported claims, repetitive structure, decorative formatting, and AI-style phrasing.
 
 ## Naming
 
-- Follow ADR-009: `merchant` (not `tenant` or `brand`) and `store` in the database and new code; `dish`, `customizationGroup`, and `customizationOption` for the menu. Existing `tenant*`/`menuItem` guest-app code is renamed when next touched.
-- Use `paymentIntent` for a requested payment and `paymentAttempt` for a provider transaction/verification attempt.
+- Follow `docs/GLOSSARY.md` and ADR-009: `merchant` (not `tenant` or `brand`) and `store` in the database and new code; `dish`, `customizationGroup`, and `customizationOption` for the menu. Existing `tenant*`/`menuItem` guest-app code is renamed when next touched.
+- Use `payment` for one provider transaction (a `payments` row, with its own idempotency key); a retry creates a new payment. Use `orders.status` and `orders.payment_status` values as written in the schema.
 - Prefer explicit order states from `docs/ARCHITECTURE.md`; do not substitute generic booleans such as `isPaid`.
 
 <!-- BEGIN:nextjs-agent-rules -->

@@ -1,0 +1,67 @@
+# Glossary
+
+These are the platform's terms. They match the database schema (`db/migrations`), and docs, code and UI copy use them. Older words on the right are not used any more.
+
+## Services
+
+| Term | Meaning | Not |
+| --- | --- | --- |
+| Web Ordering | The guest-facing web app: QR table, QR takeaway/dine-in, and e-menu. | guest web app, Nostro Ordering |
+| Web Admin | The staff web app for menu setup and store configuration, at `/admin`. | back office, dashboard |
+| Console | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. | POS app, cashier app |
+
+## Accounts and setup
+
+| Term | Istilah | Meaning | Table | Not |
+| --- | --- | --- | --- | --- |
+| merchant | merchant | The business that uses the platform, such as Nostro Cafe. Owns its menu, stores, staff and settings. | `merchants` | tenant, brand |
+| store | toko / cabang | One outlet of a merchant, with its own address, hours, tables, prices and stock. | `stores` | location, outlet |
+| staff user | staf | A person who signs in to Web Admin or Console with email and password. | `users` | admin user |
+| membership | keanggotaan | A staff user's link to one merchant, with a role and optionally a limited set of stores. | `memberships`, `membership_stores` | |
+| role, permission | role, izin | A merchant-defined role and the system permissions it grants, such as `menu.write`. | `roles`, `permissions` | |
+| platform admin | admin platform | A staff user who can manage every merchant. | `users.is_platform_admin` | |
+| merchant settings, store settings | pengaturan | Defaults per merchant; a store overrides a value by setting it (NULL means inherit). | `merchant_settings`, `store_settings` | tenant config |
+| channel | channel | How an order arrives: `dine_in`, `takeaway`, `delivery`, or an aggregator such as `grabfood`. Enabled per store. | `channels`, `store_channels` | service mode |
+| payment timing | waktu bayar | Per store and channel: `pay_per_order`, `pay_at_counter`, `open_bill` (dine-in only) or `partner`. | `store_channels.payment_timing` | |
+| e-menu | e-menu | View-only web ordering, set by `web_ordering_mode = view_only`. | settings | |
+| dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
+| ordering device | perangkat | A kiosk or Console device registered to a store. | `ordering_devices` | |
+
+## Menu
+
+| Term | Istilah | Meaning | Table | Not |
+| --- | --- | --- | --- | --- |
+| dish | menu / item | Anything sold: a single dish, a drink, or a bundle. | `dishes` | menu item, product |
+| category | kategori | A menu section. A dish can sit in several categories. | `categories`, `category_dishes` | |
+| customization group | grup kustomisasi | A choice attached to a dish, with min/max selections (for example "Pilih minuman"). | `customization_groups` | modifier group |
+| customization option | opsi kustomisasi | One answer in a group. It can point to another dish that has its own groups, which is how customizations nest to several levels. | `customization_options` | modifier, modifier option |
+| store price | harga toko | A store's price for a dish or option, overriding the merchant's base price. | `store_dish_prices`, `option_price_overrides` | |
+| menu schedule | jadwal menu | When a category or dish is available. | `menu_schedules` | |
+| stock | stok | Finished-goods quantity per store; changed only through stock movements. | `store_stock`, `stock_movements` | inventory |
+| flattening | perataan | Converting multi-level customizations to the one level a POS such as ESB accepts. Happens only when pushing to that POS. | | |
+
+## Orders and payments
+
+| Term | Istilah | Meaning | Table | Not |
+| --- | --- | --- | --- | --- |
+| cart | keranjang | The guest's selection before checkout. Lives in the browser only and is revalidated at checkout. | | |
+| order | pesanan | A placed order for one store and channel, with totals frozen at creation. | `orders` | |
+| order item | item pesanan | A line in an order; a customization is an order item whose parent is another order item. | `order_items` | order line |
+| table session | sesi meja | An open bill on a dining table that collects several orders and is paid once. | `table_sessions` | |
+| order status | status pesanan | `pending_payment`, `expired`, `placed`, `sent_to_pos`, `pos_failed`, `preparing`, `ready`, `completed`, `cancelled`, `refunded`. | `orders.status` | DRAFT, PAID_PENDING_POS, POS_EXCEPTION |
+| payment status | status bayar | `unpaid`, `pending`, `paid`, `on_bill`, `pay_at_counter`, `paid_by_partner`, `partially_refunded`, `refunded`. | `orders.payment_status` | isPaid |
+| payment | pembayaran | One transaction with a gateway or at the cashier, with its own idempotency key. A retry is a new payment. | `payments` | payment intent, payment attempt |
+| payment method | metode bayar | A system method (QRIS, GoPay, a virtual account, cash) that a merchant enables and a store can narrow. | `payment_methods`, `merchant_payment_methods`, `store_payment_methods` | |
+| charge rule | aturan biaya | Tax or service charge, with its order of calculation, set per merchant and overridable per store. | `charge_rules` | |
+| refund | refund | Money returned against a payment, optionally per order item. | `refunds`, `refund_items` | |
+
+## Integrations
+
+| Term | Istilah | Meaning | Table | Not |
+| --- | --- | --- | --- | --- |
+| integration provider | penyedia integrasi | A system we can connect to: `esb`, `midtrans`, `xendit`, aggregators. | `integration_providers` | |
+| integration | integrasi | A merchant's (or one store's) connection to a provider, with its credentials and settings. | `integrations` | adapter config |
+| external mapping | pemetaan | Our ID mapped to the provider's ID or code, such as a dish to an ESB menu code. | `external_mappings` | |
+| integration job | job integrasi | One outgoing call to a provider (`push_order`, `push_menu`, `create_charge`, `refund`), retried with backoff. | `integration_jobs` | POS submission |
+| webhook event | event webhook | One incoming provider notification, stored raw and processed once. | `webhook_events` | integration event |
+| push | kirim | Sending our data to a provider, such as pushing an order or the flattened menu to ESB. | | submit, sync |

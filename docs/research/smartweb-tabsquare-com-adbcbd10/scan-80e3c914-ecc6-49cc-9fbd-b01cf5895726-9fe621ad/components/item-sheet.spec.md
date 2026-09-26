@@ -8,7 +8,7 @@
 
 ## DOM structure
 
-Backdrop, sticky item header, scrollable modifier body, note field, and sticky action footer.
+Backdrop, sticky dish header, scrollable customization body, note field, and sticky action footer.
 
 ## Reference measurements
 

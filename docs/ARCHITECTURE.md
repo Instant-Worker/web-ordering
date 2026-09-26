@@ -6,77 +6,78 @@ Start as a modular Next.js application and relational database, not microservice
 
 ## Design-system practice
 
-All customer-facing UI/UX work must use the installed [`ui-ux-pro-max`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) skill as its design research and implementation guide. It informs visual direction, interaction patterns, component composition, responsive behaviour, and accessibility checks; it does **not** override this platform’s tenant configuration, POS truth, payment-safety rules, or the merchant’s licensed brand assets.
+All customer-facing UI/UX work must use the installed [`ui-ux-pro-max`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) skill as its design research and implementation guide. It informs visual direction, interaction patterns, component composition, responsive behaviour, and accessibility checks; it does **not** override this platform’s merchant configuration, menu data, payment-safety rules, or the merchant’s licensed brand assets.
 
-The resulting interface should be implemented as themeable tokens and reusable primitives (for example: type scale, colour roles, spacing, surfaces, buttons, cart controls, item cards, modifier controls, checkout steps, and status states). A Nostro visual treatment belongs in tenant configuration and assets, so a second merchant receives a distinct experience without duplicated UI code.
+The resulting interface should be implemented as themeable tokens and reusable primitives (for example: type scale, colour roles, spacing, surfaces, buttons, cart controls, dish cards, customization controls, checkout steps, and status states). A Nostro visual treatment belongs in merchant configuration and assets, so a second merchant receives a distinct experience without duplicated UI code.
 
-Use the installed [`no-ai-slop`](https://github.com/petergyang/no-ai-slop) skill for product copy and documentation. Copy is part of the tenant content layer: the platform supplies structure and safe defaults, while each merchant supplies its own voice and approved facts. The rules in `docs/CONTENT_STANDARDS.md` apply to menus, checkout instructions, empty states, errors, confirmations, onboarding, and project documentation.
+Use the installed [`no-ai-slop`](https://github.com/petergyang/no-ai-slop) skill for product copy and documentation. Copy is part of the merchant content layer: the platform supplies structure and safe defaults, while each merchant supplies its own voice and approved facts. The rules in `docs/CONTENT_STANDARDS.md` apply to menus, checkout instructions, empty states, errors, confirmations, onboarding, and project documentation.
 
 ```
-Guest web app (Next.js)
-       │ HTTPS
+Web Ordering + Web Admin (Next.js)    Console (Android)
+       │ HTTPS                             │ HTTPS
 Order application ── PostgreSQL
-       │                 ├─ tenants, locations, configuration
-       │                 ├─ menu snapshots, carts, orders
-       │                 └─ payment intents/attempts, event ledger
-       ├─ POS adapter: ESB OMS/API
-       └─ Payment adapter: Midtrans Snap
+       │                 ├─ merchants, stores, channels, settings
+       │                 ├─ dishes, categories, customization groups/options
+       │                 ├─ table sessions, orders, order items
+       │                 └─ payments, integration jobs, webhook events
+       ├─ POS integration: ESB
+       └─ Payment integration: Midtrans Snap
                          └─ QRIS / e-wallet / virtual account / card rails
 ```
+
+Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the database schema.
 
 ### Suggested modules
 
 | Module | Responsibility |
 | --- | --- |
-| `tenancy` | Resolve hostname/slug, location, theme, feature flags, and configuration. |
-| `catalog` | Normalise ESB menus into a versioned internal read model and enforce item/modifier rules. |
-| `ordering` | Cart validation, IDR pricing, order lifecycle, and POS submission orchestration. |
-| `payments` | Provider-neutral intents/attempts, checkout sessions, server-side payment verification, refunds/manual review. |
-| `integrations/esb` | ESB request/response mapping, authentication, sync, retries, and capability isolation. |
+| `merchants` | Resolve the merchant and store from hostname/slug; load channels, settings, theme and feature flags. |
+| `menu` | Dishes, categories and multi-level customizations managed in Web Admin; enforce min/max selection rules. |
+| `ordering` | Cart validation, IDR pricing, charge rules, order status, and the jobs that push orders to the POS. |
+| `payments` | Provider-neutral payments, checkout sessions, server-side payment verification, refunds/manual review. |
+| `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. |
 | `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. |
 | `operations` | Audit trail, reconciliation, alerts, support tools, and retries. |
 
-## Multi-tenant data model
+## Multi-merchant data model
 
-All merchant business tables contain `tenant_id`; location-scoped data also contains `location_id`. Scope database access through a tenant-aware repository/service and enforce database row-level security when the deployment model supports it.
+Every merchant-owned table carries `merchant_id`; store-scoped data also carries `store_id`, and composite foreign keys stop a row pointing at another merchant's store. Scope database access through merchant-aware queries and enforce row-level security when the deployment model supports it.
 
-Core entities: `Tenant`, `Location`, `ServiceMode`, `MenuSnapshot`, `MenuItem`, `ModifierGroup`, `ModifierOption`, `Cart`, `Order`, `OrderLine`, `PaymentIntent`, `PaymentAttempt`, `IntegrationEvent`, and `PosSubmission`.
+Core entities: `merchant`, `store`, `channel`, `dish`, `category`, `customization group`, `customization option`, `dining table`, `table session`, `order`, `order item`, `payment`, `integration`, `integration job`, and `webhook event`. See [GLOSSARY.md](GLOSSARY.md).
 
-Menu snapshots are immutable versions. A cart records the menu snapshot and chosen modifier option IDs, but checkout revalidates against the latest eligible data. Store the exact price, tax, service charge, quote, and configuration used to create an order.
+The menu lives in the database and is edited in Web Admin (ADR-007). A cart lives only in the guest's browser; it records dish and customization option IDs, and checkout revalidates them against the current menu, prices and availability. Store the exact price, tax, service charge and settings used to create an order on the order itself.
 
-## Critical order lifecycle
+## Order status
 
 ```
-DRAFT → CHECKOUT_PENDING → PAYMENT_AWAITING
-                              │
-                 expired/failed ─→ PAYMENT_FAILED
-                              │ verified
-                              ▼
-                       PAID_PENDING_POS ─→ POS_SUBMITTED → ACCEPTED → FULFILMENT STATES
-                              │ failed after retries
-                              ▼
-                         POS_EXCEPTION (operator reconciliation)
+pending_payment ──(15 min, unpaid)──→ expired
+       │ payment verified
+       ▼
+    placed ──(integration job: push_order)──→ sent_to_pos → preparing → ready → completed
+       │ failed after retries
+       ▼
+   pos_failed (operator reconciliation)
 ```
 
-Payment state is not inferred from order state. A payment attempt is verified separately, then the order transition is written atomically with an outbox/retry job for ESB submission.
+`orders.status` and `orders.payment_status` are separate columns. A payment is verified on its own row in `payments`; the order moves to `placed` in the same transaction that queues the `push_order` integration job for the POS. `cancelled` and `refunded` can follow from several states. Dine-in open bill orders are paid through their table session instead (`payment_status = on_bill`).
 
 ## Midtrans payment design
 
-Use Midtrans Snap for the launch integration. Our branded application owns menu, cart, customer context, totals, and the transition into checkout; Snap owns the payment-method selection and sensitive payment interaction. QRIS and mobile e-wallets are the priority methods, with virtual accounts and cards enabled only when approved by the merchant.
+Use Midtrans Snap for the launch integration. Our application owns the menu, cart, customer context, totals, and the transition into checkout; Snap owns the payment-method selection and sensitive payment interaction. QRIS and mobile e-wallets are the priority methods, with virtual accounts and cards enabled only when approved by the merchant.
 
-The server creates a `PaymentIntent` and a unique, immutable Midtrans `order_id` after revalidating the cart. It then creates a Snap transaction using the exact IDR gross amount and line-item breakdown. The browser receives only the Snap token and approved public configuration.
+The server creates a `payments` row with a unique, immutable Midtrans `order_id` (its idempotency key) after revalidating the cart. It then creates a Snap transaction using the exact IDR gross amount and line-item breakdown. The browser receives only the Snap token and approved public configuration.
 
 Snap callbacks and redirect query parameters are presentation signals only. A server notification handler must authenticate the notification and idempotently store the raw event, then verify all of the following before marking the payment successful:
 
-1. the Midtrans `order_id` maps to exactly one payment intent;
+1. the Midtrans `order_id` maps to exactly one payment;
 2. the IDR `gross_amount` equals the stored final order total;
-3. the provider transaction ID has not been applied to another attempt;
+3. the provider transaction ID has not been applied to another payment;
 4. the transaction status represents successful payment; and
 5. fraud status is acceptable for channels that provide it.
 
-When notification authenticity or state is uncertain, fetch transaction status from Midtrans server-to-server before transitioning the order. Only a verified payment can move the order to `PAID_PENDING_POS`. Use Midtrans sandbox fixtures until merchant onboarding and production activation are complete.
+When notification authenticity or state is uncertain, fetch transaction status from Midtrans server-to-server before transitioning the order. Only a verified payment can move the order from `pending_payment` to `placed`. Use Midtrans sandbox fixtures until merchant onboarding and production activation are complete.
 
-Keep the domain behind a provider-neutral contract so future tenants may select another Indonesian gateway:
+Keep the domain behind a provider-neutral contract so another merchant may select another Indonesian gateway:
 
 ```ts
 interface PaymentProvider {
@@ -87,18 +88,18 @@ interface PaymentProvider {
 }
 ```
 
-## POS adapter contract
+## POS integration contract
 
 The application consumes a provider-agnostic interface:
 
 ```ts
 interface PosAdapter {
-  getCapabilities(locationId: string): Promise<PosCapabilities>
-  syncMenu(input: MenuSyncRequest): Promise<MenuSnapshot>
+  getCapabilities(storeId: string): Promise<PosCapabilities>
+  pushMenu(input: PosMenuPush): Promise<PosMenuReceipt>
   validateOrder(input: PosOrderDraft): Promise<ValidatedOrder>
   submitOrder(input: PosOrderSubmission): Promise<PosOrderReceipt>
   getOrderStatus?(posOrderId: string): Promise<PosOrderStatus>
 }
 ```
 
-`EsbPosAdapter` is the only module allowed to know ESB endpoint shapes. Use an adapter fixture for development until ESB's contract is provided. Every outgoing request has an application idempotency key that maps to a durable `PosSubmission` record.
+`EsbPosAdapter` is the only module allowed to know ESB endpoint shapes. Use an adapter fixture for development until ESB's contract is provided. `pushMenu` sends the platform menu flattened to the POS's customization depth. Every outgoing request is an `integration_jobs` row with its own idempotency, and ESB codes live in `external_mappings`.

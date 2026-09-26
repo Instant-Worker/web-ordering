@@ -17,8 +17,8 @@
 
 - Fixed overlay with a dimmed backdrop and rounded top corners.
 - Plain items still show quantity and a special-request field.
-- Items with modifier groups show required and optional sections.
-- The primary action remains fixed at the bottom while modifier content scrolls.
+- Dishes with customization groups show required and optional sections.
+- The primary action remains fixed at the bottom while customization content scrolls.
 - Reference button height is 48px, radius 12px, and mobile body font is Figtree at 16px.
 
 ## Cart and checkout

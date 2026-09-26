@@ -6,7 +6,7 @@ Use the installed [`no-ai-slop`](https://github.com/petergyang/no-ai-slop) skill
 
 Nostro copy should sound like a real cafe speaking to a guest. Keep merchant-provided vocabulary, humour, rhythm, and restraint. Do not replace specific language with polished but generic restaurant copy.
 
-For future tenants, treat voice as configuration and approved content. Do not reuse Nostro's tone as the platform default.
+For other merchants, treat voice as configuration and approved content. Do not reuse Nostro's tone as the platform default.
 
 ## Writing rules
 
@@ -28,14 +28,14 @@ For future tenants, treat voice as configuration and approved content. Do not re
 
 ## Source ownership
 
-The merchant is authoritative for item names, descriptions, prices, customisations, and availability, entered through the web admin (ADR-007). Preserve source identifiers and record who approved an override. Do not silently rewrite operational menu data to make it sound more marketable.
+The merchant is authoritative for dish names, descriptions, prices, customizations, and availability, entered through Web Admin (ADR-007). Preserve source identifiers and record who approved an override. Do not silently rewrite operational menu data to make it sound more marketable.
 
 ## Review checklist
 
 Before shipping changed prose, check that:
 
 1. every factual claim has an approved source;
-2. the words fit the tenant rather than any restaurant;
+2. the words fit the merchant rather than any restaurant;
 3. the guest knows what to do next;
 4. payment and order states are described accurately;
 5. removing a sentence would not make the message less useful or less recognisably the merchant's voice.
