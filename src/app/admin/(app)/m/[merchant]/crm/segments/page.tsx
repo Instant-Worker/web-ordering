@@ -1,0 +1,278 @@
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { crmDb } from "@/server/crm/db";
+import { listTiers, type Tier } from "@/server/crm/program";
+import { SEGMENT_PRESETS, listSegments, sampleSegment, type SegmentRules, type SegmentSummary } from "@/server/crm/segments";
+import { deleteSegmentAction, saveSegmentAction } from "../actions";
+import { SOURCE_LABELS, formatAgo, formatDateTime, formatIdr, formatNumber } from "../_ui/format";
+
+export const metadata = { title: "Segmen · Servana Studio" };
+
+const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+/** The rules in plain words, for the segment list. */
+function describeRules(rules: SegmentRules, tiers: Tier[], stores: Map<string, string>, dishes: Map<string, string>): string[] {
+  const out: string[] = [];
+  if (rules.orderedWithinDays !== undefined) out.push(`order dalam ${rules.orderedWithinDays} hari`);
+  if (rules.inactiveForDays !== undefined) out.push(`tidak order ${rules.inactiveForDays} hari`);
+  if (rules.minOrders !== undefined) out.push(`minimal ${rules.minOrders} order`);
+  if (rules.maxOrders !== undefined) out.push(`maksimal ${rules.maxOrders} order`);
+  if (rules.minSpent !== undefined) out.push(`belanja ≥ ${formatIdr(rules.minSpent)}`);
+  if (rules.minPoints !== undefined) out.push(`poin ≥ ${formatNumber(rules.minPoints)}`);
+  if (rules.joinedWithinDays !== undefined) out.push(`bergabung ${rules.joinedWithinDays} hari terakhir`);
+  if (rules.birthdayMonth !== undefined) out.push(`ulang tahun ${MONTHS[rules.birthdayMonth - 1]}`);
+  if (rules.tierIds?.length) out.push(`tier ${rules.tierIds.map((id) => tiers.find((t) => t.id === id)?.name ?? "?").join("/")}`);
+  if (rules.storeIds?.length) out.push(`di ${rules.storeIds.map((id) => stores.get(id) ?? "?").join("/")}`);
+  if (rules.sources?.length) out.push(`lewat ${rules.sources.map((s) => SOURCE_LABELS[s] ?? s).join("/")}`);
+  if (rules.boughtDishIds?.length) out.push(`pernah beli ${rules.boughtDishIds.map((id) => dishes.get(id) ?? "?").join("/")}`);
+  if (rules.consentChannel) out.push(`setuju promo ${rules.consentChannel === "whatsapp" ? "WhatsApp" : "email"}`);
+  return out.length ? out : ["semua pelanggan aktif"];
+}
+
+function SegmentForm({
+  slug,
+  segment,
+  tiers,
+  stores,
+  dishes,
+  disabled,
+}: {
+  slug: string;
+  segment: SegmentSummary | null;
+  tiers: Tier[];
+  stores: [string, string][];
+  dishes: { id: string; name: string }[];
+  disabled: boolean;
+}) {
+  const r = segment?.rules ?? {};
+  const num = (value: number | undefined) => (value === undefined ? "" : value);
+  return (
+    <ActionForm action={saveSegmentAction.bind(null, slug)} className="admin-form">
+      <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0 }} className="crm-grid">
+        {segment && <input type="hidden" name="id" value={segment.id} />}
+        <div className="crm-fields">
+          <label>
+            <span>Nama segmen</span>
+            <input name="name" defaultValue={segment?.name ?? ""} maxLength={80} required />
+          </label>
+          <label>
+            <span>Catatan</span>
+            <input name="description" defaultValue={segment?.description ?? ""} maxLength={200} />
+          </label>
+        </div>
+        <p className="crm-hint">Isi yang perlu saja. Pelanggan masuk segmen kalau semua aturan yang diisi terpenuhi.</p>
+        <div className="crm-fields">
+          <label>
+            <span>Pernah order dalam (hari)</span>
+            <input name="orderedWithinDays" inputMode="numeric" defaultValue={num(r.orderedWithinDays)} />
+          </label>
+          <label>
+            <span>Tidak order selama (hari)</span>
+            <input name="inactiveForDays" inputMode="numeric" defaultValue={num(r.inactiveForDays)} />
+          </label>
+          <label>
+            <span>Minimal jumlah order</span>
+            <input name="minOrders" inputMode="numeric" defaultValue={num(r.minOrders)} />
+          </label>
+          <label>
+            <span>Maksimal jumlah order</span>
+            <input name="maxOrders" inputMode="numeric" defaultValue={num(r.maxOrders)} />
+          </label>
+          <label>
+            <span>Minimal total belanja (Rp)</span>
+            <input name="minSpent" inputMode="numeric" defaultValue={num(r.minSpent)} />
+          </label>
+          <label>
+            <span>Minimal poin</span>
+            <input name="minPoints" inputMode="numeric" defaultValue={num(r.minPoints)} />
+          </label>
+          <label>
+            <span>Bergabung dalam (hari)</span>
+            <input name="joinedWithinDays" inputMode="numeric" defaultValue={num(r.joinedWithinDays)} />
+          </label>
+          <label>
+            <span>Ulang tahun bulan</span>
+            <select name="birthdayMonth" defaultValue={r.birthdayMonth ?? ""}>
+              <option value="">-</option>
+              {MONTHS.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Setuju promo lewat</span>
+            <select name="consentChannel" defaultValue={r.consentChannel ?? ""}>
+              <option value="">-</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="email">Email</option>
+            </select>
+          </label>
+          <label>
+            <span>Pernah beli menu</span>
+            <select name="boughtDishIds" defaultValue={r.boughtDishIds?.[0] ?? ""}>
+              <option value="">-</option>
+              {dishes.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <fieldset className="crm-choices">
+          <legend>Tier</legend>
+          {tiers.map((t) => (
+            <label key={t.id}>
+              <input type="checkbox" name="tierIds" value={t.id} defaultChecked={r.tierIds?.includes(t.id)} /> {t.name}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="crm-choices">
+          <legend>Pernah order lewat</legend>
+          {Object.entries(SOURCE_LABELS).map(([value, label]) => (
+            <label key={value}>
+              <input type="checkbox" name="sources" value={value} defaultChecked={r.sources?.includes(value)} /> {label}
+            </label>
+          ))}
+        </fieldset>
+        {stores.length > 1 && (
+          <fieldset className="crm-choices">
+            <legend>Pernah order di toko</legend>
+            {stores.map(([id, name]) => (
+              <label key={id}>
+                <input type="checkbox" name="storeIds" value={id} defaultChecked={r.storeIds?.includes(id)} /> {name}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {!disabled && <SubmitButton>{segment ? "Simpan dan hitung ulang" : "Buat segmen"}</SubmitButton>}
+      </fieldset>
+    </ActionForm>
+  );
+}
+
+export default async function SegmentsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<{ open?: string }>;
+}) {
+  const { merchant: slug } = await params;
+  const { open } = await searchParams;
+  const { access } = await requireMerchant(slug);
+  const crm = crmDb(getDb());
+  const [segments, tiers, menu, storeNames] = await Promise.all([
+    listSegments(crm, access.merchantId),
+    listTiers(crm, access.merchantId),
+    loadMenuIndex(getDb(), access.merchantId),
+    loadStoreNames(getDb(), access.merchantId),
+  ]);
+  const canWrite = hasPermission(access, "crm.write");
+  const dishNames = new Map(menu.dishes.map((d) => [d.id, d.name]));
+  const opened = segments.find((s) => s.id === open);
+  const sample = opened ? await sampleSegment(crm, access.merchantId, opened.rules) : [];
+  const existingNames = new Set(segments.map((s) => s.name));
+  const presets = SEGMENT_PRESETS.filter((p) => !existingNames.has(p.name));
+  const now = new Date();
+
+  return (
+    <>
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Segmen</h1>
+          <p className="admin-muted">Kelompok pelanggan untuk kampanye. Isinya dihitung ulang setiap disimpan dan setiap kampanye dikirim.</p>
+        </div>
+      </header>
+
+      {canWrite && presets.length > 0 && (
+        <section className="crm-card crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
+          <header>
+            <h2>Mulai dari contoh</h2>
+          </header>
+          <div className="crm-grid crm-kpis">
+            {presets.map((preset) => (
+              <ActionForm key={preset.key} action={saveSegmentAction.bind(null, slug)} announceSaved={false}>
+                <input type="hidden" name="name" value={preset.name} />
+                <input type="hidden" name="description" value={preset.description} />
+                {Object.entries(preset.rules).map(([key, value]) =>
+                  Array.isArray(value) ? (
+                    value.map((v) => <input key={`${key}-${v}`} type="hidden" name={key} value={v} />)
+                  ) : (
+                    <input key={key} type="hidden" name={key} value={String(value)} />
+                  ),
+                )}
+                <div className="crm-card" data-lift style={{ boxShadow: "none", display: "grid", gap: 6 }}>
+                  <strong>{preset.name}</strong>
+                  <small className="admin-muted">{preset.description}</small>
+                  <SubmitButton variant="quiet">Pakai</SubmitButton>
+                </div>
+              </ActionForm>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {canWrite && (
+        <details className="crm-details crm-new crm-rise" style={{ "--i": 2, marginBottom: 12 } as CSSProperties}>
+          <summary>+ Segmen sendiri</summary>
+          <div className="crm-details-body">
+            <SegmentForm slug={slug} segment={null} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={false} />
+          </div>
+        </details>
+      )}
+
+      {segments.map((segment, i) => (
+        <details key={segment.id} className="crm-details crm-rise" open={segment.id === open} style={{ "--i": i + 3 } as CSSProperties}>
+          <summary>
+            <span className="crm-summary-main">
+              <strong>{segment.name}</strong>
+              <span className="crm-summary-meta">{describeRules(segment.rules, tiers, storeNames, dishNames).join(" · ")}</span>
+            </span>
+            <span className="crm-summary-meta">
+              <strong style={{ color: "var(--crm-ink)", fontSize: "1.1rem" }}>{formatNumber(segment.memberCount)}</strong> pelanggan
+              <span>· dihitung {formatDateTime(segment.refreshedAt)}</span>
+              {segment.id !== open && <Link href={`?open=${segment.id}`}>Lihat contoh</Link>}
+            </span>
+          </summary>
+          <div className="crm-details-body">
+            {segment.id === open && (
+              <div style={{ margin: "12px 0" }}>
+                <h3 style={{ margin: "0 0 8px" }}>Contoh anggota</h3>
+                {sample.length === 0 ? (
+                  <p className="admin-muted">Belum ada pelanggan yang cocok.</p>
+                ) : (
+                  <ul className="crm-timeline">
+                    {sample.map((c, j) => (
+                      <li key={c.id} style={{ "--i": j } as CSSProperties}>
+                        <span className="crm-timeline-dot" />
+                        <Link href={`/admin/m/${slug}/crm/customers/${c.id}`}>{c.name ?? "Tanpa nama"}</Link>
+                        <span className="admin-muted">
+                          {c.orderCount} order · {formatIdr(c.totalSpent)} · {formatAgo(c.lastOrderAt, now)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            <SegmentForm slug={slug} segment={segment} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={!canWrite} />
+            {canWrite && (
+              <ActionForm action={deleteSegmentAction.bind(null, slug)} confirm={`Hapus segmen "${segment.name}"?`} announceSaved={false}>
+                <input type="hidden" name="id" value={segment.id} />
+                <SubmitButton variant="danger">Hapus segmen</SubmitButton>
+              </ActionForm>
+            )}
+          </div>
+        </details>
+      ))}
+    </>
+  );
+}

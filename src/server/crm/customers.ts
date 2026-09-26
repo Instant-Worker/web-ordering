@@ -375,7 +375,7 @@ export async function getCustomer(db: CrmConn, merchantId: string, customerId: s
       .selectFrom("crm_orders")
       .select(sql<string>`coalesce(sum(counted_spend), 0)`.as("spend"))
       .where("customer_id", "=", customerId)
-      .where("completed_at", ">=", since)
+      .where("ordered_at", ">=", since)
       .executeTakeFirstOrThrow(),
     db
       .selectFrom("crm_tiers")

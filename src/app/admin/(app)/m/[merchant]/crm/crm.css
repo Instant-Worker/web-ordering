@@ -1,22 +1,25 @@
 /* Servana Studio · CRM. Scoped to .crm so it never changes the rest of Studio. */
 
 .crm {
-  --crm-ink: #1d2126;
-  --crm-muted: #5b6470;
-  --crm-line: #e2e5ea;
-  --crm-surface: #fff;
-  --crm-soft: #f7f8fa;
-  --crm-accent: #a8441f;
-  --crm-accent-soft: #fbeee8;
-  --crm-good: #217346;
-  --crm-good-soft: #e6f4ec;
-  --crm-warn: #8a5a00;
-  --crm-warn-soft: #fdf3dc;
-  --crm-bad: #b42318;
-  --crm-bad-soft: #fdecea;
-  --crm-radius: 14px;
-  --crm-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --crm-shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 8px 24px -12px rgb(16 24 40 / 0.18);
+  /* Studio's tokens (studio.css), so CRM reads as part of the same product. */
+  --crm-ink: var(--studio-ink, #1d1c1a);
+  --crm-muted: var(--studio-muted, #5f5c55);
+  --crm-line: var(--studio-border, #e2ded6);
+  --crm-surface: var(--studio-surface, #fff);
+  --crm-soft: var(--studio-sunken, #efece6);
+  --crm-accent: var(--studio-primary, #1f5c4b);
+  --crm-accent-soft: var(--studio-primary-soft, #e3efe9);
+  --crm-warm: var(--studio-accent, #c9771f);
+  --crm-warm-soft: var(--studio-accent-soft, #fbeedc);
+  --crm-good: var(--studio-success, #1f7a4d);
+  --crm-good-soft: var(--studio-success-soft, #e1f3e8);
+  --crm-warn: var(--studio-warning, #8a5a00);
+  --crm-warn-soft: var(--studio-warning-soft, #fdf1d6);
+  --crm-bad: var(--danger, #b3261e);
+  --crm-bad-soft: var(--studio-danger-soft, #fbe5e3);
+  --crm-radius: var(--studio-radius, 14px);
+  --crm-ease: var(--ease-enter, var(--studio-ease));
+  --crm-shadow: var(--studio-shadow-md, 0 6px 18px -8px rgb(29 28 26 / 22%));
 }
 
 /* ---------------------------------------------------------------- Header and tabs */
@@ -42,20 +45,20 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--crm-accent), #d9774f);
+  background: linear-gradient(140deg, var(--crm-warm), #e0a050);
   color: #fff;
 }
 
 .crm-tabs {
   position: sticky;
-  top: 0;
+  top: 58px;
   z-index: 5;
   display: flex;
   gap: 4px;
-  margin: 0 -16px 20px;
-  padding: 8px 16px;
+  margin: 0 -4px 20px;
+  padding: 8px 4px;
   overflow-x: auto;
-  background: rgb(244 245 247 / 0.9);
+  background: color-mix(in srgb, var(--studio-bg, #f5f3ef) 88%, transparent);
   backdrop-filter: blur(8px);
   scrollbar-width: none;
 }
@@ -73,9 +76,9 @@
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background-color 200ms var(--crm-ease),
-    color 200ms var(--crm-ease),
-    transform 200ms var(--crm-ease);
+    background-color var(--motion-fast, 160ms) var(--crm-ease),
+    color var(--motion-fast, 160ms) var(--crm-ease),
+    transform var(--motion-fast, 160ms) var(--crm-ease);
 }
 
 .crm-tabs a:hover {
@@ -183,12 +186,12 @@
 }
 
 .crm-chart .bar:hover {
-  fill: #7d3217;
+  fill: var(--studio-primary-strong, #153f34);
 }
 
 .crm-chart .line {
   fill: none;
-  stroke: var(--crm-good);
+  stroke: var(--crm-warm);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -296,7 +299,7 @@
 }
 
 .crm-table tbody tr {
-  transition: background-color 160ms var(--crm-ease);
+  transition: background-color var(--motion-fast, 160ms) var(--crm-ease);
 }
 
 .crm-table tbody tr:hover {
@@ -640,8 +643,8 @@
   margin-bottom: 0;
   width: 100%;
   transition:
-    border-color 160ms var(--crm-ease),
-    box-shadow 160ms var(--crm-ease);
+    border-color var(--motion-fast, 160ms) var(--crm-ease),
+    box-shadow var(--motion-fast, 160ms) var(--crm-ease);
 }
 
 .crm .admin-form input:focus,
@@ -693,8 +696,8 @@
   font-size: 0.85rem;
   cursor: pointer;
   transition:
-    background-color 160ms var(--crm-ease),
-    border-color 160ms var(--crm-ease);
+    background-color var(--motion-fast, 160ms) var(--crm-ease),
+    border-color var(--motion-fast, 160ms) var(--crm-ease);
 }
 
 .crm-choices label:has(input:checked) {
@@ -790,7 +793,7 @@
   border-right: 2px solid var(--crm-muted);
   border-bottom: 2px solid var(--crm-muted);
   transform: rotate(45deg);
-  transition: transform 220ms var(--crm-ease);
+  transition: transform var(--motion-base, 240ms) var(--crm-ease);
 }
 
 .crm-details[open] > summary::after {
@@ -867,38 +870,38 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .crm-rise {
-    animation: crm-rise 520ms var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * 55ms);
+    animation: crm-rise var(--motion-slow, 480ms) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms));
   }
 
   .crm-kpi::after {
-    animation: crm-grow-x 900ms var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * 55ms + 200ms);
+    animation: crm-grow-x var(--motion-travel, 640ms) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms) + var(--motion-base, 240ms));
   }
 
   .crm-chart .bar {
-    animation: crm-grow-y 700ms var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * 14ms + 150ms);
+    animation: crm-grow-y var(--motion-travel, 640ms) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms) / 3 + var(--motion-fast, 160ms));
   }
 
   .crm-chart .line {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    animation: crm-draw 1200ms var(--crm-ease) 350ms forwards;
+    animation: crm-draw var(--motion-travel, 640ms) var(--crm-ease) var(--motion-emphasis, 320ms) forwards;
   }
 
   .crm-stack > span,
   .crm-meter-fill {
-    animation: crm-grow-x 800ms var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * 80ms + 150ms);
+    animation: crm-grow-x var(--motion-travel, 640ms) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms) * 2 + var(--motion-fast, 160ms));
   }
 
   .crm-ring .progress {
-    animation: crm-ring 1100ms var(--crm-ease) 200ms both;
+    animation: crm-ring var(--motion-travel, 640ms) var(--crm-ease) var(--motion-base, 240ms) both;
   }
 
   .crm-details-body {
-    animation: crm-open 260ms var(--crm-ease);
+    animation: crm-open var(--motion-base, 240ms) var(--crm-ease);
   }
 
   .crm-tabs a:active {
@@ -907,8 +910,8 @@
 
   .crm-card {
     transition:
-      transform 220ms var(--crm-ease),
-      box-shadow 220ms var(--crm-ease);
+      transform var(--motion-base, 240ms) var(--crm-ease),
+      box-shadow var(--motion-base, 240ms) var(--crm-ease);
   }
 
   a.crm-card:hover,
@@ -918,20 +921,20 @@
   }
 
   .crm .admin-saved:not(:empty) {
-    animation: crm-pop 420ms var(--crm-ease);
+    animation: crm-pop var(--motion-emphasis, 320ms) var(--crm-ease);
   }
 
   .crm .admin-error:not(:empty) {
-    animation: crm-shake 360ms var(--crm-ease);
+    animation: crm-shake var(--motion-emphasis, 320ms) var(--crm-ease);
   }
 
   .crm-timeline li {
-    animation: crm-rise 420ms var(--crm-ease) both;
-    animation-delay: calc(var(--i, 0) * 40ms);
+    animation: crm-rise var(--motion-emphasis, 320ms) var(--crm-ease) both;
+    animation-delay: calc(var(--i, 0) * var(--motion-stagger, 40ms));
   }
 
   .crm-live {
-    animation: crm-pulse 1800ms ease-in-out infinite;
+    animation: crm-pulse var(--motion-ambient, 1600ms) var(--ease-standard, linear) infinite;
   }
 }
 
@@ -1006,13 +1009,13 @@
   display: block;
   height: var(--h, 96px);
   border-radius: var(--crm-radius);
-  background: linear-gradient(90deg, #eceef2 25%, #f6f7f9 50%, #eceef2 75%);
+  background: linear-gradient(90deg, var(--crm-soft) 25%, var(--crm-surface) 50%, var(--crm-soft) 75%);
   background-size: 200% 100%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .crm-skeleton {
-    animation: crm-shimmer 1.4s linear infinite;
+    animation: crm-shimmer var(--motion-ambient, 1600ms) linear infinite;
   }
 }
 

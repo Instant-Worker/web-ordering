@@ -62,12 +62,6 @@ function optionalWhole(formData: FormData, name: string, label: string): number 
   return text(formData, name) ? whole(formData, name, label) : null;
 }
 
-function decimal(formData: FormData, name: string, label: string): number {
-  const value = Number(text(formData, name).replace(",", "."));
-  if (!Number.isFinite(value)) throw new InputError(`${label} tidak valid.`);
-  return value;
-}
-
 /** A datetime-local value, read as Indonesian western time. */
 function localDateTime(formData: FormData, name: string): Date | null {
   const value = text(formData, name);
@@ -141,7 +135,7 @@ export async function saveTiersAction(slug: string, _prev: ActionState, formData
     await saveTiers(
       crm,
       merchantId,
-      tiers.map(({ remove: _remove, ...tier }) => tier),
+      tiers.map((tier) => ({ id: tier.id, name: tier.name, minSpend: tier.minSpend, earnMultiplier: tier.earnMultiplier, benefits: tier.benefits, color: tier.color })),
     );
   });
 }
