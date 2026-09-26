@@ -1,0 +1,247 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { ActionState } from "@/components/admin/action-state";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant, type MerchantContext } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import {
+  MenuError,
+  addOption,
+  createCategory,
+  createDish,
+  createGroup,
+  deleteCategory,
+  deleteDish,
+  deleteGroup,
+  moveCategory,
+  moveGroup,
+  moveOption,
+  removeOption,
+  renameCategory,
+  updateDish,
+  updateGroup,
+  updateOption,
+  type Actor,
+  type DishInput,
+  type DishKind,
+  type OptionChild,
+} from "@/server/menu/service";
+import {
+  DESCRIPTION_MAX_LENGTH,
+  isUuid,
+  parseCode,
+  parseMaxQty,
+  parseName,
+  parseOptionalText,
+  parseRupiah,
+  parseSelectionRange,
+  type Parsed,
+} from "@/server/menu/validation";
+
+const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
+/** An id from a hidden field. A tampered or stale value reads as "not found", never as a database error. */
+function id(formData: FormData, name: string): string {
+  const value = field(formData, name);
+  if (!isUuid(value)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+  return value;
+}
+const direction = (formData: FormData) => (field(formData, "direction") === "up" ? "up" : "down");
+
+class InputError extends Error {}
+
+function take<T>(parsed: Parsed<T>): T {
+  if (!parsed.ok) throw new InputError(parsed.error);
+  return parsed.value;
+}
+
+/**
+ * Runs one menu change for the merchant in the URL: checks the permission, maps input and
+ * menu errors to a message on the form, and refreshes the menu pages.
+ */
+async function run(
+  slug: string,
+  permission: string,
+  change: (context: MerchantContext & { actor: Actor }) => Promise<string | void>,
+): Promise<ActionState> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, permission)) {
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  const actor = { merchantId: context.access.merchantId, membershipId: context.access.membershipId };
+  let destination: string | void;
+  try {
+    destination = await change({ ...context, actor });
+  } catch (error) {
+    if (error instanceof InputError || error instanceof MenuError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath(`/admin/m/${slug}/menu`, "layout");
+  if (destination) redirect(destination);
+  return { saved: Date.now() };
+}
+
+function readDishInput(formData: FormData): { input: DishInput; categoryIds: string[] } {
+  const kind: DishKind = field(formData, "kind") === "modifier" ? "modifier" : "item";
+  return {
+    input: {
+      name: take(parseName(field(formData, "name"), "Nama dish")),
+      description: take(parseOptionalText(field(formData, "description"), DESCRIPTION_MAX_LENGTH, "Deskripsi")),
+      kind,
+      basePrice: take(parseRupiah(field(formData, "basePrice"))),
+      sku: take(parseCode(field(formData, "sku"), "SKU")),
+      plu: take(parseCode(field(formData, "plu"), "PLU")),
+      isActive: formData.get("isActive") === "on",
+    },
+    categoryIds: formData
+      .getAll("categoryIds")
+      .map(String)
+      .map((value) => {
+        if (!isUuid(value)) throw new InputError("Kategori tidak ditemukan.");
+        return value;
+      }),
+  };
+}
+
+// ---------------------------------------------------------------- categories
+
+export async function createCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor }) => {
+    await createCategory(getDb(), actor, take(parseName(field(formData, "name"), "Nama kategori")));
+  });
+}
+
+export async function renameCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor }) => {
+    const name = take(parseName(field(formData, "name"), "Nama kategori"));
+    await renameCategory(getDb(), actor, id(formData, "categoryId"), name);
+  });
+}
+
+export async function deleteCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) => deleteCategory(getDb(), actor, id(formData, "categoryId")));
+}
+
+export async function moveCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) =>
+    moveCategory(getDb(), actor, id(formData, "categoryId"), direction(formData)),
+  );
+}
+
+// ---------------------------------------------------------------- dishes
+
+export async function createDishAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor, access }) => {
+    const { input, categoryIds } = readDishInput(formData);
+    if (input.basePrice !== 0 && !hasPermission(access, "menu.price")) {
+      throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan harga atau minta pemilik mengisinya.");
+    }
+    const dishId = await createDish(getDb(), actor, input, categoryIds);
+    return `/admin/m/${slug}/menu/${dishId}`;
+  });
+}
+
+export async function updateDishAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor, access }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    const { input, categoryIds } = readDishInput(formData);
+    await updateDish(getDb(), actor, dishId, input, categoryIds, {
+      canChangePrice: hasPermission(access, "menu.price"),
+    });
+  });
+}
+
+export async function deleteDishAction(slug: string, dishId: string) {
+  return run(slug, "menu.write", async ({ actor }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    await deleteDish(getDb(), actor, dishId);
+    return `/admin/m/${slug}/menu`;
+  });
+}
+
+// ---------------------------------------------------------------- customization groups
+
+function readGroupInput(formData: FormData) {
+  const range = take(parseSelectionRange(field(formData, "minSelect"), field(formData, "maxSelect")));
+  return {
+    name: take(parseName(field(formData, "name"), "Nama grup")),
+    minSelect: range.min,
+    maxSelect: range.max,
+  };
+}
+
+export async function createGroupAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    await createGroup(getDb(), actor, dishId, readGroupInput(formData));
+  });
+}
+
+export async function updateGroupAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) =>
+    updateGroup(getDb(), actor, id(formData, "groupId"), readGroupInput(formData)),
+  );
+}
+
+export async function deleteGroupAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) => deleteGroup(getDb(), actor, id(formData, "groupId")));
+}
+
+export async function moveGroupAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) =>
+    moveGroup(getDb(), actor, id(formData, "groupId"), direction(formData)),
+  );
+}
+
+// ---------------------------------------------------------------- customization options
+
+function readOptionInput(formData: FormData) {
+  const priceText = field(formData, "priceDelta");
+  return {
+    priceDelta: priceText.trim() === "" ? 0 : take(parseRupiah(priceText, { allowNegative: true })),
+    isDefault: formData.get("isDefault") === "on",
+    maxQty: take(parseMaxQty(field(formData, "maxQty"))),
+  };
+}
+
+export async function addOptionAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", async ({ actor, access }) => {
+    const input = readOptionInput(formData);
+    if (input.priceDelta !== 0 && !hasPermission(access, "menu.price")) {
+      throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan tambahan harga.");
+    }
+    const existingDishId = field(formData, "childDishId");
+    if (existingDishId && !isUuid(existingDishId)) throw new InputError("Dish tidak ditemukan.");
+    const newName = field(formData, "newName");
+    let child: OptionChild;
+    if (existingDishId && newName.trim()) {
+      throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru, jangan keduanya.");
+    } else if (existingDishId) {
+      child = { existingDishId };
+    } else if (newName.trim()) {
+      child = { newModifier: { name: take(parseName(newName, "Nama pilihan")), basePrice: 0 } };
+    } else {
+      throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru.");
+    }
+    await addOption(getDb(), actor, id(formData, "groupId"), child, input);
+  });
+}
+
+export async function updateOptionAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor, access }) =>
+    updateOption(getDb(), actor, id(formData, "optionId"), readOptionInput(formData), {
+      canChangePrice: hasPermission(access, "menu.price"),
+    }),
+  );
+}
+
+export async function removeOptionAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) => removeOption(getDb(), actor, id(formData, "optionId")));
+}
+
+export async function moveOptionAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run(slug, "menu.write", ({ actor }) =>
+    moveOption(getDb(), actor, id(formData, "optionId"), direction(formData)),
+  );
+}

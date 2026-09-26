@@ -1,0 +1,818 @@
+import { sql, type Kysely, type Transaction } from "kysely";
+import type { DB } from "@/server/db/types";
+import { moveInOrder } from "./validation";
+
+/** A problem the staff member can fix. Its message is shown on the page as written. */
+export class MenuError extends Error {}
+
+export interface Actor {
+  merchantId: string;
+  /** Null for a platform admin. */
+  membershipId: string | null;
+}
+
+export type DishKind = "item" | "modifier";
+
+export interface DishSummary {
+  id: string;
+  name: string;
+  kind: DishKind;
+  basePrice: number;
+  isActive: boolean;
+  groupCount: number;
+}
+
+export interface MenuOverview {
+  categories: { id: string; name: string; dishes: DishSummary[] }[];
+  /** Menu dishes (kind item) that are in no category, so guests cannot find them. */
+  uncategorized: DishSummary[];
+  /** Dishes that only exist as customization choices (kind modifier). */
+  modifiers: DishSummary[];
+}
+
+export interface DishInput {
+  name: string;
+  description: string | null;
+  kind: DishKind;
+  basePrice: number;
+  sku: string | null;
+  plu: string | null;
+  isActive: boolean;
+}
+
+export interface CustomizationOption {
+  id: string;
+  childDishId: string;
+  childName: string;
+  childKind: DishKind;
+  childBasePrice: number;
+  childIsActive: boolean;
+  /** The chosen dish has customization groups of its own, so this option opens another level. */
+  childGroupCount: number;
+  priceDelta: number;
+  isDefault: boolean;
+  maxQty: number;
+}
+
+export interface CustomizationGroup {
+  id: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  options: CustomizationOption[];
+}
+
+export interface DishDetail extends DishInput {
+  id: string;
+  categoryIds: string[];
+  groups: CustomizationGroup[];
+  /** Dishes that offer this dish as a customization option. */
+  usedIn: { dishId: string; dishName: string; groupName: string }[];
+}
+
+const toNumber = (value: string | number | bigint): number => Number(value);
+
+async function audit(
+  db: Kysely<DB> | Transaction<DB>,
+  actor: Actor,
+  tableName: string,
+  recordId: string,
+  oldValue: unknown,
+  newValue: unknown,
+): Promise<void> {
+  await db
+    .insertInto("settings_audit_log")
+    .values({
+      merchant_id: actor.merchantId,
+      table_name: tableName,
+      record_id: recordId,
+      changed_by: actor.membershipId,
+      changed_via: "web_admin",
+      old_value: oldValue === undefined ? null : JSON.stringify(oldValue),
+      new_value: newValue === undefined ? null : JSON.stringify(newValue),
+    })
+    .execute();
+}
+
+/** Translates database errors the staff member can act on. Everything else is rethrown. */
+function friendlyDbError(error: unknown): never {
+  const pg = error as { code?: string; constraint?: string; message?: string };
+  if (pg.code === "23505" && pg.constraint === "dishes_sku_uq") throw new MenuError("SKU sudah dipakai dish lain.");
+  if (pg.code === "23505" && pg.constraint === "dishes_plu_uq") throw new MenuError("PLU sudah dipakai dish lain.");
+  if (pg.code === "23505" && pg.constraint === "customization_options_group_id_child_dish_id_key") {
+    throw new MenuError("Dish itu sudah ada di grup ini.");
+  }
+  if (pg.code === "P0001" && pg.message?.startsWith("customization loop")) {
+    throw new MenuError("Dish ini tidak bisa jadi pilihan di dalam dirinya sendiri, langsung maupun lewat pilihan lain.");
+  }
+  if (pg.code === "P0001" && pg.message?.startsWith("customization terlalu dalam")) {
+    const limit = /batas (\d+)/.exec(pg.message)?.[1];
+    throw new MenuError(`Kustomisasi terlalu dalam. Merchant ini dibatasi ${limit ?? "beberapa"} tingkat.`);
+  }
+  throw error;
+}
+
+// ---------------------------------------------------------------- reads
+
+export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promise<MenuOverview> {
+  const [categories, dishes, links] = await Promise.all([
+    db
+      .selectFrom("categories")
+      .select(["id", "name"])
+      .where("merchant_id", "=", merchantId)
+      .orderBy("sort_order")
+      .orderBy("name")
+      .execute(),
+    db
+      .selectFrom("dishes as d")
+      .leftJoin("customization_groups as g", (join) =>
+        join.onRef("g.parent_dish_id", "=", "d.id").onRef("g.merchant_id", "=", "d.merchant_id"),
+      )
+      .select(["d.id", "d.name", "d.kind", "d.base_price", "d.is_active", (eb) => eb.fn.count<string>("g.id").as("groups")])
+      .where("d.merchant_id", "=", merchantId)
+      .where("d.deleted_at", "is", null)
+      .groupBy("d.id")
+      .orderBy("d.name")
+      .execute(),
+    db
+      .selectFrom("category_dishes as cd")
+      .innerJoin("categories as c", "c.id", "cd.category_id")
+      .select(["cd.category_id", "cd.dish_id"])
+      .where("c.merchant_id", "=", merchantId)
+      .orderBy("cd.sort_order")
+      .execute(),
+  ]);
+
+  const summaries = new Map<string, DishSummary>(
+    dishes.map((d) => [
+      d.id,
+      {
+        id: d.id,
+        name: d.name,
+        kind: d.kind as DishKind,
+        basePrice: toNumber(d.base_price),
+        isActive: d.is_active,
+        groupCount: toNumber(d.groups),
+      },
+    ]),
+  );
+  const placed = new Set<string>();
+  const byCategory = new Map<string, DishSummary[]>(categories.map((c) => [c.id, []]));
+  for (const link of links) {
+    const dish = summaries.get(link.dish_id);
+    if (!dish) continue;
+    byCategory.get(link.category_id)?.push(dish);
+    placed.add(dish.id);
+  }
+  const all = [...summaries.values()];
+  return {
+    categories: categories.map((c) => ({ id: c.id, name: c.name, dishes: byCategory.get(c.id) ?? [] })),
+    uncategorized: all.filter((d) => d.kind === "item" && !placed.has(d.id)),
+    modifiers: all.filter((d) => d.kind === "modifier"),
+  };
+}
+
+export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: string): Promise<DishDetail | null> {
+  const dish = await db
+    .selectFrom("dishes")
+    .select(["id", "name", "description", "kind", "base_price", "sku", "plu", "is_active"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", dishId)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!dish) return null;
+
+  const [categoryRows, groupRows, optionRows, usedIn] = await Promise.all([
+    db
+      .selectFrom("category_dishes as cd")
+      .innerJoin("categories as c", "c.id", "cd.category_id")
+      .select("cd.category_id")
+      .where("c.merchant_id", "=", merchantId)
+      .where("cd.dish_id", "=", dishId)
+      .execute(),
+    db
+      .selectFrom("customization_groups")
+      .select(["id", "name", "min_select", "max_select"])
+      .where("merchant_id", "=", merchantId)
+      .where("parent_dish_id", "=", dishId)
+      .orderBy("sort_order")
+      .orderBy("name")
+      .execute(),
+    db
+      .selectFrom("customization_options as o")
+      .innerJoin("customization_groups as g", (join) =>
+        join.onRef("g.id", "=", "o.group_id").onRef("g.merchant_id", "=", "o.merchant_id"),
+      )
+      .innerJoin("dishes as child", (join) =>
+        join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"),
+      )
+      .select((eb) => [
+        "o.id",
+        "o.group_id",
+        "o.child_dish_id",
+        "o.price_delta",
+        "o.is_default",
+        "o.max_qty",
+        "child.name as child_name",
+        "child.kind as child_kind",
+        "child.base_price as child_base_price",
+        "child.is_active as child_is_active",
+        eb
+          .selectFrom("customization_groups as cg")
+          .select((inner) => inner.fn.countAll<string>().as("n"))
+          .whereRef("cg.parent_dish_id", "=", "child.id")
+          .as("child_groups"),
+      ])
+      .where("o.merchant_id", "=", merchantId)
+      .where("g.parent_dish_id", "=", dishId)
+      .orderBy("o.sort_order")
+      .orderBy("child.name")
+      .execute(),
+    db
+      .selectFrom("customization_options as o")
+      .innerJoin("customization_groups as g", "g.id", "o.group_id")
+      .innerJoin("dishes as parent", "parent.id", "g.parent_dish_id")
+      .select(["parent.id as dishId", "parent.name as dishName", "g.name as groupName"])
+      .where("o.merchant_id", "=", merchantId)
+      .where("o.child_dish_id", "=", dishId)
+      .where("parent.deleted_at", "is", null)
+      .orderBy("parent.name")
+      .execute(),
+  ]);
+
+  const groups: CustomizationGroup[] = groupRows.map((g) => ({
+    id: g.id,
+    name: g.name,
+    minSelect: g.min_select,
+    maxSelect: g.max_select,
+    options: [],
+  }));
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  for (const o of optionRows) {
+    groupById.get(o.group_id)?.options.push({
+      id: o.id,
+      childDishId: o.child_dish_id,
+      childName: o.child_name,
+      childKind: o.child_kind as DishKind,
+      childBasePrice: toNumber(o.child_base_price),
+      childIsActive: o.child_is_active,
+      childGroupCount: toNumber(o.child_groups ?? 0),
+      priceDelta: toNumber(o.price_delta),
+      isDefault: o.is_default,
+      maxQty: o.max_qty,
+    });
+  }
+
+  return {
+    id: dish.id,
+    name: dish.name,
+    description: dish.description,
+    kind: dish.kind as DishKind,
+    basePrice: toNumber(dish.base_price),
+    sku: dish.sku,
+    plu: dish.plu,
+    isActive: dish.is_active,
+    categoryIds: categoryRows.map((row) => row.category_id),
+    groups,
+    usedIn,
+  };
+}
+
+/** Dishes that can be offered as an option under `dishId`: everything else in the merchant, modifiers first. */
+export async function listOptionCandidates(db: Kysely<DB>, merchantId: string, dishId: string) {
+  const rows = await db
+    .selectFrom("dishes")
+    .select(["id", "name", "kind", "base_price"])
+    .where("merchant_id", "=", merchantId)
+    .where("deleted_at", "is", null)
+    .where("id", "!=", dishId)
+    .orderBy(sql`kind = 'modifier'`, "desc")
+    .orderBy("name")
+    .execute();
+  return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind as DishKind, basePrice: toNumber(r.base_price) }));
+}
+
+// ---------------------------------------------------------------- categories
+
+export async function createCategory(db: Kysely<DB>, actor: Actor, name: string): Promise<string> {
+  return db.transaction().execute(async (trx) => {
+    const last = await trx
+      .selectFrom("categories")
+      .select((eb) => eb.fn.max("sort_order").as("max"))
+      .where("merchant_id", "=", actor.merchantId)
+      .executeTakeFirst();
+    const row = await trx
+      .insertInto("categories")
+      .values({ merchant_id: actor.merchantId, name, sort_order: (last?.max ?? -1) + 1 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await audit(trx, actor, "categories", row.id, undefined, { name });
+    return row.id;
+  });
+}
+
+export async function renameCategory(db: Kysely<DB>, actor: Actor, categoryId: string, name: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await trx
+      .selectFrom("categories")
+      .select("name")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", categoryId)
+      .executeTakeFirst();
+    if (!before) throw new MenuError("Kategori tidak ditemukan.");
+    await trx
+      .updateTable("categories")
+      .set({ name })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", categoryId)
+      .execute();
+    await audit(trx, actor, "categories", categoryId, before, { name });
+  });
+}
+
+/** Deletes the category only. Its dishes stay on the menu and show up as uncategorized. */
+export async function deleteCategory(db: Kysely<DB>, actor: Actor, categoryId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await trx
+      .selectFrom("categories")
+      .select("name")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", categoryId)
+      .executeTakeFirst();
+    if (!before) throw new MenuError("Kategori tidak ditemukan.");
+    await trx.deleteFrom("categories").where("merchant_id", "=", actor.merchantId).where("id", "=", categoryId).execute();
+    await audit(trx, actor, "categories", categoryId, before, undefined);
+  });
+}
+
+export async function moveCategory(
+  db: Kysely<DB>,
+  actor: Actor,
+  categoryId: string,
+  direction: "up" | "down",
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const rows = await trx
+      .selectFrom("categories")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .orderBy("sort_order")
+      .orderBy("name")
+      .forUpdate()
+      .execute();
+    const order = moveInOrder(
+      rows.map((r) => r.id),
+      categoryId,
+      direction,
+    );
+    for (const [index, id] of order.entries()) {
+      await trx
+        .updateTable("categories")
+        .set({ sort_order: index })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", id)
+        .execute();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- dishes
+
+async function assertCategoriesOwned(trx: Transaction<DB>, merchantId: string, categoryIds: string[]): Promise<void> {
+  if (categoryIds.length === 0) return;
+  const owned = await trx
+    .selectFrom("categories")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "in", categoryIds)
+    .execute();
+  if (owned.length !== new Set(categoryIds).size) throw new MenuError("Kategori tidak ditemukan.");
+}
+
+async function replaceDishCategories(
+  trx: Transaction<DB>,
+  merchantId: string,
+  dishId: string,
+  categoryIds: string[],
+): Promise<void> {
+  await assertCategoriesOwned(trx, merchantId, categoryIds);
+  const current = await trx
+    .selectFrom("category_dishes as cd")
+    .innerJoin("categories as c", "c.id", "cd.category_id")
+    .select("cd.category_id")
+    .where("c.merchant_id", "=", merchantId)
+    .where("cd.dish_id", "=", dishId)
+    .execute();
+  const keep = new Set(categoryIds);
+  const removed = current.map((r) => r.category_id).filter((id) => !keep.has(id));
+  if (removed.length > 0) {
+    await trx.deleteFrom("category_dishes").where("dish_id", "=", dishId).where("category_id", "in", removed).execute();
+  }
+  const existing = new Set(current.map((r) => r.category_id));
+  for (const categoryId of categoryIds.filter((id) => !existing.has(id))) {
+    const last = await trx
+      .selectFrom("category_dishes")
+      .select((eb) => eb.fn.max("sort_order").as("max"))
+      .where("category_id", "=", categoryId)
+      .executeTakeFirst();
+    await trx
+      .insertInto("category_dishes")
+      .values({ category_id: categoryId, dish_id: dishId, sort_order: (last?.max ?? -1) + 1 })
+      .execute();
+  }
+}
+
+export async function createDish(
+  db: Kysely<DB>,
+  actor: Actor,
+  input: DishInput,
+  categoryIds: string[],
+): Promise<string> {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      const row = await trx
+        .insertInto("dishes")
+        .values({
+          merchant_id: actor.merchantId,
+          name: input.name,
+          description: input.description,
+          kind: input.kind,
+          base_price: input.basePrice,
+          sku: input.sku,
+          plu: input.plu,
+          is_active: input.isActive,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await replaceDishCategories(trx, actor.merchantId, row.id, input.kind === "item" ? categoryIds : []);
+      await audit(trx, actor, "dishes", row.id, undefined, { ...input, categoryIds });
+      return row.id;
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
+}
+
+export async function updateDish(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  input: DishInput,
+  categoryIds: string[],
+  { canChangePrice }: { canChangePrice: boolean },
+): Promise<void> {
+  try {
+    await db.transaction().execute(async (trx) => {
+      const before = await trx
+        .selectFrom("dishes")
+        .select(["name", "description", "kind", "base_price", "sku", "plu", "is_active"])
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", dishId)
+        .where("deleted_at", "is", null)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!before) throw new MenuError("Dish tidak ditemukan.");
+      if (!canChangePrice && toNumber(before.base_price) !== input.basePrice) {
+        throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+      }
+      await trx
+        .updateTable("dishes")
+        .set({
+          name: input.name,
+          description: input.description,
+          kind: input.kind,
+          base_price: input.basePrice,
+          sku: input.sku,
+          plu: input.plu,
+          is_active: input.isActive,
+          updated_at: new Date(),
+        })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", dishId)
+        .execute();
+      await replaceDishCategories(trx, actor.merchantId, dishId, input.kind === "item" ? categoryIds : []);
+      await audit(trx, actor, "dishes", dishId, before, { ...input, categoryIds });
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
+}
+
+/**
+ * Soft-deletes a dish. Refused while another dish offers it as an option, so no customization
+ * group silently loses a choice; the message names where it is used.
+ */
+export async function deleteDish(db: Kysely<DB>, actor: Actor, dishId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await trx
+      .selectFrom("dishes")
+      .select(["name"])
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .where("deleted_at", "is", null)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!before) throw new MenuError("Dish tidak ditemukan.");
+    const parents = await trx
+      .selectFrom("customization_options as o")
+      .innerJoin("customization_groups as g", "g.id", "o.group_id")
+      .innerJoin("dishes as parent", "parent.id", "g.parent_dish_id")
+      .select("parent.name")
+      .where("o.merchant_id", "=", actor.merchantId)
+      .where("o.child_dish_id", "=", dishId)
+      .where("parent.deleted_at", "is", null)
+      .orderBy("parent.name")
+      .execute();
+    if (parents.length > 0) {
+      const names = [...new Set(parents.map((p) => p.name))].join(", ");
+      throw new MenuError(`Dish ini masih jadi pilihan di: ${names}. Hapus pilihannya di sana dulu.`);
+    }
+    await trx.deleteFrom("category_dishes").where("dish_id", "=", dishId).execute();
+    await trx
+      .updateTable("dishes")
+      .set({ deleted_at: new Date(), is_active: false, updated_at: new Date() })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .execute();
+    await audit(trx, actor, "dishes", dishId, before, { deleted: true });
+  });
+}
+
+// ---------------------------------------------------------------- customization groups
+
+async function assertDishOwned(trx: Transaction<DB>, merchantId: string, dishId: string): Promise<void> {
+  const dish = await trx
+    .selectFrom("dishes")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", dishId)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!dish) throw new MenuError("Dish tidak ditemukan.");
+}
+
+async function getOwnedGroup(trx: Transaction<DB>, merchantId: string, groupId: string) {
+  const group = await trx
+    .selectFrom("customization_groups")
+    .select(["id", "parent_dish_id", "name", "min_select", "max_select"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", groupId)
+    .executeTakeFirst();
+  if (!group) throw new MenuError("Grup kustomisasi tidak ditemukan.");
+  return group;
+}
+
+export interface GroupInput {
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+}
+
+export async function createGroup(db: Kysely<DB>, actor: Actor, dishId: string, input: GroupInput): Promise<string> {
+  return db.transaction().execute(async (trx) => {
+    await assertDishOwned(trx, actor.merchantId, dishId);
+    const last = await trx
+      .selectFrom("customization_groups")
+      .select((eb) => eb.fn.max("sort_order").as("max"))
+      .where("merchant_id", "=", actor.merchantId)
+      .where("parent_dish_id", "=", dishId)
+      .executeTakeFirst();
+    const row = await trx
+      .insertInto("customization_groups")
+      .values({
+        merchant_id: actor.merchantId,
+        parent_dish_id: dishId,
+        name: input.name,
+        min_select: input.minSelect,
+        max_select: input.maxSelect,
+        sort_order: (last?.max ?? -1) + 1,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await audit(trx, actor, "customization_groups", row.id, undefined, { dishId, ...input });
+    return row.id;
+  });
+}
+
+export async function updateGroup(db: Kysely<DB>, actor: Actor, groupId: string, input: GroupInput): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await getOwnedGroup(trx, actor.merchantId, groupId);
+    await trx
+      .updateTable("customization_groups")
+      .set({ name: input.name, min_select: input.minSelect, max_select: input.maxSelect })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", groupId)
+      .execute();
+    await audit(trx, actor, "customization_groups", groupId, before, input);
+  });
+}
+
+export async function deleteGroup(db: Kysely<DB>, actor: Actor, groupId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await getOwnedGroup(trx, actor.merchantId, groupId);
+    await trx
+      .deleteFrom("customization_groups")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", groupId)
+      .execute();
+    await audit(trx, actor, "customization_groups", groupId, before, undefined);
+  });
+}
+
+export async function moveGroup(db: Kysely<DB>, actor: Actor, groupId: string, direction: "up" | "down"): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const group = await getOwnedGroup(trx, actor.merchantId, groupId);
+    const rows = await trx
+      .selectFrom("customization_groups")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("parent_dish_id", "=", group.parent_dish_id)
+      .orderBy("sort_order")
+      .orderBy("name")
+      .forUpdate()
+      .execute();
+    const order = moveInOrder(
+      rows.map((r) => r.id),
+      groupId,
+      direction,
+    );
+    for (const [index, id] of order.entries()) {
+      await trx
+        .updateTable("customization_groups")
+        .set({ sort_order: index })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", id)
+        .execute();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- customization options
+
+export type OptionChild = { existingDishId: string } | { newModifier: { name: string; basePrice: number } };
+
+export interface OptionInput {
+  priceDelta: number;
+  isDefault: boolean;
+  maxQty: number;
+}
+
+/** Keeps defaults within max_select: in a pick-one group a new default replaces the old one. */
+async function applyDefault(trx: Transaction<DB>, merchantId: string, groupId: string, optionId: string) {
+  const group = await trx
+    .selectFrom("customization_groups")
+    .select("max_select")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", groupId)
+    .executeTakeFirstOrThrow();
+  if (group.max_select === 1) {
+    await trx
+      .updateTable("customization_options")
+      .set({ is_default: false })
+      .where("merchant_id", "=", merchantId)
+      .where("group_id", "=", groupId)
+      .where("id", "!=", optionId)
+      .execute();
+    return;
+  }
+  const defaults = await trx
+    .selectFrom("customization_options")
+    .select((eb) => eb.fn.countAll<string>().as("n"))
+    .where("merchant_id", "=", merchantId)
+    .where("group_id", "=", groupId)
+    .where("is_default", "=", true)
+    .executeTakeFirstOrThrow();
+  if (toNumber(defaults.n) > group.max_select) {
+    throw new MenuError(`Pilihan bawaan di grup ini paling banyak ${group.max_select}.`);
+  }
+}
+
+export async function addOption(
+  db: Kysely<DB>,
+  actor: Actor,
+  groupId: string,
+  child: OptionChild,
+  input: OptionInput,
+): Promise<string> {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await getOwnedGroup(trx, actor.merchantId, groupId);
+      let childDishId: string;
+      if ("existingDishId" in child) {
+        await assertDishOwned(trx, actor.merchantId, child.existingDishId);
+        childDishId = child.existingDishId;
+      } else {
+        const created = await trx
+          .insertInto("dishes")
+          .values({
+            merchant_id: actor.merchantId,
+            name: child.newModifier.name,
+            kind: "modifier",
+            base_price: child.newModifier.basePrice,
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        childDishId = created.id;
+        await audit(trx, actor, "dishes", childDishId, undefined, { ...child.newModifier, kind: "modifier" });
+      }
+      const last = await trx
+        .selectFrom("customization_options")
+        .select((eb) => eb.fn.max("sort_order").as("max"))
+        .where("merchant_id", "=", actor.merchantId)
+        .where("group_id", "=", groupId)
+        .executeTakeFirst();
+      const row = await trx
+        .insertInto("customization_options")
+        .values({
+          merchant_id: actor.merchantId,
+          group_id: groupId,
+          child_dish_id: childDishId,
+          price_delta: input.priceDelta,
+          is_default: input.isDefault,
+          max_qty: input.maxQty,
+          sort_order: (last?.max ?? -1) + 1,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      if (input.isDefault) await applyDefault(trx, actor.merchantId, groupId, row.id);
+      await audit(trx, actor, "customization_options", row.id, undefined, { groupId, childDishId, ...input });
+      return row.id;
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
+}
+
+async function getOwnedOption(trx: Transaction<DB>, merchantId: string, optionId: string) {
+  const option = await trx
+    .selectFrom("customization_options")
+    .select(["id", "group_id", "child_dish_id", "price_delta", "is_default", "max_qty"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", optionId)
+    .executeTakeFirst();
+  if (!option) throw new MenuError("Pilihan tidak ditemukan.");
+  return option;
+}
+
+export async function updateOption(
+  db: Kysely<DB>,
+  actor: Actor,
+  optionId: string,
+  input: OptionInput,
+  { canChangePrice }: { canChangePrice: boolean },
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await getOwnedOption(trx, actor.merchantId, optionId);
+    if (!canChangePrice && toNumber(before.price_delta) !== input.priceDelta) {
+      throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+    }
+    await trx
+      .updateTable("customization_options")
+      .set({ price_delta: input.priceDelta, is_default: input.isDefault, max_qty: input.maxQty })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", optionId)
+      .execute();
+    if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
+    await audit(trx, actor, "customization_options", optionId, before, input);
+  });
+}
+
+/** Removes the option from its group. The chosen dish itself stays. */
+export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const before = await getOwnedOption(trx, actor.merchantId, optionId);
+    await trx
+      .deleteFrom("customization_options")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", optionId)
+      .execute();
+    await audit(trx, actor, "customization_options", optionId, before, undefined);
+  });
+}
+
+export async function moveOption(db: Kysely<DB>, actor: Actor, optionId: string, direction: "up" | "down"): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const option = await getOwnedOption(trx, actor.merchantId, optionId);
+    const rows = await trx
+      .selectFrom("customization_options")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("group_id", "=", option.group_id)
+      .orderBy("sort_order")
+      .forUpdate()
+      .execute();
+    const order = moveInOrder(
+      rows.map((r) => r.id),
+      optionId,
+      direction,
+    );
+    for (const [index, id] of order.entries()) {
+      await trx
+        .updateTable("customization_options")
+        .set({ sort_order: index })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", id)
+        .execute();
+    }
+  });
+}

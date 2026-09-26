@@ -1,0 +1,185 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import {
+  MenuError,
+  addOption,
+  createCategory,
+  createDish,
+  createGroup,
+  deleteCategory,
+  deleteDish,
+  getDishDetail,
+  getMenuOverview,
+  moveCategory,
+  removeOption,
+  updateDish,
+  updateOption,
+  type Actor,
+  type DishInput,
+} from "@/server/menu/service";
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const dish = (name: string, overrides: Partial<DishInput> = {}): DishInput => ({
+  name,
+  description: null,
+  kind: "item",
+  basePrice: 0,
+  sku: null,
+  plu: null,
+  isActive: true,
+  ...overrides,
+});
+const noPrice = { canChangePrice: false };
+const option = { priceDelta: 0, isDefault: false, maxQty: 1 };
+
+describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let actor: Actor;
+  let other: Actor;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    const [a, b] = await db
+      .insertInto("merchants")
+      .values([
+        { name: "Cafe A", slug: "cafe-a" },
+        { name: "Cafe B", slug: "cafe-b" },
+      ])
+      .returning("id")
+      .execute();
+    await db.insertInto("merchant_settings").values([{ merchant_id: a.id }, { merchant_id: b.id }]).execute();
+    actor = { merchantId: a.id, membershipId: null };
+    other = { merchantId: b.id, membershipId: null };
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("builds a nested customization: Pizza Bundle > Coca Cola > Size > Less ice", async () => {
+    const category = await createCategory(db, actor, "Paket");
+    const bundle = await createDish(db, actor, dish("Pizza Bundle", { basePrice: 120000 }), [category]);
+    const cola = await createDish(db, actor, dish("Coca Cola", { basePrice: 15000 }), []);
+
+    const drinkGroup = await createGroup(db, actor, bundle, { name: "Minuman", minSelect: 1, maxSelect: 1 });
+    await addOption(db, actor, drinkGroup, { existingDishId: cola }, option);
+    const sizeGroup = await createGroup(db, actor, cola, { name: "Ukuran", minSelect: 1, maxSelect: 1 });
+    await addOption(db, actor, sizeGroup, { newModifier: { name: "Big", basePrice: 0 } }, { ...option, priceDelta: 5000 });
+    const big = (await getDishDetail(db, actor.merchantId, cola))!.groups[0].options[0].childDishId;
+    const iceGroup = await createGroup(db, actor, big, { name: "Es", minSelect: 0, maxSelect: 1 });
+    await addOption(db, actor, iceGroup, { newModifier: { name: "Less ice", basePrice: 0 } }, option);
+
+    const detail = await getDishDetail(db, actor.merchantId, bundle);
+    expect(detail?.groups[0].options[0]).toMatchObject({ childName: "Coca Cola", childGroupCount: 1 });
+    const colaDetail = await getDishDetail(db, actor.merchantId, cola);
+    expect(colaDetail?.groups[0].options[0]).toMatchObject({ childName: "Big", priceDelta: 5000, childKind: "modifier" });
+    expect(colaDetail?.usedIn).toEqual([{ dishId: bundle, dishName: "Pizza Bundle", groupName: "Minuman" }]);
+
+    const overview = await getMenuOverview(db, actor.merchantId);
+    expect(overview.categories[0].dishes.map((d) => d.name)).toEqual(["Pizza Bundle"]);
+    expect(overview.uncategorized.map((d) => d.name)).toEqual(["Coca Cola"]);
+    expect(overview.modifiers.map((d) => d.name).sort()).toEqual(["Big", "Less ice"]);
+  });
+
+  it("refuses a dish that would contain itself", async () => {
+    const coffee = await createDish(db, actor, dish("Kopi"), []);
+    const shot = await createDish(db, actor, dish("Shot", { kind: "modifier" }), []);
+    const g1 = await createGroup(db, actor, coffee, { name: "Tambahan", minSelect: 0, maxSelect: 2 });
+    await addOption(db, actor, g1, { existingDishId: shot }, option);
+    const g2 = await createGroup(db, actor, shot, { name: "Balik", minSelect: 0, maxSelect: 1 });
+
+    await expect(addOption(db, actor, g2, { existingDishId: coffee }, option)).rejects.toThrow(MenuError);
+    await expect(addOption(db, actor, g1, { existingDishId: coffee }, option)).rejects.toThrow(MenuError);
+  });
+
+  it("refuses nesting beyond the merchant's depth limit", async () => {
+    await db.updateTable("merchant_settings").set({ max_modifier_depth: 2 }).where("merchant_id", "=", actor.merchantId).execute();
+    const a = await createDish(db, actor, dish("Level 0"), []);
+    const b = await createDish(db, actor, dish("Level 1", { kind: "modifier" }), []);
+    const c = await createDish(db, actor, dish("Level 2", { kind: "modifier" }), []);
+    const d = await createDish(db, actor, dish("Level 3", { kind: "modifier" }), []);
+    await addOption(db, actor, await createGroup(db, actor, a, { name: "g", minSelect: 0, maxSelect: 1 }), { existingDishId: b }, option);
+    await addOption(db, actor, await createGroup(db, actor, b, { name: "g", minSelect: 0, maxSelect: 1 }), { existingDishId: c }, option);
+    const deep = await createGroup(db, actor, c, { name: "g", minSelect: 0, maxSelect: 1 });
+    await expect(addOption(db, actor, deep, { existingDishId: d }, option)).rejects.toThrow(/dibatasi 2 tingkat/);
+    await db.updateTable("merchant_settings").set({ max_modifier_depth: 5 }).where("merchant_id", "=", actor.merchantId).execute();
+  });
+
+  it("keeps one default in a pick-one group", async () => {
+    const tea = await createDish(db, actor, dish("Teh"), []);
+    const group = await createGroup(db, actor, tea, { name: "Gula", minSelect: 1, maxSelect: 1 });
+    await addOption(db, actor, group, { newModifier: { name: "Normal", basePrice: 0 } }, { ...option, isDefault: true });
+    await addOption(db, actor, group, { newModifier: { name: "Sedikit", basePrice: 0 } }, { ...option, isDefault: true });
+    const options = (await getDishDetail(db, actor.merchantId, tea))!.groups[0].options;
+    expect(options.map((o) => [o.childName, o.isDefault])).toEqual([
+      ["Normal", false],
+      ["Sedikit", true],
+    ]);
+  });
+
+  it("refuses price changes without the price permission, but saves other fields", async () => {
+    const toast = await createDish(db, actor, dish("Roti", { basePrice: 20000 }), []);
+    await expect(updateDish(db, actor, toast, dish("Roti", { basePrice: 1 }), [], noPrice)).rejects.toThrow(/izin/);
+    await updateDish(db, actor, toast, dish("Roti Bakar", { basePrice: 20000 }), [], noPrice);
+    expect((await getDishDetail(db, actor.merchantId, toast))?.name).toBe("Roti Bakar");
+
+    const group = await createGroup(db, actor, toast, { name: "Selai", minSelect: 0, maxSelect: 1 });
+    const optionId = await addOption(db, actor, group, { newModifier: { name: "Coklat", basePrice: 0 } }, option);
+    await expect(updateOption(db, actor, optionId, { ...option, priceDelta: 3000 }, noPrice)).rejects.toThrow(/izin/);
+  });
+
+  it("refuses to delete a dish that is still an option, then deletes it once removed", async () => {
+    const bowl = await createDish(db, actor, dish("Rice Bowl"), []);
+    const egg = await createDish(db, actor, dish("Telur", { kind: "modifier" }), []);
+    const group = await createGroup(db, actor, bowl, { name: "Topping", minSelect: 0, maxSelect: 3 });
+    const optionId = await addOption(db, actor, group, { existingDishId: egg }, option);
+
+    await expect(deleteDish(db, actor, egg)).rejects.toThrow(/Rice Bowl/);
+    await removeOption(db, actor, optionId);
+    await deleteDish(db, actor, egg);
+    expect(await getDishDetail(db, actor.merchantId, egg)).toBeNull();
+  });
+
+  it("gives a friendly error for a duplicate SKU", async () => {
+    await createDish(db, actor, dish("Latte", { sku: "LATTE" }), []);
+    await expect(createDish(db, actor, dish("Latte 2", { sku: "LATTE" }), [])).rejects.toThrow(/SKU sudah dipakai/);
+  });
+
+  it("keeps merchants apart", async () => {
+    const mine = await createDish(db, actor, dish("Milik A"), []);
+    const theirCategory = await createCategory(db, other, "Kategori B");
+    const theirs = await createDish(db, other, dish("Milik B"), []);
+
+    expect(await getDishDetail(db, other.merchantId, mine)).toBeNull();
+    await expect(updateDish(db, other, mine, dish("Dibajak"), [], noPrice)).rejects.toThrow(MenuError);
+    await expect(createGroup(db, other, mine, { name: "x", minSelect: 0, maxSelect: 1 })).rejects.toThrow(MenuError);
+    await expect(createDish(db, actor, dish("Salah kategori"), [theirCategory])).rejects.toThrow(MenuError);
+    await expect(deleteCategory(db, actor, theirCategory)).rejects.toThrow(MenuError);
+
+    const group = await createGroup(db, actor, mine, { name: "g", minSelect: 0, maxSelect: 1 });
+    await expect(addOption(db, actor, group, { existingDishId: theirs }, option)).rejects.toThrow(MenuError);
+    expect((await getMenuOverview(db, other.merchantId)).uncategorized.map((d) => d.name)).toEqual(["Milik B"]);
+  });
+
+  it("reorders categories", async () => {
+    const drinks = await createCategory(db, other, "Minuman");
+    const names = async () => (await getMenuOverview(db, other.merchantId)).categories.map((c) => c.name);
+    expect(await names()).toEqual(["Kategori B", "Minuman"]);
+    await moveCategory(db, other, drinks, "up");
+    expect(await names()).toEqual(["Minuman", "Kategori B"]);
+    await moveCategory(db, other, drinks, "up");
+    expect(await names()).toEqual(["Minuman", "Kategori B"]);
+  });
+});
