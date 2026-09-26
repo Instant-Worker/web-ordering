@@ -58,7 +58,7 @@ function Root() {
 }
 
 function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: string | null }) {
-  const { snapshot, online, alerts, signOut } = useCounter();
+  const { snapshot, online, live, alerts, signOut } = useCounter();
   const [tab, setTab] = useState<Tab>("sell");
   if (!snapshot) return null;
 
@@ -102,9 +102,13 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           <div className="c-topbar-meta">
             <span className="c-topbar-store">{snapshot.store.name}</span>
             <span className="c-topbar-cashier">{snapshot.cashier.name}</span>
-            <span className={`c-pill ${online ? "c-pill-ok" : "c-pill-bad"}`} role="status">
+            <span
+              className={`c-pill ${!online ? "c-pill-bad" : live === "live" ? "c-pill-ok" : "c-pill-warn"}`}
+              role="status"
+              title={online && live !== "live" ? "Sambungan langsung terputus. Pesanan baru dicek setiap detik." : undefined}
+            >
               <span className="c-live-dot" aria-hidden="true" />
-              {online ? "Online" : "Offline"}
+              {!online ? "Offline" : live === "live" ? "Online" : "Online · cek berkala"}
             </span>
           </div>
         </header>

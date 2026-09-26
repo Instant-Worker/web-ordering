@@ -481,6 +481,33 @@ describe("print spooler", () => {
     ]);
   });
 
+  it("starts the next ticket for a printer as soon as the one before it is done, without waiting for a sync", async () => {
+    const printer = new FakePrinter();
+    const { spooler } = device("POS-01", printer);
+    server.add({ document: ticket("A001") });
+    server.add({ document: ticket("A002") });
+    server.add({ document: ticket("A003") });
+    await spooler.sync();
+    await settle();
+    await settle();
+    expect(printer.printed.map((r) => r.blocks.find((b) => b.type === "text" && b.size === "large"))).toEqual([
+      expect.objectContaining({ text: "A001" }),
+      expect.objectContaining({ text: "A002" }),
+      expect.objectContaining({ text: "A003" }),
+    ]);
+    expect([...server.jobs.values()].every((j) => j.status === "printed")).toBe(true);
+  });
+
+  it("tells the shell whether the printer's written bytes count as printed", async () => {
+    const printer = new FakePrinter();
+    const { spooler } = device("POS-01", printer);
+    server.add({ document: ticket("A001") }, { acceptUnconfirmed: true });
+    server.add({ document: ticket("A002") }, { id: "printer-kitchen", name: "Dapur" });
+    await spooler.sync();
+    await settle();
+    expect(printer.printed.map((r) => r.acceptUnconfirmed)).toEqual([true, false]);
+  });
+
   it("shows a warning when paper is running low but still prints", async () => {
     const printer = new FakePrinter();
     printer.outcomes = [{ outcome: "printed", warnings: ["paper_near_end"] }];

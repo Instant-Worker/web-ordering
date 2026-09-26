@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { counterLivePort } from "./src/lib/counter/live-port";
 
 /**
  * Where dish photos are served from (see readS3Config), so guest pages can resize them for each
@@ -24,6 +25,15 @@ const nextConfig: NextConfig = {
     remotePatterns: photos ? [photos] : [],
     // Local development serves photos from a bucket on localhost, which Next refuses by default.
     dangerouslyAllowLocalIP: process.env.NODE_ENV === "development",
+  },
+  // The Counter live socket (ADR-027): Next proxies the WebSocket upgrade to the live server that
+  // src/instrumentation.ts starts in this process. Before the filesystem, so the API catch-all route never sees it.
+  async rewrites() {
+    return {
+      beforeFiles: [{ source: "/api/counter/v1/live", destination: `http://127.0.0.1:${counterLivePort()}/live` }],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   experimental: {
     serverActions: {

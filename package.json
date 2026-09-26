@@ -28,7 +28,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "server-only": "^0.0.1",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
@@ -36,6 +37,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
+    "@types/ws": "^8.18.1",
     "eslint": "^9.38.0",
     "eslint-config-next": "16.3.5",
     "kysely-codegen": "^0.20.0",

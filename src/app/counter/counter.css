@@ -373,6 +373,16 @@
   color: var(--c-bad);
 }
 
+/* Online, but the live socket is down: new orders arrive by polling the API. */
+.c-pill-warn {
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+}
+
+.c-pill-warn .c-live-dot {
+  animation: none;
+}
+
 .c-live-dot {
   width: 8px;
   height: 8px;
