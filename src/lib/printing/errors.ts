@@ -46,6 +46,11 @@ export const PRINTER_ERRORS = {
     action: "Periksa kabel, Wi-Fi atau Bluetooth printer.",
     retry: "auto",
   },
+  service_disconnected: {
+    title: "Layanan printer terputus",
+    action: "Aplikasi menyambung ulang ke printer; kalau tidak berhasil, mulai ulang perangkat.",
+    retry: "auto",
+  },
   bluetooth_off: {
     title: "Bluetooth mati",
     action: "Nyalakan Bluetooth di perangkat ini.",
