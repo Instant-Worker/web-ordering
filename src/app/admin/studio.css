@@ -1357,8 +1357,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-sm);
   transition:
-    background var(--studio-medium) ease,
-    border-color var(--studio-medium) ease;
+    background var(--studio-medium) var(--ease-standard),
+    border-color var(--studio-medium) var(--ease-standard);
 }
 
 .studio-pay-method:has(> .studio-switch input:checked) {
@@ -1486,7 +1486,7 @@ details[open] > :not(summary) {
   padding: 10px 12px;
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-sm);
-  transition: background var(--studio-medium) ease;
+  transition: background var(--studio-medium) var(--ease-standard);
 }
 
 .studio-pay-row[data-enabled="false"] {
@@ -1547,9 +1547,9 @@ details[open] > :not(summary) {
   font-size: 0.86rem;
   font-weight: 600;
   transition:
-    background var(--studio-fast) ease,
-    color var(--studio-fast) ease,
-    border-color var(--studio-fast) ease;
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard),
+    border-color var(--studio-fast) var(--ease-standard);
 }
 
 .studio-check-chip input:checked + span {
@@ -1601,11 +1601,11 @@ details[open] > :not(summary) {
   animation: studio-rise var(--studio-medium) var(--studio-ease) both;
 }
 
-.studio-flow li:nth-child(2) { animation-delay: 60ms; }
-.studio-flow li:nth-child(3) { animation-delay: 120ms; }
-.studio-flow li:nth-child(4) { animation-delay: 180ms; }
-.studio-flow li:nth-child(5) { animation-delay: 240ms; }
-.studio-flow li:nth-child(n + 6) { animation-delay: 300ms; }
+.studio-flow li:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-flow li:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-flow li:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-flow li:nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+.studio-flow li:nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 5); }
 
 .studio-flow li + li::before {
   content: "→";
@@ -1694,7 +1694,7 @@ details[open] > :not(summary) {
   gap: 8px 12px;
   padding: 8px 10px;
   border-radius: var(--studio-radius-sm);
-  transition: background var(--studio-medium) ease;
+  transition: background var(--studio-medium) var(--ease-standard);
 }
 
 .studio-store-charge-row[data-overridden="true"] {
@@ -1749,10 +1749,10 @@ details[open] > :not(summary) {
   animation: studio-rise var(--studio-medium) var(--studio-ease) both;
 }
 
-.studio-receipt dl > div:nth-child(2) { animation-delay: 50ms; }
-.studio-receipt dl > div:nth-child(3) { animation-delay: 100ms; }
-.studio-receipt dl > div:nth-child(4) { animation-delay: 150ms; }
-.studio-receipt dl > div:nth-child(n + 5) { animation-delay: 200ms; }
+.studio-receipt dl > div:nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+.studio-receipt dl > div:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.studio-receipt dl > div:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.studio-receipt dl > div:nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
 
 .studio-receipt dd {
   margin: 0;
