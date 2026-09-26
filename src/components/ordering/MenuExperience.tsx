@@ -138,7 +138,7 @@ export function MenuExperience() {
                     onClick={() => setMotionPaused((paused) => !paused)}
                     aria-label={motionPaused ? copy.playMotion : copy.pauseMotion}
                   >
-                    {motionPaused ? <CirclePlay size={18} aria-hidden="true" /> : <CirclePause size={18} aria-hidden="true" />}
+                    {motionPaused ? <CirclePlay size={15} strokeWidth={1.75} aria-hidden="true" /> : <CirclePause size={15} strokeWidth={1.75} aria-hidden="true" />}
                   </button>
                 ) : null}
               </div>

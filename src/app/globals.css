@@ -441,16 +441,23 @@ button.service-chip::after {
   letter-spacing: -0.03em;
 }
 
+/* Small and quiet on purpose; the 44px box keeps it easy to tap. */
 .motion-toggle {
   width: 44px;
   height: 44px;
+  margin-right: -12px;
   display: grid;
   place-items: center;
   border: 0;
   border-radius: 50%;
-  color: var(--tenant-primary-strong);
-  background: color-mix(in srgb, var(--tenant-primary) 9%, white);
+  color: #8b837c;
+  background: transparent;
   cursor: pointer;
+  transition: color var(--motion-fast) ease;
+}
+
+.motion-toggle:hover {
+  color: var(--tenant-primary-strong);
 }
 
 .featured-rail {
