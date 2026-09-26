@@ -34,6 +34,28 @@ function untokenizedMotion(css: string) {
   return problems;
 }
 
+/** Custom properties outside motion.css that hold their own timing or curve instead of pointing at a token. */
+function localMotionProperties(css: string) {
+  const problems: string[] = [];
+  for (const [, name, value] of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) {
+    let bare = value;
+    while (/var\([^()]*\)/.test(bare)) bare = bare.replace(/var\([^()]*\)/g, "");
+    if (/(?:^|[\s(,])\d*\.?\d+m?s\b/.test(bare) || /cubic-bezier|steps\(|\bease(?:-in|-out|-in-out)?\b/.test(bare)) {
+      problems.push(`${name}: ${value.trim()}`);
+    }
+  }
+  return problems;
+}
+
+/** Scripted motion that brings its own curve or a duration string instead of importing @/lib/motion. */
+function untokenizedScript(source: string) {
+  const problems: string[] = [];
+  if (/cubic-bezier\(|steps\(/.test(source)) problems.push("curve");
+  if (/\bease(?:-in|-out|-in-out)?\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("ease keyword");
+  if (/["'`][^"'`\n]*\b\d*\.?\d+m?s\b[^"'`\n]*["'`]/.test(source)) problems.push("duration string");
+  return problems;
+}
+
 describe("motion tokens", () => {
   it("keeps the CSS and TypeScript durations the same", () => {
     for (const [name, ms] of Object.entries(motionDuration)) {
@@ -61,17 +83,33 @@ describe("motion tokens", () => {
     expect(untokenizedMotion(css)).toEqual([]);
   });
 
+  it("finds a local timing variable that bypasses the tokens", () => {
+    expect(localMotionProperties(".a { --x: 400ms; transition: opacity var(--x); }")).toHaveLength(1);
+    expect(localMotionProperties(".a { --e: cubic-bezier(0.2, 0, 0, 1); }")).toHaveLength(1);
+    expect(localMotionProperties(".a { --x: var(--motion-fast); --shadow: 0 1px 2px black; --gap: 1.5rem; }")).toEqual([]);
+  });
+
+  it("finds scripted motion that bypasses the tokens", () => {
+    expect(untokenizedScript('el.animate(frames, { easing: "ease-in", duration: 300 });')).toContain("ease keyword");
+    expect(untokenizedScript('<div style={{ animationDuration: "700ms" }} />')).toContain("duration string");
+    expect(untokenizedScript('el.animate(frames, { easing: motionEasing.enter, duration: motionDuration.base });')).toEqual([]);
+  });
+
   it("is the only source of timings in every stylesheet", () => {
     const sheets = filesUnder(join(root, "src"), [".css"]).filter((path) => !path.endsWith("motion.css"));
     const problems = sheets.flatMap((path) =>
-      untokenizedMotion(readFileSync(path, "utf8")).map((problem) => `${relative(root, path)} → ${problem}`),
+      [...untokenizedMotion(readFileSync(path, "utf8")), ...localMotionProperties(readFileSync(path, "utf8"))].map(
+        (problem) => `${relative(root, path)} → ${problem}`,
+      ),
     );
     expect(problems).toEqual([]);
   });
 
-  it("keeps easing curves out of components", () => {
+  it("keeps timings and curves out of components", () => {
     const sources = filesUnder(join(root, "src"), [".ts", ".tsx"]).filter((path) => !path.endsWith("lib/motion.ts"));
-    const offenders = sources.filter((path) => readFileSync(path, "utf8").includes("cubic-bezier("));
-    expect(offenders.map((path) => relative(root, path))).toEqual([]);
+    const problems = sources.flatMap((path) =>
+      untokenizedScript(readFileSync(path, "utf8")).map((problem) => `${relative(root, path)} → ${problem}`),
+    );
+    expect(problems).toEqual([]);
   });
 });
