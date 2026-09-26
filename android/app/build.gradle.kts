@@ -53,6 +53,7 @@ android {
 
     sourceSets {
         getByName("main").java.srcDir(if (hasEpson) "src/epson/java" else "src/noEpson/java")
+        if (hasEpson) getByName("test").java.srcDir("src/testEpson/java")
     }
 
     buildFeatures { buildConfig = true }
