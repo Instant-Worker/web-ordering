@@ -14,7 +14,7 @@ This repository starts with product and technical decisions before application c
 ## Principles
 
 - Make ordering feel like a polished cafe experience, not a POS screen.
-- The merchant owns the menu in our web admin; POS integrations such as ESB receive it and fulfil orders (ADR-006).
+- The merchant owns the menu in our web admin; POS integrations such as ESB receive it and fulfil orders (ADR-007).
 - Build one configurable platform, not a one-off Nostro site.
 - A confirmed payment and a successful ESB order are separate facts. Both must be recorded and reconciled.
 - Do not put POS credentials, Midtrans Server Keys, or webhook secrets in browser code.

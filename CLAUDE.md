@@ -2,7 +2,7 @@
 
 ## Product context
 
-Build a beautiful, frictionless restaurant web ordering experience. Nostro Cafe is the launch tenant. It uses ESB POS for order fulfilment. The menu (items, prices, customisation, availability) is managed per store in our web admin and sent to ESB in flattened form (ADR-006). The product must later be configurable for other restaurant brands without forking the codebase.
+Build a beautiful, frictionless restaurant web ordering experience. Nostro Cafe is the launch tenant. It uses ESB POS for order fulfilment. The menu (items, prices, customisation, availability) is managed per store in our web admin and sent to ESB in flattened form (ADR-007). The product must later be configurable for other restaurant brands without forking the codebase.
 
 The initial payment provider is Midtrans Snap, transacting in IDR. Launch with QRIS and the Indonesian payment channels activated for the merchant. Use the payment-provider interface in `docs/ARCHITECTURE.md`; no UI or order-domain code may depend directly on the Midtrans SDK.
 
@@ -10,7 +10,7 @@ The initial payment provider is Midtrans Snap, transacting in IDR. Launch with Q
 
 - Next.js App Router, TypeScript strict mode, React Server Components by default.
 - Use server-side route handlers/services for ESB, Midtrans transaction creation/status checks, payment notifications, and database operations. Browser code may receive a Snap token/client key but may never receive the Midtrans Server Key.
-- PostgreSQL with SQL migrations in `db/migrations` and Kysely for queries (ADR-007). Every merchant-owned query must scope by `merchant_id` (and `store_id` where relevant). Never edit an applied migration; add a new one and run `npm run db:types`.
+- PostgreSQL with SQL migrations in `db/migrations` and Kysely for queries (ADR-008). Every merchant-owned query must scope by `merchant_id` (and `store_id` where relevant). Never edit an applied migration; add a new one and run `npm run db:types`.
 - Generate public restaurant URLs from a tenant slug or custom domain; do not hard-code `nostro` beyond seed/demo configuration.
 - Model IDR money as integer rupiah, never JavaScript floating point. Convert to Midtrans's required representation only at the integration boundary.
 - Validate externally supplied data at every boundary. Preserve raw ESB/payment events for audit and debugging, redacting secrets.

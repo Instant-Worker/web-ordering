@@ -12,7 +12,7 @@ For customer-facing copy, product prose, or documentation, use the installed `no
 
 ## Safe integration rules
 
-- The menu is owned by the platform and edited in the web admin (ADR-006). ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
+- The menu is owned by the platform and edited in the web admin (ADR-007). ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
 - Midtrans Snap is the launch payment integration. Use IDR and enable only merchant-approved Indonesian channels such as QRIS, GoPay, ShopeePay, DANA, OVO, and virtual accounts. Sandbox and production credentials must never be committed.
 - Verify payments on the server. Never trust a client-supplied transaction signature without validating its decoded transfer and confirmation.
 - Webhooks and retries must be idempotent. Store provider event IDs/signatures and reject duplicate processing.
@@ -28,7 +28,7 @@ For customer-facing copy, product prose, or documentation, use the installed `no
 
 ## Naming
 
-- Follow ADR-008: `merchant` (not `tenant` or `brand`) and `store` in the database and new code; `dish`, `customizationGroup`, and `customizationOption` for the menu. Existing `tenant*`/`menuItem` guest-app code is renamed when next touched.
+- Follow ADR-009: `merchant` (not `tenant` or `brand`) and `store` in the database and new code; `dish`, `customizationGroup`, and `customizationOption` for the menu. Existing `tenant*`/`menuItem` guest-app code is renamed when next touched.
 - Use `paymentIntent` for a requested payment and `paymentAttempt` for a provider transaction/verification attempt.
 - Prefer explicit order states from `docs/ARCHITECTURE.md`; do not substitute generic booleans such as `isPaid`.
 
