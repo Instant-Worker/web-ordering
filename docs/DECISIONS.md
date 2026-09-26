@@ -49,6 +49,10 @@ The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_fa
 
 **Status:** accepted (2026-09-26).  The platform is named **Servana**, an English name that works outside Indonesia. The services are **Servana Order** (guest web ordering: QR table, QR takeaway/dine-in, e-menu, kiosk), **Servana Studio** (staff web app at `/admin`) and **Servana Counter** (Android cashier app). "ServQR" may name the QR feature inside Servana Order, such as table standees, but not the service, because Servana Order also covers e-menu, kiosk and shared links. Merchants keep their own brand on guest pages. Code identifiers, the `web-ordering` package and repository name, routes and database names are unchanged. Assumption: only a quick web search was done; trademark, domain and app-store checks are still pending.
 
+### ADR-013: Dish photos in an S3-compatible bucket (MinIO on Coolify)
+
+**Status:** accepted (2026-09-26).  Dish photos are stored in a MinIO bucket on Servana's Coolify server, chosen over Cloudflare R2 and plain disk to keep files on infrastructure Servana already runs. Code reaches storage only through the `ObjectStorage` interface (S3 API, path-style, signed with SigV4), so moving to R2 or S3 means changing environment variables. The database keeps each photo's public URL in `dish_images`; the file key is `merchants/<merchant id>/dishes/<dish id>/<uuid>.webp`. Photos are the merchant's own: on upload the server rotates them by camera orientation, optionally crops them square and balances brightness ("rapikan otomatis"), converts to WebP and drops metadata, including GPS. Nothing is generated. At most six photos per dish; the first is the main photo guests see. Without storage settings, upload is off and the rest of Servana Studio works. Assumption: the bucket allows anonymous reads, or `STORAGE_PUBLIC_BASE_URL` points at a CDN or proxy in front of it; backups of the MinIO volume are Coolify's job and are not set up yet.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

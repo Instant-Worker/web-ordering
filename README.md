@@ -54,4 +54,6 @@ ADMIN_PASSWORD='choose-a-password' npm run admin:create-user -- --email you@exam
 
 The home page links to each merchant's menu at `/admin/m/<merchant-slug>/menu`, where staff with `menu.write` add categories, dishes, and customization groups. An option can be a dish with groups of its own, which is how nested choices (bundle, drink, size, ice) are built; the database refuses loops and depth beyond `merchant_settings.max_modifier_depth`. Changing a base price or an option's extra price needs `menu.price`. Every change is written to `settings_audit_log`.
 
+Dish photos need an S3-compatible bucket. Servana runs MinIO on Coolify (ADR-013): create a bucket, allow anonymous reads on it (`mc anonymous set download <alias>/<bucket>`), create an access key limited to that bucket, and set the `STORAGE_*` variables from `.env.example`. Without them, the photo section says upload is off.
+
 Without `ADMIN_PASSWORD` a random password is generated and printed once. After adding a migration, run `npm run db:types` to regenerate `src/server/db/types.ts`. Database tests run when `TEST_DATABASE_URL` points to a disposable database (its `public` schema is dropped). Run `npm run check` before opening a pull request.
