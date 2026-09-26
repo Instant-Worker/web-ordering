@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
+import { printsReceipts, type PrinterRole } from "@/lib/printing/roles";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
 export interface PrinterFormValues {
   id: string | null;
   name: string;
-  role: "receipt" | "kitchen" | "label";
+  role: PrinterRole;
   driver: string;
   connection: string;
   address: string | null;
@@ -36,8 +37,9 @@ interface PrinterFormProps {
 const ROLES = [
   { value: "receipt", label: "Struk kasir" },
   { value: "kitchen", label: "Dapur" },
+  { value: "receipt_kitchen", label: "Struk + dapur" },
   { value: "label", label: "Label" },
-] as const;
+] as const satisfies readonly { value: PrinterRole; label: string }[];
 
 const ADDRESS_HINT: Record<string, { label: string; placeholder: string; help: string }> = {
   bluetooth: {
@@ -208,7 +210,7 @@ export function PrinterForm({ action, storeId, printer, drivers, devices, canWri
           <span className="studio-switch-track" aria-hidden="true" />
           Printer aktif
         </label>
-        {role === "receipt" && (
+        {printsReceipts(role) && (
           <label className="studio-switch studio-reveal">
             <input type="checkbox" name="opensDrawer" defaultChecked={start.opensDrawer} disabled={!canWrite} />
             <span className="studio-switch-track" aria-hidden="true" />

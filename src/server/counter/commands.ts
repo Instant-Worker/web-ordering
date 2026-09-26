@@ -37,6 +37,7 @@ import {
 } from "./printing";
 import { PRINTER_ERROR_CODES } from "@/lib/printing/errors";
 import { PRINTER_CONNECTIONS, PRINTER_DRIVERS } from "@/lib/printing/bridge";
+import { PRINTER_ROLES } from "@/lib/printing/roles";
 import { addCashMovement, closeShift, openShift } from "./shifts";
 import { recordStockCount, recordStockMovement, updateStockSettings } from "./stock";
 import { savePrinter, setDishAvailability, setPrintRoutes, updateStoreConfig } from "./store-config";
@@ -358,7 +359,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
   "printer.save": define(object({
       id: uuid,
       name: string({ max: 60 }),
-      role: oneOf(["receipt", "kitchen", "label"] as const),
+      role: oneOf(PRINTER_ROLES),
       driver: oneOf(PRINTER_DRIVERS),
       connection: oneOf(PRINTER_CONNECTIONS),
       address: optional(string({ max: 100 })),
