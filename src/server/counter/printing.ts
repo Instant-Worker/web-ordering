@@ -1,0 +1,520 @@
+import { sql, type Kysely } from "kysely";
+import type { DB, Json } from "@/server/db/types";
+import { tableOrderUrl } from "@/server/stores/qr";
+import { requirePermission } from "./auth";
+import type { CounterContext } from "./context";
+import { CounterError, notFound } from "./errors";
+import { getOrder, type OrderItemView, type OrderView } from "./orders";
+import { shiftSummary } from "./shifts";
+import { getTableSession } from "./tables";
+
+/*
+ * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
+ * device's receipt printer, kitchen tickets by print route) and writes a `print_jobs` row with the
+ * document; the app lays the document out for its paper width and drives the printer (Bluetooth, LAN,
+ * USB or a built-in one), then reports printed or failed.
+ */
+
+export type PrintKind = "receipt" | "kitchen_ticket" | "bill" | "table_qr" | "shift_report";
+
+interface PrinterRow {
+  id: string;
+  name: string;
+  role: string;
+  connection: string;
+  address: string | null;
+  paper_width_mm: number;
+  copies: number;
+  device_id: string | null;
+}
+
+export interface PrintJobView {
+  id: string;
+  type: string;
+  status: string;
+  isReprint: boolean;
+  printer: { id: string; name: string; connection: string; address: string | null; paperWidthMm: number; copies: number; deviceId: string | null };
+  document: unknown;
+  createdAt: Date;
+}
+
+async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRow[]> {
+  return db
+    .selectFrom("printers")
+    .select(["id", "name", "role", "connection", "address", "paper_width_mm", "copies", "device_id"])
+    .where("store_id", "=", storeId)
+    .where("is_active", "=", true)
+    .orderBy("name")
+    .execute();
+}
+
+/** A chosen printer, else the device's own receipt printer, else a receipt printer nobody holds. */
+async function receiptPrinter(ctx: CounterContext, printerId: string | undefined): Promise<PrinterRow> {
+  const printers = await storePrinters(ctx.db, ctx.device.storeId);
+  const printer = printerId
+    ? printers.find((p) => p.id === printerId)
+    : (printers.find((p) => p.role === "receipt" && p.device_id === ctx.device.id) ??
+      printers.find((p) => p.role === "receipt" && p.device_id === null));
+  if (!printer) {
+    throw new CounterError("unprocessable", printerId ? "Printer tidak ditemukan." : "Belum ada printer struk untuk perangkat ini.", {
+      reason: "no_printer",
+    });
+  }
+  return printer;
+}
+
+/**
+ * Which kitchen printer each item goes to: a route for the dish wins, then a route for one of its
+ * categories, then the kitchen printers that have no routes (the default kitchen printer).
+ */
+export async function routeKitchenItems(
+  db: Kysely<DB>,
+  storeId: string,
+  items: readonly { id: string; dishId: string }[],
+): Promise<{ byPrinter: Map<string, string[]>; unrouted: string[] }> {
+  const kitchen = (await storePrinters(db, storeId)).filter((p) => p.role === "kitchen");
+  const byPrinter = new Map<string, string[]>();
+  if (!kitchen.length || !items.length) return { byPrinter, unrouted: items.map((i) => i.id) };
+
+  const routes = await db
+    .selectFrom("print_routes")
+    .select(["printer_id", "category_id", "dish_id"])
+    .where("printer_id", "in", kitchen.map((p) => p.id))
+    .execute();
+  const categories = await db
+    .selectFrom("category_dishes")
+    .select(["dish_id", "category_id"])
+    .where("dish_id", "in", [...new Set(items.map((i) => i.dishId))])
+    .execute();
+  const routed = new Set(routes.map((r) => r.printer_id));
+  const defaults = kitchen.filter((p) => !routed.has(p.id)).map((p) => p.id);
+
+  const unrouted: string[] = [];
+  for (const item of items) {
+    let targets = routes.filter((r) => r.dish_id === item.dishId).map((r) => r.printer_id);
+    if (!targets.length) {
+      const itemCategories = new Set(categories.filter((c) => c.dish_id === item.dishId).map((c) => c.category_id));
+      targets = routes.filter((r) => r.category_id && itemCategories.has(r.category_id)).map((r) => r.printer_id);
+    }
+    if (!targets.length) targets = defaults;
+    if (!targets.length) {
+      unrouted.push(item.id);
+      continue;
+    }
+    for (const printerId of new Set(targets)) byPrinter.set(printerId, [...(byPrinter.get(printerId) ?? []), item.id]);
+  }
+  return { byPrinter, unrouted };
+}
+
+async function insertJob(
+  ctx: CounterContext,
+  printer: PrinterRow,
+  values: { type: string; orderId?: string; tableSessionId?: string; tableId?: string; shiftId?: string; isReprint: boolean; document: unknown },
+): Promise<PrintJobView> {
+  const job = await ctx.db
+    .insertInto("print_jobs")
+    .values({
+      store_id: ctx.device.storeId,
+      printer_id: printer.id,
+      type: values.type,
+      order_id: values.orderId ?? null,
+      table_session_id: values.tableSessionId ?? null,
+      table_id: values.tableId ?? null,
+      shift_id: values.shiftId ?? null,
+      is_reprint: values.isReprint,
+      requested_by: ctx.actor.membershipId,
+      device_id: ctx.device.id,
+      document: JSON.stringify(values.document) as unknown as Json,
+      created_at: ctx.at,
+    })
+    .returning(["id", "status", "created_at"])
+    .executeTakeFirstOrThrow();
+  return {
+    id: job.id,
+    type: values.type,
+    status: job.status,
+    isReprint: values.isReprint,
+    printer: printerView(printer),
+    document: values.document,
+    createdAt: job.created_at,
+  };
+}
+
+const printerView = (p: PrinterRow) => ({
+  id: p.id,
+  name: p.name,
+  connection: p.connection,
+  address: p.address,
+  paperWidthMm: p.paper_width_mm,
+  copies: p.copies,
+  deviceId: p.device_id,
+});
+
+async function header(ctx: CounterContext) {
+  const row = await ctx.db
+    .selectFrom("stores as s")
+    .innerJoin("merchants as m", "m.id", "s.merchant_id")
+    .innerJoin("merchant_settings as ms", "ms.merchant_id", "m.id")
+    .leftJoin("store_settings as ss", "ss.store_id", "s.id")
+    .select(["m.name as merchant", "s.name as store", "s.address", "s.phone", sql<string | null>`coalesce(ss.receipt_footer, ms.receipt_footer)`.as("footer")])
+    .where("s.id", "=", ctx.device.storeId)
+    .executeTakeFirstOrThrow();
+  return { merchantName: row.merchant, storeName: row.store, address: row.address, phone: row.phone, footer: row.footer };
+}
+
+const itemLines = (items: readonly OrderItemView[]): unknown[] =>
+  items
+    .filter((item) => !item.voided)
+    .map((item) => ({
+      qty: item.qty,
+      name: item.name,
+      unitPrice: item.unitPrice,
+      lineTotal: item.lineTotal,
+      note: item.note,
+      options: itemLines(item.options),
+    }));
+
+const kitchenLines = (items: readonly OrderItemView[], parentQty = 1): unknown[] =>
+  items.map((item) => ({ qty: item.qty / parentQty, name: item.name, note: item.note, options: kitchenLines(item.options, item.qty) }));
+
+async function paymentNames(db: Kysely<DB>): Promise<Map<string, string>> {
+  const rows = await db.selectFrom("payment_methods").select(["code", "display_name"]).execute();
+  return new Map(rows.map((r) => [r.code, r.display_name]));
+}
+
+async function cashierName(db: Kysely<DB>, membershipId: string | null): Promise<string | null> {
+  if (!membershipId) return null;
+  const row = await db
+    .selectFrom("memberships as m")
+    .innerJoin("users as u", "u.id", "m.user_id")
+    .select("u.full_name")
+    .where("m.id", "=", membershipId)
+    .executeTakeFirst();
+  return row?.full_name ?? null;
+}
+
+async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: boolean) {
+  const names = await paymentNames(ctx.db);
+  return {
+    kind: "receipt",
+    ...(await header(ctx)),
+    reprint,
+    orderNo: order.orderNo,
+    queueNumber: order.queueNumber,
+    channel: order.channel,
+    tableCode: order.table?.code ?? null,
+    customerName: order.customerName,
+    cashier: await cashierName(ctx.db, order.createdBy),
+    placedAt: order.placedAt,
+    items: itemLines(order.items),
+    subtotal: order.subtotal,
+    discounts: order.discounts.map((d) => ({ name: d.name, amount: d.amount })),
+    charges: order.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
+    roundingAmount: order.roundingAmount,
+    grandTotal: order.grandTotal,
+    payments: order.payments
+      .filter((p) => p.status === "paid")
+      .map((p) => ({ method: names.get(p.method) ?? p.method, amount: p.amount, tendered: p.tendered, change: p.change, referenceNo: p.referenceNo })),
+    paidTotal: order.paidTotal,
+    outstanding: order.outstanding,
+  };
+}
+
+/** Kitchen tickets for items not printed yet (or all live items on a reprint), one per kitchen printer. */
+export async function printKitchenTickets(ctx: CounterContext, input: { orderId: string; reprint?: boolean }) {
+  const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId);
+  const printed = await ctx.db
+    .selectFrom("order_items")
+    .select(["id", "kitchen_printed_at"])
+    .where("order_id", "=", order.id)
+    .where("depth", "=", 0)
+    .execute();
+  const wanted = order.items.filter(
+    (item) => !item.voided && (input.reprint || !printed.find((p) => p.id === item.id)?.kitchen_printed_at),
+  );
+  const { byPrinter, unrouted } = await routeKitchenItems(ctx.db, ctx.device.storeId, wanted);
+  const printers = await storePrinters(ctx.db, ctx.device.storeId);
+
+  const jobs: PrintJobView[] = [];
+  for (const [printerId, itemIds] of byPrinter) {
+    const printer = printers.find((p) => p.id === printerId)!;
+    jobs.push(
+      await insertJob(ctx, printer, {
+        type: "kitchen_ticket",
+        orderId: order.id,
+        isReprint: Boolean(input.reprint),
+        document: {
+          kind: "kitchen_ticket",
+          station: printer.name,
+          reprint: Boolean(input.reprint),
+          orderNo: order.orderNo,
+          queueNumber: order.queueNumber,
+          channel: order.channel,
+          tableCode: order.table?.code ?? null,
+          customerName: order.customerName,
+          placedAt: order.placedAt,
+          orderNote: order.notes,
+          items: kitchenLines(wanted.filter((item) => itemIds.includes(item.id)).map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
+        },
+      }),
+    );
+  }
+  const sent = [...byPrinter.values()].flat();
+  if (sent.length) {
+    await ctx.db
+      .updateTable("order_items")
+      .set({ kitchen_printed_at: ctx.at })
+      .where("id", "in", sent)
+      .where("kitchen_printed_at", "is", null)
+      .execute();
+  }
+  return { jobs, unroutedItemIds: unrouted };
+}
+
+/** Tells each kitchen station that already had the items that they were voided. */
+export async function printVoidTickets(ctx: CounterContext, input: { orderId: string; itemIds: string[]; reason: string }) {
+  const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId);
+  const printedRows = await ctx.db
+    .selectFrom("order_items")
+    .select("id")
+    .where("id", "in", input.itemIds.length ? input.itemIds : ["00000000-0000-0000-0000-000000000000"])
+    .where("kitchen_printed_at", "is not", null)
+    .execute();
+  const items = order.items.filter((item) => printedRows.some((row) => row.id === item.id));
+  const { byPrinter } = await routeKitchenItems(ctx.db, ctx.device.storeId, items);
+  const printers = await storePrinters(ctx.db, ctx.device.storeId);
+  const jobs: PrintJobView[] = [];
+  for (const [printerId, itemIds] of byPrinter) {
+    jobs.push(
+      await insertJob(ctx, printers.find((p) => p.id === printerId)!, {
+        type: "void_ticket",
+        orderId: order.id,
+        isReprint: false,
+        document: {
+          kind: "void_ticket",
+          orderNo: order.orderNo,
+          tableCode: order.table?.code ?? null,
+          reason: input.reason,
+          voidedBy: ctx.actor.fullName,
+          items: kitchenLines(items.filter((item) => itemIds.includes(item.id))),
+        },
+      }),
+    );
+  }
+  return jobs;
+}
+
+export async function printDocument(
+  ctx: CounterContext,
+  input: { kind: Exclude<PrintKind, "kitchen_ticket">; orderId?: string; tableSessionId?: string; tableId?: string; shiftId?: string; printerId?: string; reprint?: boolean },
+): Promise<PrintJobView> {
+  const reprint = Boolean(input.reprint);
+  const need = (value: string | undefined, field: string) => {
+    if (!value) throw new CounterError("invalid_input", `${field}: wajib untuk cetak ${input.kind}`);
+    return value;
+  };
+
+  if (input.kind === "receipt") {
+    const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"));
+    const printer = await receiptPrinter(ctx, input.printerId);
+    return insertJob(ctx, printer, { type: "receipt", orderId: order.id, isReprint: reprint, document: await receiptDocument(ctx, order, reprint) });
+  }
+
+  if (input.kind === "bill") {
+    const session = await getTableSession(ctx.db, ctx.device.storeId, need(input.tableSessionId, "tableSessionId"));
+    const names = await paymentNames(ctx.db);
+    const printer = await receiptPrinter(ctx, input.printerId);
+    return insertJob(ctx, printer, {
+      type: "bill",
+      tableSessionId: session.id,
+      tableId: session.table.id,
+      isReprint: reprint,
+      document: {
+        kind: "bill",
+        ...(await header(ctx)),
+        reprint,
+        tableCode: session.table.code,
+        guestCount: session.guestCount,
+        openedAt: session.openedAt,
+        orders: session.orders
+          .filter((o) => o.status !== "cancelled")
+          .map((o) => ({
+            orderNo: o.orderNo,
+            items: itemLines(o.items),
+            discounts: o.discounts.map((d) => ({ name: d.name, amount: d.amount })),
+            charges: o.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
+            grandTotal: o.grandTotal,
+          })),
+        subtotal: session.subtotal,
+        discountTotal: session.discountTotal,
+        chargeTotal: session.chargeTotal,
+        grandTotal: session.grandTotal,
+        payments: session.payments
+          .filter((p) => p.status === "paid")
+          .map((p) => ({ method: names.get(p.method) ?? p.method, amount: p.amount, tendered: p.tendered, change: p.change, referenceNo: p.referenceNo })),
+        paidTotal: session.paidTotal,
+        outstanding: session.outstanding,
+      },
+    });
+  }
+
+  if (input.kind === "table_qr") {
+    requirePermission(ctx.actor, "table.manage");
+    if (!ctx.orderBaseUrl) throw new CounterError("unprocessable", "Alamat Servana Order belum diatur (ORDER_BASE_URL).", { reason: "no_order_base_url" });
+    const table = await ctx.db
+      .selectFrom("dining_tables")
+      .select(["id", "code", "area", "qr_token"])
+      .where("id", "=", need(input.tableId, "tableId"))
+      .where("store_id", "=", ctx.device.storeId)
+      .where("is_active", "=", true)
+      .executeTakeFirst();
+    if (!table) throw notFound("Meja");
+    const printer = await receiptPrinter(ctx, input.printerId);
+    return insertJob(ctx, printer, {
+      type: "table_qr",
+      tableId: table.id,
+      isReprint: reprint,
+      document: {
+        kind: "table_qr",
+        ...(await header(ctx)),
+        tableCode: table.code,
+        area: table.area,
+        url: tableOrderUrl(ctx.orderBaseUrl, ctx.device.merchantSlug, table.qr_token),
+      },
+    });
+  }
+
+  const shift = await shiftSummary(ctx.db, ctx.device.storeId, need(input.shiftId, "shiftId"));
+  const printer = await receiptPrinter(ctx, input.printerId);
+  return insertJob(ctx, printer, {
+    type: "shift_report",
+    shiftId: shift.id,
+    isReprint: reprint,
+    document: { kind: "shift_report", ...(await header(ctx)), reprint, shift },
+  });
+}
+
+export async function markPrintJob(ctx: CounterContext, input: { jobId: string; status: "printed" | "failed"; error?: string }) {
+  const job = await ctx.db
+    .selectFrom("print_jobs")
+    .select(["id", "status"])
+    .where("id", "=", input.jobId)
+    .where("store_id", "=", ctx.device.storeId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!job) throw notFound("Tugas cetak");
+  // Printed is final; a failed job can still be printed on a retry.
+  if (job.status !== "printed") {
+    await ctx.db
+      .updateTable("print_jobs")
+      .set({
+        status: input.status,
+        error: input.status === "failed" ? (input.error ?? "Gagal cetak") : null,
+        printed_at: input.status === "printed" ? ctx.at : null,
+      })
+      .where("id", "=", job.id)
+      .execute();
+  }
+  return { id: job.id, status: job.status === "printed" ? "printed" : input.status };
+}
+
+/** A print the device made offline, kept in the print history. */
+export async function recordOfflinePrint(
+  ctx: CounterContext,
+  input: {
+    id: string;
+    printerId: string;
+    type: "receipt" | "kitchen_ticket" | "bill" | "table_qr" | "shift_report" | "void_ticket";
+    orderId?: string;
+    tableSessionId?: string;
+    tableId?: string;
+    shiftId?: string;
+    isReprint: boolean;
+    status: "printed" | "failed";
+    error?: string;
+  },
+) {
+  const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === input.printerId);
+  if (!printer) throw notFound("Printer");
+  await ctx.db
+    .insertInto("print_jobs")
+    .values({
+      id: input.id,
+      store_id: ctx.device.storeId,
+      printer_id: printer.id,
+      type: input.type,
+      order_id: input.orderId ?? null,
+      table_session_id: input.tableSessionId ?? null,
+      table_id: input.tableId ?? null,
+      shift_id: input.shiftId ?? null,
+      is_reprint: input.isReprint,
+      status: input.status,
+      error: input.error ?? null,
+      requested_by: ctx.actor.membershipId,
+      created_at: ctx.at,
+      printed_at: input.status === "printed" ? ctx.at : null,
+      device_id: ctx.device.id,
+      device_created_at: ctx.at,
+      synced_at: ctx.now,
+    })
+    .execute();
+  if (input.type === "kitchen_ticket" && input.orderId && input.status === "printed") {
+    await ctx.db
+      .updateTable("order_items")
+      .set({ kitchen_printed_at: ctx.at })
+      .where("order_id", "=", input.orderId)
+      .where("depth", "=", 0)
+      .where("kitchen_printed_at", "is", null)
+      .execute();
+  }
+  return { id: input.id, status: input.status };
+}
+
+/** Jobs waiting for a printer this device drives (its own, or a network printer nobody holds). */
+export async function listQueuedPrintJobs(ctx: Pick<CounterContext, "db" | "device">) {
+  const rows = await ctx.db
+    .selectFrom("print_jobs as j")
+    .innerJoin("printers as p", "p.id", "j.printer_id")
+    .select([
+      "j.id",
+      "j.type",
+      "j.status",
+      "j.is_reprint",
+      "j.document",
+      "j.created_at",
+      "p.id as printer_id",
+      "p.name",
+      "p.role",
+      "p.connection",
+      "p.address",
+      "p.paper_width_mm",
+      "p.copies",
+      "p.device_id",
+    ])
+    .where("j.store_id", "=", ctx.device.storeId)
+    .where("j.status", "in", ["queued", "failed"])
+    .where((eb) => eb.or([eb("p.device_id", "=", ctx.device.id), eb("p.device_id", "is", null)]))
+    .orderBy("j.created_at")
+    .limit(100)
+    .execute();
+  return rows.map(
+    (row): PrintJobView => ({
+      id: row.id,
+      type: row.type,
+      status: row.status,
+      isReprint: row.is_reprint,
+      document: row.document,
+      createdAt: row.created_at,
+      printer: printerView({
+        id: row.printer_id,
+        name: row.name,
+        role: row.role,
+        connection: row.connection,
+        address: row.address,
+        paper_width_mm: row.paper_width_mm,
+        copies: row.copies,
+        device_id: row.device_id,
+      }),
+    }),
+  );
+}

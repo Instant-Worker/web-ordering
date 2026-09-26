@@ -59,6 +59,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | cashier shift | shift kasir | One cashier's session on a Counter device, from opening cash to the counted drawer. | `cashier_shifts` | |
 | daily close | tutup hari | The locked end-of-day report for one store and business date. Closing again writes a new version. | `daily_closings` | Z-report, EOD |
 | offline sync | sinkron offline | Counter replaying rows it wrote without a connection, using ids it generated itself. | `device_sync_runs` | |
+| pairing code | kode pasang | One-time code that links a new Counter device to a store and gives it a device token. | `ordering_devices.pairing_code` | activation key |
+| counter session | sesi kasir | A cashier signed in on one Counter device, with email and password, for up to 18 hours. | `counter_sessions` | login token |
+| counter command | perintah kasir | One write from Counter with a device-generated id; repeating it returns the first answer. | `counter_commands` | request, transaction |
 
 ## Integrations
 

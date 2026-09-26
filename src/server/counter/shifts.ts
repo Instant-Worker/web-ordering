@@ -1,0 +1,206 @@
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { requirePermission } from "./auth";
+import { businessDate, loadStoreRuntime, requireOpenShift, type CounterContext } from "./context";
+import { CounterError, notFound } from "./errors";
+
+/*
+ * A cashier shift runs from the opening cash to the counted drawer. The drawer should hold the
+ * opening cash, plus cash payments, plus cash put in, minus cash taken out; the difference to what the
+ * cashier counts is kept on the shift.
+ */
+
+const offlineColumns = (ctx: CounterContext) => ({
+  device_created_at: ctx.offline ? ctx.at : null,
+  synced_at: ctx.offline ? ctx.now : null,
+});
+
+export async function openShift(ctx: CounterContext, input: { id: string; openingCash: number; note?: string }) {
+  requirePermission(ctx.actor, "shift.manage");
+  const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
+  await ctx.db
+    .insertInto("cashier_shifts")
+    .values({
+      id: input.id,
+      store_id: ctx.device.storeId,
+      device_id: ctx.device.id,
+      opened_by: ctx.actor.membershipId,
+      opening_cash: input.openingCash,
+      business_date: businessDate(runtime, ctx.at),
+      opened_at: ctx.at,
+      note: input.note ?? null,
+      ...offlineColumns(ctx),
+    })
+    .execute()
+    .catch((error: { code?: string; constraint?: string }) => {
+      if (error.code === "23505" && error.constraint === "cashier_shifts_one_open") {
+        throw new CounterError("invalid_state", "Masih ada shift terbuka di perangkat ini. Tutup dulu.", { reason: "shift_open" });
+      }
+      if (error.code === "23505") throw new CounterError("conflict", "Id shift sudah dipakai.");
+      throw error;
+    });
+  return shiftSummary(ctx.db, ctx.device.storeId, input.id);
+}
+
+export async function closeShift(ctx: CounterContext, input: { shiftId: string; countedCash: number; note?: string }) {
+  requirePermission(ctx.actor, "shift.manage");
+  const shift = await ctx.db
+    .selectFrom("cashier_shifts")
+    .select(["id", "status", "device_id"])
+    .where("id", "=", input.shiftId)
+    .where("store_id", "=", ctx.device.storeId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!shift) throw notFound("Shift");
+  if (shift.status === "closed") throw new CounterError("invalid_state", "Shift ini sudah ditutup.");
+  if (shift.device_id !== ctx.device.id) throw new CounterError("forbidden", "Shift ini dibuka di perangkat lain.");
+
+  const summary = await shiftSummary(ctx.db, ctx.device.storeId, shift.id);
+  await ctx.db
+    .updateTable("cashier_shifts")
+    .set({
+      status: "closed",
+      closed_by: ctx.actor.membershipId,
+      closed_at: ctx.at,
+      expected_cash: summary.expectedCash,
+      counted_cash: input.countedCash,
+      ...(input.note ? { note: input.note } : {}),
+    })
+    .where("id", "=", shift.id)
+    .execute();
+  return shiftSummary(ctx.db, ctx.device.storeId, shift.id);
+}
+
+export async function addCashMovement(
+  ctx: CounterContext,
+  input: { id: string; type: "cash_in" | "cash_out"; amount: number; reason: string },
+) {
+  requirePermission(ctx.actor, "shift.manage");
+  const shift = await requireOpenShift(ctx);
+  if (input.type === "cash_out") {
+    const summary = await shiftSummary(ctx.db, ctx.device.storeId, shift.id);
+    if (input.amount > summary.expectedCash) {
+      throw new CounterError("unprocessable", "Uang di laci tidak cukup untuk kas keluar sebesar ini.", { expectedCash: summary.expectedCash });
+    }
+  }
+  await ctx.db
+    .insertInto("cash_movements")
+    .values({
+      id: input.id,
+      shift_id: shift.id,
+      type: input.type,
+      amount: input.amount,
+      reason: input.reason,
+      created_by: ctx.actor.membershipId,
+      created_at: ctx.at,
+      device_id: ctx.device.id,
+      ...offlineColumns(ctx),
+    })
+    .execute();
+  return shiftSummary(ctx.db, ctx.device.storeId, shift.id);
+}
+
+export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {
+  const shift = await ctx.db
+    .selectFrom("cashier_shifts")
+    .select("id")
+    .where("device_id", "=", ctx.device.id)
+    .where("status", "=", "open")
+    .executeTakeFirst();
+  return shift ? shiftSummary(ctx.db, ctx.device.storeId, shift.id) : null;
+}
+
+/** Everything the shift report shows. Expected cash is computed live while the shift is open. */
+export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: string) {
+  const shift = await db
+    .selectFrom("cashier_shifts as s")
+    .innerJoin("memberships as m", "m.id", "s.opened_by")
+    .innerJoin("users as u", "u.id", "m.user_id")
+    .select([
+      "s.id",
+      "s.status",
+      "s.device_id",
+      "s.opened_by",
+      "u.full_name as opened_by_name",
+      "s.closed_by",
+      "s.opening_cash",
+      "s.expected_cash",
+      "s.counted_cash",
+      "s.cash_difference",
+      "s.opened_at",
+      "s.closed_at",
+      "s.note",
+      sql<string>`s.business_date::text`.as("business_date"),
+    ])
+    .where("s.id", "=", shiftId)
+    .where("s.store_id", "=", storeId)
+    .executeTakeFirst();
+  if (!shift) throw notFound("Shift");
+
+  const [methods, movements, orders] = await Promise.all([
+    db
+      .selectFrom("payments as p")
+      .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+      .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
+      .select([
+        "pm.code",
+        "pm.display_name",
+        "pm.type",
+        sql<number>`count(*)::int`.as("count"),
+        sql<string>`sum(p.amount)`.as("amount"),
+      ])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .groupBy(["pm.code", "pm.display_name", "pm.type"])
+      .orderBy("pm.code")
+      .execute(),
+    db
+      .selectFrom("cash_movements")
+      .select(["type", sql<string>`sum(amount)`.as("amount")])
+      .where("shift_id", "=", shiftId)
+      .groupBy("type")
+      .execute(),
+    db
+      .selectFrom("orders")
+      .select([
+        sql<number>`count(*) FILTER (WHERE status <> 'cancelled')::int`.as("orders"),
+        sql<number>`count(*) FILTER (WHERE status = 'cancelled')::int`.as("cancelled"),
+        sql<string>`coalesce(sum(grand_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("sales"),
+        sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
+      ])
+      .where("shift_id", "=", shiftId)
+      .executeTakeFirstOrThrow(),
+  ]);
+
+  const cashSales = methods.filter((m) => m.type === "cash").reduce((sum, m) => sum + Number(m.amount), 0);
+  const cashIn = Number(movements.find((m) => m.type === "cash_in")?.amount ?? 0);
+  const cashOut = Number(movements.find((m) => m.type === "cash_out")?.amount ?? 0);
+  const openingCash = Number(shift.opening_cash);
+  const liveExpected = openingCash + cashSales + cashIn - cashOut;
+
+  return {
+    id: shift.id,
+    status: shift.status,
+    deviceId: shift.device_id,
+    businessDate: shift.business_date,
+    openedBy: { membershipId: shift.opened_by, name: shift.opened_by_name },
+    closedBy: shift.closed_by,
+    openedAt: shift.opened_at,
+    closedAt: shift.closed_at,
+    note: shift.note,
+    openingCash,
+    cashSales,
+    cashIn,
+    cashOut,
+    expectedCash: shift.status === "closed" ? Number(shift.expected_cash) : liveExpected,
+    countedCash: shift.counted_cash === null ? null : Number(shift.counted_cash),
+    cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
+    orderCount: orders.orders,
+    cancelledOrderCount: orders.cancelled,
+    salesTotal: Number(orders.sales),
+    discountTotal: Number(orders.discounts),
+    payments: methods.map((m) => ({ method: m.code, name: m.display_name, count: m.count, amount: Number(m.amount) })),
+  };
+}
+
+export type ShiftSummary = Awaited<ReturnType<typeof shiftSummary>>;
