@@ -12,6 +12,25 @@ export interface TenantTheme {
   mutedInk: string;
 }
 
+/** A merchant's brand as guests see it (ADR-023). */
+export interface TenantBrand {
+  tagline: string | null;
+  logoUrl: string | null;
+  markUrl: string | null;
+  /** The visited store's cover photo. */
+  coverUrl: string | null;
+  displayFont: "classic" | "modern" | "warm" | "bold";
+  /** How the merchant addresses guests, e.g. "Kak". */
+  salutation: string | null;
+  instagram: string | null;
+  tiktok: string | null;
+  whatsapp: string | null;
+  websiteUrl: string | null;
+  mapsUrl: string | null;
+  /** The shared `--brand-*` variables plus the display font, set on the guest page's root. */
+  cssVars: Record<string, string>;
+}
+
 export interface TenantConfig {
   id: string;
   slug: string;
@@ -23,6 +42,8 @@ export interface TenantConfig {
   serviceModes: ServiceMode[];
   paymentChannels: PaymentChannel[];
   preview: boolean;
+  /** Absent for the static fixture tenant. */
+  brand?: TenantBrand;
 }
 
 /** Where a guest's visit came from: a table QR, a store's takeaway link, or the plain menu link. */

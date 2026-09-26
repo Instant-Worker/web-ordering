@@ -27,6 +27,8 @@ export default async function TenantOrderLayout({
     "--tenant-surface": tenant.theme.surface,
     "--tenant-ink": tenant.theme.ink,
     "--tenant-muted-ink": tenant.theme.mutedInk,
+    // The shared brand contract (ADR-023); --tenant-* above already follow the brand colours.
+    ...tenant.brand?.cssVars,
   } as React.CSSProperties;
 
   return (
