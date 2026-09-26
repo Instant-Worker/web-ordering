@@ -7,5 +7,10 @@ export const metadata: Metadata = {
 };
 
 export default function AdminRootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <div className="admin">{children}</div>;
+  // The admin UI is written in Indonesian; the root layout declares English for the guest app.
+  return (
+    <div className="admin" lang="id">
+      {children}
+    </div>
+  );
 }
