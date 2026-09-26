@@ -57,7 +57,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
       ).id;
     });
 
-    async function placeOrder(phone: string | null, lines: LineSpec[], extra: { customerId?: string; status?: string; payment?: string } = {}) {
+    async function placeOrder(phone: string | null, lines: LineSpec[], extra: { customerId?: string; status?: string; payment?: string; email?: string } = {}) {
       const items = lines.map((l) => ({ ...l, price: menu.dishes[l.dish].price * (l.qty ?? 1) }));
       const total = items.reduce((s, i) => s + i.price, 0);
       const order = await db
@@ -71,6 +71,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
           business_date: "2026-09-26",
           order_no: `Q-${Math.random().toString(36).slice(2, 8)}`,
           customer_phone: phone,
+          customer_email: extra.email ?? null,
           customer_name: phone ? "Tamu" : null,
           subtotal: total,
           grand_total: total,
@@ -124,6 +125,21 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
       await relayOrderEvents(db);
       const again = await crm.selectFrom("crm_point_transactions").select("points").where("crm_order_id", "=", crmOrder.id).execute();
       expect(again).toEqual([{ points: 8 }]);
+    });
+
+    it("keeps relaying when two guests turn out to be the same member", async () => {
+      // Ordering keeps a phone-only guest and an email-only guest; one order carrying both makes
+      // them one CRM member, and only one guest row can hold the link.
+      const byPhone = await db.insertInto("customers").values({ merchant_id: menu.merchantId, phone: "+6281277700055", name: "Tamu HP" }).returning("id").executeTakeFirstOrThrow();
+      const byEmail = await db.insertInto("customers").values({ merchant_id: menu.merchantId, email: "tamu55@example.com", name: "Tamu Email" }).returning("id").executeTakeFirstOrThrow();
+      const first = await placeOrder("0812 7770 0055", [{ dish: "Croissant" }], { customerId: byPhone.id, status: "completed" });
+      const second = await placeOrder("0812 7770 0055", [{ dish: "Croissant" }], { customerId: byEmail.id, status: "completed", email: "tamu55@example.com" });
+      expect(await relayOrderEvents(db)).toEqual({ applied: 2, failed: 0 });
+      const orders = await crm.selectFrom("crm_orders").select("customer_id").where("source_order_id", "in", [first.id, second.id]).execute();
+      expect(new Set(orders.map((o) => o.customer_id)).size).toBe(1);
+      const links = await db.selectFrom("customers").select(["id", "crm_customer_id"]).where("id", "in", [byPhone.id, byEmail.id]).execute();
+      expect(links.find((l) => l.id === byPhone.id)?.crm_customer_id).toBe(orders[0].customer_id);
+      expect(links.find((l) => l.id === byEmail.id)?.crm_customer_id).toBeNull();
     });
 
     it("reverses points when a refund succeeds, not when it is only requested", async () => {

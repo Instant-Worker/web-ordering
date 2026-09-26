@@ -649,7 +649,7 @@ export async function setOfferRuleActive(db: CrmConn, merchantId: string, id: st
 
 /** Deletes a rule that was never shown; one with history is switched off instead, so its numbers stay. */
 export async function deleteOfferRule(db: CrmConn, merchantId: string, id: string): Promise<"deleted" | "deactivated"> {
-  const shown = await db.selectFrom("crm_offer_impressions").select("id").where("offer_rule_id", "=", id).executeTakeFirst();
+  const shown = await db.selectFrom("crm_offer_impressions").select("id").where("merchant_id", "=", merchantId).where("offer_rule_id", "=", id).executeTakeFirst();
   if (shown) {
     await setOfferRuleActive(db, merchantId, id, false);
     return "deactivated";

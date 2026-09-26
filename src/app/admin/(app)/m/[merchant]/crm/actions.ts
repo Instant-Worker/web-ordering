@@ -222,7 +222,7 @@ export async function setConsentAction(slug: string, customerId: string, _prev: 
 export async function eraseCustomerAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
   return run(slug, "crm.write", async ({ crm, merchantId, access }) => {
     if (text(formData, "confirm").toUpperCase() !== "HAPUS") throw new InputError('Ketik HAPUS untuk mengonfirmasi.');
-    await eraseCustomer(crm, merchantId, customerId, access.membershipId ?? "platform");
+    await eraseCustomer(crm, merchantId, customerId, access.membershipId);
     return `/admin/m/${slug}/crm/customers`;
   });
 }

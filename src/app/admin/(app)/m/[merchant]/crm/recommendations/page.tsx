@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { loadMenuIndex, type MenuIndex } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
@@ -154,7 +154,7 @@ function RuleForm({ slug, rule, menu }: { slug: string; rule: OfferRule | null; 
 
 export default async function RecommendationsPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireMerchant(slug);
+  const { access } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const since = periodStart();
   const [performance, rules, pairs, menu] = await Promise.all([

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { formatPhone } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
@@ -63,7 +63,7 @@ const LEDGER_DOT: Record<string, string> = {
 export default async function CustomerPage({ params }: { params: Promise<{ merchant: string; customerId: string }> }) {
   const { merchant: slug, customerId } = await params;
   if (!UUID.test(customerId)) notFound();
-  const { access } = await requireMerchant(slug);
+  const { access } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
   const customer = await getCustomer(crm, merchantId, customerId);

@@ -25,7 +25,7 @@ export interface OrderSyncResult {
   pointsDelta: number;
   firstOrder: boolean;
   tierChanges: TierChange[];
-  skipped?: "not_placed";
+  skipped?: "not_placed" | "customer_erased";
 }
 
 export function validateSnapshot(snapshot: OrderSnapshot): void {
@@ -77,6 +77,24 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
       return { crmOrderId: null, customerId: null, pointsDelta: 0, firstOrder: false, tierChanges: [], skipped: "not_placed" };
     }
 
+    // An order of a customer who asked to be erased stays with that erased profile, so a late
+    // refund or status change never rebuilds the person from the contact details on the order.
+    // Its numbers still update for the sales reports; no points, tiers or messages follow.
+    if (existing?.customer_id) {
+      const owner = await trx
+        .selectFrom("crm_customers")
+        .select("status")
+        .where("merchant_id", "=", merchantId)
+        .where("id", "=", existing.customer_id)
+        .executeTakeFirst();
+      if (owner?.status === "erased") {
+        await trx.updateTable("crm_orders").set({ ...orderState(snapshot, existing.identified_by, now), counted_spend: countedSpend(snapshot) }).where("id", "=", existing.id).execute();
+        await replaceItems(trx, existing.id, snapshot);
+        await refreshCustomerTotals(trx, existing.customer_id);
+        return { crmOrderId: existing.id, customerId: null, pointsDelta: 0, firstOrder: false, tierChanges: [], skipped: "customer_erased" };
+      }
+    }
+
     const program = await ensureProgram(trx, merchantId);
     let customerId: string | null = null;
     if (snapshot.contact && (snapshot.contact.phone || snapshot.contact.email)) {
@@ -84,34 +102,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
     }
     if (!customerId && existing?.customer_id) customerId = await resolveCustomerId(trx, merchantId, existing.customer_id);
 
-    const identifiedBy =
-      snapshot.identifiedBy ??
-      (existing?.identified_by && existing.identified_by !== "none"
-        ? existing.identified_by
-        : snapshot.contact?.phone
-          ? "phone_typed"
-          : snapshot.contact?.email
-            ? "email_typed"
-            : "none");
-
-    const values = {
-      customer_id: customerId,
-      store_id: snapshot.storeId,
-      order_no: snapshot.orderNo,
-      source: snapshot.source,
-      channel: snapshot.channel,
-      device_id: snapshot.deviceId,
-      identified_by: identifiedBy,
-      status: snapshot.status,
-      payment_status: snapshot.paymentStatus,
-      subtotal: snapshot.subtotal,
-      discount_total: snapshot.discountTotal,
-      grand_total: snapshot.grandTotal,
-      refunded_amount: snapshot.refundedAmount,
-      ordered_at: snapshot.orderedAt,
-      completed_at: snapshot.completedAt,
-      synced_at: now,
-    };
+    const values = { customer_id: customerId, ...orderState(snapshot, existing?.identified_by ?? null, now) };
     const order = existing
       ? await trx.updateTable("crm_orders").set(values).where("id", "=", existing.id).returningAll().executeTakeFirstOrThrow()
       : await trx
@@ -237,6 +228,36 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
 
     return { crmOrderId: order.id, customerId, pointsDelta, firstOrder, tierChanges };
   });
+}
+
+/** The order's own columns, everything but who it belongs to. */
+function orderState(snapshot: OrderSnapshot, existingIdentifiedBy: string | null, now: Date) {
+  const identifiedBy =
+    snapshot.identifiedBy ??
+    (existingIdentifiedBy && existingIdentifiedBy !== "none"
+      ? existingIdentifiedBy
+      : snapshot.contact?.phone
+        ? "phone_typed"
+        : snapshot.contact?.email
+          ? "email_typed"
+          : "none");
+  return {
+    store_id: snapshot.storeId,
+    order_no: snapshot.orderNo,
+    source: snapshot.source,
+    channel: snapshot.channel,
+    device_id: snapshot.deviceId,
+    identified_by: identifiedBy,
+    status: snapshot.status,
+    payment_status: snapshot.paymentStatus,
+    subtotal: snapshot.subtotal,
+    discount_total: snapshot.discountTotal,
+    grand_total: snapshot.grandTotal,
+    refunded_amount: snapshot.refundedAmount,
+    ordered_at: snapshot.orderedAt,
+    completed_at: snapshot.completedAt,
+    synced_at: now,
+  };
 }
 
 async function currentMultiplier(trx: CrmTx, customerId: string): Promise<number> {

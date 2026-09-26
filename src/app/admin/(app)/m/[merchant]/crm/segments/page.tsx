@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
@@ -167,7 +167,7 @@ export default async function SegmentsPage({
 }) {
   const { merchant: slug } = await params;
   const { open } = await searchParams;
-  const { access } = await requireMerchant(slug);
+  const { access } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const [segments, tiers, menu, storeNames] = await Promise.all([
     listSegments(crm, access.merchantId),

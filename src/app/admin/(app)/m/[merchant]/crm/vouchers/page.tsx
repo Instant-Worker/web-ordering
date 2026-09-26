@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
@@ -163,7 +163,7 @@ function VoucherForm({
 
 export default async function VouchersPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireMerchant(slug);
+  const { access } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const [programs, tiers, menu, storeNames] = await Promise.all([
     listVoucherPrograms(crm, access.merchantId),

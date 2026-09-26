@@ -140,6 +140,12 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
             .execute();
           eventIds.push(...same.map((row) => row.id));
         }
+        if (first.order_id) {
+          // Another tick may hold newer rows of the same order. Taking CRM's per-order lock before
+          // reading means whichever applies last also read last, so an older snapshot never
+          // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
+          await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:order:${first.order_id}`}))`.execute(trx);
+        }
         const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id) : null;
         if (snapshot) {
           const result = await applyOrderSnapshot(crmDb(trx), snapshot, now);
@@ -149,6 +155,19 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
               .set({ crm_customer_id: result.customerId })
               .where("id", "=", sql<string>`(SELECT customer_id FROM orders WHERE id = ${snapshot.orderId})`)
               .where("merchant_id", "=", snapshot.merchantId)
+              // One CRM member can stand for several ordering customers (a phone-only and an
+              // email-only guest CRM merged); the link is unique, so only the first keeps it.
+              .where(({ not, exists, selectFrom }) =>
+                not(
+                  exists(
+                    selectFrom("customers as other")
+                      .select("other.id")
+                      .where("other.merchant_id", "=", snapshot.merchantId)
+                      .where("other.crm_customer_id", "=", result.customerId!)
+                      .whereRef("other.id", "<>", "customers.id"),
+                  ),
+                ),
+              )
               .execute();
           }
         }

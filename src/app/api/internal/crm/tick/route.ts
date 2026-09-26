@@ -13,5 +13,6 @@ export async function POST(request: NextRequest) {
     return new Response(null, { status: 404 });
   }
   const report = await runCrmTick(getDb());
-  return Response.json(report);
+  // A failed step answers 500 so the scheduler's alerting sees it; the other steps still ran.
+  return Response.json(report, { status: report.errors.length ? 500 : 200 });
 }

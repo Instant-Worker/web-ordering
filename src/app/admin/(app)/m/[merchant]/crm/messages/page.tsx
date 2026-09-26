@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import {
@@ -158,7 +158,7 @@ function CampaignRow({ slug, campaign, report, canSend, index }: { slug: string;
 
 export default async function MessagesPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireMerchant(slug);
+  const { access } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
   const [templates, campaigns, automations, segments, programs] = await Promise.all([

@@ -1,13 +1,10 @@
-import { notFound } from "next/navigation";
-import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "./_lib/access";
 import { CrmTabs, type CrmTab } from "./_ui/CrmTabs";
 import "./crm.css";
 
 export default async function CrmLayout({ children, params }: Readonly<{ children: React.ReactNode; params: Promise<{ merchant: string }> }>) {
   const { merchant: slug } = await params;
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "crm.read")) notFound();
+  await requireCrmAccess(slug);
   const base = `/admin/m/${slug}/crm`;
   const tabs: CrmTab[] = [
     { href: base, label: "Ringkasan" },

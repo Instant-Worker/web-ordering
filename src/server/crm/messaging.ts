@@ -302,13 +302,21 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(trx, input.merchantId, input.voucherProgramId);
     if (!program?.isActive) return suppress("voucher_unavailable");
-    const voucher = await issueVoucher(trx, {
-      merchantId: input.merchantId,
-      programId: input.voucherProgramId,
-      customerId: input.customerId,
-      reason: input.voucherReason ?? "campaign",
-      now: input.now,
-    });
+    let voucher: Awaited<ReturnType<typeof issueVoucher>>;
+    try {
+      voucher = await issueVoucher(trx, {
+        merchantId: input.merchantId,
+        programId: input.voucherProgramId,
+        customerId: input.customerId,
+        reason: input.voucherReason ?? "campaign",
+        now: input.now,
+      });
+    } catch (error) {
+      // A program that has ended (or was switched off since) suppresses the message instead of
+      // failing the whole batch; issueVoucher checks these before it writes anything.
+      if (error instanceof CrmError) return suppress("voucher_unavailable");
+      throw error;
+    }
     voucherId = voucher.id;
     vars.kode_voucher = voucher.code;
     vars.berlaku_sampai = formatDateId(voucher.expiresAt);
@@ -515,20 +523,28 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
       .returning("id")
       .executeTakeFirst();
     if (!row) throw new CrmError("Kampanye ini sudah terkirim atau dibatalkan.");
-    await trx
+    const withdrawn = await trx
       .updateTable("crm_messages")
       .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" })
       .where("merchant_id", "=", merchantId)
       .where("campaign_id", "=", campaignId)
       .where("status", "=", "queued")
+      .returning("voucher_id")
       .execute();
+    // Vouchers made for messages that will never go out are withdrawn with them.
+    const voucherIds = withdrawn.map((m) => m.voucher_id).filter((v): v is string => Boolean(v));
+    if (voucherIds.length) {
+      await trx
+        .updateTable("crm_vouchers")
+        .set({ status: "void" })
+        .where("merchant_id", "=", merchantId)
+        .where("id", "in", voucherIds)
+        .where("status", "=", "active")
+        .execute();
+    }
   });
 }
 
-/**
- * Turns due campaigns into messages. The segment is re-snapshotted at send time; each member's
- * message has a dedupe key, so a crash half way and a re-run never double-sends.
- */
 /**
  * Scheduled queueing (campaigns, time-based automations) for one merchant runs in one tick at a
  * time. Two overlapping ticks would otherwise race on the same dedupe keys. Held until the batch
@@ -539,6 +555,10 @@ async function claimMerchantMessaging(trx: CrmTx, merchantId: string): Promise<b
   return rows[0]?.ok === true;
 }
 
+/**
+ * Turns due campaigns into messages. The segment is re-snapshotted at send time; each member's
+ * message has a dedupe key, so a crash half way and a re-run never double-sends.
+ */
 export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaigns: number; queued: number }> {
   const due = await db
     .selectFrom("crm_campaigns")
@@ -575,6 +595,9 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
       if (!members.length) break;
       const claimed = await inTransaction(db, async (trx) => {
         if (!(await claimMerchantMessaging(trx, merchantId))) return false;
+        // Staff may cancel while a big audience is being queued; stop at the next batch.
+        const current = await trx.selectFrom("crm_campaigns").select("status").where("id", "=", id).forUpdate().executeTakeFirst();
+        if (current?.status !== "sending") return false;
         for (const { customer_id: customerId } of members) {
           const outcome = await enqueueMessage(trx, {
             merchantId,
@@ -591,7 +614,8 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
         }
         return true;
       });
-      // Another tick is queueing for this merchant; it finishes the campaign, or the next tick resumes it.
+      // Another tick is queueing for this merchant (it finishes the campaign, or the next tick resumes
+      // it), or the campaign was cancelled.
       if (!claimed) {
         complete = false;
         break;
@@ -870,6 +894,27 @@ export async function onOrderApplied(
   return queued;
 }
 
+/**
+ * Drops targets whose message for this occasion already exists, in a few set queries, so a tick
+ * over thousands of lapsed or expiring members costs almost nothing once they have been handled.
+ */
+async function withoutAlreadyMessaged<T extends { id: string; key: string }>(db: CrmConn, merchantId: string, automationId: string, targets: T[]): Promise<T[]> {
+  const keyOf = (t: T) => `auto:${automationId}:${t.id}:${t.key}`;
+  const done = new Set<string>();
+  for (let i = 0; i < targets.length; i += 5000) {
+    const keys = targets.slice(i, i + 5000).map(keyOf);
+    const rows = await db
+      .selectFrom("crm_messages")
+      .select("dedupe_key")
+      .where("merchant_id", "=", merchantId)
+      .where("automation_id", "=", automationId)
+      .where("dedupe_key", "in", keys)
+      .execute();
+    for (const row of rows) done.add(row.dedupe_key);
+  }
+  return targets.filter((t) => !done.has(keyOf(t)));
+}
+
 /** Time-based automations: birthdays, lapsed customers, points about to expire. Safe to run many times a day. */
 export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<number> {
   const automations = await db
@@ -926,6 +971,7 @@ export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<n
           };
         });
       }
+      targets = await withoutAlreadyMessaged(db, merchantId, automation.id, targets);
       for (let i = 0; i < targets.length; i += 200) {
         const batch = targets.slice(i, i + 200);
         const claimed = await inTransaction(db, async (trx) => {
@@ -947,7 +993,16 @@ export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<n
 
 const MAX_ATTEMPTS = 5;
 
-/** Sends due messages through the sender. Rows are locked with SKIP LOCKED so two workers never send the same one. */
+/** How long a claimed message stays out of other workers' reach while it is being sent. */
+const SEND_LEASE_MS = 10 * 60_000;
+
+/**
+ * Sends due messages through the sender. Messages are claimed in a short transaction (SKIP LOCKED,
+ * then pushed back by a lease), so two workers never send the same one, and the provider is called
+ * outside any transaction. Each outcome is written on its own, so one failed write never undoes the
+ * others. A worker that dies mid-send leaves its messages to come back after the lease; the message
+ * id goes to the provider as the idempotency key for that case.
+ */
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
@@ -955,10 +1010,8 @@ export async function dispatchDueMessages(
   limit = 100,
 ): Promise<{ sent: number; failed: number }> {
   if (!sender) return { sent: 0, failed: 0 };
-  let sent = 0;
-  let failed = 0;
-  await inTransaction(db, async (trx) => {
-    const due = await trx
+  const due = await inTransaction(db, async (trx) => {
+    const rows = await trx
       .selectFrom("crm_messages as m")
       .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
       .select(["m.id", "m.channel", "m.to_address", "m.body", "m.attempts", "t.subject", "t.provider_template_name"])
@@ -969,46 +1022,64 @@ export async function dispatchDueMessages(
       .forUpdate("m")
       .skipLocked()
       .execute();
-    for (const message of due) {
-      try {
-        const result = await sender.send({
-          id: message.id,
-          channel: message.channel as MessageChannel,
-          to: message.to_address!,
-          subject: message.subject,
-          body: message.body ?? "",
-          providerTemplateName: message.provider_template_name,
-        });
-        await trx
-          .updateTable("crm_messages")
-          .set({
-            status: "sent",
-            sent_at: now,
-            provider_message_id: result.providerMessageId,
-            cost: result.cost ?? 0,
-            attempts: message.attempts + 1,
-            error: null,
-          })
-          .where("id", "=", message.id)
-          .execute();
-        sent++;
-      } catch (error) {
-        const attempts = message.attempts + 1;
-        const giveUp = attempts >= MAX_ATTEMPTS;
-        await trx
-          .updateTable("crm_messages")
-          .set({
-            status: giveUp ? "failed" : "queued",
-            attempts,
-            error: error instanceof Error ? error.message.slice(0, 500) : "send failed",
-            send_after: new Date(now.getTime() + 2 ** attempts * 60_000),
-          })
-          .where("id", "=", message.id)
-          .execute();
-        if (giveUp) failed++;
-      }
+    if (rows.length) {
+      await trx
+        .updateTable("crm_messages")
+        .set({ send_after: new Date(now.getTime() + SEND_LEASE_MS) })
+        .where("id", "in", rows.map((r) => r.id))
+        .execute();
     }
+    return rows;
   });
+
+  let sent = 0;
+  let failed = 0;
+  for (const message of due) {
+    let result: SendResult;
+    try {
+      result = await sender.send({
+        id: message.id,
+        channel: message.channel as MessageChannel,
+        to: message.to_address!,
+        subject: message.subject,
+        body: message.body ?? "",
+        providerTemplateName: message.provider_template_name,
+      });
+    } catch (error) {
+      const attempts = message.attempts + 1;
+      const giveUp = attempts >= MAX_ATTEMPTS;
+      await db
+        .updateTable("crm_messages")
+        .set({
+          status: giveUp ? "failed" : "queued",
+          attempts,
+          error: error instanceof Error ? error.message.slice(0, 500) : "send failed",
+          send_after: new Date(now.getTime() + 2 ** attempts * 60_000),
+        })
+        .where("id", "=", message.id)
+        .where("status", "=", "queued")
+        .execute();
+      if (giveUp) failed++;
+      continue;
+    }
+    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null } as const;
+    try {
+      await db
+        .updateTable("crm_messages")
+        .set({ ...delivered, provider_message_id: result.providerMessageId })
+        .where("id", "=", message.id)
+        .execute();
+    } catch {
+      // The provider did send it, so it must not go back to the queue. Keep the send, drop the id
+      // the database refused (for example one the provider reused).
+      await db
+        .updateTable("crm_messages")
+        .set({ ...delivered, error: `provider id not stored: ${String(result.providerMessageId).slice(0, 200)}` })
+        .where("id", "=", message.id)
+        .execute();
+    }
+    sent++;
+  }
   return { sent, failed };
 }
 

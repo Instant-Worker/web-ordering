@@ -18,6 +18,8 @@ export interface MaintenanceReport {
   sent: number;
   failed: number;
   nightlyMerchants: number;
+  /** Steps that failed this run, by name; the rest still ran. */
+  errors: string[];
 }
 
 /** Hours between two recomputes of tiers and recommendation scores for a merchant. */
@@ -28,15 +30,27 @@ const NIGHTLY_EVERY_HOURS = 20;
  * this every minute and two overlapping calls do no harm.
  */
 export async function runCrmMaintenance(db: CrmConn, sender: MessageSender | null, now = new Date()): Promise<MaintenanceReport> {
-  const releasedPointHolds = await releaseExpiredHolds(db, now);
-  const releasedVoucherHolds = await releaseExpiredVoucherHolds(db, now);
-  const expiredPoints = await expirePoints(db, now);
-  const expiredVouchers = await expireVouchers(db, now);
-  const campaigns = await runDueCampaigns(db, now);
-  const automationMessages = await runScheduledAutomations(db, now);
-  const delivery = await dispatchDueMessages(db, sender, now);
-  const nightlyMerchants = await runNightly(db, now);
-  await purgeMemberTokens(db, now);
+  const errors: string[] = [];
+  // Each step stands alone: one that fails is reported and the others still run, so a broken
+  // campaign never stops message delivery or point expiry for every merchant.
+  const step = async <T,>(name: string, fallback: T, run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (error) {
+      console.error(`CRM maintenance step ${name} failed`, error);
+      errors.push(`${name}: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+      return fallback;
+    }
+  };
+  const releasedPointHolds = await step("release_point_holds", 0, () => releaseExpiredHolds(db, now));
+  const releasedVoucherHolds = await step("release_voucher_holds", 0, () => releaseExpiredVoucherHolds(db, now));
+  const expiredPoints = await step("expire_points", 0, () => expirePoints(db, now));
+  const expiredVouchers = await step("expire_vouchers", 0, () => expireVouchers(db, now));
+  const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now));
+  const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now));
+  const delivery = await step("dispatch", { sent: 0, failed: 0 }, () => dispatchDueMessages(db, sender, now));
+  const nightlyMerchants = await step("nightly", 0, () => runNightly(db, now));
+  await step("purge_member_tokens", undefined, () => purgeMemberTokens(db, now).then(() => undefined));
   return {
     releasedPointHolds,
     releasedVoucherHolds,
@@ -48,6 +62,7 @@ export async function runCrmMaintenance(db: CrmConn, sender: MessageSender | nul
     sent: delivery.sent,
     failed: delivery.failed,
     nightlyMerchants,
+    errors,
   };
 }
 

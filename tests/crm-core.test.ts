@@ -11,6 +11,7 @@ import { countSegment, saveSegment, SEGMENT_PRESETS } from "@/server/crm/segment
 import {
   FakeMessageSender,
   campaignReport,
+  cancelCampaign,
   dispatchDueMessages,
   inHoldout,
   recordDeliveryStatus,
@@ -770,6 +771,106 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(await ledgerViolations(c, merchant.merchantId)).toEqual([]);
       const balances = await c.selectFrom("crm_customers").select("points_balance").where("merchant_id", "=", merchant.merchantId).execute();
       expect(balances.every((row) => Number(row.points_balance) === 0)).toBe(true);
+    });
+  });
+
+  describe("things that must not break the tick or bring back erased data", () => {
+    const voucherInput = (name: string, endsAt: Date | null): VoucherProgramInput => ({
+      name,
+      discountType: "amount",
+      value: 10000,
+      maxDiscount: null,
+      minSpend: 0,
+      freeDishId: null,
+      storeIds: null,
+      channels: null,
+      sharedCode: null,
+      validDays: 7,
+      startsAt: null,
+      endsAt,
+      usageLimit: null,
+      perCustomerLimit: 1,
+      pointsCost: null,
+      minTierRank: 0,
+      isActive: true,
+    });
+
+    it("suppresses messages whose voucher program has ended instead of failing the tick", async () => {
+      const merchant = await seedMerchant(db, "voucher-habis");
+      const c = crmDb(db);
+      for (let i = 0; i < 3; i++) {
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133500${String(i).padStart(4, "0")}`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
+      }
+      const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, voucherInput("Promo kilat", at(1)));
+      const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(0));
+      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Pakai {{kode_voucher}}.", providerTemplateName: "promo_v1" });
+      const campaignId = await saveCampaign(c, merchant.merchantId, null, { name: "Telat", segmentId, templateId, voucherProgramId, holdoutPercent: 0, attributionDays: 7 });
+      await scheduleCampaign(c, merchant.merchantId, campaignId, at(0, 1), at(0));
+      // A first-order automation tied to the ended program must not block new members' orders.
+      await saveAutomation(c, merchant.merchantId, null, { name: "Selamat datang", trigger: "first_order", days: 0, templateId, voucherProgramId, cooldownDays: 0, isActive: true });
+
+      const report = await runCrmMaintenance(c, null, at(3));
+      expect(report.errors).toEqual([]);
+      expect(report.campaignsRun).toBe(1);
+      const messages = await c.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("campaign_id", "=", campaignId).execute();
+      expect(messages).toHaveLength(3);
+      expect(messages.every((m) => m.status === "suppressed" && m.suppressed_reason === "voucher_unavailable")).toBe(true);
+
+      const late = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081335009999", lines: [{ dish: "Kopi Susu" }], at: at(3) }), at(3));
+      expect(late.firstOrder).toBe(true);
+      expect(await ledgerViolations(c, merchant.merchantId)).toEqual([]);
+    });
+
+    it("withdraws the vouchers of a cancelled campaign's unsent messages", async () => {
+      const merchant = await seedMerchant(db, "batal-kampanye");
+      const c = crmDb(db);
+      for (let i = 0; i < 4; i++) {
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133600${String(i).padStart(4, "0")}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
+      }
+      const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, voucherInput("Promo", null));
+      const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(0));
+      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Pakai {{kode_voucher}}.", providerTemplateName: "promo_v1" });
+      const campaignId = await saveCampaign(c, merchant.merchantId, null, { name: "Batal", segmentId, templateId, voucherProgramId, holdoutPercent: 0, attributionDays: 7 });
+      await scheduleCampaign(c, merchant.merchantId, campaignId, at(0, 1), at(0));
+      await runDueCampaigns(c, at(0, 1));
+      // Queued but not yet sent (no provider), then staff cancel it.
+      await c.updateTable("crm_campaigns").set({ status: "sending" }).where("id", "=", campaignId).execute();
+      await cancelCampaign(c, merchant.merchantId, campaignId);
+      const vouchers = await c.selectFrom("crm_vouchers").select("status").where("program_id", "=", voucherProgramId).execute();
+      expect(vouchers).toHaveLength(4);
+      expect(vouchers.every((v) => v.status === "void")).toBe(true);
+      expect((await runDueCampaigns(c, at(0, 2))).queued).toBe(0);
+    });
+
+    it("lets a platform admin erase, and a late refund on an old order never rebuilds the person", async () => {
+      const merchant = await seedMerchant(db, "hapus-data");
+      const c = crmDb(db);
+      const phone = "081336000001";
+      const orderId = crypto.randomUUID();
+      const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { orderId, phone, email: "hapus2@example.com", name: "Rahasia", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      await eraseCustomer(c, merchant.merchantId, r.customerId!, null, at(1));
+
+      const refund = await applyOrderSnapshot(
+        c,
+        orderSnapshot(merchant, { orderId, phone, email: "hapus2@example.com", name: "Rahasia", lines: [{ dish: "Kopi Susu" }], at: at(0), refunded: 5000 }),
+        at(2),
+      );
+      expect(refund.skipped).toBe("customer_erased");
+      const people = await c.selectFrom("crm_customers").select(["id", "status", "full_name"]).where("merchant_id", "=", merchant.merchantId).execute();
+      expect(people).toEqual([{ id: r.customerId, status: "erased", full_name: null }]);
+      expect(await c.selectFrom("crm_identities").select("id").where("merchant_id", "=", merchant.merchantId).execute()).toEqual([]);
+      const order = await c.selectFrom("crm_orders").select(["customer_id", "refunded_amount"]).where("source_order_id", "=", orderId).executeTakeFirstOrThrow();
+      expect({ ...order, refunded_amount: Number(order.refunded_amount) }).toEqual({ customer_id: r.customerId, refunded_amount: 5000 });
+    });
+
+    it("refuses to record consent for another merchant's customer", async () => {
+      const a = await seedMerchant(db, "izin-a");
+      const b = await seedMerchant(db, "izin-b");
+      const c = crmDb(db);
+      const r = await applyOrderSnapshot(c, orderSnapshot(a, { phone: "081337000001", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      await expect(recordConsent(c, b.merchantId, r.customerId!, "whatsapp", true, "studio", null, at(1))).rejects.toMatchObject({ code: "not_found" });
     });
   });
 });

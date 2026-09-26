@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { requireMerchant } from "@/server/auth/session";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { formatPhone } from "@/server/crm/contact";
 import { listCustomers, type CustomerListQuery } from "@/server/crm/customers";
@@ -26,7 +26,7 @@ export default async function CustomersPage({
 }) {
   const { merchant: slug } = await params;
   const query = await searchParams;
-  const { access } = await requireMerchant(slug);
+  const { access } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const tiers = await listTiers(crm, access.merchantId);
   const sort = SORTS.find((s) => s.value === query.sort)?.value ?? "recent";

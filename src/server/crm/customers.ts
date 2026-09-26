@@ -196,9 +196,12 @@ export async function recordConsent(
   recordedBy: string | null = null,
   now: Date = new Date(),
 ): Promise<void> {
+  const customer = await db.selectFrom("crm_customers").select("id").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
+  if (!customer) throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
   const current = await db
     .selectFrom("crm_current_consents")
     .select("granted")
+    .where("merchant_id", "=", merchantId)
     .where("customer_id", "=", customerId)
     .where("channel", "=", channel)
     .where("purpose", "=", "marketing")
@@ -362,6 +365,7 @@ export async function getCustomer(db: CrmConn, merchantId: string, customerId: s
     db
       .selectFrom("crm_identities")
       .select(["id", "kind", "value", "verified_at"])
+      .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .orderBy("kind", "desc")
       .orderBy("created_at")
@@ -369,11 +373,13 @@ export async function getCustomer(db: CrmConn, merchantId: string, customerId: s
     db
       .selectFrom("crm_current_consents")
       .select(["channel", "granted", "source", "recorded_at"])
+      .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .execute(),
     db
       .selectFrom("crm_orders")
       .select(sql<string>`coalesce(sum(counted_spend), 0)`.as("spend"))
+      .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .where("ordered_at", ">=", since)
       .executeTakeFirstOrThrow(),
@@ -388,6 +394,7 @@ export async function getCustomer(db: CrmConn, merchantId: string, customerId: s
     db
       .selectFrom("crm_point_lots")
       .select(["expires_at", sql<string>`sum(points_remaining)`.as("points")])
+      .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .where("points_remaining", ">", 0)
       .groupBy("expires_at")
@@ -472,10 +479,11 @@ export async function markVerified(db: CrmConn, merchantId: string, customerId: 
     .execute();
 }
 
-export async function isVerified(db: CrmConn, customerId: string): Promise<boolean> {
+export async function isVerified(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
   const row = await db
     .selectFrom("crm_identities")
     .select("id")
+    .where("merchant_id", "=", merchantId)
     .where("customer_id", "=", customerId)
     .where("verified_at", "is not", null)
     .executeTakeFirst();
@@ -487,7 +495,8 @@ export async function isVerified(db: CrmConn, customerId: string): Promise<boole
  * go, consent withdrawals are recorded, open points are removed and vouchers voided. Orders stay for
  * the merchant's sales figures, without anything that identifies the person.
  */
-export async function eraseCustomer(db: CrmConn, merchantId: string, customerId: string, erasedBy: string, now = new Date()) {
+/** `erasedBy` is the staff membership, or null for a platform admin. */
+export async function eraseCustomer(db: CrmConn, merchantId: string, customerId: string, erasedBy: string | null, now = new Date()) {
   await inTransaction(db, async (trx) => {
     const row = await trx
       .selectFrom("crm_customers")
@@ -497,24 +506,38 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
       .forUpdate()
       .executeTakeFirst();
     if (!row || row.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
-    await trx.deleteFrom("crm_identities").where("customer_id", "=", customerId).execute();
-    await trx.deleteFrom("crm_member_tokens").where("customer_id", "=", customerId).execute();
-    await trx.deleteFrom("crm_customer_affinities").where("customer_id", "=", customerId).execute();
-    await trx.deleteFrom("crm_segment_members").where("customer_id", "=", customerId).execute();
+    await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
+    await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
+    await trx.deleteFrom("crm_customer_affinities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
+    await trx
+      .deleteFrom("crm_segment_members")
+      .where("customer_id", "=", customerId)
+      .where("segment_id", "in", (eb) => eb.selectFrom("crm_segments").select("id").where("merchant_id", "=", merchantId))
+      .execute();
     for (const channel of ["whatsapp", "email"] as const) {
       await recordConsent(trx, merchantId, customerId, channel, false, "studio", erasedBy, now);
     }
     await trx
       .updateTable("crm_vouchers")
       .set({ status: "void" })
+      .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .where("status", "=", "active")
       .execute();
-    await trx.updateTable("crm_messages").set({ to_address: null, body: null }).where("customer_id", "=", customerId).execute();
-    await trx.updateTable("crm_point_lots").set({ points_remaining: 0 }).where("customer_id", "=", customerId).execute();
+    // Nothing queued goes out to an erased person; what was sent keeps no address or text.
+    await trx
+      .updateTable("crm_messages")
+      .set({ status: "suppressed", suppressed_reason: "customer_erased" })
+      .where("merchant_id", "=", merchantId)
+      .where("customer_id", "=", customerId)
+      .where("status", "=", "queued")
+      .execute();
+    await trx.updateTable("crm_messages").set({ to_address: null, body: null }).where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
+    await trx.updateTable("crm_point_lots").set({ points_remaining: 0 }).where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx
       .updateTable("crm_customers")
       .set({ status: "erased", full_name: null, birth_date: null, points_balance: 0, tier_id: null, updated_at: now })
+      .where("merchant_id", "=", merchantId)
       .where("id", "=", customerId)
       .execute();
   });
