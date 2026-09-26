@@ -1,0 +1,93 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { getMenuAssistant } from "@/server/ai/anthropic";
+import {
+  MENU_FILES_MAX,
+  MENU_FILES_MAX_BYTES,
+  MENU_FILE_TYPES,
+  MenuAssistantError,
+  type MenuFile,
+  type MenuFileType,
+} from "@/server/ai/menu-assistant";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { parseMenuDraft, type MenuDraft } from "@/server/menu/draft";
+import { importMenuDraft } from "@/server/menu/import";
+
+export interface ExtractState {
+  error?: string;
+  draft?: MenuDraft;
+}
+
+export interface ImportState {
+  error?: string;
+}
+
+async function requireMenuWriter(slug: string) {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "menu.write")) return null;
+  return {
+    actor: { merchantId: access.merchantId, membershipId: access.membershipId },
+    canSetPrices: hasPermission(access, "menu.price"),
+  };
+}
+
+export async function extractMenuAction(slug: string, _prev: ExtractState, formData: FormData): Promise<ExtractState> {
+  if (!(await requireMenuWriter(slug))) return { error: "Akun Anda tidak punya izin mengubah menu." };
+  const assistant = getMenuAssistant();
+  if (!assistant) return { error: "AI belum aktif di server ini. Masukkan menu secara manual." };
+
+  const uploads = formData.getAll("files").filter((value): value is File => value instanceof File && value.size > 0);
+  if (uploads.length === 0) return { error: "Pilih foto atau PDF menu." };
+  if (uploads.length > MENU_FILES_MAX) return { error: `Maksimal ${MENU_FILES_MAX} file sekali baca.` };
+  const total = uploads.reduce((sum, file) => sum + file.size, 0);
+  if (total > MENU_FILES_MAX_BYTES) return { error: "Total file maksimal 10 MB. Kecilkan foto atau upload per halaman." };
+  if (uploads.some((file) => !MENU_FILE_TYPES.includes(file.type as MenuFileType))) {
+    return { error: "File harus foto JPG, PNG, WebP, atau PDF." };
+  }
+
+  const files: MenuFile[] = await Promise.all(
+    uploads.map(async (file) => ({ mediaType: file.type as MenuFileType, data: Buffer.from(await file.arrayBuffer()) })),
+  );
+  let raw: unknown;
+  try {
+    raw = await assistant.extractMenu(files);
+  } catch (error) {
+    if (error instanceof MenuAssistantError) return { error: error.message };
+    throw error;
+  }
+  const parsed = parseMenuDraft(raw);
+  if (!parsed.ok) return { error: "AI tidak bisa membaca menu ini. Coba foto yang lebih jelas." };
+  if (parsed.value.dishes.length === 0) return { error: "Tidak ada dish yang terbaca. Pastikan foto berisi menu." };
+  return { draft: parsed.value };
+}
+
+export async function importMenuAction(slug: string, _prev: ImportState, formData: FormData): Promise<ImportState> {
+  const writer = await requireMenuWriter(slug);
+  if (!writer) return { error: "Akun Anda tidak punya izin mengubah menu." };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(String(formData.get("draft") ?? ""));
+  } catch {
+    return { error: "Data menu rusak. Muat ulang halaman." };
+  }
+  const parsed = parseMenuDraft(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  if (parsed.value.dishes.length === 0) return { error: "Tidak ada dish untuk disimpan." };
+
+  try {
+    // Staff without menu.price may import names and choices; every dish then waits inactive for its price.
+    await importMenuDraft(getDb(), writer.actor, parsed.value, { canSetPrices: writer.canSetPrices });
+  } catch (error) {
+    const pg = error as { code?: string; message?: string };
+    if (pg.code === "P0001" && pg.message?.startsWith("customization")) {
+      return { error: "Salah satu pilihan membuat kustomisasi terlalu dalam atau berputar. Hapus grup itu lalu simpan lagi." };
+    }
+    throw error;
+  }
+  revalidatePath(`/admin/m/${slug}`, "layout");
+  redirect(`/admin/m/${slug}/menu`);
+}

@@ -44,6 +44,8 @@ export interface MenuItem {
   id: string;
   tenantId: string;
   categoryId: string;
+  /** Top-level menu section, such as "Foods" or "Cold Drinks". */
+  section: string;
   name: string;
   description?: string;
   priceRupiah: number;
@@ -52,6 +54,8 @@ export interface MenuItem {
   animatedImageSrc?: string;
   imageAlt: string;
   imageSource: "MERCHANT" | "GENERATED";
+  /** False when imageSrc is a shared section picture rather than a photo of this dish. */
+  hasDishPhoto: boolean;
   animationVariant: "drift" | "lift" | "glow";
   available: boolean;
   stockLabel?: string;
@@ -64,12 +68,21 @@ export interface MenuCategory {
   section?: string;
 }
 
+/** When the cart holds a dish from `whenSection`, suggest dishes from `suggestSections`. */
+export interface PairingRule {
+  whenSection: string;
+  suggestSections: string[];
+}
+
 export interface MenuSnapshot {
   id: string;
   tenantId: string;
   source: "FIXTURE" | "ESB";
   categories: MenuCategory[];
   menuItems: MenuItem[];
+  /** Dishes the store wants shown first. Set by the merchant, never inferred. */
+  featuredMenuItemIds: string[];
+  pairingRules: PairingRule[];
 }
 
 export interface SelectedModifierOption {

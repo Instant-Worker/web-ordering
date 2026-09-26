@@ -30,7 +30,7 @@ This repository starts with product and technical decisions before application c
 
 ## Status
 
-The first customer-facing preview is implemented at `/order/nostro-cafe`. It covers guest entry, dine-in or takeaway selection, a fixture menu, dish customization, cart review, and the handoff point to Midtrans Snap.
+The first customer-facing preview is implemented at `/order/nostro-cafe`. Guests land on the menu, which covers dine-in or takeaway selection, recommended dishes, one-tap add, "goes well with" suggestions, dish customization, cart review, and the handoff point to Midtrans Snap. Guest copy is in Bahasa Indonesia by default with an English toggle (`src/lib/ordering/copy.ts`).
 
 The visible menu is marked as fixture data. Replace it with the menu Nostro sets up in Servana Studio and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
 
@@ -52,6 +52,6 @@ Open `http://localhost:3000`. To sign in to Servana Studio at `/admin`, create a
 ADMIN_PASSWORD='choose-a-password' npm run admin:create-user -- --email you@example.com --name "Your Name" --merchant nostro-cafe --role Owner
 ```
 
-The home page links to each merchant's menu at `/admin/m/<merchant-slug>/menu`, where staff with `menu.write` add categories, dishes, and customization groups. An option can be a dish with groups of its own, which is how nested choices (bundle, drink, size, ice) are built; the database refuses loops and depth beyond `merchant_settings.max_modifier_depth`. Changing a base price or an option's extra price needs `menu.price`. Each dish page also sets a price and availability per store and channel (`store_dish_prices`); an empty price means the base price. Price changes need `menu.price` and availability changes need `menu.availability`. Every change is written to `settings_audit_log`.
+The home page links to each merchant's menu at `/admin/m/<merchant-slug>/menu`, where staff with `menu.write` add categories, dishes, and customization groups. An option can be a dish with groups of its own, which is how nested choices (bundle, drink, size, ice) are built; the database refuses loops and depth beyond `merchant_settings.max_modifier_depth`. Changing a base price or an option's extra price needs `menu.price`. Each dish page also sets a price and availability per store and channel (`store_dish_prices`); an empty price means the base price. Price changes need `menu.price` and availability changes need `menu.availability`. Every change is written to `settings_audit_log`. With `ANTHROPIC_API_KEY` set, "Import dari foto menu" reads a photo or PDF of an existing menu with Claude into a draft the owner reviews before it is saved; a dish whose price or an option's extra price was not readable is saved inactive.
 
 Without `ADMIN_PASSWORD` a random password is generated and printed once. After adding a migration, run `npm run db:types` to regenerate `src/server/db/types.ts`. Database tests run when `TEST_DATABASE_URL` points to a disposable database (its `public` schema is dropped). Run `npm run check` before opening a pull request.
