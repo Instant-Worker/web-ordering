@@ -1,0 +1,230 @@
+name: CI
+
+# Every job runs on the self-hosted runner registered on this repository
+# (`webord-hetzner`, the same Hetzner box that hosts the Coolify apps).
+# GitHub-hosted minutes are billed and are refused outright once the org's
+# spending limit is reached, which silently skips jobs; the self-hosted runner
+# executes one job at a time, so the suites deliberately live inside ONE job
+# (`checks`) instead of one job per suite — that keeps each run to three runner
+# slots and leaves the box's capacity for the production containers it hosts.
+#
+# Shape mirrors the JIMS pipeline: `Changed areas` → `CI Checks` → `CI Report`,
+# where `CI Report` is the single check a deploy is allowed to gate on.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+
+jobs:
+  changes:
+    name: Changed areas
+    runs-on: self-hosted
+    timeout-minutes: 10
+    outputs:
+      product: ${{ steps.detect.outputs.product }}
+      count: ${{ steps.detect.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Classify the changed paths. Product code (everything that can change
+      # what the app builds or serves) selects the test and build suites;
+      # prose-only changes (docs, markdown, LICENSE) skip them. Anything not
+      # recognised counts as product code, so the gating fails open.
+      - name: Detect changed areas
+        id: detect
+        shell: bash
+        run: |
+          set -uo pipefail
+          files=""
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            git fetch --quiet --depth=1 origin "${GITHUB_BASE_REF}" || true
+            files="$(git diff --name-only FETCH_HEAD HEAD 2>/dev/null || true)"
+          fi
+          if [ -z "$files" ]; then
+            files="$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)"
+          fi
+          if [ -z "$files" ]; then
+            echo "::warning::could not diff the change set — running the full suite"
+            files="__unknown__"
+          fi
+
+          product=false
+          while read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              docs/*|LICENSE|*.md) : ;;
+              *) product=true ;;
+            esac
+          done <<< "$files"
+
+          count="$(printf '%s\n' "$files" | grep -c . || true)"
+          {
+            echo "product=$product"
+            echo "count=$count"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Changed areas"
+            echo ""
+            if [ "$product" = "true" ]; then
+              echo "- Product code changed, so Lint, Typecheck, Test and Build run."
+            else
+              echo "- Documentation only, so Lint and Typecheck run; Test and Build are skipped."
+            fi
+            echo ""
+            echo "Files in the change set: $count"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  checks:
+    name: CI Checks
+    needs: [changes]
+    runs-on: self-hosted
+    timeout-minutes: 30
+    env:
+      PRODUCT_AREA: ${{ needs.changes.outputs.product }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # The npm cache lives on this runner's disk (~/.npm) and survives between
+      # runs, so `--prefer-offline` is free; `cache: npm` in setup-node is off on
+      # purpose — it spends time moving a tarball that the local store already has.
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Prepare log directory
+        run: mkdir -p reports
+
+      - name: Lint
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run lint 2>&1 | tee reports/lint.log
+
+      - name: Typecheck
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee reports/typecheck.log
+
+      # Test and Build are selected by the diff, not by the job: an area flag of
+      # `true` means they must run, and the coverage check at the end of this job
+      # fails the run if a selected suite produced no result.
+      - name: Test
+        if: env.PRODUCT_AREA == 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test 2>&1 | tee reports/test.log
+          touch reports/test.ran
+
+      - name: Build
+        if: env.PRODUCT_AREA == 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee reports/build.log
+          touch reports/build.ran
+
+      - name: Note skipped suites
+        if: env.PRODUCT_AREA != 'true'
+        shell: bash
+        run: |
+          echo "Documentation-only change, so Test and Build were skipped (area flag product=false)." >> "$GITHUB_STEP_SUMMARY"
+
+      # A suite may be skipped ONLY when its area flag was false. This turns a
+      # wrongly skipped suite into a failing run instead of a silent gap.
+      - name: Verify suite coverage
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ "${PRODUCT_AREA}" = "true" ]; then
+            missing=""
+            for suite in test build; do
+              [ -f "reports/${suite}.ran" ] || missing="${missing} ${suite}"
+            done
+            if [ -n "$missing" ]; then
+              echo "Product code changed but no result was produced for:${missing}"
+              exit 1
+            fi
+          fi
+          echo "Suite coverage matches the change set (product=${PRODUCT_AREA})."
+
+      - name: Upload CI logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs-${{ github.run_number }}
+          path: reports/
+          retention-days: 7
+
+  report:
+    name: CI Report
+    runs-on: self-hosted
+    if: always()
+    needs: [changes, checks]
+    steps:
+      - name: Publish workflow summary
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          PRODUCT_AREA: ${{ needs.changes.outputs.product }}
+          FILE_COUNT: ${{ needs.changes.outputs.count }}
+        run: |
+          status_icon() {
+            case "$1" in
+              success) echo "OK" ;;
+              failure) echo "FAIL" ;;
+              cancelled) echo "CANCELLED" ;;
+              *) echo "SKIPPED" ;;
+            esac
+          }
+
+          {
+            echo "## CI Result Report"
+            echo ""
+            echo "- Changed areas: $(status_icon "$CHANGES_RESULT")"
+            echo "- CI Checks (lint, typecheck, test, build): $(status_icon "$CHECKS_RESULT")"
+            echo ""
+            echo "Product area touched: \`${PRODUCT_AREA:-unknown}\` — files in the change set: \`${FILE_COUNT:-unknown}\`."
+            echo ""
+            echo "- Branch: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Actor: \`${GITHUB_ACTOR}\`"
+            echo "- Logs: artifact \`ci-logs-${GITHUB_RUN_NUMBER}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The single gate: green only when the change detection and every selected
+      # suite succeeded. A cancelled or skipped job is not a pass.
+      - name: Fail unless every check passed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+        run: |
+          set -uo pipefail
+          failed=0
+          for pair in "Changed areas:$CHANGES_RESULT" "CI Checks:$CHECKS_RESULT"; do
+            name="${pair%%:*}"
+            result="${pair#*:}"
+            if [ "$result" != "success" ]; then
+              echo "$name did not pass ($result)."
+              failed=1
+            fi
+          done
+          if [ "$failed" != "0" ]; then
+            echo "At least one CI check did not pass."
+            exit 1
+          fi
