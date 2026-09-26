@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, Clock, PauseCircle, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
@@ -19,6 +19,7 @@ import {
   type ChannelConfig,
 } from "@/server/stores/config";
 import { localClock, openState } from "@/server/stores/hours";
+import { countStoreHardware } from "@/server/stores/devices";
 import { listStoreQr } from "@/server/stores/tables";
 import {
   addClosureAction,
@@ -134,12 +135,13 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
   const canWrite = hasPermission(access, "store.write");
   const now = new Date();
   const today = localClock(now, store.timezone).date;
-  const [settings, channels, hours, closures, qr] = await Promise.all([
+  const [settings, channels, hours, closures, qr, devices] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
     getStoreClosures(db, storeId, today),
     listStoreQr(db, access.merchantId, access.membershipId),
+    countStoreHardware(db, storeId),
   ]);
   const tables = qr.find((entry) => entry.id === storeId)?.tables ?? [];
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
@@ -179,6 +181,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         <li><a href="#tutup"><CalendarX size={16} aria-hidden="true" /> Tanggal tutup</a></li>
         <li><a href="#pengaturan"><Settings2 size={16} aria-hidden="true" /> Pengaturan</a></li>
         <li><a href="#meja"><Table2 size={16} aria-hidden="true" /> Meja</a></li>
+        <li><a href="#perangkat"><Printer size={16} aria-hidden="true" /> Perangkat</a></li>
         <li><a href="#detail"><Store size={16} aria-hidden="true" /> Detail</a></li>
       </ul>
 
@@ -367,6 +370,19 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
             ))}
           </ul>
         )}
+      </section>
+
+      <section id="perangkat" className="studio-section studio-section-plain" aria-label="Perangkat dan printer">
+        <Link href={`${base}/${storeId}/devices`} className="studio-store-link">
+          <span className="studio-icon-tile" aria-hidden="true"><Printer size={20} /></span>
+          <span>
+            <strong>Perangkat & printer</strong>
+            <span className="studio-device-meta">
+              {devices.total === 0 ? "Pasang tablet kasir dan printer" : `${devices.active} dari ${devices.total} perangkat aktif · ${devices.printers} printer`}
+            </span>
+          </span>
+          <span aria-hidden="true"><ChevronRight size={20} /></span>
+        </Link>
       </section>
 
       <section id="detail" className="studio-section" aria-labelledby="judul-detail">
