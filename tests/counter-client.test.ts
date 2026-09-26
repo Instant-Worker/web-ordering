@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CounterApiError, CounterClient } from "@/lib/counter/api";
+import { brandPalette } from "@/lib/brand/palette";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { addLine, discountValue, indexMenu, orderItems, pickLabels, setQty, unitPrice, type CartLine } from "@/lib/counter/cart";
 import { quickCash } from "@/lib/counter/cash";
@@ -191,6 +192,12 @@ describe("Counter brand", () => {
       "--c-brand-text": "#2f5d50",
       "--c-accent": "#d89245",
     });
+  });
+
+  it("reads the palette exactly as Studio builds it", () => {
+    const palette = brandPalette({ primary: "#f2c200", secondary: "#211c18", accent: "#d89245" });
+    const vars = brandVars(readBrand({ name: "Kuning", palette }));
+    expect(vars).toMatchObject({ "--c-brand": palette.primary, "--c-on-brand": palette.onPrimary, "--c-brand-text": palette.primaryText });
   });
 
   it("ignores anything that is not a plain colour or a safe image URL", () => {
