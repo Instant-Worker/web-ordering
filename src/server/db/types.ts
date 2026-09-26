@@ -339,6 +339,13 @@ export interface ExternalMappings {
   synced_at: Timestamp | null;
 }
 
+export interface FeaturedDishes {
+  dish_id: string;
+  merchant_id: string;
+  sort_order: Generated<number>;
+  store_id: string | null;
+}
+
 export interface IntegrationJobs {
   action: string;
   attempts: Generated<number>;
@@ -637,6 +644,14 @@ export interface OrderStatusHistory {
   note: string | null;
   order_id: string;
   to_status: string;
+}
+
+export interface PairingRules {
+  id: Generated<string>;
+  merchant_id: string;
+  sort_order: Generated<number>;
+  suggest_category_ids: string[];
+  when_category_id: string;
 }
 
 export interface PaymentMethods {
@@ -1025,6 +1040,7 @@ export interface DB {
   effective_store_settings: EffectiveStoreSettings;
   event_outbox: EventOutbox;
   external_mappings: ExternalMappings;
+  featured_dishes: FeaturedDishes;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integrations: Integrations;
@@ -1044,6 +1060,7 @@ export interface DB {
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;
   orders: Orders;
+  pairing_rules: PairingRules;
   payment_methods: PaymentMethods;
   payments: Payments;
   permissions: Permissions;

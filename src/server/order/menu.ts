@@ -1,6 +1,9 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
+import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
+import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import type {
   MenuCategory,
   MenuItem,
@@ -23,6 +26,8 @@ export interface OrderPage {
   tenant: TenantConfig;
   menu: MenuSnapshot;
   entry: OrderEntry;
+  /** Whether guests can order now; the menu is shown either way. */
+  ordering: OrderingState;
 }
 
 type GuestChannel = "dine_in" | "takeaway";
@@ -208,13 +213,19 @@ export async function loadMenuSnapshot(
   merchantId: string,
   storeId: string,
   channel: GuestChannel,
+  now: Date = new Date(),
 ): Promise<MenuSnapshot> {
-  const settings = await db
-    .selectFrom("effective_store_settings")
-    .select("sold_out_display")
-    .where("store_id", "=", storeId)
-    .executeTakeFirst();
+  const [settings, store, schedules, featured, pairings] = await Promise.all([
+    db.selectFrom("effective_store_settings").select("sold_out_display").where("store_id", "=", storeId).executeTakeFirst(),
+    db.selectFrom("stores").select("timezone").where("id", "=", storeId).executeTakeFirst(),
+    loadStoreSchedules(db, merchantId, storeId),
+    getFeatured(db, merchantId, storeId),
+    listPairingRules(db, merchantId),
+  ]);
   const hideSoldOut = settings?.sold_out_display === "hide";
+  const clock = localClock(now, store?.timezone ?? "Asia/Jakarta");
+  // A category or dish with a schedule is on the menu only inside it (breakfast until 11:00, say).
+  const onSchedule = (ranges: HoursRange[] | undefined) => !ranges?.length || rangesContain(ranges, clock);
 
   const dishRows = await db
     .selectFrom("dishes as d")
@@ -250,8 +261,11 @@ export async function loadMenuSnapshot(
     .execute();
 
   // A dish listed in several categories shows once, in the first; the guest cart keys lines by dish id.
+  // An off-schedule category is left out, so a dish it shares with another category shows there instead.
   const seen = new Set<string>();
-  const dishes = dishRows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+  const dishes = dishRows
+    .filter((row) => onSchedule(schedules.categories.get(row.categoryId)))
+    .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
   const dishIds = dishes.map((row) => row.id);
 
   const [groups, options, photos] = dishIds.length
@@ -334,7 +348,7 @@ export async function loadMenuSnapshot(
     const soldOut = row.track_stock && (row.auto_sold_out ?? true) && Number(row.qty_on_hand ?? 0) <= 0;
     // A required choice with too few options left cannot be completed, so the dish cannot be ordered.
     const choicesComplete = modifierGroups.every((group) => group.modifierOptions.length >= group.minSelections);
-    const available = row.is_available !== false && !soldOut && choicesComplete;
+    const available = row.is_available !== false && !soldOut && choicesComplete && onSchedule(schedules.dishes.get(row.id));
     if (!available && hideSoldOut) continue;
 
     if (!categories.some((category) => category.id === row.categoryId)) {
@@ -367,9 +381,13 @@ export async function loadMenuSnapshot(
     source: "DATABASE",
     categories: [{ id: "all", name: "All" }, ...categories],
     menuItems,
-    // Servana Studio has no settings for these yet.
-    featuredMenuItemIds: [],
-    pairingRules: [],
+    featuredMenuItemIds: featured.dishIds.filter((id) => menuItems.some((item) => item.id === id)),
+    pairingRules: pairings.flatMap((rule) => {
+      const nameOf = (id: string) => categories.find((category) => category.id === id)?.section;
+      const whenSection = nameOf(rule.whenCategoryId);
+      const suggestSections = rule.suggestCategoryIds.map(nameOf).filter((name): name is string => Boolean(name));
+      return whenSection && suggestSections.length ? [{ whenSection, suggestSections }] : [];
+    }),
   };
 }
 
@@ -389,9 +407,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   if (!entry) return null;
   const priceChannel = entry.channels[0] ?? "takeaway";
 
-  const [menu, paymentChannels] = await Promise.all([
-    loadMenuSnapshot(db, merchant.id, entry.storeId, priceChannel),
+  const now = new Date();
+  const [menu, paymentChannels, ordering] = await Promise.all([
+    loadMenuSnapshot(db, merchant.id, entry.storeId, priceChannel, now),
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel),
+    storeOrderingState(db, entry.storeId, now),
   ]);
 
   return {
@@ -410,5 +430,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     },
     menu,
     entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table },
+    ordering,
   };
 }

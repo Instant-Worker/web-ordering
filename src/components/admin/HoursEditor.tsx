@@ -42,7 +42,27 @@ function Timeline({ ranges }: { ranges: Row[] }) {
  * The week's opening hours. Each day holds up to four ranges (for a split shift); a close time before the
  * open time runs past midnight. Problems show while typing, with the same rule the server applies.
  */
-export function HoursEditor({ action, storeId, initial, disabled }: { action: Action; storeId: string; initial: HoursRange[]; disabled?: boolean }) {
+export function HoursEditor({
+  action,
+  fields,
+  initial,
+  disabled,
+  label = "Jam buka",
+  emptyText = "Belum ada jam buka, jadi toko dianggap selalu buka. Tambahkan jam di hari mana saja.",
+  saveLabel = "Simpan jam buka",
+  resetLabel,
+}: {
+  action: Action;
+  /** Hidden fields sent with the ranges, such as the store or dish id. */
+  fields: Record<string, string>;
+  initial: HoursRange[];
+  disabled?: boolean;
+  label?: string;
+  emptyText?: string;
+  saveLabel?: string;
+  /** Shows a button that submits `intent=reset`, for a store that should follow the merchant again. */
+  resetLabel?: string;
+}) {
   const [rows, setRows] = useState<Row[]>(() => withKeys(initial));
   const problem = useMemo(() => hoursProblem(rows), [rows]);
   const payload = JSON.stringify(rows.map(({ day, open, close }) => ({ day, open, close })));
@@ -65,11 +85,13 @@ export function HoursEditor({ action, storeId, initial, disabled }: { action: Ac
     });
 
   return (
-    <ActionForm action={action} className="admin-form" aria-label="Jam buka">
-      <input type="hidden" name="storeId" value={storeId} />
+    <ActionForm action={action} className="admin-form" aria-label={label}>
+      {Object.entries(fields).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
       <input type="hidden" name="ranges" value={payload} />
       {rows.length === 0 && (
-        <p className="studio-empty">Belum ada jam buka, jadi toko dianggap selalu buka. Tambahkan jam di hari mana saja.</p>
+        <p className="studio-empty">{emptyText}</p>
       )}
       <div className="studio-week">
         {DAY_NAMES.map((name, index) => {
@@ -139,7 +161,12 @@ export function HoursEditor({ action, storeId, initial, disabled }: { action: Ac
       )}
       {!disabled && (
         <div className="studio-form-actions">
-          <SubmitButton>Simpan jam buka</SubmitButton>
+          <SubmitButton>{saveLabel}</SubmitButton>
+          {resetLabel && (
+            <SubmitButton variant="quiet" name="intent" value="reset">
+              {resetLabel}
+            </SubmitButton>
+          )}
           {dirty && !problem && <span className="studio-chip" data-tone="warning">Belum disimpan</span>}
           {rows.length > 0 && (
             <button type="button" className="admin-button admin-button-quiet" onClick={() => setRows([])}>

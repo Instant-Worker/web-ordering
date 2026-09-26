@@ -1,0 +1,50 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { isPausedNow } from "./config";
+import { localClock, openState, type OpenState } from "./hours";
+
+export interface OrderingState extends OpenState {
+  /** "view_only" is the e-menu: guests see the menu and cannot order, whatever the time. */
+  mode: "order" | "view_only";
+}
+
+/**
+ * Whether guests can order at a store right now: its e-menu mode, pause, closure dates, opening hours
+ * and "last order before close", read the same way Studio shows them.
+ */
+export async function storeOrderingState(db: Kysely<DB>, storeId: string, now: Date = new Date()): Promise<OrderingState> {
+  const [store, settings, hours] = await Promise.all([
+    db.selectFrom("stores").select("timezone").where("id", "=", storeId).executeTakeFirstOrThrow(),
+    db
+      .selectFrom("effective_store_settings")
+      .select(["web_ordering_mode", "last_order_before_close_min", "is_paused", "paused_until"])
+      .where("store_id", "=", storeId)
+      .executeTakeFirst(),
+    db
+      .selectFrom("store_hours")
+      .select(["day_of_week", "open_time", "close_time"])
+      .where("store_id", "=", storeId)
+      .where("channel", "is", null)
+      .execute(),
+  ]);
+  const mode = settings?.web_ordering_mode === "view_only" ? "view_only" : "order";
+  if (settings && isPausedNow(settings.is_paused ?? false, settings.paused_until ?? null, now)) {
+    return { mode, open: false, reason: "paused" };
+  }
+  const today = localClock(now, store.timezone).date;
+  const closures = await db
+    .selectFrom("store_closures")
+    .select("closed_on")
+    .where("store_id", "=", storeId)
+    .where("closed_on", "=", today as unknown as Date)
+    .execute();
+  const state = openState(
+    hours.map((h) => ({ day: h.day_of_week, open: h.open_time.slice(0, 5), close: h.close_time.slice(0, 5) })),
+    new Set(closures.length ? [today] : []),
+    store.timezone,
+    now,
+    Number(settings?.last_order_before_close_min ?? 0),
+  );
+  return { mode, ...state };
+}
