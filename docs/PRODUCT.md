@@ -2,7 +2,7 @@
 
 ## Vision
 
-Nostro Ordering turns the restaurant menu into a warm, confident mobile experience: customers discover food visually, understand options easily, pay smoothly, and know what happens next. It replaces the presentation layer of ESB Order while retaining ESB as the restaurant's operational system.
+Nostro Ordering turns the restaurant menu into a warm, confident mobile experience: customers discover food visually, understand options easily, pay smoothly, and know what happens next. It replaces the presentation layer of ESB Order. The merchant manages the menu in our web admin (ADR-007); ESB stays the restaurant's system for fulfilment.
 
 The same platform must be launchable for another merchant mostly through configuration: a tenant record, theme, domain, service modes, menu/POS connection, payment provider, and content—not copied source code.
 
@@ -40,9 +40,9 @@ Each tenant needs: identity/theme, domains, locations, service modes, operating 
 ## Non-goals for the first release
 
 - Replacing ESB POS, kitchen display, inventory, or accounting.
-- Native mobile apps, customer accounts/loyalty, delivery dispatch, promotions, and an internal CMS.
+- Native customer apps, customer accounts/loyalty, delivery dispatch, and promotions. (The web admin for menu and store configuration is in scope; see ADR-007.)
 - Storing raw card data or acting as a payment processor.
-- Inventing or editing menu data outside the authorised POS integration.
+- Inventing menu facts. Menu content comes from the merchant through the web admin.
 
 ## Open business decisions
 

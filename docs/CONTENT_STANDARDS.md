@@ -28,7 +28,7 @@ For future tenants, treat voice as configuration and approved content. Do not re
 
 ## Source ownership
 
-ESB remains authoritative for item names, descriptions, prices, modifiers, and availability unless Nostro provides an approved content override. Preserve source identifiers and record who approved an override. Do not silently rewrite operational menu data to make it sound more marketable.
+The merchant is authoritative for item names, descriptions, prices, customisations, and availability, entered through the web admin (ADR-007). Preserve source identifiers and record who approved an override. Do not silently rewrite operational menu data to make it sound more marketable.
 
 ## Review checklist
 
