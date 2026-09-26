@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./admin.css";
+import "./studio.css";
 
 export const metadata: Metadata = {
   title: "Servana Studio",

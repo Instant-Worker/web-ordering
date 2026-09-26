@@ -1,0 +1,268 @@
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { authenticateDevice, pairDevice, resolveSession, signIn, signOut, type CounterActor, type CounterDevice } from "./auth";
+import { runCommand } from "./commands";
+import { latestClosing, previewDay } from "./day-close";
+import { CounterError } from "./errors";
+import { array, date, dateTime, object, optional, parse, string, uuid } from "./input";
+import { listKitchenItems } from "./kitchen";
+import { getOrder, listOrders } from "./orders";
+import { listCounterPaymentMethods } from "./payments";
+import { listQueuedPrintJobs } from "./printing";
+import { currentShift, shiftSummary } from "./shifts";
+import { buildSnapshot } from "./snapshot";
+import { listStock, listStockMovements } from "./stock";
+import { getStoreConfig, listPrinters } from "./store-config";
+import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
+import { getTableSession, listTables } from "./tables";
+import { businessDate, loadStoreRuntime } from "./context";
+
+/*
+ * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
+ * route handler; kept here as a plain function of (db, Request) so tests call it directly.
+ *
+ * Headers: `X-Device-Token` on every call except pairing; `Authorization: Bearer <session token>` on
+ * every call except pairing and sign-in; `Idempotency-Key: <uuid>` on every write, which becomes the
+ * command id. Bodies and answers are JSON: `{ data }` or `{ error: { code, message, details } }`.
+ */
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+interface Auth {
+  device: CounterDevice;
+  actor: CounterActor;
+}
+
+interface Env {
+  db: Kysely<DB>;
+  request: Request;
+  url: URL;
+  now: Date;
+  orderBaseUrl: string | null;
+}
+
+type Handler = (env: Env, params: string[], auth: Auth) => Promise<Response>;
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+  });
+
+const ok = (data: unknown, headers: Record<string, string> = {}) => json(200, { data }, headers);
+
+async function readBody(request: Request): Promise<unknown> {
+  const length = Number(request.headers.get("content-length") ?? 0);
+  if (length > MAX_BODY_BYTES) throw new CounterError("invalid_input", "Isi permintaan terlalu besar.");
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) throw new CounterError("invalid_input", "Isi permintaan terlalu besar.");
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new CounterError("invalid_input", "Isi permintaan bukan JSON yang valid.");
+  }
+}
+
+function bearer(request: Request): string {
+  const header = request.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  if (!match) throw new CounterError("unauthorized", "Masuk dulu sebagai kasir.");
+  return match[1];
+}
+
+function deviceToken(request: Request): string {
+  const token = request.headers.get("x-device-token");
+  if (!token) throw new CounterError("unauthorized", "Perangkat belum terpasang.");
+  return token;
+}
+
+function requestMeta(request: Request) {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return { ip: forwarded || request.headers.get("x-real-ip"), userAgent: request.headers.get("user-agent") };
+}
+
+/** A write endpoint: the request becomes one command, keyed by the Idempotency-Key header. */
+function command(type: string, build: (body: Record<string, unknown>, params: string[]) => unknown = (body) => body): Handler {
+  return async (env, params, auth) => {
+    const commandId = uuid(env.request.headers.get("idempotency-key") ?? undefined, "Idempotency-Key");
+    const body = await readBody(env.request);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new CounterError("invalid_input", "body: harus objek");
+    const outcome = await runCommand(
+      env.db,
+      { commandId, type, payload: build(body as Record<string, unknown>, params) },
+      { device: auth.device, actor: auth.actor, now: env.now, offline: false, deviceCreatedAt: null, syncRunId: null, orderBaseUrl: env.orderBaseUrl },
+    );
+    return ok(outcome.result, outcome.status === "replayed" ? { "idempotent-replayed": "true" } : {});
+  };
+}
+
+const pushInput = object({
+  appVersion: optional(string({ max: 40 })),
+  commands: array(
+    object({
+      commandId: uuid,
+      type: string({ max: 60 }),
+      membershipId: uuid,
+      deviceCreatedAt: dateTime,
+      payload: (value: unknown) => value,
+    }),
+    { min: 1, max: MAX_COMMANDS_PER_PUSH },
+  ),
+});
+
+const routes: { method: string; pattern: string[]; handler: Handler }[] = [];
+const route = (method: string, path: string, handler: Handler) => routes.push({ method, pattern: path.split("/"), handler });
+
+route("GET", "me", async (_env, _params, { device, actor }) =>
+  ok({
+    device: { id: device.id, code: device.code, name: device.name },
+    store: { id: device.storeId, code: device.storeCode, name: device.storeName },
+    merchant: { id: device.merchantId, name: device.merchantName, slug: device.merchantSlug },
+    cashier: { membershipId: actor.membershipId, name: actor.fullName, email: actor.email, role: actor.roleName, permissions: [...actor.permissions].sort() },
+  }),
+);
+route("POST", "auth/logout", async (env, _params, { actor }) => {
+  if (actor.sessionId) await signOut(env.db, actor.sessionId, env.now);
+  return ok({ signedOut: true });
+});
+
+route("GET", "sync/pull", async (env, _params, { device, actor }) => {
+  const snapshot = await buildSnapshot(env.db, device, actor, env.url.searchParams.get("cursor"));
+  await recordPull(env.db, device, snapshot.cursor, env.request.headers.get("x-app-version"), env.now);
+  return ok(snapshot);
+});
+route("POST", "sync/push", async (env, _params, { device }) => {
+  const body = parse(pushInput, await readBody(env.request));
+  return ok(
+    await pushOfflineCommands(env.db, device, { appVersion: body.appVersion ?? null, commands: body.commands }, { now: env.now, orderBaseUrl: env.orderBaseUrl }),
+  );
+});
+route("GET", "sync/rejects", async (env, _params, { device }) => ok(await listOpenRejects(env.db, device)));
+
+route("GET", "orders", async (env, _params, { device }) => {
+  const scope = env.url.searchParams.get("scope") === "today" ? "today" : "open";
+  const day = env.url.searchParams.get("date");
+  return ok(await listOrders({ db: env.db, device, now: env.now }, { scope, businessDate: day ? parse(date, day) : undefined }));
+});
+route("GET", "orders/:id", async (env, [id], { device }) => ok(await getOrder(env.db, device.storeId, parse(uuid, id))));
+route("POST", "orders", command("order.create"));
+route("POST", "orders/:id/void", command("order.void_items", (body, [id]) => ({ ...body, orderId: id })));
+route("POST", "orders/:id/discounts", command("order.discount", (body, [id]) => ({ ...body, orderId: id })));
+route("DELETE", "orders/:id/discounts/:discountId", command("order.remove_discount", (_body, [id, discountId]) => ({ orderId: id, discountId })));
+route("POST", "orders/:id/cancel", command("order.cancel", (body, [id]) => ({ ...body, orderId: id })));
+route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));
+
+route("GET", "payment-methods", async (env, _params, { device }) => ok(await listCounterPaymentMethods({ db: env.db, device })));
+route("POST", "payments", command("payment.create"));
+
+route("GET", "tables", async (env, _params, { device }) => ok(await listTables({ db: env.db, device })));
+route("POST", "table-sessions", command("table_session.open"));
+route("GET", "table-sessions/:id", async (env, [id], { device }) => ok(await getTableSession(env.db, device.storeId, parse(uuid, id))));
+route("POST", "table-sessions/:id/move", command("table_session.move", (body, [id]) => ({ ...body, tableSessionId: id })));
+route("POST", "table-sessions/:id/bill", command("table_session.request_bill", (body, [id]) => ({ ...body, tableSessionId: id })));
+route("POST", "table-sessions/:id/close", command("table_session.close", (body, [id]) => ({ ...body, tableSessionId: id })));
+
+route("GET", "shifts/current", async (env, _params, { device }) => ok(await currentShift({ db: env.db, device })));
+route("GET", "shifts/:id", async (env, [id], { device }) => ok(await shiftSummary(env.db, device.storeId, parse(uuid, id))));
+route("POST", "shifts", command("shift.open"));
+route("POST", "shifts/:id/close", command("shift.close", (body, [id]) => ({ ...body, shiftId: id })));
+route("POST", "cash-movements", command("cash_movement.create"));
+
+route("GET", "kitchen/items", async (env, _params, { device }) => {
+  const status = env.url.searchParams.get("status");
+  const statuses = status ? status.split(",").filter((s) => ["queued", "preparing", "ready", "served"].includes(s)) : undefined;
+  return ok(await listKitchenItems({ db: env.db, device }, { statuses }));
+});
+route("POST", "kitchen/items/status", command("kitchen.update"));
+
+route("GET", "stock", async (env, _params, { device }) => ok(await listStock({ db: env.db, device })));
+route("GET", "stock/:dishId/movements", async (env, [dishId], { device }) => ok(await listStockMovements({ db: env.db, device }, parse(uuid, dishId))));
+route("POST", "stock/movements", command("stock.movement"));
+route("POST", "stock/counts", command("stock.count"));
+route("PATCH", "stock/:dishId", command("stock.settings", (body, [dishId]) => ({ ...body, dishId })));
+
+route("GET", "print-jobs", async (env, _params, { device }) => ok(await listQueuedPrintJobs({ db: env.db, device })));
+route("POST", "print-jobs", command("print.document"));
+route("PATCH", "print-jobs/:id", command("print.status", (body, [id]) => ({ ...body, jobId: id })));
+
+route("GET", "store-config", async (env, _params, { device }) => ok(await getStoreConfig({ db: env.db, device })));
+route("PATCH", "store-config", command("store.update"));
+route("POST", "dishes/:id/availability", command("dish.availability", (body, [id]) => ({ ...body, dishId: id })));
+route("GET", "printers", async (env, _params, { device }) => ok(await listPrinters({ db: env.db, device })));
+route("PUT", "printers/:id", command("printer.save", (body, [id]) => ({ ...body, id })));
+route("PUT", "printers/:id/routes", command("printer.routes", (body, [id]) => ({ ...body, printerId: id })));
+
+route("GET", "reports/day", async (env, _params, { device, actor }) => {
+  const runtime = await loadStoreRuntime(env.db, device.storeId);
+  const day = env.url.searchParams.get("date");
+  return ok(await previewDay(env.db, device, actor, day ? parse(date, day) : businessDate(runtime, env.now), env.now));
+});
+route("GET", "day-closings/:date", async (env, [day], { device, actor }) => ok(await latestClosing(env.db, device, actor, parse(date, day))));
+route("POST", "day-closings", command("day.close"));
+
+function match(method: string, path: string[]): { handler: Handler; params: string[] } | "method" | null {
+  let methodMismatch = false;
+  for (const candidate of routes) {
+    if (candidate.pattern.length !== path.length) continue;
+    const params: string[] = [];
+    const hit = candidate.pattern.every((part, i) => {
+      if (part.startsWith(":")) {
+        params.push(decodeURIComponent(path[i]));
+        return true;
+      }
+      return part === path[i];
+    });
+    if (!hit) continue;
+    if (candidate.method === method) return { handler: candidate.handler, params };
+    methodMismatch = true;
+  }
+  return methodMismatch ? "method" : null;
+}
+
+export interface CounterHttpOptions {
+  now?: Date;
+  orderBaseUrl?: string | null;
+}
+
+export async function handleCounterRequest(db: Kysely<DB>, request: Request, path: string[], options: CounterHttpOptions = {}): Promise<Response> {
+  const now = options.now ?? new Date();
+  const env: Env = { db, request, url: new URL(request.url), now, orderBaseUrl: options.orderBaseUrl ?? null };
+  const key = path.join("/");
+  try {
+    if (key === "devices/pair" && request.method === "POST") {
+      const body = parse(object({ pairingCode: string({ max: 20 }), appVersion: optional(string({ max: 40 })) }), await readBody(request));
+      const paired = await pairDevice(db, { pairingCode: body.pairingCode, appVersion: body.appVersion ?? null }, now);
+      return ok(paired);
+    }
+    if (key === "auth/login" && request.method === "POST") {
+      const device = await authenticateDevice(db, deviceToken(request), now);
+      const body = parse(object({ email: string({ max: 200 }), password: string({ max: 200 }) }), await readBody(request));
+      const session = await signIn(db, device, body, requestMeta(request), now);
+      return ok({
+        sessionToken: session.sessionToken,
+        expiresAt: session.expiresAt,
+        cashier: {
+          membershipId: session.actor.membershipId,
+          name: session.actor.fullName,
+          email: session.actor.email,
+          role: session.actor.roleName,
+          permissions: [...session.actor.permissions].sort(),
+        },
+      });
+    }
+
+    const found = match(request.method, path);
+    if (found === null) throw new CounterError("not_found", "Alamat API tidak dikenal.");
+    if (found === "method") return json(405, { error: { code: "method_not_allowed", message: "Metode tidak didukung untuk alamat ini." } });
+    const device = await authenticateDevice(db, deviceToken(request), now);
+    const actor = await resolveSession(db, device, bearer(request), now);
+    return await found.handler(env, found.params, { device, actor });
+  } catch (error) {
+    if (error instanceof CounterError) {
+      return json(error.status, { error: { code: error.code, message: error.message, details: error.details ?? null } });
+    }
+    console.error("counter api error", { path: key, method: request.method }, error);
+    return json(500, { error: { code: "server_error", message: "Terjadi kesalahan di server. Coba lagi." } });
+  }
+}

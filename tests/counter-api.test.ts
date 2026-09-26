@@ -1,0 +1,1005 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect, sql } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { nostroMenuGroups } from "@/lib/catalog/fixture";
+import { hashPassword } from "@/server/auth/password";
+import { registerCounterDevice, resetDevicePairing } from "@/server/counter/auth";
+import { handleCounterRequest } from "@/server/counter/http";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+/*
+ * Servana Counter API end to end against PostgreSQL, on Nostro Cafe's real menu (the dev seed) with
+ * customizations, charges, printers, stock and staff added the way Servana Studio would. The steps run
+ * in order as one cashier day: pair, sign in, open a shift, sell, pay, run tables, kitchen, stock,
+ * config, an offline stretch, and close the day.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
+const DAY = "2026-09-26";
+// 12:00 in Jakarta; the business day cutoff is 04:00.
+const NOON = new Date("2026-09-26T12:00:00+07:00");
+const at = (time: string) => new Date(`${DAY}T${time}+07:00`);
+const PASSWORD = "kasir-nostro-2026";
+
+// JSON answers are read loosely here; the assertions are the type check.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
+
+interface Reply {
+  status: number;
+  body: { data?: Loose; error?: { code: string; message: string; details: Loose } };
+  replayed: boolean;
+}
+
+describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const dish: Record<string, string> = {};
+  const option: Record<string, string> = {};
+  const category: Record<string, string> = {};
+  const table: Record<string, string> = {};
+  const user: Record<string, { membershipId: string }> = {};
+  const printer: Record<string, string> = {};
+  let pairingCode = "";
+  let deviceToken = "";
+  let rina = ""; // cashier session
+  let budi = ""; // supervisor session on the same device
+  let shiftId = "";
+  let takeawayId = "";
+  let sessionId = "";
+  let round1 = "";
+  let round2 = "";
+
+  const call = async (
+    method: string,
+    route: string,
+    opts: { body?: unknown; session?: string | null; device?: string | null; key?: string; now?: Date } = {},
+  ): Promise<Reply> => {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    const device = opts.device === undefined ? deviceToken : opts.device;
+    const session = opts.session === undefined ? rina : opts.session;
+    if (device) headers["x-device-token"] = device;
+    if (session) headers.authorization = `Bearer ${session}`;
+    if (method !== "GET") headers["idempotency-key"] = opts.key ?? randomUUID();
+    const url = `http://counter.test/api/counter/v1/${route}`;
+    const request = new Request(url, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), {
+      now: opts.now ?? NOON,
+      orderBaseUrl: "https://order.servana.test",
+    });
+    return { status: response.status, body: await response.json(), replayed: response.headers.get("idempotent-replayed") === "true" };
+  };
+  const data = (reply: Reply) => {
+    if (reply.status !== 200) throw new Error(`HTTP ${reply.status}: ${JSON.stringify(reply.body.error)}`);
+    return reply.body.data;
+  };
+
+  const kopi = (qty: number, opts: { sugar?: string; oat?: boolean; extraOat?: boolean; shots?: number } = {}) => ({
+    id: randomUUID(),
+    dishId: dish["Kopi Susu Gula Aren"],
+    qty,
+    options: [
+      { id: randomUUID(), optionId: option[opts.sugar ?? "Gula normal"], qty: 1 },
+      ...(opts.oat
+        ? [{ id: randomUUID(), optionId: option["Oat milk"], qty: 1, options: opts.extraOat ? [{ id: randomUUID(), optionId: option["Extra oat"], qty: 1 }] : [] }]
+        : []),
+      ...(opts.shots ? [{ id: randomUUID(), optionId: option["Extra shot"], qty: opts.shots }] : []),
+    ],
+  });
+  const plain = (name: string, qty: number) => ({ id: randomUUID(), dishId: dish[name], qty });
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    // Nostro's menu as the dev seed loads it.
+    for (const [groupIndex, group] of nostroMenuGroups.entries()) {
+      const name = group.section === "Foods" || group.section === "Pastries & Cakes" ? group.category : `${group.section.replace(" Drinks", "")} · ${group.category}`;
+      const cat = await db.insertInto("categories").values({ merchant_id: MERCHANT, name, sort_order: groupIndex }).returning("id").executeTakeFirstOrThrow();
+      category[name] = cat.id;
+      for (const [itemIndex, [plu, dishName, price, available]] of group.items.entries()) {
+        const row = await db
+          .insertInto("dishes")
+          .values({ merchant_id: MERCHANT, name: dishName, base_price: price, plu })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        dish[dishName] ??= row.id;
+        await db.insertInto("category_dishes").values({ category_id: cat.id, dish_id: row.id, sort_order: itemIndex }).execute();
+        if (!available) {
+          await db
+            .insertInto("store_dish_prices")
+            .values([
+              { store_id: STORE, dish_id: row.id, channel: "dine_in", is_available: false },
+              { store_id: STORE, dish_id: row.id, channel: "takeaway", is_available: false },
+            ])
+            .execute();
+        }
+      }
+    }
+
+    // Customizations on Kopi Susu Gula Aren, two levels deep, as set up in Servana Studio.
+    const modifier = async (name: string) =>
+      (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, kind: "modifier" }).returning("id").executeTakeFirstOrThrow()).id;
+    const group = async (parent: string, name: string, min: number, max: number, sort: number) =>
+      (
+        await db
+          .insertInto("customization_groups")
+          .values({ merchant_id: MERCHANT, parent_dish_id: parent, name, min_select: min, max_select: max, sort_order: sort })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    const addOption = async (groupId: string, name: string, delta: number, maxQty = 1) => {
+      dish[name] = await modifier(name);
+      option[name] = (
+        await db
+          .insertInto("customization_options")
+          .values({ merchant_id: MERCHANT, group_id: groupId, child_dish_id: dish[name], price_delta: delta, max_qty: maxQty })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    };
+    const kopiId = dish["Kopi Susu Gula Aren"];
+    const sugar = await group(kopiId, "Gula", 1, 1, 0);
+    await addOption(sugar, "Gula normal", 0);
+    await addOption(sugar, "Less sugar", 0);
+    const milk = await group(kopiId, "Susu", 0, 1, 1);
+    await addOption(milk, "Oat milk", 8_000);
+    const oatAmount = await group(dish["Oat milk"], "Takaran oat", 0, 1, 0);
+    await addOption(oatAmount, "Extra oat", 3_000);
+    const extras = await group(kopiId, "Tambahan", 0, 2, 2);
+    await addOption(extras, "Extra shot", 6_000, 2);
+
+    // PB1 on everything, service charge on dine in only, totals rounded to Rp100.
+    await db
+      .insertInto("charge_rules")
+      .values([
+        { merchant_id: MERCHANT, type: "service", code: "service", name: "Service 5%", sequence: 1, base: "subtotal", rate: "5.000", channels: ["dine_in"] },
+        { merchant_id: MERCHANT, type: "tax", code: "pb1", name: "PB1 10%", sequence: 2, base: "running_total", rate: "10.000" },
+      ])
+      .execute();
+    await db.insertInto("merchant_rounding").values({ merchant_id: MERCHANT, mode: "nearest_100" }).execute();
+
+    // Counter takes cash and debit cards on a standalone EDC.
+    await db
+      .insertInto("merchant_payment_methods")
+      .values([
+        { merchant_id: MERCHANT, payment_method_code: "cash_at_counter" },
+        { merchant_id: MERCHANT, payment_method_code: "edc_debit" },
+      ])
+      .execute();
+
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish["Almond Croissant"]).execute();
+    await db.insertInto("dining_tables").values({ store_id: STORE, code: "3", area: "Teras", qr_token: "dev-table-3" }).execute();
+    for (const row of await db.selectFrom("dining_tables").select(["id", "code"]).where("store_id", "=", STORE).execute()) table[row.code] = row.id;
+
+    // Staff: a cashier with a Kasir role, a supervisor with the Owner role, and a cook without Counter access.
+    const kasirRole = (
+      await db.insertInto("roles").values({ merchant_id: MERCHANT, name: "Kasir" }).returning("id").executeTakeFirstOrThrow()
+    ).id;
+    await db
+      .insertInto("role_permissions")
+      .values(
+        ["counter.access", "order.create", "payment.take", "shift.manage", "table.manage", "order.kitchen", "stock.manage", "menu.availability", "report.read"].map(
+          (code) => ({ role_id: kasirRole, permission_code: code }),
+        ),
+      )
+      .execute();
+    const cookRole = (await db.insertInto("roles").values({ merchant_id: MERCHANT, name: "Dapur" }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("role_permissions").values({ role_id: cookRole, permission_code: "order.kitchen" }).execute();
+    const passwordHash = await hashPassword(PASSWORD);
+    for (const [key, email, name, role] of [
+      ["rina", "rina@nostro.test", "Rina Kasir", kasirRole],
+      ["budi", "budi@nostro.test", "Budi Supervisor", OWNER_ROLE],
+      ["dewi", "dewi@nostro.test", "Dewi Dapur", cookRole],
+    ] as const) {
+      const u = await db.insertInto("users").values({ email, full_name: name, password_hash: passwordHash }).returning("id").executeTakeFirstOrThrow();
+      const m = await db
+        .insertInto("memberships")
+        .values({ user_id: u.id, merchant_id: MERCHANT, role_id: role, status: "active" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      user[key] = { membershipId: m.id };
+    }
+
+    const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, at("07:00:00"));
+    pairingCode = registered.pairingCode;
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  // ---------------------------------------------------------------- Pairing and sign-in
+
+  it("pairs a device once with the code from Servana Studio", async () => {
+    expect((await call("POST", "devices/pair", { body: { pairingCode: "WRONG123" }, device: null, session: null })).status).toBe(401);
+    const paired = data(await call("POST", "devices/pair", { body: { pairingCode: pairingCode.toLowerCase(), appVersion: "1.0.0" }, device: null, session: null }));
+    expect(paired.device).toMatchObject({ code: "POS-01", storeCode: "TBT", merchantSlug: "nostro-cafe" });
+    deviceToken = paired.deviceToken;
+    expect((await call("POST", "devices/pair", { body: { pairingCode }, device: null, session: null })).status).toBe(401);
+
+    const stored = await db.selectFrom("ordering_devices").selectAll().where("code", "=", "POS-01").executeTakeFirstOrThrow();
+    expect(stored).toMatchObject({ status: "active", pairing_code: null, app_version: "1.0.0" });
+    expect(stored.device_token_hash).not.toContain(deviceToken);
+  });
+
+  it("refuses an expired pairing code", async () => {
+    const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-09", name: "Cadangan" }, at("07:00:00"));
+    const late = await call("POST", "devices/pair", { body: { pairingCode: other.pairingCode }, device: null, session: null, now: new Date("2026-09-27T08:00:00+07:00") });
+    expect(late.status).toBe(401);
+  });
+
+  it("signs a cashier in with email and password on the paired device", async () => {
+    const login = (email: string, password: string, device = deviceToken) =>
+      call("POST", "auth/login", { body: { email, password }, session: null, device });
+
+    expect((await login("rina@nostro.test", "salah-password")).body.error?.code).toBe("unauthorized");
+    expect((await login("rina@nostro.test", PASSWORD, "not-a-device")).status).toBe(401);
+    // The cook has a membership but no Counter access.
+    expect((await login("dewi@nostro.test", PASSWORD)).status).toBe(403);
+
+    const signedIn = data(await login(" Rina@Nostro.test ", PASSWORD));
+    expect(signedIn.cashier).toMatchObject({ name: "Rina Kasir", role: "Kasir" });
+    expect(signedIn.cashier.permissions).not.toContain("order.void");
+    rina = signedIn.sessionToken;
+    budi = data(await login("budi@nostro.test", PASSWORD)).sessionToken;
+
+    expect(data(await call("GET", "me")).cashier.email).toBe("rina@nostro.test");
+    expect((await call("GET", "me", { session: null })).status).toBe(401);
+    expect((await call("GET", "me", { device: null })).status).toBe(401);
+    expect((await call("GET", "nothing-here")).status).toBe(404);
+    expect((await call("DELETE", "orders")).status).toBe(405);
+    const noKey = await handleCounterRequest(
+      db,
+      new Request("http://counter.test/api/counter/v1/shifts", {
+        method: "POST",
+        headers: { "x-device-token": deviceToken, authorization: `Bearer ${rina}` },
+        body: "{}",
+      }),
+      ["shifts"],
+      { now: NOON },
+    );
+    expect((await noKey.json()).error.message).toBe("Idempotency-Key: harus UUID");
+  });
+
+  it("does not accept a session on another device", async () => {
+    const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-02", name: "Kasir belakang" }, at("07:00:00"));
+    const token = data(await call("POST", "devices/pair", { body: { pairingCode: other.pairingCode }, device: null, session: null })).deviceToken;
+    expect((await call("GET", "me", { device: token })).status).toBe(401);
+  });
+
+  // ---------------------------------------------------------------- Pull
+
+  it("hands the device everything it needs to sell offline, and only live data when nothing changed", async () => {
+    const snapshot = data(await call("GET", "sync/pull"));
+    expect(snapshot.unchanged).toBe(false);
+    expect(snapshot.channels).toEqual(["dine_in", "takeaway"]);
+    const kopiDish = snapshot.menu.dishes.find((d: { name: string }) => d.name === "Kopi Susu Gula Aren");
+    expect(kopiDish.price).toEqual({ dine_in: 20_000, takeaway: 20_000 });
+    expect(kopiDish.groups.map((g: { name: string }) => g.name)).toEqual(["Gula", "Susu", "Tambahan"]);
+    const oat = snapshot.menu.dishes.find((d: { name: string }) => d.name === "Oat milk");
+    expect(oat.groups[0].options[0]).toMatchObject({ name: "Extra oat", priceDelta: { dine_in: 3_000, takeaway: 3_000 } });
+    expect(snapshot.menu.dishes.find((d: { name: string }) => d.name === "Butter Croissant").available).toEqual({ dine_in: false, takeaway: false });
+    expect(snapshot.pricing.dine_in.rules.map((r: { code: string }) => r.code)).toEqual(["service", "pb1"]);
+    expect(snapshot.pricing.takeaway.rules.map((r: { code: string }) => r.code)).toEqual(["pb1"]);
+    expect(snapshot.pricing.takeaway.rounding).toBe("nearest_100");
+    expect(snapshot.paymentMethods.map((m: { code: string }) => m.code)).toEqual(["cash_at_counter", "edc_debit"]);
+    expect(snapshot.tables.map((t: { code: string }) => t.code)).toEqual(["1", "2", "3"]);
+    expect(snapshot.shift).toBeNull();
+
+    const again = data(await call("GET", `sync/pull?cursor=${snapshot.cursor}`));
+    expect(again).toMatchObject({ unchanged: true, cursor: snapshot.cursor });
+    expect(again.menu).toBeUndefined();
+    const device = await db.selectFrom("ordering_devices").select(["sync_cursor", "last_synced_at"]).where("code", "=", "POS-01").executeTakeFirstOrThrow();
+    expect(device.sync_cursor).toBe(snapshot.cursor);
+  });
+
+  // ---------------------------------------------------------------- Shift and takeaway
+
+  it("needs an open shift before taking orders, and allows one open shift per device", async () => {
+    const early = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Almond Croissant", 1)] } });
+    expect(early.body.error).toMatchObject({ code: "invalid_state", details: { reason: "no_open_shift" } });
+
+    shiftId = randomUUID();
+    const opened = data(await call("POST", "shifts", { body: { id: shiftId, openingCash: 200_000 } }));
+    expect(opened).toMatchObject({ status: "open", openingCash: 200_000, expectedCash: 200_000, businessDate: DAY });
+    const second = await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 0 } });
+    expect(second.body.error?.details).toMatchObject({ reason: "shift_open" });
+  });
+
+  it("adds stock for a dish that tracks it", async () => {
+    const moved = data(await call("POST", "stock/movements", { now: at("11:30:00"), body: { id: randomUUID(), dishId: dish["Almond Croissant"], type: "stock_in", qty: 6 } }));
+    expect(moved).toMatchObject({ name: "Almond Croissant", qtyOnHand: 6, isSoldOut: false });
+  });
+
+  it("prices a takeaway order with two levels of customizations, numbers it and takes stock", async () => {
+    // Kitchen printers: drinks go to the bar, everything else to the kitchen.
+    printer.bar = randomUUID();
+    printer.kitchen = randomUUID();
+    printer.receipt = randomUUID();
+    data(await call("PUT", `printers/${printer.receipt}`, {
+      session: budi,
+      body: { name: "Struk", role: "receipt", connection: "bluetooth", address: "66:22:B3:10:4C:01", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true },
+    }));
+    data(await call("PUT", `printers/${printer.bar}`, {
+      session: budi,
+      body: { name: "Bar", role: "kitchen", connection: "lan", address: "192.168.1.31:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+    }));
+    data(await call("PUT", `printers/${printer.kitchen}`, {
+      session: budi,
+      body: { name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.32:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+    }));
+    const routed = data(await call("PUT", `printers/${printer.bar}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
+    expect(routed.routes.categoryIds).toEqual([category["Cold · Specialties"]]);
+
+    takeawayId = randomUUID();
+    const reply = await call("POST", "orders", {
+      body: {
+        id: takeawayId,
+        channel: "takeaway",
+        customerName: "Sari",
+        items: [kopi(2, { sugar: "Less sugar", oat: true, extraOat: true, shots: 2 }), plain("Almond Croissant", 1)],
+        expectedGrandTotal: 129_800,
+      },
+    });
+    const { order, printJobs, unroutedItemIds } = data(reply);
+    // Kopi 2 x (20.000 + oat 8.000 + extra oat 3.000 + 2 shots x 6.000) = 86.000, croissant 32.000.
+    expect(order).toMatchObject({
+      orderNo: "A001",
+      queueNumber: "1",
+      status: "placed",
+      paymentStatus: "pay_at_counter",
+      businessDate: DAY,
+      subtotal: 118_000,
+      chargeTotal: 11_800,
+      roundingAmount: 0,
+      grandTotal: 129_800,
+      outstanding: 129_800,
+    });
+    expect(order.charges).toEqual([{ type: "tax", name: "PB1 10%", rate: "10.000", baseAmount: 118_000, amount: 11_800, isInclusive: false }]);
+    const kopiLine = order.items[0];
+    expect(kopiLine.options.map((o: { name: string; qty: number; lineTotal: number }) => [o.name, o.qty, o.lineTotal])).toEqual([
+      ["Less sugar", 2, 0],
+      ["Oat milk", 2, 16_000],
+      ["Extra shot", 4, 24_000],
+    ]);
+    expect(kopiLine.options[1].options[0]).toMatchObject({ name: "Extra oat", qty: 2, lineTotal: 6_000 });
+
+    expect(printJobs.map((j: { printer: { name: string } }) => j.printer.name).sort()).toEqual(["Bar", "Dapur"]);
+    const bar = printJobs.find((j: { printer: { name: string } }) => j.printer.name === "Bar");
+    expect(bar.document.items).toEqual([
+      {
+        qty: 2,
+        name: "Kopi Susu Gula Aren",
+        note: null,
+        options: [
+          { qty: 1, name: "Less sugar", note: null, options: [] },
+          { qty: 1, name: "Oat milk", note: null, options: [{ qty: 1, name: "Extra oat", note: null, options: [] }] },
+          { qty: 2, name: "Extra shot", note: null, options: [] },
+        ],
+      },
+    ]);
+    expect(unroutedItemIds).toEqual([]);
+
+    const stock = data(await call("GET", "stock"));
+    expect(stock.find((s: { name: string }) => s.name === "Almond Croissant").qtyOnHand).toBe(5);
+    const kitchenPrinted = await db.selectFrom("order_items").select("kitchen_printed_at").where("order_id", "=", takeawayId).where("depth", "=", 0).execute();
+    expect(kitchenPrinted.every((row) => row.kitchen_printed_at)).toBe(true);
+  });
+
+  it("returns the first answer when the same request is sent again", async () => {
+    const key = randomUUID();
+    const id = randomUUID();
+    const body = { id, channel: "takeaway", items: [plain("Traditional Chicken Fried Rice", 1)], printKitchen: false };
+    const first = await call("POST", "orders", { key, body });
+    const again = await call("POST", "orders", { key, body });
+    expect(again.replayed).toBe(true);
+    expect(again.body.data.order.orderNo).toBe(first.body.data.order.orderNo);
+    expect(await db.selectFrom("orders").select("id").where("id", "=", id).execute()).toHaveLength(1);
+
+    // The same key on another kind of request is a client bug, not a replay.
+    expect((await call("POST", "shifts", { key, body: { id: randomUUID(), openingCash: 0 } })).status).toBe(409);
+    // A new key with an order id already used is refused too.
+    expect((await call("POST", "orders", { body })).status).toBe(409);
+    data(await call("POST", `orders/${id}/cancel`, { session: budi, body: { reason: "Tes kirim ulang" } }));
+  });
+
+  it("checks customizations against the menu in the database", async () => {
+    const order = (items: unknown[]) => call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items } });
+
+    const noSugar = { ...kopi(1), options: [] };
+    expect((await order([noSugar])).body.error).toMatchObject({ code: "unprocessable", message: "Kopi Susu Gula Aren: pilih 1 untuk Gula." });
+
+    const twoSugars = kopi(1);
+    twoSugars.options.push({ id: randomUUID(), optionId: option["Less sugar"], qty: 1 });
+    expect((await order([twoSugars])).status).toBe(422);
+
+    expect((await order([kopi(1, { shots: 3 })])).body.error?.message).toBe("Pilihan ini paling banyak 2.");
+
+    const foreign = { ...plain("Almond Croissant", 1), options: [{ id: randomUUID(), optionId: option["Extra shot"], qty: 1 }] };
+    expect((await order([foreign])).body.error?.message).toBe("Pilihan tidak berlaku untuk Almond Croissant.");
+
+    // Oat amount belongs under oat milk, not directly under the coffee.
+    const skipped = kopi(1);
+    skipped.options.push({ id: randomUUID(), optionId: option["Extra oat"], qty: 1 });
+    expect((await order([skipped])).status).toBe(422);
+
+    expect((await order([{ id: randomUUID(), dishId: dish["Extra shot"], qty: 1 }])).body.error?.message).toBe("Menu ini tidak ditemukan.");
+    expect((await order([plain("Butter Croissant", 1)])).body.error?.code).toBe("unavailable");
+
+    const duplicate = plain("Rice", 1);
+    expect((await order([duplicate, duplicate])).body.error?.message).toBe("Id baris pesanan dipakai dua kali.");
+    expect((await order([{ ...plain("Rice", 1), qty: 0 }])).body.error?.code).toBe("invalid_input");
+  });
+
+  it("refuses a total the cashier did not see, and more stock than is left", async () => {
+    const changed = await call("POST", "orders", {
+      body: { id: randomUUID(), channel: "takeaway", items: [plain("Chicken Mentai", 1)], expectedGrandTotal: 30_000 },
+    });
+    expect(changed.body.error).toMatchObject({ code: "price_changed", details: { expectedGrandTotal: 30_000, totals: { grandTotal: 33_000 } } });
+
+    const tooMany = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Almond Croissant", 6)] } });
+    expect(tooMany.body.error).toMatchObject({ code: "unavailable", details: { onHand: 5, needed: 6 } });
+  });
+
+  it("splits a takeaway bill across EDC and cash, with change, and marks it paid", async () => {
+    const edcWithoutCode = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "edc_debit", amount: 50_000 } });
+    expect(edcWithoutCode.status).toBe(400);
+    const qris = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "qris", amount: 50_000 } });
+    expect(qris.status).toBe(422);
+
+    const edc = data(await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "edc_debit", amount: 50_000, referenceNo: "APV 104233" } }));
+    expect(edc.order).toMatchObject({ paymentStatus: "pay_at_counter", paidTotal: 50_000, outstanding: 79_800 });
+
+    const over = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 80_000 } });
+    expect(over.body.error).toMatchObject({ code: "unprocessable", details: { outstanding: 79_800 } });
+    const short = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 79_800, tendered: 70_000 } });
+    expect(short.status).toBe(422);
+
+    const cash = data(await call("POST", "payments", {
+      body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 79_800, tendered: 100_000, printReceipt: true },
+    }));
+    expect(cash.payment).toMatchObject({ amount: 79_800, tendered: 100_000, change: 20_200 });
+    expect(cash.order).toMatchObject({ paymentStatus: "paid", paidTotal: 129_800, outstanding: 0, status: "placed" });
+    expect(cash.printJob.document).toMatchObject({
+      kind: "receipt",
+      merchantName: "Nostro Cafe",
+      storeName: "Nostro Cafe Tebet",
+      orderNo: "A001",
+      cashier: "Rina Kasir",
+      grandTotal: 129_800,
+      payments: [
+        { method: "Kartu debit (EDC)", amount: 50_000, referenceNo: "APV 104233" },
+        { method: "Bayar di kasir", amount: 79_800, tendered: 100_000, change: 20_200 },
+      ],
+    });
+
+    const paidAgain = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 1 } });
+    expect(paidAgain.body.error?.code).toBe("invalid_state");
+    const voidPaid = await call("POST", `orders/${takeawayId}/void`, { session: budi, body: { itemIds: [cash.order.items[0].id], reason: "Salah input" } });
+    expect(voidPaid.body.error?.details).toMatchObject({ reason: "has_payments" });
+  });
+
+  it("moves each item through the kitchen and completes the paid order when all is served", async () => {
+    const queue = data(await call("GET", "kitchen/items"));
+    const mine = queue.filter((item: { orderId: string }) => item.orderId === takeawayId);
+    expect(mine.map((item: { name: string; options: string[] }) => [item.name, item.options])).toEqual([
+      ["Kopi Susu Gula Aren", ["Less sugar", "Oat milk", "  Extra oat", "2x Extra shot"]],
+      ["Almond Croissant", []],
+    ]);
+    const ids = mine.map((item: { id: string }) => item.id);
+
+    data(await call("POST", "kitchen/items/status", { body: { itemIds: [ids[0]], status: "preparing" } }));
+    expect(data(await call("GET", `orders/${takeawayId}`)).status).toBe("preparing");
+    data(await call("POST", "kitchen/items/status", { body: { itemIds: ids, status: "ready" } }));
+    expect(data(await call("GET", `orders/${takeawayId}`)).status).toBe("ready");
+    // A late tap for an earlier step changes nothing.
+    const late = data(await call("POST", "kitchen/items/status", { body: { itemIds: [ids[0]], status: "preparing" } }));
+    expect(late[0].status).toBe("ready");
+    data(await call("POST", "kitchen/items/status", { body: { itemIds: ids, status: "served" } }));
+    const done = data(await call("GET", `orders/${takeawayId}`));
+    expect(done.status).toBe("completed");
+    expect(done.completedAt).not.toBeNull();
+
+    const history = await db.selectFrom("order_status_history").select("to_status").where("order_id", "=", takeawayId).orderBy("id").execute();
+    expect(history.map((h) => h.to_status)).toEqual(["placed", "preparing", "ready", "completed"]);
+  });
+
+  // ---------------------------------------------------------------- Dine in on an open bill
+
+  it("opens a table once", async () => {
+    sessionId = randomUUID();
+    const opened = data(await call("POST", "table-sessions", { body: { id: sessionId, tableId: table["1"], guestCount: 3 } }));
+    expect(opened).toMatchObject({ status: "open", table: { code: "1" }, guestCount: 3, grandTotal: 0 });
+    const again = await call("POST", "table-sessions", { body: { id: randomUUID(), tableId: table["1"] } });
+    expect(again.body.error?.message).toBe("Meja 1 masih terpakai.");
+    const tables = data(await call("GET", "tables"));
+    expect(tables.find((t: { code: string }) => t.code === "1").session).toMatchObject({ id: sessionId, status: "open", guestCount: 3 });
+  });
+
+  it("adds rounds to the table's bill with service charge and PB1", async () => {
+    round1 = randomUUID();
+    const first = data(await call("POST", "orders", {
+      body: { id: round1, channel: "dine_in", tableSessionId: sessionId, guestCount: 3, items: [plain("Chicken Sambal Matah", 2), plain("Fettucini Alfredo with Chicken", 1)] },
+    }));
+    // 105.000 + service 5.250 + PB1 11.025 = 121.275, rounded to 121.300.
+    expect(first.order).toMatchObject({
+      orderNo: "A003",
+      paymentStatus: "on_bill",
+      table: { code: "1" },
+      subtotal: 105_000,
+      chargeTotal: 16_275,
+      roundingAmount: 25,
+      grandTotal: 121_300,
+      outstanding: 0,
+    });
+    expect(first.printJobs.map((j: { printer: { name: string } }) => j.printer.name)).toEqual(["Dapur"]);
+
+    const takeawayOnTable = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", tableSessionId: sessionId, items: [plain("Rice", 1)] } });
+    expect(takeawayOnTable.status).toBe(422);
+    const payOrderOnBill = await call("POST", "payments", { body: { id: randomUUID(), orderId: round1, method: "cash_at_counter", amount: 1_000 } });
+    expect(payOrderOnBill.status).toBe(422);
+  });
+
+  it("lets only staff with the permission give a discount, with a reason", async () => {
+    const denied = await call("POST", `orders/${round1}/discounts`, { body: { id: randomUUID(), percent: "10", reason: "Pelanggan tetap" } });
+    expect(denied.body.error).toMatchObject({ code: "forbidden", details: { permission: "order.discount" } });
+    const noReason = await call("POST", `orders/${round1}/discounts`, { session: budi, body: { id: randomUUID(), percent: "10" } });
+    expect(noReason.status).toBe(400);
+    const both = await call("POST", `orders/${round1}/discounts`, { session: budi, body: { id: randomUUID(), percent: "10", amount: 5_000, reason: "x" } });
+    expect(both.status).toBe(400);
+
+    const discounted = data(await call("POST", `orders/${round1}/discounts`, { session: budi, body: { id: randomUUID(), percent: "10", reason: "Pelanggan tetap" } }));
+    // Discount 10.500; service stays on the subtotal (5.250); PB1 on 105.000 - 10.500 + 5.250 = 9.975.
+    expect(discounted).toMatchObject({ discountTotal: 10_500, chargeTotal: 15_225, roundingAmount: -25, grandTotal: 109_700 });
+    expect(discounted.discounts[0]).toMatchObject({ name: "Diskon 10%", amount: 10_500, reason: "Pelanggan tetap" });
+    const row = await db.selectFrom("order_discounts").select("applied_by").where("order_id", "=", round1).executeTakeFirstOrThrow();
+    expect(row.applied_by).toBe(user.budi.membershipId);
+  });
+
+  it("voids an item with a reason, reprices the order and tells the kitchen", async () => {
+    const order = data(await call("GET", `orders/${round1}`));
+    const fettucini = order.items.find((i: { name: string }) => i.name === "Fettucini Alfredo with Chicken");
+    expect((await call("POST", `orders/${round1}/void`, { body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).status).toBe(403);
+
+    const voided = data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } }));
+    // 60.000 - 10.500 + service 3.000 + PB1 5.250 = 57.750, rounded to 57.800.
+    expect(voided.order).toMatchObject({ subtotal: 60_000, discountTotal: 10_500, chargeTotal: 8_250, roundingAmount: 50, grandTotal: 57_800 });
+    expect(voided.order.items.find((i: { id: string }) => i.id === fettucini.id)).toMatchObject({ voided: true, voidReason: "Tamu batal", kitchenStatus: "cancelled" });
+    expect(voided.printJobs).toHaveLength(1);
+    expect(voided.printJobs[0].document).toMatchObject({ kind: "void_ticket", reason: "Tamu batal", voidedBy: "Budi Supervisor", items: [{ name: "Fettucini Alfredo with Chicken", qty: 1 }] });
+
+    // Voiding again is a no-op; voiding a customization row is refused.
+    expect(data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).order.grandTotal).toBe(57_800);
+  });
+
+  it("moves the table, adds a second round and prints the bill", async () => {
+    const occupied = data(await call("POST", "table-sessions", { body: { id: randomUUID(), tableId: table["2"] } }));
+    expect((await call("POST", `table-sessions/${sessionId}/move`, { body: { toTableId: table["2"] } })).status).toBe(409);
+    data(await call("POST", `table-sessions/${occupied.id}/close`, { body: {} }));
+    expect(data(await call("GET", `table-sessions/${occupied.id}`)).status).toBe("cancelled");
+
+    const moved = data(await call("POST", `table-sessions/${sessionId}/move`, { body: { toTableId: table["2"] } }));
+    expect(moved).toMatchObject({ table: { code: "2" }, movedFromTableCode: "1" });
+    expect(data(await call("GET", `orders/${round1}`)).table.code).toBe("2");
+
+    const billed = data(await call("POST", `table-sessions/${sessionId}/bill`, { body: {} }));
+    expect(billed.tableSession.status).toBe("bill_requested");
+
+    round2 = randomUUID();
+    const second = data(await call("POST", "orders", { body: { id: round2, channel: "dine_in", tableSessionId: sessionId, items: [kopi(1)] } }));
+    // 20.000 + service 1.000 + PB1 2.100.
+    expect(second.order.grandTotal).toBe(23_100);
+    expect(second.printJobs.map((j: { printer: { name: string } }) => j.printer.name)).toEqual(["Bar"]);
+
+    const bill = data(await call("POST", `table-sessions/${sessionId}/bill`, { body: { print: true } }));
+    expect(bill.tableSession).toMatchObject({ status: "bill_requested", grandTotal: 80_900, outstanding: 80_900 });
+    expect(bill.printJob.document).toMatchObject({ kind: "bill", tableCode: "2", grandTotal: 80_900 });
+    expect(bill.printJob.document.orders).toHaveLength(2);
+  });
+
+  it("splits the table's bill, closes it and frees the table", async () => {
+    expect((await call("POST", `table-sessions/${sessionId}/close`, { body: {} })).body.error?.details).toMatchObject({ reason: "unpaid" });
+
+    const half = data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "edc_debit", amount: 40_000, referenceNo: "APV 551902" } }));
+    expect(half.tableSession).toMatchObject({ paidTotal: 40_000, outstanding: 40_900, status: "bill_requested" });
+    const rest = data(await call("POST", "payments", {
+      body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: 40_900, tendered: 50_000, printReceipt: true },
+    }));
+    expect(rest.payment.change).toBe(9_100);
+    expect(rest.tableSession).toMatchObject({ status: "paid", outstanding: 0 });
+    expect(rest.tableSession.orders.map((o: { paymentStatus: string }) => o.paymentStatus)).toEqual(["paid", "paid"]);
+    expect(rest.printJob.document).toMatchObject({ kind: "bill", paidTotal: 80_900, outstanding: 0 });
+
+    expect((await call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [plain("Rice", 1)] } })).status).toBe(409);
+    const closed = data(await call("POST", `table-sessions/${sessionId}/close`, { body: {} }));
+    expect(closed.status).toBe("closed");
+    expect(data(await call("GET", "tables")).find((t: { code: string }) => t.code === "2").session).toBeNull();
+  });
+
+  // ---------------------------------------------------------------- Cash drawer
+
+  it("records cash in and out and refuses taking out more than the drawer holds", async () => {
+    const tooMuch = await call("POST", "cash-movements", { body: { id: randomUUID(), type: "cash_out", amount: 1_000_000, reason: "Setor bank" } });
+    expect(tooMuch.status).toBe(422);
+    data(await call("POST", "cash-movements", { body: { id: randomUUID(), type: "cash_out", amount: 25_000, reason: "Beli es batu" } }));
+    const summary = data(await call("POST", "cash-movements", { body: { id: randomUUID(), type: "cash_in", amount: 50_000, reason: "Tambah uang kembalian" } }));
+    // 200.000 opening + cash 79.800 + 40.900 + in 50.000 - out 25.000.
+    expect(summary).toMatchObject({ cashSales: 120_700, cashIn: 50_000, cashOut: 25_000, expectedCash: 345_700 });
+    expect(summary.payments).toEqual([
+      { method: "cash_at_counter", name: "Bayar di kasir", count: 2, amount: 120_700 },
+      { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000 },
+    ]);
+  });
+
+  // ---------------------------------------------------------------- Stock
+
+  it("records waste and a stock count, and keeps each movement", async () => {
+    const croissant = dish["Almond Croissant"];
+    expect((await call("POST", "stock/movements", { body: { id: randomUUID(), dishId: croissant, type: "waste", qty: "1" } })).status).toBe(400);
+    data(await call("POST", "stock/movements", { now: at("15:00:00"), body: { id: randomUUID(), dishId: croissant, type: "waste", qty: "1", reason: "Jatuh" } }));
+    const counted = data(await call("POST", "stock/counts", { now: at("15:05:00"), body: { id: randomUUID(), dishId: croissant, countedQty: "3", reason: "Opname sore" } }));
+    expect(counted.qtyOnHand).toBe(3);
+    const settings = data(await call("PATCH", `stock/${croissant}`, { body: { lowStockAt: "3" } }));
+    expect(settings).toMatchObject({ lowStockAt: 3, isLow: true });
+
+    const movements = data(await call("GET", `stock/${croissant}/movements`));
+    expect(movements.map((m: { type: string; qty: number }) => [m.type, m.qty])).toEqual([
+      ["opname", -1],
+      ["waste", -1],
+      ["sale", -1],
+      ["stock_in", 6],
+    ]);
+    const untracked = await call("POST", "stock/movements", { body: { id: randomUUID(), dishId: dish["Rice"], type: "stock_in", qty: 10 } });
+    expect(untracked.status).toBe(422);
+  });
+
+  // ---------------------------------------------------------------- Store config and printing
+
+  it("pauses online orders and marks a dish sold out, with an audit trail and a new config version", async () => {
+    expect((await call("PATCH", "store-config", { body: { isPaused: true } })).status).toBe(403);
+    const before = data(await call("GET", "store-config")).version;
+    const paused = data(await call("PATCH", "store-config", { session: budi, body: { isPaused: true, receiptFooter: "Terima kasih, sampai jumpa lagi." } }));
+    expect(paused).toMatchObject({ isPaused: true, receiptFooter: "Terima kasih, sampai jumpa lagi." });
+    expect(paused.version).toBeGreaterThan(before);
+    data(await call("PATCH", "store-config", { session: budi, body: { isPaused: false } }));
+
+    const soldOut = data(await call("POST", `dishes/${dish["Chicken Mentai"]}/availability`, { body: { isAvailable: false } }));
+    expect(soldOut.channels.sort()).toEqual(["dine_in", "takeaway"]);
+    const refused = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Chicken Mentai", 1)] } });
+    expect(refused.body.error?.code).toBe("unavailable");
+    data(await call("POST", `dishes/${dish["Chicken Mentai"]}/availability`, { body: { isAvailable: true } }));
+
+    const audit = await db.selectFrom("settings_audit_log").select(["table_name", "changed_via", "device_id"]).where("merchant_id", "=", MERCHANT).execute();
+    expect(audit.filter((a) => a.table_name === "store_settings")).toHaveLength(2);
+    expect(audit.filter((a) => a.table_name === "store_dish_prices")).toHaveLength(2);
+    expect(audit.every((a) => a.changed_via === "console" && a.device_id)).toBe(true);
+  });
+
+  it("prints a table QR that opens Servana Order at that table, and tracks print status", async () => {
+    const job = data(await call("POST", "print-jobs", { body: { kind: "table_qr", tableId: table["3"] } }));
+    expect(job.document).toMatchObject({ kind: "table_qr", tableCode: "3", area: "Teras", url: "https://order.servana.test/order/nostro-cafe?t=dev-table-3" });
+    expect(job.printer.name).toBe("Struk");
+
+    const queued = data(await call("GET", "print-jobs"));
+    expect(queued.some((j: { id: string }) => j.id === job.id)).toBe(true);
+    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { status: "failed", error: "Kertas habis" } })).status).toBe("failed");
+    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { status: "printed" } })).status).toBe("printed");
+    expect(data(await call("PATCH", `print-jobs/${job.id}`, { body: { status: "failed" } })).status).toBe("printed");
+
+    const reprint = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
+    expect(reprint.document).toMatchObject({ reprint: true, footer: "Terima kasih, sampai jumpa lagi." });
+    expect((await call("POST", "print-jobs", { body: { kind: "receipt" } })).status).toBe(400);
+  });
+
+  // ---------------------------------------------------------------- Offline
+
+  it("replays an offline stretch in order, once, keeping the prices the device charged", async () => {
+    // While the device was offline, the takeaway price of Chicken Mentai went up.
+    await db.insertInto("store_dish_prices").values({ store_id: STORE, dish_id: dish["Chicken Mentai"], channel: "takeaway", price: 32_000 })
+      .onConflict((oc) => oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ price: 32_000 })).execute();
+
+    const offlineOrder = randomUUID();
+    const itemId = randomUUID();
+    const rinaCmd = (type: string, time: string, payload: unknown) => ({
+      commandId: randomUUID(),
+      type,
+      membershipId: user.rina.membershipId,
+      deviceCreatedAt: `${DAY}T${time}+07:00`,
+      payload,
+    });
+    const commands = [
+      rinaCmd("order.create", "13:00:00", {
+        id: offlineOrder,
+        channel: "takeaway",
+        items: [{ id: itemId, dishId: dish["Chicken Mentai"], qty: 1, unitPrice: 30_000 }],
+        offline: {
+          orderSeq: 1,
+          charges: [{ type: "tax", code: "pb1", name: "PB1 10%", sequence: 2, base: "running_total", rate: "10.000", baseAmount: 30_000, amount: 3_000, isInclusive: false }],
+          roundingAmount: 0,
+          grandTotal: 33_000,
+        },
+      }),
+      rinaCmd("payment.create", "13:01:00", { id: randomUUID(), orderId: offlineOrder, method: "cash_at_counter", amount: 33_000, tendered: 50_000 }),
+      rinaCmd("kitchen.update", "13:10:00", { itemIds: [itemId], status: "served" }),
+      rinaCmd("print.record", "13:00:05", { id: randomUUID(), printerId: printer.receipt, type: "receipt", orderId: offlineOrder, isReprint: false, status: "printed" }),
+      // Refused: totals that do not add up.
+      rinaCmd("order.create", "13:20:00", {
+        id: randomUUID(),
+        channel: "takeaway",
+        items: [{ id: randomUUID(), dishId: dish["Rice"], qty: 1, unitPrice: 5_000 }],
+        offline: { orderSeq: 2, charges: [], roundingAmount: 0, grandTotal: 1_000 },
+      }),
+      // Refused: a cashier who never signed in on this device.
+      { ...rinaCmd("cash_movement.create", "13:30:00", { id: randomUUID(), type: "cash_in", amount: 10_000, reason: "Tes" }), membershipId: user.dewi.membershipId },
+      // Refused: the device clock is a day ahead.
+      rinaCmd("cash_movement.create", "13:30:00", { id: randomUUID(), type: "cash_in", amount: 10_000, reason: "Tes" }),
+      // Refused: changing store settings needs a connection.
+      rinaCmd("store.update", "13:40:00", { isPaused: true }),
+    ];
+    commands[6].deviceCreatedAt = "2026-09-27T13:30:00+07:00";
+
+    const pushed = data(await call("POST", "sync/push", { now: at("14:00:00"), body: { appVersion: "1.0.1", commands } }));
+    expect(pushed.status).toBe("partial");
+    expect(pushed.results.map((r: { status: string }) => r.status)).toEqual(["applied", "applied", "applied", "applied", "rejected", "rejected", "rejected", "rejected"]);
+    expect(pushed.results[4].error.message).toContain("tidak cocok");
+    expect(pushed.results[5].error.code).toBe("forbidden");
+    expect(pushed.results[6].error.message).toContain("Jam perangkat");
+
+    const order = data(await call("GET", `orders/${offlineOrder}`, { now: at("14:00:00") }));
+    expect(order).toMatchObject({
+      orderNo: "POS-01-0001",
+      grandTotal: 33_000,
+      paymentStatus: "paid",
+      status: "completed",
+      offline: true,
+      // The server would have charged 32.000 + 3.200.
+      offlinePriceDiff: 2_200,
+    });
+    const stored = await db.selectFrom("orders").select(["device_created_at", "synced_at", "placed_at"]).where("id", "=", offlineOrder).executeTakeFirstOrThrow();
+    expect(stored.placed_at.toISOString()).toBe(at("13:00:00").toISOString());
+    expect(stored.synced_at?.toISOString()).toBe(at("14:00:00").toISOString());
+
+    // The device lost the answer and sends everything again: nothing is applied twice.
+    const again = data(await call("POST", "sync/push", { now: at("14:05:00"), body: { commands: commands.slice(0, 4) } }));
+    expect(again.results.map((r: { status: string }) => r.status)).toEqual(["replayed", "replayed", "replayed", "replayed"]);
+    expect(await db.selectFrom("payments").select("id").where("order_id", "=", offlineOrder).execute()).toHaveLength(1);
+
+    const rejects = data(await call("GET", "sync/rejects"));
+    expect(rejects).toHaveLength(4);
+    expect(rejects[0]).toMatchObject({ table: "orders" });
+    expect(rejects[0].payload.type).toBe("order.create");
+    const runs = await db.selectFrom("device_sync_runs").select(["direction", "status", "records_received", "records_applied", "records_rejected"]).where("direction", "=", "push").orderBy("started_at").execute();
+    expect(runs).toEqual([
+      { direction: "push", status: "partial", records_received: 8, records_applied: 4, records_rejected: 4 },
+      { direction: "push", status: "succeeded", records_received: 4, records_applied: 0, records_rejected: 0 },
+    ]);
+  });
+
+  it("keeps an online-only total check out of offline orders", async () => {
+    const online = await call("POST", "orders", {
+      body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 1)], offline: { orderSeq: 5, charges: [], roundingAmount: 0, grandTotal: 5_000 } },
+    });
+    expect(online.status).toBe(400);
+  });
+
+  // ---------------------------------------------------------------- Close the shift and the day
+
+  it("closes the shift with the counted drawer", async () => {
+    const closed = data(await call("POST", `shifts/${shiftId}/close`, { now: at("22:00:00"), body: { countedCash: 378_000, print: true } }));
+    // 345.700 + offline cash 33.000 = 378.700 expected.
+    expect(closed.shift).toMatchObject({ status: "closed", expectedCash: 378_700, countedCash: 378_000, cashDifference: -700 });
+    expect(closed.printJob.document.kind).toBe("shift_report");
+    expect((await call("POST", `shifts/${shiftId}/close`, { body: { countedCash: 1 } })).status).toBe(409);
+    expect(data(await call("GET", "shifts/current"))).toBeNull();
+  });
+
+  it("shows the day before closing without saving it, then closes it as a report that cannot change", async () => {
+    const preview = data(await call("GET", `reports/day?date=${DAY}`, { now: at("22:05:00") }));
+    expect(preview).toMatchObject({ preview: true, id: null });
+    expect(await db.selectFrom("daily_closings").select("id").execute()).toHaveLength(0);
+
+    expect((await call("POST", "day-closings", { now: at("22:10:00"), body: { businessDate: DAY } })).status).toBe(403);
+    const report = data(await call("POST", "day-closings", { session: budi, now: at("22:10:00"), body: { businessDate: DAY, note: "Tutup normal" } }));
+    expect(report).toMatchObject({
+      version: 1,
+      businessDate: DAY,
+      closedBy: "Budi Supervisor",
+      closedVia: "console",
+      // Takeaway A001, table rounds A003 and A004, the offline order. A002 was cancelled.
+      orderCount: 4,
+      cancelledOrderCount: 1,
+      netSales: 129_800 + 57_800 + 23_100 + 33_000,
+      paidTotal: 129_800 + 80_900 + 33_000,
+      discountTotal: 10_500,
+      voidItemCount: 1,
+      voidAmount: 45_000,
+      shiftCount: 1,
+      openShiftCount: 0,
+      cashExpected: 378_700,
+      cashCounted: 378_000,
+      cashDifference: -700,
+    });
+    expect(report.payments).toEqual([
+      { method: "cash_at_counter", name: "Bayar di kasir", count: 3, amount: 153_700, feeAmount: 0, refundAmount: 0 },
+      { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000, feeAmount: 0, refundAmount: 0 },
+    ]);
+    expect(report.channels).toEqual([
+      { channel: "dine_in", source: "console", orderCount: 2, netSales: 80_900 },
+      { channel: "takeaway", source: "console", orderCount: 2, netSales: 162_800 },
+    ]);
+    expect(report.cashiers.find((c: { name: string }) => c.name === "Rina Kasir")).toMatchObject({ orderCount: 4, paymentTotal: 243_700 });
+    expect(preview.netSales).toBe(report.netSales);
+
+    const latest = data(await call("GET", `day-closings/${DAY}`));
+    expect(latest.id).toBe(report.id);
+    await expect(sql`UPDATE daily_closings SET note = 'x'`.execute(db)).rejects.toThrow(/closed report/);
+  });
+
+  it("refuses to close a day with a shift still open unless asked, and closes again as a new version", async () => {
+    data(await call("POST", "shifts", { now: at("22:30:00"), body: { id: randomUUID(), openingCash: 100_000 } }));
+    const blocked = await call("POST", "day-closings", { session: budi, now: at("22:40:00"), body: {} });
+    expect(blocked.body.error?.details).toMatchObject({ reason: "open_shifts", openShifts: 1 });
+    const second = data(await call("POST", "day-closings", { session: budi, now: at("22:40:00"), body: { allowOpenShifts: true } }));
+    expect(second).toMatchObject({ version: 2, openShiftCount: 1, netSales: 243_700 });
+    expect(data(await call("GET", `day-closings/${DAY}`)).version).toBe(2);
+    expect((await call("POST", "day-closings", { session: budi, now: at("22:40:00"), body: { businessDate: "2026-09-30" } })).status).toBe(422);
+  });
+
+  // ---------------------------------------------------------------- Isolation and sign-out
+
+  it("keeps each merchant's data to its own devices", async () => {
+    const other = await db.insertInto("merchants").values({ name: "Kopi Lain", slug: "kopi-lain" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("merchant_settings").values({ merchant_id: other.id }).execute();
+    const store = await db.insertInto("stores").values({ merchant_id: other.id, code: "S1", name: "Kopi Lain Pusat" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.insertInto("roles").values({ merchant_id: other.id, name: "Owner", is_system: true }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("role_permissions").values({ role_id: role.id, permission_code: "counter.access" }).execute();
+    const u = await db.selectFrom("users").select("id").where("email", "=", "budi@nostro.test").executeTakeFirstOrThrow();
+    await db.insertInto("memberships").values({ user_id: u.id, merchant_id: other.id, role_id: role.id, status: "active" }).execute();
+
+    const device = await registerCounterDevice(db, { merchantId: other.id, storeId: store.id, code: "POS-01", name: "Kasir" }, at("07:00:00"));
+    const token = data(await call("POST", "devices/pair", { body: { pairingCode: device.pairingCode }, device: null, session: null })).deviceToken;
+    const session = data(await call("POST", "auth/login", { device: token, session: null, body: { email: "budi@nostro.test", password: PASSWORD } })).sessionToken;
+
+    expect((await call("GET", `orders/${takeawayId}`, { device: token, session })).status).toBe(404);
+    expect(data(await call("GET", "orders?scope=today", { device: token, session }))).toEqual([]);
+    expect(data(await call("GET", "tables", { device: token, session }))).toEqual([]);
+    expect((await call("GET", `table-sessions/${sessionId}`, { device: token, session })).status).toBe(404);
+    expect((await call("POST", `dishes/${dish["Rice"]}/availability`, { device: token, session, body: { isAvailable: false } })).status).toBe(403);
+    await expect(registerCounterDevice(db, { merchantId: other.id, storeId: STORE, code: "X", name: "X" })).rejects.toThrow("Toko tidak ditemukan.");
+  });
+
+  it("lists today's orders and signs out", async () => {
+    const today = data(await call("GET", `orders?scope=today&date=${DAY}`, { now: at("23:00:00") }));
+    expect(today.map((o: { orderNo: string }) => o.orderNo).sort()).toEqual(["A001", "A002", "A003", "A004", "POS-01-0001"]);
+    const open = data(await call("GET", "orders", { now: at("23:00:00") }));
+    // Paid table rounds are ready to serve; nothing else is waiting.
+    expect(open.map((o: { orderNo: string }) => o.orderNo).sort()).toEqual(["A003", "A004"]);
+
+    data(await call("POST", "auth/logout", { body: {} }));
+    expect((await call("GET", "me")).status).toBe(401);
+  });
+  // ---------------------------------------------------------------- Races, cancellations, offline tables
+
+  describe("after the day was closed (a late shift is open)", () => {
+    const late = at("23:10:00");
+    const as = (method: string, route: string, opts: Parameters<typeof call>[2] = {}) => call(method, route, { session: budi, now: late, ...opts });
+
+    it("takes one of two payments for the same order sent at the same moment", async () => {
+      const id = randomUUID();
+      const order = data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } })).order;
+      expect(order.grandTotal).toBe(5_500);
+      const pay = () => as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: 5_500 } });
+      const results = await Promise.all([pay(), pay()]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(await db.selectFrom("payments").select("id").where("order_id", "=", id).execute()).toHaveLength(1);
+    });
+
+    it("applies one of two copies of the same request sent at the same moment", async () => {
+      const key = randomUUID();
+      const body = { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2)], printKitchen: false };
+      const results = await Promise.all([as("POST", "orders", { key, body }), as("POST", "orders", { key, body })]);
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      expect(results.filter((r) => r.replayed)).toHaveLength(1);
+      expect(results[0].body.data.order.orderNo).toBe(results[1].body.data.order.orderNo);
+    });
+
+    it("gives a table to only one of two cashiers opening it at once", async () => {
+      const open = () => as("POST", "table-sessions", { body: { id: randomUUID(), tableId: table["1"] } });
+      const results = await Promise.all([open(), open()]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const winner = results.find((r) => r.status === 200)!.body.data;
+      data(await as("POST", `table-sessions/${winner.id}/close`, { body: {} }));
+    });
+
+    it("puts stock back when an order is cancelled, and removes a discount", async () => {
+      const onHand = async () => data(await as("GET", "stock")).find((s: { name: string }) => s.name === "Almond Croissant").qtyOnHand;
+      const before = await onHand();
+      const id = randomUUID();
+      data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Almond Croissant", 2)], printKitchen: false } }));
+      expect(await onHand()).toBe(before - 2);
+
+      const discountId = randomUUID();
+      expect(data(await as("POST", `orders/${id}/discounts`, { body: { id: discountId, amount: 4_000, reason: "Promo karyawan" } })).discountTotal).toBe(4_000);
+      const removed = data(await as("DELETE", `orders/${id}/discounts/${discountId}`));
+      expect(removed).toMatchObject({ discountTotal: 0, grandTotal: 70_400 });
+
+      const cancelled = data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi" } }));
+      expect(cancelled).toMatchObject({ status: "cancelled", cancelReason: "Pelanggan pergi" });
+      expect(cancelled.items.every((i: { voided: boolean; kitchenStatus: string }) => i.voided && i.kitchenStatus === "cancelled")).toBe(true);
+      expect(await onHand()).toBe(before);
+      expect(data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi" } })).status).toBe("cancelled");
+    });
+
+    it("replays an offline table: open, order, void, pay and close", async () => {
+      const session = randomUUID();
+      const order = randomUUID();
+      const sambal = randomUUID();
+      const rice = randomUUID();
+      const budiCmd = (type: string, time: string, payload: unknown) => ({
+        commandId: randomUUID(),
+        type,
+        membershipId: user.budi.membershipId,
+        deviceCreatedAt: `${DAY}T${time}+07:00`,
+        payload,
+      });
+      // 30.000 + 5.000; service 1.750; PB1 3.675; 40.425 rounded to 40.400.
+      const commands = [
+        budiCmd("table_session.open", "23:20:00", { id: session, tableId: table["3"], guestCount: 2 }),
+        budiCmd("order.create", "23:21:00", {
+          id: order,
+          channel: "dine_in",
+          tableSessionId: session,
+          items: [
+            { id: sambal, dishId: dish["Chicken Sambal Matah"], qty: 1, unitPrice: 30_000 },
+            { id: rice, dishId: dish["Rice"], qty: 1, unitPrice: 5_000 },
+          ],
+          offline: {
+            orderSeq: 2,
+            charges: [
+              { type: "service", code: "service", name: "Service 5%", sequence: 1, base: "subtotal", rate: "5.000", baseAmount: 35_000, amount: 1_750, isInclusive: false },
+              { type: "tax", code: "pb1", name: "PB1 10%", sequence: 2, base: "running_total", rate: "10.000", baseAmount: 36_750, amount: 3_675, isInclusive: false },
+            ],
+            roundingAmount: -25,
+            grandTotal: 40_400,
+          },
+        }),
+        budiCmd("order.void_items", "23:25:00", { orderId: order, itemIds: [rice], reason: "Nasi tidak jadi" }),
+        budiCmd("payment.create", "23:40:00", { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: 34_700, tendered: 50_000 }),
+        budiCmd("table_session.close", "23:41:00", { tableSessionId: session }),
+      ];
+      const pushed = data(await as("POST", "sync/push", { now: at("23:50:00"), body: { commands } }));
+      expect(pushed.results.map((r: { status: string; error?: unknown }) => r.error ?? r.status)).toEqual(["applied", "applied", "applied", "applied", "applied"]);
+
+      const tableSession = data(await as("GET", `table-sessions/${session}`));
+      // After the void the order is priced again from its own charges: 30.000 + 1.500 + 3.150 = 34.650, rounded to 34.700.
+      expect(tableSession).toMatchObject({ status: "closed", grandTotal: 34_700, paidTotal: 34_700, outstanding: 0 });
+      expect(tableSession.orders[0]).toMatchObject({ orderNo: "POS-01-0002", paymentStatus: "paid", offlinePriceDiff: 0 });
+      const opened = await db.selectFrom("table_sessions").select(["opened_via", "device_created_at"]).where("id", "=", session).executeTakeFirstOrThrow();
+      expect(opened).toMatchObject({ opened_via: "console", device_created_at: at("23:20:00") });
+    });
+
+    it("stops a replaced device's token and sessions when it is paired again", async () => {
+      const device = await db.selectFrom("ordering_devices").select("id").where("code", "=", "POS-01").where("store_id", "=", STORE).executeTakeFirstOrThrow();
+      const reset = await resetDevicePairing(db, { merchantId: MERCHANT, deviceId: device.id }, late);
+      expect(reset.pairingCode).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+      expect((await as("GET", "me")).status).toBe(401);
+      const fresh = data(await call("POST", "devices/pair", { body: { pairingCode: reset.pairingCode }, device: null, session: null, now: late })).deviceToken;
+      expect((await call("GET", "me", { device: fresh, session: budi, now: late })).status).toBe(401);
+    });
+  });
+});

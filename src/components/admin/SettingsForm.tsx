@@ -1,0 +1,256 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActionForm, SubmitButton } from "./ActionForm";
+import type { ActionState } from "./action-state";
+import {
+  SETTING_FIELDS,
+  SETTING_GROUPS,
+  type SettingField,
+  type SettingKey,
+  type SettingValue,
+  type SettingValues,
+} from "@/server/settings/fields";
+
+type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
+
+interface SettingsFormProps {
+  action: Action;
+  /** Merchant defaults. For a store, these are what "follow all stores" means. */
+  merchant: SettingValues;
+  /** Store overrides; absent for the merchant form. */
+  overrides?: Partial<Record<SettingKey, SettingValue>>;
+  storeId?: string;
+  version?: number;
+  disabled?: boolean;
+}
+
+function describe(field: SettingField, value: SettingValue): string {
+  if (value === null || value === "") return "Tidak dibatasi";
+  const kind = field.kind;
+  if (kind.type === "bool") return value ? "Ya" : "Tidak";
+  if (kind.type === "enum") return kind.options.find((option) => option.value === value)?.label ?? String(value);
+  if (kind.type === "int" && kind.unit) return `${value} ${kind.unit}`;
+  return String(value);
+}
+
+function Control({ field, value, disabled }: { field: SettingField; value: SettingValue; disabled?: boolean }) {
+  const kind = field.kind;
+  const id = `setting-${field.key}`;
+  if (kind.type === "bool") {
+    return (
+      <label className="studio-switch">
+        <input type="hidden" name={field.key} value="false" />
+        <input id={id} type="checkbox" name={field.key} value="true" defaultChecked={value === true} disabled={disabled} />
+        <span className="studio-switch-track" aria-hidden="true" />
+        <span className="admin-visually-hidden">{field.label}</span>
+      </label>
+    );
+  }
+  if (kind.type === "enum" && kind.options.length <= 3 && kind.options.every((o) => o.label.length <= 26)) {
+    return (
+      <div className="studio-segments" role="radiogroup" aria-label={field.label}>
+        {kind.options.map((option) => (
+          <label key={option.value}>
+            <input
+              type="radio"
+              name={field.key}
+              value={option.value}
+              defaultChecked={value === option.value}
+              disabled={disabled}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    );
+  }
+  if (kind.type === "enum") {
+    return (
+      <select id={id} name={field.key} defaultValue={String(value ?? "")} disabled={disabled}>
+        {kind.options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (kind.type === "int") {
+    return (
+      <span className="studio-input-unit">
+        <input
+          id={id}
+          name={field.key}
+          type="number"
+          inputMode="numeric"
+          min={kind.min}
+          max={kind.max}
+          step={1}
+          defaultValue={value === null ? "" : String(value)}
+          placeholder={kind.optional ? "Tidak dibatasi" : undefined}
+          disabled={disabled}
+        />
+        {kind.unit && <span aria-hidden="true">{kind.unit}</span>}
+      </span>
+    );
+  }
+  if (kind.type === "time") {
+    return <input id={id} name={field.key} type="time" defaultValue={String(value ?? "")} disabled={disabled} />;
+  }
+  return field.kind.type === "text" && field.kind.max > 60 ? (
+    <textarea id={id} name={field.key} maxLength={field.kind.max} rows={2} defaultValue={String(value ?? "")} disabled={disabled} />
+  ) : (
+    <input
+      id={id}
+      name={field.key}
+      type="text"
+      maxLength={kind.max}
+      defaultValue={String(value ?? "")}
+      style={kind.upper ? { textTransform: "uppercase" } : undefined}
+      disabled={disabled}
+    />
+  );
+}
+
+/** Serialises what the form would send, to count unsaved changes. */
+function snapshot(form: HTMLFormElement | null): Map<string, string> {
+  const result = new Map<string, string>();
+  if (!form) return result;
+  for (const [key, value] of new FormData(form)) {
+    if (typeof value !== "string") continue;
+    result.set(key, result.has(key) ? `${result.get(key)}|${value}` : value);
+  }
+  return result;
+}
+
+/** Settings whose submitted value or source differs; a setting's mode and value count once. */
+function countChanges(before: Map<string, string>, after: Map<string, string>): number {
+  const changed = new Set<string>();
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    if (key === "storeId" || key === "version") continue;
+    if (before.get(key) !== after.get(key)) changed.add(key.replace(/^mode:/, ""));
+  }
+  return changed.size;
+}
+
+/**
+ * The ordering settings grouped by topic. For a store, every row can follow the merchant default or
+ * hold its own value; the rows a store overrides are tinted so staff see at a glance what differs.
+ * A bar at the bottom counts unsaved changes and stays in reach while scrolling.
+ */
+export function SettingsForm({ action, merchant, overrides, storeId, version, disabled }: SettingsFormProps) {
+  const perStore = overrides !== undefined;
+  const fields = perStore ? SETTING_FIELDS.filter((field) => !field.merchantOnly) : SETTING_FIELDS;
+  const [own, setOwn] = useState<Set<SettingKey>>(() => new Set(Object.keys(overrides ?? {}) as SettingKey[]));
+  const [changes, setChanges] = useState(0);
+  const anchor = useRef<HTMLDivElement>(null);
+  const initial = useRef<Map<string, string>>(new Map());
+  const revision = JSON.stringify([merchant, overrides ?? null, version ?? null]);
+
+  const recount = useCallback(() => setChanges(countChanges(initial.current, snapshot(anchor.current?.closest("form") ?? null))), []);
+
+  // A save reloads the props; what is on screen is then the saved state.
+  const [seenRevision, setSeenRevision] = useState(revision);
+  if (seenRevision !== revision) {
+    setSeenRevision(revision);
+    setOwn(new Set(Object.keys(overrides ?? {}) as SettingKey[]));
+  }
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      initial.current = snapshot(anchor.current?.closest("form") ?? null);
+      setChanges(0);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revision]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(recount);
+    return () => cancelAnimationFrame(frame);
+  }, [own, recount]);
+
+  return (
+    <ActionForm action={action} className="admin-form studio-settings-form" aria-label={perStore ? "Pengaturan toko" : "Pengaturan semua toko"}>
+      <div ref={anchor} onInput={recount} onChange={recount}>
+        {storeId && <input type="hidden" name="storeId" value={storeId} />}
+        {version !== undefined && <input type="hidden" name="version" value={version} />}
+        <ul className="studio-anchor-nav" aria-label="Kelompok pengaturan">
+          {SETTING_GROUPS.map((group) => (
+            <li key={group.id}>
+              <a href={`#grup-${group.id}`}>{group.title}</a>
+            </li>
+          ))}
+        </ul>
+        {SETTING_GROUPS.map((group) => {
+          const inGroup = fields.filter((field) => field.group === group.id);
+          if (inGroup.length === 0) return null;
+          return (
+            <section key={group.id} id={`grup-${group.id}`} className="studio-section studio-settings-group" aria-labelledby={`judul-${group.id}`}>
+              <header>
+                <h2 id={`judul-${group.id}`}>{group.title}</h2>
+              </header>
+              {inGroup.map((field) => {
+                const isOwn = perStore && own.has(field.key);
+                const value = perStore ? (isOwn ? (overrides?.[field.key] ?? merchant[field.key]) : merchant[field.key]) : merchant[field.key];
+                return (
+                  <div key={field.key} className="studio-setting" data-overridden={isOwn}>
+                    <div>
+                      <label className="studio-setting-label" htmlFor={`setting-${field.key}`}>
+                        {field.label}
+                      </label>
+                      {field.help && <small>{field.help}</small>}
+                      {perStore && (
+                        <span className="studio-source">
+                          <input type="hidden" name={`mode:${field.key}`} value={isOwn ? "own" : "inherit"} />
+                          <button
+                            type="button"
+                            className="studio-source-toggle"
+                            aria-pressed={isOwn}
+                            disabled={disabled}
+                            onClick={() =>
+                              setOwn((current) => {
+                                const next = new Set(current);
+                                if (next.has(field.key)) next.delete(field.key);
+                                else next.add(field.key);
+                                return next;
+                              })
+                            }
+                          >
+                            {isOwn ? "Khusus toko ini · kembalikan ke default" : "Ikut default semua toko · ubah untuk toko ini"}
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                    <div className="studio-setting-control" key={isOwn ? "own" : "inherit"}>
+                      {perStore && !isOwn ? (
+                        <p className="studio-inherited" id={`setting-${field.key}`}>
+                          {describe(field, merchant[field.key])}
+                        </p>
+                      ) : (
+                        <Control field={field} value={value} disabled={disabled} />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
+        {!disabled && (
+          <div className="studio-sticky-save" data-dirty={changes > 0}>
+            <p aria-live="polite">
+              {changes > 0 ? (
+                <>
+                  <span className="studio-dot" data-live="true" aria-hidden="true" /> {changes} perubahan belum disimpan
+                </>
+              ) : (
+                <span className="admin-muted">Semua tersimpan</span>
+              )}
+            </p>
+            <SubmitButton>Simpan pengaturan</SubmitButton>
+          </div>
+        )}
+      </div>
+    </ActionForm>
+  );
+}
