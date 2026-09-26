@@ -135,11 +135,12 @@ function imageFor(sourceId: string, section: string) {
     imageSrc: `/nostro/menu/generated/${generatedAsset}.png`,
     animatedImageSrc: animatedPhotoBySourceId[sourceId] ? `/nostro/menu/animated/${animatedPhotoBySourceId[sourceId]}.gif` : undefined,
     imageSource: "GENERATED" as const,
+    hasDishPhoto: true,
   };
   const officialAsset = officialPhotoBySourceId[sourceId];
-  if (officialAsset) return { imageSrc: `/nostro/menu/official/${officialAsset}.webp`, imageSource: "MERCHANT" as const };
+  if (officialAsset) return { imageSrc: `/nostro/menu/official/${officialAsset}.webp`, imageSource: "MERCHANT" as const, hasDishPhoto: true };
   const generated = section === "Foods" ? "savory-menu" : section === "Pastries & Cakes" ? "pastry-menu" : section === "Hot Drinks" ? "hot-drinks-menu" : "cold-drinks-menu";
-  return { imageSrc: `/nostro/generated/${generated}.png`, imageSource: "GENERATED" as const };
+  return { imageSrc: `/nostro/generated/${generated}.png`, imageSource: "GENERATED" as const, hasDishPhoto: false };
 }
 
 const animationVariants: MenuItem["animationVariant"][] = ["drift", "lift", "glow"];
@@ -150,6 +151,7 @@ const menuItems: MenuItem[] = nostroMenuGroups.flatMap((group, groupIndex) =>
     id: `esb_nstro_tebet_${sourceId}`,
     tenantId: "tenant_nostro_cafe",
     categoryId: group.id,
+    section: group.section,
     name,
     description,
     priceRupiah,
@@ -176,6 +178,14 @@ export const nostroFixtureMenu: MenuSnapshot = {
     })),
   ],
   menuItems,
+  // Demo configuration. Servana Studio will own featured dishes and pairings per store.
+  featuredMenuItemIds: ["142", "11", "205", "309", "2"].map((sourceId) => `esb_nstro_tebet_${sourceId}`),
+  pairingRules: [
+    { whenSection: "Foods", suggestSections: ["Cold Drinks", "Hot Drinks"] },
+    { whenSection: "Cold Drinks", suggestSections: ["Pastries & Cakes"] },
+    { whenSection: "Hot Drinks", suggestSections: ["Pastries & Cakes"] },
+    { whenSection: "Pastries & Cakes", suggestSections: ["Hot Drinks", "Cold Drinks"] },
+  ],
 };
 
 export function getMenuForTenant(tenantId: string): MenuSnapshot | null {

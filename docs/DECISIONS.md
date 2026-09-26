@@ -49,6 +49,10 @@ The schema's order statuses (`pending_payment`, `placed`, `sent_to_pos`, `pos_fa
 
 **Status:** accepted (2026-09-26).  The platform is named **Servana**, an English name that works outside Indonesia. The services are **Servana Order** (guest web ordering: QR table, QR takeaway/dine-in, e-menu, kiosk), **Servana Studio** (staff web app at `/admin`) and **Servana Counter** (Android cashier app). "ServQR" may name the QR feature inside Servana Order, such as table standees, but not the service, because Servana Order also covers e-menu, kiosk and shared links. Merchants keep their own brand on guest pages. Code identifiers, the `web-ordering` package and repository name, routes and database names are unchanged. Assumption: only a quick web search was done; trademark, domain and app-store checks are still pending.
 
+### ADR-012: Merchants sign up themselves, and sign-up creates a ready store
+
+**Status:** accepted (2026-09-26). Onboarding has as few steps as possible. Anyone can open `/admin/signup` and enter a business name, their name, an email and a password. That single step creates the owner account, the merchant with default settings, an Owner role with every permission, one store named after the business with dine-in (table QR) and takeaway, and QRIS as the payment method. Everything else keeps the schema defaults and is changed later in Servana Studio. The next steps are the menu and the QR codes. AI helps fill the menu, but its output is a draft the owner approves. It never guesses prices and never adds claims such as halal, allergens or "best seller". Dish photos are the merchant's own; AI may tidy them (crop, light, background) but does not generate food images. Open sign-up has no abuse protection yet (rate limit, email verification); both are needed before public launch.
+
 ### ADR-014: Servana Counter works offline, tracks kitchen status per item, and closes the day
 
 **Status:** accepted (2026-09-26).  Migration `0004` covers three Servana Counter needs left open by the schema review.

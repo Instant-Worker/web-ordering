@@ -5,16 +5,17 @@ import { useEffect, useRef, useState } from "react";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import type { PaymentChannel } from "@/types/ordering";
+import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
-const channelContent: Record<PaymentChannel, { title: string; subtitle: string; icon: typeof QrCode }> = {
-  QRIS: { title: "QRIS", subtitle: "Show a demo QR verification", icon: QrCode },
-  GOPAY: { title: "GoPay", subtitle: "Show a demo payment check", icon: Smartphone },
-  SHOPEEPAY: { title: "ShopeePay", subtitle: "Show a demo payment check", icon: Smartphone },
-  DANA: { title: "DANA", subtitle: "Show a demo payment check", icon: Smartphone },
-  OVO: { title: "OVO", subtitle: "Show a demo payment check", icon: Smartphone },
-  VIRTUAL_ACCOUNT: { title: "Virtual account", subtitle: "Show a demo VA number", icon: Building2 },
+const channelIcons: Record<PaymentChannel, typeof QrCode> = {
+  QRIS: QrCode,
+  GOPAY: Smartphone,
+  SHOPEEPAY: Smartphone,
+  DANA: Smartphone,
+  OVO: Smartphone,
+  VIRTUAL_ACCOUNT: Building2,
 };
 
 const qrCells = [
@@ -25,12 +26,11 @@ const qrCells = [
 ];
 
 function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel; total: number; onClose: () => void }) {
-  const { completeDemoPayment, showToast, tenant } = useOrder();
+  const { completeDemoPayment, showToast, tenant, copy } = useOrder();
   const router = useMotionRouter();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [checking, setChecking] = useState(false);
-  const content = channelContent[channel];
-  const Icon = content.icon;
+  const Icon = channelIcons[channel];
 
   useEffect(() => {
     closeButtonRef.current?.focus();
@@ -53,7 +53,7 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
         onClose();
         return;
       }
-      showToast("Demo payment verified");
+      showToast(copy.demoVerified);
       router.push(`/order/${tenant.slug}/success`);
     }, 900);
   }
@@ -64,18 +64,18 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
   return (
     <div className="sheet-backdrop" onMouseDown={(event) => !checking && event.target === event.currentTarget && onClose()}>
       <section className="payment-sheet payment-sheet--demo" role="dialog" aria-modal="true" aria-labelledby="payment-demo-heading">
-        <button ref={closeButtonRef} className="icon-button payment-sheet__close" type="button" onClick={onClose} disabled={checking} aria-label="Close payment demo"><X size={21} aria-hidden="true" /></button>
+        <button ref={closeButtonRef} className="icon-button payment-sheet__close" type="button" onClick={onClose} disabled={checking} aria-label={copy.closePaymentDemo}><X size={21} aria-hidden="true" /></button>
         <span className="payment-sheet__icon" aria-hidden="true"><Icon size={31} /></span>
-        <p className="eyebrow">Demo payment</p>
-        <h2 id="payment-demo-heading">{content.title}</h2>
+        <p className="eyebrow">{copy.demoPayment}</p>
+        <h2 id="payment-demo-heading">{copy.channelTitle[channel]}</h2>
         <p className="payment-sheet__amount">{formatIdr(total)}</p>
 
-        {isQris ? <div className="payment-demo payment-demo--qris"><div className="demo-qr" aria-label="Demo QR code. Not scannable." role="img">{qrCells.map((cell, index) => <span key={index} className={cell ? "demo-qr__cell demo-qr__cell--filled" : "demo-qr__cell"} />)}<span className="demo-qr__badge">DEMO</span></div><p>This is a decorative demo QR. It cannot receive a payment.</p></div> : null}
-        {isVa ? <div className="payment-demo payment-demo--va"><span>Demo virtual-account number</span><strong>{DEMO_VIRTUAL_ACCOUNT_NUMBER}</strong><button type="button" onClick={() => navigator.clipboard?.writeText(DEMO_VIRTUAL_ACCOUNT_NUMBER)}><Copy size={16} aria-hidden="true" /> Copy number</button><p>This number is for the demo only and cannot accept a transfer.</p></div> : null}
-        {!isQris && !isVa ? <div className="payment-demo"><CheckCircle2 size={29} aria-hidden="true" /><p>This demo models a provider confirmation. It does not open or charge a wallet.</p></div> : null}
+        {isQris ? <div className="payment-demo payment-demo--qris"><div className="demo-qr" aria-label={copy.demoQrLabel} role="img">{qrCells.map((cell, index) => <span key={index} className={cell ? "demo-qr__cell demo-qr__cell--filled" : "demo-qr__cell"} />)}<span className="demo-qr__badge">DEMO</span></div><p>{copy.demoQrNote}</p></div> : null}
+        {isVa ? <div className="payment-demo payment-demo--va"><span>{copy.demoVaLabel}</span><strong>{DEMO_VIRTUAL_ACCOUNT_NUMBER}</strong><button type="button" onClick={() => navigator.clipboard?.writeText(DEMO_VIRTUAL_ACCOUNT_NUMBER)}><Copy size={16} aria-hidden="true" /> {copy.copyNumber}</button><p>{copy.demoVaNote}</p></div> : null}
+        {!isQris && !isVa ? <div className="payment-demo"><CheckCircle2 size={29} aria-hidden="true" /><p>{copy.demoWalletNote}</p></div> : null}
 
-        <p className="payment-sheet__disclaimer">A live build must verify the Midtrans server notification or status check before marking an order paid.</p>
-        <button className="primary-button" type="button" onClick={verifyDemoPayment} disabled={checking}>{checking ? "Checking demo payment…" : isVa ? "Check demo payment" : "Simulate payment received"}</button>
+        <p className="payment-sheet__disclaimer">{copy.demoLiveNote}</p>
+        <button className="primary-button" type="button" onClick={verifyDemoPayment} disabled={checking}>{checking ? copy.checkingDemo : isVa ? copy.checkDemo : copy.simulatePaid}</button>
       </section>
     </div>
   );
@@ -83,25 +83,25 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
 
 export function CheckoutExperience() {
   const router = useMotionRouter();
-  const { tenant, cart } = useOrder();
+  const { tenant, cart, copy } = useOrder();
   const [selectedChannel, setSelectedChannel] = useState<PaymentChannel>(tenant.paymentChannels[0]);
   const [showPaymentDemo, setShowPaymentDemo] = useState(false);
   const total = getCartTotal(cart.lines);
 
   return (
     <div className="checkout-screen">
-      <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label="Back to cart"><ArrowLeft size={22} aria-hidden="true" /></button><h1>Review payment</h1><span className="page-header__spacer" /></header>
+      <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
       <section className="checkout-section" aria-labelledby="order-summary-heading">
-        <div className="checkout-section__heading"><p className="eyebrow">Order summary</p><h2 id="order-summary-heading">Check your items</h2></div>
+        <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
         <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
-        <div className="checkout-total"><span>Total</span><strong>{formatIdr(total)}</strong></div>
-        <p className="checkout-caption">The POS must recheck price, availability, and order details before a production payment intent is created.</p>
+        <div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>
+        <p className="checkout-caption">{copy.priceRecheck}</p>
       </section>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
-        <div className="checkout-section__heading"><p className="eyebrow">Payment</p><h2 id="payment-method-heading">Choose a demo method</h2><p>QRIS and virtual account include their own demonstration screens.</p></div>
-        <div className="payment-options">{tenant.paymentChannels.map((channel) => { const item = channelContent[channel]; const PaymentIcon = item.icon; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{item.title}</strong><small>{item.subtitle}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => setSelectedChannel(channel)} /></label>; })}</div>
+        <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
+        <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => setSelectedChannel(channel)} /></label>; })}</div>
       </section>
-      <div className="payment-dock"><div><span>Total</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" disabled={!cart.lines.length} onClick={() => setShowPaymentDemo(true)}>Open payment demo</button><p>Demo only. No payment is created.</p></div>
+      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" disabled={!cart.lines.length} onClick={() => setShowPaymentDemo(true)}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
       {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => setShowPaymentDemo(false)} /> : null}
     </div>
   );
