@@ -12,12 +12,24 @@ Both tools are optional. With no keys set, neither SDK starts and every telemetr
 | `SENTRY_DSN` | runtime, server | Overrides the DSN on the server only. |
 | `SENTRY_ENVIRONMENT`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | runtime / build | Defaults to `production` or `development` from `NODE_ENV`. |
 | `SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | runtime / build | Share of requests traced, 0 to 1. Default 0.1; an invalid value falls back to 0.1. |
-| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | build, secret | Upload source maps so stack traces show real code. Maps are deleted from the build after upload. Without all three the build makes no call to Sentry. |
+| `SENTRY_AUTH_TOKEN` | build, secret | Uploads source maps so stack traces show real code. Maps are deleted from the build after upload. Without it the build makes no call to Sentry. |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | build | Default to Servana's account on sentry.io: org `pt-mitra-harmoni-solusidno`, project `servana`. Set only to report somewhere else. |
 | `NEXT_PUBLIC_POSTHOG_KEY` | build and runtime | PostHog project key. It can only send events, so it is safe in the browser. |
 | `NEXT_PUBLIC_POSTHOG_HOST` | build and runtime | PostHog region or a reverse proxy on the merchant-facing domain. Default `https://us.i.posthog.com`. |
 | `POSTHOG_SECRET_KEY` | runtime, server, secret | Optional. Lets the server evaluate flags locally instead of asking PostHog on each check. |
 
 `NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables.
+
+Browser errors are sent to `/monitoring` on the app's own domain, which forwards them to Sentry (`tunnelRoute`), so ad blockers do not drop them.
+
+### Connecting the Sentry project
+
+Servana does not use `npx @sentry/wizard`. The wizard writes its own `sentry.*.config.ts` files with `sendDefaultPii: true` and session replay, which would undo the privacy rules below; everything else it sets up is already here. Instead:
+
+1. In Sentry (org `pt-mitra-harmoni-solusidno`, project `servana`, EU data region: events go to `*.ingest.de.sentry.io`), copy the DSN from Settings → Client Keys. The DSN only lets a client send events, so it is not a secret, but it stays in the environment rather than in code so development and CI send nothing.
+2. In Settings → Auth Tokens, create an organization token (scope: project releases and source maps).
+3. In Coolify, set `NEXT_PUBLIC_SENTRY_DSN` as a build argument and a variable, and `SENTRY_AUTH_TOKEN` as a build argument. For a local build, the token can go in `.env.sentry-build-plugin`, which git ignores.
+4. Deploy, then check Sentry: a build shows a new release with source maps, and the first error appears under Issues.
 
 ## Where the code lives
 

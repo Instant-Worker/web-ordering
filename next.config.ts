@@ -46,18 +46,22 @@ const nextConfig: NextConfig = {
 };
 
 /*
- * Sentry (docs/TELEMETRY.md). Source maps are uploaded only when SENTRY_AUTH_TOKEN, SENTRY_ORG and
- * SENTRY_PROJECT are set in the build environment; otherwise the build is unchanged and makes no
- * network calls to Sentry. Uploaded maps are deleted from the output so browsers never receive them.
+ * Sentry (docs/TELEMETRY.md). Servana's Sentry account is org `pt-mitra-harmoni-solusidno`, project
+ * `servana` on sentry.io; SENTRY_ORG and SENTRY_PROJECT override them. Source maps are uploaded only
+ * when SENTRY_AUTH_TOKEN is set in the build environment (or in a git-ignored .env.sentry-build-plugin);
+ * otherwise the build makes no network calls to Sentry. Uploaded maps are deleted from the output so
+ * browsers never receive them.
  */
-const uploadSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT);
+const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim() || undefined;
 
 export default withSentryConfig(nextConfig, {
-  org: process.env.SENTRY_ORG,
-  project: process.env.SENTRY_PROJECT,
-  authToken: process.env.SENTRY_AUTH_TOKEN,
+  org: process.env.SENTRY_ORG?.trim() || "pt-mitra-harmoni-solusidno",
+  project: process.env.SENTRY_PROJECT?.trim() || "servana",
+  authToken: sentryAuthToken,
   silent: !process.env.CI,
   telemetry: false,
   widenClientFileUpload: true,
-  sourcemaps: { disable: !uploadSourceMaps, deleteSourcemapsAfterUpload: true },
+  // Browser errors go to /monitoring on our own domain first, so ad blockers on guests' phones do not drop them.
+  tunnelRoute: "/monitoring",
+  sourcemaps: { disable: !sentryAuthToken, deleteSourcemapsAfterUpload: true },
 });
