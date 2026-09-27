@@ -47,6 +47,11 @@ function localMotionProperties(css: string) {
   return problems;
 }
 
+/** UI code, or any file that animates (a hook or helper under src/lib counts too). */
+function isMotionCode(path: string, source: string) {
+  return path.endsWith(".tsx") || path.includes("/src/components/") || /from ["'](?:framer-motion|motion\/react|@\/lib\/motion)["']|\.animate\(/.test(source);
+}
+
 /** Scripted motion that brings its own curve or a duration string instead of importing @/lib/motion. */
 function untokenizedScript(source: string, ui = true) {
   const problems: string[] = [];
@@ -98,6 +103,9 @@ describe("motion tokens", () => {
     expect(untokenizedScript('el.animate(frames, { easing: motionEasing.enter, duration: motionDuration.base });')).toEqual([]);
     expect(untokenizedScript("motion.div.animate({ opacity: 1 }, { duration: 0.3 });")).toContain("bare duration");
     expect(untokenizedScript("await queue.add(job, { delay: 500 });", false)).toEqual([]);
+    expect(isMotionCode("src/lib/use-slide.ts", 'import { motionDuration } from "@/lib/motion";')).toBe(true);
+    expect(isMotionCode("src/lib/hooks/fade.ts", "el.animate(frames, { duration: 300 });")).toBe(true);
+    expect(isMotionCode("src/server/pos/jobs.ts", "await queue.add(job, { delay: 500 });")).toBe(false);
   });
 
   it("is the only source of timings in every stylesheet", () => {
@@ -112,9 +120,10 @@ describe("motion tokens", () => {
 
   it("keeps timings and curves out of components", () => {
     const sources = filesUnder(join(root, "src"), [".ts", ".tsx"]).filter((path) => !path.endsWith("lib/motion.ts"));
-    const problems = sources.flatMap((path) =>
-      untokenizedScript(readFileSync(path, "utf8"), path.endsWith(".tsx") || path.includes("/src/components/")).map((problem) => `${relative(root, path)} → ${problem}`),
-    );
+    const problems = sources.flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      return untokenizedScript(source, isMotionCode(path, source)).map((problem) => `${relative(root, path)} → ${problem}`);
+    });
     expect(problems).toEqual([]);
   });
 });
