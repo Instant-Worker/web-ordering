@@ -199,6 +199,8 @@
 .c-gate {
   flex: 1;
   display: grid;
+  /* One column no wider than the screen: without it the track sizes to the card and pushes it past the edge on phones. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px;
   background:
@@ -593,20 +595,51 @@
   font-weight: 700;
 }
 
-.c-dish-count {
+.c-dish-cell {
+  position: relative;
+  display: grid;
+}
+
+/* Minus, count and plus on a dish already in the cart, so the grid can take one off as well as add. */
+.c-dish-stepper {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  min-width: 28px;
-  height: 28px;
-  border-radius: 14px;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  border-radius: 20px;
   background: var(--c-brand);
   color: var(--c-on-brand);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 28px;
-  text-align: center;
+  box-shadow: 0 4px 12px rgb(31 27 23 / 18%);
   animation: motion-pop-in var(--motion-base) var(--ease-pop);
+}
+
+.c-dish-stepper button {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.c-dish-stepper button:disabled {
+  opacity: 0.45;
+}
+
+.c-dish-stepper button:focus-visible {
+  outline: 3px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.c-dish-stepper span {
+  min-width: 20px;
+  font-weight: 800;
+  font-size: 15px;
+  text-align: center;
 }
 
 .c-empty {
@@ -1629,5 +1662,38 @@ select.c-input {
     max-height: 94vh;
     border-radius: 20px 20px 0 0;
     animation: motion-rise-in var(--motion-emphasis) var(--ease-enter);
+  }
+}
+
+/* A phone turned sideways: the height is too short for a bottom bar, so the menu goes back to the side
+   rail (without its brand tile) and the top bar gets thinner, leaving the space for the menu grid. */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 540px) {
+  .counter {
+    --rail: 76px;
+  }
+
+  .c-frame {
+    grid-template-columns: var(--rail) 1fr;
+    grid-template-rows: 1fr;
+  }
+
+  .c-rail {
+    order: 0;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 6px 4px;
+    overflow-y: auto;
+  }
+
+  .counter .c-rail-item {
+    width: 100%;
+    flex: 0 0 auto;
+    padding: 6px 2px;
+  }
+
+  .c-topbar {
+    min-height: 48px;
+    padding: 4px 12px;
   }
 }

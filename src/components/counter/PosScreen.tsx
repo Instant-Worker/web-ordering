@@ -94,6 +94,14 @@ export function PosScreen() {
     setEditing({ draft: newDraft(menu, dish.id), key: null });
   }
 
+  /** One less of a dish from the grid: takes it off the line added last, so a dish with choices loses its newest pick first. */
+  function removeOne(dishId: string) {
+    setLines((current) => {
+      const last = [...current].reverse().find((l) => l.dishId === dishId);
+      return last ? setQty(current, last.key, last.qty - 1) : current;
+    });
+  }
+
   function saveDraft(draft: DishDraft) {
     setLines((current) => {
       const without = editing?.key ? current.filter((l) => l.key !== editing.key) : current;
@@ -200,32 +208,41 @@ export function PosScreen() {
             const sellable = canSell(dish, channel);
             const count = countFor(dish.id);
             return (
-              <button
-                key={dish.id}
-                type="button"
-                className="c-dish"
-                style={{ "--i": i } as React.CSSProperties}
-                disabled={!sellable}
-                onClick={() => tapDish(dish)}
-                aria-label={`${dish.name}, ${rupiah(dishPriceFor(dish, channel) ?? 0)}${!sellable ? ", tidak tersedia" : count ? `, ${count} di keranjang` : ""}`}
-              >
-                <span className="c-dish-img">
-                  {dish.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={dish.imageUrl} alt="" loading="lazy" />
-                  ) : (
-                    <span className="c-dish-initial">{dish.name.slice(0, 1)}</span>
-                  )}
-                </span>
-                <span className="c-dish-name">{dish.name}</span>
-                <span className="c-dish-price">{rupiah(dishPriceFor(dish, channel) ?? 0)}</span>
-                {!sellable ? <span className="c-dish-flag">{dish.soldOut ? "Habis" : "Tidak dijual"}</span> : null}
-                {count ? (
-                  <span key={count} className="c-dish-count" aria-hidden="true">
-                    {count}
+              <div key={dish.id} className="c-dish-cell">
+                <button
+                  type="button"
+                  className="c-dish"
+                  style={{ "--i": i } as React.CSSProperties}
+                  disabled={!sellable}
+                  onClick={() => tapDish(dish)}
+                  aria-label={`${dish.name}, ${rupiah(dishPriceFor(dish, channel) ?? 0)}${!sellable ? ", tidak tersedia" : count ? `, ${count} di keranjang` : ""}`}
+                >
+                  <span className="c-dish-img">
+                    {dish.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={dish.imageUrl} alt="" loading="lazy" />
+                    ) : (
+                      <span className="c-dish-initial">{dish.name.slice(0, 1)}</span>
+                    )}
                   </span>
+                  <span className="c-dish-name">{dish.name}</span>
+                  <span className="c-dish-price">{rupiah(dishPriceFor(dish, channel) ?? 0)}</span>
+                  {!sellable ? <span className="c-dish-flag">{dish.soldOut ? "Habis" : "Tidak dijual"}</span> : null}
+                </button>
+                {count ? (
+                  <div className="c-dish-stepper" role="group" aria-label={`Jumlah ${dish.name}`}>
+                    <button type="button" onClick={() => removeOne(dish.id)} aria-label={count === 1 ? `Hapus ${dish.name}` : `Kurangi ${dish.name}`}>
+                      −
+                    </button>
+                    <span key={count} aria-live="polite">
+                      {count}
+                    </span>
+                    <button type="button" disabled={!sellable} onClick={() => tapDish(dish)} aria-label={`Tambah ${dish.name}`}>
+                      +
+                    </button>
+                  </div>
                 ) : null}
-              </button>
+              </div>
             );
           })}
         </div>
