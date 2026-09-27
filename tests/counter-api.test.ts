@@ -1300,7 +1300,16 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           newId: randomUUID,
         });
         // One job per printer at a time, as the app's sync tick does it.
-        for (let i = 0; i < 100 && (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id); i++) {
+        //
+        // Drain on the journal as well as the server queue: the spooler removes the local journal
+        // entry only once it has reported the print (src/lib/printing/spooler.ts:343), and that same
+        // report is what drops the job from the server queue — so watching the queue alone can stop
+        // one step early and leave the last entry behind (issue #66: the assertion below failed about
+        // one run in four that way).
+        const journalSize = () => Object.keys(JSON.parse(store.get("journal") ?? "{}")).length;
+        for (let i = 0; i < 100; i++) {
+          const queued = (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id);
+          if (!queued && journalSize() === 0) break;
           await spooler.sync();
           await new Promise((r) => setTimeout(r, 5));
         }
