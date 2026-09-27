@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { isPausedNow } from "@/lib/stores/pause";
 import type { DB } from "@/server/db/types";
 import { normalizeEmail } from "@/server/auth/policy";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
@@ -264,6 +265,7 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
         "s.address",
         "s.is_active",
         "ss.is_paused",
+        "ss.paused_until",
         eb
           .selectFrom("store_channels as c")
           .select((inner) => inner.fn.agg<string[]>("array_agg", ["c.channel"]).as("channels"))
@@ -330,7 +332,8 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
       name: s.name,
       address: s.address,
       isActive: s.is_active,
-      isPaused: Boolean(s.is_paused),
+      // A pause with an end time is over once it passes; nothing resets is_paused then.
+      isPaused: isPausedNow(Boolean(s.is_paused), s.paused_until ? new Date(s.paused_until) : null, now),
       channels: (s.channels ?? []).sort(),
       tableCount: Number(s.tables ?? 0),
       deviceCount: Number(s.devices ?? 0),
@@ -450,9 +453,11 @@ export async function createMerchantForClient(
         { action: "merchant_created", merchantId: seeded.merchantId, storeId: seeded.storeId, detail: { name: input.name, slug, owner_email: input.ownerEmail } },
         now,
       );
+      // In the same transaction, so a failure here cannot leave a merchant behind with an owner link
+      // nobody received.
+      await ensureSupportMembership(trx, adminId, seeded.merchantId, now);
       return { merchantId: seeded.merchantId, slug, ownerLink: { token, expiresAt } };
     });
-    await ensureSupportMembership(db, adminId, created.merchantId, now);
     return created;
   } catch (error) {
     const pg = error as { code?: string; constraint?: string };

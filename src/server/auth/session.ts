@@ -67,6 +67,8 @@ export const requireMerchant = cache(async (slug: string): Promise<MerchantConte
   let access = found;
   if (access.viaPlatform && !access.membershipId) {
     const membershipId = await ensureSupportMembership(getDb(), user.userId, access.merchantId);
+    // Null only when the merchant was deleted since the access list was read.
+    if (!membershipId) notFound();
     access = { ...access, membershipId };
   }
   return { user, access };

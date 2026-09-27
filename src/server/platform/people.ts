@@ -90,6 +90,18 @@ export function parsePlatformInvite(form: { email?: string; fullName?: string })
   return { email, fullName };
 }
 
+/**
+ * Turns a clash on one of the "one open link" unique indexes, from two submits at the same moment, into
+ * a message instead of an error page.
+ */
+function rethrowOpenClash(constraint: string, message: string) {
+  return (error: unknown): never => {
+    const pg = error as { code?: string; constraint?: string };
+    if (pg.code === "23505" && pg.constraint === constraint) throw new PlatformError(message);
+    throw error;
+  };
+}
+
 /** A link that makes its receiver a platform admin. Shown once; a new link for the same email replaces the old one. */
 export async function invitePlatformAdmin(
   db: Kysely<DB>,
@@ -123,7 +135,7 @@ export async function invitePlatformAdmin(
       .executeTakeFirstOrThrow();
     await platformAudit(trx, adminId, { action: "platform_admin_invited", targetUserId: user?.id ?? null, detail: { email: input.email, invite_id: invite.id } }, now);
     return { token, expiresAt };
-  });
+  }).catch(rethrowOpenClash("platform_admin_invites_open_email", "Undangan untuk email ini baru saja dibuat. Muat ulang halaman untuk melihatnya."));
 }
 
 export async function revokePlatformAdminInvite(db: Kysely<DB>, adminId: string, inviteId: string, now = new Date()): Promise<void> {
@@ -422,7 +434,7 @@ export async function createPasswordResetLink(
       .execute();
     await platformAudit(trx, adminId, { action: "password_reset_link_created", targetUserId: userId }, now);
     return { token, expiresAt, email: user.email };
-  });
+  }).catch(rethrowOpenClash("password_reset_links_open", "Link ganti password untuk akun ini baru saja dibuat. Coba lagi."));
 }
 
 export type PasswordResetView = { state: "open"; email: string; fullName: string } | { state: "expired" | "used" | "unknown" };

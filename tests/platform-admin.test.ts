@@ -450,10 +450,28 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
 
   it("signs someone out of every Studio browser and Counter device", async () => {
     await createSession(db, nostro.ownerUserId, meta);
+    const device = await counter.registerCounterDevice(db, { merchantId: nostro.merchantId, storeId: nostro.storeId, code: "POS-09", name: "Kasir depan" }, T0);
+    const paired = await counter.pairDevice(db, { pairingCode: device.pairingCode, appVersion: "1.0.0" }, T0);
+    const signed = await counter.signIn(db, paired.device, { email: "andi@nostro.test", password: "pemilik-rahasia-1" }, meta, T0);
+    const openStudio = () =>
+      db.selectFrom("user_sessions").select("id").where("user_id", "=", nostro.ownerUserId).where("revoked_at", "is", null).execute();
+    const openCounter = () =>
+      db
+        .selectFrom("counter_sessions as cs")
+        .innerJoin("memberships as ms", "ms.id", "cs.membership_id")
+        .select("cs.id")
+        .where("ms.user_id", "=", nostro.ownerUserId)
+        .where("cs.revoked_at", "is", null)
+        .execute();
+    const studioBefore = (await openStudio()).length;
+    expect(studioBefore).toBeGreaterThanOrEqual(1);
+    expect(await openCounter()).toHaveLength(1);
+
     const ended = await people.revokeUserSessions(db, admin.userId, nostro.ownerUserId, T0);
-    expect(ended).toBeGreaterThanOrEqual(1);
-    const open = await db.selectFrom("user_sessions").select("id").where("user_id", "=", nostro.ownerUserId).where("revoked_at", "is", null).execute();
-    expect(open).toEqual([]);
+    expect(ended).toBe(studioBefore + 1);
+    expect(await openStudio()).toEqual([]);
+    expect(await openCounter()).toEqual([]);
+    await expect(counter.resolveSession(db, paired.device, signed.sessionToken, T0)).rejects.toThrow(/Sesi kasir berakhir/);
   });
 
   it("makes a one-time password link that signs the person out everywhere", async () => {
@@ -491,5 +509,127 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     const next = await audit.listPlatformActivity(db, { limit: 2, before: page[1].id });
     expect(Number(next[0].id)).toBeLessThan(Number(page[1].id));
     expect(all.find((a) => a.action === "merchant_created")).toMatchObject({ actorName: "Sari Ops", label: "Menambah merchant" });
+  });
+
+  // ---------------------------------------------------------------- review follow-ups (PR #80)
+
+  it("counts only sales in the console: placed to completed, inside the window, summed in rupiah", async () => {
+    const account = await createMerchantAccount(db, { businessName: "Kopi Hitung", fullName: "Hana Hitung", email: "hana@hitung.test", password: "hitung-rahasia-1" });
+    if (!account.ok) throw new Error("sign-up failed");
+    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", account.merchantId).executeTakeFirstOrThrow();
+    const hoursAgo = (h: number) => new Date(T0.getTime() - h * 3_600_000);
+    const orders: [string, number, Date][] = [
+      ["placed", 50_000, hoursAgo(1)],
+      ["completed", 25_000, hoursAgo(72)],
+      ["pos_failed", 12_500, hoursAgo(30)],
+      ["expired", 99_000, hoursAgo(1)],
+      ["refunded", 77_000, hoursAgo(1)],
+      ["cancelled", 11_000, hoursAgo(1)],
+      ["pending_payment", 5_000, hoursAgo(1)],
+      ["completed", 40_000, hoursAgo(24 * 8)],
+    ];
+    for (const [i, [status, total, placedAt]] of orders.entries()) {
+      await db
+        .insertInto("orders")
+        .values({
+          merchant_id: account.merchantId,
+          store_id: store.id,
+          source: "qr_table",
+          channel: "dine_in",
+          rounding_mode: "none",
+          business_date: "2026-09-28",
+          order_no: `H-${i}`,
+          subtotal: total,
+          grand_total: total,
+          status,
+          payment_status: status === "pending_payment" ? "pending" : "paid",
+          placed_at: placedAt,
+        })
+        .execute();
+    }
+    const listed = (await merchants.listPlatformMerchants(db, { q: "kopi-hitung" }, T0)).find((m) => m.slug === account.merchantSlug)!;
+    expect(listed).toMatchObject({ orders7d: 3, sales7d: 87_500 });
+    expect(listed.lastOrderAt?.getTime()).toBe(hoursAgo(1).getTime());
+    const detail = (await merchants.getPlatformMerchant(db, account.merchantSlug, T0))!;
+    expect(detail.stores[0].orders7d).toBe(3);
+    // No other test places orders, so the last 24 hours hold exactly the one placed order.
+    const overview = await merchants.platformOverview(db, T0);
+    expect(overview).toMatchObject({ ordersToday: 1, salesToday: 50_000 });
+  });
+
+  it("shows a store as paused only until its pause ends", async () => {
+    const paused = async (until: Date | null) => {
+      await db
+        .insertInto("store_settings")
+        .values({ store_id: nostro.storeId, is_paused: true, paused_until: until })
+        .onConflict((oc) => oc.column("store_id").doUpdateSet({ is_paused: true, paused_until: until }))
+        .execute();
+      return (await merchants.getPlatformMerchant(db, nostro.slug, T0))!.stores.find((st) => st.id === nostro.storeId)!.isPaused;
+    };
+    expect(await paused(new Date(T0.getTime() - 60_000))).toBe(false);
+    expect(await paused(new Date(T0.getTime() + 3_600_000))).toBe(true);
+    expect(await paused(null)).toBe(true);
+    await db.updateTable("store_settings").set({ is_paused: false, paused_until: null }).where("store_id", "=", nostro.storeId).execute();
+  });
+
+  it("names the platform role around staff roles that already took its name", async () => {
+    const account = await createMerchantAccount(db, { businessName: "Kopi Nama", fullName: "Nana Nama", email: "nana@nama.test", password: "nama-rahasia-1" });
+    if (!account.ok) throw new Error("sign-up failed");
+    for (const name of [support.PLATFORM_ROLE_NAME, `${support.PLATFORM_ROLE_NAME} (sistem)`]) {
+      await db.insertInto("roles").values({ merchant_id: account.merchantId, name }).execute();
+    }
+    const membershipId = (await support.ensureSupportMembership(db, admin.userId, account.merchantId, T0))!;
+    const role = await db
+      .selectFrom("memberships as ms")
+      .innerJoin("roles as r", "r.id", "ms.role_id")
+      .select(["r.name", "r.is_platform"])
+      .where("ms.id", "=", membershipId)
+      .executeTakeFirstOrThrow();
+    expect(role).toEqual({ name: `${support.PLATFORM_ROLE_NAME} (sistem 2)`, is_platform: true });
+  });
+
+  it("turns a platform admin's disabled staff membership into support access, so changes stay attributed", async () => {
+    const tomi = (await db.selectFrom("users").select("id").where("email", "=", "tomi@servana.test").executeTakeFirstOrThrow()).id;
+    await db.updateTable("users").set({ is_platform_admin: true }).where("id", "=", tomi).execute();
+    const owner = { merchantId: nostro.merchantId, membershipId: nostro.ownerMembershipId };
+    const tomiStaff = (await staff.listStaff(db, nostro.merchantId)).find((m) => m.email === "tomi@servana.test")!;
+    await staff.setMemberActive(db, owner, tomiStaff.membershipId, false, T0);
+
+    const membershipId = await support.ensureSupportMembership(db, tomi, nostro.merchantId, T0);
+    expect(membershipId).toBe(tomiStaff.membershipId);
+    const row = await db
+      .selectFrom("memberships as ms")
+      .innerJoin("roles as r", "r.id", "ms.role_id")
+      .select(["ms.status", "ms.is_platform_support", "r.is_platform"])
+      .where("ms.id", "=", membershipId!)
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({ status: "active", is_platform_support: true, is_platform: true });
+    expect((await staff.listStaff(db, nostro.merchantId)).map((m) => m.email)).not.toContain("tomi@servana.test");
+    expect((await platformLog("merchant_opened")).find((e) => e.actor_user_id === tomi)?.detail).toEqual({ from: "staff_disabled", to: "support" });
+
+    // Support access only works while its user is a platform admin, even if the membership was left active.
+    await db.updateTable("users").set({ is_platform_admin: false }).where("id", "=", tomi).execute();
+    const kasir = (await staff.listRoles(db, nostro.merchantId)).find((r) => r.name === "Kasir")!;
+    await expect(
+      staff.createInvite(db, { merchantId: nostro.merchantId, membershipId: membershipId! }, staff.parseInviteInput({ email: "x@nostro.test", roleId: kasir.id, allStores: true }), T0),
+    ).rejects.toThrow("Akun Anda tidak punya izin untuk perubahan ini.");
+  });
+
+  it("answers two invites for one email at the same moment with a message, and keeps one open link", async () => {
+    const input = people.parsePlatformInvite({ email: "kembar@servana.test" });
+    const results = await Promise.allSettled([
+      people.invitePlatformAdmin(db, admin.userId, input, T0),
+      people.invitePlatformAdmin(db, admin.userId, input, T0),
+    ]);
+    expect(results.some((r) => r.status === "fulfilled")).toBe(true);
+    for (const r of results) if (r.status === "rejected") expect(r.reason).toBeInstanceOf(PlatformError);
+    const open = await db
+      .selectFrom("platform_admin_invites")
+      .select("id")
+      .where("email", "=", "kembar@servana.test")
+      .where("accepted_at", "is", null)
+      .where("revoked_at", "is", null)
+      .execute();
+    expect(open).toHaveLength(1);
   });
 });

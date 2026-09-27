@@ -173,6 +173,7 @@ export async function listRoles(db: Db, merchantId: string): Promise<StaffRole[]
       .select(["role_id", (eb) => eb.fn.countAll<string>().as("n")])
       .where("merchant_id", "=", merchantId)
       .where("status", "!=", "disabled")
+      .where("is_platform_support", "=", false)
       .groupBy("role_id")
       .execute(),
     db
@@ -223,15 +224,17 @@ async function reach(trx: Transaction<DB>, actor: Actor): Promise<Reach> {
     return { permissions: new Set(all.map((p) => p.code)), stores: null };
   }
   const membership = await trx
-    .selectFrom("memberships")
-    .select(["role_id", "status", "is_platform_support"])
-    .where("id", "=", actor.membershipId)
-    .where("merchant_id", "=", actor.merchantId)
+    .selectFrom("memberships as ms")
+    .innerJoin("users as u", "u.id", "ms.user_id")
+    .select(["ms.role_id", "ms.status", "ms.is_platform_support", "u.is_platform_admin"])
+    .where("ms.id", "=", actor.membershipId)
+    .where("ms.merchant_id", "=", actor.merchantId)
     .executeTakeFirst();
   if (!membership || membership.status !== "active") throw new StaffError("Akun Anda tidak punya izin untuk perubahan ini.");
-  // A platform admin's support membership holds every permission in every store; it is disabled the
-  // moment they stop being a platform admin (ADR-033).
+  // A platform admin's support membership holds every permission in every store, and only while its
+  // user is still a platform admin (it is also disabled when they stop being one, ADR-033).
   if (membership.is_platform_support) {
+    if (!membership.is_platform_admin) throw new StaffError("Akun Anda tidak punya izin untuk perubahan ini.");
     const all = await trx.selectFrom("permissions").select("code").execute();
     return { permissions: new Set(all.map((p) => p.code)), stores: null };
   }

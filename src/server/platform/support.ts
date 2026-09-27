@@ -9,73 +9,66 @@ export const PLATFORM_ROLE_NAME = "Admin platform Servana";
 
 /** The merchant's platform role, made on first use. It has no role_permissions rows. */
 async function platformRole(trx: Transaction<DB>, merchantId: string): Promise<string> {
-  const existing = await trx
-    .selectFrom("roles")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("is_platform", "=", true)
-    .executeTakeFirst();
+  const find = () => trx.selectFrom("roles").select("id").where("merchant_id", "=", merchantId).where("is_platform", "=", true).executeTakeFirst();
+  const existing = await find();
   if (existing) return existing.id;
-  // A staff role may already carry the name; the platform role then gets a suffix.
-  const clash = await trx
-    .selectFrom("roles")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("name", "=", PLATFORM_ROLE_NAME)
-    .executeTakeFirst();
+  // Staff roles may already carry the name (the merchant picks role names); the platform role then takes
+  // the first free "(sistem)" suffix.
+  const taken = new Set(
+    (await trx.selectFrom("roles").select("name").where("merchant_id", "=", merchantId).where("name", "like", `${PLATFORM_ROLE_NAME}%`).execute()).map(
+      (r) => r.name,
+    ),
+  );
+  let name = PLATFORM_ROLE_NAME;
+  for (let n = 1; taken.has(name); n++) name = n === 1 ? `${PLATFORM_ROLE_NAME} (sistem)` : `${PLATFORM_ROLE_NAME} (sistem ${n})`;
+  // No conflict target: a race on either the one-platform-role index or UNIQUE (merchant_id, name) ends
+  // in a no-op, and the lookup below finds the role the other request made.
   const created = await trx
     .insertInto("roles")
     .values({
       merchant_id: merchantId,
-      name: clash ? `${PLATFORM_ROLE_NAME} (sistem)` : PLATFORM_ROLE_NAME,
+      name,
       description: "Akses dukungan admin platform. Tidak tampil di daftar staf.",
       is_system: true,
       is_platform: true,
     })
-    .onConflict((oc) => oc.column("merchant_id").where("is_platform", "=", true).doNothing())
+    .onConflict((oc) => oc.doNothing())
     .returning("id")
     .executeTakeFirst();
   if (created) return created.id;
-  // Another request made it first.
-  const again = await trx
-    .selectFrom("roles")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("is_platform", "=", true)
-    .executeTakeFirstOrThrow();
+  const again = await find();
+  if (!again) throw new Error("The platform role could not be created.");
   return again.id;
 }
 
 /**
  * The membership a platform admin works through in one merchant: their own active staff membership if
- * they have one, else a support membership, made or re-enabled here. Null when they have a staff
- * membership there that is invited or disabled: that one is left alone and the admin works without a
- * membership, as before ADR-033.
+ * they have one, else a support membership, made or re-enabled here. A staff membership the merchant
+ * disabled becomes the support membership, so the admin's changes are never written with an empty
+ * `changed_by`; if the merchant invites them again, accepting turns it back into staff. Null only when
+ * the merchant does not exist.
  *
- * The caller has checked that the user is a platform admin.
+ * Runs inside `db` when it is already a transaction. The caller has checked that the user is a platform
+ * admin.
  */
-export async function ensureSupportMembership(db: Kysely<DB>, userId: string, merchantId: string, now = new Date()): Promise<string | null> {
-  return db.transaction().execute(async (trx) => {
-    const merchant = await trx
-      .selectFrom("merchants")
-      .select("id")
-      .where("id", "=", merchantId)
-      .where("deleted_at", "is", null)
-      .executeTakeFirst();
-    if (!merchant) return null;
-    const existing = await trx
+export async function ensureSupportMembership(db: Db, userId: string, merchantId: string, now = new Date()): Promise<string | null> {
+  if (db.isTransaction) return ensureIn(db as Transaction<DB>, userId, merchantId, now);
+  return db.transaction().execute((trx) => ensureIn(trx, userId, merchantId, now));
+}
+
+async function ensureIn(trx: Transaction<DB>, userId: string, merchantId: string, now: Date): Promise<string | null> {
+  const merchant = await trx.selectFrom("merchants").select("id").where("id", "=", merchantId).where("deleted_at", "is", null).executeTakeFirst();
+  if (!merchant) return null;
+  const find = () =>
+    trx
       .selectFrom("memberships")
       .select(["id", "status", "is_platform_support"])
       .where("merchant_id", "=", merchantId)
       .where("user_id", "=", userId)
       .forUpdate()
       .executeTakeFirst();
-    if (existing) {
-      if (existing.status === "active") return existing.id;
-      if (!existing.is_platform_support) return null;
-      await trx.updateTable("memberships").set({ status: "active" }).where("id", "=", existing.id).execute();
-      return existing.id;
-    }
+  let existing = await find();
+  if (!existing) {
     const roleId = await platformRole(trx, merchantId);
     const created = await trx
       .insertInto("memberships")
@@ -83,18 +76,24 @@ export async function ensureSupportMembership(db: Kysely<DB>, userId: string, me
       .onConflict((oc) => oc.columns(["user_id", "merchant_id"]).doNothing())
       .returning("id")
       .executeTakeFirst();
-    if (!created) {
-      const raced = await trx
-        .selectFrom("memberships")
-        .select(["id", "status"])
-        .where("merchant_id", "=", merchantId)
-        .where("user_id", "=", userId)
-        .executeTakeFirstOrThrow();
-      return raced.status === "active" ? raced.id : null;
+    if (created) {
+      await platformAudit(trx, userId, { action: "merchant_opened", merchantId }, now);
+      return created.id;
     }
-    await platformAudit(trx, userId, { action: "merchant_opened", merchantId }, now);
-    return created.id;
-  });
+    existing = await find();
+    if (!existing) throw new Error("The support membership could not be created.");
+  }
+  if (existing.status === "active") return existing.id;
+  if (existing.is_platform_support) {
+    await trx.updateTable("memberships").set({ status: "active" }).where("id", "=", existing.id).execute();
+    return existing.id;
+  }
+  // A staff membership that is not active becomes the support membership, with no store list.
+  const roleId = await platformRole(trx, merchantId);
+  await trx.updateTable("memberships").set({ role_id: roleId, status: "active", is_platform_support: true }).where("id", "=", existing.id).execute();
+  await trx.deleteFrom("membership_stores").where("membership_id", "=", existing.id).execute();
+  await platformAudit(trx, userId, { action: "merchant_opened", merchantId, detail: { from: `staff_${existing.status}`, to: "support" } }, now);
+  return existing.id;
 }
 
 /** Ends every support membership of a user, and their Counter sessions, when they stop being a platform admin. */
