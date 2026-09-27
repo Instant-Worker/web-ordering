@@ -39,7 +39,15 @@ export interface PrinterRuleInput {
 }
 
 const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
-const HOST_PORT = /^[A-Za-z0-9.-]{1,63}(:[0-9]{1,5})?$/;
+const HOST_PORT = /^([^:]+)(?::([0-9]{1,5}))?$/;
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const LABEL = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+
+/** An IPv4 address with every part 0-255, or a host name made of proper labels (no empty or dashed ends). */
+function isHost(host: string): boolean {
+  if (/^[\d.]+$/.test(host)) return IPV4.test(host) && host.split(".").every((part) => Number(part) <= 255);
+  return host.length <= 253 && host.split(".").every((label) => LABEL.test(label));
+}
 
 /** Checks a printer and returns its connection and address as they are stored. */
 export function checkPrinter(input: PrinterRuleInput): { connection: PrinterConnection; address: string | null } {
@@ -52,8 +60,9 @@ export function checkPrinter(input: PrinterRuleInput): { connection: PrinterConn
     address = address?.toUpperCase().replace(/-/g, ":") ?? null;
     if (!address || !MAC.test(address)) throw new PrinterRuleError("Alamat Bluetooth seperti 00:11:22:AA:BB:CC.", "address");
   } else if (connection === "lan") {
-    if (!address || !HOST_PORT.test(address)) throw new PrinterRuleError("Alamat printer LAN seperti 192.168.1.50:9100.", "address");
-    const port = Number(address.split(":")[1] ?? 9100);
+    const parts = address ? HOST_PORT.exec(address) : null;
+    if (!parts || !isHost(parts[1])) throw new PrinterRuleError("Alamat printer LAN seperti 192.168.1.50:9100.", "address");
+    const port = Number(parts[2] ?? 9100);
     if (port < 1 || port > 65535) throw new PrinterRuleError("Port printer harus antara 1 dan 65535.", "address");
   } else if (connection !== "usb") {
     address = null;

@@ -56,7 +56,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
   validateSnapshot(snapshot);
   const { merchantId, orderId } = snapshot;
   return inTransaction(db, async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:order:${orderId}`}))`.execute(trx);
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${orderId}`}, 0))`.execute(trx);
     const existing = await trx
       .selectFrom("crm_orders")
       .selectAll()

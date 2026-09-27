@@ -255,7 +255,7 @@ export async function runOrderPushJob(
   try {
     request = await loadSubmission(db, job.entity_id, await loadPosMappings(db, job.integration_id));
     const receipt = await withTimeout(adapter.submitOrder(request), timeoutMs);
-    await db
+    const recorded = await db
       .updateTable("integration_jobs")
       .set({
         status: "succeeded",
@@ -268,8 +268,10 @@ export async function runOrderPushJob(
       .where("id", "=", job.id)
       // A job marked dead meanwhile (a duplicate of another live push) stays dead; the POS has the order either way.
       .where("status", "!=", "dead")
-      .execute();
+      .executeTakeFirst();
     await setOrderStatus(db, job.entity_id, ["placed", "pos_failed"], "sent_to_pos", `${adapter.provider} ${receipt.posOrderId}`);
+    // The job was marked dead meanwhile; the order still went to the POS, but this job is not the one that counts.
+    if (Number(recorded.numUpdatedRows) === 0) return "skipped";
     trackServer("pos.order_pushed", { order_id: job.entity_id, provider: adapter.provider, attempt: job.attempts }, systemActor("pos"));
     return "succeeded";
   } catch (error) {

@@ -53,6 +53,8 @@ function untokenizedScript(source: string) {
   if (/cubic-bezier\(|steps\(/.test(source)) problems.push("curve");
   if (/\bease(?:-in|-out|-in-out)?\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("ease keyword");
   if (/["'`][^"'`\n]*\b\d*\.?\d+m?s\b[^"'`\n]*["'`]/.test(source)) problems.push("duration string");
+  // A bare number handed to a duration or delay (framer-style `duration: 0.3`, `delay: 200`).
+  if (/\b(?:duration|delay)\s*:\s*\d*\.?\d+\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("bare duration");
   return problems;
 }
 

@@ -287,6 +287,23 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(kitchen.calls).toEqual([]);
   });
 
+  it("caps how many web orders one store takes, whatever address they come from, and still returns a repeat", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
+    const placed = order([plainItem("Ice Americano")], quote.grandTotal);
+    await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, placed, NOON);
+    // The store has taken its whole budget for this window.
+    const full = Array.from({ length: 300 }, () => ({ kind: "guest_order_store", subject: STORE, occurred_at: NOON }));
+    await db.insertInto("rate_events").values(full).execute();
+    try {
+      const error = await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Ice Americano")], quote.grandTotal), NOON));
+      expect(error).toMatchObject({ code: "rate_limited", status: 429 });
+      // A checkout that already went through is still answered.
+      expect(await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, placed, NOON)).toMatchObject({ created: false });
+    } finally {
+      await db.deleteFrom("rate_events").where("kind", "=", "guest_order_store").execute();
+    }
+  });
+
   it("checks customizations against the menu in the database", async () => {
     const noSugar = kopi(1, { options: [{ optionId: option["Oat milk"], qty: 1, options: [] }] });
     expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([noSugar], 0), NOON))).code).toBe("invalid_choice");

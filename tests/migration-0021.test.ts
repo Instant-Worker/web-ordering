@@ -12,8 +12,8 @@ const migrationsDir = path.join(process.cwd(), "db/migrations");
 const printer = (n: number) => `aaaaaaaa-0000-0000-0000-00000000000${n}`;
 
 /**
- * Migration 0021 on a database that already holds rows it has to repair, and on inserts from the
- * version still serving traffic, which does not know its new columns (ADR-031).
+ * Migrations 0021 and 0022 on a database that already holds rows they have to repair, and on
+ * inserts from the version still serving traffic, which does not know its new columns (ADR-031).
  */
 describe.skipIf(!testDatabaseUrl)("migration 0021 on existing data", () => {
   let client: Client;
@@ -45,8 +45,9 @@ describe.skipIf(!testDatabaseUrl)("migration 0021 on existing data", () => {
     await client.query(
       `INSERT INTO printers (id, store_id, name, role, connection) VALUES
          ($1, $5, 'Dapur', 'kitchen', 'lan'), ($2, $5, 'dapur', 'kitchen', 'lan'),
-         ($3, $5, 'Dapur 2', 'kitchen', 'lan'), ($4, $5, 'dapur ', 'kitchen', 'lan')`,
-      [printer(1), printer(2), printer(3), printer(4), ids.store],
+         ($3, $5, 'Dapur 2', 'kitchen', 'lan'), ($4, $5, 'dapur ', 'kitchen', 'lan'),
+         ($6, $5, ' Kasir ', 'receipt', 'lan')`,
+      [printer(1), printer(2), printer(3), printer(4), ids.store, printer(5)],
     );
 
     ids.segment = (await one<{ id: string }>("INSERT INTO crm_segments (merchant_id, name, member_count) VALUES ($1, 'Sering datang', 2) RETURNING id", [ids.merchant])).id;
@@ -72,13 +73,14 @@ describe.skipIf(!testDatabaseUrl)("migration 0021 on existing data", () => {
     await client?.end();
   });
 
-  it("gives duplicate printer names the lowest free number, trimmed", async () => {
+  it("gives duplicate printer names the lowest free number and trims every name (0021, 0022)", async () => {
     const { rows } = await client.query<{ id: string; name: string }>("SELECT id, name FROM printers ORDER BY id");
     expect(rows).toEqual([
       { id: printer(1), name: "Dapur" },
       { id: printer(2), name: "dapur 3" },
       { id: printer(3), name: "Dapur 2" },
       { id: printer(4), name: "dapur 4" },
+      { id: printer(5), name: "Kasir" },
     ]);
   });
 

@@ -551,7 +551,7 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
  * transaction ends; false means another tick holds it.
  */
 async function claimMerchantMessaging(trx: CrmTx, merchantId: string): Promise<boolean> {
-  const { rows } = await sql<{ ok: boolean }>`SELECT pg_try_advisory_xact_lock(hashtext(${`crm:messaging:${merchantId}`})) AS ok`.execute(trx);
+  const { rows } = await sql<{ ok: boolean }>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`crm:messaging:${merchantId}`}, 0)) AS ok`.execute(trx);
   return rows[0]?.ok === true;
 }
 

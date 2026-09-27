@@ -40,7 +40,7 @@ export async function identifyCustomer(
   return inTransaction(db, async (trx) => {
     // One lock per merchant and value, so two orders from the same new number cannot make two profiles.
     for (const key of [phone && `phone:${phone}`, email && `email:${email}`].filter(Boolean) as string[]) {
-      await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:${merchantId}:${key}`}))`.execute(trx);
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:${key}`}, 0))`.execute(trx);
     }
     const values = [phone, email].filter(Boolean) as string[];
     const found = await trx

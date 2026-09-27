@@ -446,7 +446,7 @@ export async function holdVoucherForOrder(db: CrmConn, ctx: VoucherContext & { o
   const now = ctx.now ?? new Date();
   const code = ctx.code.trim().toUpperCase();
   return inTransaction(db, async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:voucher:${ctx.merchantId}:${code}`}))`.execute(trx);
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:voucher:${ctx.merchantId}:${code}`}, 0))`.execute(trx);
     const personal = await trx
       .selectFrom("crm_vouchers")
       .select("program_id")
