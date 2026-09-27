@@ -26,6 +26,7 @@ The Android cashier app (Servana Counter) uses this API. Decisions behind it are
 | `price_changed` | 409 | `expectedGrandTotal` differs; `details.totals` has the new totals. |
 | `unavailable` | 409 | A dish or option is off or out of stock. |
 | `unprocessable` | 422 | Against a business rule (customization rules, overpayment, gateway-only method). |
+| `rate_limited` | 429 | Too many pairing attempts from one network. Wait and try again. |
 
 ## Setting up a device
 
@@ -184,7 +185,7 @@ Offline rules:
 
 - An offline order carries the prices the device charged: `unitPrice` on every item and option, plus `offline: { orderSeq, charges, roundingAmount, grandTotal }` worked out with the snapshot's `pricing` for the channel. The server checks that they add up, keeps them, and records how far the current menu would differ (`offlinePriceDiff`). Its number is `<device code>-<orderSeq>`, e.g. `POS-01-0012`.
 - Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, ..., isReprint, status, errorCode? }`.
-- A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server.
+- A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server and at most 30 days behind it (`reason` `clock_ahead` or `clock_behind`).
 - Offline payments are cash or standalone EDC only (ADR-014).
 
 ## Not in v1

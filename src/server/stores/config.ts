@@ -1,4 +1,5 @@
 import "server-only";
+import { isPausedNow } from "@/lib/stores/pause";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
@@ -53,6 +54,7 @@ export async function listStores(db: Kysely<DB>, merchantId: string, membershipI
       "s.is_active",
       "s.cover_url",
       "ss.is_paused",
+      "ss.paused_until",
       eb
         .selectFrom("store_channels as c")
         .select((inner) => inner.fn.agg<string[]>("array_agg", ["c.channel"]).as("channels"))
@@ -81,7 +83,8 @@ export async function listStores(db: Kysely<DB>, merchantId: string, membershipI
       phone: row.phone,
       timezone: row.timezone,
       isActive: row.is_active,
-      isPaused: row.is_paused ?? false,
+      // A pause with an end time is over once that time passes, even before anyone unpauses.
+      isPaused: isPausedNow(row.is_paused ?? false, row.paused_until ? new Date(row.paused_until) : null),
       channels: [...(row.channels ?? [])].sort(),
       tableCount: Number(row.tables ?? 0),
       coverUrl: row.cover_url,
@@ -393,10 +396,7 @@ export async function setStorePause(
   });
 }
 
-/** Whether a pause is in force now; one whose `until` has passed no longer is. */
-export function isPausedNow(isPaused: boolean, pausedUntil: Date | null, now: Date = new Date()): boolean {
-  return isPaused && (!pausedUntil || pausedUntil > now);
-}
+export { isPausedNow } from "@/lib/stores/pause";
 
 // ---------------------------------------------------------------- channels
 

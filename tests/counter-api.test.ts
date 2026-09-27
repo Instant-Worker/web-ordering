@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// The Counter routes use the shared rate limiter, which is marked server-only.
+vi.mock("server-only", () => ({}));
 import { nostroMenuGroups } from "@/lib/catalog/fixture";
 import { CounterApiError, CounterClient } from "@/lib/counter/api";
 import { cartTotals, defaultPicks, indexMenu, orderItems, pickProblems, type CartLine } from "@/lib/counter/cart";
@@ -1327,6 +1330,19 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(tableSession.orders[0]).toMatchObject({ orderNo: "POS-01-0002", paymentStatus: "paid", offlinePriceDiff: 0 });
       const opened = await db.selectFrom("table_sessions").select(["opened_via", "device_created_at"]).where("id", "=", session).executeTakeFirstOrThrow();
       expect(opened).toMatchObject({ opened_via: "console", device_created_at: at("23:20:00") });
+    });
+
+    it("refuses offline work stamped with a clock far in the past", async () => {
+      const command = {
+        commandId: randomUUID(),
+        type: "cash_movement.create",
+        membershipId: user.budi.membershipId,
+        deviceCreatedAt: "2020-01-01T08:00:00+07:00",
+        payload: { id: randomUUID(), type: "cash_in", amount: 10_000, reason: "Tes" },
+      };
+      const pushed = data(await as("POST", "sync/push", { body: { commands: [command] } }));
+      expect(pushed.results[0]).toMatchObject({ status: "rejected" });
+      expect(pushed.results[0].error.message).toContain("jauh tertinggal");
     });
 
     it("sells from the Counter app's cart at the price the server charges, takes a split payment and prints the receipt", async () => {

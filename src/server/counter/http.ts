@@ -18,6 +18,7 @@ import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getBrand } from "@/server/brand/read";
 import { clientIp } from "@/server/http/client-ip";
+import { consumeRate } from "@/server/limits";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
 import { counterActor, deviceProps } from "@/server/telemetry/counter";
 
@@ -254,6 +255,9 @@ export async function handleCounterRequest(db: Kysely<DB>, request: Request, pat
   const key = path.join("/");
   try {
     if (key === "devices/pair" && request.method === "POST") {
+      if (!(await consumeRate(db, "pairing_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
+        throw new CounterError("rate_limited", "Terlalu banyak percobaan kode pasang dari jaringan ini. Coba lagi dalam 15 menit.");
+      }
       const body = parse(object({ pairingCode: string({ max: 20 }), appVersion: optional(string({ max: 40 })) }), await readBody(request));
       const paired = await pairDevice(db, { pairingCode: body.pairingCode, appVersion: body.appVersion ?? null }, now).catch((error: unknown) => {
         if (error instanceof CounterError) trackServer("counter.pairing_failed", { error_code: error.code }, { distinctId: "anonymous:counter" });

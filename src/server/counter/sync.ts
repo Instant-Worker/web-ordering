@@ -14,6 +14,11 @@ import { CounterError } from "./errors";
 export const MAX_COMMANDS_PER_PUSH = 500;
 /** A device clock further ahead than this is wrong, and its business dates would be too. */
 const MAX_CLOCK_AHEAD_MS = 10 * 60 * 1000;
+/**
+ * The oldest offline work accepted. A device is not offline for weeks; an older time means its clock
+ * was wrong (reset to a factory date), and accepting it would file sales under a long-closed day.
+ */
+const MAX_OFFLINE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface OfflineCommand extends CommandEnvelope {
   membershipId: string;
@@ -46,6 +51,11 @@ export async function pushOfflineCommands(
       if (command.deviceCreatedAt.getTime() > options.now.getTime() + MAX_CLOCK_AHEAD_MS) {
         throw new CounterError("unprocessable", "Jam perangkat lebih cepat dari jam server. Atur jam perangkat lalu kirim ulang.", {
           reason: "clock_ahead",
+        });
+      }
+      if (command.deviceCreatedAt.getTime() < options.now.getTime() - MAX_OFFLINE_AGE_MS) {
+        throw new CounterError("unprocessable", "Jam perangkat jauh tertinggal dari jam server. Atur jam perangkat lalu kirim ulang.", {
+          reason: "clock_behind",
         });
       }
       const actor = await offlineActor(db, device, command.membershipId, command.deviceCreatedAt);

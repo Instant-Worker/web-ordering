@@ -321,6 +321,17 @@ describe.skipIf(!testDatabaseUrl)("staff invites, members and roles against Post
     );
     expect(ok.token).toBeTruthy();
 
+    // Sees the people and invites of Kemang only.
+    const kemangOnly = new Set([kemang]);
+    const seen = await staff.listStaff(db, merchantId, kemangOnly);
+    expect(seen.every((m) => m.storeIds?.includes(kemang))).toBe(true);
+    expect(seen.some((m) => m.membershipId === owner.membershipId)).toBe(false);
+    expect((await staff.listInvites(db, merchantId, new Date(), kemangOnly)).map((i) => i.email)).toContain("citra@nostro.test");
+    // Cannot cancel an owner's invite for a role stronger than their own, even for Kemang.
+    const strong = await staff.createInvite(db, owner, parseInviteInput({ email: "kuat@nostro.test", roleId: role.Owner, storeIds: [kemang] }));
+    await expect(staff.revokeInvite(db, manager, strong.inviteId)).rejects.toThrow(/izin yang tidak Anda punya/);
+    await staff.revokeInvite(db, owner, strong.inviteId);
+
     // Cannot touch the owner, or Rina who works in every store.
     await expect(staff.setMemberActive(db, manager, owner.membershipId!, false)).rejects.toThrow(/izin yang tidak Anda punya/);
     const rina = (await membershipOf("rina@nostro.test"))!;
