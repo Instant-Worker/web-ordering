@@ -9,7 +9,7 @@ import { counterApi, counterRp, counterTokens, crmTick, openSheet, rp, save, sig
  *                   sugar and extra-shot choices on Kopi Susu Gula Aren, a Counter device and a cashier.
  *   Servana Counter the cashier pairs the tablet, signs in and opens a shift.
  *   Servana Order   a guest scans table 1, orders with choices, leaves a phone number for points.
- *   Counter         the order shows up by itself (live socket), the cashier takes cash; the kitchen serves it.
+ *   Counter         the order shows up by itself (live socket, or polling when the socket is dropped), the cashier takes cash; the kitchen serves it.
  *   Order           the guest's status page follows along to "Selesai" and "Lunas".
  *   CRM             the scheduler relays the order; the guest is a member with the points in Studio.
  *                   A second order the cashier cancels earns nothing, and running the tick again changes nothing.
@@ -306,6 +306,12 @@ test("CRM: the scheduler relays the order and the guest is a member with points"
 });
 
 test("CRM: a cancelled order earns nothing, and running the tick again changes nothing", async ({ request }) => {
+  // Counter loses its live socket (a proxy that drops WebSockets); its order list still polls.
+  await counter.routeWebSocket(/\/api\/counter\/v1\/live/, (ws) => ws.close());
+  await counter.reload();
+  await counter.getByRole("navigation", { name: "Menu utama" }).getByRole("button", { name: "Pesanan" }).click();
+  await expect(counter.getByRole("banner").getByRole("status")).toHaveText("Online · cek berkala", { timeout: 15_000 });
+
   // The same guest orders a takeaway, then changes their mind at the counter.
   const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
@@ -319,7 +325,7 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
 
   const row = counter.getByRole("button", { name: /Sari/ }).filter({ hasText: "Bawa pulang" });
-  await expect(row).toBeVisible({ timeout: 5_000 });
+  await expect(row).toBeVisible({ timeout: 10_000 });
   await row.click();
   await counter.getByRole("button", { name: "Batalkan" }).click();
   await counter.getByLabel("Alasan pembatalan").fill("Tamu batal");

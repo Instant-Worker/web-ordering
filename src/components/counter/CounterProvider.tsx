@@ -79,6 +79,8 @@ const PRINT_POLL_DOWN_MS = 1_000;
 const PRINT_POLL_LIVE_MS = 15_000;
 const SNAPSHOT_POLL_DOWN_MS = 30_000;
 const SNAPSHOT_POLL_LIVE_MS = 60_000;
+/** While the live socket is down, screens that list orders or tables read again this often. */
+const ORDERS_POLL_DOWN_MS = 5_000;
 /** Events that arrive together (one order, several tickets) cause one read. */
 const EVENT_DEBOUNCE_MS = 60;
 
@@ -230,10 +232,16 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     if (phase !== "ready") return;
     const up = live === "live";
     const prints = window.setInterval(() => void printSyncRef.current?.().catch(() => undefined), up ? PRINT_POLL_LIVE_MS : PRINT_POLL_DOWN_MS);
-    const snapshots = window.setInterval(() => void refresh().catch(() => undefined), up ? SNAPSHOT_POLL_LIVE_MS : SNAPSHOT_POLL_DOWN_MS);
+    const snapshots = window.setInterval(() => {
+      void refresh().catch(() => undefined);
+      setStoreVersion((v) => v + 1);
+    }, up ? SNAPSHOT_POLL_LIVE_MS : SNAPSHOT_POLL_DOWN_MS);
+    // Without the socket nothing says a guest ordered, so the order and table screens poll on their own.
+    const orders = up ? null : window.setInterval(() => setStoreVersion((v) => v + 1), ORDERS_POLL_DOWN_MS);
     return () => {
       window.clearInterval(prints);
       window.clearInterval(snapshots);
+      if (orders !== null) window.clearInterval(orders);
     };
   }, [phase, live, refresh]);
 

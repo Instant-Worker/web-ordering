@@ -112,7 +112,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             <span
               className={`c-pill ${!online ? "c-pill-bad" : live === "live" ? "c-pill-ok" : "c-pill-warn"}`}
               role="status"
-              title={online && live !== "live" ? "Sambungan langsung terputus. Pesanan baru dicek setiap detik." : undefined}
+              title={online && live !== "live" ? "Sambungan langsung terputus. Pesanan baru dicek setiap 5 detik." : undefined}
             >
               <span className="c-live-dot" aria-hidden="true" />
               {!online ? "Offline" : live === "live" ? "Online" : "Online · cek berkala"}
