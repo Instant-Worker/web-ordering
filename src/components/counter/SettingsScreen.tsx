@@ -65,11 +65,11 @@ export function SettingsScreen() {
             <input type="checkbox" checked={sounds.orderEnabled} onChange={(e) => setSounds({ ...sounds, orderEnabled: e.target.checked })} />
             <span>Bunyi saat pesanan tamu masuk</span>
           </label>
-          <fieldset className="c-sound-list" disabled={!sounds.orderEnabled}>
+          <fieldset className="c-sound-list">
             <legend>Suara pesanan masuk</legend>
             {(Object.keys(ORDER_SOUNDS) as OrderSound[]).map((key) => (
               <label key={key} className="c-sound-option">
-                <input type="radio" name="order-sound" value={key} checked={sounds.orderSound === key} onChange={() => choose(key)} />
+                <input type="radio" name="order-sound" value={key} checked={sounds.orderSound === key} disabled={!sounds.orderEnabled} onChange={() => choose(key)} />
                 <span>{ORDER_SOUNDS[key]}</span>
                 <button type="button" className="c-btn c-btn-quiet" onClick={() => playSound(key, sounds.volume)} aria-label={`Dengarkan ${ORDER_SOUNDS[key]}`}>
                   Dengarkan

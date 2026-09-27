@@ -90,7 +90,7 @@ function OrderList() {
             Hari ini
           </button>
         </div>
-        <button type="button" className="c-icon-btn" onClick={reload} aria-label="Muat ulang">
+        <button type="button" className="c-icon-btn c-icon-btn-boxed" onClick={reload} aria-label="Muat ulang">
           <IconRefresh width={22} height={22} />
         </button>
       </div>

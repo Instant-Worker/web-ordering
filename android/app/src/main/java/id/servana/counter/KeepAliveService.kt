@@ -30,7 +30,11 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+        // Android can refuse a foreground start (from the background on 12+): then there is nothing to keep alive.
+        if (runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type) }.isFailure) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ServanaCounter:orders")
@@ -42,7 +46,9 @@ class KeepAliveService : Service() {
                 ?.createWifiLock(mode, "ServanaCounter:orders")
                 ?.apply { setReferenceCounted(false); acquire() }
         }
-        return START_STICKY
+        // Not sticky: it exists for MainActivity, which starts it on every launch. Restarted alone after the
+        // process died, it would hold the wake and Wi-Fi locks for a page that is gone.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

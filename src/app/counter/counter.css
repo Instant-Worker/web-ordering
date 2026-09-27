@@ -409,21 +409,13 @@
   animation: motion-fade-in var(--motion-base) var(--ease-enter);
 }
 
-.c-icon-btn {
-  display: inline-grid;
-  place-items: center;
+/* A boxed icon button next to a segment (the Orders reload), on top of the round .c-icon-btn. */
+.c-icon-btn-boxed {
   flex: none;
-  width: 44px;
-  height: 44px;
   border: 1px solid var(--c-line);
   border-radius: 12px;
   background: var(--c-surface);
   color: var(--c-ink);
-}
-
-.c-icon-btn:focus-visible {
-  outline: 3px solid var(--c-brand);
-  outline-offset: 2px;
 }
 
 .c-visually-hidden {
@@ -569,7 +561,7 @@
   font-weight: 700;
 }
 
-.c-sound-list:disabled {
+.c-sound-option input:disabled + span {
   opacity: 0.5;
 }
 
