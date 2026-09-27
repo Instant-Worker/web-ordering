@@ -85,8 +85,8 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
     .executeTakeFirst();
   if (existing) return existing.id;
 
-  // A parallel call may queue it first. Once the unique index on live jobs exists it keeps one and
-  // this returns the winner; without a conflict target the insert works with or without that index.
+  // A parallel call may queue it first. The unique index on live order pushes (migration 0021) keeps
+  // one and this returns the winner.
   const job = await db
     .insertInto("integration_jobs")
     .values({ integration_id: integration.id, entity_type: "order", entity_id: orderId, action: PUSH_ORDER })

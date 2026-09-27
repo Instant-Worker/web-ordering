@@ -225,3 +225,29 @@ UPDATE order_items oi
 SET tax_category_id_snapshot = d.tax_category_id
 FROM dishes d
 WHERE d.id = oi.dish_id;
+
+-- One live ESB order push per order (review follow-up on PR #16, deferred from 0019). A second worker
+-- that queues the same push at the same moment hits this index instead of adding a duplicate job.
+-- It is safe for the version still serving traffic: since 0019 enqueueOrderPush inserts with
+-- ON CONFLICT DO NOTHING and falls back to the existing job. Existing duplicates keep one job,
+-- preferring a succeeded one (the POS already has that order), then a running one, then the oldest;
+-- the rest are marked dead with a note. Other actions (menu pushes later) may repeat, so the index
+-- covers push_order only.
+UPDATE integration_jobs j
+SET status = 'dead', last_error = 'duplicate of ' || keep.id
+FROM (
+  SELECT DISTINCT ON (integration_id, entity_type, entity_id) id, integration_id, entity_type, entity_id
+  FROM integration_jobs
+  WHERE status <> 'dead' AND action = 'push_order'
+  ORDER BY integration_id, entity_type, entity_id,
+    (status = 'succeeded') DESC, (status = 'running') DESC, created_at, id
+) keep
+WHERE j.status <> 'dead'
+  AND j.action = 'push_order'
+  AND j.id <> keep.id
+  AND j.integration_id = keep.integration_id
+  AND j.entity_type = keep.entity_type
+  AND j.entity_id = keep.entity_id;
+
+CREATE UNIQUE INDEX integration_jobs_live_push_uq ON integration_jobs (integration_id, entity_type, entity_id)
+  WHERE status <> 'dead' AND action = 'push_order';

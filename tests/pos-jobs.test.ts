@@ -186,6 +186,14 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1, lease_expires_at: null });
   });
 
+  it("keeps one live job when two workers queue the same order at once", async () => {
+    const orderId = await paidOrder();
+    const [a, b] = await Promise.all([enqueueOrderPush(db, orderId), enqueueOrderPush(db, orderId)]);
+    expect(a).toBe(b);
+    const live = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).where("status", "!=", "dead").execute();
+    expect(live).toHaveLength(1);
+  });
+
   it("takes over a job whose worker died mid-push once its lease runs out", async () => {
     const orderId = await paidOrder();
     const jobId = (await enqueueOrderPush(db, orderId))!;
