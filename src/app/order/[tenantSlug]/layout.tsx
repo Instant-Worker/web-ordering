@@ -10,7 +10,8 @@ type LayoutParams = { params: Promise<{ tenantSlug: string }> };
 export async function generateMetadata({ params }: LayoutParams): Promise<Metadata> {
   const page = await getOrderPage((await params).tenantSlug);
   if (!page) return {};
-  return { title: page.tenant.name, description: page.tenant.brand?.tagline ?? undefined };
+  // Without a tagline the page names the merchant rather than falling back to Servana's own text.
+  return { title: page.tenant.name, description: page.tenant.brand?.tagline ?? `Menu dan pemesanan ${page.tenant.name}.` };
 }
 
 /** The browser bar takes the merchant's colour on phones that tint it. */

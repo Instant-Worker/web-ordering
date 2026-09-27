@@ -29,6 +29,9 @@ export interface RecordedEvent {
 }
 
 const FLAG_TIMEOUT_MS = 1500;
+/** An answer is reused this long, so a page that asks on every render waits on PostHog once a minute at most. */
+const FLAG_CACHE_MS = 60_000;
+const flagCache = new Map<string, { value: boolean; expiresAt: number }>();
 
 let client: PostHog | null | undefined;
 let recorder: RecordedEvent[] | null = null;
@@ -89,12 +92,22 @@ export async function isFlagEnabled(flag: FeatureFlag, actor: Actor): Promise<bo
   if (flagOverrides && flag in flagOverrides) return flagOverrides[flag]!;
   const ph = posthog();
   if (!ph) return flagDefault(flag);
+  const groups = groupsOf(actor);
+  const key = JSON.stringify([flag, actor.distinctId, groups]);
+  const cached = flagCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
   try {
     const value = await Promise.race([
-      ph.getFeatureFlag(flag, actor.distinctId, { groups: groupsOf(actor), disableGeoip: true }),
+      ph.getFeatureFlag(flag, actor.distinctId, { groups, disableGeoip: true }),
       new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), FLAG_TIMEOUT_MS).unref?.()),
     ]);
-    return resolveFlag(flag, value);
+    const enabled = resolveFlag(flag, value);
+    // A timeout is not an answer; ask again next time rather than keeping the default for a minute.
+    if (value !== undefined) {
+      if (flagCache.size > 5_000) flagCache.clear();
+      flagCache.set(key, { value: enabled, expiresAt: Date.now() + FLAG_CACHE_MS });
+    }
+    return enabled;
   } catch (error) {
     Sentry.captureException(error, { level: "warning", tags: { telemetry: "posthog_flag", flag } });
     return flagDefault(flag);

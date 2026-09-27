@@ -29,9 +29,10 @@ const bricolage = Bricolage_Grotesque({
   display: "swap",
 });
 
+// Pages that serve a merchant set their own title and description; this is only the fallback.
 export const metadata: Metadata = {
-  title: "Nostro Cafe Ordering Preview",
-  description: "A tenant-configurable restaurant ordering preview for Nostro Cafe.",
+  title: "Servana",
+  description: "Servana: pemesanan lewat QR, menu digital, kasir dan CRM untuk restoran dan kafe.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

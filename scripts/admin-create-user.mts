@@ -3,6 +3,8 @@
 //   ADMIN_PASSWORD='...' npm run admin:create-user -- --email a@b.id --name "Nama" --merchant nostro-cafe --role Owner
 //   npm run admin:create-user -- --email ops@b.id --name "Ops" --platform-admin
 //
+// Resetting a disabled user keeps them disabled; add --enable to let them sign in again.
+//
 // Without ADMIN_PASSWORD a random password is generated and printed once.
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -17,6 +19,7 @@ const { values } = parseArgs({
     merchant: { type: "string" },
     role: { type: "string", default: "Owner" },
     "platform-admin": { type: "boolean", default: false },
+    enable: { type: "boolean", default: false },
   },
 });
 
@@ -51,9 +54,10 @@ try {
            password_hash = EXCLUDED.password_hash,
            is_platform_admin = users.is_platform_admin OR EXCLUDED.is_platform_admin,
            password_changed_at = now(),
+           disabled_at = CASE WHEN $5 THEN NULL ELSE users.disabled_at END,
            updated_at = now()
      RETURNING id`,
-    [email, values.name, await hashPassword(password), values["platform-admin"]],
+    [email, values.name, await hashPassword(password), values["platform-admin"], values.enable],
   );
   const userId = rows[0].id;
 

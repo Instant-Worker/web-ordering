@@ -257,7 +257,7 @@ export function CheckoutExperience() {
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
         <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
-        {guestPayment === "counter" || guestPayment === "bill" ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><p className="checkout-caption">{copy.priceRecheck}</p></>}
+        {guestPayment === "counter" || guestPayment === "bill" ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* The demo creates no payment, so it makes no promise about checking one. */}{tenant.preview ? null : <p className="checkout-caption">{copy.priceRecheck}</p>}</>}
       </section>
       {guestPayment === "counter" || guestPayment === "bill" ? <CounterCheckout payment={guestPayment} /> : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
