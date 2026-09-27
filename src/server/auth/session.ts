@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
+import { ensureSupportMembership } from "@/server/platform/support";
 import {
   getSessionUser,
   listMerchantAccess,
@@ -54,10 +55,26 @@ export interface MerchantContext {
   access: MerchantAccess;
 }
 
-/** The signed-in user and their access to the merchant in the URL. 404 when they have none, so slugs are not probed. */
-export async function requireMerchant(slug: string): Promise<MerchantContext> {
+/**
+ * The signed-in user and their access to the merchant in the URL. 404 when they have none, so slugs are
+ * not probed. A platform admin opening a merchant gets a support membership there on first visit, so
+ * what they change is attributed to them (ADR-033).
+ */
+export const requireMerchant = cache(async (slug: string): Promise<MerchantContext> => {
   const user = await requireUser();
-  const access = (await getMerchantAccess(user)).find((m) => m.merchantSlug === slug);
-  if (!access) notFound();
+  const found = (await getMerchantAccess(user)).find((m) => m.merchantSlug === slug);
+  if (!found) notFound();
+  let access = found;
+  if (access.viaPlatform && !access.membershipId) {
+    const membershipId = await ensureSupportMembership(getDb(), user.userId, access.merchantId);
+    access = { ...access, membershipId };
+  }
   return { user, access };
+});
+
+/** Use at the top of every platform console page and action. Other staff get a 404. */
+export async function requirePlatformAdmin(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!user.isPlatformAdmin) notFound();
+  return user;
 }

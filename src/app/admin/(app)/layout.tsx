@@ -16,6 +16,11 @@ export default async function AdminAppLayout({ children }: Readonly<{ children: 
           Servana Studio
         </a>
         <div className="admin-header-user">
+          {user.isPlatformAdmin && (
+            <a href="/admin/platform" className="admin-header-platform">
+              Konsol platform
+            </a>
+          )}
           <span>{user.fullName}</span>
           <form action={logout}>
             <button type="submit" className="admin-button admin-button-quiet">

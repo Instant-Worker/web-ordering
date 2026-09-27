@@ -1,0 +1,34 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { PASSWORD_MAX_LENGTH } from "@/server/auth/password";
+import { createSession } from "@/server/auth/service";
+import { requestMeta, setSessionCookie } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { PlatformError } from "@/server/platform/merchants";
+import { redeemPasswordReset } from "@/server/platform/people";
+import { trackServer } from "@/server/telemetry/posthog";
+
+export interface ResetState {
+  error?: string;
+}
+
+/** Sets the new password, signs the person out everywhere else, and signs them in here. */
+export async function resetPasswordAction(token: string, _state: ResetState, formData: FormData): Promise<ResetState> {
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  if (password.length > PASSWORD_MAX_LENGTH) return { error: "Password terlalu panjang." };
+  if (password !== confirm) return { error: "Kedua password belum sama." };
+  const db = getDb();
+  let result;
+  try {
+    result = await redeemPasswordReset(db, token, password);
+  } catch (error) {
+    if (error instanceof PlatformError) return { error: error.message };
+    throw error;
+  }
+  const session = await createSession(db, result.userId, await requestMeta());
+  await setSessionCookie(session.token, session.expiresAt);
+  trackServer("studio.password_reset_used", {}, { distinctId: result.userId });
+  redirect("/admin");
+}

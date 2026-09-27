@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import { hashPassword } from "@/server/auth/password";
 import { normalizeEmail } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
@@ -50,63 +50,85 @@ async function createInTransaction(
     const existing = await trx.selectFrom("users").select("id").where("email", "=", email).executeTakeFirst();
     if (existing) return { ok: false, reason: "email_taken" } as const;
 
-    const base = slugify(input.businessName);
-    const taken = await trx
-      .selectFrom("merchants")
-      .select("slug")
-      .where((eb) => eb.or([eb("slug", "=", base), eb("slug", "like", `${base}-%`)]))
-      .execute();
-    const slug = firstFreeSlug(base, new Set(taken.map((row) => row.slug)));
-
     const user = await trx
       .insertInto("users")
       .values({ email, full_name: input.fullName, password_hash: passwordHash, password_changed_at: new Date() })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const merchant = await trx
-      .insertInto("merchants")
-      .values({ name: input.businessName, slug })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await trx.insertInto("merchant_settings").values({ merchant_id: merchant.id }).execute();
-
-    const role = await trx
-      .insertInto("roles")
-      .values({ merchant_id: merchant.id, name: "Owner", is_system: true })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    const permissions = await trx.selectFrom("permissions").select("code").execute();
-    if (permissions.length > 0) {
-      await trx
-        .insertInto("role_permissions")
-        .values(permissions.map((p) => ({ role_id: role.id, permission_code: p.code })))
-        .execute();
-    }
+    const merchant = await seedMerchant(trx, { name: input.businessName, slug: await freeSlug(trx, slugify(input.businessName)) });
     await trx
       .insertInto("memberships")
-      .values({ user_id: user.id, merchant_id: merchant.id, role_id: role.id, status: "active" })
+      .values({ user_id: user.id, merchant_id: merchant.merchantId, role_id: merchant.ownerRoleId, status: "active" })
       .execute();
-    await addStarterRoles(trx, merchant.id);
-
-    const store = await trx
-      .insertInto("stores")
-      .values({ merchant_id: merchant.id, code: "UTAMA", name: input.businessName })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await trx
-      .insertInto("store_channels")
-      .values([
-        { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-        { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
-      ])
-      .execute();
-
-    // QRIS is on from the start; the payment gateway integration is connected later. The store has no
-    // list of its own, so it follows the merchant: a method turned on later (cash) works there at once.
-    await trx.insertInto("merchant_payment_methods").values({ merchant_id: merchant.id, payment_method_code: "qris" }).execute();
-
-    return { ok: true, userId: user.id, merchantId: merchant.id, merchantSlug: slug } as const;
+    return { ok: true, userId: user.id, merchantId: merchant.merchantId, merchantSlug: merchant.slug } as const;
   });
+}
+
+/** The first free slug of `base`, `base-2`, `base-3`… at the time of reading. */
+export async function freeSlug(trx: Transaction<DB>, base: string): Promise<string> {
+  const taken = await trx
+    .selectFrom("merchants")
+    .select("slug")
+    .where((eb) => eb.or([eb("slug", "=", base), eb("slug", "like", `${base}-%`)]))
+    .execute();
+  return firstFreeSlug(base, new Set(taken.map((row) => row.slug)));
+}
+
+export interface SeededMerchant {
+  merchantId: string;
+  slug: string;
+  ownerRoleId: string;
+  storeId: string;
+}
+
+/**
+ * A merchant with everything it needs to take a first order: default settings, an Owner role with every
+ * permission plus the starting staff roles, one store with dine-in (table QR) and takeaway, and QRIS.
+ * Used by sign-up and by a platform admin adding a merchant for a client. Nobody is a member yet.
+ */
+export async function seedMerchant(
+  trx: Transaction<DB>,
+  input: { name: string; slug: string; storeName?: string; storeCode?: string },
+): Promise<SeededMerchant> {
+  const merchant = await trx
+    .insertInto("merchants")
+    .values({ name: input.name, slug: input.slug })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await trx.insertInto("merchant_settings").values({ merchant_id: merchant.id }).execute();
+
+  const role = await trx
+    .insertInto("roles")
+    .values({ merchant_id: merchant.id, name: "Owner", is_system: true })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const permissions = await trx.selectFrom("permissions").select("code").execute();
+  if (permissions.length > 0) {
+    await trx
+      .insertInto("role_permissions")
+      .values(permissions.map((p) => ({ role_id: role.id, permission_code: p.code })))
+      .execute();
+  }
+  await addStarterRoles(trx, merchant.id);
+
+  const store = await trx
+    .insertInto("stores")
+    .values({ merchant_id: merchant.id, code: input.storeCode ?? "UTAMA", name: input.storeName ?? input.name })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await trx
+    .insertInto("store_channels")
+    .values([
+      { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
+      { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
+    ])
+    .execute();
+
+  // QRIS is on from the start; the payment gateway integration is connected later. The store has no
+  // list of its own, so it follows the merchant: a method turned on later (cash) works there at once.
+  await trx.insertInto("merchant_payment_methods").values({ merchant_id: merchant.id, payment_method_code: "qris" }).execute();
+
+  return { merchantId: merchant.id, slug: input.slug, ownerRoleId: role.id, storeId: store.id };
 }
 
 export interface SetupProgress {

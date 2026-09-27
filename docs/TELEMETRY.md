@@ -122,6 +122,10 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
 | `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | An AI-read menu was saved. |
+| `studio.platform_action` | `action` (a `platform_audit_log` action, such as `merchant_created`) | A platform admin changed something in the platform console. |
+| `studio.platform_action_rejected` | `action` | The platform console refused a change for bad input or a platform rule. |
+| `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
+| `studio.password_reset_used` | none | Someone set a new password with a link from a platform admin. |
 
 Studio form actions, each sent as `studio.<action>`:
 

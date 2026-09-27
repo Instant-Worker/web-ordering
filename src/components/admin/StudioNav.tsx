@@ -1,19 +1,23 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   Boxes,
+  Building2,
   LayoutGrid,
   Palette,
   Percent,
   QrCode,
   Receipt,
+  ShieldCheck,
   Rocket,
   SlidersHorizontal,
   Store,
   UserCog,
+  UserSearch,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -33,6 +37,10 @@ const ICONS = {
   receipt: Receipt,
   home: LayoutGrid,
   crm: Users,
+  merchants: Building2,
+  admins: ShieldCheck,
+  people: UserSearch,
+  activity: Activity,
 } as const;
 
 export interface StudioNavItem {
@@ -47,13 +55,23 @@ export function StudioNav({
   logoUrl,
   roleName,
   items,
+  switcher,
+  label = "Bagian Studio",
 }: {
   merchantName: string;
   logoUrl: string | null;
   roleName: string;
   items: StudioNavItem[];
+  /** Shown under the merchant's name: the merchant and store switcher. */
+  switcher?: ReactNode;
+  label?: string;
 }) {
   const pathname = usePathname();
+  // The longest item address the page sits under is current, so a section home such as
+  // /admin/platform is not also current on /admin/platform/admins.
+  const currentHref = items
+    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   const listRef = useRef<HTMLUListElement>(null);
   // On a phone the sections are one scrolling row; bring the current one into view after each navigation.
   useEffect(() => {
@@ -71,7 +89,7 @@ export function StudioNav({
     });
   }, [pathname]);
   return (
-    <nav className="studio-nav" aria-label="Bagian Studio">
+    <nav className="studio-nav" aria-label={label}>
       <div className="studio-nav-merchant" data-logo={Boolean(logoUrl)}>
         {logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -86,11 +104,11 @@ export function StudioNav({
           <span>{roleName}</span>
         </span>
       </div>
+      {switcher}
       <ul ref={listRef}>
         {items.map((item) => {
           const Icon = ICONS[item.icon];
-          const current =
-            pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const current = item.href === currentHref;
           return (
             <li key={item.href}>
               <Link

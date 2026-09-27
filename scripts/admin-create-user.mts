@@ -60,6 +60,14 @@ try {
     [email, values.name, await hashPassword(password), values["platform-admin"], values.enable],
   );
   const userId = rows[0].id;
+  if (values["platform-admin"]) {
+    // The platform console lists who became an admin and how; a script has no signed-in actor (ADR-033).
+    await client.query(
+      `INSERT INTO platform_audit_log (actor_user_id, action, target_user_id, detail)
+       VALUES (NULL, 'platform_admin_granted', $1, '{"via":"admin:create-user"}')`,
+      [userId],
+    );
+  }
 
   if (values.merchant) {
     const role = await client.query<{ merchant_id: string; role_id: string }>(

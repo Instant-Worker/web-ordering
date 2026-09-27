@@ -113,6 +113,12 @@ export type EventCatalog = {
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   "studio.invite_accepted": { new_account: boolean };
+  /** A platform admin changed something in the platform console (ADR-033). `action` is a platform audit action. */
+  "studio.platform_action": { action: string };
+  /** The platform console refused a change: bad input or a platform rule. The message is not sent. */
+  "studio.platform_action_rejected": { action: string };
+  "studio.platform_admin_joined": { new_account: boolean };
+  "studio.password_reset_used": Record<string, never>;
 } & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents;
 
 /** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */
