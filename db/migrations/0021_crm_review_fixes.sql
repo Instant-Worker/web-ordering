@@ -176,6 +176,7 @@ FROM (
 ) d
 WHERE p.id = d.id AND d.n > 1;
 CREATE UNIQUE INDEX printers_active_name_uq ON printers (store_id, lower(btrim(name))) WHERE is_active;
+
 -- Counter API review follow-ups (PR #21)
 --
 -- An order is priced again after a void or a discount. It now reprices from what it was sold with,
