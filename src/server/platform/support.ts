@@ -100,6 +100,7 @@ async function ensureIn(trx: Transaction<DB>, userId: string, merchantId: string
     existing.id,
     { status: existing.status, is_platform_support: false },
     { status: "active", is_platform_support: true },
+    "console",
   );
   await platformAudit(trx, userId, { action: "merchant_opened", merchantId, detail: { from: `staff_${existing.status}`, to: "support" } }, now);
   return existing.id;

@@ -20,6 +20,7 @@ const staff = await import("@/server/staff/staff");
 const config = await import("@/server/stores/config");
 const counter = await import("@/server/counter/auth");
 const access = await import("@/server/stores/access");
+const prices = await import("@/server/menu/store-prices");
 
 describe("platform console input", () => {
   it("cleans a new merchant and defaults the first store", () => {
@@ -613,19 +614,29 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     expect(row).toEqual({ status: "active", is_platform_support: true, name: tomiStaff.roleName });
     const merchantLog = await db
       .selectFrom("settings_audit_log")
-      .select(["changed_by", "old_value", "new_value"])
+      .select(["changed_by", "changed_via", "old_value", "new_value"])
       .where("table_name", "=", "memberships")
       .where("record_id", "=", membershipId!)
       .orderBy("id", "desc")
       .executeTakeFirstOrThrow();
     expect(merchantLog).toEqual({
       changed_by: membershipId,
+      changed_via: "console",
       old_value: { status: "disabled", is_platform_support: false },
       new_value: { status: "active", is_platform_support: true },
     });
     // The merchant's store list stays too, but does not limit support access.
     expect(await db.selectFrom("membership_stores").select("store_id").where("membership_id", "=", membershipId!).execute()).toEqual([{ store_id: nostro.storeId }]);
     expect(await access.accessibleStoreIds(db, nostro.merchantId, membershipId!)).toBeNull();
+    const dish = await db
+      .insertInto("dishes")
+      .values({ merchant_id: nostro.merchantId, name: "Es Kopi Susu", base_price: 25_000 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const priced = await prices.getDishStorePrices(db, nostro.merchantId, dish.id, membershipId!);
+    const everyStore = await prices.getDishStorePrices(db, nostro.merchantId, dish.id, null);
+    expect(new Set(priced.map((p) => p.storeId))).toEqual(new Set(everyStore.map((p) => p.storeId)));
+    expect(new Set(everyStore.map((p) => p.storeId)).size).toBeGreaterThan(1);
     expect((await staff.listStaff(db, nostro.merchantId)).map((m) => m.email)).not.toContain("tomi@servana.test");
     expect((await platformLog("merchant_opened")).find((e) => e.actor_user_id === tomi)?.detail).toEqual({ from: "staff_disabled", to: "support" });
 
