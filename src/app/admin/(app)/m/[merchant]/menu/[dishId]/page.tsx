@@ -27,6 +27,11 @@ import { PHOTOS_PER_DISH } from "@/server/menu/photo";
 import { listDishPhotos, type DishPhoto } from "@/server/menu/photos";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { HoursEditor } from "@/components/admin/HoursEditor";
+import { OptionRowsField } from "@/components/admin/OptionRowsField";
+import { SelectionRuleFields } from "@/components/admin/SelectionRuleFields";
+import { describeRange, priceRange } from "@/lib/menu/selection-rule";
+import { dishStockByStore } from "@/server/menu/stock";
+import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { saveScheduleAction } from "../highlights/actions";
@@ -60,15 +65,10 @@ interface Permissions {
 /** Plain digits so the field round-trips through parseRupiah; the formatted amount is shown beside it. */
 const priceValue = (rupiah: number) => String(rupiah);
 
-function selectionRule(group: CustomizationGroup): string {
-  if (group.minSelect === 0)
-    return group.maxSelect === 1
-      ? "Opsional, pilih 1"
-      : `Opsional, sampai ${group.maxSelect}`;
-  if (group.minSelect === group.maxSelect)
-    return `Wajib pilih ${group.minSelect}`;
-  return `Pilih ${group.minSelect} sampai ${group.maxSelect}`;
-}
+const selectionRule = (group: CustomizationGroup) => describeRange(group.minSelect, group.maxSelect);
+
+const extraPrice = (delta: number) =>
+  delta === 0 ? "gratis" : `${delta > 0 ? "+" : "−"}${formatIdr(Math.abs(delta))}`;
 
 function OptionRow({
   slug,
@@ -94,21 +94,19 @@ function OptionRow({
           )}
           <span className="admin-muted">
             {" "}
-            ·{" "}
-            {option.priceDelta === 0
-              ? "tanpa tambahan"
-              : `${option.priceDelta > 0 ? "+" : "−"}${formatIdr(Math.abs(option.priceDelta))}`}
-            {option.isDefault && " · bawaan"}
+            · {extraPrice(option.priceDelta)}
+            {option.isDefault && " · langsung terpilih"}
+            {option.maxQty > 1 && ` · bisa sampai ${option.maxQty}×`}
           </span>
         </span>
-        <Link
-          href={`/admin/m/${slug}/menu/${option.childDishId}`}
-          className="admin-link"
-        >
-          {option.childGroupCount > 0
-            ? `Atur ${option.childGroupCount} grup di dalam ${label}`
-            : `Tambah tingkat di dalam ${label}`}
-        </Link>
+        {option.childGroupCount > 0 && (
+          <Link
+            href={`/admin/m/${slug}/menu/${option.childDishId}`}
+            className="admin-link"
+          >
+            Atur {option.childGroupCount} grup di dalam {label}
+          </Link>
+        )}
       </div>
       {permissions.canWrite && (
         <details className="admin-details">
@@ -126,25 +124,42 @@ function OptionRow({
               defaultValue={priceValue(option.priceDelta)}
               readOnly={!permissions.canPrice}
             />
-            <label htmlFor={`qty-${option.id}`}>Jumlah maksimal</label>
+            <label htmlFor={`qty-${option.id}`}>
+              Boleh diambil berapa kali
+            </label>
             <input
               id={`qty-${option.id}`}
               name="maxQty"
               inputMode="numeric"
               defaultValue={option.maxQty}
+              aria-describedby={`qty-hint-${option.id}`}
             />
+            <p id={`qty-hint-${option.id}`} className="admin-muted admin-span">
+              Biarkan 1. Isi lebih dari 1 untuk pilihan seperti extra shot yang
+              bisa diambil dobel.
+            </p>
             <label className="admin-check admin-span">
               <input
                 type="checkbox"
                 name="isDefault"
                 defaultChecked={option.isDefault}
               />{" "}
-              Terpilih otomatis
+              Langsung terpilih saat tamu membuka menu ini
             </label>
             <div className="admin-span">
               <SubmitButton variant="quiet">Simpan pilihan</SubmitButton>
             </div>
           </ActionForm>
+          {option.childGroupCount === 0 && (
+            <p className="admin-muted">
+              Pilihan ini butuh pilihan lagi, misalnya ukuran di dalam minuman
+              paket?{" "}
+              <Link href={`/admin/m/${slug}/menu/${option.childDishId}`}>
+                Atur pilihan di dalam {label}
+              </Link>
+              .
+            </p>
+          )}
           <div className="admin-actions">
             <ActionForm
               action={moveOptionAction.bind(null, slug)}
@@ -276,38 +291,15 @@ function GroupCard({
             >
               <input type="hidden" name="groupId" value={group.id} />
               <label htmlFor={`new-option-name-${group.id}`}>
-                Pilihan baru
+                Nama pilihan
               </label>
               <input
                 id={`new-option-name-${group.id}`}
                 name="newName"
                 maxLength={120}
                 autoComplete="off"
-                aria-describedby={`new-option-hint-${group.id}`}
+                placeholder="Contoh: Extra shot"
               />
-              <label htmlFor={`existing-${group.id}`}>
-                atau dish yang sudah ada
-              </label>
-              <select
-                id={`existing-${group.id}`}
-                name="childDishId"
-                defaultValue=""
-              >
-                <option value="">Tidak</option>
-                {available.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.kind === "item" ? " (menu utama)" : ""}
-                  </option>
-                ))}
-              </select>
-              <p
-                id={`new-option-hint-${group.id}`}
-                className="admin-muted admin-span"
-              >
-                Pilih dish yang sudah ada untuk paket, misalnya minuman di dalam
-                bundle. Pilihan baru cocok untuk ukuran atau level gula.
-              </p>
               <label htmlFor={`new-option-delta-${group.id}`}>
                 Tambahan harga (Rp)
               </label>
@@ -315,21 +307,40 @@ function GroupCard({
                 id={`new-option-delta-${group.id}`}
                 name="priceDelta"
                 inputMode="numeric"
-                defaultValue="0"
+                placeholder="0 = gratis"
                 readOnly={!permissions.canPrice}
               />
-              <label htmlFor={`new-option-qty-${group.id}`}>
-                Jumlah maksimal
-              </label>
-              <input
-                id={`new-option-qty-${group.id}`}
-                name="maxQty"
-                inputMode="numeric"
-                defaultValue="1"
-              />
+              <input type="hidden" name="maxQty" value="1" />
               <label className="admin-check admin-span">
-                <input type="checkbox" name="isDefault" /> Terpilih otomatis
+                <input type="checkbox" name="isDefault" /> Langsung terpilih
+                saat tamu membuka menu ini
               </label>
+              {available.length > 0 && (
+                <details className="admin-details admin-span">
+                  <summary>Pakai menu yang sudah ada (untuk paket)</summary>
+                  <label htmlFor={`existing-${group.id}`}>
+                    Menu yang sudah ada
+                  </label>
+                  <select
+                    id={`existing-${group.id}`}
+                    name="childDishId"
+                    defaultValue=""
+                    aria-describedby={`new-option-hint-${group.id}`}
+                  >
+                    <option value="">Tidak</option>
+                    {available.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.kind === "item" ? " (menu utama)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p id={`new-option-hint-${group.id}`} className="admin-muted">
+                    Untuk paket, misalnya memilih minuman di dalam bundle. Stok
+                    dan kode POS ikut menu itu. Kosongkan nama pilihan di atas.
+                  </p>
+                </details>
+              )}
               <div className="admin-span">
                 <SubmitButton variant="quiet">Tambah pilihan</SubmitButton>
               </div>
@@ -342,7 +353,11 @@ function GroupCard({
               className="admin-form admin-form-grid"
             >
               <input type="hidden" name="groupId" value={group.id} />
-              <GroupFields idPrefix={group.id} group={group} />
+              <GroupFields
+                key={`${group.minSelect}-${group.maxSelect}`}
+                idPrefix={group.id}
+                group={group}
+              />
               <div className="admin-span">
                 <SubmitButton variant="quiet">Simpan grup</SubmitButton>
               </div>
@@ -378,21 +393,11 @@ function GroupFields({
         required
         maxLength={120}
         autoComplete="off"
-        placeholder={group ? undefined : "Ukuran"}
+        placeholder={group ? undefined : "Contoh: Level gula"}
       />
-      <label htmlFor={`${idPrefix}-min`}>Minimal dipilih</label>
-      <input
-        id={`${idPrefix}-min`}
-        name="minSelect"
-        inputMode="numeric"
-        defaultValue={group?.minSelect ?? 0}
-      />
-      <label htmlFor={`${idPrefix}-max`}>Maksimal dipilih</label>
-      <input
-        id={`${idPrefix}-max`}
-        name="maxSelect"
-        inputMode="numeric"
-        defaultValue={group?.maxSelect ?? 1}
+      <SelectionRuleFields
+        min={group?.minSelect ?? 1}
+        max={group?.maxSelect ?? 1}
       />
     </>
   );
@@ -656,16 +661,23 @@ export default async function DishPage({
       accessibleStoreIds(db, access.merchantId, access.membershipId),
     ]);
   if (!dish) notFound();
-  const schedule =
+  const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
+  const canStock = hasPermission(access, "stock.manage");
+  const [schedule, stock] = await Promise.all([
     dish.kind === "item"
-      ? await getSchedule(db, access.merchantId, { dishId: dish.id }, null)
-      : null;
+      ? getSchedule(db, access.merchantId, { dishId: dish.id }, null)
+      : null,
+    dish.kind === "item" && dish.trackStock
+      ? dishStockByStore(db, actor, dish.id)
+      : [],
+  ]);
   const permissions = {
     canWrite: hasPermission(access, "menu.write"),
     canPrice: hasPermission(access, "menu.price"),
   };
   const disabled = !permissions.canWrite;
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
+  const guestPrice = priceRange(dish.basePrice, dish.groups);
 
   return (
     <>
@@ -689,9 +701,18 @@ export default async function DishPage({
           ))}
         </p>
       )}
+      {dish.kind === "item" && (
+        <nav aria-label="Bagian halaman" className="studio-dish-steps">
+          <a href="#details-title">1. Info &amp; harga</a>
+          <a href="#photos-title">2. Foto</a>
+          <a href="#groups-title">3. Pilihan tamu</a>
+          <a href="#store-prices-title">4. Harga per toko</a>
+          <a href="#stock-title">5. Stok</a>
+        </nav>
+      )}
 
       <section aria-labelledby="details-title" className="admin-panel">
-        <h2 id="details-title">Detail</h2>
+        <h2 id="details-title">Info &amp; harga</h2>
         <ActionForm
           action={updateDishAction.bind(null, slug, dish.id)}
           className="admin-form admin-form-grid"
@@ -712,6 +733,7 @@ export default async function DishPage({
               defaultValue={dish.description ?? ""}
               rows={3}
               maxLength={1000}
+              placeholder="Opsional. Contoh: espresso, susu segar, gula aren."
             />
             {aiEnabled && permissions.canWrite && (
               <AiDescribeButton
@@ -719,52 +741,25 @@ export default async function DishPage({
                 textareaId="dish-description"
               />
             )}
-            <label htmlFor="dish-price">Harga dasar (Rp)</label>
+            <label htmlFor="dish-price">
+              {dish.kind === "item" ? "Harga jual (Rp)" : "Harga sendiri (Rp)"}
+            </label>
             <input
               id="dish-price"
               name="basePrice"
               inputMode="numeric"
               defaultValue={priceValue(dish.basePrice)}
               readOnly={!permissions.canPrice}
+              aria-describedby="dish-price-hint"
             />
-            <label htmlFor="dish-sku">SKU</label>
-            <input
-              id="dish-sku"
-              name="sku"
-              defaultValue={dish.sku ?? ""}
-              maxLength={64}
-            />
-            <label htmlFor="dish-plu">PLU</label>
-            <input
-              id="dish-plu"
-              name="plu"
-              defaultValue={dish.plu ?? ""}
-              maxLength={64}
-            />
-            <fieldset className="admin-span">
-              <legend>Jenis</legend>
-              <label className="admin-check">
-                <input
-                  type="radio"
-                  name="kind"
-                  value="item"
-                  defaultChecked={dish.kind === "item"}
-                />{" "}
-                Menu utama, tampil di kategori
-              </label>
-              <label className="admin-check">
-                <input
-                  type="radio"
-                  name="kind"
-                  value="modifier"
-                  defaultChecked={dish.kind === "modifier"}
-                />{" "}
-                Hanya pilihan kustomisasi
-              </label>
-            </fieldset>
+            <p id="dish-price-hint" className="admin-muted admin-span">
+              {dish.kind === "item"
+                ? "Harga sebelum pilihan tambahan, sama di semua toko. Harga khusus per toko atau per cara pesan diatur di bagian Harga per toko."
+                : "Dipakai kalau menu ini juga dijual sendiri. Sebagai pilihan, tamu membayar tambahan harga yang diatur di grup."}
+            </p>
             {overview.categories.length > 0 && (
               <fieldset className="admin-span">
-                <legend>Kategori (untuk menu utama)</legend>
+                <legend>Tampil di kategori</legend>
                 {overview.categories.map((category) => (
                   <label key={category.id} className="admin-check">
                     <input
@@ -784,26 +779,67 @@ export default async function DishPage({
                 name="isActive"
                 defaultChecked={dish.isActive}
               />{" "}
-              Aktif di semua toko
+              Tampilkan di menu semua toko
             </label>
+            <details
+              className="admin-details admin-span studio-pos-codes"
+              open={Boolean(dish.sku || dish.plu) || undefined}
+            >
+              <summary>Kode kasir &amp; POS (PLU, SKU)</summary>
+              <p className="admin-muted">
+                Isi kalau toko memakai mesin kasir atau POS lain, misalnya ESB.
+                Kodenya harus sama persis dengan kode menu di POS itu supaya
+                pesanan masuk ke menu yang benar. Boleh dikosongkan.
+              </p>
+              <div className="admin-form-grid">
+                <label htmlFor="dish-plu">PLU (kode menu di POS)</label>
+                <input
+                  id="dish-plu"
+                  name="plu"
+                  defaultValue={dish.plu ?? ""}
+                  maxLength={64}
+                  autoComplete="off"
+                  placeholder="Contoh: KSU-001"
+                />
+                <label htmlFor="dish-sku">SKU (kode barang, opsional)</label>
+                <input
+                  id="dish-sku"
+                  name="sku"
+                  defaultValue={dish.sku ?? ""}
+                  maxLength={64}
+                  autoComplete="off"
+                />
+              </div>
+              <fieldset>
+                <legend>Menu ini dijual sebagai</legend>
+                <label className="admin-check">
+                  <input
+                    type="radio"
+                    name="kind"
+                    value="item"
+                    defaultChecked={dish.kind === "item"}
+                  />{" "}
+                  Menu sendiri, tampil di kategori
+                </label>
+                <label className="admin-check">
+                  <input
+                    type="radio"
+                    name="kind"
+                    value="modifier"
+                    defaultChecked={dish.kind === "modifier"}
+                  />{" "}
+                  Hanya pilihan di menu lain, misalnya topping
+                </label>
+              </fieldset>
+            </details>
             {permissions.canWrite && (
               <div className="admin-span">
-                <SubmitButton>Simpan detail</SubmitButton>
+                <SubmitButton>Simpan info &amp; harga</SubmitButton>
               </div>
             )}
           </fieldset>
         </ActionForm>
       </section>
-
-      <StorePrices
-        slug={slug}
-        dishId={dish.id}
-        basePrice={dish.basePrice}
-        showPrice={dish.kind === "item"}
-        rows={storePrices}
-        canPrice={permissions.canPrice}
-        canAvailability={hasPermission(access, "menu.availability")}
-      />
 
       <Photos
         slug={slug}
@@ -814,36 +850,24 @@ export default async function DishPage({
         uploadEnabled={getObjectStorage() !== null}
       />
 
-      {schedule && (
-        <section aria-labelledby="schedule-title" className="admin-panel">
-          <h2 id="schedule-title">Jadwal tersedia</h2>
-          <p className="admin-muted">
-            Di luar jadwal, dish ini tampil tapi tidak bisa dipesan. Jadwal per
-            toko dan jadwal kategori diatur di{" "}
-            <Link href={`/admin/m/${slug}/menu/highlights`}>
-              Unggulan &amp; jadwal
-            </Link>
-            .
-          </p>
-          <HoursEditor
-            key={JSON.stringify(schedule.ranges)}
-            action={saveScheduleAction.bind(null, slug)}
-            fields={{ dishId: dish.id, storeId: "" }}
-            initial={schedule.ranges}
-            disabled={!permissions.canWrite || restricted !== null}
-            label={`Jadwal ${dish.name}`}
-            emptyText="Tanpa jadwal: dish ini selalu bisa dipesan selama toko buka."
-            saveLabel="Simpan jadwal"
-          />
-        </section>
-      )}
-
       <section aria-labelledby="groups-title">
-        <h2 id="groups-title">Kustomisasi</h2>
+        <h2 id="groups-title">Pilihan tamu</h2>
         <p className="admin-muted">
-          Setiap pilihan bisa punya grup kustomisasi sendiri. Buka pilihannya
-          untuk menambah tingkat berikutnya.
+          Pilihan yang tamu ambil saat memesan menu ini, dikelompokkan per grup.
+          Contoh: grup Level gula yang wajib dipilih satu, dan grup Topping yang
+          boleh dilewati, paling banyak dua.
         </p>
+        {dish.groups.length > 0 && (
+          <p className="studio-price-range" role="note">
+            Tamu membayar{" "}
+            <strong>
+              {guestPrice.min === guestPrice.max
+                ? formatIdr(guestPrice.min)
+                : `${formatIdr(guestPrice.min)} sampai ${formatIdr(guestPrice.max)}`}
+            </strong>{" "}
+            per porsi, tergantung pilihannya.
+          </p>
+        )}
         {dish.groups.map((group, index) => (
           <GroupCard
             key={group.id}
@@ -862,21 +886,119 @@ export default async function DishPage({
           />
         )}
         {permissions.canWrite && (
-          <details className="admin-details" open={dish.groups.length === 0}>
-            <summary>Tambah grup kustomisasi</summary>
+          <details className="admin-details studio-new-group" open={dish.groups.length === 0}>
+            <summary>Tambah grup pilihan</summary>
             <ActionForm
               action={createGroupAction.bind(null, slug, dish.id)}
               resetOnSave
               className="admin-form admin-form-grid"
             >
               <GroupFields idPrefix="new-group" />
+              <OptionRowsField canPrice={permissions.canPrice} />
               <div className="admin-span">
-                <SubmitButton variant="quiet">Tambah grup</SubmitButton>
+                <SubmitButton>Simpan grup dan pilihannya</SubmitButton>
               </div>
             </ActionForm>
           </details>
         )}
       </section>
+
+      <StorePrices
+        slug={slug}
+        dishId={dish.id}
+        basePrice={dish.basePrice}
+        showPrice={dish.kind === "item"}
+        rows={storePrices}
+        canPrice={permissions.canPrice}
+        canAvailability={hasPermission(access, "menu.availability")}
+      />
+
+      {dish.kind === "item" && (
+        <section aria-labelledby="stock-title" className="admin-panel">
+          <h2 id="stock-title">Stok</h2>
+          <p className="admin-muted">
+            Nyalakan untuk menu yang dijual per buah, misalnya minuman kaleng atau
+            roti. Setiap penjualan mengurangi stok, dan menu tampil habis saat stok
+            0. Menu yang dibuat saat dipesan, seperti kopi, biasanya tidak perlu.
+          </p>
+          {canStock ? (
+            <ActionForm
+              action={setTrackStockAction.bind(null, slug, dish.id)}
+              className="admin-form"
+            >
+              <label className="studio-switch">
+                <input
+                  type="checkbox"
+                  name="trackStock"
+                  defaultChecked={dish.trackStock}
+                />
+                <span className="studio-switch-track" aria-hidden="true" />
+                <span>
+                  Hitung stok {dish.name}
+                  <span className="studio-switch-help">
+                    Stok awal 0. Setelah menyala, catat stok masuk di halaman Stok.
+                  </span>
+                </span>
+              </label>
+              <div>
+                <SubmitButton variant="quiet">Simpan</SubmitButton>
+              </div>
+            </ActionForm>
+          ) : (
+            <p className="admin-muted">
+              {dish.trackStock ? "Stok dihitung." : "Stok tidak dihitung."}
+            </p>
+          )}
+          {dish.trackStock && stock.length > 0 && (
+            <ul className="studio-stock-mini">
+              {stock.map((row) => (
+                <li key={row.storeId}>
+                  <span>{row.storeName}</span>
+                  <strong data-state={row.state}>
+                    {row.qtyOnHand.toLocaleString("id-ID")} tersisa
+                  </strong>
+                  {canStock && (
+                    <Link href={`/admin/m/${slug}/stock?store=${row.storeId}`}>
+                      Catat stok
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {schedule && (
+        <details className="admin-panel studio-schedule">
+          <summary>
+            <h2 id="schedule-title">Jadwal tersedia (opsional)</h2>
+            <span className="admin-muted">
+              {schedule.ranges.length === 0
+                ? "Selalu bisa dipesan selama toko buka"
+                : "Hanya bisa dipesan di jam tertentu"}
+            </span>
+          </summary>
+          <p className="admin-muted">
+            Di luar jadwal, dish ini tampil tapi tidak bisa dipesan. Jadwal per
+            toko dan jadwal kategori diatur di{" "}
+            <Link href={`/admin/m/${slug}/menu/highlights`}>
+              Unggulan &amp; jadwal
+            </Link>
+            .
+          </p>
+          <HoursEditor
+            key={JSON.stringify(schedule.ranges)}
+            action={saveScheduleAction.bind(null, slug)}
+            fields={{ dishId: dish.id, storeId: "" }}
+            initial={schedule.ranges}
+            disabled={!permissions.canWrite || restricted !== null}
+            label={`Jadwal ${dish.name}`}
+            emptyText="Tanpa jadwal: dish ini selalu bisa dipesan selama toko buka."
+            saveLabel="Simpan jadwal"
+          />
+        </details>
+      )}
 
       {permissions.canWrite && (
         <section aria-labelledby="danger-title" className="admin-panel">

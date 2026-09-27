@@ -7,6 +7,7 @@ import {
   resolveSelectedModifierOptions,
   validateModifierSelections,
 } from "@/lib/ordering/cart";
+import { guestRuleHint } from "@/lib/menu/selection-rule";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import type { MenuItem, MenuSnapshot } from "@/types/ordering";
@@ -152,7 +153,7 @@ export function ItemSheet({
                 <div className="modifier-group__heading">
                   <div>
                     <legend>{modifierGroup.name}</legend>
-                    <p>{modifierGroup.helperText}</p>
+                    <p>{modifierGroup.helperText || guestRuleHint(modifierGroup.minSelections, modifierGroup.maxSelections, copy)}</p>
                   </div>
                   {modifierGroup.minSelections > 0 ? (
                     <span className={completed ? "status-chip status-chip--complete" : "status-chip"}>

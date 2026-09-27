@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { describeRange, guestRuleHint, priceRange, rangeFromRule, ruleFromRange } from "@/lib/menu/selection-rule";
+
+const copy = {
+  chooseOne: "Pilih 1",
+  chooseExactly: (n: number) => `Pilih ${n}`,
+  chooseBetween: (a: number, b: number) => `Pilih ${a} sampai ${b}`,
+  chooseAtMost: (n: number) => `Pilih maksimal ${n}`,
+};
+
+describe("customization selection rule", () => {
+  it("turns the two Studio questions into min/max", () => {
+    expect(rangeFromRule({ required: true, multiple: false, atLeast: 5, atMost: 9 })).toEqual({ min: 1, max: 1 });
+    expect(rangeFromRule({ required: false, multiple: false, atLeast: 1, atMost: 2 })).toEqual({ min: 0, max: 1 });
+    expect(rangeFromRule({ required: false, multiple: true, atLeast: 3, atMost: 2 })).toEqual({ min: 0, max: 2 });
+    expect(rangeFromRule({ required: true, multiple: true, atLeast: 2, atMost: 3 })).toEqual({ min: 2, max: 3 });
+  });
+
+  it("pulls counts that make no sense back into range", () => {
+    // "Several" means at least two may be picked; the fewest required never exceeds the most allowed.
+    expect(rangeFromRule({ required: true, multiple: true, atLeast: 9, atMost: 1 })).toEqual({ min: 2, max: 2 });
+    expect(rangeFromRule({ required: true, multiple: true, atLeast: 0, atMost: 4 })).toEqual({ min: 1, max: 4 });
+    expect(rangeFromRule({ required: false, multiple: true, atLeast: 1, atMost: 500 })).toEqual({ min: 0, max: 50 });
+    expect(rangeFromRule({ required: false, multiple: true, atLeast: 1, atMost: Number.NaN })).toEqual({ min: 0, max: 2 });
+  });
+
+  it("reads a stored min/max back into the same answers", () => {
+    for (const [min, max] of [[0, 1], [1, 1], [0, 3], [1, 3], [2, 2], [2, 5]]) {
+      expect(rangeFromRule(ruleFromRange(min, max))).toEqual({ min, max });
+    }
+  });
+
+  it("says the rule in words for Studio and for guests", () => {
+    expect(describeRange(1, 1)).toBe("Wajib, pilih 1");
+    expect(describeRange(0, 1)).toBe("Opsional, boleh pilih 1");
+    expect(describeRange(0, 2)).toBe("Opsional, boleh pilih sampai 2");
+    expect(describeRange(2, 2)).toBe("Wajib, pilih 2");
+    expect(describeRange(1, 3)).toBe("Wajib, pilih 1 sampai 3");
+    expect(guestRuleHint(1, 1, copy)).toBe("Pilih 1");
+    expect(guestRuleHint(0, 1, copy)).toBe("Pilih 1");
+    expect(guestRuleHint(0, 2, copy)).toBe("Pilih maksimal 2");
+    expect(guestRuleHint(2, 2, copy)).toBe("Pilih 2");
+    expect(guestRuleHint(1, 3, copy)).toBe("Pilih 1 sampai 3");
+  });
+});
+
+describe("guest price range", () => {
+  const sugar = { minSelect: 1, maxSelect: 1, options: [{ priceDelta: 0 }, { priceDelta: 0 }, { priceDelta: 0 }] };
+  const topping = { minSelect: 0, maxSelect: 2, options: [{ priceDelta: 6_000 }, { priceDelta: 8_000 }, { priceDelta: 5_000 }] };
+
+  it("is the base price when there are no choices", () => {
+    expect(priceRange(22_000, [])).toEqual({ min: 22_000, max: 22_000 });
+  });
+
+  it("adds optional extras only to the dearest price, up to the group's limit", () => {
+    expect(priceRange(22_000, [sugar, topping])).toEqual({ min: 22_000, max: 36_000 });
+  });
+
+  it("always counts the required picks, cheapest for the low end and dearest for the high end", () => {
+    const size = { minSelect: 1, maxSelect: 1, options: [{ priceDelta: 0 }, { priceDelta: 5_000 }, { priceDelta: 9_000 }] };
+    const sides = { minSelect: 2, maxSelect: 2, options: [{ priceDelta: 3_000 }, { priceDelta: 4_000 }, { priceDelta: 1_000 }] };
+    expect(priceRange(30_000, [size, sides])).toEqual({ min: 34_000, max: 46_000 });
+  });
+
+  it("uses discounts on optional choices only for the cheapest price, and never goes below zero", () => {
+    const noCup = { minSelect: 0, maxSelect: 1, options: [{ priceDelta: -2_000 }] };
+    expect(priceRange(20_000, [noCup])).toEqual({ min: 18_000, max: 20_000 });
+    expect(priceRange(1_000, [noCup])).toEqual({ min: 0, max: 1_000 });
+  });
+
+  it("does not ask for more picks than a group has options", () => {
+    const short = { minSelect: 3, maxSelect: 3, options: [{ priceDelta: 2_000 }] };
+    expect(priceRange(10_000, [short])).toEqual({ min: 12_000, max: 12_000 });
+  });
+});

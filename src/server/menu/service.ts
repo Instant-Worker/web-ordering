@@ -65,6 +65,8 @@ export interface CustomizationGroup {
 export interface DishDetail extends DishInput {
   id: string;
   categoryIds: string[];
+  /** Sold per piece and counted per store (finished goods only). */
+  trackStock: boolean;
   groups: CustomizationGroup[];
   /** Dishes that offer this dish as a customization option. */
   usedIn: { dishId: string; dishName: string; groupName: string }[];
@@ -175,7 +177,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
 export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: string): Promise<DishDetail | null> {
   const dish = await db
     .selectFrom("dishes")
-    .select(["id", "name", "description", "kind", "base_price", "sku", "plu", "is_active"])
+    .select(["id", "name", "description", "kind", "base_price", "sku", "plu", "is_active", "track_stock"])
     .where("merchant_id", "=", merchantId)
     .where("id", "=", dishId)
     .where("deleted_at", "is", null)
@@ -272,6 +274,7 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
     sku: dish.sku,
     plu: dish.plu,
     isActive: dish.is_active,
+    trackStock: dish.track_stock,
     categoryIds: categoryRows.map((row) => row.category_id),
     groups,
     usedIn,
@@ -818,14 +821,16 @@ export async function moveOption(db: Kysely<DB>, actor: Actor, optionId: string,
 }
 
 /**
- * Adds a customization group with new or existing choices in one step, for AI suggestions.
- * Choices reuse a customization-only dish with the same name (ignoring case); every extra price starts at 0.
+ * Adds a customization group with new or existing choices in one step, from AI suggestions or the
+ * Studio form that takes a group and its choices together. Choices reuse a customization-only dish
+ * with the same name (ignoring case).
  */
 export async function addGroupWithOptions(
   db: Kysely<DB>,
   actor: Actor,
   dishId: string,
-  group: GroupInput & { options: string[] },
+  group: GroupInput & { options: { name: string; priceDelta: number }[] },
+  source: "ai_suggestion" | "studio" = "ai_suggestion",
 ): Promise<string> {
   try {
     return await db.transaction().execute(async (trx) => {
@@ -856,7 +861,7 @@ export async function addGroupWithOptions(
         .where("deleted_at", "is", null)
         .execute();
       const byName = new Map(modifiers.map((m) => [m.name.toLowerCase(), m.id]));
-      for (const [index, name] of group.options.entries()) {
+      for (const [index, { name, priceDelta }] of group.options.entries()) {
         let childId = byName.get(name.toLowerCase());
         if (!childId) {
           const modifier = await trx
@@ -869,10 +874,10 @@ export async function addGroupWithOptions(
         }
         await trx
           .insertInto("customization_options")
-          .values({ merchant_id: actor.merchantId, group_id: created.id, child_dish_id: childId, sort_order: index })
+          .values({ merchant_id: actor.merchantId, group_id: created.id, child_dish_id: childId, sort_order: index, price_delta: priceDelta })
           .execute();
       }
-      await audit(trx, actor, "customization_groups", created.id, undefined, { dishId, ...group, source: "ai_suggestion" });
+      await audit(trx, actor, "customization_groups", created.id, undefined, { dishId, ...group, source });
       return created.id;
     });
   } catch (error) {

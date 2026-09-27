@@ -195,10 +195,43 @@ function readGroupInput(formData: FormData) {
   };
 }
 
+/** The rows of the new-group form that have a name, each with its extra price (empty = free). */
+function readOptionRows(formData: FormData) {
+  const names = formData.getAll("optionName").map(String);
+  const prices = formData.getAll("optionPrice").map(String);
+  const rows = names.flatMap((name, index) => {
+    if (!name.trim()) return [];
+    const price = prices[index] ?? "";
+    return [{
+      name: take(parseName(name, "Nama pilihan")),
+      priceDelta: price.trim() === "" ? 0 : take(parseRupiah(price, { allowNegative: true })),
+    }];
+  });
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = row.name.toLowerCase();
+    if (seen.has(key)) throw new InputError(`Pilihan ${row.name} ditulis dua kali.`);
+    seen.add(key);
+  }
+  return rows;
+}
+
 export async function createGroupAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
-  return run("customization_group_created", slug, "menu.write", async ({ actor }) => {
+  return run("customization_group_created", slug, "menu.write", async ({ actor, access }) => {
     if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
-    await createGroup(getDb(), actor, dishId, readGroupInput(formData));
+    const group = readGroupInput(formData);
+    const options = readOptionRows(formData);
+    if (options.some((o) => o.priceDelta !== 0) && !hasPermission(access, "menu.price")) {
+      throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan tambahan harga.");
+    }
+    if (options.length === 0) {
+      await createGroup(getDb(), actor, dishId, group);
+      return;
+    }
+    if (group.minSelect > options.length) {
+      throw new InputError(`Grup ini wajib dipilih ${group.minSelect}, tapi baru punya ${options.length} pilihan. Tambah pilihan atau kurangi jumlah wajibnya.`);
+    }
+    await addGroupWithOptions(getDb(), actor, dishId, { ...group, options }, "studio");
   });
 }
 
@@ -339,7 +372,7 @@ export async function addSuggestedGroupAction(slug: string, dishId: string, _pre
       name: take(parseName(field(formData, "name"), "Nama grup")),
       minSelect: Math.min(range.min, maxSelect),
       maxSelect,
-      options,
+      options: options.map((name) => ({ name, priceDelta: 0 })),
     });
   });
 }

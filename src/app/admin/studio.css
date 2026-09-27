@@ -3705,3 +3705,337 @@ details[open] > :not(summary) {
 .studio-print-stats > div[data-tone="warning"] dd {
   color: var(--studio-warning);
 }
+
+/* ---------------------------------------------------------------- dish page: guest choices, prices, stock */
+
+.studio-dish-steps {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.studio-dish-steps a {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.studio-rule {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-bg);
+}
+
+.studio-rule-question {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-rule-question legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.studio-rule-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.studio-rule-counts label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.studio-rule-counts input {
+  width: 96px;
+}
+
+.studio-rule-preview {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--studio-primary);
+  border-radius: 6px;
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+}
+
+.studio-option-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-option-rows legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.studio-option-rows p {
+  margin: 0;
+}
+
+.studio-option-rows ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 44px;
+  gap: 8px;
+  align-items: center;
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-option-row input {
+  width: 100%;
+  margin: 0;
+}
+
+.studio-option-price {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+}
+
+.studio-icon-button {
+  justify-content: center;
+  min-width: 44px;
+  padding: 0;
+}
+
+.studio-price-range {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-pos-codes > p {
+  margin: 4px 0 12px;
+}
+
+.studio-pos-codes fieldset {
+  margin-top: 12px;
+}
+
+.studio-schedule > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.studio-schedule > summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-schedule > summary h2 {
+  margin: 0;
+}
+
+.studio-schedule > summary::after {
+  content: "Buka";
+  margin-left: auto;
+  color: var(--studio-primary);
+  font-weight: 600;
+}
+
+.studio-schedule[open] > summary::after {
+  content: "Tutup";
+}
+
+.studio-stock-mini {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-stock-mini li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+
+.studio-stock-mini [data-state="low"] { color: var(--studio-warning); }
+.studio-stock-mini [data-state="out"] { color: var(--danger); }
+
+/* ---------------------------------------------------------------- stock page */
+
+.studio-stock-stores {
+  margin-bottom: 16px;
+}
+
+.studio-stock-stores a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--studio-muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.studio-stock-stores a[aria-current="page"] {
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  box-shadow: var(--studio-shadow-sm);
+}
+
+.studio-stock-list {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-stock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.studio-stock-head h3 {
+  margin: 0 0 6px;
+}
+
+.studio-stock-qty {
+  display: grid;
+  justify-items: end;
+  margin: 0;
+  line-height: 1.1;
+}
+
+.studio-stock-qty strong {
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-stock-qty span {
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+}
+
+.studio-stock-entry {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--studio-border);
+}
+
+.studio-stock-entry fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-stock-fields {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) 1fr;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.studio-stock-fields input,
+.studio-stock-fields select {
+  margin: 0;
+  min-height: 44px;
+}
+
+.studio-stock-hint {
+  margin: 0;
+}
+
+.studio-stock-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.studio-stock-history-wrap {
+  overflow-x: auto;
+}
+
+.studio-stock-history {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.studio-stock-history th,
+.studio-stock-history td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--studio-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.studio-stock-history th {
+  color: var(--studio-muted);
+  font-weight: 600;
+}
+
+.studio-stock-history .studio-stock-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.studio-stock-history [data-sign="plus"] { color: var(--studio-success); }
+.studio-stock-history [data-sign="minus"] { color: var(--danger); }
+
+@media (max-width: 560px) {
+  .studio-stock-fields {
+    grid-template-columns: 1fr;
+  }
+  .studio-option-row {
+    grid-template-columns: minmax(0, 1fr) 112px 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-option-row {
+    animation: none;
+  }
+}
+
+.studio-pos-codes .admin-form-grid {
+  display: grid;
+  gap: 8px 16px;
+}
