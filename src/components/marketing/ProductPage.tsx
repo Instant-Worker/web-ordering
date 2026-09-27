@@ -143,7 +143,6 @@ export function ProductPage({ locale, slug }: { locale: SiteLocale; slug: Produc
                   </h3>
                   <p className="product-card__tagline">{pairCopy.tagline}</p>
                   <span className="product-card__more" aria-hidden="true">
-                    {copy.home.learnMore}
                     <ArrowRight />
                   </span>
                 </li>

@@ -859,37 +859,6 @@ html:has(.site) {
   color: var(--site-muted);
 }
 
-.sales-card__icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 6px;
-  border-radius: 16px;
-  background: var(--site-green-soft);
-  color: var(--site-green);
-}
-
-.sales-card:nth-child(2) .sales-card__icon {
-  background: #fdecc8;
-  color: #8a5405;
-}
-
-.sales-card:nth-child(3) .sales-card__icon {
-  background: #fbe1e8;
-  color: #9c2c52;
-}
-
-.sales-card:nth-child(4) .sales-card__icon {
-  background: #fbe3d8;
-  color: var(--site-tomato-text);
-}
-
-.sales-card__icon svg {
-  width: 26px;
-  height: 26px;
-}
-
 .sales-card__num {
   color: var(--site-tomato-text);
   font-family: var(--site-font-display);
@@ -1031,7 +1000,7 @@ html:has(.site) {
   border-radius: 20px;
 }
 
-.journey__pair-phone /* Products */
+/* Products */
 
 .product-grid {
   display: grid;
@@ -2632,22 +2601,12 @@ html:has(.site) {
 }
 
 .sales-card__problem {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 6px !important;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: #fbf0ea;
+  margin-bottom: 4px !important;
+  padding-left: 12px;
+  border-left: 3px solid color-mix(in srgb, var(--site-tomato) 55%, transparent);
   color: #5a2a17 !important;
-  font-size: 0.92rem;
-}
-
-.sales-card__problem span {
-  color: var(--site-tomato-text);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.95rem;
+  font-style: italic;
 }
 
 .start-steps {
@@ -2678,16 +2637,32 @@ html:has(.site) {
   background: repeating-linear-gradient(90deg, var(--site-green) 0 4px, transparent 4px 8px);
 }
 
+.start-steps__art {
+  position: relative;
+  display: block;
+  margin: -8px -8px 4px;
+}
+
+.start-steps__art .site-illo {
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  background: var(--site-cream);
+}
+
 .start-steps__num {
+  position: absolute;
+  top: 10px;
+  left: 10px;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
   background: var(--site-green);
   color: #fff;
   font-family: var(--site-font-display);
-  font-size: 1.2rem;
+  font-size: 1.05rem;
   font-weight: 800;
 }
 
@@ -2844,5 +2819,190 @@ html:has(.site) {
 
   .site-footer {
     padding-bottom: 72px;
+  }
+}
+
+/* Illustrations (Illustrations.tsx). Flat scenes in the site's colours. */
+
+.site-illo {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.site-illo__ground { fill: color-mix(in srgb, var(--site-green) 10%, transparent); }
+.site-illo__wall { fill: var(--site-cream-deep); }
+.site-illo__clock-hands { fill: none; stroke: var(--site-green-deep); stroke-width: 3; stroke-linecap: round; }
+.site-illo__table { fill: #b5793f; }
+.site-illo__table-leg { fill: #8d5b2c; }
+.site-illo__legs { fill: #2f3b37; }
+.site-illo__shirt--green { fill: var(--site-green); }
+.site-illo__shirt--saffron { fill: var(--site-saffron); }
+.site-illo__shirt--tomato { fill: var(--site-tomato); }
+.site-illo__shirt--ink { fill: #33413c; }
+.site-illo__skin--light { fill: #e7b48a; }
+.site-illo__skin--deep { fill: #a8693f; }
+.site-illo__hair { fill: #2a1d16; }
+.site-illo__arm { fill: none; stroke-width: 7; stroke-linecap: round; }
+.site-illo__arm--light { stroke: #e7b48a; }
+.site-illo__arm--deep { stroke: #a8693f; }
+.site-illo__device { fill: var(--site-ink); }
+.site-illo__screen { fill: #fff; }
+.site-illo__qr { fill: var(--site-ink); }
+.site-illo__plate { fill: #fff; stroke: var(--site-line); stroke-width: 1.5; }
+.site-illo__food--saffron { fill: var(--site-saffron); }
+.site-illo__food--tomato { fill: var(--site-tomato); }
+.site-illo__food--green { fill: #6f9f55; }
+.site-illo__cup { fill: var(--site-green); }
+.site-illo__steam { fill: none; stroke: color-mix(in srgb, var(--site-muted) 50%, transparent); stroke-width: 1.5; stroke-linecap: round; }
+.site-illo__bubble--card { fill: #fff; stroke: var(--site-line); stroke-width: 1.5; }
+.site-illo__bubble--green { fill: #d9f2e2; }
+.site-illo__lines { fill: color-mix(in srgb, var(--site-ink) 22%, transparent); }
+.site-illo__badge--green { fill: var(--site-green); }
+.site-illo__badge--saffron { fill: var(--site-saffron); }
+.site-illo__tick { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.site-illo__tick--ink { stroke: var(--site-ink); }
+.site-illo__tile { fill: var(--site-cream); }
+.site-illo__tile--pick { fill: var(--site-green-soft); stroke: var(--site-green); stroke-width: 1.5; }
+.site-illo__spark { fill: var(--site-saffron); }
+.site-illo__spark--small { fill: var(--site-tomato); opacity: 0.7; }
+.site-illo__awning { fill: var(--site-tomato); }
+.site-illo__awning-stripe { fill: none; stroke: #fff; stroke-width: 5; opacity: 0.8; }
+.site-illo__door { fill: var(--site-green-deep); }
+.site-illo__knob { fill: var(--site-saffron); }
+.site-illo__star { fill: var(--site-saffron); }
+.site-illo__heart { fill: var(--site-tomato); }
+.site-illo__toggle { fill: var(--site-line); }
+.site-illo__toggle--on { fill: var(--site-green); }
+.site-illo__toggle-knob { fill: #fff; }
+.site-illo__flow { fill: none; stroke: var(--site-green); stroke-width: 2; stroke-dasharray: 4 4; }
+.site-illo__ticket { fill: #fff; stroke: var(--site-line); }
+
+.sales-card--scene {
+  padding-top: 20px;
+}
+
+.sales-card__scene {
+  margin: 0 -8px 4px;
+  width: calc(100% + 16px);
+  border-radius: 14px;
+  background: var(--site-cream);
+}
+
+.contact__scene {
+  width: min(220px, 70%);
+  margin-bottom: -6px;
+}
+
+.contact__scene .site-illo__wall { fill: color-mix(in srgb, var(--site-cream) 14%, transparent); }
+.contact__scene .site-illo__ground { fill: color-mix(in srgb, var(--site-cream) 12%, transparent); }
+.contact__scene .site-illo__door { fill: color-mix(in srgb, var(--site-saffron) 70%, var(--site-green-deep)); }
+.contact__scene .site-illo__shirt--green { fill: #3f8a73; }
+
+/*
+ * Section transitions. Tinted sections fade in and out of the cream page instead of starting on a
+ * hard line, and the dark section sits as a rounded panel so the eye reads it as one block.
+ */
+
+.site-section--tint {
+  background: linear-gradient(
+    var(--site-cream),
+    var(--site-cream-deep) 96px,
+    var(--site-cream-deep) calc(100% - 96px),
+    var(--site-cream)
+  );
+}
+
+.site-section--dark {
+  width: min(100% - 24px, 1320px);
+  margin-inline: auto;
+  border-radius: 32px;
+}
+
+/* Scrolling on phones */
+
+html:has(.site) {
+  overscroll-behavior-y: auto;
+}
+
+@media (max-width: 959px) {
+  html:has(.site) {
+    scroll-padding-top: 76px;
+  }
+
+  /* A blurred, see-through bar repaints on every scroll frame on mid-range phones. */
+  .site-header {
+    background: var(--site-cream);
+    backdrop-filter: none;
+  }
+
+  /* Cards stacked in one column rise together and sooner, so nothing lags behind the thumb. */
+  .site[data-reveal-ready] [data-reveal] {
+    transition-delay: calc(var(--motion-stagger) * 0);
+  }
+
+  .site[data-reveal-ready] [data-reveal]:not(.is-revealed) {
+    transform: translateY(12px);
+  }
+
+  .sales-grid,
+  .start-steps {
+    gap: 16px;
+  }
+
+  .sales-card,
+  .start-steps li {
+    padding: 20px;
+  }
+
+  .site-section {
+    padding-block: 56px;
+  }
+}
+
+@media (max-width: 640px) {
+  .site-section--dark {
+    width: calc(100% - 16px);
+    border-radius: 24px;
+  }
+}
+
+@media (max-width: 640px) {
+  .product-grid {
+    gap: 12px;
+  }
+
+  .product-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 14px;
+    padding: 18px;
+  }
+
+  .product-card > :first-child {
+    grid-row: span 2;
+  }
+
+  .product-card h3 {
+    margin-top: 0;
+    font-size: 1.15rem;
+  }
+
+  .product-card__tagline {
+    grid-column: 2;
+  }
+
+  .product-card p:not(.product-card__tagline) {
+    display: none;
+  }
+
+  .product-card__more {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+
+  .faq {
+    gap: 8px;
   }
 }

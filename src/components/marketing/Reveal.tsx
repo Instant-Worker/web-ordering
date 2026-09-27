@@ -24,7 +24,7 @@ export function Reveal() {
           observer.unobserve(entry.target);
         }
       },
-      { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
+      { rootMargin: "0px 0px 10% 0px", threshold: 0 },
     );
     targets.forEach((target) => observer.observe(target));
     site.dataset.revealReady = "";
