@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for the "Servana Counter aktif" notification: a receipt, white on transparent. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6,2h12v20l-3,-2 -3,2 -3,-2 -3,2zM9,7v2h6V7zM9,11v2h6v-2z" />
+</vector>

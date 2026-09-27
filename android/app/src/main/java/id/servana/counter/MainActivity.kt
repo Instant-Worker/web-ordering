@@ -1,10 +1,15 @@
 package id.servana.counter
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -19,6 +24,8 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -85,7 +92,7 @@ class MainActivity : ComponentActivity() {
             onDeviceId = Telemetry::setDeviceId,
         )
 
-        webView = WebView(this)
+        webView = CounterWebView(this)
         errorView = buildErrorView()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,12 +112,44 @@ class MainActivity : ComponentActivity() {
         }
 
         configureWebView()
+        keepRunningInBackground()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) webView.goBack() else moveTaskToBack(true)
             }
         })
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) webView.loadUrl(counterUrl.toString())
+    }
+
+    /**
+     * Orders and printing continue with the screen off or locked: a foreground service holds the CPU and
+     * Wi-Fi awake, the WebView's renderer stays important while hidden, and (once) Android is asked to
+     * leave the app out of battery optimisation. Notifications are needed for the service's notice.
+     */
+    private fun keepRunningInBackground() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            KeepAliveService.start(this)
+        }
+        val power = getSystemService(PowerManager::class.java)
+        val prefs = getSharedPreferences("servana_shell", MODE_PRIVATE)
+        if (power != null && !power.isIgnoringBatteryOptimizations(packageName) && !prefs.getBoolean("asked_battery", false)) {
+            prefs.edit { putBoolean("asked_battery", true) }
+            @SuppressLint("BatteryLife")
+            val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri())
+            runCatching { startActivity(ask) }
+        }
+    }
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // The service runs either way; without the permission its notice is just not shown.
+        KeepAliveService.start(this)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
@@ -227,12 +266,11 @@ class MainActivity : ComponentActivity() {
         webView.onResume()
     }
 
-    override fun onPause() {
-        webView.onPause()
-        super.onPause()
-    }
+    // No webView.onPause(): it would stop the page's timers and socket work while the screen is off, and
+    // Counter must keep taking orders and printing then (KeepAliveService keeps the process running).
 
     override fun onDestroy() {
+        if (isFinishing) KeepAliveService.stop(this)
         webView.destroy()
         super.onDestroy()
     }

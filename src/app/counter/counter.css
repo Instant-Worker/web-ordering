@@ -1016,6 +1016,26 @@
   flex: 1;
 }
 
+/* Phones: the main action gets its own full-width row on top, the others share the row below, so no
+   button is pushed off the edge. */
+@media (max-width: 599px) {
+  .c-sheet-foot {
+    flex-wrap: wrap;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .c-sheet-foot > .c-btn {
+    flex: 1 1 0;
+    min-width: max-content;
+    min-height: 48px;
+  }
+
+  .c-sheet-foot > .c-btn-primary {
+    flex: 1 1 100%;
+    order: -1;
+  }
+}
+
 /* Customization */
 
 .c-group {

@@ -4,4 +4,7 @@
     <string name="offline_title">Tidak bisa membuka Servana Counter</string>
     <string name="offline_body">Periksa koneksi internet perangkat ini, lalu coba lagi.</string>
     <string name="retry">Coba lagi</string>
+    <string name="keepalive_channel">Servana Counter aktif</string>
+    <string name="keepalive_title">Servana Counter aktif</string>
+    <string name="keepalive_body">Menerima pesanan dan mencetak, juga saat layar mati.</string>
 </resources>
