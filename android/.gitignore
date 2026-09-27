@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+
+# The Epson ePOS SDK is proprietary: each developer downloads it from Epson and installs it with
+# scripts/install-epson-sdk.sh (see README.md). Never commit it.
+app/libs/
+app/src/main/jniLibs/
