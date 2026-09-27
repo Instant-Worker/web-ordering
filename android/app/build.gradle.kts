@@ -27,8 +27,8 @@ if (!hasEpson && !withoutEpson) {
 /** Sentry DSN for native crashes and driver errors; empty leaves Sentry off (local and CI builds). */
 val sentryDsn: String = providers.gradleProperty("servana.sentryDsn").getOrElse("")
 
-/** Where the WebView loads Counter from. Debug defaults to the dev server on the emulator's host. */
-val serverUrl: String = providers.gradleProperty("servana.serverUrl").getOrElse("")
+/** Where the WebView loads Counter from: Servana's production server unless a build names another. */
+val serverUrl: String = providers.gradleProperty("servana.serverUrl").getOrElse("https://servana.jamalullail.id")
 
 android {
     namespace = "id.servana.counter"
@@ -46,7 +46,7 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "SERVER_URL", "\"${serverUrl.ifEmpty { "http://10.0.2.2:3000" }}\"")
+            buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
         }
         release {
             buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")

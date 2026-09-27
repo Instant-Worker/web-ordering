@@ -164,6 +164,7 @@
 }
 
 .c-input {
+  min-width: 0;
   min-height: var(--tap);
   padding: 0 14px;
   border-radius: var(--radius-sm);
@@ -199,6 +200,8 @@
 .c-gate {
   flex: 1;
   display: grid;
+  /* One column no wider than the screen: without it the track sizes to the card and pushes it past the edge on phones. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px;
   background:
@@ -209,6 +212,8 @@
 .c-gate-card {
   width: min(440px, 100%);
   display: grid;
+  /* Fields shrink to the card; an input's own intrinsic width would otherwise stick out on phones. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   padding: 32px 28px;
   background: var(--c-surface);
@@ -301,10 +306,6 @@
 .c-rail-item svg {
   width: 24px;
   height: 24px;
-}
-
-.c-rail-spacer {
-  flex: 1;
 }
 
 .c-badge {
@@ -406,6 +407,183 @@
   min-height: 0;
   overflow: auto;
   animation: motion-fade-in var(--motion-base) var(--ease-enter);
+}
+
+/* A boxed icon button next to a segment (the Orders reload), on top of the round .c-icon-btn. */
+.c-icon-btn-boxed {
+  flex: none;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.c-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Pull to refresh: the gap that opens above the screen while pulling, with the turning arrow. */
+.c-pull {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--c-brand-text);
+  transition: height var(--motion-fast) var(--ease-standard);
+}
+
+.c-pull-spin {
+  animation: c-spin var(--motion-ambient) linear infinite;
+}
+
+@keyframes c-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The live socket has been down for a while; orders still arrive by polling. */
+.c-conn-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  animation: motion-rise-in var(--motion-emphasis) var(--ease-enter);
+}
+
+.c-conn-banner p {
+  display: grid;
+  margin: 0;
+}
+
+.c-conn-banner small {
+  color: var(--c-ink-2);
+}
+
+/* No internet: covers the till until the server answers again. */
+.c-offline {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(31 27 23 / 72%);
+  animation: motion-fade-in var(--motion-base) var(--ease-enter);
+}
+
+.c-offline-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(420px, 100%);
+  padding: 28px 24px;
+  border-radius: 22px;
+  background: var(--c-surface);
+  color: var(--c-bad);
+  text-align: center;
+}
+
+.c-offline-card h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.c-offline-card p {
+  margin: 0;
+  color: var(--c-ink-2);
+}
+
+.c-offline-card .c-btn {
+  width: 100%;
+}
+
+/* Orders tab: the switch between the order list and the tables. */
+.c-view-switch {
+  padding: 16px 16px 0;
+}
+
+.c-view-switch .c-segment {
+  max-width: 420px;
+}
+
+/* Settings: facts about the device and the cashier as label and value rows. */
+.c-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.c-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.c-facts dt {
+  color: var(--c-ink-2);
+}
+
+.c-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.c-settings .c-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.c-switch small {
+  display: block;
+  font-weight: 400;
+}
+
+.c-sound-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.c-sound-list legend {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.c-sound-option input:disabled + span {
+  opacity: 0.5;
+}
+
+.c-sound-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+}
+
+.c-sound-option span {
+  flex: 1;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c-pull-spin {
+    animation: none;
+  }
 }
 
 /* ------------------------------------------------------------------ Print alert banner */
@@ -593,20 +771,51 @@
   font-weight: 700;
 }
 
-.c-dish-count {
+.c-dish-cell {
+  position: relative;
+  display: grid;
+}
+
+/* Minus, count and plus on a dish already in the cart, so the grid can take one off as well as add. */
+.c-dish-stepper {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  min-width: 28px;
-  height: 28px;
-  border-radius: 14px;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  border-radius: 20px;
   background: var(--c-brand);
   color: var(--c-on-brand);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 28px;
-  text-align: center;
+  box-shadow: 0 4px 12px rgb(31 27 23 / 18%);
   animation: motion-pop-in var(--motion-base) var(--ease-pop);
+}
+
+.c-dish-stepper button {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.c-dish-stepper button:disabled {
+  opacity: 0.45;
+}
+
+.c-dish-stepper button:focus-visible {
+  outline: 3px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.c-dish-stepper span {
+  min-width: 20px;
+  font-weight: 800;
+  font-size: 15px;
+  text-align: center;
 }
 
 .c-empty {
@@ -842,6 +1051,26 @@
   flex: 1;
 }
 
+/* Phones: the main action gets its own full-width row on top, the others share the row below, so no
+   button is pushed off the edge. */
+@media (max-width: 599px) {
+  .c-sheet-foot {
+    flex-wrap: wrap;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .c-sheet-foot > .c-btn {
+    flex: 1 1 0;
+    min-width: max-content;
+    min-height: 48px;
+  }
+
+  .c-sheet-foot > .c-btn-primary {
+    flex: 1 1 100%;
+    order: -1;
+  }
+}
+
 /* Customization */
 
 .c-group {
@@ -1050,6 +1279,8 @@
 
 .c-page {
   display: grid;
+  /* One column no wider than the screen, so a wide toolbar wraps instead of pushing the page sideways. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
   align-content: start;
@@ -1208,10 +1439,48 @@
   font-weight: 600;
 }
 
+/* An on/off switch: a checkbox drawn as a track with a knob. */
 .c-switch input {
-  width: 22px;
-  height: 22px;
-  accent-color: var(--c-brand);
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  border-radius: 16px;
+  background: var(--c-line);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+  cursor: pointer;
+}
+
+.c-switch input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(31 27 23 / 30%);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.c-switch input:checked {
+  background: var(--c-brand);
+}
+
+.c-switch input:checked::after {
+  transform: translateX(20px);
+}
+
+.c-switch input:focus-visible {
+  outline: 3px solid var(--c-brand);
+  outline-offset: 2px;
+}
+
+.c-switch input:disabled {
+  opacity: 0.5;
 }
 
 /* ------------------------------------------------------------------ Notices */
@@ -1271,6 +1540,7 @@ select.c-input {
 .c-form,
 .c-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
 }
@@ -1384,7 +1654,9 @@ select.c-input {
 }
 
 .c-toolbar .c-segment {
-  min-width: min(360px, 100%);
+  flex: 1;
+  min-width: 0;
+  max-width: 360px;
 }
 
 .c-row-tags {
@@ -1561,8 +1833,7 @@ select.c-input {
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
   }
 
-  .c-rail-brand,
-  .c-rail-spacer {
+  .c-rail-brand {
     display: none;
   }
 
@@ -1629,5 +1900,38 @@ select.c-input {
     max-height: 94vh;
     border-radius: 20px 20px 0 0;
     animation: motion-rise-in var(--motion-emphasis) var(--ease-enter);
+  }
+}
+
+/* A phone turned sideways: the height is too short for a bottom bar, so the menu goes back to the side
+   rail (without its brand tile) and the top bar gets thinner, leaving the space for the menu grid. */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 540px) {
+  .counter {
+    --rail: 76px;
+  }
+
+  .c-frame {
+    grid-template-columns: var(--rail) 1fr;
+    grid-template-rows: 1fr;
+  }
+
+  .c-rail {
+    order: 0;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 6px 4px;
+    overflow-y: auto;
+  }
+
+  .counter .c-rail-item {
+    width: 100%;
+    flex: 0 0 auto;
+    padding: 6px 2px;
+  }
+
+  .c-topbar {
+    min-height: 48px;
+    padding: 4px 12px;
   }
 }

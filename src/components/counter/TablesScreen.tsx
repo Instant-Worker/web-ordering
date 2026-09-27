@@ -7,6 +7,7 @@ import { useCounter } from "./CounterProvider";
 import { optionNames } from "./OrdersScreen";
 import { PaySheet } from "./PaySheet";
 import { Sheet } from "./Sheet";
+import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { rupiah, timeOf } from "./format";
 
@@ -17,6 +18,7 @@ export function TablesScreen() {
   const { data, reload } = useResource<SnapshotTable[]>("tables", { live: true });
   const tables = data ?? snapshot?.tables ?? null;
   const [openSession, setOpenSession] = useState<string | null>(null);
+  const [emptyTable, setEmptyTable] = useState<SnapshotTable | null>(null);
 
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
   const areas = [...new Set((tables ?? []).map((t) => t.area ?? ""))];
@@ -38,8 +40,7 @@ export function TablesScreen() {
                   className="c-table"
                   data-busy={Boolean(table.session)}
                   style={{ "--i": i } as React.CSSProperties}
-                  disabled={!table.session}
-                  onClick={() => table.session && setOpenSession(table.session.id)}
+                  onClick={() => (table.session ? setOpenSession(table.session.id) : setEmptyTable(table))}
                   aria-label={table.session ? `Meja ${table.code}, bill ${rupiah(table.session.grandTotal)}` : `Meja ${table.code}, kosong`}
                 >
                   <strong>{table.code}</strong>
@@ -68,7 +69,42 @@ export function TablesScreen() {
           }}
         />
       ) : null}
+      {emptyTable ? <EmptyTableSheet table={emptyTable} onClose={() => setEmptyTable(null)} /> : null}
     </div>
+  );
+}
+
+/** Sends a table's QR code (Servana Order for that table) to the receipt printer. */
+function usePrintTableQr() {
+  const { client, attempt, notify, syncPrints } = useCounter();
+  const { busy, guard } = useBusy();
+  async function printQr(tableId: string, code: string) {
+    const done = await guard(() => attempt(() => client.send("POST", "print-jobs", { kind: "table_qr", tableId })));
+    if (done === undefined) return;
+    notify("success", `QR meja ${code} dikirim ke printer.`);
+    void syncPrints().catch(() => undefined);
+  }
+  return { busy, printQr };
+}
+
+function EmptyTableSheet({ table, onClose }: { table: SnapshotTable; onClose: () => void }) {
+  const { snapshot } = useCounter();
+  const { busy, printQr } = usePrintTableQr();
+  const canManage = snapshot?.cashier.permissions.includes("table.manage") ?? false;
+  return (
+    <Sheet
+      title={`Meja ${table.code}`}
+      onClose={onClose}
+      footer={
+        canManage ? (
+          <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy} onClick={() => void printQr(table.id, table.code)}>
+            Cetak QR meja
+          </button>
+        ) : undefined
+      }
+    >
+      <p className="c-muted">Meja ini kosong. Untuk membuka meja, pilih menu di Jual, pilih meja {table.code}, lalu kirim pesanannya.</p>
+    </Sheet>
   );
 }
 
@@ -76,13 +112,12 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
   const { client, attempt, notify, syncPrints, refresh, snapshot } = useCounter();
   const { data: session, reload: load } = useResource<TableSessionView>(`table-sessions/${sessionId}`, { live: true });
   const [paying, setPaying] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, guard } = useBusy();
+  const qr = usePrintTableQr();
   const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;
 
   async function run(label: string, action: () => Promise<unknown>, then?: () => void) {
-    setBusy(true);
-    const done = await attempt(action);
-    setBusy(false);
+    const done = await guard(() => attempt(action));
     if (done === undefined) return;
     const printError = (done as { printError?: string | null } | null)?.printError;
     if (printError) notify("error", `Bill tidak tercetak: ${printError}`);
@@ -117,6 +152,9 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
       footer={
         session && can("table.manage") ? (
           <>
+            <button type="button" className="c-btn c-btn-quiet" disabled={qr.busy} onClick={() => void qr.printQr(session.table.id, session.table.code)}>
+              Cetak QR
+            </button>
             <button type="button" className="c-btn c-btn-ghost" disabled={busy || live.length === 0} onClick={() => run("Bill dikirim ke printer.", () => client.send("POST", `table-sessions/${session.id}/bill`, { print: true }))}>
               Cetak bill
             </button>

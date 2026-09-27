@@ -46,6 +46,8 @@ export interface PrintJobView {
   errorCode: string | null;
   error: string | null;
   claimedByDevice: string | null;
+  /** The device that asked for it; null when the server queued it (a guest's order from Servana Order). */
+  requestedByDevice: string | null;
 }
 
 async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRow[]> {
@@ -133,12 +135,51 @@ const originOf = (ctx: CounterContext): JobOrigin => ({
   at: ctx.at,
 });
 
+/** Job types printed once per request of a document, as opposed to kitchen and void tickets, which print per item. */
+const DOCUMENT_JOBS = new Set(["receipt", "bill", "table_qr", "shift_report"]);
+
+/**
+ * The same document, word for word, for the same printer, not printed yet: a double tap, two tills
+ * asking at once, or a retry that lost its idempotency key. A document whose content changed (a bill
+ * after a payment) is a new paper and queues normally. Printing it again would put two identical papers
+ * out, so the request gets the job that is already waiting. Kitchen tickets need no check: each item
+ * is taken once (`kitchen_printed_at`). Runs in the command's transaction; the advisory lock makes two
+ * requests for the same document wait for each other instead of both inserting.
+ */
+async function waitingTwin(
+  origin: JobOrigin,
+  printer: PrinterRow,
+  values: { type: string; orderId?: string; tableSessionId?: string; tableId?: string; shiftId?: string; isReprint: boolean; document: unknown },
+): Promise<PrintJobView | null> {
+  // A kitchen reprint is a whole ticket asked for by a person, like a document: a double tap must not
+  // send two. A first kitchen ticket is guarded per item instead (`kitchen_printed_at`).
+  if (!DOCUMENT_JOBS.has(values.type) && !(values.type === "kitchen_ticket" && values.isReprint)) return null;
+  const key = [values.type, values.orderId, values.tableSessionId, values.tableId, values.shiftId, printer.id, values.isReprint].join("|");
+  await sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`.execute(origin.db);
+  const match = (column: "order_id" | "table_session_id" | "table_id" | "shift_id", value: string | undefined) =>
+    (qb: JobQuery) => (value ? qb.where(`j.${column}`, "=", value) : qb.where(`j.${column}`, "is", null));
+  const [twin] = await jobViews({ db: origin.db, device: { storeId: origin.storeId } as CounterContext["device"] }, (qb) =>
+    [match("order_id", values.orderId), match("table_session_id", values.tableSessionId), match("table_id", values.tableId), match("shift_id", values.shiftId)]
+      .reduce((q, f) => f(q), qb)
+      .where("j.type", "=", values.type)
+      .where("j.printer_id", "=", printer.id)
+      .where("j.is_reprint", "=", values.isReprint)
+      .where("j.status", "in", ["queued", "printing", "failed"])
+      .where(sql<boolean>`j.document = ${JSON.stringify(values.document)}::jsonb`)
+      .orderBy("j.created_at", "desc")
+      .limit(1),
+  );
+  return twin ?? null;
+}
+
 async function insertJob(
   ctx: CounterContext | JobOrigin,
   printer: PrinterRow,
   values: { type: string; orderId?: string; tableSessionId?: string; tableId?: string; shiftId?: string; isReprint: boolean; document: unknown },
 ): Promise<PrintJobView> {
   const origin = "device" in ctx ? originOf(ctx) : ctx;
+  const waiting = await waitingTwin(origin, printer, values);
+  if (waiting) return waiting;
   const job = await origin.db
     .insertInto("print_jobs")
     .values({
@@ -169,6 +210,7 @@ async function insertJob(
     errorCode: null,
     error: null,
     claimedByDevice: null,
+    requestedByDevice: origin.deviceId,
   };
 }
 
@@ -759,6 +801,7 @@ function jobQuery(ctx: Pick<CounterContext, "db" | "device">) {
       "j.error_code",
       "j.error",
       "j.claimed_by_device",
+      "j.device_id as requested_by_device",
       "p.id as printer_id",
       "p.name",
       "p.role",
@@ -787,6 +830,7 @@ async function jobViews(ctx: Pick<CounterContext, "db" | "device">, filter: (qb:
     errorCode: row.error_code,
     error: row.error,
     claimedByDevice: row.claimed_by_device,
+    requestedByDevice: row.requested_by_device,
     printer: printerView({
       id: row.printer_id,
       name: row.name,

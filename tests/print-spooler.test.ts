@@ -233,7 +233,7 @@ const ticket = (orderNo: string): KitchenTicketDocument => ({
 let server: FakeServer;
 let clock: Clock;
 
-function device(name: string, printer: FakePrinter | null, journal = new MemoryJournal()) {
+function device(name: string, printer: FakePrinter | null, journal = new MemoryJournal(), holdIncoming?: (job: SpoolerJob) => boolean) {
   // The fake server reads the device from the idempotency key, as the real one reads it from the token.
   let n = 0;
   const spooler = new PrintSpooler({
@@ -244,6 +244,7 @@ function device(name: string, printer: FakePrinter | null, journal = new MemoryJ
     timeZone: "Asia/Jakarta",
     cashMethodNames: ["Tunai"],
     newId: () => `${name}|${++n}|${randomUUID()}`,
+    holdIncoming,
     now: () => clock.now,
     setTimer: clock.set,
     clearTimer: clock.clear,
@@ -271,6 +272,38 @@ describe("print spooler", () => {
     await spooler.sync();
     await settle();
     expect(printer.paper).toHaveLength(1);
+  });
+
+  it("prints once when a live event, a poll and a pull to refresh all sync at the same moment", async () => {
+    const printer = new FakePrinter();
+    const { spooler } = device("POS-01", printer);
+    server.add({ document: ticket("A001") });
+    await Promise.all([spooler.sync(), spooler.sync(), spooler.sync()]);
+    await settle();
+    await Promise.all([spooler.sync(), spooler.sync()]);
+    await settle();
+    expect(printer.paper).toEqual(["BAR"]);
+  });
+
+  it("holds a guest's ticket while auto print is off, prints the till's own, and prints the held one once on Cetak", async () => {
+    const printer = new FakePrinter();
+    let hold = true;
+    const { spooler } = device("POS-01", printer, new MemoryJournal(), () => hold);
+    const guest = server.add({ document: ticket("A001"), requestedByDevice: null });
+    server.add({ document: ticket("A002"), requestedByDevice: "POS-01" });
+    await spooler.sync();
+    await settle();
+    expect(printer.paper).toHaveLength(1);
+    expect(server.jobs.get(guest)).toMatchObject({ status: "queued" });
+
+    await Promise.all([spooler.retryNow(server.view(guest)), spooler.retryNow(server.view(guest))]);
+    await settle();
+    expect(printer.paper).toHaveLength(2);
+    expect(server.jobs.get(guest)).toMatchObject({ status: "printed", attempts: 1 });
+    hold = false;
+    await spooler.sync();
+    await settle();
+    expect(printer.paper).toHaveLength(2);
   });
 
   it("waits for paper before sending, then prints once", async () => {

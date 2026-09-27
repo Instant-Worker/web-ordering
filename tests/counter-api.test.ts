@@ -848,6 +848,35 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     await db.deleteFrom("printers").where("id", "=", both).execute();
   });
 
+  it("never queues the same paper twice: double taps, two tills at once and repeated kitchen requests", async () => {
+    // Two requests for the same receipt copy at the same moment (a double tap, or two tills): one job.
+    const [a, b] = await Promise.all([
+      call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }),
+      call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }),
+    ]);
+    expect(data(a).id).toBe(data(b).id);
+    // Asked again while it is still waiting: still that one job.
+    expect(data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } })).id).toBe(data(a).id);
+    // Once it printed, a new request is a new copy.
+    data(await call("POST", `print-jobs/${data(a).id}/claim`));
+    data(await call("PATCH", `print-jobs/${data(a).id}`, { body: { attempt: 1, outcome: "printed" } }));
+    const next = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
+    expect(next.id).not.toBe(data(a).id);
+    data(await call("POST", `print-jobs/${next.id}/resolve`, { body: { outcome: "cancel" } }));
+
+    // The same for a table's QR and a table bill.
+    const qr = await Promise.all([1, 2, 3].map(() => call("POST", "print-jobs", { body: { kind: "table_qr", tableId: table["3"] } })));
+    expect(new Set(qr.map((r) => data(r).id)).size).toBe(1);
+    data(await call("POST", `print-jobs/${data(qr[0]).id}/resolve`, { body: { outcome: "cancel" } }));
+    const bills = await Promise.all([1, 2].map(() => call("POST", "print-jobs", { body: { kind: "bill", tableSessionId: sessionId, reprint: true } })));
+    expect(data(bills[0]).id).toBe(data(bills[1]).id);
+    data(await call("POST", `print-jobs/${data(bills[0]).id}/resolve`, { body: { outcome: "cancel" } }));
+
+    // Kitchen tickets: the items of an order go to the kitchen once, however often it is asked.
+    const again = await Promise.all([1, 2].map(() => call("POST", `orders/${takeawayId}/print-kitchen`, { body: {} })));
+    expect(again.flatMap((r) => data(r).jobs)).toHaveLength(0);
+  });
+
   it("prints the receipt with the merchant's own template and photo", async () => {
     // One-colour photo, 16 dots wide, as Studio's template editor stores it.
     const photo = await db

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CounterApiError, CounterClient } from "@/lib/counter/api";
+import { CounterApiError, CounterClient, newUuid } from "@/lib/counter/api";
 import { brandPalette } from "@/lib/brand/palette";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { addLine, discountValue, indexMenu, orderItems, pickLabels, setQty, unitPrice, type CartLine } from "@/lib/counter/cart";
@@ -161,6 +161,20 @@ describe("Counter API client", () => {
     const headers = calls[0].init.headers as Record<string, string>;
     expect(headers["x-device-token"]).toBe("new-device");
     expect(headers.authorization).toBeUndefined();
+  });
+});
+
+describe("Counter ids", () => {
+  it("makes v4 UUIDs without crypto.randomUUID, as on a Counter opened over plain HTTP", () => {
+    const original = crypto.randomUUID;
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      const ids = new Set(Array.from({ length: 50 }, () => newUuid()));
+      expect(ids.size).toBe(50);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    } finally {
+      Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
+    }
   });
 });
 

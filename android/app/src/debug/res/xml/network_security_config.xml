@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds may load a local dev server over plain HTTP (10.0.2.2 is the emulator's host). -->
+<!-- Debug builds may load a local dev server over plain HTTP: localhost (with adb reverse) or 10.0.2.2,
+     the emulator's host. Everything else stays HTTPS only, as in release. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
 </network-security-config>
