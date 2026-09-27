@@ -446,7 +446,7 @@
 }
 
 .c-pull-spin {
-  animation: c-spin 0.8s linear infinite;
+  animation: c-spin var(--motion-ambient) linear infinite;
 }
 
 @keyframes c-spin {
