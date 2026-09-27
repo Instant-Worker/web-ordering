@@ -34,6 +34,10 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
 
   const db = getDb();
   const meta = await requestMeta();
+  if (!(await consumeRate(db, "login_ip", meta.ip ?? "unknown"))) {
+    trackServer("studio.sign_in_failed", { reason: "rate_limited" }, ANONYMOUS);
+    return { error: "Terlalu banyak percobaan masuk dari jaringan ini. Coba lagi dalam 15 menit.", email };
+  }
   const result = await authenticate(db, email, password, meta);
   if (!result.ok) {
     trackServer("studio.sign_in_failed", { reason: result.reason === "locked" ? "locked" : "invalid" }, ANONYMOUS);

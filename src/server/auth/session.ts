@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDb } from "@/server/db/client";
+import { clientIp } from "@/server/http/client-ip";
 import {
   getSessionUser,
   listMerchantAccess,
@@ -15,8 +16,7 @@ export const SESSION_COOKIE = "admin_session";
 
 export async function requestMeta(): Promise<RequestMeta> {
   const h = await headers();
-  const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return { ip: forwarded || h.get("x-real-ip"), userAgent: h.get("user-agent") };
+  return { ip: clientIp((name) => h.get(name)), userAgent: h.get("user-agent") };
 }
 
 export async function setSessionCookie(token: string, expiresAt: Date): Promise<void> {

@@ -153,6 +153,22 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     expect(await getDishDetail(db, actor.merchantId, egg)).toBeNull();
   });
 
+  it("removes a deleted dish's own choice groups, featured spot and time window", async () => {
+    const toast = await createDish(db, actor, dish("Roti Tawar"), []);
+    const jam = await createDish(db, actor, dish("Selai Stroberi", { kind: "modifier" }), []);
+    const group = await createGroup(db, actor, toast, { name: "Olesan", minSelect: 0, maxSelect: 1 });
+    await addOption(db, actor, group, { existingDishId: jam }, option);
+    await db.insertInto("featured_dishes").values({ merchant_id: actor.merchantId, dish_id: toast }).execute();
+    await db.insertInto("menu_schedules").values({ dish_id: toast, day_of_week: 1, start_time: "07:00", end_time: "11:00" }).execute();
+
+    await deleteDish(db, actor, toast);
+    expect(await db.selectFrom("customization_groups").select("id").where("parent_dish_id", "=", toast).execute()).toEqual([]);
+    expect(await db.selectFrom("featured_dishes").select("dish_id").where("dish_id", "=", toast).execute()).toEqual([]);
+    expect(await db.selectFrom("menu_schedules").select("id").where("dish_id", "=", toast).execute()).toEqual([]);
+    // The modifier is free again and can be deleted on its own.
+    await deleteDish(db, actor, jam);
+  });
+
   it("gives a friendly error for a duplicate SKU", async () => {
     await createDish(db, actor, dish("Latte", { sku: "LATTE" }), []);
     await expect(createDish(db, actor, dish("Latte 2", { sku: "LATTE" }), [])).rejects.toThrow(/SKU sudah dipakai/);

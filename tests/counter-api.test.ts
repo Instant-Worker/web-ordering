@@ -1134,6 +1134,32 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       data(await as("POST", `table-sessions/${winner.id}/close`, { body: {} }));
     });
 
+    it("never closes a table's bill over a round added at the same moment", async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const session = randomUUID();
+        data(await as("POST", "table-sessions", { body: { id: session, tableId: table["1"] } }));
+        data(await as("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: session, items: [plain("Rice", 1)], printKitchen: false } }));
+        const bill = data(await as("GET", `table-sessions/${session}`));
+        const [payment, round] = await Promise.all([
+          as("POST", "payments", { body: { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: bill.outstanding } }),
+          as("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: session, items: [plain("Rice", 1)], printKitchen: false } }),
+        ]);
+        expect(payment.status).toBeLessThan(300);
+        const after = data(await as("GET", `table-sessions/${session}`));
+        if (round.status < 300) {
+          // The round landed first: the bill is still open and owes that round.
+          expect(after).toMatchObject({ status: "open" });
+          expect(after.outstanding).toBeGreaterThan(0);
+          data(await as("POST", "payments", { body: { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: after.outstanding } }));
+        } else {
+          // The payment closed the bill first, so the round was refused rather than left unpaid.
+          expect(round.status).toBe(409);
+          expect(after).toMatchObject({ status: "paid", outstanding: 0 });
+        }
+        data(await as("POST", `table-sessions/${session}/close`, { body: {} }));
+      }
+    });
+
     it("puts stock back when an order is cancelled, and removes a discount", async () => {
       const onHand = async () => data(await as("GET", "stock")).find((s: { name: string }) => s.name === "Almond Croissant").qtyOnHand;
       const before = await onHand();

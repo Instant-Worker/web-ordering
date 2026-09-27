@@ -17,6 +17,7 @@ import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull
 import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getBrand } from "@/server/brand/read";
+import { clientIp } from "@/server/http/client-ip";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
 import { counterActor, deviceProps } from "@/server/telemetry/counter";
 
@@ -81,8 +82,7 @@ function deviceToken(request: Request): string {
 }
 
 function requestMeta(request: Request) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return { ip: forwarded || request.headers.get("x-real-ip"), userAgent: request.headers.get("user-agent") };
+  return { ip: clientIp((name) => request.headers.get(name)), userAgent: request.headers.get("user-agent") };
 }
 
 /** A write endpoint: the request becomes one command, keyed by the Idempotency-Key header. */

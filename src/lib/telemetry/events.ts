@@ -104,7 +104,7 @@ export type EventCatalog = {
 
   // ------------------------------------------------------------------ Servana Studio (server)
   "studio.signed_in": { method: "password" };
-  "studio.sign_in_failed": { reason: "missing" | "invalid" | "locked" };
+  "studio.sign_in_failed": { reason: "missing" | "invalid" | "locked" | "rate_limited" };
   "studio.signed_out": Record<string, never>;
   "studio.merchant_signed_up": { merchant_id: string };
   "studio.sign_up_failed": { reason: "missing" | "invalid" | "rate_limited" | "email_taken" };
