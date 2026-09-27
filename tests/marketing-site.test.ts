@@ -13,7 +13,8 @@ import {
 } from "@/lib/marketing/demo-request";
 import { isProductSlug, pathFor, PRODUCT_SLUGS } from "@/lib/marketing/routes";
 import { siteUrl } from "@/lib/marketing/site-url";
-import { localIcons, salesIcons } from "@/components/marketing/HomePage";
+import { localIcons, salesScenes, startScenes } from "@/components/marketing/HomePage";
+import { SCENES } from "@/components/marketing/Illustrations";
 
 /** Every string in a copy tree with its path, calling functions with a sample argument. */
 function strings(value: unknown, path = ""): [string, string][] {
@@ -138,10 +139,33 @@ describe("site routes and copy", () => {
 
   it("has an icon for every home page card and a sales line for every product card", () => {
     for (const locale of ["id", "en"] as const) {
-      expect(siteCopy[locale].home.sales.length).toBeLessThanOrEqual(salesIcons.length);
+      expect(siteCopy[locale].home.sales.length).toBeLessThanOrEqual(salesScenes.length);
+      expect(siteCopy[locale].home.start.length).toBeLessThanOrEqual(startScenes.length);
       expect(siteCopy[locale].home.local.length).toBeLessThanOrEqual(localIcons.length);
       for (const slug of PRODUCT_SLUGS) expect(products[locale][slug].sales.length, slug).toBeGreaterThan(0);
     }
+  });
+
+  it("never shows the same line twice on the home page", () => {
+    for (const locale of ["id", "en"] as const) {
+      const copy = siteCopy[locale];
+      const shown = [
+        ...strings(copy.home).map(([, value]) => value),
+        ...Object.values(copy.nav),
+        copy.whatsapp.cta,
+        copy.whatsapp.ctaStart,
+        copy.whatsapp.ctaContact,
+        copy.whatsapp.reassurance,
+      ].map((value) => value.trim().toLowerCase());
+      const repeated = shown.filter((value, i) => shown.indexOf(value) !== i);
+      expect(repeated, locale).toEqual([]);
+    }
+  });
+
+  it("draws a different scene for every illustrated card on the home page", () => {
+    const used = [...salesScenes, ...startScenes, "welcome"];
+    expect(new Set(used).size).toBe(used.length);
+    for (const scene of used) expect(SCENES).toContain(scene);
   });
 
   it("takes the site address from SITE_URL, then ORDER_BASE_URL", () => {
