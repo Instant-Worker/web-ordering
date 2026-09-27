@@ -1,3 +1,4 @@
+import { normalizePhone } from "@/lib/contact";
 import { CounterError } from "./errors";
 
 /*
@@ -28,6 +29,12 @@ export function string(opts: { min?: number; max?: number } = {}): Parser<string
     return text;
   };
 }
+
+/** A phone number, stored as E.164 so CRM finds the same member however it was typed. */
+export const phone: Parser<string> = (value, path) => {
+  if (typeof value !== "string" || value.length > 20) return fail(path, "harus nomor HP");
+  return normalizePhone(value) ?? fail(path, "nomor HP tidak valid");
+};
 
 export const uuid: Parser<string> = (value, path) =>
   typeof value === "string" && UUID.test(value) ? value.toLowerCase() : fail(path, "harus UUID");

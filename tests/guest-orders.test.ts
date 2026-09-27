@@ -376,4 +376,19 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(await getGuestOrder(db, MERCHANT, placed.id)).toMatchObject({ id: placed.id });
     expect(await getGuestOrder(db, randomUUID(), placed.id)).toBeNull();
   });
+
+  it("keeps the guest's phone number as E.164 so CRM can credit the points, and refuses one that is not a number", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
+    const input = { idempotencyKey: randomUUID(), channel: "takeaway", items: [plainItem("Ice Americano")], expectedGrandTotal: quote.grandTotal };
+    const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, parseGuestOrderInput({ ...input, customerPhone: "0812-3456-7890" }), NOON);
+    const saved = await db.selectFrom("orders").select(["customer_phone"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
+    expect(saved.customer_phone).toBe("+6281234567890");
+    // The guest's own page never shows it back.
+    expect(JSON.stringify(await getGuestOrder(db, MERCHANT, placed.id))).not.toContain("81234567890");
+
+    expect(parseGuestOrderInput({ ...input, customerPhone: "  " }).customerPhone).toBeNull();
+    for (const bad of ["12345", "bukan nomor", "0812345678901234567890"]) {
+      expect(() => parseGuestOrderInput({ ...input, customerPhone: bad })).toThrow(expect.objectContaining({ code: "invalid_input", details: { field: "customerPhone" } }));
+    }
+  });
 });

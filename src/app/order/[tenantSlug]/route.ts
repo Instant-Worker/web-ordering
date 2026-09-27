@@ -12,11 +12,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { tenantSlug } = await params;
   const entry = encodeEntryRequest(parseEntryRequest(request.nextUrl.searchParams));
 
-  const target = new URL(`/order/${encodeURIComponent(tenantSlug)}/menu`, request.nextUrl);
+  const query = new URLSearchParams();
   for (const [key, value] of request.nextUrl.searchParams) {
-    if (!ENTRY_PARAMS.includes(key)) target.searchParams.append(key, value);
+    if (!ENTRY_PARAMS.includes(key)) query.append(key, value);
   }
-  const response = NextResponse.redirect(target, 303);
+  // A relative Location keeps the guest on the host they scanned. Behind a proxy the server's own URL is
+  // its internal address (http://localhost:3000), and a redirect there would lose the page and the cookie.
+  const target = `/order/${encodeURIComponent(tenantSlug)}/menu${query.size ? `?${query}` : ""}`;
+  const response = new NextResponse(null, { status: 303, headers: { Location: target } });
   const path = entryCookiePath(tenantSlug);
   // The plain link clears an earlier scan, so a guest who walks in again is not tied to an old table.
   if (entry) {

@@ -153,6 +153,16 @@
   color: var(--c-ink-2);
 }
 
+.c-field-error {
+  color: var(--c-bad);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.c-input[aria-invalid="true"] {
+  border-color: var(--c-bad);
+}
+
 .c-input {
   min-height: var(--tap);
   padding: 0 14px;

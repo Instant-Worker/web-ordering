@@ -2,6 +2,7 @@
 
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
+import { normalizePhone } from "@/lib/contact";
 import { CounterApiError } from "@/lib/counter/api";
 import {
   addLine,
@@ -46,12 +47,17 @@ export function PosScreen() {
   const [editing, setEditing] = useState<{ draft: DishDraft; key: string | null } | null>(null);
   const [tableId, setTableId] = useState<string>("");
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
   const [discount, setDiscount] = useState<CartDiscount | null>(null);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const checkout = useRef<Checkout | null>(null);
+
+  // A member's number, so CRM credits the points; stored as E.164, and a typo blocks the order instead of losing them.
+  const phone = customerPhone.trim() ? normalizePhone(customerPhone) : null;
+  const phoneInvalid = customerPhone.trim() !== "" && phone === null;
 
   const totals = useMemo(
     () => (snapshot && menu ? cartTotals(snapshot, menu, lines, channel, discount) : null),
@@ -100,6 +106,7 @@ export function PosScreen() {
     setLines([]);
     setDiscount(null);
     setCustomerName("");
+    setCustomerPhone("");
     setTableId("");
     checkout.current = null;
     setCartOpen(false);
@@ -108,7 +115,7 @@ export function PosScreen() {
   /** Makes the order once: a retry after a lost answer sends the same order with the same key. */
   async function placeOrder(): Promise<OrderView | null> {
     if (!totals) return null;
-    const signature = JSON.stringify({ lines, channel, discount, tableId: onTable ? tableId : null, customerName: customerName.trim() });
+    const signature = JSON.stringify({ lines, channel, discount, tableId: onTable ? tableId : null, customerName: customerName.trim(), phone });
     if (checkout.current?.signature !== signature) {
       const discounts = discount && totals.discountTotal > 0
         ? [{ id: client.newId(), ...(discount.kind === "amount" ? { amount: totals.discountTotal } : { percent: discount.value }), reason: discount.reason.trim() || "Diskon kasir" }]
@@ -121,6 +128,7 @@ export function PosScreen() {
           id: client.newId(),
           channel,
           ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
+          ...(phone ? { customerPhone: phone } : {}),
           items: orderItems(lines, client.newId),
           ...(discounts.length ? { discounts } : {}),
           expectedGrandTotal: totals.grandTotal,
@@ -267,6 +275,25 @@ export function PosScreen() {
               <span>Nama pelanggan</span>
               <input className="c-input" value={customerName} maxLength={80} onChange={(e) => setCustomerName(e.target.value)} placeholder="Opsional" />
             </label>
+            <label className="c-field c-field-compact">
+              <span>No. HP pelanggan (poin)</span>
+              <input
+                className="c-input"
+                type="tel"
+                inputMode="tel"
+                value={customerPhone}
+                maxLength={20}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="Opsional"
+                aria-invalid={phoneInvalid || undefined}
+                aria-describedby={phoneInvalid ? "pos-phone-error" : undefined}
+              />
+              {phoneInvalid ? (
+                <small id="pos-phone-error" className="c-field-error">
+                  Nomor HP belum benar, misalnya 0812 3456 7890.
+                </small>
+              ) : null}
+            </label>
           </div>
         </div>
 
@@ -356,17 +383,17 @@ export function PosScreen() {
             <span />
           )}
           {onTable ? (
-            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || busy} onClick={sendWithoutPaying}>
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || busy || phoneInvalid} onClick={sendWithoutPaying}>
               {busy ? <ServingSpinner /> : null}
               Kirim ke meja {table?.code}
             </button>
           ) : (
-            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || totals.grandTotal <= 0} onClick={() => setPaying(true)}>
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || totals.grandTotal <= 0 || phoneInvalid} onClick={() => setPaying(true)}>
               Bayar {rupiah(totals.grandTotal)}
             </button>
           )}
           {!onTable ? (
-            <button type="button" className="c-btn c-btn-quiet c-span" disabled={!lines.length || busy} onClick={sendWithoutPaying}>
+            <button type="button" className="c-btn c-btn-quiet c-span" disabled={!lines.length || busy || phoneInvalid} onClick={sendWithoutPaying}>
               Simpan, bayar nanti
             </button>
           ) : null}

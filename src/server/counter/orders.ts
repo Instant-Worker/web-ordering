@@ -76,6 +76,8 @@ export interface CreateOrderInput {
   tableSessionId?: string;
   guestCount?: number;
   customerName?: string;
+  /** E.164; CRM credits the order's points to the member with this number. */
+  customerPhone?: string;
   notes?: string;
   items: ItemInput[];
   discounts?: DiscountInput[];
@@ -377,6 +379,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       order_no: number.orderNo,
       queue_number: number.queueNumber,
       customer_name: input.customerName ?? null,
+      customer_phone: input.customerPhone ?? null,
       notes: input.notes ?? null,
       subtotal: totals.subtotal,
       discount_total: totals.discountTotal,

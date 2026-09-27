@@ -54,7 +54,7 @@ export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lin
 
 export function sendOrder(
   merchantSlug: string,
-  input: { idempotencyKey: string; serviceMode: ServiceMode; lines: readonly CartLine[]; customerName: string; expectedGrandTotal: number },
+  input: { idempotencyKey: string; serviceMode: ServiceMode; lines: readonly CartLine[]; customerName: string; customerPhone: string; expectedGrandTotal: number },
 ) {
   return post<PlacedOrder>(
     `/order/${encodeURIComponent(merchantSlug)}/orders`,
@@ -63,6 +63,7 @@ export function sendOrder(
       channel: channelOf[input.serviceMode],
       items: cartItems(input.lines),
       customerName: input.customerName.trim() || undefined,
+      customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
     },
     (json) => json.order as PlacedOrder,

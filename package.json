@@ -15,7 +15,9 @@
     "db:types": "kysely-codegen --env-file .env.local --dialect postgres --out-file src/server/db/types.ts --exclude-pattern schema_migrations",
     "admin:create-user": "tsx --env-file-if-exists=.env.local scripts/admin-create-user.mts",
     "counter:register-device": "tsx --env-file-if-exists=.env.local scripts/counter-register-device.mts",
-    "crm:seed-demo": "tsx --env-file-if-exists=.env.local scripts/crm-seed-demo.mts"
+    "crm:seed-demo": "tsx --env-file-if-exists=.env.local scripts/crm-seed-demo.mts",
+    "e2e:prepare": "tsx scripts/e2e-prepare.mts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
@@ -35,6 +37,7 @@
     "ws": "^8.22.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",

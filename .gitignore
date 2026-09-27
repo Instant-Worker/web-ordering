@@ -28,3 +28,8 @@ pnpm-debug.log*
 
 # Sentry source map upload token (docs/TELEMETRY.md)
 .env.sentry-build-plugin
+
+# Playwright E2E output
+/test-results
+/playwright-report
+/reports/e2e

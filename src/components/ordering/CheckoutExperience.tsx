@@ -3,6 +3,7 @@
 import { AlertCircle, ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ReceiptText, ShoppingBag, Smartphone, Store, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
+import { normalizePhone } from "@/lib/contact";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
@@ -93,6 +94,8 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
   const [quote, setQuote] = useState<OrderQuote | null>(null);
   const [quoteState, setQuoteState] = useState<"loading" | "ready" | "failed">("loading");
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<OrderFailure | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
@@ -126,9 +129,14 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
 
   async function submit() {
     if (!quote || sending) return;
+    // The same check the server makes, so a typo is fixed here instead of coming back as a failed order.
+    if (customerPhone.trim() && !normalizePhone(customerPhone)) {
+      setPhoneError(true);
+      return;
+    }
     setSending(true);
     setFailure(null);
-    const result = await placeOrder({ customerName, expectedGrandTotal: quote.grandTotal });
+    const result = await placeOrder({ customerName, customerPhone, expectedGrandTotal: quote.grandTotal });
     if (result.ok) {
       const order = result.value;
       track("order.order_sent", {
@@ -162,6 +170,26 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
         <label className="text-field">
           <span>{copy.nameLabel}</span>
           <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={40} autoComplete="given-name" placeholder={copy.namePlaceholder} />
+        </label>
+        <label className="text-field">
+          <span>{copy.phoneLabel}</span>
+          <input
+            type="tel"
+            inputMode="tel"
+            value={customerPhone}
+            onChange={(event) => {
+              setCustomerPhone(event.target.value);
+              setPhoneError(false);
+            }}
+            maxLength={20}
+            autoComplete="tel"
+            placeholder={copy.phonePlaceholder}
+            aria-invalid={phoneError || undefined}
+            aria-describedby="customer-phone-hint"
+          />
+          <small id="customer-phone-hint" className={phoneError ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
+            {phoneError ? copy.phoneInvalid : copy.phoneHint}
+          </small>
         </label>
       </section>
       <section className="checkout-section checkout-bill" aria-live="polite" aria-busy={quoteState === "loading"}>

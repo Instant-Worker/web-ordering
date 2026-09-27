@@ -370,6 +370,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         id: takeawayId,
         channel: "takeaway",
         customerName: "Sari",
+        customerPhone: "0812 3456 7890",
         items: [kopi(2, { sugar: "Less sugar", oat: true, extraOat: true, shots: 2 }), plain("Almond Croissant", 1)],
         expectedGrandTotal: 129_800,
       },
@@ -389,6 +390,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       outstanding: 129_800,
     });
     expect(order.charges).toEqual([{ type: "tax", name: "PB1 10%", rate: "10.000", baseAmount: 118_000, amount: 11_800, isInclusive: false }]);
+    // Stored the way CRM looks members up, so the points reach Sari however the number was typed.
+    expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", takeawayId).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567890");
     const kopiLine = order.items[0];
     expect(kopiLine.options.map((o: { name: string; qty: number; lineTotal: number }) => [o.name, o.qty, o.lineTotal])).toEqual([
       ["Less sugar", 2, 0],
@@ -438,6 +441,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
 
   it("checks customizations against the menu in the database", async () => {
     const order = (items: unknown[]) => call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items } });
+
+    const badPhone = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", customerPhone: "12345", items: [kopi(1)] } });
+    expect(badPhone.body.error).toMatchObject({ code: "invalid_input", details: { field: "customerPhone" } });
 
     const noSugar = { ...kopi(1), options: [] };
     expect((await order([noSugar])).body.error).toMatchObject({ code: "unprocessable", message: "Kopi Susu Gula Aren: pilih 1 untuk Gula." });
