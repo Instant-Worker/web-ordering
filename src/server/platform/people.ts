@@ -135,7 +135,7 @@ export async function invitePlatformAdmin(
       .executeTakeFirstOrThrow();
     await platformAudit(trx, adminId, { action: "platform_admin_invited", targetUserId: user?.id ?? null, detail: { email: input.email, invite_id: invite.id } }, now);
     return { token, expiresAt };
-  }).catch(rethrowOpenClash("platform_admin_invites_open_email", "Undangan untuk email ini baru saja dibuat. Muat ulang halaman untuk melihatnya."));
+  }).catch(rethrowOpenClash("platform_admin_invites_open_email", "Undangan untuk email ini baru saja dibuat. Coba lagi untuk membuat link baru."));
 }
 
 export async function revokePlatformAdminInvite(db: Kysely<DB>, adminId: string, inviteId: string, now = new Date()): Promise<void> {

@@ -1,5 +1,6 @@
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
+import { audit } from "@/server/menu/service";
 import { platformAudit } from "./audit";
 
 type Db = Kysely<DB> | Transaction<DB>;
@@ -88,10 +89,18 @@ async function ensureIn(trx: Transaction<DB>, userId: string, merchantId: string
     await trx.updateTable("memberships").set({ status: "active" }).where("id", "=", existing.id).execute();
     return existing.id;
   }
-  // A staff membership that is not active becomes the support membership, with no store list.
-  const roleId = await platformRole(trx, merchantId);
-  await trx.updateTable("memberships").set({ role_id: roleId, status: "active", is_platform_support: true }).where("id", "=", existing.id).execute();
-  await trx.deleteFrom("membership_stores").where("membership_id", "=", existing.id).execute();
+  // A staff membership that is not active becomes the support membership. Its role and store list stay
+  // as the merchant set them (support access ignores both), so accepting a new invite, or the merchant
+  // reading its own log, shows what they chose; the merchant's log records the change.
+  await trx.updateTable("memberships").set({ status: "active", is_platform_support: true }).where("id", "=", existing.id).execute();
+  await audit(
+    trx,
+    { merchantId, membershipId: existing.id },
+    "memberships",
+    existing.id,
+    { status: existing.status, is_platform_support: false },
+    { status: "active", is_platform_support: true },
+  );
   await platformAudit(trx, userId, { action: "merchant_opened", merchantId, detail: { from: `staff_${existing.status}`, to: "support" } }, now);
   return existing.id;
 }

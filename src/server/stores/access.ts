@@ -7,7 +7,8 @@ export class StoreAccessError extends Error {}
 
 /**
  * Stores a membership may manage: null means every store of the merchant. A membership with rows in
- * `membership_stores` is limited to those; one without rows, or a platform admin, is not limited.
+ * `membership_stores` is limited to those; one without rows, or a platform admin (no membership, or a
+ * support membership that kept the store list of a disabled staff membership, ADR-033), is not limited.
  */
 export async function accessibleStoreIds(
   db: Kysely<DB> | Transaction<DB>,
@@ -18,9 +19,11 @@ export async function accessibleStoreIds(
   const rows = await db
     .selectFrom("membership_stores as ms")
     .innerJoin("stores as s", "s.id", "ms.store_id")
+    .innerJoin("memberships as m", "m.id", "ms.membership_id")
     .select("ms.store_id")
     .where("ms.membership_id", "=", membershipId)
     .where("s.merchant_id", "=", merchantId)
+    .where("m.is_platform_support", "=", false)
     .execute();
   return rows.length ? new Set(rows.map((row) => row.store_id)) : null;
 }

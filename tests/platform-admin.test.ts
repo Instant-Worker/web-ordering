@@ -19,6 +19,7 @@ const audit = await import("@/server/platform/audit");
 const staff = await import("@/server/staff/staff");
 const config = await import("@/server/stores/config");
 const counter = await import("@/server/counter/auth");
+const access = await import("@/server/stores/access");
 
 describe("platform console input", () => {
   it("cleans a new merchant and defaults the first store", () => {
@@ -517,6 +518,7 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     const account = await createMerchantAccount(db, { businessName: "Kopi Hitung", fullName: "Hana Hitung", email: "hana@hitung.test", password: "hitung-rahasia-1" });
     if (!account.ok) throw new Error("sign-up failed");
     const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", account.merchantId).executeTakeFirstOrThrow();
+    const overviewBefore = await merchants.platformOverview(db, T0);
     const hoursAgo = (h: number) => new Date(T0.getTime() - h * 3_600_000);
     const orders: [string, number, Date][] = [
       ["placed", 50_000, hoursAgo(1)],
@@ -552,9 +554,12 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     expect(listed.lastOrderAt?.getTime()).toBe(hoursAgo(1).getTime());
     const detail = (await merchants.getPlatformMerchant(db, account.merchantSlug, T0))!;
     expect(detail.stores[0].orders7d).toBe(3);
-    // No other test places orders, so the last 24 hours hold exactly the one placed order.
+    // The overview spans every merchant, so compare it with the same figures before these orders.
     const overview = await merchants.platformOverview(db, T0);
-    expect(overview).toMatchObject({ ordersToday: 1, salesToday: 50_000 });
+    expect({ orders: overview.ordersToday - overviewBefore.ordersToday, sales: overview.salesToday - overviewBefore.salesToday }).toEqual({
+      orders: 1,
+      sales: 50_000,
+    });
   });
 
   it("shows a store as paused only until its pause ends", async () => {
@@ -593,6 +598,7 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     await db.updateTable("users").set({ is_platform_admin: true }).where("id", "=", tomi).execute();
     const owner = { merchantId: nostro.merchantId, membershipId: nostro.ownerMembershipId };
     const tomiStaff = (await staff.listStaff(db, nostro.merchantId)).find((m) => m.email === "tomi@servana.test")!;
+    await db.insertInto("membership_stores").values({ membership_id: tomiStaff.membershipId, merchant_id: nostro.merchantId, store_id: nostro.storeId }).execute();
     await staff.setMemberActive(db, owner, tomiStaff.membershipId, false, T0);
 
     const membershipId = await support.ensureSupportMembership(db, tomi, nostro.merchantId, T0);
@@ -600,10 +606,26 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     const row = await db
       .selectFrom("memberships as ms")
       .innerJoin("roles as r", "r.id", "ms.role_id")
-      .select(["ms.status", "ms.is_platform_support", "r.is_platform"])
+      .select(["ms.status", "ms.is_platform_support", "r.name"])
       .where("ms.id", "=", membershipId!)
       .executeTakeFirstOrThrow();
-    expect(row).toEqual({ status: "active", is_platform_support: true, is_platform: true });
+    // The role the merchant gave stays; support access ignores it.
+    expect(row).toEqual({ status: "active", is_platform_support: true, name: tomiStaff.roleName });
+    const merchantLog = await db
+      .selectFrom("settings_audit_log")
+      .select(["changed_by", "old_value", "new_value"])
+      .where("table_name", "=", "memberships")
+      .where("record_id", "=", membershipId!)
+      .orderBy("id", "desc")
+      .executeTakeFirstOrThrow();
+    expect(merchantLog).toEqual({
+      changed_by: membershipId,
+      old_value: { status: "disabled", is_platform_support: false },
+      new_value: { status: "active", is_platform_support: true },
+    });
+    // The merchant's store list stays too, but does not limit support access.
+    expect(await db.selectFrom("membership_stores").select("store_id").where("membership_id", "=", membershipId!).execute()).toEqual([{ store_id: nostro.storeId }]);
+    expect(await access.accessibleStoreIds(db, nostro.merchantId, membershipId!)).toBeNull();
     expect((await staff.listStaff(db, nostro.merchantId)).map((m) => m.email)).not.toContain("tomi@servana.test");
     expect((await platformLog("merchant_opened")).find((e) => e.actor_user_id === tomi)?.detail).toEqual({ from: "staff_disabled", to: "support" });
 
