@@ -136,7 +136,11 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(await duePushJobs(db, now)).not.toContain(jobId);
 
     for (let attempt = 2; attempt <= MAX_ATTEMPTS; attempt++) {
-      now = new Date((await job(jobId)).next_run_at);
+      // `next_run_at` is written by the database and carries microseconds, while reading it back into
+      // a JS Date keeps milliseconds only — which can land just BEFORE the stored instant and make a
+      // due job look not yet due (a coin flip that failed this suite about a third of the runs). Step
+      // one millisecond past the stored value and ask the scheduler's real question.
+      now = new Date(new Date((await job(jobId)).next_run_at).getTime() + 1);
       expect(await runOrderPushJob(db, jobId, adapter, now)).toBe(attempt < MAX_ATTEMPTS ? "retry" : "dead");
     }
 

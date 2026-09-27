@@ -19,7 +19,11 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request may cancel its own earlier runs (a push supersedes them); a push to `main` may
+  # not. Cancelling a main run can kill a deploy between pushing the image and restarting the
+  # container, which leaves the registry ahead of the running app — the drift this pipeline exists
+  # to remove. Main pushes therefore queue behind each other instead of cancelling.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CI: true
@@ -112,6 +116,44 @@ jobs:
       - name: Prepare log directory
         run: mkdir -p reports
 
+      # Every database-backed suite is behind TEST_DATABASE_URL, and it owns the database it runs
+      # against: it drops and rebuilds the schema, with file parallelism off so two suites never
+      # fight over it. A disposable PostgreSQL in the job makes those suites RUN here instead of
+      # reporting as skipped inside a green run, which is how a broken migration or a pricing rule
+      # used to reach `main` untouched.
+      - name: Start disposable PostgreSQL
+        if: env.PRODUCT_AREA == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker rm -f webord-ci-pg >/dev/null 2>&1 || true
+          docker run -d --name webord-ci-pg \
+            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=webord_ci \
+            -p 127.0.0.1:0:5432 postgres:16-alpine >/dev/null
+          # Readiness is a QUERY over TCP, never a bare `pg_isready`: while the image initialises the
+          # cluster it runs a temporary server on the unix socket only, so `pg_isready` reports OK
+          # for a moment and then the real server is not up yet — a script that breaks on the first
+          # OK fails seconds later, with no output at all. One `select 1` also proves the target
+          # database exists, not just that something is listening.
+          ready=""
+          for _ in $(seq 1 60); do
+            if docker exec webord-ci-pg psql -h 127.0.0.1 -U postgres -d webord_ci -tAc 'select 1' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$ready" ]; then
+            echo "::error::PostgreSQL did not become ready"
+            docker logs --tail 30 webord-ci-pg || true
+            exit 1
+          fi
+          # Published on a random loopback port so this never collides with another database on the
+          # box (the same host runs the production containers).
+          port="$(docker port webord-ci-pg 5432/tcp | head -1 | awk -F: '{print $NF}')"
+          echo "TEST_DATABASE_URL=postgres://postgres:ci@127.0.0.1:${port}/webord_ci" >> "$GITHUB_ENV"
+          echo "PostgreSQL ready on 127.0.0.1:${port}" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Lint
         shell: bash
         run: |
@@ -126,7 +168,9 @@ jobs:
 
       # Test and Build are selected by the diff, not by the job: an area flag of
       # `true` means they must run, and the coverage check at the end of this job
-      # fails the run if a selected suite produced no result.
+      # fails the run if a selected suite produced no result. `TEST_DATABASE_URL`
+      # comes from the disposable PostgreSQL step above, so the database-backed
+      # suites run for real instead of skipping themselves.
       - name: Test
         if: env.PRODUCT_AREA == 'true'
         shell: bash
@@ -167,6 +211,11 @@ jobs:
             fi
           fi
           echo "Suite coverage matches the change set (product=${PRODUCT_AREA})."
+
+      - name: Stop disposable PostgreSQL
+        if: always()
+        shell: bash
+        run: docker rm -f webord-ci-pg >/dev/null 2>&1 || true
 
       - name: Upload CI logs
         if: always()
@@ -233,3 +282,43 @@ jobs:
             echo "At least one CI check did not pass."
             exit 1
           fi
+
+  # A green run used to deploy nothing: the `servana` app pulls a pre-built image from the registry
+  # on this box, so a merge to `main` only reached the server when someone rebuilt by hand. That is
+  # how a Counter fix sat unreleased behind a green run. This job closes the loop with the same
+  # script a person runs (`scripts/deploy-coolify.sh`): build with the app's own build arguments,
+  # push, deploy through Coolify, then prove the NEW container serves before the job may pass.
+  #
+  # Gated on `report`, so a red run never reaches the server, and on `needs.changes.outputs.product`
+  # so a documentation-only push builds no image. It never runs for a pull request: the app moves on
+  # the merge commit, not on the branch.
+  deploy:
+    name: Deploy production
+    needs: [changes, checks, report]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.product == 'true'
+    runs-on: self-hosted
+    timeout-minutes: 40
+    concurrency:
+      group: deploy-servana
+      # Two deploys must never overlap: a second build would repoint the registry tag while the first
+      # is still restarting the container. Queue them instead of cancelling one halfway.
+      cancel-in-progress: false
+    env:
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      APP_UUID: ke4wbvhinavug5x1j9nrfzlr
+      IMAGE: 127.0.0.1:5000/web-ordering:latest
+      DOMAIN: servana.jamalullail.id
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require the Coolify API token
+        shell: bash
+        run: |
+          if [ -z "${COOLIFY_TOKEN:-}" ]; then
+            echo "::error::COOLIFY_TOKEN is missing on this repository; a merge cannot reach the server without it."
+            exit 1
+          fi
+
+      - name: Build, deploy and verify
+        shell: bash
+        run: bash scripts/deploy-coolify.sh
