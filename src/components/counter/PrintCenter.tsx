@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { canPrintJob, PRINTER_ROLE_LABELS } from "@/lib/printing/roles";
+import { holdsIncoming } from "@/lib/counter/sounds";
 import type { SpoolerAlert, SpoolerJob } from "@/lib/printing/spooler";
 import { useCounter } from "./CounterProvider";
 import { timeOf } from "./format";
@@ -145,7 +146,16 @@ export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob
 }
 
 export function PrintCenter() {
-  const { alerts, printJobs, snapshot, hasShell, previewEnabled, setPreviewEnabled, previewTickets, clearPreview } = useCounter();
+  const { alerts, printJobs, snapshot, hasShell, previewEnabled, setPreviewEnabled, previewTickets, clearPreview, sounds, printNow, attempt } = useCounter();
+  const [printing, setPrinting] = useState<string | null>(null);
+  // A guest's ticket waiting for the cashier because auto print is off on this device.
+  const held = (job: SpoolerJob) => job.status === "queued" && !job.requestedByDevice && holdsIncoming(sounds, job.createdAt);
+  async function printHeld(job: SpoolerJob) {
+    if (printing) return;
+    setPrinting(job.id);
+    await attempt(() => printNow(job));
+    setPrinting(null);
+  }
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
   const deviceId = snapshot?.device.id;
   const printers = (snapshot?.printers ?? []).filter((p) => p.isActive);
@@ -199,7 +209,13 @@ export function PrintCenter() {
                       {job.attempts > 1 ? ` · percobaan ke-${job.attempts}` : ""}
                     </span>
                   </span>
-                  <span className={`c-status${status.tone ? ` c-status-${status.tone}` : ""}`}>{status.label}</span>
+                  {held(job) ? (
+                    <button type="button" className="c-btn c-btn-primary" disabled={printing === job.id} onClick={() => void printHeld(job)}>
+                      Cetak
+                    </button>
+                  ) : (
+                    <span className={`c-status${status.tone ? ` c-status-${status.tone}` : ""}`}>{status.label}</span>
+                  )}
                 </li>
               );
             })}

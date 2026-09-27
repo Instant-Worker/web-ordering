@@ -8,7 +8,7 @@ import { CounterApiError, CounterClient } from "@/lib/counter/api";
 import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
 import { coalesce } from "@/lib/counter/coalesce";
 import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
-import { DEFAULT_SOUND_SETTINGS, newIncomingOrders, playSound, readSoundSettings, unlockAudio, writeSoundSettings, type SoundSettings } from "@/lib/counter/sounds";
+import { DEFAULT_SOUND_SETTINGS, holdsIncoming, newIncomingOrders, playSound, readSoundSettings, unlockAudio, writeSoundSettings, type SoundSettings } from "@/lib/counter/sounds";
 import type { LiveTopic } from "@/lib/counter/live-protocol";
 import { spoolerApi } from "@/lib/counter/print-api";
 import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
@@ -55,6 +55,8 @@ interface CounterState {
   syncPrints(): Promise<void>;
   resolvePrint(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel" | "move", printerId?: string): Promise<void>;
   retryPrint(job: SpoolerJob): Promise<void>;
+  /** Prints a ticket held because auto print is off. */
+  printNow(job: SpoolerJob): Promise<void>;
   setPreviewEnabled(on: boolean): void;
   clearPreview(): void;
   notify(tone: Notice["tone"], text: string): void;
@@ -222,6 +224,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       timeZone: snapshot.store.timezone,
       cashMethodNames: snapshot.paymentMethods.filter((m) => m.type === "cash").map((m) => m.name),
       newId: client.newId,
+      holdIncoming: (job) => holdsIncoming(soundsRef.current, job.createdAt),
     });
     spoolerRef.current = spooler;
     const unsubscribe = spooler.subscribe(setAlerts);
@@ -441,6 +444,10 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       await (printSyncRef.current?.() ?? client.get<SpoolerJob[]>("print-jobs").then(setPrintJobs));
     },
     async retryPrint(job) {
+      await spoolerRef.current?.retryNow(job);
+      setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+    },
+    async printNow(job) {
       await spoolerRef.current?.retryNow(job);
       setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
     },

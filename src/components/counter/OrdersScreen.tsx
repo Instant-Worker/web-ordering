@@ -7,6 +7,7 @@ import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
+import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, rupiah, timeOf } from "./format";
 
@@ -112,13 +113,11 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, guard } = useBusy();
   const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;
 
   async function run(label: string, action: () => Promise<unknown>) {
-    setBusy(true);
-    const done = await attempt(action);
-    setBusy(false);
+    const done = await guard(() => attempt(action));
     if (done === undefined) return;
     notify("success", label);
     void syncPrints().catch(() => undefined);

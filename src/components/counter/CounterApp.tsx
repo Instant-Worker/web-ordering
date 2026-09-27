@@ -11,8 +11,8 @@ import { PosScreen } from "./PosScreen";
 import { PrintCenter, jobLabel } from "./PrintCenter";
 import { ShiftScreen } from "./ShiftScreen";
 import { TablesScreen } from "./TablesScreen";
-import { IconAlert, IconBell, IconLogout, IconOrders, IconPrinter, IconRefresh, IconSell, IconShift, IconTables, IconWifiOff } from "./icons";
-import { SoundSheet } from "./SoundSheet";
+import { IconAlert, IconLogout, IconOrders, IconPrinter, IconRefresh, IconSell, IconSettings, IconShift, IconTables, IconWifiOff } from "./icons";
+import { SettingsSheet } from "./SettingsSheet";
 import { PULL_THRESHOLD, usePullToRefresh } from "./usePullToRefresh";
 
 type Tab = "sell" | "orders" | "tables" | "prints" | "shift";
@@ -64,7 +64,7 @@ function Root() {
 function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: string | null }) {
   const { snapshot, online, live, alerts, signOut, reloadAll, refresh } = useCounter();
   const [tab, setTab] = useState<Tab>("sell");
-  const [soundsOpen, setSoundsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const screenRef = useRef<HTMLElement | null>(null);
   const { pull, refreshing } = usePullToRefresh(screenRef, reloadAll, tab);
   // The socket drops for a moment on every reconnect; only a drop that lasts is worth a banner.
@@ -129,8 +129,8 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
               <span className="c-live-dot" aria-hidden="true" />
               {!online ? "Offline" : live === "live" ? "Online" : "Live terputus"}
             </span>
-            <button type="button" className="c-icon-btn" onClick={() => setSoundsOpen(true)} aria-label="Suara">
-              <IconBell width={22} height={22} />
+            <button type="button" className="c-icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Pengaturan">
+              <IconSettings width={22} height={22} />
             </button>
           </div>
         </header>
@@ -175,7 +175,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           {current.id === "shift" ? <ShiftScreen /> : null}
         </main>
       </div>
-      {soundsOpen ? <SoundSheet onClose={() => setSoundsOpen(false)} /> : null}
+      {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} /> : null}
       {!online ? <OfflineWall onRetry={() => refresh().catch(() => undefined)} /> : null}
     </div>
   );

@@ -35,6 +35,9 @@ export interface SpoolerJob {
   errorCode: string | null;
   error: string | null;
   claimedByDevice: string | null;
+  /** The device that asked for it; null when the server queued it for a guest's order. */
+  requestedByDevice?: string | null;
+  createdAt?: string;
   printer: {
     id: string;
     name: string;
@@ -104,6 +107,11 @@ export interface SpoolerOptions {
   /** Payment method names that are cash, for opening the drawer. */
   cashMethodNames: readonly string[];
   newId: () => string;
+  /**
+   * Whether a job the server queued by itself (a guest's order) waits for the cashier instead of
+   * printing at once: this device's "Cetak otomatis pesanan masuk" switch is off.
+   */
+  holdIncoming?: (job: SpoolerJob) => boolean;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -213,6 +221,9 @@ export class PrintSpooler {
       else if (job.status === "printing" && job.claimedByDevice === this.opts.deviceId && !this.inFlight.has(job.id)) {
         // This device held it but has no journal entry: claiming again turns it uncertain on the server.
         void this.start(job);
+      } else if (job.status === "queued" && !job.requestedByDevice && this.opts.holdIncoming?.(job)) {
+        // Held for the cashier: it stays in the queue until someone taps "Cetak".
+        continue;
       } else if (job.status === "queued" || job.status === "failed") {
         const policy = job.status === "failed" ? printerError(job.errorCode ?? "unknown").retry : "auto";
         if (policy === "manual") this.setAlert(job, "error", job.errorCode ?? "unknown", job.error ?? "", null);

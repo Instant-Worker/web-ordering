@@ -4,8 +4,11 @@ import { ORDER_SOUNDS, playSound, type OrderSound } from "@/lib/counter/sounds";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 
-/** This device's sounds: the chime for a guest's order (with a preview), the offline alarm and the volume. */
-export function SoundSheet({ onClose }: { onClose: () => void }) {
+/**
+ * This device's settings: whether a guest's order prints by itself, and the sounds (the chime for a
+ * guest's order with a preview, the offline alarm, the volume).
+ */
+export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const { sounds, setSounds } = useCounter();
   const choose = (orderSound: OrderSound) => {
     setSounds({ ...sounds, orderSound });
@@ -13,8 +16,25 @@ export function SoundSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Suara" onClose={onClose}>
+    <Sheet title="Pengaturan" onClose={onClose}>
       <div className="c-stack">
+        <h3 className="c-settings-head">Cetak</h3>
+        <label className="c-switch">
+          <input
+            type="checkbox"
+            checked={sounds.autoPrintIncoming}
+            onChange={(e) => setSounds({ ...sounds, autoPrintIncoming: e.target.checked, autoPrintSince: e.target.checked ? Date.now() : sounds.autoPrintSince })}
+          />
+          <span>
+            Cetak otomatis pesanan masuk
+            <small className="c-muted">
+              {sounds.autoPrintIncoming
+                ? "Tiket dapur pesanan tamu langsung dicetak."
+                : "Tiket dapur pesanan tamu menunggu di Printer › Antrean cetak sampai Anda tekan Cetak."}
+            </small>
+          </span>
+        </label>
+        <h3 className="c-settings-head">Suara</h3>
         <label className="c-switch">
           <input type="checkbox" checked={sounds.orderEnabled} onChange={(e) => setSounds({ ...sounds, orderEnabled: e.target.checked })} />
           <span>Bunyi saat pesanan tamu masuk</span>

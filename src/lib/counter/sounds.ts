@@ -23,9 +23,23 @@ export interface SoundSettings {
   offlineAlarm: boolean;
   /** 0 to 1. */
   volume: number;
+  /** Print a guest's order (its kitchen ticket) as soon as it arrives. */
+  autoPrintIncoming: boolean;
+  /**
+   * When auto print was last switched on (epoch ms). Tickets that arrived while it was off stay in the
+   * queue for the cashier instead of all printing at once when it comes back on.
+   */
+  autoPrintSince: number;
 }
 
-export const DEFAULT_SOUND_SETTINGS: SoundSettings = { orderEnabled: true, orderSound: "tring", offlineAlarm: true, volume: 0.8 };
+export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
+  orderEnabled: true,
+  orderSound: "tring",
+  offlineAlarm: true,
+  volume: 0.8,
+  autoPrintIncoming: true,
+  autoPrintSince: 0,
+};
 
 const KEY = "servana.counter.sounds";
 
@@ -42,6 +56,8 @@ export function readSoundSettings(storage: Pick<Storage, "getItem"> | null): Sou
       orderSound: isOrderSound(raw.orderSound) ? raw.orderSound : DEFAULT_SOUND_SETTINGS.orderSound,
       offlineAlarm: typeof raw.offlineAlarm === "boolean" ? raw.offlineAlarm : DEFAULT_SOUND_SETTINGS.offlineAlarm,
       volume: typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : DEFAULT_SOUND_SETTINGS.volume,
+      autoPrintIncoming: typeof raw.autoPrintIncoming === "boolean" ? raw.autoPrintIncoming : DEFAULT_SOUND_SETTINGS.autoPrintIncoming,
+      autoPrintSince: typeof raw.autoPrintSince === "number" && raw.autoPrintSince >= 0 ? raw.autoPrintSince : DEFAULT_SOUND_SETTINGS.autoPrintSince,
     };
   } catch {
     return DEFAULT_SOUND_SETTINGS;
@@ -189,4 +205,11 @@ export function newIncomingOrders(
   if (!known) return { known: next, incoming: 0 };
   const incoming = rows.filter((r) => !known.has(r.id) && isIncomingOrder(r.source)).length;
   return { known: next, incoming };
+}
+
+/** Whether a ticket the server queued by itself waits for the cashier under these settings. */
+export function holdsIncoming(settings: Pick<SoundSettings, "autoPrintIncoming" | "autoPrintSince">, createdAt: string | undefined): boolean {
+  if (!settings.autoPrintIncoming) return true;
+  if (!settings.autoPrintSince || !createdAt) return false;
+  return new Date(createdAt).getTime() < settings.autoPrintSince;
 }

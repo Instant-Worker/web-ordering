@@ -7,6 +7,7 @@ import { useCounter } from "./CounterProvider";
 import { optionNames } from "./OrdersScreen";
 import { PaySheet } from "./PaySheet";
 import { Sheet } from "./Sheet";
+import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { rupiah, timeOf } from "./format";
 
@@ -76,11 +77,9 @@ export function TablesScreen() {
 /** Sends a table's QR code (Servana Order for that table) to the receipt printer. */
 function usePrintTableQr() {
   const { client, attempt, notify, syncPrints } = useCounter();
-  const [busy, setBusy] = useState(false);
+  const { busy, guard } = useBusy();
   async function printQr(tableId: string, code: string) {
-    setBusy(true);
-    const done = await attempt(() => client.send("POST", "print-jobs", { kind: "table_qr", tableId }));
-    setBusy(false);
+    const done = await guard(() => attempt(() => client.send("POST", "print-jobs", { kind: "table_qr", tableId })));
     if (done === undefined) return;
     notify("success", `QR meja ${code} dikirim ke printer.`);
     void syncPrints().catch(() => undefined);
@@ -113,14 +112,12 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
   const { client, attempt, notify, syncPrints, refresh, snapshot } = useCounter();
   const { data: session, reload: load } = useResource<TableSessionView>(`table-sessions/${sessionId}`, { live: true });
   const [paying, setPaying] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, guard } = useBusy();
   const qr = usePrintTableQr();
   const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;
 
   async function run(label: string, action: () => Promise<unknown>, then?: () => void) {
-    setBusy(true);
-    const done = await attempt(action);
-    setBusy(false);
+    const done = await guard(() => attempt(action));
     if (done === undefined) return;
     const printError = (done as { printError?: string | null } | null)?.printError;
     if (printError) notify("error", `Bill tidak tercetak: ${printError}`);
