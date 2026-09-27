@@ -707,7 +707,6 @@ const siteId = {
     products: "Produk",
     company: "Servana",
     staffLogin: "Masuk ke Servana Studio",
-    rights: (year: number) => `© ${year} Servana`,
   },
 };
 
@@ -946,7 +945,6 @@ const siteEn: SiteCopy = {
     products: "Products",
     company: "Servana",
     staffLogin: "Sign in to Servana Studio",
-    rights: (year: number) => `© ${year} Servana`,
   },
 };
 

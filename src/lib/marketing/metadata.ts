@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { pathFor, type SiteLocale, type SitePage } from "./routes";
+import { siteUrl } from "./site-url";
 
 /** Title, description and language alternates for a page of the public site. */
 export function siteMetadata(locale: SiteLocale, page: SitePage, title: string, description: string): Metadata {
+  const base = siteUrl();
   return {
+    ...(base ? { metadataBase: base } : {}),
     title,
     description,
     alternates: {

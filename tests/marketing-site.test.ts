@@ -12,6 +12,17 @@ import {
   type DemoRequest,
 } from "@/lib/marketing/demo-request";
 import { isProductSlug, pathFor, PRODUCT_SLUGS } from "@/lib/marketing/routes";
+import { siteUrl } from "@/lib/marketing/site-url";
+import { localIcons, salesIcons } from "@/components/marketing/HomePage";
+
+/** Every string in a copy tree with its path, calling functions with a sample argument. */
+function strings(value: unknown, path = ""): [string, string][] {
+  if (typeof value === "string") return [[path, value]];
+  if (typeof value === "function") return strings((value as (arg: string) => unknown)("Servana Order"), `${path}()`);
+  if (Array.isArray(value)) return value.flatMap((item, i) => strings(item, `${path}[${i}]`));
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([key, item]) => strings(item, path ? `${path}.${key}` : key));
+  return [];
+}
 
 const request: DemoRequest = {
   name: "  Rina  ",
@@ -113,6 +124,31 @@ describe("site routes and copy", () => {
     }
     expect(siteCopy.id.home.journey.length).toBe(siteCopy.en.home.journey.length);
     expect(siteCopy.id.home.faq.length).toBe(siteCopy.en.home.faq.length);
+  });
+
+  it("has no empty text in either language, and the same shape in both", () => {
+    for (const tree of [siteCopy, products]) {
+      const id = strings(tree.id);
+      const en = strings(tree.en);
+      expect(en.map(([path]) => path)).toEqual(id.map(([path]) => path));
+      for (const [path, value] of [...id, ...en]) expect(value.trim(), path).not.toBe("");
+    }
+    for (const [path, value] of strings(integrations)) expect(value.trim(), path).not.toBe("");
+  });
+
+  it("has an icon for every home page card and a sales line for every product card", () => {
+    for (const locale of ["id", "en"] as const) {
+      expect(siteCopy[locale].home.sales.length).toBeLessThanOrEqual(salesIcons.length);
+      expect(siteCopy[locale].home.local.length).toBeLessThanOrEqual(localIcons.length);
+      for (const slug of PRODUCT_SLUGS) expect(products[locale][slug].sales.length, slug).toBeGreaterThan(0);
+    }
+  });
+
+  it("takes the site address from SITE_URL, then ORDER_BASE_URL", () => {
+    expect(siteUrl({ SITE_URL: "https://servana.test/path", ORDER_BASE_URL: "https://order.test" })?.toString()).toBe("https://servana.test/");
+    expect(siteUrl({ ORDER_BASE_URL: "https://order.test" })?.toString()).toBe("https://order.test/");
+    expect(siteUrl({ SITE_URL: "not a url" })).toBeNull();
+    expect(siteUrl({})).toBeNull();
   });
 
   it("marks Servana Kiosk as coming soon, since it is not built yet", () => {

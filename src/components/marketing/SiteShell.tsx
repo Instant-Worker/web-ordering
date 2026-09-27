@@ -2,6 +2,7 @@ import Link from "next/link";
 import { products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { formatWhatsApp, readSalesContact, whatsappLink } from "@/lib/marketing/demo-request";
+import { CurrentYear } from "./CurrentYear";
 import { Reveal } from "./Reveal";
 import { SiteContactProvider, WhatsAppButton } from "./SiteContact";
 import { ServanaLogo } from "./ServanaLogo";
@@ -97,7 +98,9 @@ function SiteFooter({ locale }: { locale: SiteLocale }) {
         </nav>
       </div>
       <div className="site-container site-footer__base">
-        <small>{copy.footer.rights(new Date().getFullYear())}</small>
+        <small>
+          © <CurrentYear builtIn={new Date().getFullYear()} /> Servana
+        </small>
       </div>
     </footer>
   );

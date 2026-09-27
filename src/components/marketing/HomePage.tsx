@@ -12,8 +12,9 @@ import { WhatsAppButton } from "./SiteContact";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
-const salesIcons = [Clock, ShoppingBasket, Users, ChefHat];
-const localIcons = [Palette, HandCoins, Languages, Plug];
+/** Icons for the home page's sales and local cards, by position. A card past the end reuses the first. */
+export const salesIcons = [Clock, ShoppingBasket, Users, ChefHat];
+export const localIcons = [Palette, HandCoins, Languages, Plug];
 
 export function HomePage({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];
@@ -95,7 +96,7 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
           </header>
           <ol className="sales-grid">
             {home.sales.map((item, i) => {
-              const Icon = salesIcons[i];
+              const Icon = salesIcons[i] ?? salesIcons[0];
               return (
                 <li key={item.title} className="sales-card" data-reveal style={nth(i)}>
                   <p className="sales-card__problem">
@@ -146,7 +147,7 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
                     {product.status === "soon" ? <span className="site-badge">{copy.status.soon}</span> : null}
                   </h3>
                   <p className="product-card__tagline">{product.tagline}</p>
-                  <p>{product.sales[0].body}</p>
+                  {product.sales[0] ? <p>{product.sales[0].body}</p> : null}
                   <span className="product-card__more" aria-hidden="true">
                     {home.learnMore}
                     <ArrowRight />
@@ -166,7 +167,7 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
           </header>
           <ul className="local-grid">
             {home.local.map((item, i) => {
-              const Icon = localIcons[i];
+              const Icon = localIcons[i] ?? localIcons[0];
               return (
                 <li key={item.title} data-reveal style={nth(i)}>
                   <Icon aria-hidden="true" />
