@@ -10,12 +10,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
 import { setTelemetryContext, track } from "@/lib/telemetry/browser";
-import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
+import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
 
@@ -25,6 +26,8 @@ interface OrderContextValue {
   menu: MenuSnapshot;
   /** The store and, for a table QR, the table this visit belongs to. */
   entry: OrderEntry;
+  /** Why guests cannot order right now (e-menu, paused, closed), or null when they can. */
+  orderingBlock: OrderingBlock | null;
   locale: Locale;
   copy: OrderingCopy;
   setLocale: (locale: Locale) => void;
@@ -59,11 +62,13 @@ export function OrderProvider({
   tenant,
   menu,
   entry,
+  ordering,
   children,
 }: {
   tenant: TenantConfig;
   menu: MenuSnapshot;
   entry: OrderEntry;
+  ordering: OrderingAvailability;
   children: ReactNode;
 }) {
   const [cart, setCart] = useState<CartState>({
@@ -260,15 +265,16 @@ export function OrderProvider({
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 
   const copy = getOrderingCopy(locale);
+  const block = orderingBlock(ordering);
 
   const value = useMemo(
     () => ({
-      tenant, menu, entry, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu, entry, orderingBlock: block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder,
     }),
-    [tenant, menu, entry, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder],
+    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;

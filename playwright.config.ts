@@ -8,6 +8,8 @@ import { E2E_BASE_URL } from "./e2e/env";
  */
 export default defineConfig({
   testDir: "e2e",
+  // e2e/live runs against a deployed server instead (playwright.live.config.ts).
+  testIgnore: "live/**",
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

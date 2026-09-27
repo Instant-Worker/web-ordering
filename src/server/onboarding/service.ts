@@ -101,13 +101,9 @@ async function createInTransaction(
       ])
       .execute();
 
-    // QRIS is on from the start; the payment gateway integration is connected later.
-    const qris = await trx
-      .insertInto("merchant_payment_methods")
-      .values({ merchant_id: merchant.id, payment_method_code: "qris" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await trx.insertInto("store_payment_methods").values({ store_id: store.id, merchant_payment_method_id: qris.id }).execute();
+    // QRIS is on from the start; the payment gateway integration is connected later. The store has no
+    // list of its own, so it follows the merchant: a method turned on later (cash) works there at once.
+    await trx.insertInto("merchant_payment_methods").values({ merchant_id: merchant.id, payment_method_code: "qris" }).execute();
 
     return { ok: true, userId: user.id, merchantId: merchant.id, merchantSlug: slug } as const;
   });

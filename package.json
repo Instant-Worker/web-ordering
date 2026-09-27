@@ -17,7 +17,8 @@
     "counter:register-device": "tsx --env-file-if-exists=.env.local scripts/counter-register-device.mts",
     "crm:seed-demo": "tsx --env-file-if-exists=.env.local scripts/crm-seed-demo.mts",
     "e2e:prepare": "tsx scripts/e2e-prepare.mts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:live": "playwright test -c playwright.live.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",

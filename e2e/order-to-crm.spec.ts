@@ -414,27 +414,64 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
 });
 
-test("Order: while the Owner pauses the store, guest orders are refused, and they come back after", async () => {
+test("Order: while the Owner pauses the store, the menu says so and orders are refused, and they come back after", async () => {
+  // A guest already has a cart open when the Owner pauses.
+  const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
+  await expect(guest.locator(".store-notice")).toHaveCount(0);
+  await guest.getByRole("button", { name: "Tambah Black Tea" }).first().click();
+  await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
+
   await owner.goto(studio(`/stores/${STORE_ID}`));
   const pause = owner.getByRole("form", { name: "Jeda pesanan" });
   await pause.getByText("Sampai dibuka").click();
   await save(pause, "Jeda sekarang");
 
-  const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
-  await guest.getByRole("button", { name: "Tambah Black Tea" }).first().click();
-  await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
+  // The server refuses the cart that was already open.
   await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
   await expect(guest.locator(".checkout-alert[role=alert]")).toContainText("Toko sedang tidak menerima pesanan online");
 
+  // A guest who opens the menu now is told first, and has nothing to add.
+  const { page: late } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await late.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
+  await expect(late.getByRole("status").filter({ hasText: "Pesanan online sedang dijeda" })).toBeVisible();
+  await expect(late.getByRole("button", { name: "Lihat Black Tea" }).first()).toBeVisible();
+  await expect(late.getByRole("button", { name: /^Tambah / })).toHaveCount(0);
+  await late.getByRole("button", { name: "Lihat Black Tea" }).first().click();
+  await expect(late.getByRole("button", { name: "Belum bisa dipesan" })).toBeDisabled();
+
   await owner.reload();
   await save(owner.getByRole("form", { name: "Jeda pesanan" }), "Buka pesanan lagi");
-  await guest.reload();
   // The cart lives in the page, so the guest starts again after a reload.
   await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
+  await expect(guest.locator(".store-notice")).toHaveCount(0);
   await guest.getByRole("button", { name: "Tambah Black Tea" }).first().click();
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
   await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
+});
+
+test("Order: a store switched to e-menu shows the menu without ordering, in both languages", async () => {
+  await owner.goto(studio(`/stores/${STORE_ID}`));
+  const settings = owner.getByRole("form", { name: "Pengaturan toko" });
+  const row = settings.locator(".studio-setting", { has: owner.locator("label", { hasText: "Mode Servana Order" }) });
+  await row.getByRole("button", { name: /ubah untuk toko ini/ }).click();
+  await row.locator("#setting-web_ordering_mode").selectOption("view_only");
+  await save(settings, "Simpan pengaturan");
+
+  const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
+  await expect(guest.getByRole("status").filter({ hasText: "Menu untuk dilihat" })).toContainText("Pesan langsung ke kasir");
+  await expect(guest.getByRole("button", { name: "Lihat Black Tea" }).first()).toBeVisible();
+  await expect(guest.getByRole("button", { name: /^Tambah / })).toHaveCount(0);
+  await guest.getByRole("button", { name: "Switch to English" }).click();
+  await expect(guest.getByRole("status").filter({ hasText: "View-only menu" })).toBeVisible();
+
+  // Back to taking orders, for anyone running more steps after this one.
+  await owner.reload();
+  await row.getByRole("button", { name: /kembalikan ke default/ }).click();
+  await save(settings, "Simpan pengaturan");
+  await guest.reload();
+  await expect(guest.locator(".store-notice")).toHaveCount(0);
 });

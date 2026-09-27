@@ -9,7 +9,7 @@ import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
-import { LanguageToggle, PairingRail, ServiceModeChip } from "./OrderControls";
+import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
@@ -17,7 +17,7 @@ import { useMotionRouter } from "./RouteTransition";
 
 export function CartExperience() {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, updateLineQuantity } = useOrder();
+  const { tenant, menu, cart, copy, updateLineQuantity, orderingBlock } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
 
@@ -141,6 +141,7 @@ export function CartExperience() {
             </div>
             <p>{copy.taxNote}</p>
           </section>
+          <StoreNotice compact />
 
           <div className="checkout-dock">
             <div className="checkout-dock__total">
@@ -150,6 +151,7 @@ export function CartExperience() {
             <button
               className="primary-button"
               type="button"
+              disabled={Boolean(orderingBlock)}
               onClick={() => {
                 track("order.checkout_started", totals);
                 router.push(`/order/${tenant.slug}/checkout`);

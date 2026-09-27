@@ -1,12 +1,31 @@
 "use client";
 
-import { ArrowLeftRight, Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowLeftRight, Clock, Minus, PauseCircle, Plus, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import type { CSSProperties } from "react";
 import { flyToCart } from "./motion";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
+
+const noticeIcon = { view_only: Store, paused: PauseCircle, closed_day: Store, outside_hours: Clock } as const;
+
+/** Tells guests why they cannot order right now (e-menu, paused, closed); nothing when they can. */
+export function StoreNotice({ compact = false }: { compact?: boolean }) {
+  const { orderingBlock, copy } = useOrder();
+  if (!orderingBlock) return null;
+  const Icon = noticeIcon[orderingBlock];
+  const notice = copy.storeNotice[orderingBlock];
+  return (
+    <section className={compact ? "store-notice store-notice--compact" : "store-notice"} role="status" data-block={orderingBlock}>
+      <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+      <div>
+        <strong>{notice.title}</strong>
+        <p>{notice.body}</p>
+      </div>
+    </section>
+  );
+}
 
 export function LanguageToggle() {
   const { locale, setLocale, copy } = useOrder();
@@ -76,8 +95,8 @@ export function DishAddControl({
   menuItem: MenuItem;
   onCustomize: (menuItem: MenuItem) => void;
 }) {
-  const { cart, copy, quickAdd, quickRemove } = useOrder();
-  if (!menuItem.available) return null;
+  const { cart, copy, quickAdd, quickRemove, orderingBlock } = useOrder();
+  if (!menuItem.available || orderingBlock) return null;
 
   const needsChoices = menuItem.modifierGroups.length > 0;
   const add = (button: HTMLElement) => {

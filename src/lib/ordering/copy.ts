@@ -148,6 +148,13 @@ const id = {
   rounding: "Pembulatan",
   includedCharge: (name: string) => `${name} (sudah termasuk)`,
   priceChanged: "Harga atau biaya berubah. Periksa total baru sebelum mengirim.",
+  storeNotice: {
+    view_only: { title: "Menu untuk dilihat", body: "Pesan langsung ke kasir, ya." },
+    paused: { title: "Pesanan online sedang dijeda", body: "Menu tetap bisa dilihat. Untuk sekarang, pesan langsung ke kasir, ya." },
+    closed_day: { title: "Toko tutup hari ini", body: "Menu tetap bisa dilihat, tapi pesanan belum bisa dikirim." },
+    outside_hours: { title: "Toko sedang tutup", body: "Menu tetap bisa dilihat. Pesanan bisa dikirim lagi saat toko buka." },
+  },
+  notTakingOrders: "Belum bisa dipesan",
   orderError: {
     closed: "Toko sedang tutup, jadi pesanan belum bisa dikirim.",
     paused: "Toko sedang tidak menerima pesanan online. Pesan langsung ke kasir, ya.",
@@ -319,6 +326,13 @@ const en: OrderingCopy = {
   rounding: "Rounding",
   includedCharge: (name: string) => `${name} (included)`,
   priceChanged: "A price or charge changed. Check the new total before sending.",
+  storeNotice: {
+    view_only: { title: "View-only menu", body: "Please order at the cashier." },
+    paused: { title: "Online orders are paused", body: "You can still browse the menu. For now, please order at the cashier." },
+    closed_day: { title: "Closed today", body: "You can still browse the menu, but orders can't be sent." },
+    outside_hours: { title: "Closed right now", body: "You can still browse the menu. Orders open again when the store does." },
+  },
+  notTakingOrders: "Not taking orders",
   orderError: {
     closed: "The store is closed, so the order can't be sent yet.",
     paused: "The store isn't taking online orders right now. Please order at the cashier.",
