@@ -1,3 +1,4 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -122,6 +123,21 @@ describe("menu extraction prompt", () => {
   });
 });
 
+/** A complete API message around the given content, typed like the SDK's own. */
+function message(stop_reason: Anthropic.Message["stop_reason"], content: Anthropic.ContentBlock[]): Anthropic.Message {
+  return {
+    id: "msg_test",
+    type: "message",
+    role: "assistant",
+    model: "test-model",
+    content,
+    stop_reason,
+    stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 } as Anthropic.Usage,
+  } as Anthropic.Message;
+}
+const toolUse = (input: unknown): Anthropic.ToolUseBlock => ({ type: "tool_use", id: "t", name: "record_menu", input } as Anthropic.ToolUseBlock);
+
 describe("Anthropic menu assistant", () => {
   const photo = { mediaType: "image/jpeg" as const, data: Buffer.from("jpeg") };
   const pdf = { mediaType: "application/pdf" as const, data: Buffer.from("pdf") };
@@ -136,10 +152,7 @@ describe("Anthropic menu assistant", () => {
   });
 
   it("returns the tool input", async () => {
-    const assistant = new AnthropicMenuAssistant(async () => ({
-      stop_reason: "tool_use",
-      content: [{ type: "tool_use", id: "t", name: "record_menu", input: { dishes: [] } }],
-    }) as never);
+    const assistant = new AnthropicMenuAssistant(async () => message("tool_use", [toolUse({ dishes: [] })]));
     expect(await assistant.extractMenu([photo])).toEqual({ dishes: [] });
   });
 
@@ -149,13 +162,10 @@ describe("Anthropic menu assistant", () => {
     });
     await expect(failing.extractMenu([photo])).rejects.toThrow(MenuAssistantError);
 
-    const noTool = new AnthropicMenuAssistant(async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "hi" }] }) as never);
+    const noTool = new AnthropicMenuAssistant(async () => message("end_turn", [{ type: "text", text: "hi", citations: null } as Anthropic.TextBlock]));
     await expect(noTool.extractMenu([photo])).rejects.toThrow(/tidak mengembalikan menu/);
 
-    const truncated = new AnthropicMenuAssistant(async () => ({
-      stop_reason: "max_tokens",
-      content: [{ type: "tool_use", id: "t", name: "record_menu", input: { dishes: [] } }],
-    }) as never);
+    const truncated = new AnthropicMenuAssistant(async () => message("max_tokens", [toolUse({ dishes: [] })]));
     await expect(truncated.extractMenu([photo])).rejects.toThrow(/per halaman/);
   });
 });

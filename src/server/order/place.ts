@@ -9,6 +9,7 @@ import { CounterError } from "@/server/counter/errors";
 import { int, uuid } from "@/server/counter/input";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { buildOrderLines, nextOrderNumber, type ItemInput, type OptionInput, type OrderLine } from "@/server/counter/orders";
+import { consumeRate } from "@/server/limits";
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
@@ -42,7 +43,8 @@ export type GuestOrderErrorCode =
   | "unavailable"
   | "invalid_choice"
   | "below_minimum"
-  | "price_changed";
+  | "price_changed"
+  | "rate_limited";
 
 const STATUS: Record<GuestOrderErrorCode, number> = {
   invalid_input: 400,
@@ -57,6 +59,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   invalid_choice: 422,
   below_minimum: 422,
   price_changed: 409,
+  rate_limited: 429,
 };
 
 /** A reason the order was not placed, with a stable code the guest page turns into its own words. */
@@ -258,7 +261,7 @@ async function recordGuestSaleStock(trx: Transaction<DB>, storeId: string, lines
 
 /** The table's open bill, opened by this QR order when there is none. One open bill per table is kept by a lock. */
 async function openTableSession(trx: Transaction<DB>, storeId: string, tableId: string): Promise<string> {
-  await sql`SELECT pg_advisory_xact_lock(hashtext(${`table:${tableId}`}))`.execute(trx);
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`table:${tableId}`}, 0))`.execute(trx);
   const open = await trx
     .selectFrom("table_sessions")
     .select(["id", "status"])
@@ -557,6 +560,12 @@ export async function placeGuestOrder(
       expectedGrandTotal: input.expectedGrandTotal,
       ...quote,
     });
+  }
+
+  // Guests share addresses (cafe Wi-Fi, mobile carriers), so the per-address limit is loose; this
+  // caps what one store takes from the web at all, so a flood cannot bury its kitchen.
+  if (!(await consumeRate(db, "guest_order_store", storeId, undefined, now))) {
+    throw new GuestOrderError("rate_limited", "Toko sedang menerima terlalu banyak pesanan online. Coba lagi sebentar lagi.");
   }
 
   const orderId = randomUUID();

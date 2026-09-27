@@ -145,7 +145,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
           // Another tick may hold newer rows of the same order. Taking CRM's per-order lock before
           // reading means whichever applies last also read last, so an older snapshot never
           // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
-          await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:order:${first.order_id}`}))`.execute(trx);
+          await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${first.order_id}`}, 0))`.execute(trx);
         }
         const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id) : null;
         if (snapshot) {

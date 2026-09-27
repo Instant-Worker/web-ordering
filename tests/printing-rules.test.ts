@@ -43,6 +43,12 @@ describe("shared printer rules", () => {
     expect(field({ connection: "lan", address: "10.0.0.2", onDevice: false })).toBeNull();
   });
 
+  it("accepts a LAN printer only at a real IPv4 address or host name", () => {
+    const lan = (address: string) => field({ connection: "lan", address, onDevice: false });
+    for (const ok of ["192.168.1.50:9100", "10.0.0.2", "printer-dapur.local:9100", "EPSON1234"]) expect(lan(ok)).toBeNull();
+    for (const bad of ["...", "192.168.1.300", "10.0.0", "-dapur.local", "dapur..local", "10.0.0.2:99999", "10.0.0.2:"]) expect(lan(bad)).toBe("address");
+  });
+
   it("keeps routes on kitchen printers only and removes duplicates", () => {
     expect(keepsRoutes("kitchen")).toBe(true);
     expect(keepsRoutes("receipt_kitchen")).toBe(true);

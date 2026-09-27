@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 
-export type RateKind = "signup_ip" | "login_ip" | "pairing_ip" | "ai_merchant" | "guest_order_ip" | "guest_quote_ip";
+export type RateKind = "signup_ip" | "login_ip" | "pairing_ip" | "ai_merchant" | "guest_order_ip" | "guest_order_store" | "guest_quote_ip";
 
 export interface RateRule {
   limit: number;
@@ -29,6 +29,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
   // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
   if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
+  // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above
+  // a busy lunch rush.
+  if (kind === "guest_order_store") return { limit: 300, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 
@@ -62,7 +65,7 @@ export async function consumeRate(
   now: Date = new Date(),
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`${kind}:${subject}`}))`.execute(trx);
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}:${subject}`}, 0))`.execute(trx);
     const since = new Date(now.getTime() - rule.windowMs);
     const row = await trx
       .selectFrom("rate_events")
