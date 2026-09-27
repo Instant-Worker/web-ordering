@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import {
@@ -356,7 +357,7 @@ export function PosScreen() {
           )}
           {onTable ? (
             <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || busy} onClick={sendWithoutPaying}>
-              {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+              {busy ? <ServingSpinner /> : null}
               Kirim ke meja {table?.code}
             </button>
           ) : (

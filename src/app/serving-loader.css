@@ -1,0 +1,265 @@
+/*
+ * Servana's serving-scene loaders (src/components/motion/ServingLoader.tsx, ADR-030). One set of
+ * scenes for Order, Studio, CRM and Counter. Colours come from whichever brand contract the surface
+ * has: --brand-* (Order, Studio merchant pages, CRM), then Counter's --c-*, then Servana's own.
+ *
+ * Every loop uses `ambient`, and parts stagger by `stagger`. The resting styles below are the still
+ * frame shown with reduced motion (motion.css stops loops after one instant pass), so they are drawn
+ * as a pose worth looking at: lid lifted, steam showing, food mid-toss.
+ */
+
+.sl,
+.sl-spin {
+  --sl-primary: var(--brand-primary, var(--c-brand, var(--tenant-primary, #b44e2b)));
+  --sl-accent: var(--brand-accent, var(--c-accent, var(--tenant-accent, #d89245)));
+  --sl-soft: var(--brand-primary-soft, color-mix(in srgb, var(--sl-primary) 16%, #fff8f1));
+  --sl-ink: currentColor;
+  --sl-steam: color-mix(in srgb, var(--sl-accent) 72%, transparent);
+}
+
+.sl {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-inline: auto;
+  padding: 12px;
+  text-align: center;
+  /* Quick loads never flash a loader: it fades in only after `fast`. */
+  animation: motion-fade-in var(--motion-base) var(--motion-fast) var(--ease-enter) both;
+}
+
+.sl__art {
+  width: var(--sl-size, 96px);
+  height: auto;
+  overflow: visible;
+}
+
+.sl--sm { --sl-size: 64px; gap: 6px; padding: 6px; }
+.sl--md { --sl-size: 96px; }
+.sl--lg { --sl-size: 132px; }
+
+.sl__label {
+  max-width: 28ch;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.35;
+  opacity: 0.78;
+}
+
+.sl--sm .sl__label { font-size: 0.8rem; }
+
+.sl__label--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Parts turn and lift around points in the drawing, not their own boxes. */
+.sl__art * {
+  transform-box: view-box;
+}
+
+/* ------------------------------------------------------------------ shared parts */
+
+.sl__plate,
+.sl__handle,
+.sl__sticks path {
+  fill: none;
+  stroke: var(--sl-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.sl__shadow {
+  fill: var(--sl-ink);
+  opacity: 0.08;
+}
+
+.sl__steam path {
+  fill: none;
+  stroke: var(--sl-steam);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0.9;
+  transform: translateY(-3px);
+}
+
+/* ------------------------------------------------------------------ cloche: a page is being brought out */
+
+.sl__food { fill: var(--sl-accent); }
+.sl__dome { fill: var(--sl-soft); stroke: var(--sl-ink); stroke-width: 3; stroke-linejoin: round; }
+.sl__shine { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; opacity: 0.75; }
+.sl__knob { fill: var(--sl-ink); }
+
+.sl__lid {
+  transform-origin: 66px 50px;
+  transform: translate(4px, -12px) rotate(16deg);
+}
+
+.sl--cloche .sl__lid {
+  animation: sl-lift var(--motion-ambient) var(--ease-standard) infinite;
+}
+
+.sl--cloche .sl__steam path {
+  animation: sl-peek-steam var(--motion-ambient) var(--ease-enter) infinite;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger));
+}
+
+@keyframes sl-lift {
+  0%, 18% { transform: translate(0, 0) rotate(0); }
+  42%, 72% { transform: translate(4px, -12px) rotate(16deg); }
+  92%, 100% { transform: translate(0, 0) rotate(0); }
+}
+
+@keyframes sl-peek-steam {
+  0%, 30% { opacity: 0; transform: translateY(4px); }
+  55% { opacity: 1; transform: translateY(-2px); }
+  85%, 100% { opacity: 0; transform: translateY(-10px); }
+}
+
+/* ------------------------------------------------------------------ wok: something is being worked on */
+
+.sl__pan-body { fill: var(--sl-primary); stroke: var(--sl-ink); stroke-width: 3; stroke-linejoin: round; }
+
+.sl__pan {
+  transform-origin: 36px 42px;
+}
+
+.sl__bits > * { fill: var(--sl-accent); stroke: var(--sl-ink); stroke-width: 1.5; }
+.sl__bits > :nth-child(2) { fill: var(--sl-soft); }
+.sl__bits > :nth-child(1) { transform-origin: 30px 31px; transform: translateY(-6px); }
+.sl__bits > :nth-child(2) { transform-origin: 40px 30px; transform: translateY(-14px) rotate(-18deg); }
+.sl__bits > :nth-child(3) { transform-origin: 53px 29px; transform: translateY(-4px); }
+
+.sl__flames path { fill: var(--sl-accent); opacity: 0.85; transform-origin: 40px 60px; }
+
+.sl--wok .sl__pan {
+  animation: sl-toss var(--motion-ambient) var(--ease-standard) infinite;
+}
+
+.sl--wok .sl__bits > * {
+  animation: sl-hop var(--motion-ambient) var(--ease-travel) infinite;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 2);
+}
+
+.sl--wok .sl__flames path {
+  animation: sl-flicker var(--motion-ambient) var(--ease-standard) infinite;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 3);
+}
+
+@keyframes sl-toss {
+  0%, 100% { transform: rotate(0); }
+  12% { transform: rotate(-7deg); }
+  26% { transform: rotate(2deg); }
+  38% { transform: rotate(0); }
+}
+
+@keyframes sl-hop {
+  0%, 8% { transform: translateY(0) rotate(0); }
+  38% { transform: translateY(-22px) rotate(-160deg); }
+  62% { transform: translateY(0) rotate(-360deg); }
+  70%, 100% { transform: translateY(0) rotate(-360deg); }
+}
+
+@keyframes sl-flicker {
+  0%, 100% { transform: scaleY(1); opacity: 0.85; }
+  25% { transform: scaleY(1.25); opacity: 1; }
+  50% { transform: scaleY(0.85); opacity: 0.7; }
+  75% { transform: scaleY(1.15); opacity: 0.95; }
+}
+
+/* ------------------------------------------------------------------ bowl: waiting on something live */
+
+.sl__bowl { fill: var(--sl-primary); stroke: var(--sl-ink); stroke-width: 3; stroke-linejoin: round; }
+.sl__band { fill: none; stroke: var(--sl-soft); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 3 5; }
+.sl__soup { fill: var(--sl-soft); stroke: var(--sl-ink); stroke-width: 2; }
+.sl__sticks { transform-origin: 48px 32px; }
+
+.sl--bowl .sl__steam path {
+  animation: sl-rise var(--motion-ambient) var(--ease-standard) infinite;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 8);
+}
+
+.sl--bowl .sl__sticks {
+  animation: sl-stir var(--motion-ambient) var(--ease-standard) infinite;
+}
+
+@keyframes sl-rise {
+  0% { opacity: 0; transform: translateY(6px) scaleX(0.8); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px) scaleX(1.1); }
+}
+
+@keyframes sl-stir {
+  0%, 100% { transform: rotate(0); }
+  50% { transform: rotate(-6deg) translateY(-1px); }
+}
+
+/* ------------------------------------------------------------------ spinner: buttons and rows */
+
+.sl-spin {
+  display: inline-grid;
+  flex: none;
+  width: var(--sl-spin-size, 1.25em);
+  height: var(--sl-spin-size, 1.25em);
+  vertical-align: middle;
+}
+
+.sl-spin svg {
+  width: 100%;
+  height: 100%;
+}
+
+.sl-spin__rim { fill: none; stroke: currentColor; stroke-width: 2.2; }
+.sl-spin__well { fill: none; stroke: currentColor; stroke-width: 1.4; opacity: 0.4; }
+.sl-spin__orbit circle { fill: var(--sl-spin-bite, currentColor); }
+
+.sl-spin__orbit {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  animation: motion-spin var(--motion-ambient) linear infinite;
+}
+
+/* ------------------------------------------------------------------ where the scenes sit */
+
+/* A scene beside words that already say the state, such as the order status on the guest's receipt. */
+.sl--inline {
+  --sl-size: 34px;
+  display: inline-grid;
+  vertical-align: middle;
+  margin: 0 6px 0 0;
+  padding: 0;
+}
+
+/* Servana Order: a guest page loading fills the space the page will take. */
+.order-loading {
+  min-height: 60vh;
+  align-content: center;
+  color: var(--tenant-ink, currentColor);
+}
+
+.checkout-bill__cooking {
+  color: var(--tenant-muted-ink, currentColor);
+}
+
+/* Servana Studio and CRM: the scene sits above the shape of the page that is coming. */
+.studio-loading {
+  display: grid;
+  gap: 20px;
+}
+
+.studio-loading > .sl {
+  padding-top: 24px;
+  color: var(--studio-ink, #1d2126);
+}
+
+/* Inside a Studio form the scene lines up with the fields instead of centring. */
+.admin-form > .sl {
+  justify-items: start;
+  margin-inline: 0;
+  padding-inline: 0;
+  text-align: start;
+}

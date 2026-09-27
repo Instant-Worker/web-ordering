@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, startTransition, useActionState, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { ServingSpinner } from "@/components/motion/ServingLoader";
 import type { ActionState } from "./action-state";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
@@ -79,6 +80,7 @@ export function SubmitButton({ children, variant = "primary", ...rest }: SubmitB
   const variantClass = variant === "primary" ? "" : ` admin-button-${variant}`;
   return (
     <button type="submit" className={`admin-button${variantClass}`} disabled={pending} {...rest}>
+      {pending ? <ServingSpinner /> : null}
       {children}
     </button>
   );

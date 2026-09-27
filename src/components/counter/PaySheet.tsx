@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { quickCash } from "@/lib/counter/cash";
@@ -177,7 +178,7 @@ export function PaySheet({
       wide
       footer={
         <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || (!retrying && !ready)} onClick={() => (retrying && pending.current ? send(pending.current) : pay())}>
-          {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+          {busy ? <ServingSpinner /> : null}
           {retrying ? "Kirim ulang pembayaran" : `Terima ${rupiah(amount)}`}
         </button>
       }

@@ -38,7 +38,20 @@ One set of motion tokens for every Servana service, so a sheet, a toast or a sav
 
 ## Shared keyframes
 
-`motion.css` defines `motion-fade-in`, `motion-rise-in`, `motion-pop-in`, `motion-shake` (a rejected form), `motion-spin`, `motion-pulse` (a live dot, in `currentColor`) and `motion-shimmer` (loading placeholders). A service keeps its own keyframes only for motion that exists nowhere else, such as the route curtain in Servana Order.
+`motion.css` defines `motion-fade-in`, `motion-rise-in`, `motion-pop-in`, `motion-shake` (a rejected form), `motion-spin`, `motion-pulse` (a live dot, in `currentColor`) and `motion-shimmer` (loading placeholders). The loader scenes keep their own keyframes in `src/app/serving-loader.css`. A service keeps its own keyframes only for motion that exists nowhere else, such as the route curtain in Servana Order.
+
+## Loaders
+
+Waiting shows a serving scene from `src/components/motion/ServingLoader.tsx` (ADR-030), never a bare ring. Pick by the kind of wait:
+
+| Scene | Use |
+| --- | --- |
+| `cloche` | A page or screen is being brought out (route `loading.tsx`, Counter start-up). |
+| `wok` | Something is being worked on: a total, a menu the AI is reading, CRM numbers. |
+| `bowl` | Waiting on something live: an order with the kitchen, new orders. |
+| `ServingSpinner` | Inside a button or a row that already says what is happening. |
+
+Scenes loop on `ambient` and stagger parts by `stagger`. Their colours come from the brand (`--brand-*`, else Counter's `--c-*`). With reduced motion they hold one still frame. A loader fades in after `fast`, so a quick load shows nothing. `ServingLoader` is a `role="status"` region with its label; `ServingSpinner` is silent unless given a label. A native Counter screen should draw the same scenes in Compose with the numbers below.
 
 ## Servana Counter (Android)
 

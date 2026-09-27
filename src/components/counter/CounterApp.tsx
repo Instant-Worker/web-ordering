@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
 import { track } from "@/lib/telemetry/browser";
 import { brandVars, readBrand } from "@/lib/counter/brand";
@@ -38,7 +39,7 @@ function Root() {
     <div className="counter" style={brandVars(brand)}>
       {phase === "boot" ? (
         <div className="c-boot">
-          <span className="c-spinner" aria-label="Memuat Servana Counter" />
+          <ServingLoader scene="cloche" size="lg" label="Menyiapkan Servana Counter…" />
         </div>
       ) : phase === "pair" ? (
         <PairScreen />
