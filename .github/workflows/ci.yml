@@ -326,40 +326,77 @@ jobs:
       # The reviewer's verdict travels with the pull request as a label, because the label survives
       # the merge and a review state does not. `review:skip` is the written override for a hotfix;
       # the reason belongs in a comment on the pull request, where the next person will read it.
+      #
+      # EVERY commit this push puts on the server is judged, not just the tip: `main` is a stack of
+      # squash commits, so the tree about to be deployed also carries the pull requests merged before
+      # this one, and a block on any of them has to stop the deploy (issue #70). A read that fails
+      # refuses the deploy — an unreadable answer must never look like "nothing to check".
       - name: Refuse a deploy the reviewer blocked
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           api="https://api.github.com/repos/${REPO}"
           auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
 
-          prs="$(curl -fsS "${auth[@]}" "${api}/commits/${SHA}/pulls" | jq -r '.[].number' || true)"
-          if [ -z "${prs}" ]; then
-            echo "No pull request found for ${SHA:0:8} — nothing to check."
-            exit 0
+          # Fail-closed: a read that does not answer must refuse the deploy, never look like
+          # "nothing to check". The message goes to stderr so it survives command substitution.
+          fetch() {
+            local out
+            if ! out="$(curl -fsS --max-time 20 --retry 3 --retry-connrefused "${auth[@]}" "$1")"; then
+              echo "::error::GitHub read failed: $1 — refusing to deploy on an unverified reviewer gate." >&2
+              exit 1
+            fi
+            printf '%s' "${out}"
+          }
+
+          # Commits this push puts on the server. A compare read needs a real "before"; a first push
+          # or a force push has none, so fall back to the recent history of the branch.
+          commits=""
+          if [ -n "${BEFORE:-}" ] && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ]; then
+            commits="$(fetch "${api}/compare/${BEFORE}...${SHA}" | jq -r '.commits[].sha' | tail -n 30)"
           fi
+          if [ -z "${commits}" ]; then
+            echo "No usable compare range for ${SHA:0:8} — checking the last 30 commits of the branch."
+            commits="$(fetch "${api}/commits?sha=${SHA}&per_page=30" | jq -r '.[].sha')"
+          fi
+          mapfile -t list <<<"${commits}"
+          echo "Reviewer gate: judging ${#list[@]} commit(s) this push puts on the server."
 
           blocked=""
-          for pr in ${prs}; do
-            labels="$(curl -fsS "${auth[@]}" "${api}/issues/${pr}/labels" | jq -r '.[].name' || true)"
-            echo "Pull request #${pr}: ${labels//$'\n'/ }"
-            if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested' \
-              && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
-              blocked="${blocked} #${pr}"
-            fi
+          seen=""
+          checked=0
+          for commit in "${list[@]}"; do
+            [ -n "${commit}" ] || continue
+            prs="$(fetch "${api}/commits/${commit}/pulls" | jq -r '.[].number' | sort -u | tr '\n' ' ')"
+            for pr in ${prs}; do
+              case " ${seen} " in *" ${pr} "*) continue ;; esac
+              seen="${seen} ${pr}"
+              checked=$((checked + 1))
+              labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
+              echo "  ${commit:0:8} to pull request #${pr}: labels ${labels//$'\n'/, }"
+              if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested' \
+                && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
+                blocked="${blocked} #${pr}"
+              fi
+            done
           done
 
+          if [ -z "${seen}" ]; then
+            echo "No pull request found for the commit(s) in this push — nothing to check."
+            exit 0
+          fi
           if [ -n "${blocked}" ]; then
             echo "::error::The reviewer asked for changes on${blocked}. Deploy refused."
             echo "Fix the findings (the review comment lists them as file:line with a quote) and merge the"
             echo "fix, or add the 'review:skip' label with the reason in a comment on the pull request."
             exit 1
           fi
-          echo "No blocked review on the merged pull request(s): deploy may continue."
+          echo "No blocked review on the ${checked} merged pull request(s) in this push: deploy may continue."
 
       - name: Build, deploy and verify
         shell: bash
