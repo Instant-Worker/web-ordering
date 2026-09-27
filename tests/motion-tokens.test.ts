@@ -47,9 +47,9 @@ function localMotionProperties(css: string) {
   return problems;
 }
 
-/** UI code, or any file that animates (a hook or helper under src/lib counts too). */
+/** UI code: .tsx files, src/components and src/lib (where motion hooks and helpers live), or any file that animates. */
 function isMotionCode(path: string, source: string) {
-  return path.endsWith(".tsx") || path.includes("/src/components/") || /from ["'](?:framer-motion|motion\/react|@\/lib\/motion)["']|\.animate\(/.test(source);
+  return /\.tsx$|\/src\/(?:components|lib)\//.test(path) || /\bmotion|\.animate\(/.test(source);
 }
 
 /** Scripted motion that brings its own curve or a duration string instead of importing @/lib/motion. */
@@ -103,9 +103,10 @@ describe("motion tokens", () => {
     expect(untokenizedScript('el.animate(frames, { easing: motionEasing.enter, duration: motionDuration.base });')).toEqual([]);
     expect(untokenizedScript("motion.div.animate({ opacity: 1 }, { duration: 0.3 });")).toContain("bare duration");
     expect(untokenizedScript("await queue.add(job, { delay: 500 });", false)).toEqual([]);
-    expect(isMotionCode("src/lib/use-slide.ts", 'import { motionDuration } from "@/lib/motion";')).toBe(true);
-    expect(isMotionCode("src/lib/hooks/fade.ts", "el.animate(frames, { duration: 300 });")).toBe(true);
-    expect(isMotionCode("src/server/pos/jobs.ts", "await queue.add(job, { delay: 500 });")).toBe(false);
+    expect(isMotionCode("/repo/src/lib/use-slide.ts", 'const { motionDuration } = await import("./motion");')).toBe(true);
+    expect(isMotionCode("/repo/src/app/fade.ts", "el.animate(frames, { duration: 300 });")).toBe(true);
+    expect(isMotionCode("/repo/src/server/pos/jobs.ts", "await queue.add(job, { delay: 500 });")).toBe(false);
+    expect(isMotionCode("/repo/src/server/crm/vouchers.ts", "const promotion = { delay: 500 };")).toBe(false);
   });
 
   it("is the only source of timings in every stylesheet", () => {
