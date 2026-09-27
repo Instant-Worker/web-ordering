@@ -77,6 +77,9 @@ export interface PaymentMethod {
   name: string;
   type: "cash" | "card_present";
   needsReference: boolean;
+  /** Range set in Studio for one payment; the payment that clears the bill may go below the minimum. */
+  minAmount?: number | null;
+  maxAmount?: number | null;
 }
 
 export interface Cashier {

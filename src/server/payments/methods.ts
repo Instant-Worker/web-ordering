@@ -169,8 +169,8 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
     if (!Number.isInteger(input.feeFixed) || input.feeFixed < 0 || input.feeFixed > FEE_FIXED_MAX) {
       throw new PaymentConfigError("Biaya tetap tidak valid.");
     }
-    parseFeePercent(input.feePercent);
-    if (isCash(input.code) && (input.feeFixed > 0 || Number(input.feePercent) > 0 || input.feeChargedToCustomer)) {
+    const percent = parseFeePercent(input.feePercent);
+    if (isCash(input.code) && (input.feeFixed > 0 || Number(percent) > 0 || input.feeChargedToCustomer)) {
       throw new PaymentConfigError("Bayar di kasir tidak punya biaya payment gateway.");
     }
   }

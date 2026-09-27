@@ -53,7 +53,8 @@ export function toEsbOrder(order: PosOrderSubmission) {
     branchCode: order.storeCode,
     visitPurpose: order.channel,
     tableNo: order.tableCode,
-    customer: { name: order.customerName, phone: order.customerPhone },
+    // Only the name, to call the order out. The phone a guest gives for points stays in Servana.
+    customer: { name: order.customerName },
     notes: order.note,
     items: order.lines.map((line) => ({
       menuCode: line.code,

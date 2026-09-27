@@ -759,6 +759,7 @@ export interface IntegrationJobs {
   id: Generated<string>;
   integration_id: string;
   last_error: string | null;
+  lease_expires_at: Timestamp | null;
   next_run_at: Generated<Timestamp>;
   request: Json | null;
   response: Json | null;
@@ -841,6 +842,7 @@ export interface MembershipStores {
 }
 
 export interface MenuSchedules {
+  always_on: Generated<boolean>;
   category_id: string | null;
   day_of_week: number;
   dish_id: string | null;

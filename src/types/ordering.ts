@@ -41,6 +41,8 @@ export interface TenantConfig {
   theme: TenantTheme;
   serviceModes: ServiceMode[];
   paymentChannels: PaymentChannel[];
+  /** Order totals each payment channel accepts, from the store's settings in Studio; absent means no limit. */
+  paymentLimits?: Partial<Record<PaymentChannel, AmountRange[]>>;
   preview: boolean;
   /** Absent for the static fixture tenant. */
   brand?: TenantBrand;
@@ -115,6 +117,9 @@ export interface MenuCategory {
 export interface PairingRule {
   whenSection: string;
   suggestSections: string[];
+  /** Category ids from Studio. Two categories may share a name, so rules from the database match on these. */
+  whenCategoryId?: string;
+  suggestCategoryIds?: string[];
 }
 
 export interface MenuSnapshot {
@@ -134,6 +139,11 @@ export interface SelectedModifierOption {
   modifierOptionId: string;
   modifierOptionName: string;
   priceDeltaRupiah: number;
+}
+
+export interface AmountRange {
+  min: number | null;
+  max: number | null;
 }
 
 export interface CartLine {

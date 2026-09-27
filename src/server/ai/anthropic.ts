@@ -124,7 +124,13 @@ export function getMenuAssistant(): MenuAssistant | null {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return null;
   // An explicit base URL, so a host-wide ANTHROPIC_BASE_URL meant for another tool is never picked up.
-  const client = new Anthropic({ apiKey, baseURL: process.env.AI_ANTHROPIC_BASE_URL || "https://api.anthropic.com" });
+  // A menu photo import can take a minute; past 90 s the staff member is better off trying again.
+  const client = new Anthropic({
+    apiKey,
+    baseURL: process.env.AI_ANTHROPIC_BASE_URL || "https://api.anthropic.com",
+    timeout: 90_000,
+    maxRetries: 1,
+  });
   return new AnthropicMenuAssistant(
     (params) => client.messages.create(params),
     process.env.AI_MENU_MODEL || DEFAULT_MENU_MODEL,

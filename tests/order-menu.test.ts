@@ -1,3 +1,4 @@
+import { amountInRange } from "@/lib/ordering/cart";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
@@ -279,6 +280,30 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     expect(takeaway!.entry.table).toBeNull();
   });
 
+  it("prices the menu for each mode the guest can switch to", async () => {
+    // Kemang on the plain link offers dine in at the counter and, once enabled, takeaway at its own price.
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", storeId).execute();
+    await db.updateTable("store_channels").set({ is_enabled: true }).where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
+    await db.insertInto("store_dish_prices").values({ store_id: otherStoreId, dish_id: ids["Mie Ayam"], channel: "takeaway", price: 30000 }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "none" });
+      expect(page?.tenant.serviceModes).toEqual(["DINE_IN", "TAKEAWAY"]);
+      const mie = (mode: "DINE_IN" | "TAKEAWAY") => page!.menus[mode]?.menuItems.find((item) => item.name === "Mie Ayam")?.priceRupiah;
+      expect(page!.menus.DINE_IN).toBe(page!.menu);
+      expect([mie("DINE_IN"), mie("TAKEAWAY")]).toEqual([28000, 30000]);
+    } finally {
+      await db.deleteFrom("store_dish_prices").where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
+      await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
+      await db.updateTable("stores").set({ is_active: true }).where("id", "=", storeId).execute();
+    }
+  });
+
+  it("shows the menu to read only when the link has no channel to order through", async () => {
+    const page = await loadOrderPage(db, "warung-b", { kind: "none" });
+    expect(page?.tenant.serviceModes).toEqual([]);
+    expect(page?.ordering.mode).toBe("view_only");
+  });
+
   it("shows the main photo, with the still frame first for an animation", async () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
     const byName = Object.fromEntries(page!.menu.menuItems.map((item) => [item.name, item]));
@@ -348,6 +373,32 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(dineIn!.tenant.paymentChannels).toEqual(["VIRTUAL_ACCOUNT"]);
       const takeaway = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
       expect(takeaway!.tenant.paymentChannels).toEqual(["VIRTUAL_ACCOUNT", "QRIS"]);
+    } finally {
+      await db.deleteFrom("store_payment_methods").where("store_id", "=", storeId).execute();
+    }
+  });
+
+  it("keeps each bank's own amount range, so a total between two banks' ranges is not offered", async () => {
+    const id = async (code: string) =>
+      (await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", merchantId).where("payment_method_code", "=", code).executeTakeFirstOrThrow()).id;
+    await db
+      .insertInto("store_payment_methods")
+      .values([
+        { store_id: storeId, merchant_payment_method_id: await id("va_bca"), sort_order: 0, min_amount: 10_000, max_amount: 50_000 },
+        { store_id: storeId, merchant_payment_method_id: await id("va_bni"), sort_order: 1, min_amount: 100_000, max_amount: 200_000 },
+        { store_id: storeId, merchant_payment_method_id: await id("qris"), sort_order: 2 },
+      ])
+      .execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
+      expect(page!.tenant.paymentLimits).toEqual({
+        VIRTUAL_ACCOUNT: [
+          { min: 10_000, max: 50_000 },
+          { min: 100_000, max: 200_000 },
+        ],
+      });
+      const accepts = (total: number) => page!.tenant.paymentLimits!.VIRTUAL_ACCOUNT!.some((range) => amountInRange(range, total));
+      expect([accepts(30_000), accepts(75_000), accepts(150_000)]).toEqual([true, false, true]);
     } finally {
       await db.deleteFrom("store_payment_methods").where("store_id", "=", storeId).execute();
     }

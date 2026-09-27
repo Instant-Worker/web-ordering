@@ -18,8 +18,16 @@ const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 class MemoryStorage implements ObjectStorage {
   files = new Map<string, Uint8Array>();
   failPut = false;
+  /** When set, the next put waits here, so a test can act while an upload is in flight. */
+  hold: { reached: () => void; release: Promise<void> } | null = null;
   async put(key: string, body: Uint8Array) {
     if (this.failPut) throw new Error("storage down");
+    const hold = this.hold;
+    if (hold) {
+      this.hold = null;
+      hold.reached();
+      await hold.release;
+    }
     this.files.set(key, body);
   }
   async delete(key: string) {
@@ -176,10 +184,16 @@ describe.skipIf(!testDatabaseUrl)("dish photos against PostgreSQL", () => {
   it("keeps one main photo when the only photo is deleted during an upload", async () => {
     const dishId = await newDish("Pisang Goreng");
     const only = await uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true });
-    await Promise.all([
-      deleteDishPhoto(db, storage, actor, only),
-      uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true }),
-    ]);
+    // The upload is held while its file is being stored; the delete lands in that gap.
+    let reached!: () => void;
+    let release!: () => void;
+    const inFlight = new Promise<void>((resolve) => (reached = resolve));
+    storage.hold = { reached, release: new Promise<void>((resolve) => (release = resolve)) };
+    const upload = uploadDishPhoto(db, storage, actor, dishId, photo, { tidy: true });
+    await inFlight;
+    await deleteDishPhoto(db, storage, actor, only);
+    release();
+    await upload;
     const photos = await listDishPhotos(db, actor.merchantId, dishId);
     expect(photos.map((p) => p.isPrimary)).toEqual([true]);
   });

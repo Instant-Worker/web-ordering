@@ -196,10 +196,7 @@ export async function deleteDishPhoto(
     return [photo.url, photo.still_url];
   });
 
-  for (const url of urls) {
-    const key = url ? storage.keyFromUrl(url) : null;
-    if (key) await storage.delete(key).catch((error) => warnOrphan(key, error));
-  }
+  for (const url of urls) await removeStoredFile(storage, url);
 }
 
 /**
@@ -220,8 +217,13 @@ export async function deleteAllDishPhotos(
     )
     .returning(["url", "still_url"])
     .execute();
-  for (const url of removed.flatMap((row) => [row.url, row.still_url])) {
-    const key = url ? storage.keyFromUrl(url) : null;
-    if (key) await storage.delete(key).catch((error) => warnOrphan(key, error));
-  }
+  for (const url of removed.flatMap((row) => [row.url, row.still_url])) await removeStoredFile(storage, url);
+}
+
+/** Deletes a photo's file; one that cannot be found in storage or deleted is logged, never skipped quietly. */
+async function removeStoredFile(storage: ObjectStorage, url: string | null): Promise<void> {
+  if (!url) return;
+  const key = storage.keyFromUrl(url);
+  if (!key) return warnOrphan(url, new Error("URL is not in this storage"));
+  await storage.delete(key).catch((error) => warnOrphan(key, error));
 }

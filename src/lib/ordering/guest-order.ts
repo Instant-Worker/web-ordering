@@ -16,7 +16,11 @@ export function cartItems(lines: readonly CartLine[]) {
   }));
 }
 
-/** A stable description of the cart, so a new idempotency key is made only when the cart itself changes. */
+/**
+ * A stable description of the cart, so a new idempotency key is made only when the cart itself changes.
+ * The name and phone travel as payload, not identity: a guest who edits them after a send whose answer
+ * was lost gets the order already placed back, never a second kitchen ticket for the same cart.
+ */
 export function cartSignature(serviceMode: ServiceMode | null, lines: readonly CartLine[]): string {
   return JSON.stringify([serviceMode, cartItems(lines)]);
 }

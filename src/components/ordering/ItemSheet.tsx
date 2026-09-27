@@ -86,7 +86,7 @@ export function ItemSheet({
 
   function addItem(event: React.MouseEvent<HTMLButtonElement>) {
     const button = event.currentTarget;
-    const nextErrors = validateModifierSelections(item, selectionsByGroup);
+    const nextErrors = validateModifierSelections(item, selectionsByGroup, copy);
     setErrors(nextErrors);
 
     const firstErrorGroupId = Object.keys(nextErrors)[0];

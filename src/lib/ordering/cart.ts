@@ -1,6 +1,8 @@
 import type {
+  AmountRange,
   CartLine,
   MenuItem,
+  MenuSnapshot,
   SelectedModifierOption,
 } from "@/types/ordering";
 
@@ -18,9 +20,17 @@ export function formatIdr(amountRupiah: number): string {
     .replace(/\s/g, "");
 }
 
+/** Error messages in the guest's language; `OrderingCopy` provides them. */
+export interface SelectionMessages {
+  chooseExactly: (count: number) => string;
+  chooseAtLeast: (count: number) => string;
+  chooseAtMost: (count: number) => string;
+}
+
 export function validateModifierSelections(
   menuItem: MenuItem,
   selectionsByGroup: Record<string, string[]>,
+  messages: SelectionMessages,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
 
@@ -33,14 +43,11 @@ export function validateModifierSelections(
 
     if (uniqueSelections.length < modifierGroup.minSelections) {
       errors[modifierGroup.id] =
-        modifierGroup.minSelections === 1
-          ? "Choose 1 option"
-          : `Choose at least ${modifierGroup.minSelections} options`;
+        modifierGroup.minSelections === modifierGroup.maxSelections
+          ? messages.chooseExactly(modifierGroup.minSelections)
+          : messages.chooseAtLeast(modifierGroup.minSelections);
     } else if (uniqueSelections.length > modifierGroup.maxSelections) {
-      errors[modifierGroup.id] =
-        modifierGroup.maxSelections === 1
-          ? "Choose no more than 1 option"
-          : `Choose no more than ${modifierGroup.maxSelections} options`;
+      errors[modifierGroup.id] = messages.chooseAtMost(modifierGroup.maxSelections);
     }
   }
 
@@ -120,4 +127,34 @@ export function findPlainLine(lines: CartLine[], menuItemId: string): CartLine |
 
 export function getMenuItemQuantity(lines: CartLine[], menuItemId: string): number {
   return lines.reduce((total, line) => (line.menuItemId === menuItemId ? total + line.quantity : total), 0);
+}
+
+/**
+ * The cart priced from another menu, such as the takeaway menu after the guest switches from dine in.
+ * A line whose dish or option is not on that menu keeps its price; checkout's server quote refuses it.
+ */
+export function repriceCartLines(lines: CartLine[], menu: MenuSnapshot): CartLine[] {
+  const items = new Map(menu.menuItems.map((item) => [item.id, item]));
+  return lines.map((line) => {
+    const item = items.get(line.menuItemId);
+    if (!item) return line;
+    const options = new Map(
+      item.modifierGroups.flatMap((group) => group.modifierOptions.map((option) => [option.id, option.priceDeltaRupiah] as const)),
+    );
+    return {
+      ...line,
+      menuSnapshotId: menu.id,
+      basePriceRupiah: item.priceRupiah,
+      selectedModifierOptions: line.selectedModifierOptions.map((selected) => ({
+        ...selected,
+        priceDeltaRupiah: options.get(selected.modifierOptionId) ?? selected.priceDeltaRupiah,
+      })),
+    };
+  });
+}
+
+/** Whether a total in rupiah fits a payment channel's range. */
+export function amountInRange(range: AmountRange | undefined, amount: number): boolean {
+  if (!range) return true;
+  return (range.min === null || amount >= range.min) && (range.max === null || amount <= range.max);
 }

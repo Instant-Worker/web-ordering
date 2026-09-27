@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
-import { findPlainLine, getCartTotal, mergeCartLine } from "@/lib/ordering/cart";
+import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
@@ -19,6 +19,7 @@ import { setTelemetryContext, track } from "@/lib/telemetry/browser";
 import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
+const NO_MENUS: Partial<Record<ServiceMode, MenuSnapshot>> = {};
 
 interface OrderContextValue {
   tenant: TenantConfig;
@@ -60,13 +61,16 @@ const OrderContext = createContext<OrderContextValue | null>(null);
 
 export function OrderProvider({
   tenant,
-  menu,
+  menu: firstMenu,
+  menus = NO_MENUS,
   entry,
   ordering,
   children,
 }: {
   tenant: TenantConfig;
   menu: MenuSnapshot;
+  /** The menu priced for each service mode; prices can differ between dine in and takeaway. */
+  menus?: Partial<Record<ServiceMode, MenuSnapshot>>;
   entry: OrderEntry;
   ordering: OrderingAvailability;
   children: ReactNode;
@@ -76,6 +80,7 @@ export function OrderProvider({
     serviceMode: tenant.serviceModes[0] ?? null,
     lines: [],
   });
+  const menu = (cart.serviceMode && menus[cart.serviceMode]) || firstMenu;
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   const [lastAddedMenuItemId, setLastAddedMenuItemId] = useState<string | null>(null);
 
@@ -105,10 +110,10 @@ export function OrderProvider({
       entry: entry.table ? "table" : "store",
       service_mode: tenant.serviceModes[0] ?? null,
       locale: document.documentElement.lang || defaultLocale,
-      dish_count: menu.menuItems.length,
-      category_count: menu.categories.filter((category) => category.id !== "all").length,
+      dish_count: firstMenu.menuItems.length,
+      category_count: firstMenu.categories.filter((category) => category.id !== "all").length,
     });
-  }, [tenant, entry, menu]);
+  }, [tenant, entry, firstMenu]);
 
   const setLocale = useCallback((nextLocale: Locale) => {
     if (nextLocale !== locale) track("order.language_changed", { from: locale, to: nextLocale });
@@ -125,8 +130,9 @@ export function OrderProvider({
 
   const setServiceMode = useCallback((serviceMode: ServiceMode) => {
     if (cart.serviceMode !== serviceMode) track("order.service_mode_changed", { from: cart.serviceMode, to: serviceMode });
-    setCart((current) => ({ ...current, serviceMode }));
-  }, [cart.serviceMode]);
+    const priced = menus[serviceMode];
+    setCart((current) => ({ ...current, serviceMode, lines: priced ? repriceCartLines(current.lines, priced) : current.lines }));
+  }, [cart.serviceMode, menus]);
 
   const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
     track("order.cart_item_added", {
@@ -237,7 +243,7 @@ export function OrderProvider({
   const clearDemoOrder = useCallback(() => setDemoOrder(null), []);
 
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null);
-  // One idempotency key per cart: a retry after a dropped connection reuses it, a changed cart gets a new one.
+  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart, name or phone gets a new one.
   const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const placeOrder = useCallback(async (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => {

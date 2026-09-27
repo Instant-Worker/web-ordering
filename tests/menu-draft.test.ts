@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { AnthropicMenuAssistant, buildExtractRequest } from "@/server/ai/anthropic";
-import { MenuAssistantError } from "@/server/ai/menu-assistant";
+import { MenuAssistantError, sniffMenuFileType } from "@/server/ai/menu-assistant";
 import { EXTRACT_MENU_INSTRUCTIONS } from "@/server/ai/menu-prompt";
 import { DRAFT_MAX_DISHES, parseMenuDraft } from "@/server/menu/draft";
 
@@ -157,5 +157,16 @@ describe("Anthropic menu assistant", () => {
       content: [{ type: "tool_use", id: "t", name: "record_menu", input: { dishes: [] } }],
     }) as never);
     await expect(truncated.extractMenu([photo])).rejects.toThrow(/per halaman/);
+  });
+});
+
+describe("menu file type from its bytes", () => {
+  it("knows JPEG, PNG, WebP and PDF, and nothing else", () => {
+    const bytes = (...b: number[]) => new Uint8Array([...b, ...new Array(16).fill(0)]);
+    expect(sniffMenuFileType(bytes(0xff, 0xd8, 0xff, 0xe0))).toBe("image/jpeg");
+    expect(sniffMenuFileType(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe("image/png");
+    expect(sniffMenuFileType(bytes(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50))).toBe("image/webp");
+    expect(sniffMenuFileType(new TextEncoder().encode("%PDF-1.7\n"))).toBe("application/pdf");
+    expect(sniffMenuFileType(new TextEncoder().encode("<html>"))).toBeNull();
   });
 });

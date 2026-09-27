@@ -6,7 +6,7 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
-import { MAX_ATTEMPTS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
+import { MAX_ATTEMPTS, RUN_LEASE_MS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -167,5 +167,36 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(retryJob).not.toBe(jobId);
     expect(await runOrderPushJob(db, retryJob, adapter)).toBe("succeeded");
     expect(await orderStatus(orderId)).toBe("sent_to_pos");
+  });
+
+  it("never sends an order the POS already has again, even when a settled bill queues it once more", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(new FixtureEsbTransport()), new Date(Date.now() + 1))).toBe("succeeded");
+    expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
+  });
+
+  it("fails a push that takes too long, so it is retried instead of holding its lease", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const hanging = new EsbPosAdapter(new FixtureEsbTransport());
+    hanging.submitOrder = () => new Promise(() => undefined);
+    expect(await runOrderPushJob(db, jobId, hanging, new Date(Date.now() + 1), 20)).toBe("retry");
+    expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1, lease_expires_at: null });
+  });
+
+  it("takes over a job whose worker died mid-push once its lease runs out", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const start = new Date(Date.now() + 1);
+    // A worker claims the job and dies before recording the outcome.
+    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) }).where("id", "=", jobId).execute();
+    const adapter = new EsbPosAdapter(new FixtureEsbTransport());
+    expect(await runOrderPushJob(db, jobId, adapter, start)).toBe("skipped");
+    const later = new Date(start.getTime() + RUN_LEASE_MS + 1);
+    expect(await duePushJobs(db, later, 100)).toContain(jobId);
+    expect(await runOrderPushJob(db, jobId, adapter, later)).toBe("succeeded");
+    expect(await job(jobId)).toMatchObject({ status: "succeeded", attempts: 2 });
   });
 });
