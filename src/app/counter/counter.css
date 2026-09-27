@@ -308,10 +308,6 @@
   height: 24px;
 }
 
-.c-rail-spacer {
-  flex: 1;
-}
-
 .c-badge {
   position: absolute;
   top: 4px;
@@ -516,13 +512,34 @@
   width: 100%;
 }
 
-.c-settings-head {
-  margin: 8px 0 0;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+/* Settings: facts about the device and the cashier as label and value rows. */
+.c-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.c-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.c-facts dt {
   color: var(--c-ink-2);
+}
+
+.c-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.c-settings .c-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .c-switch small {
@@ -1815,8 +1832,7 @@ select.c-input {
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
   }
 
-  .c-rail-brand,
-  .c-rail-spacer {
+  .c-rail-brand {
     display: none;
   }
 

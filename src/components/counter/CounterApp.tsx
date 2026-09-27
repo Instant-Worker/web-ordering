@@ -11,11 +11,11 @@ import { PosScreen } from "./PosScreen";
 import { PrintCenter, jobLabel } from "./PrintCenter";
 import { ShiftScreen } from "./ShiftScreen";
 import { TablesScreen } from "./TablesScreen";
-import { IconAlert, IconLogout, IconOrders, IconPrinter, IconRefresh, IconSell, IconSettings, IconShift, IconTables, IconWifiOff } from "./icons";
-import { SettingsSheet } from "./SettingsSheet";
+import { IconAlert, IconOrders, IconPrinter, IconRefresh, IconSell, IconSettings, IconShift, IconTables, IconWifiOff } from "./icons";
+import { SettingsScreen } from "./SettingsScreen";
 import { PULL_THRESHOLD, usePullToRefresh } from "./usePullToRefresh";
 
-type Tab = "sell" | "orders" | "tables" | "prints" | "shift";
+type Tab = "sell" | "orders" | "tables" | "prints" | "shift" | "settings";
 
 const TABS: { id: Tab; label: string; title: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
   { id: "sell", label: "Jual", title: "Jual", icon: IconSell },
@@ -23,6 +23,7 @@ const TABS: { id: Tab; label: string; title: string; icon: ComponentType<SVGProp
   { id: "tables", label: "Meja", title: "Meja", icon: IconTables },
   { id: "prints", label: "Printer", title: "Printer", icon: IconPrinter },
   { id: "shift", label: "Shift", title: "Shift", icon: IconShift },
+  { id: "settings", label: "Pengaturan", title: "Pengaturan", icon: IconSettings },
 ];
 
 export function CounterApp() {
@@ -62,9 +63,8 @@ function Root() {
 }
 
 function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: string | null }) {
-  const { snapshot, online, live, alerts, signOut, reloadAll, refresh } = useCounter();
+  const { snapshot, online, live, alerts, reloadAll, refresh } = useCounter();
   const [tab, setTab] = useState<Tab>("sell");
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const screenRef = useRef<HTMLElement | null>(null);
   const { pull, refreshing } = usePullToRefresh(screenRef, reloadAll, tab);
   // The socket drops for a moment on every reconnect; only a drop that lasts is worth a banner.
@@ -109,11 +109,6 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             ) : null}
           </button>
         ))}
-        <span className="c-rail-spacer" />
-        <button type="button" className="c-rail-item c-rail-signout" onClick={() => void signOut()}>
-          <IconLogout />
-          Keluar
-        </button>
       </nav>
       <div className="c-main">
         <header className="c-topbar">
@@ -129,9 +124,6 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
               <span className="c-live-dot" aria-hidden="true" />
               {!online ? "Offline" : live === "live" ? "Online" : "Live terputus"}
             </span>
-            <button type="button" className="c-icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Pengaturan">
-              <IconSettings width={22} height={22} />
-            </button>
           </div>
         </header>
         {liveLost && socketDown ? (
@@ -173,9 +165,9 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           {current.id === "tables" ? <TablesScreen /> : null}
           {current.id === "prints" ? <PrintCenter /> : null}
           {current.id === "shift" ? <ShiftScreen /> : null}
+          {current.id === "settings" ? <SettingsScreen /> : null}
         </main>
       </div>
-      {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} /> : null}
       {!online ? <OfflineWall onRetry={() => refresh().catch(() => undefined)} /> : null}
     </div>
   );

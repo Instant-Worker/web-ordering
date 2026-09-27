@@ -146,7 +146,7 @@ export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob
 }
 
 export function PrintCenter() {
-  const { alerts, printJobs, snapshot, hasShell, previewEnabled, setPreviewEnabled, previewTickets, clearPreview, sounds, printNow, attempt } = useCounter();
+  const { alerts, printJobs, snapshot, hasShell, previewEnabled, previewTickets, clearPreview, sounds, printNow, attempt } = useCounter();
   const [printing, setPrinting] = useState<string | null>(null);
   // A guest's ticket waiting for the cashier because auto print is off on this device.
   const held = (job: SpoolerJob) => job.status === "queued" && !job.requestedByDevice && holdsIncoming(sounds, job.createdAt);
@@ -164,19 +164,6 @@ export function PrintCenter() {
 
   return (
     <div className="c-page">
-      {!hasShell ? (
-        <section className="c-card">
-          <h2>Printer di browser</h2>
-          <p className="c-muted">
-            Aplikasi ini berjalan di browser, tanpa aplikasi Android Servana Counter, jadi tidak bisa mencetak ke kertas. Nyalakan printer layar untuk melihat struk dan tiket di sini saat latihan atau demo.
-          </p>
-          <label className="c-switch">
-            <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} />
-            Printer layar
-          </label>
-        </section>
-      ) : null}
-
       {alerts.length ? (
         <section aria-label="Masalah cetak" className="c-stack">
           {alerts.map((alert) => (
