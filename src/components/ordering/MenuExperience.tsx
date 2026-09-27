@@ -11,7 +11,7 @@ import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, useExit } from "./motion";
 import { BrandFooter, MenuHeader } from "./BrandHeader";
-import { DishAddControl } from "./OrderControls";
+import { DishAddControl, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { useMotionRouter } from "./RouteTransition";
@@ -37,7 +37,7 @@ function sectionId(category: MenuCategory) {
 
 export function MenuExperience() {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, lastAddedMenuItemId } = useOrder();
+  const { tenant, menu, cart, copy, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const motionAllowed = useMotionAllowed();
@@ -103,6 +103,7 @@ export function MenuExperience() {
   return (
     <div className="menu-screen">
       <MenuHeader />
+      <StoreNotice />
 
       <div className="menu-sticky">
         <label className="search-field">
@@ -196,7 +197,7 @@ export function MenuExperience() {
         </>
       )}
 
-      {cartQuantity > 0 ? (
+      {cartQuantity > 0 && !orderingBlock ? (
         <div className="cart-bar-wrap">
           {lastAddedMenuItemId ? <PairingNudge key={lastAddedMenuItemId} menu={menu} onOpen={openPairing} /> : null}
           <button className="cart-bar" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>

@@ -60,6 +60,14 @@ export interface OrderEntry {
   table: { id: string; code: string; area: string | null } | null;
 }
 
+/** Whether guests can order at the store right now. The menu is shown either way. */
+export interface OrderingAvailability {
+  /** "view_only" is the e-menu: guests see the menu and order at the cashier. */
+  mode: "order" | "view_only";
+  open: boolean;
+  reason?: "closed_day" | "outside_hours" | "paused";
+}
+
 export interface ModifierOption {
   id: string;
   name: string;

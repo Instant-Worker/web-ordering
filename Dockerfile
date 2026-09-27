@@ -25,6 +25,8 @@ RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Applied on start when MIGRATE_ON_START=true (ADR-031).
+COPY --from=builder /app/db/migrations ./db/migrations
 USER nextjs
 EXPOSE 3000
 # 127.0.0.1 (not localhost) — alpine resolves localhost to ::1 while the server binds IPv4.

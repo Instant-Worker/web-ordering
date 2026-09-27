@@ -10,7 +10,8 @@ These tests drive the production build against a real PostgreSQL database, throu
 6. A second order from the same guest is cancelled at the counter and earns nothing. Running the tick again changes nothing.
 7. A walk-in at the Counter till gives the same number in another format, and the points land on the same member.
 8. A dish sold out in Studio has no add button on the guest menu. A price raised while a guest is at checkout is shown before the order is sent.
-9. While the store is paused, the guest's order is refused. After the Owner reopens the store, the same order goes through.
+9. While the store is paused, a guest who already had a cart is refused at checkout. A guest who opens the menu now sees that online orders are paused and has nothing to add. After the Owner reopens the store, the order goes through.
+10. When the Owner switches the store to e-menu, guests see the menu with a note to order at the cashier, in Indonesian and English, and cannot add anything.
 
 ## Running them
 
@@ -26,3 +27,20 @@ E2E_DATABASE_URL=postgres://postgres@127.0.0.1:5432/servana_e2e npm run test:e2e
 - **Failures leave evidence.** A failed step keeps a trace and screenshots in `test-results/`. Open them with `npx playwright show-trace`.
 
 The steps share one database and build on each other, so they run one at a time, in file order. `npm run test` (Vitest) does not run them, and CI does not run them yet: the runner has no PostgreSQL.
+
+## Against a deployed server
+
+`live/fresh-server.spec.ts` checks a deployed Servana from an empty database. It starts no server and resets nothing. Each run signs up a new merchant named "Servana Uji <date>-<random>" and leaves it behind. In that merchant, a new Owner:
+
+1. adds a dish;
+2. sets both channels to pay at the counter with cash;
+3. pairs a Counter device and opens a shift;
+4. takes and serves a guest's takeaway order.
+
+The CRM tick then gives the guest points.
+
+```sh
+E2E_BASE_URL=https://servana.example.com E2E_CRON_SECRET=<the deployed CRM_CRON_SECRET> npm run test:e2e:live
+```
+
+Sign-up is rate-limited per network, so a handful of runs an hour is the most one machine can do.

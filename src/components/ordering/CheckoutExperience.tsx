@@ -10,7 +10,7 @@ import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/g
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
-import { LanguageToggle } from "./OrderControls";
+import { LanguageToggle, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -89,7 +89,7 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
 /** Orders paid at the counter or on the table's bill: the server prices the cart, the guest sends it, the kitchen gets it. */
 function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
   const router = useMotionRouter();
-  const { tenant, cart, copy, locale, placeOrder, showToast } = useOrder();
+  const { tenant, cart, copy, locale, placeOrder, showToast, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const [quote, setQuote] = useState<OrderQuote | null>(null);
   const [quoteState, setQuoteState] = useState<"loading" | "ready" | "failed">("loading");
@@ -206,9 +206,10 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
         {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
         {failure ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p> : null}
       </section>
+      <StoreNotice compact />
       <div className="payment-dock">
         <div><span>{copy.total}</span><strong>{quote ? <AnimatedRupiah value={quote.grandTotal} /> : "…"}</strong></div>
-        <button className="primary-button" type="button" onClick={() => void submit()} disabled={!ready || sending} aria-busy={sending}>
+        <button className="primary-button" type="button" onClick={() => void submit()} disabled={!ready || sending || Boolean(orderingBlock)} aria-busy={sending}>
           {sending ? <><ServingSpinner />{copy.sendingOrder}</> : priceChanged && quote ? copy.sendWithTotal(formatIdr(quote.grandTotal)) : copy.sendOrder}
         </button>
       </div>
@@ -218,7 +219,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
 
 export function CheckoutExperience() {
   const router = useMotionRouter();
-  const { tenant, cart, copy } = useOrder();
+  const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
   const [selectedChannel, setSelectedChannel] = useState<PaymentChannel>(tenant.paymentChannels[0]);
@@ -257,7 +258,8 @@ export function CheckoutExperience() {
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
         <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>
       </section>
-      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" onClick={() => { track("order.payment_opened", { channel: selectedChannel, total_rupiah: total, demo: true }); setShowPaymentDemo(true); }}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
+      <StoreNotice compact />
+      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" disabled={Boolean(orderingBlock)} onClick={() => { track("order.payment_opened", { channel: selectedChannel, total_rupiah: total, demo: true }); setShowPaymentDemo(true); }}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
       {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => { track("order.payment_cancelled", { channel: selectedChannel }); setShowPaymentDemo(false); }} /> : null}
       </>}
     </div>

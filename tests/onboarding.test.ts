@@ -1,12 +1,15 @@
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authenticate, listMerchantAccess } from "@/server/auth/service";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { createMerchantAccount, getSetupProgress } from "@/server/onboarding/service";
 import { firstFreeSlug, slugify } from "@/server/onboarding/slug";
+import { getStoreMethods } from "@/server/payments/methods";
+
+vi.mock("server-only", () => ({}));
 
 describe("slugs", () => {
   it.each([
@@ -81,13 +84,15 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
       dishCount: 0,
       tableCount: 0,
     });
-    const qris = await db
-      .selectFrom("store_payment_methods as spm")
-      .innerJoin("merchant_payment_methods as mpm", "mpm.id", "spm.merchant_payment_method_id")
-      .select("mpm.payment_method_code")
-      .where("mpm.merchant_id", "=", access.merchantId)
+    const methods = await db
+      .selectFrom("merchant_payment_methods")
+      .select(["payment_method_code", "is_enabled"])
+      .where("merchant_id", "=", access.merchantId)
       .execute();
-    expect(qris.map((row) => row.payment_method_code)).toEqual(["qris"]);
+    expect(methods).toEqual([{ payment_method_code: "qris", is_enabled: true }]);
+    // The store follows the merchant's list, so cash turned on later is taken there too.
+    const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", access.merchantId).execute();
+    expect(await getStoreMethods(db, access.merchantId, store.id)).toBeNull();
   });
 
   it("refuses an email that is already registered, in any case", async () => {

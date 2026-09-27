@@ -26,7 +26,7 @@ export function ItemSheet({
   onClose: () => void;
   playAnimation?: boolean;
 }) {
-  const { tenant, copy, addCartLine, showToast } = useOrder();
+  const { tenant, copy, addCartLine, showToast, orderingBlock } = useOrder();
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   const [selectionsByGroup, setSelectionsByGroup] = useState<Record<string, string[]>>({});
@@ -216,8 +216,8 @@ export function ItemSheet({
             onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
             onIncrease={() => setQuantity((current) => current + 1)}
           />
-          <button className="primary-button" type="button" onClick={addItem} disabled={!item.available}>
-            {item.available ? copy.addToCart(formatIdr(unitPrice * quantity)) : copy.soldOutButton}
+          <button className="primary-button" type="button" onClick={addItem} disabled={!item.available || Boolean(orderingBlock)}>
+            {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr(unitPrice * quantity))}
           </button>
         </footer>
       </section>
