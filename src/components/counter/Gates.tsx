@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { useCounter } from "./CounterProvider";
@@ -73,7 +74,7 @@ export function PairScreen() {
           </p>
         ) : null}
         <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
-          {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+          {busy ? <ServingSpinner /> : null}
           {busy ? "Menghubungkan…" : "Hubungkan"}
         </button>
       </form>
@@ -118,7 +119,7 @@ export function SignInScreen() {
           </p>
         ) : null}
         <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
-          {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+          {busy ? <ServingSpinner /> : null}
           {busy ? "Masuk…" : "Masuk"}
         </button>
       </form>
@@ -168,7 +169,7 @@ export function OpenShiftScreen() {
               ))}
             </div>
             <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
-              {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+              {busy ? <ServingSpinner /> : null}
               Buka shift
             </button>
           </>
