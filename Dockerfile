@@ -11,6 +11,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # The Sentry token only uploads source maps and stays in this build stage, not in the runner image.
 ARG NEXT_PUBLIC_SENTRY_DSN NEXT_PUBLIC_SENTRY_ENVIRONMENT NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE \
     NEXT_PUBLIC_POSTHOG_KEY NEXT_PUBLIC_POSTHOG_HOST SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT
+# Where dish photos are served from, for next/image's allowlist (next.config.ts). Also runtime env.
+ARG STORAGE_PUBLIC_BASE_URL STORAGE_S3_ENDPOINT STORAGE_S3_BUCKET
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
