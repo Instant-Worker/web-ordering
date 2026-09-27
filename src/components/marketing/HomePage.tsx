@@ -1,0 +1,268 @@
+import Link from "next/link";
+import { ArrowRight, Check, ChefHat, Clock, HandCoins, Languages, Palette, Plug, ShoppingBasket, Store, Users } from "lucide-react";
+import type { CSSProperties } from "react";
+import { integrations, products, siteCopy } from "@/lib/marketing/content";
+import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
+import { IntegrationChip } from "./IntegrationChip";
+import { Journey } from "./Journey";
+import { PhoneShot } from "./Mockups";
+import { ProductIcon } from "./ProductIcon";
+import { DemoForm } from "./DemoForm";
+import { WhatsAppButton } from "./SiteContact";
+import { SiteShell } from "./SiteShell";
+
+const nth = (i: number) => ({ "--i": i }) as CSSProperties;
+/** Icons for the home page's sales and local cards, by position. A card past the end reuses the first. */
+export const salesIcons = [Clock, ShoppingBasket, Users, ChefHat];
+export const localIcons = [Palette, HandCoins, Languages, Plug];
+
+export function HomePage({ locale }: { locale: SiteLocale }) {
+  const copy = siteCopy[locale];
+  const home = copy.home;
+  const list = products[locale];
+  const wa = copy.whatsapp;
+
+  return (
+    <SiteShell locale={locale} alternate={sitePaths.home(locale === "id" ? "en" : "id")} whatsappMessage={wa.message.home}>
+      <section className="hero" aria-labelledby="hero-title">
+        <div className="site-container hero__grid">
+          <div className="hero__copy">
+            <p className="site-eyebrow hero__enter" style={nth(0)}>
+              {home.eyebrow}
+            </p>
+            <h1 id="hero-title" className="hero__title hero__enter" style={nth(1)}>
+              {home.title}
+            </h1>
+            <p className="hero__body hero__enter" style={nth(2)}>
+              {home.body}
+            </p>
+            <div className="hero__ctas hero__enter" style={nth(3)}>
+              <WhatsAppButton locale={locale} placement="hero" message={wa.message.home} label={wa.cta} hint={wa.opensNewTab} />
+              <Link href={sitePaths.demo(locale)} className="site-button site-button--ghost">
+                {home.primaryCta}
+                <ArrowRight aria-hidden="true" />
+              </Link>
+            </div>
+            <p className="hero__reassure hero__enter" style={nth(4)}>
+              {wa.reassurance}
+            </p>
+            <ul className="hero__proof hero__enter" style={nth(5)}>
+              {home.proof.map((item) => (
+                <li key={item}>
+                  <Check aria-hidden="true" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="hero__visual">
+            <svg className="hero__steam" viewBox="0 0 120 80" aria-hidden="true" focusable="false">
+              <path style={nth(0)} d="M30 78c-10-12 10-20 0-34s10-22 0-36" />
+              <path style={nth(3)} d="M60 78c-10-12 10-20 0-34s10-22 0-36" />
+              <path style={nth(6)} d="M90 78c-10-12 10-20 0-34s10-22 0-36" />
+            </svg>
+            <PhoneShot shot="menu" label={list.order.heroTitle} priority className="hero__phone" />
+            <div className="hero-card hero-card--order" aria-hidden="true">
+              <span className="hero-card__icon">
+                <Store />
+              </span>
+              <span>
+                <b>{home.heroCards.order}</b>
+                <small>A014 · {home.heroCards.orderItems}</small>
+              </span>
+            </div>
+            <div className="hero-card hero-card--ticket" aria-hidden="true">
+              <span className="hero-card__ticket">
+                <i />
+                <i />
+                <i />
+              </span>
+              <b>{home.heroCards.printed}</b>
+            </div>
+            <div className="hero-card hero-card--points" aria-hidden="true">
+              <b>{home.heroCards.points}</b>
+              <small>{home.heroCards.member}</small>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="site-section" aria-labelledby="sales-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.salesEyebrow}</p>
+            <h2 id="sales-title">{home.salesTitle}</h2>
+          </header>
+          <ol className="sales-grid">
+            {home.sales.map((item, i) => {
+              const Icon = salesIcons[i] ?? salesIcons[0];
+              return (
+                <li key={item.title} className="sales-card" data-reveal style={nth(i)}>
+                  <p className="sales-card__problem">
+                    <span>{home.problemLabel}</span>
+                    {item.problem}
+                  </p>
+                  <span className="sales-card__icon" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </section>
+
+      <section className="site-section site-section--tint" aria-labelledby="journey-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.journeyEyebrow}</p>
+            <h2 id="journey-title">{home.journeyTitle}</h2>
+          </header>
+          <div data-reveal>
+            <Journey locale={locale} steps={home.journey} label={home.journeyLabel} />
+          </div>
+        </div>
+      </section>
+
+      <section className="site-section" id="produk" aria-labelledby="products-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.productsEyebrow}</p>
+            <h2 id="products-title">{home.productsTitle}</h2>
+            <p>{home.productsBody}</p>
+          </header>
+          <ul className="product-grid">
+            {PRODUCT_SLUGS.map((slug, i) => {
+              const product = list[slug];
+              return (
+                <li key={slug} className={`product-card product-card--${slug}`} data-reveal style={nth(i)}>
+                  <ProductIcon slug={slug} size="lg" />
+                  <h3>
+                    <Link href={sitePaths.product(locale, slug)} className="product-card__link">
+                      {product.name}
+                    </Link>
+                    {product.status === "soon" ? <span className="site-badge">{copy.status.soon}</span> : null}
+                  </h3>
+                  <p className="product-card__tagline">{product.tagline}</p>
+                  {product.sales[0] ? <p>{product.sales[0].body}</p> : null}
+                  <span className="product-card__more" aria-hidden="true">
+                    {home.learnMore}
+                    <ArrowRight />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </section>
+
+      <section className="site-section site-section--dark" aria-labelledby="local-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.localEyebrow}</p>
+            <h2 id="local-title">{home.localTitle}</h2>
+          </header>
+          <ul className="local-grid">
+            {home.local.map((item, i) => {
+              const Icon = localIcons[i] ?? localIcons[0];
+              return (
+                <li key={item.title} data-reveal style={nth(i)}>
+                  <Icon aria-hidden="true" />
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </section>
+
+      <section className="site-section" aria-labelledby="integrations-title">
+        <div className="site-container integrations-teaser" data-reveal>
+          <header className="site-section__head">
+            <p className="site-eyebrow">{home.integrationsEyebrow}</p>
+            <h2 id="integrations-title">{home.integrationsTitle}</h2>
+          </header>
+          <ul className="integration-chips">
+            {integrations.map((integration, i) => (
+              <li key={integration.name} style={nth(i)}>
+                <IntegrationChip integration={integration} statusLabel={copy.status[integration.status]} />
+              </li>
+            ))}
+          </ul>
+          <Link href={sitePaths.integrations(locale)} className="site-link">
+            {home.integrationsCta}
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      <section className="site-section" aria-labelledby="start-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.startEyebrow}</p>
+            <h2 id="start-title">{home.startTitle}</h2>
+          </header>
+          <ol className="start-steps">
+            {home.start.map((step, i) => (
+              <li key={step.title} data-reveal style={nth(i)}>
+                <span className="start-steps__num" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="start-steps__cta" data-reveal>
+            <WhatsAppButton locale={locale} placement="start" message={wa.message.home} label={wa.cta} hint={wa.opensNewTab} />
+            <span>{wa.reassurance}</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="site-section site-section--tint" id="faq" aria-labelledby="faq-title">
+        <div className="site-container faq">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.faqEyebrow}</p>
+            <h2 id="faq-title">{home.faqTitle}</h2>
+          </header>
+          <div className="faq__list" data-reveal>
+            {home.faq.map((item) => (
+              <details key={item.q} className="faq__item">
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="contact" id="kontak" aria-labelledby="contact-title">
+        <div className="site-container contact__inner" data-reveal>
+          <div className="contact__copy">
+            <p className="site-eyebrow">{home.contactEyebrow}</p>
+            <h2 id="contact-title">{home.contactTitle}</h2>
+            <p>{home.contactBody}</p>
+            <ul className="contact__points">
+              {home.contactPoints.map((point) => (
+                <li key={point}>
+                  <Check aria-hidden="true" />
+                  {point}
+                </li>
+              ))}
+            </ul>
+            <WhatsAppButton locale={locale} placement="contact" message={wa.message.home} label={wa.cta} hint={wa.opensNewTab} className="site-button site-button--whatsapp site-button--large" />
+          </div>
+          <div className="contact__form">
+            <h3>{home.contactFormTitle}</h3>
+            <DemoForm locale={locale} productNames={PRODUCT_SLUGS.map((slug) => list[slug].name)} variant="short" />
+          </div>
+        </div>
+      </section>
+    </SiteShell>
+  );
+}
