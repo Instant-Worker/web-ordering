@@ -354,18 +354,25 @@ jobs:
             printf '%s' "${out}"
           }
 
-          # Commits this push puts on the server. A compare read needs a real "before"; a first push
-          # or a force push has none, so fall back to the recent history of the branch.
-          commits=""
+          # HARD MODE (asked for on 2026-09-27): a block is not cleared by a later merge. We judge the
+          # commits this push brings AND the recent history of the tip, so an unfixed block keeps
+          # refusing every deploy until the finding is fixed and the label comes off — or the
+          # `review:skip` label overrides it with a written reason on the pull request. Without the
+          # window, a blocked pull request refused only its own deploy and the next merge, whose tree
+          # already carried the blocked code, sailed through (issue #70).
+          WINDOW="${GATE_WINDOW:-30}"
+
+          pushed=""
           if [ -n "${BEFORE:-}" ] && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ]; then
-            commits="$(fetch "${api}/compare/${BEFORE}...${SHA}" | jq -r '.commits[].sha' | tail -n 30)"
+            pushed="$(fetch "${api}/compare/${BEFORE}...${SHA}" | jq -r '.commits[].sha' | tail -n "${WINDOW}")"
+          else
+            echo "No usable compare range for ${SHA:0:8} (first push or force push)."
           fi
-          if [ -z "${commits}" ]; then
-            echo "No usable compare range for ${SHA:0:8} — checking the last 30 commits of the branch."
-            commits="$(fetch "${api}/commits?sha=${SHA}&per_page=30" | jq -r '.[].sha')"
-          fi
+          history="$(fetch "${api}/commits?sha=${SHA}&per_page=${WINDOW}" | jq -r '.[].sha')"
+
+          commits="$(printf '%s\n%s\n' "${pushed}" "${history}" | sort -u | grep -v '^$' || true)"
           mapfile -t list <<<"${commits}"
-          echo "Reviewer gate: judging ${#list[@]} commit(s) this push puts on the server."
+          echo "Reviewer gate: judging ${#list[@]} commit(s) — ${WINDOW} deep from the tip plus everything this push brings."
 
           blocked=""
           seen=""
@@ -387,16 +394,17 @@ jobs:
           done
 
           if [ -z "${seen}" ]; then
-            echo "No pull request found for the commit(s) in this push — nothing to check."
+            echo "No pull request found in this push or the ${WINDOW}-commit window — nothing to check."
             exit 0
           fi
           if [ -n "${blocked}" ]; then
             echo "::error::The reviewer asked for changes on${blocked}. Deploy refused."
-            echo "Fix the findings (the review comment lists them as file:line with a quote) and merge the"
-            echo "fix, or add the 'review:skip' label with the reason in a comment on the pull request."
+            echo "Hard mode: the block stays until the finding is fixed and the label is removed — a later"
+            echo "merge cannot clear it. Fix the findings (file:line + quote in the review comment), or add"
+            echo "the 'review:skip' label with the reason in a comment on the pull request."
             exit 1
           fi
-          echo "No blocked review on the ${checked} merged pull request(s) in this push: deploy may continue."
+          echo "No blocked review among the ${checked} merged pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."
 
       - name: Build, deploy and verify
         shell: bash
