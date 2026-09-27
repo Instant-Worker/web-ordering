@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clientIp } from "@/server/http/client-ip";
-import { sentryTarget, tunnelDestination } from "@/lib/telemetry/tunnel";
+import { readCapped, sentryTarget, tunnelDestination } from "@/lib/telemetry/tunnel";
 
 const headers = (values: Record<string, string>) => (name: string) => values[name] ?? null;
 
@@ -44,5 +44,30 @@ describe("the /monitoring tunnel", () => {
     expect(sentryTarget("http://k@o1.ingest.sentry.io/2")).toBeNull();
     expect(sentryTarget("https://k@o1.ingest.sentry.io/abc")).toBeNull();
     expect(sentryTarget("")).toBeNull();
+  });
+});
+
+describe("reading a tunnel body with a cap", () => {
+  const stream = (sizes: number[]) => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled < sizes.length) controller.enqueue(new Uint8Array(sizes[pulled++]).fill(1));
+        else controller.close();
+      },
+    });
+    return { body, pulled: () => pulled };
+  };
+
+  it("returns the whole body when it fits", async () => {
+    const { body } = stream([3, 4]);
+    expect((await readCapped(body, 10))?.byteLength).toBe(7);
+    expect((await readCapped(null, 10))?.byteLength).toBe(0);
+  });
+
+  it("stops reading as soon as a body without a declared length passes the cap", async () => {
+    const s = stream([6, 6, 6, 6]);
+    expect(await readCapped(s.body, 10)).toBeNull();
+    expect(s.pulled()).toBeLessThan(4);
   });
 });

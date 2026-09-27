@@ -43,3 +43,28 @@ export function tunnelDestination(envelope: string, allowed: SentryTarget): stri
   if (!target || target.host !== allowed.host || target.projectId !== allowed.projectId) return null;
   return `https://${allowed.host}/api/${allowed.projectId}/envelope/`;
 }
+
+/** The whole body, or null as soon as it grows past `max` bytes (the rest is never read). */
+export async function readCapped(stream: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return body;
+}

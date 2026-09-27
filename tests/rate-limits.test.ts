@@ -7,7 +7,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { consumeRate, rateRule } = await import("@/server/limits");
+const { consumeRate, rateAvailable, rateRule } = await import("@/server/limits");
 
 describe("rate rules", () => {
   it("caps sign-ups per address per hour and AI calls per merchant per day", () => {
@@ -47,6 +47,16 @@ describe.skipIf(!testDatabaseUrl)("rate limits against PostgreSQL", () => {
     expect(await consumeRate(db, "signup_ip", "10.0.0.1", rule, new Date(now.getTime() + 61_000))).toBe(true);
     const rows = await db.selectFrom("rate_events").select("id").where("subject", "=", "10.0.0.1").execute();
     expect(rows).toHaveLength(4);
+  });
+
+  it("checks the budget without spending it, so only failed sign-ins count", async () => {
+    const rule = { limit: 2, windowMs: 60_000 };
+    const now = new Date("2026-09-26T11:00:00Z");
+    for (let i = 0; i < 5; i++) expect(await rateAvailable(db, "login_ip", "10.0.0.9", rule, now)).toBe(true);
+    await consumeRate(db, "login_ip", "10.0.0.9", rule, now);
+    await consumeRate(db, "login_ip", "10.0.0.9", rule, now);
+    expect(await rateAvailable(db, "login_ip", "10.0.0.9", rule, now)).toBe(false);
+    expect(await rateAvailable(db, "login_ip", "10.0.0.9", rule, new Date(now.getTime() + 61_000))).toBe(true);
   });
 
   it("holds the limit under parallel requests", async () => {

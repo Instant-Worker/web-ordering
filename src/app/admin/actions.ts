@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/server/db/client";
 import { PASSWORD_MAX_LENGTH, passwordProblem } from "@/server/auth/password";
 import { safeNext } from "@/server/auth/next";
-import { consumeRate } from "@/server/limits";
+import { consumeRate, rateAvailable } from "@/server/limits";
 import { createMerchantAccount } from "@/server/onboarding/service";
 import { authenticate, createSession, revokeSession } from "@/server/auth/service";
 import { SESSION_COOKIE, clearSessionCookie, getCurrentUser, requestMeta, setSessionCookie } from "@/server/auth/session";
@@ -34,12 +34,15 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
 
   const db = getDb();
   const meta = await requestMeta();
-  if (!(await consumeRate(db, "login_ip", meta.ip ?? "unknown"))) {
+  const ipKey = meta.ip ?? "unknown";
+  // Only failures are counted, after the attempt, so correct passwords never use up the budget.
+  if (!(await rateAvailable(db, "login_ip", ipKey))) {
     trackServer("studio.sign_in_failed", { reason: "rate_limited" }, ANONYMOUS);
     return { error: "Terlalu banyak percobaan masuk dari jaringan ini. Coba lagi dalam 15 menit.", email };
   }
   const result = await authenticate(db, email, password, meta);
   if (!result.ok) {
+    await consumeRate(db, "login_ip", ipKey);
     trackServer("studio.sign_in_failed", { reason: result.reason === "locked" ? "locked" : "invalid" }, ANONYMOUS);
     return {
       email,

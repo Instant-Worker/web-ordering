@@ -761,9 +761,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const onOther = (method: string, route: string, opts: { body?: unknown; now?: Date } = {}) => call(method, route, { ...opts, device: token, session });
 
     // The bar printer is on the network, so both devices see its tickets; only one gets each.
-    const ticket = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs.find(
-      (j: { printer: { name: string } }) => j.printer.name === "Bar",
-    );
+    const tickets: { id: string; printer: { name: string } }[] = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs;
+    const ticket = tickets.find((j) => j.printer.name === "Bar")!;
+    // The kitchen ticket from the same call is settled here, so no later test's spooler picks it up.
+    for (const other of tickets.filter((j) => j.id !== ticket.id)) {
+      data(await call("POST", `print-jobs/${other.id}/claim`));
+      data(await call("PATCH", `print-jobs/${other.id}`, { body: { attempt: 1, outcome: "printed" } }));
+    }
     expect(data(await onOther("GET", "print-jobs")).some((j: { id: string }) => j.id === ticket.id)).toBe(true);
     const [mine, theirs] = await Promise.all([call("POST", `print-jobs/${ticket.id}/claim`), onOther("POST", `print-jobs/${ticket.id}/claim`)]);
     const results = [data(mine), data(theirs)];
