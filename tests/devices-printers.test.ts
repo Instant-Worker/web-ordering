@@ -297,6 +297,18 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
     expect((await devices.listStorePrinters(db, owner.merchantId, null, tebet)).find((p) => p.id === kitchen)!.routes).toEqual({ categoryIds: [], dishIds: [] });
   });
 
+  it("refuses a second active printer with the same name in a store, since tickets name their station by it", async () => {
+    const lan = { role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.61", deviceId: "" };
+    await expect(devices.savePrinter(db, owner, parsePrinterInput(printer({ storeId: tebet, name: " dapur PANAS ", ...lan })))).rejects.toThrow(
+      /sudah dipakai di toko ini/,
+    );
+    // Saving the printer itself again under its own name is fine.
+    await devices.savePrinter(db, owner, parsePrinterInput(printer({ storeId: tebet, id: kitchen, name: "Dapur panas", ...lan, address: "192.168.1.60" })));
+    await expect(
+      db.insertInto("printers").values({ store_id: tebet, name: "DAPUR PANAS", role: "kitchen", connection: "lan", address: "192.168.1.62" }).execute(),
+    ).rejects.toThrow(/printers_active_name_uq/);
+  });
+
   it("drops a printer's routes when it stops being a kitchen printer", async () => {
     await devices.setPrinterRoutes(db, owner, tebet, kitchen, [cat.Rice], []);
     // Printing the receipt as well keeps its kitchen routes.

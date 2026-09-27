@@ -8,6 +8,7 @@ import { registerCounterDevice, resetDevicePairing, revokeDeviceSessions } from 
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
+import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 import { CONNECTION_NAMES, PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 
@@ -478,6 +479,9 @@ export async function savePrinter(db: Kysely<DB>, actor: Actor, input: PrinterIn
       // A LAN printer can be driven by any device of the store unless one is chosen.
       device_id: input.deviceId,
     };
+    if (input.isActive && (await printerNameTaken(trx, input.storeId, input.name, input.id))) {
+      throw new DeviceConfigError(PRINTER_NAME_TAKEN);
+    }
     let id = input.id;
     if (id) {
       if (!isUuid(id)) throw new DeviceConfigError("Printer tidak ditemukan.");

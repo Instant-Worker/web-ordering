@@ -365,6 +365,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       session: budi,
       body: { name: "Dapur", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.32:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
     }));
+    // A second active "Dapur" would make kitchen tickets ambiguous.
+    const twin = await call("PUT", `printers/${randomUUID()}`, {
+      session: budi,
+      body: { name: " dapur ", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.33:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
+    });
+    expect(twin.status).toBe(409);
+    expect(twin.body.error?.message).toMatch(/sudah dipakai/);
     const routed = data(await call("PUT", `printers/${printer.bar}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
     expect(routed.routes.categoryIds).toEqual([category["Cold · Specialties"]]);
 
@@ -891,10 +898,12 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   });
 
   it("checks that a printer's driver can use its connection", async () => {
+    let tried = 0;
+    // Each try gets its own name: two active printers of a store may not share one.
     const save = (body: Record<string, unknown>) =>
       call("PUT", `printers/${randomUUID()}`, {
         session: budi,
-        body: { name: "Tes", role: "receipt", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true, ...body },
+        body: { name: `Tes ${++tried}`, role: "receipt", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true, ...body },
       });
     expect((await save({ driver: "sunmi", connection: "lan", address: "10.0.0.2:9100" })).body.error).toMatchObject({ code: "invalid_input", details: { field: "connection" } });
     expect((await save({ driver: "escpos", connection: "sunmi_builtin" })).status).toBe(400);
@@ -1049,6 +1058,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       cashExpected: 378_700,
       cashCounted: 378_000,
       cashDifference: -700,
+      openShiftCashExpected: 0,
     });
     expect(report.payments).toEqual([
       { method: "cash_at_counter", name: "Bayar di kasir", count: 3, amount: 153_700, feeAmount: 0, refundAmount: 0 },
@@ -1071,7 +1081,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const blocked = await call("POST", "day-closings", { session: budi, now: at("22:40:00"), body: {} });
     expect(blocked.body.error?.details).toMatchObject({ reason: "open_shifts", openShifts: 1 });
     const second = data(await call("POST", "day-closings", { session: budi, now: at("22:40:00"), body: { allowOpenShifts: true } }));
-    expect(second).toMatchObject({ version: 2, openShiftCount: 1, netSales: 243_700 });
+    // The open shift's drawer is reported on its own, so the counted difference stays -700.
+    expect(second).toMatchObject({ version: 2, openShiftCount: 1, netSales: 243_700, openShiftCashExpected: 100_000, cashDifference: -700 });
     expect(data(await call("GET", `day-closings/${DAY}`)).version).toBe(2);
     expect((await call("POST", "day-closings", { session: budi, now: at("22:40:00"), body: { businessDate: "2026-09-30" } })).status).toBe(422);
   });

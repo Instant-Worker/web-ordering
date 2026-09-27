@@ -7,6 +7,7 @@ import { CounterError, notFound } from "./errors";
 import type { PrinterConnection, PrinterDriver } from "@/lib/printing/bridge";
 import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { isPausedNow } from "@/lib/stores/pause";
+import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -233,6 +234,9 @@ export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
   );
   const existing = await ctx.db.selectFrom("printers").selectAll().where("id", "=", input.id).executeTakeFirst();
   if (existing && existing.store_id !== ctx.device.storeId) throw new CounterError("conflict", "Id printer sudah dipakai.");
+  if (input.isActive && (await printerNameTaken(ctx.db, ctx.device.storeId, input.name, input.id))) {
+    throw new CounterError("conflict", PRINTER_NAME_TAKEN, { field: "name" });
+  }
   const values = {
     name: input.name,
     role: input.role,

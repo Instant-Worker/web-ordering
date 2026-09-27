@@ -31,7 +31,7 @@ The Android cashier app (Servana Counter) uses this API. Decisions behind it are
 ## Setting up a device
 
 1. Register the device for a store: `npm run counter:register-device -- --merchant <slug> --store <code> --code POS-01 --name "Kasir depan"` prints a pairing code valid for 24 hours. Servana Studio will get a page for this.
-2. `POST devices/pair` `{ pairingCode, appVersion? }` returns `{ deviceToken, device }`. Keep the token in encrypted storage; it is shown once. `--reset` on the script issues a new code and cuts off the old token and its sessions.
+2. `POST devices/pair` `{ pairingCode, appVersion? }` returns `{ deviceToken, device }`. Keep the token in encrypted storage; it is shown once. `--reset` on the script issues a new code and cuts off the old token and its sessions. The pairing code is kept readable (not hashed) on purpose, so Studio can show it again to staff with `device.manage` until the tablet pairs. It is single-use, expires after 24 hours, and `devices/pair` allows 10 attempts per network address per 15 minutes, which keeps guessing an 8-character code out of reach. A stolen or lost tablet is cut off with re-pairing, which clears its token.
 3. `POST auth/login` `{ email, password }` returns `{ sessionToken, expiresAt, cashier }` (18 hours). Several cashiers can hold sessions on one device; the app switches between them. `POST auth/logout` ends the current one.
 
 ## Endpoints

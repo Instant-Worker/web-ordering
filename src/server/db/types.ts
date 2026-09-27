@@ -608,6 +608,7 @@ export interface DailyClosings {
   merchant_id: string;
   net_sales: Int8;
   note: string | null;
+  open_shift_cash_expected: Generated<Int8>;
   open_shift_count: number;
   order_count: number;
   paid_total: Int8;
@@ -804,6 +805,7 @@ export interface LatestDailyClosings {
   merchant_id: string | null;
   net_sales: Int8 | null;
   note: string | null;
+  open_shift_cash_expected: Int8 | null;
   open_shift_count: number | null;
   order_count: number | null;
   paid_total: Int8 | null;
