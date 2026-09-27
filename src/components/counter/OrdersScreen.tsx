@@ -6,6 +6,7 @@ import type { OrderItemView, OrderView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { Sheet } from "./Sheet";
+import { IconRefresh } from "./icons";
 import { useResource } from "./useResource";
 import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, rupiah, timeOf } from "./format";
 
@@ -63,8 +64,8 @@ export function OrdersScreen() {
             Hari ini
           </button>
         </div>
-        <button type="button" className="c-btn c-btn-ghost" onClick={reload}>
-          Muat ulang
+        <button type="button" className="c-icon-btn" onClick={reload} aria-label="Muat ulang">
+          <IconRefresh width={22} height={22} />
         </button>
       </div>
       {rows === null ? (

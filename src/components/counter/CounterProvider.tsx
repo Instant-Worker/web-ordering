@@ -8,6 +8,7 @@ import { CounterApiError, CounterClient } from "@/lib/counter/api";
 import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
 import { coalesce } from "@/lib/counter/coalesce";
 import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
+import { DEFAULT_SOUND_SETTINGS, newIncomingOrders, playSound, readSoundSettings, unlockAudio, writeSoundSettings, type SoundSettings } from "@/lib/counter/sounds";
 import type { LiveTopic } from "@/lib/counter/live-protocol";
 import { spoolerApi } from "@/lib/counter/print-api";
 import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
@@ -58,6 +59,10 @@ interface CounterState {
   clearPreview(): void;
   notify(tone: Notice["tone"], text: string): void;
   setOnline(online: boolean): void;
+  /** Reads everything on screen again: the snapshot, the lists and the print queue (pull to refresh). */
+  reloadAll(): Promise<void>;
+  sounds: SoundSettings;
+  setSounds(settings: SoundSettings): void;
   /** Runs an action and turns any failure into a notice; returns undefined when it failed. */
   attempt<T>(action: () => Promise<T>): Promise<T | undefined>;
 }
@@ -81,6 +86,9 @@ const SNAPSHOT_POLL_DOWN_MS = 30_000;
 const SNAPSHOT_POLL_LIVE_MS = 60_000;
 /** Events that arrive together (one order, several tickets) cause one read. */
 const EVENT_DEBOUNCE_MS = 60;
+/** While the internet is down the app tries the server this often, and sounds the alarm this often. */
+const OFFLINE_RETRY_MS = 5_000;
+const OFFLINE_ALARM_MS = 30_000;
 
 export function CounterProvider({ children }: { children: ReactNode }) {
   // One client for the app's lifetime; its tokens change in place when the device pairs or a cashier signs in.
@@ -102,6 +110,18 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const printSyncRef = useRef<(() => Promise<void>) | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
   const noticeId = useRef(0);
+  const [sounds, setSoundState] = useState<SoundSettings>(() => {
+    try {
+      return typeof window === "undefined" ? DEFAULT_SOUND_SETTINGS : readSoundSettings(window.localStorage);
+    } catch {
+      return DEFAULT_SOUND_SETTINGS;
+    }
+  });
+  const soundsRef = useRef(sounds);
+  useEffect(() => {
+    soundsRef.current = sounds;
+  }, [sounds]);
+  const knownOrders = useRef<Set<string> | null>(null);
 
   const notify = useCallback((tone: Notice["tone"], text: string) => {
     const id = ++noticeId.current;
@@ -282,6 +302,59 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     };
   }, [phase, client, refresh]);
 
+  // Audio unlocked by the first touch, so later chimes can play without one.
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  // A chime when a guest's order arrives: each time the store's orders change, compare the open orders.
+  useEffect(() => {
+    if (phase !== "ready") {
+      knownOrders.current = null;
+      return;
+    }
+    let cancelled = false;
+    client
+      .get<{ id: string; source: string }[]>("orders?scope=open")
+      .then((rows) => {
+        if (cancelled) return;
+        const { known, incoming } = newIncomingOrders(knownOrders.current, rows);
+        knownOrders.current = known;
+        const settings = soundsRef.current;
+        if (incoming > 0) {
+          notify("info", incoming === 1 ? "Pesanan baru masuk." : `${incoming} pesanan baru masuk.`);
+          if (settings.orderEnabled) playSound(settings.orderSound, settings.volume);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, storeVersion, client, notify]);
+
+  // The internet: the browser says so at once; while it is down, keep trying and sound the alarm.
+  useEffect(() => {
+    const onOffline = () => setOnline(false);
+    window.addEventListener("offline", onOffline);
+    return () => window.removeEventListener("offline", onOffline);
+  }, []);
+  useEffect(() => {
+    if (online || phase !== "ready") return;
+    const alarm = () => {
+      const settings = soundsRef.current;
+      if (settings.offlineAlarm) playSound("offline", settings.volume);
+    };
+    alarm();
+    const retry = window.setInterval(() => void refresh().catch(() => undefined), OFFLINE_RETRY_MS);
+    const repeat = window.setInterval(alarm, OFFLINE_ALARM_MS);
+    return () => {
+      window.clearInterval(retry);
+      window.clearInterval(repeat);
+    };
+  }, [online, phase, refresh]);
+
   const syncPrints = useCallback(async () => {
     await printSyncRef.current?.();
   }, []);
@@ -321,6 +394,19 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     notices,
     notify,
     setOnline,
+    sounds,
+    setSounds(settings) {
+      setSoundState(settings);
+      try {
+        writeSoundSettings(window.localStorage, settings);
+      } catch {
+        // No storage: the setting lasts until the app restarts.
+      }
+    },
+    async reloadAll() {
+      await Promise.all([refresh().catch(() => undefined), printSyncRef.current?.().catch(() => undefined)]);
+      setStoreVersion((v) => v + 1);
+    },
     attempt,
     refresh,
     syncPrints,

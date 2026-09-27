@@ -410,6 +410,147 @@
   animation: motion-fade-in var(--motion-base) var(--ease-enter);
 }
 
+.c-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.c-icon-btn:focus-visible {
+  outline: 3px solid var(--c-brand);
+  outline-offset: 2px;
+}
+
+.c-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Pull to refresh: the gap that opens above the screen while pulling, with the turning arrow. */
+.c-pull {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--c-brand-text);
+  transition: height var(--motion-fast) var(--ease-standard);
+}
+
+.c-pull-spin {
+  animation: c-spin 0.8s linear infinite;
+}
+
+@keyframes c-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The live socket has been down for a while; orders still arrive by polling. */
+.c-conn-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  animation: motion-rise-in var(--motion-emphasis) var(--ease-enter);
+}
+
+.c-conn-banner p {
+  display: grid;
+  margin: 0;
+}
+
+.c-conn-banner small {
+  color: var(--c-ink-2);
+}
+
+/* No internet: covers the till until the server answers again. */
+.c-offline {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(31 27 23 / 72%);
+  animation: motion-fade-in var(--motion-base) var(--ease-enter);
+}
+
+.c-offline-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(420px, 100%);
+  padding: 28px 24px;
+  border-radius: 22px;
+  background: var(--c-surface);
+  color: var(--c-bad);
+  text-align: center;
+}
+
+.c-offline-card h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.c-offline-card p {
+  margin: 0;
+  color: var(--c-ink-2);
+}
+
+.c-offline-card .c-btn {
+  width: 100%;
+}
+
+.c-sound-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.c-sound-list legend {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.c-sound-list:disabled {
+  opacity: 0.5;
+}
+
+.c-sound-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+}
+
+.c-sound-option span {
+  flex: 1;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c-pull-spin {
+    animation: none;
+  }
+}
+
 /* ------------------------------------------------------------------ Print alert banner */
 
 .c-print-banner {
@@ -1083,6 +1224,8 @@
 
 .c-page {
   display: grid;
+  /* One column no wider than the screen, so a wide toolbar wraps instead of pushing the page sideways. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
   align-content: start;
@@ -1417,7 +1560,9 @@ select.c-input {
 }
 
 .c-toolbar .c-segment {
-  min-width: min(360px, 100%);
+  flex: 1;
+  min-width: 0;
+  max-width: 360px;
 }
 
 .c-row-tags {

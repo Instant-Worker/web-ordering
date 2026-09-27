@@ -86,3 +86,29 @@ export const IconMark = (p: SVGProps<SVGSVGElement>) => (
     <path d="M8 20h8M12 16v4" />
   </Icon>
 );
+
+export const IconRefresh = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
+    <path d="M4 3v5h5" />
+    <path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" />
+    <path d="M20 21v-5h-5" />
+  </Icon>
+);
+
+export const IconBell = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" />
+    <path d="M10 21h4" />
+  </Icon>
+);
+
+export const IconWifiOff = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3 3l18 18" />
+    <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+    <path d="M5 12.5a10 10 0 0 1 5-2.7M14.5 9.9A10 10 0 0 1 19 12.5" />
+    <path d="M2 8.8a15 15 0 0 1 4.3-2.6M10.7 5a15 15 0 0 1 11.3 3.8" />
+    <circle cx="12" cy="20" r="0.8" />
+  </Icon>
+);

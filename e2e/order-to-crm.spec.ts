@@ -311,7 +311,7 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await counter.routeWebSocket(/\/api\/counter\/v1\/live/, (ws) => ws.close());
   await counter.reload();
   await counter.getByRole("navigation", { name: "Menu utama" }).getByRole("button", { name: "Pesanan" }).click();
-  await expect(counter.getByRole("banner").getByRole("status")).toHaveText("Online · cek berkala", { timeout: 15_000 });
+  await expect(counter.getByRole("banner").getByRole("status")).toHaveText("Live terputus", { timeout: 15_000 });
 
   // The same guest orders a takeaway, then changes their mind at the counter.
   const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
