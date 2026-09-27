@@ -211,7 +211,7 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
         return inner.submitOrder(input);
       },
     });
-    expect(await runOrderPushJob(db, jobId, adapter)).toBe("succeeded");
+    expect(await runOrderPushJob(db, jobId, adapter)).toBe("skipped");
     expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "duplicate" });
     expect(await orderStatus(orderId)).toBe("sent_to_pos");
   });

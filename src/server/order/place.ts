@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
+import { retryOnDeadlock } from "@/server/db/retry";
 import type { DB } from "@/server/db/types";
 import { loadCatalog, type Catalog } from "@/server/counter/catalog";
 import { businessDate, loadStoreRuntime } from "@/server/counter/context";
@@ -570,7 +571,7 @@ export async function placeGuestOrder(
 
   const orderId = randomUUID();
   try {
-    await db.transaction().execute(async (trx) => {
+    await retryOnDeadlock(() => db.transaction().execute(async (trx) => {
       const date = businessDate(runtime, now);
       const number = await nextOrderNumber(trx, storeId, runtime, date);
       const sessionId = onBill ? await openTableSession(trx, storeId, entry.table!.id) : null;
@@ -634,7 +635,7 @@ export async function placeGuestOrder(
       if (sessionId) await recomputeTableSession(trx, sessionId);
       // Paid at the counter or on the bill, so it goes to the POS now (CLAUDE.md); a store without a POS gets no job.
       await enqueueOrderPush(trx, orderId);
-    });
+    }));
   } catch (error) {
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     const code = (error as { code?: string; constraint?: string }).code;

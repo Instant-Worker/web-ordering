@@ -502,7 +502,7 @@ async function insertCharges(db: Kysely<DB>, orderId: string, charges: readonly 
 export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<void> {
   const order = await db
     .selectFrom("orders")
-    .select(["merchant_id", "store_id", "channel", "rounding_mode"])
+    .select("rounding_mode")
     .where("id", "=", orderId)
     .executeTakeFirstOrThrow();
   const [lines, discounts, charges] = await Promise.all([

@@ -116,20 +116,24 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             value={progress}
             color={customer.nextTier?.color ?? customer.tier.color}
             title={customer.nextTier ? customer.nextTier.name : "Tier puncak"}
-            caption={customer.nextTier ? `kurang ${formatIdr(Math.max(0, customer.nextTier.minSpend - customer.windowSpend))}` : `${customer.tier.earnMultiplier}x poin`}
+            caption={
+              customer.nextTier
+                ? `kurang ${formatIdr(Math.max(0, customer.nextTier.minSpend - customer.windowSpend))}${storeScope ? " (semua toko)" : ""}`
+                : `${customer.tier.earnMultiplier}x poin`
+            }
           />
         )}
       </section>
 
       <dl className="crm-facts crm-section crm-rise" style={{ "--i": 2, marginTop: 12 } as CSSProperties}>
         <div>
-          <dt>Poin</dt>
+          <dt>Poin{storeScope ? " (semua toko)" : ""}</dt>
           <dd>
             <CountUp value={customer.pointsBalance} />
           </dd>
         </div>
         <div>
-          <dt>Nilai poin</dt>
+          <dt>Nilai poin{storeScope ? " (semua toko)" : ""}</dt>
           <dd>
             <CountUp value={customer.pointsValue} format="rupiah" />
           </dd>
@@ -151,7 +155,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           <dd>{formatAgo(customer.lastOrderAt)}</dd>
         </div>
         <div>
-          <dt>Poin terdekat hangus</dt>
+          <dt>Poin terdekat hangus{storeScope ? " (semua toko)" : ""}</dt>
           <dd>{customer.nextExpiry ? `${formatNumber(customer.nextExpiry.points)} · ${formatDate(customer.nextExpiry.expiresAt)}` : "-"}</dd>
         </div>
       </dl>
