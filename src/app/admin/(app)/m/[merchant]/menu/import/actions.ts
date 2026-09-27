@@ -10,6 +10,7 @@ import {
   MENU_FILE_TYPES,
   AI_LIMIT_MESSAGE,
   MenuAssistantError,
+  sniffMenuFileType,
   type MenuFile,
   type MenuFileType,
 } from "@/server/ai/menu-assistant";
@@ -59,6 +60,10 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
   const files: MenuFile[] = await Promise.all(
     uploads.map(async (file) => ({ mediaType: file.type as MenuFileType, data: Buffer.from(await file.arrayBuffer()) })),
   );
+  // The browser names the type; the first bytes say what the file really is.
+  if (files.some((file) => sniffMenuFileType(file.data) !== file.mediaType)) {
+    return { error: "File harus foto JPG, PNG, WebP, atau PDF." };
+  }
   if (!(await consumeRate(getDb(), "ai_merchant", writer.actor.merchantId))) return { error: AI_LIMIT_MESSAGE };
   let raw: unknown;
   try {

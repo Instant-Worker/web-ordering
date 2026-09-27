@@ -92,6 +92,12 @@ describe("processDishPhoto", () => {
       "terlalu panjang",
     );
   });
+
+  it("accepts a full-length clip at 800 x 800, and refuses frames that are too large with their own message", async () => {
+    const full = await processDishPhoto(await gif(ANIMATED_MAX_FRAMES, 800, 800), { tidy: true });
+    expect(full).toMatchObject({ animated: true, width: ANIMATED_TIDY_SIZE, height: ANIMATED_TIDY_SIZE });
+    await expect(processDishPhoto(await gif(2, 1200, 1000), { tidy: true })).rejects.toThrow("Ukuran animasi terlalu besar");
+  }, 30_000);
 });
 
 describe("object storage settings", () => {

@@ -1121,6 +1121,24 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(await db.selectFrom("payments").select("id").where("order_id", "=", id).execute()).toHaveLength(1);
     });
 
+    it("keeps each payment inside the range the store set for its method", async () => {
+      const id = randomUUID();
+      data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } }));
+      const methods = await db.selectFrom("merchant_payment_methods").select(["id", "payment_method_code"]).where("merchant_id", "=", MERCHANT).execute();
+      await db
+        .insertInto("store_payment_methods")
+        .values(methods.map((m) => ({ store_id: STORE, merchant_payment_method_id: m.id, is_enabled: true, ...(m.payment_method_code === "edc_debit" ? { min_amount: 10_000 } : {}) })))
+        .execute();
+      try {
+        const small = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV 1" } });
+        expect(small.status).toBe(422);
+        expect(small.body.error?.message).toBe("Pembayaran dengan metode ini minimal Rp10.000.");
+        expect((await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: 5_500 } })).status).toBe(200);
+      } finally {
+        await db.deleteFrom("store_payment_methods").where("store_id", "=", STORE).execute();
+      }
+    });
+
     it("applies one of two copies of the same request sent at the same moment", async () => {
       const key = randomUUID();
       const body = { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2)], printKitchen: false };

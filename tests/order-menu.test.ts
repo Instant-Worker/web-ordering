@@ -279,6 +279,30 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     expect(takeaway!.entry.table).toBeNull();
   });
 
+  it("prices the menu for each mode the guest can switch to", async () => {
+    // Kemang on the plain link offers dine in at the counter and, once enabled, takeaway at its own price.
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", storeId).execute();
+    await db.updateTable("store_channels").set({ is_enabled: true }).where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
+    await db.insertInto("store_dish_prices").values({ store_id: otherStoreId, dish_id: ids["Mie Ayam"], channel: "takeaway", price: 30000 }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "none" });
+      expect(page?.tenant.serviceModes).toEqual(["DINE_IN", "TAKEAWAY"]);
+      const mie = (mode: "DINE_IN" | "TAKEAWAY") => page!.menus[mode]?.menuItems.find((item) => item.name === "Mie Ayam")?.priceRupiah;
+      expect(page!.menus.DINE_IN).toBe(page!.menu);
+      expect([mie("DINE_IN"), mie("TAKEAWAY")]).toEqual([28000, 30000]);
+    } finally {
+      await db.deleteFrom("store_dish_prices").where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
+      await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
+      await db.updateTable("stores").set({ is_active: true }).where("id", "=", storeId).execute();
+    }
+  });
+
+  it("shows the menu to read only when the link has no channel to order through", async () => {
+    const page = await loadOrderPage(db, "warung-b", { kind: "none" });
+    expect(page?.tenant.serviceModes).toEqual([]);
+    expect(page?.ordering.mode).toBe("view_only");
+  });
+
   it("shows the main photo, with the still frame first for an animation", async () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
     const byName = Object.fromEntries(page!.menu.menuItems.map((item) => [item.name, item]));

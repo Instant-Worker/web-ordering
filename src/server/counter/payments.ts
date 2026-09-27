@@ -42,16 +42,18 @@ async function loadMethod(ctx: CounterContext, code: string) {
   // A store with its own list only takes what is on it, and a row limited to sources must include Counter.
   const storeRows = await ctx.db
     .selectFrom("store_payment_methods")
-    .select(["merchant_payment_method_id", "is_enabled", "sources"])
+    .select(["merchant_payment_method_id", "is_enabled", "sources", "min_amount", "max_amount"])
     .where("store_id", "=", ctx.device.storeId)
     .execute();
+  let range: { min: number | null; max: number | null } = { min: null, max: null };
   if (storeRows.length) {
     const row = storeRows.find((r) => r.merchant_payment_method_id === method.id);
     if (!row?.is_enabled || (row.sources && !row.sources.includes("console"))) {
       throw new CounterError("unprocessable", "Metode bayar ini tidak aktif di toko ini.", { method: code });
     }
+    range = { min: row.min_amount === null ? null : Number(row.min_amount), max: row.max_amount === null ? null : Number(row.max_amount) };
   }
-  return method;
+  return { ...method, range };
 }
 
 export async function takePayment(ctx: CounterContext, input: PaymentInput) {
@@ -69,6 +71,14 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   } else {
     if (!input.referenceNo) throw new CounterError("invalid_input", "referenceNo: kode approval EDC wajib diisi");
     if (input.tendered !== undefined) throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
+  }
+
+  // The range set for this method in Studio applies to each payment, so a split can bring a part into range.
+  if (method.range.min !== null && input.amount < method.range.min) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(method.range.min)}.`, { min: method.range.min });
+  }
+  if (method.range.max !== null && input.amount > method.range.max) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(method.range.max)}.`, { max: method.range.max });
   }
 
   const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
@@ -223,3 +233,5 @@ export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" |
     : methods;
   return usable.map((m) => ({ code: m.code, name: m.display_name, type: m.type, needsReference: m.type === "card_present" }));
 }
+
+const rupiah = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;

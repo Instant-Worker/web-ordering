@@ -6,7 +6,7 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
-import { MAX_ATTEMPTS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
+import { MAX_ATTEMPTS, RUN_LEASE_MS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -167,5 +167,27 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(retryJob).not.toBe(jobId);
     expect(await runOrderPushJob(db, retryJob, adapter)).toBe("succeeded");
     expect(await orderStatus(orderId)).toBe("sent_to_pos");
+  });
+
+  it("keeps one live job when two workers queue the same order at once", async () => {
+    const orderId = await paidOrder();
+    const [a, b] = await Promise.all([enqueueOrderPush(db, orderId), enqueueOrderPush(db, orderId)]);
+    expect(a).toBe(b);
+    const live = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).where("status", "!=", "dead").execute();
+    expect(live).toHaveLength(1);
+  });
+
+  it("takes over a job whose worker died mid-push once its lease runs out", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const start = new Date(Date.now() + 1);
+    // A worker claims the job and dies before recording the outcome.
+    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, next_run_at: new Date(start.getTime() + RUN_LEASE_MS) }).where("id", "=", jobId).execute();
+    const adapter = new EsbPosAdapter(new FixtureEsbTransport());
+    expect(await runOrderPushJob(db, jobId, adapter, start)).toBe("skipped");
+    const later = new Date(start.getTime() + RUN_LEASE_MS + 1);
+    expect(await duePushJobs(db, later, 100)).toContain(jobId);
+    expect(await runOrderPushJob(db, jobId, adapter, later)).toBe("succeeded");
+    expect(await job(jobId)).toMatchObject({ status: "succeeded", attempts: 2 });
   });
 });

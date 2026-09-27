@@ -30,7 +30,10 @@ export async function loadPosMappings(db: Kysely<DB>, integrationId: string): Pr
     .execute();
   const mappings = emptyMappings();
   for (const row of rows) {
-    const mapping = { code: row.external_code, sendAs: row.send_as as SendAs | null };
+    // Sending a deep customization as its own POS line is not built yet. Both the menu and the order
+    // flatten treat it as an extra, so the POS receives the same code in both.
+    const sendAs = row.send_as === "item" ? "extra" : (row.send_as as SendAs | null);
+    const mapping = { code: row.external_code, sendAs };
     if (row.entity_type === "dish") mappings.dishes.set(row.entity_id, mapping);
     else if (row.entity_type === "customization_option") mappings.options.set(row.entity_id, mapping);
     else mappings.stores.set(row.entity_id, mapping);
@@ -79,12 +82,26 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
     .executeTakeFirst();
   if (existing) return existing.id;
 
+  // A parallel call may queue it first; the unique index on live jobs keeps one, and this returns it.
   const job = await db
     .insertInto("integration_jobs")
     .values({ integration_id: integration.id, entity_type: "order", entity_id: orderId, action: PUSH_ORDER })
+    .onConflict((oc) =>
+      oc.columns(["integration_id", "entity_type", "entity_id", "action"]).where("status", "<>", "dead").doNothing(),
+    )
     .returning("id")
+    .executeTakeFirst();
+  if (job) return job.id;
+  const winner = await db
+    .selectFrom("integration_jobs")
+    .select("id")
+    .where("integration_id", "=", integration.id)
+    .where("entity_type", "=", "order")
+    .where("entity_id", "=", orderId)
+    .where("action", "=", PUSH_ORDER)
+    .where("status", "!=", "dead")
     .executeTakeFirstOrThrow();
-  return job.id;
+  return winner.id;
 }
 
 async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMappings) {
@@ -142,7 +159,6 @@ async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMapp
     channel: order.channel,
     tableCode: order.table_code,
     customerName: order.customer_name,
-    customerPhone: order.customer_phone,
     note: order.notes,
     lines,
     subtotal: Number(order.subtotal),
@@ -184,6 +200,12 @@ const clock = (now: Date | undefined) => now ?? sql<Date>`now()`;
 const after = (now: Date | undefined, ms: number) =>
   now ? new Date(now.getTime() + ms) : sql<Date>`now() + make_interval(secs => ${ms / 1000})`;
 
+/**
+ * How long a claimed job belongs to its worker. A push takes seconds; after this a job still marked
+ * running is taken as abandoned and run again, which the POS de-duplicates by the order's idempotency key.
+ */
+export const RUN_LEASE_MS = 5 * 60 * 1000;
+
 /** Runs one push_order job if it is due. Safe to call from several workers: only one claims it. */
 export async function runOrderPushJob(
   db: Kysely<DB>,
@@ -193,10 +215,11 @@ export async function runOrderPushJob(
 ): Promise<JobOutcome> {
   const job = await db
     .updateTable("integration_jobs")
-    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1) }))
+    // The lease: a worker that dies mid-push leaves the job running until next_run_at, then another takes it.
+    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), next_run_at: after(now, RUN_LEASE_MS) }))
     .where("id", "=", jobId)
     .where("action", "=", PUSH_ORDER)
-    .where("status", "in", ["queued", "failed"])
+    .where("status", "in", ["queued", "failed", "running"])
     .where("next_run_at", "<=", clock(now))
     .returning(["id", "integration_id", "entity_id", "attempts"])
     .executeTakeFirst();
@@ -253,7 +276,7 @@ export async function duePushJobs(db: Kysely<DB>, now?: Date, limit = 20): Promi
     .selectFrom("integration_jobs")
     .select("id")
     .where("action", "=", PUSH_ORDER)
-    .where("status", "in", ["queued", "failed"])
+    .where("status", "in", ["queued", "failed", "running"])
     .where("next_run_at", "<=", clock(now))
     .orderBy("next_run_at")
     .limit(limit)

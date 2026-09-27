@@ -6,8 +6,10 @@ import {
   getCartTotal,
   resolveSelectedModifierOptions,
   validateModifierSelections,
+  repriceCartLines,
 } from "@/lib/ordering/cart";
 import type { CartLine, MenuItem } from "@/types/ordering";
+import { getOrderingCopy } from "@/lib/ordering/copy";
 
 const configurableMenuItem: MenuItem = {
   id: "test-custom-item", tenantId: "tenant_nostro_cafe", categoryId: "test", section: "Foods", name: "Test custom item",
@@ -31,20 +33,21 @@ describe("IDR money", () => {
 
 describe("modifier rules", () => {
   it("requires each mandatory modifier group", () => {
-    expect(validateModifierSelections(configurableMenuItem, {})).toEqual({
-      "test-base": "Choose 1 option",
-      "test-size": "Choose 1 option",
+    expect(validateModifierSelections(configurableMenuItem, {}, getOrderingCopy("id"))).toEqual({
+      "test-base": "Pilih 1",
+      "test-size": "Pilih 1",
     });
   });
 
   it("rejects multiple choices in a single-choice group", () => {
-    const errors = validateModifierSelections(configurableMenuItem, {
-      "test-base": ["test-a", "test-b"],
-      "test-size": ["test-regular"],
-    });
+    const errors = validateModifierSelections(
+      configurableMenuItem,
+      { "test-base": ["test-a", "test-b"], "test-size": ["test-regular"] },
+      getOrderingCopy("id"),
+    );
 
     expect(errors).toEqual({
-      "test-base": "Choose no more than 1 option",
+      "test-base": "Pilih maksimal 1",
     });
   });
 });
@@ -80,5 +83,38 @@ describe("Nostro Tebet menu fixture", () => {
     expect(nostroFixtureMenu.menuItems.every((item) => item.imageSrc && item.imageAlt)).toBe(true);
     expect(nostroFixtureMenu.menuItems.filter((item) => item.imageSrc.includes("/menu/generated/"))).toHaveLength(15);
     expect(nostroFixtureMenu.menuItems.filter((item) => item.animatedImageSrc?.endsWith(".gif"))).toHaveLength(5);
+  });
+});
+
+describe("switching service mode", () => {
+  it("reprices the cart from the other mode's menu and keeps lines it does not know", () => {
+    const line: CartLine = {
+      id: "l1",
+      tenantId: "t",
+      menuSnapshotId: "dine-in",
+      menuItemId: configurableMenuItem.id,
+      menuItemName: configurableMenuItem.name,
+      basePriceRupiah: 1,
+      quantity: 2,
+      note: "",
+      selectedModifierOptions: resolveSelectedModifierOptions(configurableMenuItem, { "test-base": ["test-a"] }).map((o) => ({ ...o, priceDeltaRupiah: 1 })),
+    };
+    const unknown: CartLine = { ...line, id: "l2", menuItemId: "gone", basePriceRupiah: 7_000, selectedModifierOptions: [] };
+    const takeaway = { ...nostroFixtureMenu, id: "takeaway", menuItems: [configurableMenuItem] };
+    const [priced, kept] = repriceCartLines([line, unknown], takeaway);
+    const option = configurableMenuItem.modifierGroups[0].modifierOptions.find((o) => o.id === "test-a")!;
+    expect(priced).toMatchObject({ menuSnapshotId: "takeaway", basePriceRupiah: configurableMenuItem.priceRupiah });
+    expect(priced.selectedModifierOptions[0].priceDeltaRupiah).toBe(option.priceDeltaRupiah);
+    expect(kept).toBe(unknown);
+  });
+});
+
+describe("checkout signature", () => {
+  it("changes when the guest changes their name or phone, so a retry is not answered with the old order", async () => {
+    const { cartSignature } = await import("@/lib/ordering/guest-order");
+    const a = cartSignature("TAKEAWAY", [], { customerName: "Sari", customerPhone: "" });
+    expect(cartSignature("TAKEAWAY", [], { customerName: " Sari ", customerPhone: "" })).toBe(a);
+    expect(cartSignature("TAKEAWAY", [], { customerName: "Budi", customerPhone: "" })).not.toBe(a);
+    expect(cartSignature("TAKEAWAY", [], { customerName: "Sari", customerPhone: "0812" })).not.toBe(a);
   });
 });

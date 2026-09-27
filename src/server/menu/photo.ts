@@ -15,6 +15,11 @@ export const ANIMATED_TIDY_SIZE = 600;
 const ANIMATED_MAX_SIZE = 800;
 /** About 10 seconds at 12 frames per second. */
 export const ANIMATED_MAX_FRAMES = 120;
+/**
+ * Largest frame of an animation, about 1000 x 1000. The whole clip may then stack up to
+ * 120 megapixels, which is what a full-length clip at that size needs, and still bounds memory.
+ */
+export const ANIMATED_MAX_FRAME_PIXELS = 1_000_000;
 /** What guests download for one animated photo. */
 export const ANIMATED_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
@@ -43,17 +48,19 @@ export async function processDishPhoto(input: Uint8Array, options: { tidy: boole
 
   let format: string | undefined;
   let pages = 1;
+  let framePixels = 0;
   try {
     const metadata = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
     format = metadata.format;
     pages = metadata.pages ?? 1;
+    framePixels = (metadata.width ?? 0) * (metadata.pageHeight ?? metadata.height ?? 0);
   } catch {
     throw new PhotoError("File ini bukan foto yang bisa dibaca. Pakai JPG, PNG, WebP, atau GIF.");
   }
   if (!format || !ACCEPTED_FORMATS.has(format)) {
     throw new PhotoError("Format foto belum didukung. Pakai JPG, PNG, WebP, atau GIF.");
   }
-  if (pages > 1 && (format === "gif" || format === "webp")) return processAnimation(input, pages, options);
+  if (pages > 1 && (format === "gif" || format === "webp")) return processAnimation(input, pages, framePixels, options);
 
   try {
     let image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
@@ -71,14 +78,17 @@ export async function processDishPhoto(input: Uint8Array, options: { tidy: boole
   }
 }
 
-async function processAnimation(input: Uint8Array, pages: number, options: { tidy: boolean }): Promise<ProcessedPhoto> {
+async function processAnimation(input: Uint8Array, pages: number, framePixels: number, options: { tidy: boolean }): Promise<ProcessedPhoto> {
   if (pages > ANIMATED_MAX_FRAMES) {
     throw new PhotoError(`Animasi terlalu panjang. Maksimal ${ANIMATED_MAX_FRAMES} frame, sekitar 10 detik.`);
   }
+  if (framePixels > ANIMATED_MAX_FRAME_PIXELS) {
+    throw new PhotoError("Ukuran animasi terlalu besar. Perkecil sampai sekitar 1000 × 1000 piksel lalu coba lagi.");
+  }
   let result: { data: Buffer; info: OutputInfo };
   try {
-    // The pixel limit applies to all frames stacked, so a long clip cannot slip past it either.
-    let image = sharp(input, { animated: true, limitInputPixels: MAX_INPUT_PIXELS });
+    // The pixel limit applies to all frames stacked: a full-length clip at the largest frame fits.
+    let image = sharp(input, { animated: true, limitInputPixels: ANIMATED_MAX_FRAME_PIXELS * ANIMATED_MAX_FRAMES }).rotate();
     // Frames are cropped from the centre: the attention and entropy strategies read one image,
     // and brightness is left alone because stretching each frame separately makes it flicker.
     image = options.tidy

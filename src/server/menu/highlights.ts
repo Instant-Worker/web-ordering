@@ -70,9 +70,12 @@ export async function saveFeatured(db: Kysely<DB>, actor: Actor, storeId: string
         .where("merchant_id", "=", actor.merchantId)
         .where("id", "in", dishIds)
         .where("kind", "=", "item")
+        .where("is_active", "=", true)
         .where("deleted_at", "is", null)
         .execute();
-      if (found.length !== dishIds.length) throw new HighlightError("Ada dish yang tidak ditemukan atau bukan dish menu.");
+      if (found.length !== dishIds.length) {
+        throw new HighlightError("Ada dish yang tidak ditemukan, sedang tidak dijual, atau bukan dish menu.");
+      }
     }
     const before = await getFeatured(trx, actor.merchantId, storeId);
     const scope = trx.deleteFrom("featured_dishes").where("merchant_id", "=", actor.merchantId);
@@ -172,21 +175,29 @@ export async function getSchedule(
   const [column, id] = targetColumn(target);
   const rows = await db
     .selectFrom("menu_schedules")
-    .select(["store_id", "day_of_week", "start_time", "end_time"])
+    .select(["store_id", "always_on", "day_of_week", "start_time", "end_time"])
     .where(column, "=", id)
     .where((eb) => (storeId ? eb.or([eb("store_id", "is", null), eb("store_id", "=", storeId)]) : eb("store_id", "is", null)))
     .orderBy("day_of_week")
     .orderBy("start_time")
     .execute();
-  const toRange = (r: (typeof rows)[number]) => ({ day: r.day_of_week, open: r.start_time.slice(0, 5), close: r.end_time.slice(0, 5) });
+  const ranges = (list: typeof rows) => list.flatMap(scheduleRange);
+  // A store's own rows win, including an "always on" row that means no ranges at all.
   const own = storeId ? rows.filter((r) => r.store_id === storeId) : [];
-  if (own.length) return { ranges: own.map(toRange), inherited: false };
-  return { ranges: rows.filter((r) => r.store_id === null).map(toRange), inherited: storeId !== null };
+  if (own.length) return { ranges: ranges(own), inherited: false };
+  return { ranges: ranges(rows.filter((r) => r.store_id === null)), inherited: storeId !== null };
+}
+
+/** One stored schedule row as a range; an "always on" row has none. */
+function scheduleRange(row: { day_of_week: number | null; start_time: string | null; end_time: string | null }): HoursRange[] {
+  if (row.day_of_week === null || row.start_time === null || row.end_time === null) return [];
+  return [{ day: row.day_of_week, open: row.start_time.slice(0, 5), close: row.end_time.slice(0, 5) }];
 }
 
 /**
  * Replaces when a category or dish is on the menu, for every store (null) or one store. No ranges means
- * always on the menu; for a store, null clears its own schedule so it follows the merchant's.
+ * always on the menu, and for a store that is kept as its own "always on" row so it overrides the
+ * merchant's schedule; null clears a store's own schedule so it follows the merchant's again.
  */
 export async function saveSchedule(
   db: Kysely<DB>,
@@ -210,6 +221,17 @@ export async function saveSchedule(
       .where(column, "=", id)
       .where(sql<boolean>`coalesce(store_id, ${NO_STORE}::uuid) = ${storeId ?? NO_STORE}::uuid`)
       .execute();
+    if (ranges && ranges.length === 0 && storeId !== null) {
+      await trx
+        .insertInto("menu_schedules")
+        .values({
+          category_id: column === "category_id" ? id : null,
+          dish_id: column === "dish_id" ? id : null,
+          store_id: storeId,
+          always_on: true,
+        })
+        .execute();
+    }
     if (ranges?.length) {
       await trx
         .insertInto("menu_schedules")
@@ -250,9 +272,8 @@ export async function loadStoreSchedules(
       const id = row[key];
       if (!id) continue;
       const map = row.store_id ? own : shared;
-      const list = map.get(id) ?? [];
-      list.push({ day: row.day_of_week, open: row.start_time.slice(0, 5), close: row.end_time.slice(0, 5) });
-      map.set(id, list);
+      // An "always on" row adds no range but still marks the store as having its own schedule.
+      map.set(id, [...(map.get(id) ?? []), ...scheduleRange(row)]);
     }
     for (const [id, list] of shared) if (!own.has(id)) own.set(id, list);
     return own;

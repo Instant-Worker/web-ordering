@@ -13,16 +13,20 @@ export function getPairingSuggestions(
 ): MenuItem[] {
   const itemsById = new Map(menu.menuItems.map((menuItem) => [menuItem.id, menuItem]));
   const inCart = new Set(lines.map((line) => line.menuItemId));
-  const cartSections = new Set(
-    lines.map((line) => itemsById.get(line.menuItemId)?.section).filter((section): section is string => Boolean(section)),
-  );
+  // Rules from Studio name categories by id; the bundled demo menu only has section names.
+  const groupOf = (menuItem: MenuItem, byId: boolean) => (byId ? menuItem.categoryId : menuItem.section);
+  const cartItems = lines.map((line) => itemsById.get(line.menuItemId)).filter((item): item is MenuItem => Boolean(item));
+  const inCartGroup = (key: string, byId: boolean) => cartItems.some((item) => groupOf(item, byId) === key);
 
-  const wantedSections: string[] = [];
+  const wanted: { key: string; byId: boolean }[] = [];
   for (const rule of menu.pairingRules) {
-    if (!cartSections.has(rule.whenSection)) continue;
-    if (rule.suggestSections.some((section) => cartSections.has(section))) continue;
-    for (const section of rule.suggestSections) {
-      if (!wantedSections.includes(section)) wantedSections.push(section);
+    const byId = Boolean(rule.whenCategoryId && rule.suggestCategoryIds);
+    const when = byId ? rule.whenCategoryId! : rule.whenSection;
+    const suggest = byId ? rule.suggestCategoryIds! : rule.suggestSections;
+    if (!inCartGroup(when, byId)) continue;
+    if (suggest.some((key) => inCartGroup(key, byId))) continue;
+    for (const key of suggest) {
+      if (!wanted.some((w) => w.key === key && w.byId === byId)) wanted.push({ key, byId });
     }
   }
 
@@ -32,14 +36,14 @@ export function getPairingSuggestions(
   const featured = menu.featuredMenuItemIds.map((id) => itemsById.get(id)).filter(canSuggest);
   const featuredIds = new Set(featured.map((menuItem) => menuItem.id));
 
-  const paired = wantedSections.flatMap((section) =>
+  const queues = wanted.map(({ key, byId }) =>
     menu.menuItems
-      .filter((menuItem) => menuItem.section === section && canSuggest(menuItem))
+      .filter((menuItem) => groupOf(menuItem, byId) === key && canSuggest(menuItem))
       .sort((a, b) => rank(b, featuredIds) - rank(a, featuredIds)),
   );
 
   const suggestions: MenuItem[] = [];
-  for (const menuItem of [...interleave(paired, wantedSections), ...(includeFeatured ? featured : [])]) {
+  for (const menuItem of [...interleave(queues), ...(includeFeatured ? featured : [])]) {
     if (suggestions.length >= limit) break;
     if (!suggestions.some((suggestion) => suggestion.id === menuItem.id)) suggestions.push(menuItem);
   }
@@ -50,9 +54,9 @@ function rank(menuItem: MenuItem, featuredIds: Set<string>): number {
   return (featuredIds.has(menuItem.id) ? 2 : 0) + (menuItem.hasDishPhoto ? 1 : 0);
 }
 
-/** Alternates sections so a food order sees both a cold and a hot drink early. */
-function interleave(items: MenuItem[], sections: string[]): MenuItem[] {
-  const queues = sections.map((section) => items.filter((menuItem) => menuItem.section === section));
+/** Alternates groups so a food order sees both a cold and a hot drink early. */
+function interleave(groups: MenuItem[][]): MenuItem[] {
+  const queues = groups.map((group) => [...group]);
   const result: MenuItem[] = [];
   while (queues.some((queue) => queue.length)) {
     for (const queue of queues) {

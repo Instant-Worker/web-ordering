@@ -841,12 +841,13 @@ export interface MembershipStores {
 }
 
 export interface MenuSchedules {
+  always_on: Generated<boolean>;
   category_id: string | null;
-  day_of_week: number;
+  day_of_week: number | null;
   dish_id: string | null;
-  end_time: string;
+  end_time: string | null;
   id: Generated<string>;
-  start_time: string;
+  start_time: string | null;
   store_id: string | null;
 }
 

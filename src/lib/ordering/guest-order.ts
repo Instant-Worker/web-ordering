@@ -17,8 +17,13 @@ export function cartItems(lines: readonly CartLine[]) {
 }
 
 /** A stable description of the cart, so a new idempotency key is made only when the cart itself changes. */
-export function cartSignature(serviceMode: ServiceMode | null, lines: readonly CartLine[]): string {
-  return JSON.stringify([serviceMode, cartItems(lines)]);
+/** What one checkout attempt sends; a change to any of it (the name or phone too) is a new order. */
+export function cartSignature(
+  serviceMode: ServiceMode | null,
+  lines: readonly CartLine[],
+  contact: { customerName: string; customerPhone: string } = { customerName: "", customerPhone: "" },
+): string {
+  return JSON.stringify([serviceMode, cartItems(lines), contact.customerName.trim(), contact.customerPhone.trim()]);
 }
 
 export interface OrderFailure {

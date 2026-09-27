@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ReceiptT
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
-import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
@@ -222,9 +222,12 @@ export function CheckoutExperience() {
   const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
-  const [selectedChannel, setSelectedChannel] = useState<PaymentChannel>(tenant.paymentChannels[0]);
-  const [showPaymentDemo, setShowPaymentDemo] = useState(false);
   const total = getCartTotal(cart.lines);
+  // Methods whose range in Studio does not cover this total are left out.
+  const paymentChannels = tenant.paymentChannels.filter((channel) => amountInRange(tenant.paymentLimits?.[channel], total));
+  const [chosenChannel, setSelectedChannel] = useState<PaymentChannel | undefined>(paymentChannels[0]);
+  const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : paymentChannels[0];
+  const [showPaymentDemo, setShowPaymentDemo] = useState(false);
   const menuHref = `/order/${tenant.slug}/menu`;
 
   // Opened with nothing in the cart (a reload, or a shared link): point back to the menu instead of
@@ -256,11 +259,11 @@ export function CheckoutExperience() {
       {guestPayment === "counter" || guestPayment === "bill" ? <CounterCheckout payment={guestPayment} /> : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
-        <div className="payment-options">{tenant.paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>
+        {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}<div className="payment-options">{paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>
       </section>
       <StoreNotice compact />
-      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" disabled={Boolean(orderingBlock)} onClick={() => { track("order.payment_opened", { channel: selectedChannel, total_rupiah: total, demo: true }); setShowPaymentDemo(true); }}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
-      {showPaymentDemo ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => { track("order.payment_cancelled", { channel: selectedChannel }); setShowPaymentDemo(false); }} /> : null}
+      <div className="payment-dock"><div><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div><button className="primary-button" type="button" disabled={Boolean(orderingBlock) || !selectedChannel} onClick={() => { if (!selectedChannel) return; track("order.payment_opened", { channel: selectedChannel, total_rupiah: total, demo: true }); setShowPaymentDemo(true); }}>{copy.openPaymentDemo}</button><p>{copy.demoOnly}</p></div>
+      {showPaymentDemo && selectedChannel ? <DemoPaymentSheet channel={selectedChannel} total={total} onClose={() => { track("order.payment_cancelled", { channel: selectedChannel }); setShowPaymentDemo(false); }} /> : null}
       </>}
     </div>
   );
