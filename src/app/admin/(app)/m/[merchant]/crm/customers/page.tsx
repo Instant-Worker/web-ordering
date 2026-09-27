@@ -26,13 +26,13 @@ export default async function CustomersPage({
 }) {
   const { merchant: slug } = await params;
   const query = await searchParams;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const tiers = await listTiers(crm, access.merchantId);
   const sort = SORTS.find((s) => s.value === query.sort)?.value ?? "recent";
   const tierId = tiers.some((t) => t.id === query.tier) ? query.tier : undefined;
   const page = Math.max(1, Number(query.page) || 1);
-  const result = await listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25 });
+  const result = await listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope });
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/crm/customers`;
   const link = (p: number) => {
@@ -51,7 +51,10 @@ export default async function CustomersPage({
       <header className="crm-head crm-rise">
         <div>
           <h1>Pelanggan</h1>
-          <p className="admin-muted">{formatNumber(result.total)} pelanggan{query.q ? ` cocok dengan "${query.q}"` : ""}.</p>
+          <p className="admin-muted">
+            {formatNumber(result.total)} pelanggan{query.q ? ` cocok dengan "${query.q}"` : ""}.
+            {storeScope && " Hanya pelanggan yang pernah order di toko yang Anda kelola."}
+          </p>
         </div>
       </header>
 

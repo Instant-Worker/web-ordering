@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { addMonths } from "./dates";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { CrmError } from "./errors";
 
@@ -272,9 +273,7 @@ export async function windowSpend(db: CrmConn, merchantId: string, customerIds: 
 }
 
 export function windowStart(now: Date, months: number): Date {
-  const start = new Date(now);
-  start.setMonth(start.getMonth() - months);
-  return start;
+  return addMonths(now, -months);
 }
 
 export interface TierChange {

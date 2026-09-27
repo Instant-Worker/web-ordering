@@ -1,12 +1,15 @@
 import { randomInt } from "node:crypto";
 import { sql } from "kysely";
 import type { CartLine } from "./contracts";
+import { isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { debitPoints, POINT_HOLD_MINUTES } from "./points";
 import { ensureProgram } from "./program";
+import { assertCustomerInScope, checkKnownIds, programInScope, type StoreScope } from "./scope";
 
-export type DiscountType = "percent" | "amount" | "free_dish";
+export const DISCOUNT_TYPES = ["percent", "amount", "free_dish"] as const;
+export type DiscountType = (typeof DISCOUNT_TYPES)[number];
 export type VoucherReason = "welcome" | "birthday" | "winback" | "reward" | "campaign" | "automation" | "manual" | "apology";
 
 export interface VoucherProgram {
@@ -79,6 +82,8 @@ function toProgram(row: ProgramRow): VoucherProgram {
 export function validateVoucherProgram(input: VoucherProgramInput): void {
   const name = input.name.trim();
   if (!name || name.length > 80) throw new CrmError("Nama voucher wajib diisi, maksimal 80 karakter.");
+  // The form sends the type as free text; an unknown one would otherwise reach the table's CHECK.
+  if (!(DISCOUNT_TYPES as readonly string[]).includes(input.discountType)) throw new CrmError("Pilih jenis diskon.");
   if (input.discountType === "percent" && !(Number.isInteger(input.value) && input.value >= 1 && input.value <= 100)) {
     throw new CrmError("Diskon persen harus antara 1 dan 100.");
   }
@@ -106,14 +111,26 @@ export function validateVoucherProgram(input: VoucherProgramInput): void {
   }
 }
 
-export async function listVoucherPrograms(db: CrmConn, merchantId: string) {
+/**
+ * The merchant's voucher programmes with their numbers. With a scope, programmes valid only at other
+ * stores are left out, "issued" counts vouchers of customers who ordered at the scope's stores, and
+ * "used" counts redemptions on orders placed at those stores.
+ */
+export async function listVoucherPrograms(db: CrmConn, merchantId: string, scope: StoreScope = null) {
+  const stores = scope ? [...scope] : null;
+  const issuedTo = stores
+    ? sql`AND EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = v.merchant_id AND so.customer_id = v.customer_id AND so.store_id = ANY(${stores}::uuid[]))`
+    : sql``;
+  const usedAt = stores
+    ? sql`AND EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = r.merchant_id AND so.source_order_id = r.source_order_id AND so.store_id = ANY(${stores}::uuid[]))`
+    : sql``;
   const rows = await db
     .selectFrom("crm_voucher_programs as p")
     .selectAll("p")
     .select([
-      sql<string>`(SELECT count(*) FROM crm_vouchers v WHERE v.program_id = p.id)`.as("issued"),
-      sql<string>`(SELECT count(*) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed')`.as("used"),
-      sql<string>`(SELECT coalesce(sum(discount_amount), 0) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed')`.as(
+      sql<string>`(SELECT count(*) FROM crm_vouchers v WHERE v.program_id = p.id ${issuedTo})`.as("issued"),
+      sql<string>`(SELECT count(*) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed' ${usedAt})`.as("used"),
+      sql<string>`(SELECT coalesce(sum(discount_amount), 0) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed' ${usedAt})`.as(
         "discount_total",
       ),
     ])
@@ -121,7 +138,9 @@ export async function listVoucherPrograms(db: CrmConn, merchantId: string) {
     .orderBy("p.is_active", "desc")
     .orderBy("p.created_at", "desc")
     .execute();
-  return rows.map((row) => ({
+  return rows
+    .filter((row) => programInScope({ storeIds: row.store_ids }, scope))
+    .map((row) => ({
     ...toProgram(row),
     issued: toInt(row.issued),
     used: toInt(row.used),
@@ -139,8 +158,24 @@ export async function getVoucherProgram(db: CrmConn, merchantId: string, program
   return row ? toProgram(row) : null;
 }
 
-export async function saveVoucherProgram(db: CrmConn, merchantId: string, id: string | null, input: VoucherProgramInput): Promise<string> {
+/** Ids a voucher programme may name, from the merchant's menu and stores. */
+export interface KnownVoucherIds {
+  storeIds: ReadonlySet<string>;
+  dishIds: ReadonlySet<string>;
+}
+
+export async function saveVoucherProgram(
+  db: CrmConn,
+  merchantId: string,
+  id: string | null,
+  input: VoucherProgramInput,
+  known?: KnownVoucherIds,
+): Promise<string> {
   validateVoucherProgram(input);
+  if (known) {
+    checkKnownIds(input.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+    if (input.discountType === "free_dish") checkKnownIds(input.freeDishId ? [input.freeDishId] : [], known.dishIds, "Menu gratis tidak ditemukan.");
+  }
   const values = {
     name: input.name.trim(),
     discount_type: input.discountType,
@@ -205,6 +240,14 @@ export async function issueVoucher(
   let expiresAt = new Date(input.now.getTime() + program.validDays * 86_400_000);
   if (program.endsAt && program.endsAt < expiresAt) expiresAt = program.endsAt;
   if (expiresAt <= input.now) throw new CrmError(`Voucher "${program.name}" sudah berakhir.`, "program_ended");
+  // The foreign key would refuse another merchant's customer too, but as a database error.
+  const customer = await trx
+    .selectFrom("crm_customers")
+    .select("status")
+    .where("merchant_id", "=", input.merchantId)
+    .where("id", "=", input.customerId)
+    .executeTakeFirst();
+  if (!customer || customer.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateVoucherCode();
     const row = await trx
@@ -227,7 +270,10 @@ export async function issueVoucher(
   throw new Error("Could not generate a unique voucher code.");
 }
 
-/** Trades points for a reward voucher from the catalogue. */
+/**
+ * Trades points for a reward voucher from the catalogue. Spending points needs a verified phone or
+ * email when the programme asks for it, as at checkout (`holdPointsForOrder`).
+ */
 export async function redeemReward(
   db: CrmConn,
   input: { merchantId: string; customerId: string; programId: string; now?: Date },
@@ -247,6 +293,9 @@ export async function redeemReward(
       .forUpdate("c")
       .executeTakeFirst();
     if (!customer || customer.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
+    if (loyalty.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
+      throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
+    }
     if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk tier yang lebih tinggi.", "tier_too_low");
     const voucher = await issueVoucher(trx, { ...input, reason: "reward", now });
     await debitPoints(trx, {
@@ -388,11 +437,30 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
 /**
  * Checks the code again and holds it for one order. Only one voucher of a programme per order;
  * holding again replaces the earlier hold.
+ *
+ * The programme row is locked before the quota is counted. A lock on the code alone is not enough:
+ * each personal voucher has its own code, so two guests with different codes of one programme could
+ * both count the quota before either hold is written and go over `usage_limit` together.
  */
 export async function holdVoucherForOrder(db: CrmConn, ctx: VoucherContext & { orderId: string }): Promise<VoucherCheck & { redemptionId?: string }> {
   const now = ctx.now ?? new Date();
+  const code = ctx.code.trim().toUpperCase();
   return inTransaction(db, async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:voucher:${ctx.merchantId}:${ctx.code.trim().toUpperCase()}`}))`.execute(trx);
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`crm:voucher:${ctx.merchantId}:${code}`}))`.execute(trx);
+    const personal = await trx
+      .selectFrom("crm_vouchers")
+      .select("program_id")
+      .where("merchant_id", "=", ctx.merchantId)
+      .where("code", "=", code)
+      .executeTakeFirst();
+    await trx
+      .selectFrom("crm_voucher_programs")
+      .select("id")
+      .where("merchant_id", "=", ctx.merchantId)
+      .$if(Boolean(personal), (q) => q.where("id", "=", personal!.program_id))
+      .$if(!personal, (q) => q.where("shared_code", "=", code))
+      .forUpdate()
+      .execute();
     await trx
       .updateTable("crm_voucher_redemptions")
       .set({ status: "released", hold_expires_at: null })
@@ -527,7 +595,13 @@ export async function listCustomerVouchers(db: CrmConn, merchantId: string, cust
   }));
 }
 
-export async function voidVoucher(db: CrmConn, merchantId: string, voucherId: string): Promise<void> {
+/** Voids an active personal voucher. With a scope, only one held by a customer of those stores. */
+export async function voidVoucher(db: CrmConn, merchantId: string, voucherId: string, scope: StoreScope = null): Promise<void> {
+  if (scope) {
+    const voucher = await db.selectFrom("crm_vouchers").select("customer_id").where("merchant_id", "=", merchantId).where("id", "=", voucherId).executeTakeFirst();
+    if (!voucher) throw new CrmError("Voucher ini sudah tidak aktif.");
+    await assertCustomerInScope(db, merchantId, voucher.customer_id, scope);
+  }
   const result = await db
     .updateTable("crm_vouchers")
     .set({ status: "void" })

@@ -415,6 +415,7 @@ export interface CrmPrograms {
 
 export interface CrmSegmentMembers {
   customer_id: string;
+  merchant_id: string;
   segment_id: string;
 }
 

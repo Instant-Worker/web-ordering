@@ -106,7 +106,22 @@ function ReportView({ report }: { report: CampaignReport }) {
   );
 }
 
-function CampaignRow({ slug, campaign, report, canSend, index }: { slug: string; campaign: CampaignSummary; report: CampaignReport | null; canSend: boolean; index: number }) {
+/** `showResults` is false for staff limited to some stores: a campaign's numbers cover every store. */
+function CampaignRow({
+  slug,
+  campaign,
+  report,
+  canSend,
+  showResults,
+  index,
+}: {
+  slug: string;
+  campaign: CampaignSummary;
+  report: CampaignReport | null;
+  canSend: boolean;
+  showResults: boolean;
+  index: number;
+}) {
   const status = CAMPAIGN_STATUS[campaign.status];
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
@@ -121,14 +136,17 @@ function CampaignRow({ slug, campaign, report, canSend, index }: { slug: string;
           </span>
         </span>
         <span className="crm-summary-meta">
-          {campaign.status !== "draft" && <span>{formatNumber(reached)} terkirim</span>}
+          {showResults && campaign.status !== "draft" && <span>{formatNumber(reached)} terkirim</span>}
           <span className={`crm-status${campaign.status === "sending" ? " crm-live" : ""}`} data-tone={status.tone}>
             {status.label}
           </span>
         </span>
       </summary>
       <div className="crm-details-body">
-        {campaign.status !== "draft" && (
+        {!showResults && campaign.status !== "draft" && (
+          <p className="admin-muted">Hasil kampanye mencakup pelanggan semua toko, jadi hanya tampil untuk akun yang mengelola semua toko.</p>
+        )}
+        {showResults && campaign.status !== "draft" && (
           <Meters
             rows={[
               { label: "Antre", value: c.queued, display: formatNumber(c.queued), color: "var(--crm-warn)" },
@@ -141,7 +159,7 @@ function CampaignRow({ slug, campaign, report, canSend, index }: { slug: string;
             ]}
           />
         )}
-        {report && campaign.startedAt && <ReportView report={report} />}
+        {showResults && report && campaign.startedAt && <ReportView report={report} />}
         <p className="admin-muted">
           Grup pembanding {campaign.holdoutPercent}% · atribusi {campaign.attributionDays} hari · dibuat {formatDate(campaign.createdAt)}
         </p>
@@ -158,7 +176,7 @@ function CampaignRow({ slug, campaign, report, canSend, index }: { slug: string;
 
 export default async function MessagesPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
   const [templates, campaigns, automations, segments, programs] = await Promise.all([
@@ -166,14 +184,16 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     listCampaigns(crm, merchantId),
     listAutomations(crm, merchantId),
     listSegments(crm, merchantId),
-    listVoucherPrograms(crm, merchantId),
+    listVoucherPrograms(crm, merchantId, storeScope),
   ]);
   const reports = new Map(
-    await Promise.all(
-      campaigns.filter((c) => c.startedAt).map(async (c) => [c.id, await campaignReport(crm, merchantId, c.id)] as const),
-    ),
+    storeScope
+      ? []
+      : await Promise.all(campaigns.filter((c) => c.startedAt).map(async (c) => [c.id, await campaignReport(crm, merchantId, c.id)] as const)),
   );
-  const canSend = hasPermission(access, "crm.campaign");
+  // Templates, campaigns and automations reach customers of every store, so staff limited to some
+  // stores only view them.
+  const canSend = hasPermission(access, "crm.campaign") && !storeScope;
   const personal = programs.filter((p) => p.isActive && !p.sharedCode);
   const marketing = templates.filter((t) => t.purpose === "marketing");
   const senderReady = configuredSender() !== null;
@@ -184,6 +204,9 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
         <div>
           <h1>Pesan WhatsApp dan email</h1>
           <p className="admin-muted">Promo hanya dikirim ke pelanggan yang setuju menerima. Sebagian kecil sengaja tidak dikirimi, supaya hasilnya bisa dibandingkan.</p>
+          {storeScope && (
+            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Pesan dikirim ke pelanggan semua toko, jadi template, kampanye, dan otomasi hanya bisa dilihat.</p>
+          )}
         </div>
       </header>
 
@@ -277,7 +300,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             <span>Kirim promo ke satu segmen, lalu lihat berapa yang kembali order dibanding grup pembanding.</span>
           </div>
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} index={i} />)
         )}
       </section>
 

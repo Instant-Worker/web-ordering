@@ -1,6 +1,7 @@
-import { sql } from "kysely";
+import { sql, type SqlBool } from "kysely";
 import { toInt, type CrmConn } from "./db";
 import { ensureProgram, listTiers } from "./program";
+import type { StoreScope } from "./scope";
 
 export interface CrmOverview {
   members: number;
@@ -21,9 +22,21 @@ export interface CrmOverview {
   daily: { day: string; newMembers: number; memberOrders: number; memberRevenue: number }[];
 }
 
-/** The CRM home numbers for one merchant over [from, to). */
-export async function crmOverview(db: CrmConn, merchantId: string, from: Date, to: Date): Promise<CrmOverview> {
+/**
+ * The CRM home numbers for one merchant over [from, to). With a scope, members are the customers who
+ * ordered at one of those stores, order figures count only orders placed there, and point figures
+ * are those members' points.
+ */
+export async function crmOverview(db: CrmConn, merchantId: string, from: Date, to: Date, scope: StoreScope = null): Promise<CrmOverview> {
   const program = await ensureProgram(db, merchantId);
+  const stores = scope ? [...scope] : null;
+  /** The customer in `column` ordered at a store in scope. */
+  const memberInScope = (column: string) =>
+    stores
+      ? sql<SqlBool>`EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = ${merchantId} AND so.customer_id = ${sql.ref(column)} AND so.store_id = ANY(${stores}::uuid[]))`
+      : sql<SqlBool>`true`;
+  /** The order's store, in `column`, is in scope. */
+  const storeInScope = (column: string) => (stores ? sql<SqlBool>`${sql.ref(column)} = ANY(${stores}::uuid[])` : sql<SqlBool>`true`);
   const [customers, orders, points, outstanding, tiers, tierCounts, identification, daily] = await Promise.all([
     db
       .selectFrom("crm_customers")
@@ -35,6 +48,7 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       ])
       .where("merchant_id", "=", merchantId)
       .where("status", "=", "active")
+      .where(memberInScope("crm_customers.id"))
       .executeTakeFirstOrThrow(),
     db
       .selectFrom("crm_orders")
@@ -47,6 +61,7 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       .where("merchant_id", "=", merchantId)
       .where("ordered_at", ">=", from)
       .where("ordered_at", "<", to)
+      .where(storeInScope("crm_orders.store_id"))
       .executeTakeFirstOrThrow(),
     db
       .selectFrom("crm_point_transactions")
@@ -59,12 +74,14 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       .where("status", "=", "posted")
       .where("created_at", ">=", from)
       .where("created_at", "<", to)
+      .where(memberInScope("crm_point_transactions.customer_id"))
       .executeTakeFirstOrThrow(),
     db
       .selectFrom("crm_customers")
       .select(sql<string>`coalesce(sum(points_balance), 0)`.as("points"))
       .where("merchant_id", "=", merchantId)
       .where("status", "=", "active")
+      .where(memberInScope("crm_customers.id"))
       .executeTakeFirstOrThrow(),
     listTiers(db, merchantId),
     db
@@ -72,6 +89,7 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       .select(["tier_id", (eb) => eb.fn.countAll<string>().as("n")])
       .where("merchant_id", "=", merchantId)
       .where("status", "=", "active")
+      .where(memberInScope("crm_customers.id"))
       .groupBy("tier_id")
       .execute(),
     db
@@ -81,6 +99,7 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       .where("ordered_at", ">=", from)
       .where("ordered_at", "<", to)
       .where("status", "not in", ["cancelled", "expired", "pending_payment"])
+      .where(storeInScope("crm_orders.store_id"))
       .groupBy("source")
       .orderBy("orders", "desc")
       .execute(),
@@ -95,15 +114,18 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
              (SELECT count(*) FROM crm_customers c
                WHERE c.merchant_id = ${merchantId} AND c.status = 'active'
                  AND (c.created_at AT TIME ZONE 'Asia/Jakarta') >= d.day
-                 AND (c.created_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day')::text AS new_members,
+                 AND (c.created_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day'
+                 AND ${memberInScope("c.id")})::text AS new_members,
              (SELECT count(*) FROM crm_orders o
                WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND o.counted_spend > 0
                  AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') >= d.day
-                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day')::text AS member_orders,
+                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day'
+                 AND ${storeInScope("o.store_id")})::text AS member_orders,
              (SELECT coalesce(sum(o.counted_spend), 0) FROM crm_orders o
                WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL
                  AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') >= d.day
-                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day')::text AS member_revenue
+                 AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day'
+                 AND ${storeInScope("o.store_id")})::text AS member_revenue
         FROM days d
        ORDER BY d.day`.execute(db),
   ]);

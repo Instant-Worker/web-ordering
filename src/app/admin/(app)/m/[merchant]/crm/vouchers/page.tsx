@@ -163,15 +163,16 @@ function VoucherForm({
 
 export default async function VouchersPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const [programs, tiers, menu, storeNames] = await Promise.all([
-    listVoucherPrograms(crm, access.merchantId),
+    listVoucherPrograms(crm, access.merchantId, storeScope),
     listTiers(crm, access.merchantId),
     loadMenuIndex(getDb(), access.merchantId),
     loadStoreNames(getDb(), access.merchantId),
   ]);
-  const canWrite = hasPermission(access, "crm.write");
+  // Voucher programmes are the merchant's; staff limited to some stores see the ones valid there.
+  const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const stores = [...storeNames.entries()];
   const dishName = new Map(menu.dishes.map((d) => [d.id, d.name]));
 
@@ -183,6 +184,12 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
           <p className="admin-muted">
             Voucher pribadi dibagikan lewat kampanye, otomasi, atau ditukar poin. Kode bersama bisa dipakai siapa saja sampai kuota habis.
           </p>
+          {storeScope && (
+            <p className="admin-muted">
+              Akun Anda hanya mengelola toko tertentu. Voucher diatur untuk semua toko, jadi hanya bisa dilihat. Yang tampil hanya voucher yang
+              berlaku di toko Anda, dengan angka pemakaian dari toko Anda.
+            </p>
+          )}
         </div>
       </header>
 

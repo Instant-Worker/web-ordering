@@ -11,6 +11,7 @@ import {
   settlePointHolds,
 } from "./points";
 import { ensureProgram, pointsForSpend, reevaluateTiers, type TierChange } from "./program";
+import type { StoreScope } from "./scope";
 import { onOrderApplied } from "./messaging";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
@@ -368,12 +369,15 @@ export interface CustomerOrder {
   items: { name: string; qty: number; options: string[] }[];
 }
 
-export async function listCustomerOrders(db: CrmConn, merchantId: string, customerId: string, limit = 20): Promise<CustomerOrder[]> {
+/** A customer's latest orders; with a scope, only those placed at the scope's stores. */
+export async function listCustomerOrders(db: CrmConn, merchantId: string, customerId: string, limit = 20, scope: StoreScope = null): Promise<CustomerOrder[]> {
+  if (scope && scope.length === 0) return [];
   const orders = await db
     .selectFrom("crm_orders")
     .selectAll()
     .where("merchant_id", "=", merchantId)
     .where("customer_id", "=", customerId)
+    .$if(Boolean(scope), (q) => q.where("store_id", "in", [...scope!]))
     .orderBy("ordered_at", "desc")
     .limit(limit)
     .execute();

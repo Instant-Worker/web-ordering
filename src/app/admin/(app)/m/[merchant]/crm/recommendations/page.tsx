@@ -154,16 +154,18 @@ function RuleForm({ slug, rule, menu }: { slug: string; rule: OfferRule | null; 
 
 export default async function RecommendationsPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const since = periodStart();
   const [performance, rules, pairs, menu] = await Promise.all([
-    recommendationPerformance(crm, access.merchantId, since),
-    listOfferRules(crm, access.merchantId, since),
+    recommendationPerformance(crm, access.merchantId, since, storeScope),
+    listOfferRules(crm, access.merchantId, since, storeScope),
     topPairs(crm, access.merchantId, 8),
     loadMenuIndex(getDb(), access.merchantId),
   ]);
-  const canWrite = hasPermission(access, "crm.write");
+  // Offer rules show at every store, so staff limited to some stores only view them; the numbers
+  // are from their stores.
+  const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const dishName = new Map(menu.dishes.map((d) => [d.id, d.name]));
   const categoryName = new Map(menu.categories.map((c) => [c.id, c.name]));
   const totalRevenue = performance.reduce((s, p) => s + p.revenue, 0);
@@ -177,6 +179,9 @@ export default async function RecommendationsPage({ params }: { params: Promise<
             Tamu melihat saran di menu, keranjang, dan kiosk. Aturan Anda tampil lebih dulu, lalu saran dari kebiasaan pelanggan dan data penjualan. Menu yang
             habis tidak pernah disarankan.
           </p>
+          {storeScope && (
+            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Aturan berlaku untuk semua toko, jadi hanya bisa dilihat. Angkanya dari toko Anda.</p>
+          )}
         </div>
       </header>
 

@@ -1,8 +1,9 @@
-import { sql } from "kysely";
+import { sql, type SqlBool } from "kysely";
 import type { CartLine, CatalogDish, IdentifiedBy, OrderSource } from "./contracts";
 import { ORDER_SOURCES } from "./contracts";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { CrmError } from "./errors";
+import type { StoreScope } from "./scope";
 
 /**
  * What to suggest next to a guest, and the data behind it. Suggestions come from four places, in
@@ -553,7 +554,8 @@ export function validateOfferRule(
   if (!Number.isInteger(input.priority) || input.priority < -100 || input.priority > 100) throw new CrmError("Prioritas -100 sampai 100.");
 }
 
-export async function listOfferRules(db: CrmConn, merchantId: string, since: Date): Promise<OfferRule[]> {
+/** The merchant's offer rules with their numbers since a date; with a scope, numbers from those stores only. */
+export async function listOfferRules(db: CrmConn, merchantId: string, since: Date, scope: StoreScope = null): Promise<OfferRule[]> {
   const rows = await db
     .selectFrom("crm_offer_rules as r")
     .leftJoin(
@@ -570,6 +572,7 @@ export async function listOfferRules(db: CrmConn, merchantId: string, since: Dat
           .where("merchant_id", "=", merchantId)
           .where("shown_at", ">=", since)
           .where("offer_rule_id", "is not", null)
+          .$if(Boolean(scope), (q) => q.where(impressionInScope(scope)))
           .groupBy("offer_rule_id")
           .as("s"),
       (join) => join.onRef("s.offer_rule_id", "=", "r.id"),
@@ -658,8 +661,14 @@ export async function deleteOfferRule(db: CrmConn, merchantId: string, id: strin
   return "deleted";
 }
 
-/** How each kind of suggestion performed since a date. */
-export async function recommendationPerformance(db: CrmConn, merchantId: string, since: Date) {
+/** An impression shown at a store in scope. One with no store recorded is left out of a limited view. */
+function impressionInScope(scope: StoreScope) {
+  const stores = scope ? [...scope] : [];
+  return sql<SqlBool>`store_id = ANY(${stores}::uuid[])`;
+}
+
+/** How each kind of suggestion performed since a date; with a scope, at those stores only. */
+export async function recommendationPerformance(db: CrmConn, merchantId: string, since: Date, scope: StoreScope = null) {
   const rows = await db
     .selectFrom("crm_offer_impressions")
     .select([
@@ -671,6 +680,7 @@ export async function recommendationPerformance(db: CrmConn, merchantId: string,
     ])
     .where("merchant_id", "=", merchantId)
     .where("shown_at", ">=", since)
+    .$if(Boolean(scope), (q) => q.where(impressionInScope(scope)))
     .groupBy("reco_source")
     .execute();
   const sources: RecoSource[] = ["rule", "habit", "pairing", "popular"];
