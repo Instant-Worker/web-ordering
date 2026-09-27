@@ -552,6 +552,18 @@ export async function recomputeTableSession(db: Kysely<DB>, sessionId: string): 
 }
 
 async function lockOrder(ctx: CounterContext, orderId: string) {
+  // A bill has one lock order, and it starts at the session: the payment path takes
+  // `session:<id>` (payments.ts:75) and only then writes the bill's order rows (payments.ts:156),
+  // so this path must take `session:<id>` before it locks an order row or the two deadlock (#71).
+  // This read only picks the key; the row itself is locked and re-read underneath.
+  const bill = await ctx.db
+    .selectFrom("orders")
+    .select("table_session_id")
+    .where("id", "=", orderId)
+    .where("store_id", "=", ctx.device.storeId)
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .executeTakeFirst();
+  if (bill?.table_session_id) await lockKey(ctx.db, `session:${bill.table_session_id}`);
   await lockKey(ctx.db, `order:${orderId}`);
   const order = await ctx.db
     .selectFrom("orders")
