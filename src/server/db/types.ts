@@ -951,11 +951,15 @@ export interface OrderCharges {
   base: string;
   base_amount: Int8;
   charge_rule_id: string | null;
+  code: string;
+  exempt_tax_category_ids: string[] | null;
+  fixed_amount: Int8 | null;
   id: Generated<string>;
   is_inclusive: Generated<boolean>;
   name: string;
   order_id: string | null;
   rate: Numeric | null;
+  rounding: string;
   sequence: number;
   table_session_id: string | null;
   type: string;
@@ -1020,6 +1024,7 @@ export interface OrderItems {
   served_at: Timestamp | null;
   sku_snapshot: string | null;
   sort_order: Generated<number>;
+  tax_category_id_snapshot: string | null;
   unit_price: Int8;
   void_reason: string | null;
   voided_at: Timestamp | null;
@@ -1056,6 +1061,7 @@ export interface Orders {
   placed_at: Generated<Timestamp>;
   queue_number: string | null;
   rounding_amount: Generated<Int8>;
+  rounding_mode: string | null;
   scheduled_at: Timestamp | null;
   shift_id: string | null;
   source: Generated<string>;

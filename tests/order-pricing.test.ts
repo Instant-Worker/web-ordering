@@ -99,6 +99,17 @@ describe("order pricing", () => {
     expect(computeOrderTotals({ lines: [], discount: 0, rules: [packaging], rounding: "none" }).grandTotal).toBe(0);
   });
 
+  it("carries the rule values a later repricing needs on each charge, and the total rounding on the totals", () => {
+    const exempt = rule({ code: "pb1", exemptTaxCategoryIds: ["tc-free"], rounding: "ceil" });
+    const packaging = rule({ type: "packaging", code: "pack", name: "Kemasan", sequence: 9, rate: null, fixedAmount: 2_000 });
+    const totals = computeOrderTotals({ lines: dineIn, discount: 0, rules: [exempt, packaging], rounding: "up_100" });
+    expect(totals.roundingMode).toBe("up_100");
+    expect(totals.charges.map((c) => [c.code, c.fixedAmount, c.exemptTaxCategoryIds, c.rounding])).toEqual([
+      ["pb1", null, ["tc-free"], "ceil"],
+      ["pack", 2_000, null, "round"],
+    ]);
+  });
+
   it("rounds each charge the way its rule says", () => {
     const lines = [{ lineTotal: 12_345, taxCategoryId: null }];
     const amount = (rounding: ChargeRuleInput["rounding"]) =>

@@ -351,6 +351,7 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
 
 function voidTicket(sheet: Sheet, doc: VoidTicketDocument) {
   sheet.text("BATAL", { align: "center", bold: true, size: "large" });
+  reprintMark(sheet, Boolean(doc.reprint));
   sheet.text(doc.tableCode ? `${doc.orderNo} · Meja ${doc.tableCode}` : doc.orderNo, { align: "center", bold: true });
   sheet.rule("=");
   kitchenItems(sheet, doc.items, 0, "tall");

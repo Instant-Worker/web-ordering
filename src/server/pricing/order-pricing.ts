@@ -40,6 +40,10 @@ export interface AppliedCharge {
   baseAmount: number;
   amount: number;
   isInclusive: boolean;
+  /** The rule as the order was priced with it, kept on the order so a later repricing does not read the live rule. */
+  fixedAmount: number | null;
+  exemptTaxCategoryIds: readonly string[] | null;
+  rounding: ChargeRounding;
 }
 
 export interface OrderTotals {
@@ -50,6 +54,8 @@ export interface OrderTotals {
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
+  /** The total rounding the order was priced with. */
+  roundingMode: TotalRounding;
 }
 
 const ZERO = BigInt(0);
@@ -156,6 +162,9 @@ export function computeOrderTotals(input: {
       baseAmount,
       amount,
       isInclusive: rule.isInclusive,
+      fixedAmount: rule.rate === null ? (rule.fixedAmount ?? 0) : null,
+      exemptTaxCategoryIds: rule.exemptTaxCategoryIds,
+      rounding: rule.rounding,
     });
     if (!rule.isInclusive) addedSoFar += amount;
   }
@@ -169,6 +178,7 @@ export function computeOrderTotals(input: {
     chargeTotal: addedSoFar,
     roundingAmount: grandTotal - beforeRounding,
     grandTotal,
+    roundingMode: input.rounding,
   };
 }
 

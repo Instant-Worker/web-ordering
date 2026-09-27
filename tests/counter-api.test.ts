@@ -1473,6 +1473,199 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       }
     });
 
+    // ---------------------------------------------------------------- Review follow-ups (PR #21)
+
+    const budiCmd = (type: string, time: string, payload: unknown) => ({
+      commandId: randomUUID(),
+      type,
+      membershipId: user.budi.membershipId,
+      deviceCreatedAt: `${DAY}T${time}+07:00`,
+      payload,
+    });
+    const push = async (commands: unknown[]) => data(await as("POST", "sync/push", { now: at("23:58:00"), body: { commands } }));
+    const pb1 = (baseAmount: number) => ({ type: "tax", code: "pb1", name: "PB1 10%", sequence: 2, base: "running_total", rate: "10.000", baseAmount, amount: baseAmount / 10, isInclusive: false });
+
+    it("reprices an order from the charges it was sold with, whatever the charge rules, rounding or tax categories say now", async () => {
+      const id = randomUUID();
+      const rice = plain("Rice", 1);
+      const mentai = plain("Chicken Mentai", 1);
+      // 5.000 + 32.000 = 37.000; PB1 3.700; 40.700.
+      const created = data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [rice, mentai], printKitchen: false } })).order;
+      expect(created.grandTotal).toBe(40_700);
+      const stored = await db
+        .selectFrom("order_charges")
+        .select(["code", "rate", "fixed_amount", "exempt_tax_category_ids", "rounding"])
+        .where("order_id", "=", id)
+        .execute();
+      expect(stored).toEqual([{ code: "pb1", rate: "10.000", fixed_amount: null, exempt_tax_category_ids: null, rounding: "round" }]);
+      expect(await db.selectFrom("orders").select("rounding_mode").where("id", "=", id).executeTakeFirstOrThrow()).toEqual({ rounding_mode: "nearest_100" });
+
+      // Afterwards Studio changes everything the old reprice read from the live config.
+      const exempt = await db.insertInto("tax_categories").values({ merchant_id: MERCHANT, code: "bebas", name: "Bebas pajak" }).returning("id").executeTakeFirstOrThrow();
+      const rule = await db.selectFrom("charge_rules").selectAll().where("merchant_id", "=", MERCHANT).where("code", "=", "pb1").executeTakeFirstOrThrow();
+      await db
+        .updateTable("charge_rules")
+        .set({ code: "pb1-baru", rate: "12.345", rounding: "ceil", exempt_tax_category_ids: [exempt.id] })
+        .where("id", "=", rule.id)
+        .execute();
+      await db.updateTable("merchant_rounding").set({ mode: "up_100" }).where("merchant_id", "=", MERCHANT).execute();
+      await db.updateTable("dishes").set({ tax_category_id: exempt.id }).where("id", "=", dish["Chicken Mentai"]).execute();
+      try {
+        const voided = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [rice.id], reason: "Salah input" } })).order;
+        // 32.000 + PB1 10% 3.200 = 35.200, as the order was sold; the edited rule would give 32.000.
+        expect(voided).toMatchObject({ subtotal: 32_000, chargeTotal: 3_200, roundingAmount: 0, grandTotal: 35_200 });
+        expect(voided.charges).toEqual([{ type: "tax", name: "PB1 10%", rate: "10.000", baseAmount: 32_000, amount: 3_200, isInclusive: false }]);
+        const again = await db.selectFrom("order_charges").select(["charge_rule_id", "code", "rounding"]).where("order_id", "=", id).execute();
+        expect(again).toEqual([{ charge_rule_id: rule.id, code: "pb1", rounding: "round" }]);
+      } finally {
+        await db
+          .updateTable("charge_rules")
+          .set({ code: rule.code, rate: rule.rate, rounding: rule.rounding, exempt_tax_category_ids: rule.exempt_tax_category_ids })
+          .where("id", "=", rule.id)
+          .execute();
+        await db.updateTable("merchant_rounding").set({ mode: "nearest_100" }).where("merchant_id", "=", MERCHANT).execute();
+        await db.updateTable("dishes").set({ tax_category_id: null }).where("id", "=", dish["Chicken Mentai"]).execute();
+      }
+    });
+
+    it("prices an offline order's charges with the store's rules, not the charges the device sent", async () => {
+      const kept = randomUUID();
+      const pushed = await push([
+        // Refused: the device left PB1 out, so its total is not what the store charges.
+        budiCmd("order.create", "23:51:00", {
+          id: randomUUID(),
+          channel: "takeaway",
+          items: [{ id: randomUUID(), dishId: dish["Rice"], qty: 1, unitPrice: 5_000 }],
+          offline: { orderSeq: 11, charges: [], roundingAmount: 0, grandTotal: 5_000 },
+        }),
+        // Refused: a made-up fee on top of PB1.
+        budiCmd("order.create", "23:51:30", {
+          id: randomUUID(),
+          channel: "takeaway",
+          items: [{ id: randomUUID(), dishId: dish["Rice"], qty: 1, unitPrice: 5_000 }],
+          offline: {
+            orderSeq: 12,
+            charges: [pb1(5_000), { type: "custom", code: "fee", name: "Biaya", sequence: 3, base: "subtotal", baseAmount: 5_000, amount: 1_000, isInclusive: false }],
+            roundingAmount: 0,
+            grandTotal: 6_500,
+          },
+        }),
+        // Applied, and stored with the store's PB1, whatever the device called its charge.
+        budiCmd("order.create", "23:52:00", {
+          id: kept,
+          channel: "takeaway",
+          items: [{ id: randomUUID(), dishId: dish["Rice"], qty: 1, unitPrice: 5_000 }],
+          offline: {
+            orderSeq: 13,
+            charges: [{ type: "custom", code: "lain", name: "Lain-lain", sequence: 9, base: "subtotal", baseAmount: 5_000, amount: 500, isInclusive: false }],
+            roundingAmount: 0,
+            grandTotal: 5_500,
+          },
+        }),
+      ]);
+      expect(pushed.results.map((r: { status: string }) => r.status)).toEqual(["rejected", "rejected", "applied"]);
+      expect(pushed.results[0].error).toMatchObject({ code: "unprocessable", message: "Total pesanan offline tidak cocok dengan item, diskon dan biaya toko." });
+      const order = data(await as("GET", `orders/${kept}`));
+      expect(order).toMatchObject({ orderNo: "POS-01-0013", subtotal: 5_000, chargeTotal: 500, grandTotal: 5_500 });
+      expect(order.charges).toEqual([{ type: "tax", name: "PB1 10%", rate: "10.000", baseAmount: 5_000, amount: 500, isInclusive: false }]);
+      const rule = await db.selectFrom("charge_rules").select("id").where("merchant_id", "=", MERCHANT).where("code", "=", "pb1").executeTakeFirstOrThrow();
+      expect(await db.selectFrom("order_charges").select(["charge_rule_id", "code"]).where("order_id", "=", kept).execute()).toEqual([
+        { charge_rule_id: rule.id, code: "pb1" },
+      ]);
+    });
+
+    it("marks only the items an offline kitchen ticket carried as sent to the kitchen", async () => {
+      const id = randomUUID();
+      const rice = randomUUID();
+      const mentai = randomUUID();
+      const ticket = (itemIds?: string[]) =>
+        budiCmd("print.record", "23:53:05", { id: randomUUID(), printerId: printer.kitchen, type: "kitchen_ticket", orderId: id, itemIds, isReprint: false, status: "printed" });
+      const pushed = await push([
+        budiCmd("order.create", "23:53:00", {
+          id,
+          channel: "takeaway",
+          items: [
+            { id: rice, dishId: dish["Rice"], qty: 1, unitPrice: 5_000 },
+            { id: mentai, dishId: dish["Chicken Mentai"], qty: 1, unitPrice: 32_000 },
+          ],
+          offline: { orderSeq: 14, charges: [pb1(37_000)], roundingAmount: 0, grandTotal: 40_700 },
+        }),
+        // Refused: a kitchen ticket that does not say what it carried, or names an item of another order.
+        ticket(),
+        ticket([randomUUID()]),
+        ticket([rice]),
+      ]);
+      expect(pushed.results.map((r: { status: string; error?: { code: string } }) => r.error?.code ?? r.status)).toEqual(["applied", "invalid_input", "not_found", "applied"]);
+      const items = await db.selectFrom("order_items").select(["id", "kitchen_printed_at"]).where("order_id", "=", id).execute();
+      expect(items.find((i) => i.id === rice)?.kitchen_printed_at?.toISOString()).toBe(at("23:53:05").toISOString());
+      expect(items.find((i) => i.id === mentai)?.kitchen_printed_at).toBeNull();
+    });
+
+    it("marks a void ticket that is queued again as a reprint", async () => {
+      const id = randomUUID();
+      const item = plain("Fettucini Alfredo with Chicken", 1);
+      data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [item], printKitchen: false } }));
+      await db.updateTable("order_items").set({ kitchen_printed_at: late }).where("id", "=", item.id).execute();
+      const [job] = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [item.id], reason: "Salah input" } })).printJobs;
+      expect(job).toMatchObject({ type: "void_ticket", isReprint: false, document: { kind: "void_ticket", reprint: false } });
+
+      // Nobody knows whether it came out; the cashier says it did not, so it goes again as a copy.
+      await db.updateTable("print_jobs").set({ status: "uncertain" }).where("id", "=", job.id).execute();
+      const reprinted = data(await as("POST", `print-jobs/${job.id}/resolve`, { body: { outcome: "reprint" } }));
+      expect(reprinted).toMatchObject({ status: "queued", isReprint: true, document: { kind: "void_ticket", reprint: true } });
+
+      // A void ticket queued before tickets carried the flag gets it too.
+      await db.updateTable("print_jobs").set({ status: "uncertain", document: sql`document - 'reprint'` }).where("id", "=", job.id).execute();
+      expect(data(await as("POST", `print-jobs/${job.id}/resolve`, { body: { outcome: "reprint" } })).document.reprint).toBe(true);
+      data(await as("POST", `print-jobs/${job.id}/resolve`, { body: { outcome: "cancel" } }));
+    });
+
+    it("files offline sales and cash under the shift they were made in, even when it was closed before they arrived", async () => {
+      const lateShift = data(await as("GET", "shifts/current"));
+      const before = lateShift.expectedCash;
+      // The drawer already holds the offline sale (5.500) and cash in (1.000) when it is counted.
+      const closed = data(await as("POST", `shifts/${lateShift.id}/close`, { now: at("23:54:00"), body: { countedCash: before + 6_500 } })).shift;
+      expect(closed).toMatchObject({ status: "closed", expectedCash: before, cashDifference: 6_500 });
+      const nextShift = randomUUID();
+      data(await as("POST", "shifts", { now: at("23:55:00"), body: { id: nextShift, openingCash: 0 } }));
+
+      // A shift of another device at this store.
+      const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-04", name: "Kasir teras" }, at("07:00:00"));
+      const otherShift = await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, device_id: other.deviceId, opened_by: user.budi.membershipId, business_date: DAY, opened_at: at("23:00:00") })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      const sale = randomUUID();
+      const payment = randomUUID();
+      const cashIn = randomUUID();
+      const rice = () => [{ id: randomUUID(), dishId: dish["Rice"], qty: 1, unitPrice: 5_000 }];
+      const offline = (orderSeq: number) => ({ orderSeq, charges: [pb1(5_000)], roundingAmount: 0, grandTotal: 5_500 });
+      const pushed = await push([
+        budiCmd("order.create", "23:50:00", { id: sale, channel: "takeaway", items: rice(), offline: offline(15), shiftId: lateShift.id }),
+        budiCmd("payment.create", "23:50:30", { id: payment, orderId: sale, method: "cash_at_counter", amount: 5_500, shiftId: lateShift.id }),
+        budiCmd("cash_movement.create", "23:51:00", { id: cashIn, type: "cash_in", amount: 1_000, reason: "Uang kecil", shiftId: lateShift.id }),
+        // Refused: another device's shift, and a shift that does not exist.
+        budiCmd("order.create", "23:51:30", { id: randomUUID(), channel: "takeaway", items: rice(), offline: offline(16), shiftId: otherShift.id }),
+        budiCmd("order.create", "23:51:40", { id: randomUUID(), channel: "takeaway", items: rice(), offline: offline(17), shiftId: randomUUID() }),
+      ]);
+      expect(pushed.results.map((r: { status: string; error?: { code: string } }) => r.error?.code ?? r.status)).toEqual(["applied", "applied", "applied", "not_found", "not_found"]);
+
+      expect(await db.selectFrom("orders").select("shift_id").where("id", "=", sale).executeTakeFirstOrThrow()).toEqual({ shift_id: lateShift.id });
+      expect(await db.selectFrom("payments").select("shift_id").where("id", "=", payment).executeTakeFirstOrThrow()).toEqual({ shift_id: lateShift.id });
+      expect(await db.selectFrom("cash_movements").select("shift_id").where("id", "=", cashIn).executeTakeFirstOrThrow()).toEqual({ shift_id: lateShift.id });
+      // The closed shift now expects the cash that was in the drawer when it was counted.
+      const report = data(await as("GET", `shifts/${lateShift.id}`));
+      expect(report).toMatchObject({ status: "closed", expectedCash: before + 6_500, cashDifference: 0, cashIn: lateShift.cashIn + 1_000 });
+      expect(data(await as("GET", `shifts/${nextShift}`))).toMatchObject({ orderCount: 0, cashSales: 0 });
+
+      // Online, a sale goes to the shift open now; naming a closed one is refused.
+      const online = await as("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false, shiftId: lateShift.id } });
+      expect(online.status).toBe(409);
+      expect(online.body.error?.details).toMatchObject({ reason: "shift_closed" });
+    });
+
     it("stops a replaced device's token and sessions when it is paired again", async () => {
       const device = await db.selectFrom("ordering_devices").select("id").where("code", "=", "POS-01").where("store_id", "=", STORE).executeTakeFirstOrThrow();
       const reset = await resetDevicePairing(db, { merchantId: MERCHANT, deviceId: device.id }, late);

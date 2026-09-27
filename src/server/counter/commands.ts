@@ -147,7 +147,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       return { shift, ...print };
     },
   }),
-  "cash_movement.create": define(object({ id: uuid, type: oneOf(["cash_in", "cash_out"] as const), amount: positiveRupiah, reason }), {
+  "cash_movement.create": define(object({ id: uuid, type: oneOf(["cash_in", "cash_out"] as const), amount: positiveRupiah, reason, shiftId: optional(uuid) }), {
     table: "cash_movements",
     recordId: (i) => i.id,
     run: addCashMovement,
@@ -172,6 +172,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
         }),
       ),
       printKitchen: optional(boolean),
+      shiftId: optional(uuid),
     }), {
     table: "orders",
     recordId: (i) => i.id,
@@ -215,6 +216,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       tendered: optional(positiveRupiah),
       referenceNo: optional(string({ max: 64 })),
       printReceipt: optional(boolean),
+      shiftId: optional(uuid),
     }), {
     table: "payments",
     recordId: (i) => i.id,
@@ -332,6 +334,8 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       tableSessionId: optional(uuid),
       tableId: optional(uuid),
       shiftId: optional(uuid),
+      /** Kitchen tickets: the top-level items the ticket carried. */
+      itemIds: optional(array(uuid, { min: 1, max: 200 })),
       isReprint: boolean,
       status: oneOf(["printed", "failed"] as const),
       errorCode: optional(oneOf(PRINTER_ERROR_CODES)),

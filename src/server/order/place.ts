@@ -309,6 +309,10 @@ async function insertCharges(trx: Transaction<DB>, orderId: string, charges: rea
         base_amount: charge.baseAmount,
         amount: charge.amount,
         is_inclusive: charge.isInclusive,
+        code: charge.code,
+        fixed_amount: charge.fixedAmount,
+        exempt_tax_category_ids: charge.exemptTaxCategoryIds ? [...charge.exemptTaxCategoryIds] : null,
+        rounding: charge.rounding,
       })),
     )
     .execute();
@@ -581,6 +585,7 @@ export async function placeGuestOrder(
           discount_total: totals.discountTotal,
           charge_total: totals.chargeTotal,
           rounding_amount: totals.roundingAmount,
+          rounding_mode: totals.roundingMode,
           grand_total: totals.grandTotal,
           status: "placed",
           payment_status: onBill ? "on_bill" : "pay_at_counter",
@@ -607,6 +612,7 @@ export async function placeGuestOrder(
             line_total: line.lineTotal,
             note: line.note,
             sort_order: line.sortOrder,
+            tax_category_id_snapshot: line.taxCategoryId,
           })),
         )
         .execute();

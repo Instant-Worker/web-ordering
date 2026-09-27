@@ -176,3 +176,51 @@ FROM (
 ) d
 WHERE p.id = d.id AND d.n > 1;
 CREATE UNIQUE INDEX printers_active_name_uq ON printers (store_id, lower(btrim(name))) WHERE is_active;
+-- Counter API review follow-ups (PR #21)
+--
+-- An order is priced again after a void or a discount. It now reprices from what it was sold with,
+-- never from the live config, so editing a charge rule, the store's total rounding or a dish's tax
+-- category later does not change an old order:
+-- 1. order_charges keeps the rule's code, fixed amount, tax-category exemptions and rounding.
+-- 2. orders keeps the total rounding mode it was priced with.
+-- 3. order_items keeps the dish's tax category at the time of sale.
+-- Existing rows take today's values, the best record there is of what they were sold with.
+
+ALTER TABLE order_charges
+  ADD COLUMN code text,
+  ADD COLUMN fixed_amount bigint,
+  ADD COLUMN exempt_tax_category_ids uuid[],
+  ADD COLUMN rounding text;
+
+UPDATE order_charges c
+SET code = coalesce(r.code, c.name),
+    fixed_amount = CASE WHEN c.rate IS NULL THEN coalesce(r.fixed_amount, c.amount) END,
+    exempt_tax_category_ids = r.exempt_tax_category_ids,
+    rounding = coalesce(r.rounding, 'round')
+FROM (SELECT oc.id, cr.code, cr.fixed_amount, cr.exempt_tax_category_ids, cr.rounding
+        FROM order_charges oc
+        LEFT JOIN charge_rules cr ON cr.id = oc.charge_rule_id) r
+WHERE r.id = c.id;
+
+ALTER TABLE order_charges
+  ALTER COLUMN code SET NOT NULL,
+  ALTER COLUMN rounding SET NOT NULL,
+  ADD CONSTRAINT order_charges_rounding_check CHECK (rounding IN ('round','floor','ceil')),
+  ADD CONSTRAINT order_charges_amount_kind CHECK ((rate IS NULL) <> (fixed_amount IS NULL));
+
+ALTER TABLE orders
+  ADD COLUMN rounding_mode text CHECK (rounding_mode IN ('none','nearest_100','down_100','up_100'));
+
+UPDATE orders o
+SET rounding_mode = coalesce(
+  (SELECT mode FROM merchant_rounding r WHERE r.merchant_id = o.merchant_id AND r.store_id = o.store_id LIMIT 1),
+  (SELECT mode FROM merchant_rounding r WHERE r.merchant_id = o.merchant_id AND r.store_id IS NULL LIMIT 1),
+  'none'
+);
+
+ALTER TABLE order_items ADD COLUMN tax_category_id_snapshot uuid;
+
+UPDATE order_items oi
+SET tax_category_id_snapshot = d.tax_category_id
+FROM dishes d
+WHERE d.id = oi.dish_id;
