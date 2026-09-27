@@ -7,7 +7,7 @@ import {
   type NativePrintOutcome,
   type ServanaCounterNative,
 } from "@/lib/printing/bridge";
-import type { KitchenTicketDocument, ReceiptDocument, ShiftReportDocument, TableQrDocument } from "@/lib/printing/documents";
+import type { BillDocument, KitchenTicketDocument, ReceiptDocument, ShiftReportDocument, TableQrDocument } from "@/lib/printing/documents";
 import { drawerKick, encodeEscPos, toBase64, toPrinterText } from "@/lib/printing/escpos";
 import { columnsFor, formatDateTime, formatRupiah, layoutDocument, renderText, wrap } from "@/lib/printing/layout";
 
@@ -327,6 +327,29 @@ describe("native bridge", () => {
     expect(opensDrawer(receipt, ["Tunai"])).toBe(true);
     expect(opensDrawer({ ...receipt, reprint: true }, ["Tunai"])).toBe(false);
     expect(opensDrawer({ ...receipt, payments: [{ ...receipt.payments[0], method: "EDC Debit" }] }, ["Tunai"])).toBe(false);
+  });
+
+  it("opens the drawer for a table bill paid in cash, not for one printed before payment", () => {
+    const bill: BillDocument = {
+      kind: "bill",
+      ...header,
+      reprint: false,
+      tableCode: "2",
+      guestCount: null,
+      openedAt: null,
+      orders: [],
+      subtotal: 120_000,
+      discountTotal: 0,
+      chargeTotal: 0,
+      grandTotal: 120_000,
+      payments: [{ method: "Tunai", amount: 120_000, tendered: 120_000, change: 0, referenceNo: null }],
+      paidTotal: 120_000,
+      outstanding: 0,
+    };
+    expect(opensDrawer(bill, ["Tunai"])).toBe(true);
+    expect(opensDrawer({ ...bill, payments: [], paidTotal: 0, outstanding: 120_000 }, ["Tunai"])).toBe(false);
+    expect(opensDrawer({ ...bill, paidTotal: 60_000, outstanding: 60_000 }, ["Tunai"])).toBe(false);
+    expect(opensDrawer({ ...bill, reprint: true }, ["Tunai"])).toBe(false);
   });
 
   it("treats anything but a clear answer from the shell as uncertain", async () => {

@@ -9,11 +9,13 @@ Needs JDK 17 or later (Android Studio's bundled JBR works) and the Android SDK w
 ```bash
 cd android
 ./gradlew assembleDebug                                        # loads http://10.0.2.2:3000/counter (the emulator's host)
-./gradlew assembleDebug -Pservana.serverUrl=http://192.168.1.10:3000
+./gradlew assembleDebug -Pservana.serverUrl=http://localhost:3000  # with `adb reverse tcp:3000 tcp:3000` (and tcp:3901 for the live socket)
 ./gradlew assembleRelease -Pservana.serverUrl=https://<server>  # release builds refuse to build without a server
 ./gradlew testDebugUnitTest
 ./gradlew assembleRelease -Pservana.serverUrl=https://<server> -Pservana.sentryDsn=<dsn>  # native error reporting on
 ```
+
+Prefer `localhost` with `adb reverse` for a local server: the page is then a secure context, like the HTTPS server in production. Over plain HTTP to any other host (`10.0.2.2`, a LAN address) browser features such as `crypto.randomUUID` are missing; Counter works around the ones it uses, but a secure context is what it is tested in.
 
 The build stops with instructions when the Epson SDK is missing. To build without Epson support, add `-Pservana.withoutEpson=true`; the app then does not offer the `epson` driver.
 

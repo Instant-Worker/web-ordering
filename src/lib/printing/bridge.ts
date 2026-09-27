@@ -148,9 +148,15 @@ export function buildPrintRequest(
   };
 }
 
-/** A receipt whose payments include cash opens the drawer. */
+/**
+ * The first print of a paid-for document with a cash payment opens the drawer: a receipt, or a table
+ * bill printed after its payment (the bill is the table's receipt).
+ */
 export function opensDrawer(document: PrintDocument, cashMethodNames: readonly string[]): boolean {
-  return document.kind === "receipt" && !document.reprint && document.payments.some((p) => cashMethodNames.includes(p.method));
+  if (document.kind !== "receipt" && document.kind !== "bill") return false;
+  if (document.reprint) return false;
+  if (document.kind === "bill" && document.outstanding > 0) return false;
+  return document.payments.some((p) => cashMethodNames.includes(p.method));
 }
 
 /**
