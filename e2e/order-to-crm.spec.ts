@@ -306,6 +306,7 @@ test("CRM: the scheduler relays the order and the guest is a member with points"
 });
 
 test("CRM: a cancelled order earns nothing, and running the tick again changes nothing", async ({ request }) => {
+  test.setTimeout(120_000);
   // Counter loses its live socket (a proxy that drops WebSockets); its order list still polls.
   await counter.routeWebSocket(/\/api\/counter\/v1\/live/, (ws) => ws.close());
   await counter.reload();
@@ -324,8 +325,9 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
 
+  // Counter polls every 30 seconds without the socket.
   const row = counter.getByRole("button", { name: /Sari/ }).filter({ hasText: "Bawa pulang" });
-  await expect(row).toBeVisible({ timeout: 10_000 });
+  await expect(row).toBeVisible({ timeout: 40_000 });
   await row.click();
   await counter.getByRole("button", { name: "Batalkan" }).click();
   await counter.getByLabel("Alasan pembatalan").fill("Tamu batal");

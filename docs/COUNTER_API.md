@@ -157,7 +157,7 @@ A signed-in device keeps a WebSocket open at `/api/counter/v1/live` (ADR-027, `s
 2. Events: `{ "type": "event", "topic" }` with `print` (read `GET print-jobs`), `orders` (read the orders on screen), `tables` (read `sync/pull`), or `resync` (the server may have missed changes: read everything). The app reads everything after every `ready` too.
 3. Send `{ "type": "ping" }` every `heartbeatMs`; the server answers `{ "type": "pong" }`. Either side drops a connection that stays silent for two intervals. The server checks the session again every minute and closes the socket of a signed-out cashier or a disabled device.
 
-While the socket is down the app reads `print-jobs` every second, and every 15 seconds while it is up. It reconnects after 1, 2, 5 and 10 seconds, then every 20 seconds, and at once when the network comes back.
+While the socket is down the app reads `print-jobs` every second, and every 15 seconds while it is up. The order and table screens read again with each snapshot poll: every 30 seconds while the socket is down, every 60 seconds while it is up. It reconnects after 1, 2, 5 and 10 seconds, then every 20 seconds, and at once when the network comes back.
 
 ## Offline
 

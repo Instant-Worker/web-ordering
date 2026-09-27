@@ -146,7 +146,7 @@ test("Order: a guest orders takeaway with a phone number, and Counter gets it", 
 
   // Live socket, or Counter's polling when a proxy drops it.
   const row = counter.getByRole("button", { name: new RegExp(GUEST.name) }).filter({ hasText: "Bawa pulang" });
-  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row).toBeVisible({ timeout: 40_000 });
   await expect(row).toContainText(counterRp(TOTAL));
 });
 
