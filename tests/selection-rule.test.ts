@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeRange, guestRuleHint, priceRange, rangeFromRule, ruleFromRange } from "@/lib/menu/selection-rule";
+import { parsePieces } from "@/lib/menu/pieces";
 
 const copy = {
   chooseOne: "Pilih 1",
@@ -71,5 +72,23 @@ describe("guest price range", () => {
   it("does not ask for more picks than a group has options", () => {
     const short = { minSelect: 3, maxSelect: 3, options: [{ priceDelta: 2_000 }] };
     expect(priceRange(10_000, [short])).toEqual({ min: 12_000, max: 12_000 });
+  });
+});
+
+describe("stock quantities typed by staff", () => {
+  it("reads whole pieces, with a dot grouping thousands", () => {
+    expect(parsePieces("12", "Jumlah")).toEqual({ ok: true, value: 12 });
+    expect(parsePieces(" 5 ", "Jumlah")).toEqual({ ok: true, value: 5 });
+    expect(parsePieces("1.000", "Jumlah")).toEqual({ ok: true, value: 1_000 });
+    expect(parsePieces("12.500.000", "Jumlah").ok).toBe(false);
+    expect(parsePieces("0", "Jumlah di rak", { allowZero: true })).toEqual({ ok: true, value: 0 });
+  });
+
+  it("refuses decimals instead of reading them as ten times more", () => {
+    for (const text of ["1.5", "0.5", "1,5", "12.50", "1.0000", "-3", "", "dua"]) {
+      expect(parsePieces(text, "Jumlah"), text).toMatchObject({ ok: false });
+    }
+    expect(parsePieces("1.5", "Jumlah")).toEqual({ ok: false, error: "Jumlah harus angka bulat tanpa koma, misalnya 12 atau 1.000." });
+    expect(parsePieces("0", "Jumlah")).toEqual({ ok: false, error: "Jumlah harus lebih dari 0." });
   });
 });

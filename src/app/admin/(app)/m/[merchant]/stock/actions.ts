@@ -15,6 +15,7 @@ import {
   type StockOutReason,
 } from "@/server/menu/stock";
 import { isUuid } from "@/server/menu/validation";
+import { parsePieces } from "@/lib/menu/pieces";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { StudioAction } from "@/lib/telemetry/events";
 
@@ -27,13 +28,10 @@ function id(formData: FormData, name: string): string {
   return value;
 }
 
-/** Whole pieces, as typed by staff: "12", "1.000" and " 5 " are read; decimals and signs are not. */
-function pieces(input: string, label: string, { allowZero = false } = {}): number {
-  const digits = input.trim().replace(/[.\s]/g, "");
-  if (!/^\d{1,7}$/.test(digits)) throw new InputError(`${label} harus angka bulat, misalnya 12.`);
-  const value = Number(digits);
-  if (!allowZero && value === 0) throw new InputError(`${label} harus lebih dari 0.`);
-  return value;
+function pieces(input: string, label: string, options: { allowZero?: boolean } = {}): number {
+  const parsed = parsePieces(input, label, options);
+  if (!parsed.ok) throw new InputError(parsed.error);
+  return parsed.value;
 }
 
 async function run(

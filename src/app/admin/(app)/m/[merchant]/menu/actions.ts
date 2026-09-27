@@ -17,7 +17,6 @@ import {
   getDishContext,
   createCategory,
   createDish,
-  createGroup,
   deleteCategory,
   deleteDish,
   deleteGroup,
@@ -224,13 +223,7 @@ export async function createGroupAction(slug: string, dishId: string, _prev: Act
     if (options.some((o) => o.priceDelta !== 0) && !hasPermission(access, "menu.price")) {
       throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan tambahan harga.");
     }
-    if (options.length === 0) {
-      await createGroup(getDb(), actor, dishId, group);
-      return;
-    }
-    if (group.minSelect > options.length) {
-      throw new InputError(`Grup ini wajib dipilih ${group.minSelect}, tapi baru punya ${options.length} pilihan. Tambah pilihan atau kurangi jumlah wajibnya.`);
-    }
+    // The service refuses a required group without enough options, including none at all.
     await addGroupWithOptions(getDb(), actor, dishId, { ...group, options }, "studio");
   });
 }

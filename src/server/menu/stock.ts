@@ -19,7 +19,7 @@ export type StockOutReason = "waste" | "own_use" | "transfer" | "other";
 export const STOCK_OUT_REASONS: Record<StockOutReason, string> = {
   waste: "Rusak atau basi",
   own_use: "Dipakai sendiri atau dicicip",
-  transfer: "Dipindah ke toko lain",
+  transfer: "Dikirim ke toko lain",
   other: "Lainnya",
 };
 

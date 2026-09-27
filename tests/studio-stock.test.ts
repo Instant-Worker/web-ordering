@@ -170,6 +170,18 @@ describe.skipIf(!testDatabaseUrl)("Studio stock and one-step customization group
       ["Extra shot", 6_000, "modifier"],
       ["Oat milk", 8_000, "modifier"],
     ]);
+    // A required group needs enough options to be filled, or guests could never order the dish.
+    const groupsBefore = (await getDishDetail(db, owner.merchantId, coffee))!.groups.length;
+    await expect(
+      addGroupWithOptions(db, owner, coffee, { name: "Level gula", minSelect: 1, maxSelect: 1, options: [] }, "studio"),
+    ).rejects.toThrow("Grup wajib perlu minimal 1 pilihan");
+    await expect(
+      addGroupWithOptions(db, owner, coffee, { name: "Saus", minSelect: 2, maxSelect: 2, options: [{ name: "Sambal", priceDelta: 0 }] }, "studio"),
+    ).rejects.toThrow("baru punya 1 pilihan");
+    expect((await getDishDetail(db, owner.merchantId, coffee))!.groups).toHaveLength(groupsBefore);
+    // An optional group may start empty.
+    await addGroupWithOptions(db, owner, coffee, { name: "Catatan es", minSelect: 0, maxSelect: 1, options: [] }, "studio");
+
     const audit = await db.selectFrom("settings_audit_log").select("new_value").where("table_name", "=", "customization_groups").executeTakeFirstOrThrow();
     expect(audit.new_value).toMatchObject({ source: "studio" });
   });

@@ -34,6 +34,7 @@ export function StockEntryForm({
 }) {
   const id = useId();
   const [kind, setKind] = useState<Kind>("in");
+  const [reason, setReason] = useState("waste");
   const current = KINDS.find((k) => k.value === kind)!;
 
   return (
@@ -57,7 +58,7 @@ export function StockEntryForm({
         {kind === "out" && (
           <>
             <label htmlFor={`${id}-reason`}>Alasan</label>
-            <select id={`${id}-reason`} name="outReason" defaultValue="waste">
+            <select id={`${id}-reason`} name="outReason" value={reason} onChange={(event) => setReason(event.target.value)}>
               {Object.entries(reasons).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -77,7 +78,10 @@ export function StockEntryForm({
       </div>
       <p className="admin-muted studio-stock-hint">
         {kind === "in" && "Tambahkan barang yang baru datang. Stok bertambah sebanyak jumlah ini."}
-        {kind === "out" && "Kurangi barang yang keluar bukan karena terjual. Penjualan sudah mengurangi stok otomatis."}
+        {kind === "out" &&
+          (reason === "transfer"
+            ? "Ini hanya mengurangi stok di toko ini. Setelah barang sampai, catat Masuk di toko tujuan."
+            : "Kurangi barang yang keluar bukan karena terjual. Penjualan sudah mengurangi stok otomatis.")}
         {kind === "count" && `Tulis jumlah yang benar-benar ada di rak. Sistem mencatat selisihnya dari ${onHand}.`}
       </p>
       <div>
