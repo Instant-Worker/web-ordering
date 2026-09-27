@@ -125,6 +125,8 @@ export const STUDIO_ACTIONS = [
   "suggested_group_added", "store_prices_saved",
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
+  // stock
+  "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // stores, channels, tables
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",

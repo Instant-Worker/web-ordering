@@ -124,24 +124,24 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   await owner.getByRole("link", { name: /^Kopi Susu Gula Aren/ }).first().click();
   await expect(owner).toHaveURL(/\/menu\/[0-9a-f-]{36}$/);
   for (const group of [
-    { name: "Gula", min: "1", max: "1", options: [["Gula normal", "0"], ["Less sugar", "0"]] },
-    { name: "Tambahan", min: "0", max: "2", options: [["Extra shot", "6000"]] },
+    { name: "Gula", required: true, max: 1, options: [["Gula normal", ""], ["Less sugar", ""]] },
+    { name: "Tambahan", required: false, max: 2, options: [["Extra shot", "6000"]] },
   ]) {
-    const add = await openSheet(owner, "Tambah grup kustomisasi");
+    // A group and its options go in one form: two plain questions instead of min/max counts.
+    const add = await openSheet(owner, "Tambah grup pilihan");
     await add.getByLabel("Nama grup").fill(group.name);
-    await add.getByLabel("Minimal dipilih").fill(group.min);
-    await add.getByLabel("Maksimal dipilih").fill(group.max);
+    await add.getByText(group.required ? "Wajib" : "Boleh dilewati", { exact: true }).click();
+    await add.getByText(group.max > 1 ? "Lebih dari satu" : "Satu saja", { exact: true }).click();
+    if (group.max > 1) await add.getByLabel("Paling banyak").fill(String(group.max));
+    for (const [index, [option, delta]] of group.options.entries()) {
+      await add.getByLabel(`Nama pilihan ${index + 1}`, { exact: true }).fill(option);
+      if (delta) await add.getByLabel(`Tambahan harga pilihan ${index + 1}`).fill(delta);
+    }
     // The page re-renders with the new group and folds this sheet away, so the group itself is the confirmation.
-    await add.getByRole("button", { name: "Tambah grup" }).click();
+    await add.getByRole("button", { name: "Simpan grup dan pilihannya" }).click();
     const article = owner.locator("article", { has: owner.getByRole("heading", { level: 3, name: new RegExp(`^${group.name} ·`) }) });
     await expect(article).toBeVisible();
-    for (const [option, delta] of group.options) {
-      const sheet = await openSheet(article, `Tambah pilihan ke ${group.name}`);
-      await sheet.getByLabel("Pilihan baru").fill(option);
-      await sheet.getByLabel("Tambahan harga (Rp)").fill(delta);
-      await save(sheet, "Tambah pilihan");
-      await expect(article).toContainText(option);
-    }
+    for (const [option] of group.options) await expect(article).toContainText(option);
   }
 
   // A Counter tablet for the front till.
@@ -411,9 +411,9 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   // Meanwhile the Owner raises it to 27.000.
   await owner.goto(studio("/menu"));
   await owner.getByRole("link", { name: /^Hot Americano Rp/ }).first().click();
-  const detail = owner.getByRole("region", { name: "Detail" });
-  await detail.getByLabel("Harga dasar (Rp)").fill("27000");
-  await save(detail, "Simpan detail");
+  const detail = owner.getByRole("region", { name: "Info & harga" });
+  await detail.getByLabel("Harga jual (Rp)").fill("27000");
+  await save(detail, "Simpan info & harga");
 
   // The guest is told before anything is sent, and sends with the new total: 27.000 + 2.700.
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();

@@ -1,0 +1,88 @@
+/*
+ * Customization groups store a plain min/max selection count. Staff set them as two questions
+ * instead ("must the guest choose?" and "one or several?"); these helpers translate both ways and
+ * say the result in words, the same way in Studio and on the guest menu.
+ */
+
+export const SELECTION_LIMIT = 50;
+
+export interface SelectionRule {
+  /** The guest cannot add the dish without choosing. */
+  required: boolean;
+  /** More than one option may be picked. */
+  multiple: boolean;
+  /** With `multiple`, the fewest a guest must pick when the group is required. */
+  atLeast: number;
+  /** With `multiple`, the most a guest may pick. */
+  atMost: number;
+}
+
+const clamp = (value: number, low: number, high: number) =>
+  Math.min(high, Math.max(low, Math.trunc(Number.isFinite(value) ? value : low)));
+
+/** The two questions, answered from a stored min/max. */
+export function ruleFromRange(min: number, max: number): SelectionRule {
+  const multiple = max > 1;
+  return {
+    required: min > 0,
+    multiple,
+    atLeast: multiple ? Math.max(1, min) : 1,
+    atMost: multiple ? max : 2,
+  };
+}
+
+/** The min/max to store for the answers; out-of-range counts are pulled back in. */
+export function rangeFromRule(rule: SelectionRule): { min: number; max: number } {
+  if (!rule.multiple) return { min: rule.required ? 1 : 0, max: 1 };
+  const max = clamp(rule.atMost, 2, SELECTION_LIMIT);
+  return { min: rule.required ? clamp(rule.atLeast, 1, max) : 0, max };
+}
+
+/** How Studio names the rule, e.g. "Wajib, pilih 1" or "Opsional, boleh pilih sampai 2". */
+export function describeRange(min: number, max: number): string {
+  if (min === 0) return max === 1 ? "Opsional, boleh pilih 1" : `Opsional, boleh pilih sampai ${max}`;
+  if (min === max) return `Wajib, pilih ${min}`;
+  return `Wajib, pilih ${min} sampai ${max}`;
+}
+
+export interface GuestRuleCopy {
+  chooseOne: string;
+  chooseExactly: (count: number) => string;
+  chooseBetween: (min: number, max: number) => string;
+  chooseAtMost: (count: number) => string;
+}
+
+/** The line under a group name on the guest menu: what the guest may pick, never whether it is required. */
+export function guestRuleHint(min: number, max: number, copy: GuestRuleCopy): string {
+  if (max === 1) return copy.chooseOne;
+  if (min === max) return copy.chooseExactly(max);
+  if (min > 0) return copy.chooseBetween(min, max);
+  return copy.chooseAtMost(max);
+}
+
+export interface PricedGroup {
+  minSelect: number;
+  maxSelect: number;
+  options: { priceDelta: number }[];
+}
+
+/**
+ * The cheapest and the dearest a guest can pay for one of the dish, from its base price and the
+ * first level of choices: required picks take the cheapest (or dearest) options, and optional picks
+ * are added only when they lower (or raise) the price. Choices nested inside an option and ordering
+ * one option several times are left out, so the dearest price is a floor for those menus.
+ */
+export function priceRange(basePrice: number, groups: readonly PricedGroup[]): { min: number; max: number } {
+  let min = basePrice;
+  let max = basePrice;
+  for (const group of groups) {
+    const deltas = group.options.map((o) => o.priceDelta);
+    const take = Math.min(group.maxSelect, deltas.length);
+    const must = Math.min(group.minSelect, take);
+    const low = [...deltas].sort((a, b) => a - b);
+    const high = [...deltas].sort((a, b) => b - a);
+    min += low.slice(0, must).reduce((s, d) => s + d, 0) + low.slice(must, take).filter((d) => d < 0).reduce((s, d) => s + d, 0);
+    max += high.slice(0, must).reduce((s, d) => s + d, 0) + high.slice(must, take).filter((d) => d > 0).reduce((s, d) => s + d, 0);
+  }
+  return { min: Math.max(0, min), max: Math.max(0, max) };
+}

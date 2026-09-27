@@ -132,6 +132,7 @@ Studio form actions, each sent as `studio.<action>`:
 - menu: `suggested_group_added`, `store_prices_saved`
 - menu: `dish_photo_uploaded`, `dish_photo_made_primary`, `dish_photo_deleted`
 - menu: `featured_dishes_saved`, `dish_pairings_saved`, `menu_schedule_saved`
+- stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`

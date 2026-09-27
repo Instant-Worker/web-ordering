@@ -187,7 +187,7 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
   it("adds a suggested group, reusing a choice with the same name", async () => {
     const soda = await createDish(db, other, dish("Soda"), []);
     const lemon = await createDish(db, other, dish("lemon", { kind: "modifier" }), []);
-    await addGroupWithOptions(db, other, soda, { name: "Rasa", minSelect: 1, maxSelect: 1, options: ["Lemon", "Leci"] });
+    await addGroupWithOptions(db, other, soda, { name: "Rasa", minSelect: 1, maxSelect: 1, options: [{ name: "Lemon", priceDelta: 0 }, { name: "Leci", priceDelta: 0 }] });
     const group = (await getDishDetail(db, other.merchantId, soda))!.groups[0];
     expect(group.options.map((o) => [o.childName, o.priceDelta])).toEqual([
       ["lemon", 0],
@@ -195,7 +195,7 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     ]);
     expect(group.options[0].childDishId).toBe(lemon);
     await expect(
-      addGroupWithOptions(db, actor, soda, { name: "x", minSelect: 0, maxSelect: 1, options: ["a"] }),
+      addGroupWithOptions(db, actor, soda, { name: "x", minSelect: 0, maxSelect: 1, options: [{ name: "a", priceDelta: 0 }] }),
     ).rejects.toThrow(MenuError);
   });
 });

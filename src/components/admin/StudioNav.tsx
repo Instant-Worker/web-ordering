@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Boxes,
   LayoutGrid,
   Palette,
   Percent,
@@ -21,6 +22,7 @@ import {
 const ICONS = {
   setup: Rocket,
   menu: UtensilsCrossed,
+  stock: Boxes,
   stores: Store,
   settings: SlidersHorizontal,
   qr: QrCode,
