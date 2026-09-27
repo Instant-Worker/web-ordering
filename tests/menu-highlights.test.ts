@@ -153,6 +153,20 @@ describe.skipIf(!testDatabaseUrl)("featured dishes, pairings and menu schedules 
     expect((await highlights.loadStoreSchedules(db, other.merchantId, kemang)).categories.size).toBe(0);
   });
 
+  it("lets one store keep a scheduled category on its menu all day, and go back to the merchant's schedule", async () => {
+    const before = await highlights.getSchedule(db, owner.merchantId, { categoryId: cat.Sarapan }, tebet);
+    await highlights.saveSchedule(db, owner, { categoryId: cat.Sarapan }, tebet, []);
+    expect(await highlights.getSchedule(db, owner.merchantId, { categoryId: cat.Sarapan }, tebet)).toEqual({ ranges: [], inherited: false });
+    expect((await highlights.loadStoreSchedules(db, owner.merchantId, tebet)).categories.get(cat.Sarapan)).toEqual([]);
+    // Kemang still follows the merchant's breakfast hours.
+    expect((await highlights.loadStoreSchedules(db, owner.merchantId, kemang)).categories.get(cat.Sarapan)).toHaveLength(7);
+
+    await highlights.saveSchedule(db, owner, { categoryId: cat.Sarapan }, tebet, null);
+    expect(await highlights.getSchedule(db, owner.merchantId, { categoryId: cat.Sarapan }, tebet)).toMatchObject({ inherited: true });
+    expect((await highlights.loadStoreSchedules(db, owner.merchantId, tebet)).categories.get(cat.Sarapan)).toHaveLength(7);
+    await highlights.saveSchedule(db, owner, { categoryId: cat.Sarapan }, tebet, before.ranges);
+  });
+
   it("serves the guest menu with schedules, featured dishes and pairings applied", async () => {
     const names = (items: { name: string; available: boolean; section: string }[]) =>
       items.map((i) => `${i.section}:${i.name}${i.available ? "" : " (habis)"}`);
@@ -174,7 +188,9 @@ describe.skipIf(!testDatabaseUrl)("featured dishes, pairings and menu schedules 
 
     expect(evening.featuredMenuItemIds).toEqual([dish["Iga Bakar"], dish["Kopi Susu"]]);
     expect(morning.featuredMenuItemIds).toEqual([dish["Iga Bakar"], dish["Kopi Susu"]]);
-    expect(evening.pairingRules).toEqual([{ whenSection: "Makanan", suggestSections: ["Kopi", "Kue"] }]);
+    expect(evening.pairingRules).toEqual([
+      { whenSection: "Makanan", suggestSections: ["Kopi", "Kue"], whenCategoryId: cat["Makanan"], suggestCategoryIds: [cat["Kopi"], cat["Kue"]] },
+    ]);
   });
 
   it("tells guest pages whether the store takes orders now", async () => {

@@ -101,7 +101,6 @@ export interface PosOrderSubmission {
   channel: string;
   tableCode: string | null;
   customerName: string | null;
-  customerPhone: string | null;
   note: string | null;
   lines: PosOrderLine[];
   subtotal: number;

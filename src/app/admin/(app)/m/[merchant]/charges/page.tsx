@@ -83,8 +83,8 @@ function Sample({ rules, storeId, channel, rounding }: { rules: ChargeRule[]; st
         ))}
         {totals.roundingAmount !== 0 && (
           <div>
-            <dt>Pembulatan</dt>
-            <dd>{formatIdr(totals.roundingAmount)}</dd>
+            <dt>{totals.roundingAmount < 0 ? "Pembulatan ke bawah" : "Pembulatan ke atas"}</dt>
+            <dd>{totals.roundingAmount < 0 ? `−${formatIdr(-totals.roundingAmount)}` : `+${formatIdr(totals.roundingAmount)}`}</dd>
           </div>
         )}
         <div data-total="true">

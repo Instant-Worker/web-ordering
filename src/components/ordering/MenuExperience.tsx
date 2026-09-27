@@ -94,7 +94,19 @@ export function MenuExperience() {
     return () => window.clearTimeout(timer);
   }, [normalizedSearch, resultCount]);
 
-  if (!menu) return <p>Menu unavailable.</p>;
+  if (!menu || menu.menuItems.length === 0) {
+    return (
+      <div className="menu-screen">
+        <MenuHeader />
+        <StoreNotice />
+        <div className="empty-state" role="status">
+          <Search size={24} aria-hidden="true" />
+          <h2>{copy.emptyMenuTitle}</h2>
+          <p>{copy.emptyMenuBody}</p>
+        </div>
+      </div>
+    );
+  }
 
   const cartQuantity = getCartQuantity(cart.lines);
   const cartTotal = getCartTotal(cart.lines);

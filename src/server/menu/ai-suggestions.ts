@@ -41,14 +41,13 @@ export function parseSuggestedGroups(raw: unknown, existingNames: readonly strin
     const g = group as Record<string, unknown>;
     const name = typeof g.name === "string" ? g.name.trim().slice(0, NAME_MAX_LENGTH) : "";
     if (!name || taken.has(name.toLowerCase())) continue;
-    const options = [
-      ...new Set(
-        (Array.isArray(g.options) ? g.options : [])
-          .filter((o): o is string => typeof o === "string")
-          .map((o) => o.trim().slice(0, NAME_MAX_LENGTH))
-          .filter(Boolean),
-      ),
-    ].slice(0, 6);
+    // "Oat milk" and "oat Milk" are one option; the first spelling wins.
+    const seen = new Set<string>();
+    const options = (Array.isArray(g.options) ? g.options : [])
+      .filter((o): o is string => typeof o === "string")
+      .map((o) => o.trim().slice(0, NAME_MAX_LENGTH))
+      .filter((o) => o && !seen.has(o.toLowerCase()) && seen.add(o.toLowerCase()))
+      .slice(0, 6);
     if (options.length < 2) continue;
     const maxSelect = Number.isInteger(g.maxSelect)
       ? Math.min(Math.max(g.maxSelect as number, 1), options.length, MAX_SELECT_LIMIT)

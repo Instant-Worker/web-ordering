@@ -11,7 +11,6 @@ const order: PosOrderSubmission = {
   channel: "dine_in",
   tableCode: "T05",
   customerName: "Rina",
-  customerPhone: null,
   note: null,
   lines: [
     {

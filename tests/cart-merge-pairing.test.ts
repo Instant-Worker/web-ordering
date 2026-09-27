@@ -89,4 +89,17 @@ describe("pairing suggestions", () => {
       menu.featuredMenuItemIds.filter((id) => menu.menuItems.find((menuItem) => menuItem.id === id)?.available),
     );
   });
+
+  it("matches Studio rules on the category, not its name, when two categories share a name", () => {
+    const item = (id: string, categoryId: string) => ({ ...byName("Rice"), id, categoryId, section: "Minuman", available: true });
+    const twins: MenuSnapshot = {
+      ...menu,
+      featuredMenuItemIds: [],
+      menuItems: [item("food", "cat-food"), item("cold", "cat-cold"), item("hot", "cat-hot")],
+      pairingRules: [{ whenSection: "Minuman", suggestSections: ["Minuman"], whenCategoryId: "cat-food", suggestCategoryIds: ["cat-cold"] }],
+    };
+    const food = { ...twins.menuItems[0], section: "Makanan" };
+    twins.menuItems[0] = food;
+    expect(getPairingSuggestions(twins, [{ menuItemId: "food" }]).map((m) => m.id)).toEqual(["cold"]);
+  });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { MenuDraft } from "./draft";
@@ -157,7 +158,8 @@ export async function importMenuDraft(
       .values({
         merchant_id: merchantId,
         table_name: "menu_import",
-        record_id: new Date().toISOString(),
+        // One id per import, so two imports in the same millisecond never share a record.
+        record_id: randomUUID(),
         changed_by: actor.membershipId,
         changed_via: "web_admin",
         new_value: JSON.stringify(summary),

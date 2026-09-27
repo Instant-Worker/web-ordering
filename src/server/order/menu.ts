@@ -7,6 +7,7 @@ import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import type {
+  AmountRange,
   GuestPayment,
   MenuCategory,
   MenuItem,
@@ -27,7 +28,10 @@ export type EntryRequest =
 
 export interface OrderPage {
   tenant: TenantConfig;
+  /** The menu priced for the first service mode. */
   menu: MenuSnapshot;
+  /** The same menu priced for each service mode the guest can pick. */
+  menus: Partial<Record<ServiceMode, MenuSnapshot>>;
   entry: OrderEntry;
   /** Whether guests can order now; the menu is shown either way. */
   ordering: OrderingState;
@@ -161,15 +165,18 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     .orderBy("s.code")
     .execute();
   if (!rows.length) return null;
-  const first = rows[0];
-  const channels: GuestChannel[] = [];
-  for (const row of rows.filter((r) => r.id === first.id)) {
-    // Dine in at a table-QR store needs the table's QR, so the plain link offers it only for counter dine in.
-    if (row.channel === "dine_in" && row.dine_in_mode === "counter") channels.push("dine_in");
-    if (row.channel === "takeaway") channels.push("takeaway");
-  }
-  channels.sort((a, b) => (a === "dine_in" ? -1 : b === "dine_in" ? 1 : 0));
-  return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels };
+  const linkChannels = (storeId: string) => {
+    const channels: GuestChannel[] = [];
+    for (const row of rows.filter((r) => r.id === storeId)) {
+      // Dine in at a table-QR store needs the table's QR, so the plain link offers it only for counter dine in.
+      if (row.channel === "dine_in" && row.dine_in_mode === "counter") channels.push("dine_in");
+      if (row.channel === "takeaway") channels.push("takeaway");
+    }
+    return channels.sort((a, b) => (a === "dine_in" ? -1 : b === "dine_in" ? 1 : 0));
+  };
+  // The first store a guest can order from on this link; without one, the first store as a menu to read.
+  const first = rows.find((row) => linkChannels(row.id).length > 0) ?? rows[0];
+  return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels: linkChannels(first.id) };
 }
 
 async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: string, channel: GuestChannel) {
@@ -183,7 +190,7 @@ async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: 
   const storeRows = await db
     .selectFrom("store_payment_methods as sp")
     .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
-    .select(["m.payment_method_code as code", "m.is_enabled as merchantEnabled", "sp.is_enabled", "sp.channels"])
+    .select(["m.payment_method_code as code", "m.is_enabled as merchantEnabled", "sp.is_enabled", "sp.channels", "sp.min_amount", "sp.max_amount"])
     .where("sp.store_id", "=", storeId)
     .where("m.merchant_id", "=", merchantId)
     .orderBy("sp.sort_order")
@@ -200,11 +207,23 @@ async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: 
     (await merchantMethods.select("m.payment_method_code as code").execute()).map((row) => row.code),
   );
   const result: PaymentChannel[] = [];
+  const ranges = new Map<PaymentChannel, AmountRange[]>();
   for (const code of codes) {
     const mapped = paymentChannelOf[code];
-    if (active.has(code) && mapped && !result.includes(mapped)) result.push(mapped);
+    if (!active.has(code) || !mapped) continue;
+    if (!result.includes(mapped)) result.push(mapped);
+    const row = storeRows.find((r) => r.code === code);
+    const range = { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) };
+    ranges.set(mapped, [...(ranges.get(mapped) ?? []), range]);
   }
-  return result;
+  // Several banks share the virtual account channel; the guest can pay when any one of them accepts the
+  // total, so each method keeps its own range (10k-50k and 100k-200k do not accept 75k). A channel with
+  // an unbounded method has no limit at all.
+  const limits: Partial<Record<PaymentChannel, AmountRange[]>> = {};
+  for (const [channel, list] of ranges) {
+    if (!list.some((r) => r.min === null && r.max === null)) limits[channel] = list;
+  }
+  return { channels: result, limits };
 }
 
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
@@ -389,7 +408,10 @@ export async function loadMenuSnapshot(
       const nameOf = (id: string) => categories.find((category) => category.id === id)?.section;
       const whenSection = nameOf(rule.whenCategoryId);
       const suggestSections = rule.suggestCategoryIds.map(nameOf).filter((name): name is string => Boolean(name));
-      return whenSection && suggestSections.length ? [{ whenSection, suggestSections }] : [];
+      const suggestCategoryIds = rule.suggestCategoryIds.filter((id) => nameOf(id));
+      return whenSection && suggestSections.length
+        ? [{ whenSection, suggestSections, whenCategoryId: rule.whenCategoryId, suggestCategoryIds }]
+        : [];
     }),
   };
 }
@@ -409,16 +431,25 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const entry = await resolveEntry(db, merchant.id, request);
   if (!entry) return null;
   const priceChannel = entry.channels[0] ?? "takeaway";
+  // Prices differ per channel, so each mode the guest can switch to gets its own priced menu.
+  const menuChannels: GuestChannel[] = entry.channels.length ? entry.channels : [priceChannel];
 
   const now = new Date();
-  const [menu, paymentChannels, ordering, brand, store, channelRows] = await Promise.all([
-    loadMenuSnapshot(db, merchant.id, entry.storeId, priceChannel, now),
+  const [menuList, payment, storeState, brand, store, channelRows] = await Promise.all([
+    Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now))),
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel),
     storeOrderingState(db, entry.storeId, now),
     getBrand(db, merchant.id),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
     db.selectFrom("store_channels").select(["channel", "payment_timing"]).where("store_id", "=", entry.storeId).execute(),
   ]);
+  const menu = menuList[0];
+  const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
+  menuChannels.forEach((channel, index) => {
+    menus[serviceModeOf[channel]] = menuList[index];
+  });
+  // No channel this link can order through: the menu is still shown, as an e-menu.
+  const ordering: OrderingState = entry.channels.length ? storeState : { ...storeState, mode: "view_only" };
   // Open bill needs the table's QR; from any other link the guest pays at the counter.
   const guestPayment: Partial<Record<ServiceMode, GuestPayment>> = {};
   for (const channel of entry.channels) {
@@ -447,7 +478,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       currency: "IDR",
       theme,
       serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
-      paymentChannels,
+      paymentChannels: payment.channels,
+      paymentLimits: payment.limits,
       // Online payment still runs the demo until Midtrans is wired in; counter and bill orders are real.
       preview: true,
       guestPayment,
@@ -469,6 +501,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
         : undefined,
     },
     menu,
+    menus,
     entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table },
     ordering,
   };

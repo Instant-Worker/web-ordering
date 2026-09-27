@@ -68,7 +68,14 @@ export function PaySheet({
   const amount = split && amountText ? Math.min(parseRupiah(amountText), outstanding) : outstanding;
   const tendered = method?.type === "cash" ? (tenderedText ? parseRupiah(tenderedText) : amount) : 0;
   const change = method?.type === "cash" ? tendered - amount : 0;
-  const ready = Boolean(method) && amount > 0 && (method?.type === "cash" ? tendered >= amount : reference.trim().length > 0);
+  // The Studio range for this method; the payment that clears the bill may go below the minimum.
+  const rangeProblem =
+    method?.maxAmount != null && amount > method.maxAmount
+      ? `Metode ini maksimal ${rupiah(method.maxAmount)} per pembayaran.`
+      : method?.minAmount != null && amount < method.minAmount && amount !== outstanding
+        ? `Metode ini minimal ${rupiah(method.minAmount)} per pembayaran.`
+        : null;
+  const ready = Boolean(method) && amount > 0 && !rangeProblem && (method?.type === "cash" ? tendered >= amount : reference.trim().length > 0);
 
   async function send(p: Pending) {
     setBusy(true);
@@ -207,6 +214,7 @@ export function PaySheet({
             ))}
           </div>
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}
+          {rangeProblem ? <p className="c-error">{rangeProblem}</p> : null}
           <label className="c-switch">
             <input type="checkbox" checked={split} disabled={retrying} onChange={(e) => setSplit(e.target.checked)} />
             Bagi pembayaran (split bill)
