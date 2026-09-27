@@ -4,16 +4,19 @@
  * event cannot be renamed or given a property without this file, and the docs, changing too.
  *
  * Naming: `<service>.<object>_<past-tense verb>`. Services: order (guest pages), studio (merchant
- * staff), counter (cashier app), crm, pos (ESB and other POS pushes). Ids are uuids; money is
+ * staff), counter (cashier app), crm, pos (ESB and other POS pushes), site (Servana's public site). Ids are uuids; money is
  * integer rupiah. No property may hold a person's name, phone number, email or free text they typed.
  */
 
 import type { PaymentChannel, ServiceMode } from "@/types/ordering";
 
-export type TelemetryService = "order" | "studio" | "counter" | "crm" | "pos" | "platform";
+export type TelemetryService = "order" | "studio" | "counter" | "crm" | "pos" | "site" | "platform";
 
 /** How a guest reached the menu: a table's QR code, or a store link (takeaway QR, plain menu link). */
 export type OrderEntryKind = "table" | "store";
+/** Which WhatsApp button on the public site was pressed. */
+export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations";
+
 /** Where a guest opened a dish from. */
 export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing";
 
@@ -90,6 +93,14 @@ export type EventCatalog = {
   // Servana Order (server)
   "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
   "order.order_refused": { merchant_slug: string; error_code: string };
+
+  // ------------------------------------------------------------------ Public site (browser)
+  /** A WhatsApp button to Servana's sales team was pressed. `placement` names the button. */
+  "site.whatsapp_clicked": { placement: SiteCtaPlacement; locale: string; page: string };
+  /** The demo form opened WhatsApp or email with the request. Nothing the visitor typed is sent. */
+  "site.demo_form_sent": { channel: "whatsapp" | "email"; locale: string; form: "full" | "short"; outlets: string; interest_count: number };
+  /** Send was pressed with a required field empty. */
+  "site.demo_form_blocked": { locale: string; form: "full" | "short" };
 
   // ------------------------------------------------------------------ Servana Studio (server)
   "studio.signed_in": { method: "password" };

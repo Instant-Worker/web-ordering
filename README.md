@@ -33,7 +33,7 @@ This repository starts with product and technical decisions before application c
 
 The first customer-facing preview is implemented at `/order/nostro-cafe`. Guests land on the menu, which covers dine-in or takeaway selection, recommended dishes, one-tap add, "goes well with" suggestions, dish customization, cart review, and the handoff point to Midtrans Snap. Guest copy is in Bahasa Indonesia by default with an English toggle (`src/lib/ordering/copy.ts`).
 
-The public site's copy lives in `src/lib/marketing/content.ts`. It makes no claims without a source: no customer counts, percentages or testimonials. Integrations and Servana Kiosk are marked "Segera" until they ship; flip their `status` there. Demo requests go to `SERVANA_SALES_WHATSAPP` and `SERVANA_SALES_EMAIL`.
+The public site's copy lives in `src/lib/marketing/content.ts`. It makes no claims without a source: no customer counts, percentages or testimonials. Integrations and Servana Kiosk are marked "Segera" until they ship; flip their `status` there. Every page leads to a WhatsApp chat with Servana sales (+62 878-3213-2821, override with `SERVANA_SALES_WHATSAPP`); the demo form writes the request into that chat. Why the page is built this way: `docs/research/LANDING_PAGE_CONVERSION.md`.
 
 The visible menu is marked as fixture data. Replace it with the menu Nostro sets up in Servana Studio and licensed Nostro assets. Payment creation, verified notifications, confirmation, and POS submission remain the next integration milestone.
 

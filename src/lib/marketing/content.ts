@@ -490,6 +490,19 @@ const siteId = {
     home: "Servana, ke beranda",
   },
   status: { available: "Tersedia", soon: "Segera" } satisfies Record<Availability, string>,
+  whatsapp: {
+    cta: "Chat di WhatsApp",
+    float: "Chat dengan Servana di WhatsApp",
+    reassurance: "Ngobrol dulu. Tidak perlu isi formulir.",
+    orForm: "Isi formulir demo",
+    opensNewTab: "(membuka WhatsApp)",
+    message: {
+      home: "Halo Servana, saya ingin tahu bagaimana Servana bisa menambah penjualan restoran saya.",
+      integrations: "Halo Servana, saya ingin tanya soal integrasi Servana dengan sistem restoran saya.",
+      demo: "Halo Servana, saya ingin menjadwalkan demo.",
+      product: (name: string) => `Halo Servana, saya tertarik dengan ${name} untuk restoran saya.`,
+    },
+  },
   home: {
     metaTitle: "Servana: sistem pemesanan yang menaikkan penjualan restoran",
     metaDescription:
@@ -498,7 +511,6 @@ const siteId = {
     title: "Lebih banyak pesanan dari setiap meja.",
     body: "Servana menyatukan menu QR, kiosk, kasir, dan CRM. Tamu memesan sendiri dari ponsel, tiket dapur tercetak otomatis, dan tamu yang pernah datang diajak kembali dengan poin dan voucher.",
     primaryCta: "Jadwalkan demo",
-    secondaryCta: "Lihat produk",
     proof: ["Tanpa unduh aplikasi", "Bahasa Indonesia dan English", "Tiket dapur tercetak otomatis"],
     heroCards: {
       order: "Pesanan baru · Meja 12",
@@ -507,22 +519,27 @@ const siteId = {
       points: "+45 poin",
       member: "Member Gold",
     },
-    salesEyebrow: "Kenapa penjualan naik",
-    salesTitle: "Empat hal yang menambah penjualan restoran",
+    salesEyebrow: "Di mana penjualan bocor",
+    salesTitle: "Empat kebocoran penjualan yang Servana tutup",
+    problemLabel: "Masalahnya",
     sales: [
       {
+        problem: "Jam makan siang, pelayan kewalahan. Tamu menunggu lama untuk memesan, lalu memesan lebih sedikit atau pergi.",
         title: "Tamu tidak menunggu untuk memesan",
         body: "Saat ramai, tamu memindai QR dan memesan sendiri. Pesanan langsung masuk ke kasir dan dapur, dan tamu bisa pesan lagi tanpa memanggil pelayan.",
       },
       {
+        problem: "Pelayan yang sibuk lupa menawarkan minuman, ukuran lebih besar, atau topping.",
         title: "Setiap pesanan bisa bertambah",
         body: "Rekomendasi di atas menu, pilihan tambahan dengan harga yang jelas, dan saran di keranjang menunjukkan menu yang mungkin terlewat.",
       },
       {
+        problem: "Tamu datang sekali, puas, lalu tidak ada cara untuk mengajaknya kembali.",
         title: "Tamu datang lagi",
         body: "Servana CRM mengenali tamu dari nomor ponselnya, memberi poin dan tier, lalu mengirim voucher ke tamu yang lama tidak datang.",
       },
       {
+        problem: "Menu habis baru ketahuan setelah tamu memesan, dan tamu kecewa sebelum makanannya datang.",
         title: "Menu selalu sesuai dapur",
         body: "Menu habis, jam buka, dan harga diubah di Servana Studio dan langsung berlaku di QR, kiosk, dan kasir. Tamu tidak memesan yang tidak tersedia.",
       },
@@ -584,6 +601,18 @@ const siteId = {
     integrationsEyebrow: "Integrasi",
     integrationsTitle: "Bekerja dengan alat yang sudah Anda pakai",
     integrationsCta: "Lihat semua integrasi",
+    startEyebrow: "Cara mulai",
+    startTitle: "Tiga langkah sampai QR pertama di meja",
+    start: [
+      { title: "Chat di WhatsApp", body: "Ceritakan restoran Anda: jumlah toko, cara tamu memesan sekarang, dan POS yang dipakai." },
+      { title: "Lihat demonya", body: "Kami tunjukkan alurnya dari QR di meja sampai tiket di dapur, dan produk mana yang cocok untuk restoran Anda." },
+      { title: "Menu tayang", body: "Unggah foto atau PDF menu ke Servana Studio, periksa drafnya, lalu cetak QR untuk setiap meja." },
+    ],
+    contactEyebrow: "Ngobrol dengan kami",
+    contactTitle: "Ceritakan restoran Anda. Kami tunjukkan di mana pesanan bisa bertambah.",
+    contactBody: "Chat langsung di WhatsApp, atau isi formulir singkat ini dan pesan Anda sudah tertulis saat WhatsApp terbuka.",
+    contactPoints: ["Langsung ke WhatsApp tim Servana", "Tidak perlu membuat akun", "Tanyakan harga untuk jumlah toko Anda"],
+    contactFormTitle: "Atau isi singkat",
     faqEyebrow: "Tanya jawab",
     faqTitle: "Pertanyaan yang sering muncul",
     faq: [
@@ -646,7 +675,7 @@ const siteId = {
     metaDescription: "Ceritakan restoran Anda dan kami tunjukkan Servana dari QR di meja sampai tiket di dapur.",
     eyebrow: "Jadwalkan demo",
     title: "Ceritakan restoran Anda",
-    body: "Isi formulir ini dan kirim lewat WhatsApp atau email. Kami balas untuk mengatur waktu demo.",
+    body: "Isi nama dan nama restoran, lalu tekan kirim. WhatsApp terbuka dengan pesan yang sudah tertulis, dan kami balas untuk mengatur waktu demo.",
     expect: [
       "Alur tamu memesan dari QR sampai tiket dapur tercetak",
       "Cara mengatur menu dan toko di Servana Studio",
@@ -667,7 +696,7 @@ const siteId = {
       optional: "opsional",
       sendWhatsApp: "Kirim lewat WhatsApp",
       sendEmail: "Kirim lewat email",
-      required: "Isi nama, nama restoran, dan kota dulu.",
+      required: "Isi nama dan nama restoran dulu.",
       subject: (restaurant: string) => `Demo Servana untuk ${restaurant}`,
       intro: "Halo Servana, saya ingin menjadwalkan demo.",
       notConfigured: "Kontak penjualan belum diatur di situs ini. Hubungi tim Servana secara langsung.",
@@ -700,6 +729,19 @@ const siteEn: SiteCopy = {
     home: "Servana, go to home page",
   },
   status: { available: "Available", soon: "Coming soon" },
+  whatsapp: {
+    cta: "Chat on WhatsApp",
+    float: "Chat with Servana on WhatsApp",
+    reassurance: "Talk first. No form to fill in.",
+    orForm: "Fill in the demo form",
+    opensNewTab: "(opens WhatsApp)",
+    message: {
+      home: "Hello Servana, I'd like to know how Servana can grow my restaurant's sales.",
+      integrations: "Hello Servana, I have a question about connecting Servana to my restaurant's systems.",
+      demo: "Hello Servana, I'd like to book a demo.",
+      product: (name: string) => `Hello Servana, I'm interested in ${name} for my restaurant.`,
+    },
+  },
   home: {
     metaTitle: "Servana: the ordering system that grows restaurant sales",
     metaDescription:
@@ -708,7 +750,6 @@ const siteEn: SiteCopy = {
     title: "More orders from every table.",
     body: "Servana brings QR menus, kiosks, the counter and CRM together. Guests order from their phones, kitchen tickets print on their own, and guests who visited once are invited back with points and vouchers.",
     primaryCta: "Book a demo",
-    secondaryCta: "See products",
     proof: ["No app to download", "Indonesian and English", "Kitchen tickets print on their own"],
     heroCards: {
       order: "New order · Table 12",
@@ -717,22 +758,27 @@ const siteEn: SiteCopy = {
       points: "+45 points",
       member: "Gold member",
     },
-    salesEyebrow: "Why sales grow",
-    salesTitle: "Four things that add to a restaurant's sales",
+    salesEyebrow: "Where sales leak",
+    salesTitle: "Four sales leaks Servana closes",
+    problemLabel: "The problem",
     sales: [
       {
+        problem: "At lunch the floor staff are stretched. Guests wait to order, then order less or leave.",
         title: "Guests don't wait to order",
         body: "At busy times guests scan the QR code and order for themselves. Orders go straight to the counter and the kitchen, and guests can order again without calling anyone over.",
       },
       {
+        problem: "Busy staff forget to offer a drink, a larger size or a topping.",
         title: "Every order can grow",
         body: "Recommendations at the top of the menu, add-ons with clear prices and suggestions in the cart show dishes guests might have missed.",
       },
       {
+        problem: "A guest comes once, enjoys it, and you have no way to invite them back.",
         title: "Guests come back",
         body: "Servana CRM recognises guests by phone number, gives points and tiers, and sends vouchers to guests who haven't been back in a while.",
       },
       {
+        problem: "A dish turns out to be sold out after the guest has ordered, and they're let down before the food arrives.",
         title: "The menu matches the kitchen",
         body: "Sold-out dishes, opening hours and prices change in Servana Studio and apply at once on QR, kiosks and the counter. Guests don't order what isn't available.",
       },
@@ -794,6 +840,18 @@ const siteEn: SiteCopy = {
     integrationsEyebrow: "Integrations",
     integrationsTitle: "Works with the tools you already use",
     integrationsCta: "See all integrations",
+    startEyebrow: "Getting started",
+    startTitle: "Three steps to the first QR code on a table",
+    start: [
+      { title: "Chat on WhatsApp", body: "Tell us about your restaurant: how many stores, how guests order today, and which POS you use." },
+      { title: "See the demo", body: "We walk you through it, from the QR code on the table to the ticket in the kitchen, and which products suit you." },
+      { title: "Go live", body: "Upload photos or a PDF of your menu to Servana Studio, check the draft, then print a QR code for every table." },
+    ],
+    contactEyebrow: "Talk to us",
+    contactTitle: "Tell us about your restaurant. We'll show you where orders can grow.",
+    contactBody: "Chat on WhatsApp straight away, or fill in this short form and your message is already written when WhatsApp opens.",
+    contactPoints: ["Straight to the Servana team's WhatsApp", "No account needed", "Ask for pricing for your number of stores"],
+    contactFormTitle: "Or fill in a short form",
     faqEyebrow: "FAQ",
     faqTitle: "Common questions",
     faq: [
@@ -856,7 +914,7 @@ const siteEn: SiteCopy = {
     metaDescription: "Tell us about your restaurant and we'll show you Servana, from the QR code on the table to the ticket in the kitchen.",
     eyebrow: "Book a demo",
     title: "Tell us about your restaurant",
-    body: "Fill in this form and send it by WhatsApp or email. We'll reply to set a time.",
+    body: "Fill in your name and restaurant, then press send. WhatsApp opens with your message written out, and we'll reply to set a time.",
     expect: [
       "A guest ordering from the QR code through to the printed kitchen ticket",
       "Setting up the menu and stores in Servana Studio",
@@ -877,7 +935,7 @@ const siteEn: SiteCopy = {
       optional: "optional",
       sendWhatsApp: "Send by WhatsApp",
       sendEmail: "Send by email",
-      required: "Fill in your name, restaurant name and city first.",
+      required: "Fill in your name and restaurant name first.",
       subject: (restaurant: string) => `Servana demo for ${restaurant}`,
       intro: "Hello Servana, I'd like to book a demo.",
       notConfigured: "Sales contact isn't set up on this site yet. Please reach the Servana team directly.",

@@ -2544,3 +2544,305 @@ html:has(.site) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* WhatsApp calls to action (docs/research/LANDING_PAGE_CONVERSION.md). A darker WhatsApp green, so
+   white text keeps AA contrast. */
+
+.site {
+  --site-wa: #157a41;
+  --site-wa-deep: #0e5f31;
+}
+
+.wa-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+.site-button--whatsapp {
+  background: var(--site-wa);
+  color: #fff;
+  box-shadow: 0 10px 24px -12px rgb(21 122 65 / 70%);
+}
+
+.site-button--whatsapp:hover {
+  background: var(--site-wa-deep);
+}
+
+.site-button--whatsapp .wa-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+.site-button--whatsapp:hover svg:last-child {
+  transform: none;
+}
+
+.site-button--large {
+  min-height: 58px;
+  padding: 0 28px;
+  font-size: 1.05rem;
+}
+
+.site-nav__demo {
+  white-space: nowrap;
+}
+
+.hero__reassure {
+  margin-top: -8px !important;
+  color: var(--site-muted);
+  font-size: 0.95rem;
+}
+
+.site-float-wa {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 20px 0 16px;
+  border-radius: 999px;
+  background: var(--site-wa);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 16px 36px -12px rgb(14 95 49 / 60%);
+  animation: motion-pop-in var(--motion-emphasis) var(--ease-pop) both;
+  animation-delay: var(--motion-travel);
+  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard);
+}
+
+.site-float-wa:hover {
+  background: var(--site-wa-deep);
+}
+
+.site-float-wa:active {
+  transform: scale(0.96);
+}
+
+.site-float-wa .wa-glyph {
+  width: 26px;
+  height: 26px;
+}
+
+.site-header[data-open] ~ .site-float-wa {
+  display: none;
+}
+
+.sales-card__problem {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px !important;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fbf0ea;
+  color: #5a2a17 !important;
+  font-size: 0.92rem;
+}
+
+.sales-card__problem span {
+  color: var(--site-tomato-text);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.start-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  counter-reset: step;
+}
+
+.start-steps li {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 28px;
+  border: 1px solid var(--site-line);
+  border-radius: var(--site-radius);
+  background: var(--site-card);
+}
+
+.start-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 50px;
+  right: -21px;
+  width: 22px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--site-green) 0 4px, transparent 4px 8px);
+}
+
+.start-steps__num {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--site-green);
+  color: #fff;
+  font-family: var(--site-font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.start-steps h3 {
+  font-size: 1.25rem;
+}
+
+.start-steps p {
+  color: var(--site-muted);
+}
+
+.start-steps__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 32px;
+  color: var(--site-muted);
+  font-weight: 600;
+}
+
+.contact {
+  padding-block: 32px 96px;
+}
+
+.contact__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  padding: 48px;
+  border-radius: 32px;
+  background:
+    radial-gradient(60% 120% at 100% 0%, color-mix(in srgb, var(--site-saffron) 30%, transparent), transparent 60%),
+    var(--site-green-deep);
+  color: var(--site-cream);
+}
+
+.contact__copy {
+  display: grid;
+  justify-items: start;
+  gap: 18px;
+}
+
+.contact__copy .site-eyebrow {
+  color: var(--site-saffron);
+}
+
+.contact__copy h2 {
+  font-size: clamp(1.8rem, 3.4vw, 2.6rem);
+  font-weight: 800;
+}
+
+.contact__copy > p:not(.site-eyebrow) {
+  color: color-mix(in srgb, var(--site-cream) 84%, transparent);
+  font-size: 1.1rem;
+}
+
+.contact__points {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 6px !important;
+}
+
+.contact__points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.contact__points svg {
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--site-saffron) 30%, transparent);
+  color: var(--site-saffron);
+}
+
+.contact__form {
+  display: grid;
+  gap: 16px;
+  padding: 28px;
+  border-radius: 24px;
+  background: var(--site-card);
+  color: var(--site-ink);
+}
+
+.contact__form h3 {
+  font-size: 1.25rem;
+}
+
+.cta-band__actions {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.site-link--light {
+  color: var(--site-cream) !important;
+}
+
+@media (max-width: 959px) {
+  .start-steps,
+  .contact__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .start-steps li:not(:last-child)::after {
+    display: none;
+  }
+
+  .contact__inner {
+    padding: 32px 24px;
+  }
+
+  .cta-band__actions {
+    justify-items: start;
+  }
+
+  .site-header__actions .site-nav__demo {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .site-float-wa {
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .site-float-wa > span:not(.site-sr-only) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hero__ctas .site-button--whatsapp,
+  .contact__copy .site-button--whatsapp {
+    width: 100%;
+  }
+
+  .contact__form {
+    padding: 22px;
+  }
+
+  .site-footer {
+    padding-bottom: 72px;
+  }
+}

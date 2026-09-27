@@ -7,6 +7,7 @@ import { CtaBand } from "./CtaBand";
 import { IntegrationChip } from "./IntegrationChip";
 import { CounterMock, CrmMock, KioskMock, PhoneShot, StudioMock } from "./Mockups";
 import { ProductIcon } from "./ProductIcon";
+import { WhatsAppButton } from "./SiteContact";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -24,10 +25,11 @@ export function ProductPage({ locale, slug }: { locale: SiteLocale; slug: Produc
   const copy = siteCopy[locale];
   const product = products[locale][slug];
   const other = locale === "id" ? "en" : "id";
+  const waMessage = copy.whatsapp.message.product(product.name);
   const related = integrations.filter((integration) => relevantIntegrations[slug].includes(integration.category));
 
   return (
-    <SiteShell locale={locale} alternate={sitePaths.product(other, slug)}>
+    <SiteShell locale={locale} alternate={sitePaths.product(other, slug)} whatsappMessage={waMessage}>
       <section className={`product-hero product-hero--${slug}`} aria-labelledby="product-title">
         <div className="site-container product-hero__grid">
           <div className="product-hero__copy">
@@ -47,11 +49,21 @@ export function ProductPage({ locale, slug }: { locale: SiteLocale; slug: Produc
               {product.heroBody}
             </p>
             <div className="hero__ctas hero__enter" style={nth(4)}>
-              <Link href={sitePaths.demo(locale)} className="site-button site-button--primary">
+              <WhatsAppButton
+                locale={locale}
+                placement="product_hero"
+                message={waMessage}
+                label={copy.whatsapp.cta}
+                hint={copy.whatsapp.opensNewTab}
+              />
+              <Link href={sitePaths.demo(locale)} className="site-button site-button--ghost">
                 {copy.nav.demo}
                 <ArrowRight aria-hidden="true" />
               </Link>
             </div>
+            <p className="hero__reassure hero__enter" style={nth(5)}>
+              {copy.whatsapp.reassurance}
+            </p>
           </div>
           <div className="product-hero__visual hero__enter" style={nth(3)}>
             <ProductVisual slug={slug} locale={locale} label={product.heroTitle} />
@@ -141,7 +153,7 @@ export function ProductPage({ locale, slug }: { locale: SiteLocale; slug: Produc
         </div>
       </section>
 
-      <CtaBand locale={locale} title={copy.product.ctaTitle(product.name)} />
+      <CtaBand locale={locale} title={copy.product.ctaTitle(product.name)} whatsappMessage={waMessage} />
     </SiteShell>
   );
 }

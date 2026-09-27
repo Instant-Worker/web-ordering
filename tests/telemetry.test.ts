@@ -105,7 +105,7 @@ describe("the event catalogue matches the code and the docs", () => {
   it("documents every event and flag in docs/TELEMETRY.md", async () => {
     const docs = await readFile(path.join(root, "docs/TELEMETRY.md"), "utf8");
     const catalogue = await readFile(path.join(root, "src/lib/telemetry/events.ts"), "utf8");
-    const literal = [...catalogue.matchAll(/^\s+"((?:order|studio|counter|crm|pos)\.[a-z_]+)":/gm)].map((m) => m[1]);
+    const literal = [...catalogue.matchAll(/^\s+"((?:order|studio|counter|crm|pos|site)\.[a-z_]+)":/gm)].map((m) => m[1]);
     const events = [
       ...literal,
       ...STUDIO_ACTIONS.map((a) => `studio.${a}`),
@@ -125,7 +125,7 @@ describe("the event catalogue matches the code and the docs", () => {
     for (const file of files) {
       const text = await readFile(file, "utf8");
       for (const match of text.matchAll(/\btrack(?:Server)?\("([^"]+)"/g)) {
-        expect(serviceOf(match[1] as never), `${file}: ${match[1]}`).toMatch(/^(order|studio|counter|crm|pos)$/);
+        expect(serviceOf(match[1] as never), `${file}: ${match[1]}`).toMatch(/^(order|studio|counter|crm|pos|site)$/);
       }
     }
   });

@@ -3,6 +3,8 @@ import { integrations, products, siteCopy } from "@/lib/marketing/content";
 import {
   cleanDemoRequest,
   demoRequestText,
+  DEFAULT_SALES_WHATSAPP,
+  formatWhatsApp,
   isDemoRequestComplete,
   mailtoLink,
   readSalesContact,
@@ -39,14 +41,20 @@ describe("sales contact", () => {
       email: "halo@servana.test",
     });
     expect(readSalesContact({ SERVANA_SALES_WHATSAPP: "0812", SERVANA_SALES_EMAIL: "not-an-email" })).toEqual({ whatsapp: null, email: null });
-    expect(readSalesContact({})).toEqual({ whatsapp: null, email: null });
+  });
+
+  it("falls back to Servana's sales WhatsApp when none is set", () => {
+    expect(readSalesContact({})).toEqual({ whatsapp: DEFAULT_SALES_WHATSAPP, email: null });
+    expect(DEFAULT_SALES_WHATSAPP).toBe("6287832132821");
+    expect(formatWhatsApp(DEFAULT_SALES_WHATSAPP)).toBe("+62 878-3213-2821");
   });
 });
 
 describe("demo request", () => {
-  it("needs a name, restaurant and city", () => {
+  it("needs only a name and restaurant", () => {
     expect(isDemoRequestComplete(cleanDemoRequest(request))).toBe(true);
-    expect(isDemoRequestComplete(cleanDemoRequest({ ...request, city: "   " }))).toBe(false);
+    expect(isDemoRequestComplete(cleanDemoRequest({ ...request, city: "", outlets: "" }))).toBe(true);
+    expect(isDemoRequestComplete(cleanDemoRequest({ ...request, restaurant: "   " }))).toBe(false);
   });
 
   it("writes one line per filled field and skips empty ones", () => {

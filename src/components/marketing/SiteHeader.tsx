@@ -7,13 +7,15 @@ import { products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { ProductIcon } from "./ProductIcon";
 import { ServanaLogo } from "./ServanaLogo";
+import { WhatsAppButton } from "./SiteContact";
 
 /**
- * The site header: logo, a Products menu, Integrations, FAQ, the language switch and the demo button.
+ * The site header: logo, a Products menu, Integrations, FAQ, the language switch, the demo form and
+ * the WhatsApp button.
  * Under 960px everything folds into one panel behind a menu button. Both menus close on Escape, on a
  * click outside and when a link is followed.
  */
-export function SiteHeader({ locale, alternate }: { locale: SiteLocale; alternate: string }) {
+export function SiteHeader({ locale, alternate, whatsappMessage }: { locale: SiteLocale; alternate: string; whatsappMessage: string }) {
   const copy = siteCopy[locale];
   const list = products[locale];
   const [productsOpen, setProductsOpen] = useState(false);
@@ -113,9 +115,17 @@ export function SiteHeader({ locale, alternate }: { locale: SiteLocale; alternat
               <span aria-hidden="true" className={locale === "id" ? "is-active" : undefined}>ID</span>
               <span aria-hidden="true" className={locale === "en" ? "is-active" : undefined}>EN</span>
             </Link>
-            <Link href={sitePaths.demo(locale)} className="site-button site-button--primary site-button--small" onClick={close}>
+            <Link href={sitePaths.demo(locale)} className="site-nav__link site-nav__demo" onClick={close}>
               {copy.nav.demo}
             </Link>
+            <WhatsAppButton
+              locale={locale}
+              placement="header"
+              message={whatsappMessage}
+              label={copy.whatsapp.cta}
+              hint={copy.whatsapp.opensNewTab}
+              className="site-button site-button--whatsapp site-button--small"
+            />
           </div>
         </nav>
       </div>

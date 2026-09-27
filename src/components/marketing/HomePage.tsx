@@ -3,11 +3,12 @@ import { ArrowRight, Check, ChefHat, Clock, HandCoins, Languages, Palette, Plug,
 import type { CSSProperties } from "react";
 import { integrations, products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
-import { CtaBand } from "./CtaBand";
 import { IntegrationChip } from "./IntegrationChip";
 import { Journey } from "./Journey";
 import { PhoneShot } from "./Mockups";
 import { ProductIcon } from "./ProductIcon";
+import { DemoForm } from "./DemoForm";
+import { WhatsAppButton } from "./SiteContact";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -18,9 +19,10 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];
   const home = copy.home;
   const list = products[locale];
+  const wa = copy.whatsapp;
 
   return (
-    <SiteShell locale={locale} alternate={sitePaths.home(locale === "id" ? "en" : "id")}>
+    <SiteShell locale={locale} alternate={sitePaths.home(locale === "id" ? "en" : "id")} whatsappMessage={wa.message.home}>
       <section className="hero" aria-labelledby="hero-title">
         <div className="site-container hero__grid">
           <div className="hero__copy">
@@ -34,15 +36,16 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
               {home.body}
             </p>
             <div className="hero__ctas hero__enter" style={nth(3)}>
-              <Link href={sitePaths.demo(locale)} className="site-button site-button--primary">
+              <WhatsAppButton locale={locale} placement="hero" message={wa.message.home} label={wa.cta} hint={wa.opensNewTab} />
+              <Link href={sitePaths.demo(locale)} className="site-button site-button--ghost">
                 {home.primaryCta}
                 <ArrowRight aria-hidden="true" />
               </Link>
-              <a href="#produk" className="site-button site-button--ghost">
-                {home.secondaryCta}
-              </a>
             </div>
-            <ul className="hero__proof hero__enter" style={nth(4)}>
+            <p className="hero__reassure hero__enter" style={nth(4)}>
+              {wa.reassurance}
+            </p>
+            <ul className="hero__proof hero__enter" style={nth(5)}>
               {home.proof.map((item) => (
                 <li key={item}>
                   <Check aria-hidden="true" />
@@ -95,6 +98,10 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
               const Icon = salesIcons[i];
               return (
                 <li key={item.title} className="sales-card" data-reveal style={nth(i)}>
+                  <p className="sales-card__problem">
+                    <span>{home.problemLabel}</span>
+                    {item.problem}
+                  </p>
                   <span className="sales-card__icon" aria-hidden="true">
                     <Icon />
                   </span>
@@ -192,6 +199,30 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
         </div>
       </section>
 
+      <section className="site-section" aria-labelledby="start-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.startEyebrow}</p>
+            <h2 id="start-title">{home.startTitle}</h2>
+          </header>
+          <ol className="start-steps">
+            {home.start.map((step, i) => (
+              <li key={step.title} data-reveal style={nth(i)}>
+                <span className="start-steps__num" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="start-steps__cta" data-reveal>
+            <WhatsAppButton locale={locale} placement="start" message={wa.message.home} label={wa.cta} hint={wa.opensNewTab} />
+            <span>{wa.reassurance}</span>
+          </div>
+        </div>
+      </section>
+
       <section className="site-section site-section--tint" id="faq" aria-labelledby="faq-title">
         <div className="site-container faq">
           <header className="site-section__head" data-reveal>
@@ -209,7 +240,28 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
         </div>
       </section>
 
-      <CtaBand locale={locale} title={home.ctaTitle} body={home.ctaBody} />
+      <section className="contact" id="kontak" aria-labelledby="contact-title">
+        <div className="site-container contact__inner" data-reveal>
+          <div className="contact__copy">
+            <p className="site-eyebrow">{home.contactEyebrow}</p>
+            <h2 id="contact-title">{home.contactTitle}</h2>
+            <p>{home.contactBody}</p>
+            <ul className="contact__points">
+              {home.contactPoints.map((point) => (
+                <li key={point}>
+                  <Check aria-hidden="true" />
+                  {point}
+                </li>
+              ))}
+            </ul>
+            <WhatsAppButton locale={locale} placement="contact" message={wa.message.home} label={wa.cta} hint={wa.opensNewTab} className="site-button site-button--whatsapp site-button--large" />
+          </div>
+          <div className="contact__form">
+            <h3>{home.contactFormTitle}</h3>
+            <DemoForm locale={locale} productNames={PRODUCT_SLUGS.map((slug) => list[slug].name)} variant="short" />
+          </div>
+        </div>
+      </section>
     </SiteShell>
   );
 }

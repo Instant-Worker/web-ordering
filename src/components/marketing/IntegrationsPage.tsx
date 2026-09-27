@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { integrations, siteCopy, type IntegrationCategory } from "@/lib/marketing/content";
 import { sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { CtaBand } from "./CtaBand";
+import { WhatsAppButton } from "./SiteContact";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -13,7 +14,7 @@ export function IntegrationsPage({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];
   const page = copy.integrations;
   return (
-    <SiteShell locale={locale} alternate={sitePaths.integrations(locale === "id" ? "en" : "id")}>
+    <SiteShell locale={locale} alternate={sitePaths.integrations(locale === "id" ? "en" : "id")} whatsappMessage={copy.whatsapp.message.integrations}>
       <section className="page-hero" aria-labelledby="integrations-page-title">
         <div className="site-container page-hero__inner">
           <p className="site-eyebrow hero__enter" style={nth(0)}>
@@ -56,14 +57,23 @@ export function IntegrationsPage({ locale }: { locale: SiteLocale }) {
         <div className="site-container site-ask" data-reveal>
           <h2 id="ask-title">{page.askTitle}</h2>
           <p>{page.askBody}</p>
-          <Link href={sitePaths.demo(locale)} className="site-link">
-            {copy.nav.demo}
-            <ArrowRight aria-hidden="true" />
-          </Link>
+          <div className="hero__ctas">
+            <WhatsAppButton
+              locale={locale}
+              placement="integrations"
+              message={copy.whatsapp.message.integrations}
+              label={copy.whatsapp.cta}
+              hint={copy.whatsapp.opensNewTab}
+            />
+            <Link href={sitePaths.demo(locale)} className="site-link">
+              {copy.nav.demo}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </section>
 
-      <CtaBand locale={locale} title={copy.home.ctaTitle} body={copy.home.ctaBody} />
+      <CtaBand locale={locale} title={copy.home.ctaTitle} body={copy.home.ctaBody} whatsappMessage={copy.whatsapp.message.integrations} />
     </SiteShell>
   );
 }

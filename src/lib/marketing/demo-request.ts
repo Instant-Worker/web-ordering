@@ -1,8 +1,12 @@
 /**
  * The demo request a visitor sends from the public site. There is no lead database yet: the form
  * opens WhatsApp or the mail app with the request written out, addressed to the sales contact set in
- * SERVANA_SALES_WHATSAPP and SERVANA_SALES_EMAIL.
+ * SERVANA_SALES_WHATSAPP and SERVANA_SALES_EMAIL. WhatsApp falls back to Servana's sales number.
+ * Most pages are rendered at build time, so set these in the build environment too.
  */
+
+/** Servana's sales WhatsApp, given by the owner on 2026-09-27. SERVANA_SALES_WHATSAPP overrides it. */
+export const DEFAULT_SALES_WHATSAPP = "6287832132821";
 
 export interface DemoRequest {
   name: string;
@@ -23,7 +27,7 @@ export interface SalesContact {
 /** Reads the sales contact from the environment, dropping values that can't be used. */
 export function readSalesContact(env: Record<string, string | undefined> = process.env): SalesContact {
   const digits = (env.SERVANA_SALES_WHATSAPP ?? "").replace(/\D/g, "");
-  const whatsapp = /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
+  const whatsapp = /^[1-9]\d{7,14}$/.test(digits) ? digits : digits ? null : DEFAULT_SALES_WHATSAPP;
   const rawEmail = (env.SERVANA_SALES_EMAIL ?? "").trim();
   const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : null;
   return { whatsapp, email };
@@ -44,7 +48,7 @@ export function cleanDemoRequest(input: DemoRequest): DemoRequest {
 }
 
 export function isDemoRequestComplete(request: DemoRequest) {
-  return Boolean(request.name && request.restaurant && request.city);
+  return Boolean(request.name && request.restaurant);
 }
 
 export interface DemoLabels {
@@ -70,6 +74,15 @@ export function demoRequestText(request: DemoRequest, labels: DemoLabels): strin
     [labels.message, request.message],
   ];
   return [labels.intro, "", ...lines.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`)].join("\n");
+}
+
+/** A WhatsApp number as people read it: +62 878-3213-2821. Non-Indonesian numbers keep one group. */
+export function formatWhatsApp(digits: string): string {
+  if (digits.startsWith("62") && digits.length >= 11) {
+    const national = digits.slice(2);
+    return `+62 ${national.slice(0, 3)}-${national.slice(3, 7)}-${national.slice(7)}`;
+  }
+  return `+${digits}`;
 }
 
 export function whatsappLink(number: string, text: string) {

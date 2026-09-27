@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
+import { formatWhatsApp, readSalesContact, whatsappLink } from "@/lib/marketing/demo-request";
 import { Reveal } from "./Reveal";
+import { SiteContactProvider, WhatsAppButton } from "./SiteContact";
 import { ServanaLogo } from "./ServanaLogo";
 import { SiteHeader } from "./SiteHeader";
 import "@/app/marketing.css";
@@ -9,27 +11,49 @@ import "@/app/marketing.css";
 /**
  * Frame for every page of Servana's public site. The root layout declares `lang="en"` for the whole
  * app, so the site wrapper carries the page's own language for screen readers and translation tools.
- * `alternate` is the same page in the other language, for the language switch.
+ * `alternate` is the same page in the other language, for the language switch. `whatsappMessage` is
+ * what the floating WhatsApp button has already typed for the visitor on this page.
  */
-export function SiteShell({ locale, alternate, children }: { locale: SiteLocale; alternate: string; children: React.ReactNode }) {
+export function SiteShell({
+  locale,
+  alternate,
+  whatsappMessage,
+  children,
+}: {
+  locale: SiteLocale;
+  alternate: string;
+  whatsappMessage: string;
+  children: React.ReactNode;
+}) {
   const copy = siteCopy[locale];
   return (
-    <div className="site" lang={copy.htmlLang}>
-      <a href="#isi" className="site-skip">
-        {copy.skipToContent}
-      </a>
-      <SiteHeader locale={locale} alternate={alternate} />
-      <main id="isi" tabIndex={-1}>
-        {children}
-      </main>
-      <SiteFooter locale={locale} />
-      <Reveal />
-    </div>
+    <SiteContactProvider contact={readSalesContact()}>
+      <div className="site" lang={copy.htmlLang}>
+        <a href="#isi" className="site-skip">
+          {copy.skipToContent}
+        </a>
+        <SiteHeader locale={locale} alternate={alternate} whatsappMessage={whatsappMessage} />
+        <main id="isi" tabIndex={-1}>
+          {children}
+        </main>
+        <SiteFooter locale={locale} />
+        <WhatsAppButton
+          locale={locale}
+          placement="float"
+          message={whatsappMessage}
+          label={copy.whatsapp.cta}
+          hint={copy.whatsapp.opensNewTab}
+          className="site-float-wa"
+        />
+        <Reveal />
+      </div>
+    </SiteContactProvider>
   );
 }
 
 function SiteFooter({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];
+  const { whatsapp } = readSalesContact();
   return (
     <footer className="site-footer">
       <div className="site-container site-footer__grid">
@@ -59,6 +83,13 @@ function SiteFooter({ locale }: { locale: SiteLocale }) {
             <li>
               <Link href={sitePaths.demo(locale)}>{copy.nav.demo}</Link>
             </li>
+            {whatsapp ? (
+              <li>
+                <a href={whatsappLink(whatsapp, copy.whatsapp.message.home)} target="_blank" rel="noopener noreferrer">
+                  WhatsApp {formatWhatsApp(whatsapp)}
+                </a>
+              </li>
+            ) : null}
             <li>
               <Link href="/admin/login">{copy.footer.staffLogin}</Link>
             </li>

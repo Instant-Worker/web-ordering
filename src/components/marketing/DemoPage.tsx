@@ -1,18 +1,17 @@
 import { Check } from "lucide-react";
 import type { CSSProperties } from "react";
 import { products, siteCopy } from "@/lib/marketing/content";
-import type { SalesContact } from "@/lib/marketing/demo-request";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { DemoForm } from "./DemoForm";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
 
-export function DemoPage({ locale, contact }: { locale: SiteLocale; contact: SalesContact }) {
+export function DemoPage({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];
   const page = copy.demo;
   return (
-    <SiteShell locale={locale} alternate={sitePaths.demo(locale === "id" ? "en" : "id")}>
+    <SiteShell locale={locale} alternate={sitePaths.demo(locale === "id" ? "en" : "id")} whatsappMessage={copy.whatsapp.message.demo}>
       <section className="demo" aria-labelledby="demo-title">
         <div className="site-container demo__grid">
           <div className="demo__intro">
@@ -38,7 +37,7 @@ export function DemoPage({ locale, contact }: { locale: SiteLocale; contact: Sal
             </ul>
           </div>
           <div className="demo__card hero__enter" style={nth(2)}>
-            <DemoForm locale={locale} productNames={PRODUCT_SLUGS.map((slug) => products[locale][slug].name)} contact={contact} />
+            <DemoForm locale={locale} productNames={PRODUCT_SLUGS.map((slug) => products[locale][slug].name)} />
           </div>
         </div>
       </section>

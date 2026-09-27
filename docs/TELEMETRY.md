@@ -97,6 +97,16 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
 
+## Public site (browser)
+
+Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) tag events with `service: site`. Nothing a visitor types in the demo form is sent; the request itself goes to WhatsApp or email from the visitor's device.
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `site.whatsapp_clicked` | `placement` (`header`, `hero`, `float`, `start`, `contact`, `cta_band`, `product_hero`, `integrations`), `locale`, `page` (path) | A WhatsApp button to Servana's sales team is pressed. |
+| `site.demo_form_sent` | `channel` (`whatsapp`, `email`), `locale`, `form` (`full`, `short`), `outlets` (the chosen range), `interest_count` | The demo form opens WhatsApp or email with the request. |
+| `site.demo_form_blocked` | `locale`, `form` | Send is pressed with the name or restaurant empty. |
+
 ## Servana Studio (server)
 
 | Event | Properties | When |
