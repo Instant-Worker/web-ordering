@@ -96,6 +96,7 @@ Writes (each is a command; the command type is what a sync push uses):
   "tableSessionId": "uuid, dine in on a table's bill only",
   "guestCount": 3,
   "customerName": "Sari",
+  "customerPhone": "0812 3456 7890",
   "notes": "text",
   "items": [
     {
@@ -114,7 +115,7 @@ Writes (each is a command; the command type is what a sync push uses):
 }
 ```
 
-An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device.
+`customerPhone` is optional. It is stored in E.164 (`+6281234567890`), and CRM credits the order's points to the member with that number. A value that is not a phone number is `invalid_input`. An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device.
 
 ### Payments and split bill
 

@@ -49,7 +49,7 @@ interface OrderContextValue {
   /** The order the server saved in this visit, shown on the status page. */
   placedOrder: PlacedOrder | null;
   /** Sends the cart as a real order. Repeating it for the same cart never orders twice. */
-  placeOrder: (input: { customerName: string; expectedGrandTotal: number }) => Promise<OrderResult<PlacedOrder>>;
+  placeOrder: (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => Promise<OrderResult<PlacedOrder>>;
   clearPlacedOrder: () => void;
 }
 
@@ -235,7 +235,7 @@ export function OrderProvider({
   // One idempotency key per cart: a retry after a dropped connection reuses it, a changed cart gets a new one.
   const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
-  const placeOrder = useCallback(async (input: { customerName: string; expectedGrandTotal: number }) => {
+  const placeOrder = useCallback(async (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => {
     const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
     if (!serviceMode) return { ok: false as const, error: { code: "channel_unavailable", message: "" } };
     const signature = cartSignature(serviceMode, cart.lines);
@@ -245,6 +245,7 @@ export function OrderProvider({
       serviceMode,
       lines: cart.lines,
       customerName: input.customerName,
+      customerPhone: input.customerPhone,
       expectedGrandTotal: input.expectedGrandTotal,
     });
     if (result.ok) {

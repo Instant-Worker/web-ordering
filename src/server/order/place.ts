@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
 import { loadCatalog, type Catalog } from "@/server/counter/catalog";
 import { businessDate, loadStoreRuntime } from "@/server/counter/context";
@@ -93,12 +94,14 @@ export interface GuestOrderInput {
   channel: GuestChannel;
   items: GuestItemInput[];
   customerName: string | null;
+  /** E.164, when the guest gave a number to collect points with (CRM finds the member by it). */
+  customerPhone: string | null;
   notes: string | null;
   /** The total the guest saw; a different server total is refused so nobody is charged a surprise. */
   expectedGrandTotal: number;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: 50, optionQty: 10, depth: 4, note: 140, name: 40, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: 50, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
 
@@ -115,6 +118,14 @@ function optionalText(value: unknown, field: string, max: number): string | null
   if (!text) return null;
   if (text.length > max) throw invalid(`${field} maksimal ${max} karakter.`, field);
   return text;
+}
+
+function optionalPhone(value: unknown): string | null {
+  const text = optionalText(value, "customerPhone", GUEST_LIMITS.phone);
+  if (text === null) return null;
+  const phone = normalizePhone(text);
+  if (!phone) throw invalid("Nomor HP tidak valid.", "customerPhone");
+  return phone;
 }
 
 /** Runs one of Counter's parsers and reports its failure as a guest input error. */
@@ -158,6 +169,7 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     channel,
     items,
     customerName: optionalText(raw.customerName, "customerName", GUEST_LIMITS.name),
+    customerPhone: optionalPhone(raw.customerPhone),
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
     expectedGrandTotal: parse(int({ min: 0 }), raw.expectedGrandTotal, "expectedGrandTotal"),
   };
@@ -561,6 +573,7 @@ export async function placeGuestOrder(
           order_no: number.orderNo,
           queue_number: number.queueNumber,
           customer_name: input.customerName,
+          customer_phone: input.customerPhone,
           notes: input.notes,
           subtotal: totals.subtotal,
           discount_total: totals.discountTotal,
