@@ -519,10 +519,8 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
       .where("order_id", "=", orderId)
       .execute(),
   ]);
-  // Orders are written with their rounding; only a row inserted some other way lacks it.
-  const rounding =
-    (order.rounding_mode as TotalRounding | null) ??
-    (await loadStorePricing(db, order.merchant_id, order.store_id, order.channel)).rounding;
+  // Every order carries the rounding it was sold with (NOT NULL, filled on insert by migration 0021).
+  const rounding = order.rounding_mode as TotalRounding;
 
   const totals = computeOrderTotals({
     lines: lines.map((line) => ({ lineTotal: Number(line.line_total), taxCategoryId: line.tax_category_id_snapshot })),

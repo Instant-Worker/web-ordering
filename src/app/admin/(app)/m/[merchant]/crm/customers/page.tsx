@@ -53,7 +53,7 @@ export default async function CustomersPage({
           <h1>Pelanggan</h1>
           <p className="admin-muted">
             {formatNumber(result.total)} pelanggan{query.q ? ` cocok dengan "${query.q}"` : ""}.
-            {storeScope && " Hanya pelanggan yang pernah order di toko yang Anda kelola."}
+            {storeScope && " Hanya pelanggan yang pernah order di toko yang Anda kelola. Order, total belanja, dan poin mereka dihitung dari semua toko."}
           </p>
         </div>
       </header>

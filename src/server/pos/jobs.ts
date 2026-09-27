@@ -266,6 +266,8 @@ export async function runOrderPushJob(
         last_error: null,
       })
       .where("id", "=", job.id)
+      // A job marked dead meanwhile (a duplicate of another live push) stays dead; the POS has the order either way.
+      .where("status", "!=", "dead")
       .execute();
     await setOrderStatus(db, job.entity_id, ["placed", "pos_failed"], "sent_to_pos", `${adapter.provider} ${receipt.posOrderId}`);
     trackServer("pos.order_pushed", { order_id: job.entity_id, provider: adapter.provider, attempt: job.attempts }, systemActor("pos"));
@@ -274,7 +276,7 @@ export async function runOrderPushJob(
     // An unexpected error (database, bug) is retried; only a PosError can say a retry is pointless.
     const retryable = error instanceof PosError ? error.retryable : true;
     const dead = !retryable || job.attempts >= MAX_ATTEMPTS;
-    await db
+    const failed = await db
       .updateTable("integration_jobs")
       .set({
         status: dead ? "dead" : "failed",
@@ -285,7 +287,10 @@ export async function runOrderPushJob(
         last_error: (error as Error).message,
       })
       .where("id", "=", job.id)
-      .execute();
+      .where("status", "!=", "dead")
+      .executeTakeFirst();
+    // A job marked dead meanwhile is a duplicate: the live job for this order decides its fate.
+    if (Number(failed.numUpdatedRows) === 0) return "skipped";
     if (dead) await setOrderStatus(db, job.entity_id, ["placed"], "pos_failed", (error as Error).message);
     trackServer(
       "pos.order_push_failed",

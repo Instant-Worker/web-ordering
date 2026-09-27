@@ -20,6 +20,11 @@ USING crm_customers c
 WHERE c.id = m.customer_id
   AND c.merchant_id <> m.merchant_id;
 
+-- The segment list shows member_count straight from the column, so recount what is left.
+UPDATE crm_segments s
+SET member_count = (SELECT count(*) FROM crm_segment_members m WHERE m.segment_id = s.id)
+WHERE member_count <> (SELECT count(*) FROM crm_segment_members m WHERE m.segment_id = s.id);
+
 ALTER TABLE crm_segment_members ALTER COLUMN merchant_id SET NOT NULL;
 
 -- crm_segments and crm_customers already have UNIQUE (merchant_id, id) from 0020.
@@ -167,14 +172,36 @@ BEGIN
 END $$;
 
 -- Printer names review follow-up (PR #36). A kitchen ticket names its station by the printer's name,
--- so two active printers in one store may not share a name. Existing duplicates get a number.
-UPDATE printers p
-SET name = p.name || ' ' || d.n
-FROM (
-  SELECT id, row_number() OVER (PARTITION BY store_id, lower(btrim(name)) ORDER BY id) AS n
-  FROM printers WHERE is_active
-) d
-WHERE p.id = d.id AND d.n > 1;
+-- so two active printers in one store may not share a name. Existing duplicates keep the trimmed
+-- name plus the lowest number that is still free in that store ("Dapur", "dapur", "Dapur 2" become
+-- "Dapur", "dapur 3", "Dapur 2"), checked against the names as they are at that moment.
+DO $$
+DECLARE
+  r record;
+  k int;
+  candidate text;
+BEGIN
+  FOR r IN
+    SELECT d.id, d.store_id, btrim(d.name) AS base
+    FROM (
+      SELECT id, store_id, name, row_number() OVER (PARTITION BY store_id, lower(btrim(name)) ORDER BY id) AS n
+      FROM printers WHERE is_active
+    ) d
+    WHERE d.n > 1
+    ORDER BY d.store_id, d.id
+  LOOP
+    k := 2;
+    LOOP
+      candidate := r.base || ' ' || k;
+      EXIT WHEN NOT EXISTS (
+        SELECT 1 FROM printers
+        WHERE store_id = r.store_id AND is_active AND id <> r.id AND lower(btrim(name)) = lower(candidate)
+      );
+      k := k + 1;
+    END LOOP;
+    UPDATE printers SET name = candidate WHERE id = r.id;
+  END LOOP;
+END $$;
 CREATE UNIQUE INDEX printers_active_name_uq ON printers (store_id, lower(btrim(name))) WHERE is_active;
 
 -- Counter API review follow-ups (PR #21)
@@ -225,6 +252,57 @@ UPDATE order_items oi
 SET tax_category_id_snapshot = d.tax_category_id
 FROM dishes d
 WHERE d.id = oi.dish_id;
+
+-- The version still serving traffic during a rolling update (and after a rollback) inserts orders,
+-- order_charges and order_items without these columns (ADR-031). These triggers fill a missing value
+-- on insert the same way the backfill above does, so those inserts keep working and every row has
+-- its snapshot. Rows written by this version already carry them, so the triggers do not fire.
+CREATE FUNCTION order_charges_fill_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  cr record;
+BEGIN
+  SELECT code, fixed_amount, exempt_tax_category_ids, rounding INTO cr
+  FROM charge_rules WHERE id = NEW.charge_rule_id;
+  NEW.code := coalesce(NEW.code, cr.code, NEW.name);
+  IF NEW.rate IS NULL AND NEW.fixed_amount IS NULL THEN
+    NEW.fixed_amount := coalesce(cr.fixed_amount, NEW.amount);
+  END IF;
+  NEW.exempt_tax_category_ids := coalesce(NEW.exempt_tax_category_ids, cr.exempt_tax_category_ids);
+  NEW.rounding := coalesce(NEW.rounding, cr.rounding, 'round');
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER order_charges_fill_snapshot BEFORE INSERT ON order_charges
+  FOR EACH ROW WHEN (NEW.code IS NULL OR NEW.rounding IS NULL OR (NEW.rate IS NULL AND NEW.fixed_amount IS NULL))
+  EXECUTE FUNCTION order_charges_fill_snapshot();
+
+CREATE FUNCTION orders_fill_rounding_mode() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.rounding_mode := coalesce(
+    (SELECT mode FROM merchant_rounding r WHERE r.merchant_id = NEW.merchant_id AND r.store_id = NEW.store_id LIMIT 1),
+    (SELECT mode FROM merchant_rounding r WHERE r.merchant_id = NEW.merchant_id AND r.store_id IS NULL LIMIT 1),
+    'none'
+  );
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER orders_fill_rounding_mode BEFORE INSERT ON orders
+  FOR EACH ROW WHEN (NEW.rounding_mode IS NULL)
+  EXECUTE FUNCTION orders_fill_rounding_mode();
+
+-- With the trigger in place no order is left without its rounding, so a reprice never falls back to
+-- the store's live setting.
+ALTER TABLE orders ALTER COLUMN rounding_mode SET NOT NULL;
+
+CREATE FUNCTION order_items_fill_tax_category() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.tax_category_id_snapshot := (SELECT tax_category_id FROM dishes WHERE id = NEW.dish_id);
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER order_items_fill_tax_category BEFORE INSERT ON order_items
+  FOR EACH ROW WHEN (NEW.tax_category_id_snapshot IS NULL AND NEW.dish_id IS NOT NULL)
+  EXECUTE FUNCTION order_items_fill_tax_category();
 
 -- One live ESB order push per order (review follow-up on PR #16, deferred from 0019). A second worker
 -- that queues the same push at the same moment hits this index instead of adding a duplicate job.

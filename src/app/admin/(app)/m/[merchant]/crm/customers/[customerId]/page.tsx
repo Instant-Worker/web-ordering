@@ -135,19 +135,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           </dd>
         </div>
         <div>
-          <dt>Order selesai</dt>
+          <dt>Order selesai{storeScope ? " (semua toko)" : ""}</dt>
           <dd>
             <CountUp value={customer.orderCount} />
           </dd>
         </div>
         <div>
-          <dt>Total belanja</dt>
+          <dt>Total belanja{storeScope ? " (semua toko)" : ""}</dt>
           <dd>
             <CountUp value={customer.totalSpent} format="rupiah" />
           </dd>
         </div>
         <div>
-          <dt>Terakhir order</dt>
+          <dt>Terakhir order{storeScope ? " (semua toko)" : ""}</dt>
           <dd>{formatAgo(customer.lastOrderAt)}</dd>
         </div>
         <div>

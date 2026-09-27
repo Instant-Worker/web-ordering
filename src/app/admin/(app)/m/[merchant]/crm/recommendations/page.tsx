@@ -180,7 +180,7 @@ export default async function RecommendationsPage({ params }: { params: Promise<
             habis tidak pernah disarankan.
           </p>
           {storeScope && (
-            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Aturan berlaku untuk semua toko, jadi hanya bisa dilihat. Angkanya dari toko Anda.</p>
+            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Aturan berlaku untuk semua toko, jadi hanya bisa dilihat. Angka performa dari toko Anda, sedangkan pasangan menu dihitung dari semua toko.</p>
           )}
         </div>
       </header>
@@ -276,7 +276,7 @@ export default async function RecommendationsPage({ params }: { params: Promise<
       <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
         <header>
           <h2>Sering dibeli bareng</h2>
-          <span className="admin-muted">bahan untuk aturan paket dan cross-sell</span>
+          <span className="admin-muted">bahan untuk aturan paket dan cross-sell{storeScope ? ", dari order semua toko" : ""}</span>
         </header>
         {pairs.length === 0 ? (
           <p className="admin-muted">Muncul setelah ada cukup order dengan lebih dari satu menu. Dihitung ulang tiap malam.</p>

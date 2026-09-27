@@ -1061,7 +1061,7 @@ export interface Orders {
   placed_at: Generated<Timestamp>;
   queue_number: string | null;
   rounding_amount: Generated<Int8>;
-  rounding_mode: string | null;
+  rounding_mode: string;
   scheduled_at: Timestamp | null;
   shift_id: string | null;
   source: Generated<string>;
