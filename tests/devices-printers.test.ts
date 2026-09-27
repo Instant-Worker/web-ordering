@@ -155,12 +155,15 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
     expect(result.pairingCode).toMatch(/^[A-Z0-9]{8}$/);
     expect(await auditCount("ordering_devices")).toBe(before + 1);
 
-    const [listed] = await devices.listStoreDevices(db, owner.merchantId, null, tebet);
+    const manage = { withPairingCodes: true };
+    const [listed] = await devices.listStoreDevices(db, owner.merchantId, null, tebet, new Date(), manage);
     expect(listed).toMatchObject({ id: kasir, code: "KASIR-1", name: "Kasir depan", status: "pending", pairingCode: result.pairingCode, allowedChannels: null });
+    // Staff who may only read the store see the device but not its code.
+    expect((await devices.listStoreDevices(db, owner.merchantId, null, tebet))[0]).toMatchObject({ status: "pending", pairingCode: null });
 
     // An expired code is not shown any more.
     const later = new Date(Date.now() + counterAuth.PAIRING_TTL_MS + 60_000);
-    expect((await devices.listStoreDevices(db, owner.merchantId, null, tebet, later))[0].pairingCode).toBeNull();
+    expect((await devices.listStoreDevices(db, owner.merchantId, null, tebet, later, manage))[0].pairingCode).toBeNull();
 
     const paired = await counterAuth.pairDevice(db, { pairingCode: result.pairingCode, appVersion: "1.4.0" });
     kasirToken = paired.deviceToken;
@@ -219,7 +222,7 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
   it("re-pairing a replaced tablet signs out the old one and shows a new code", async () => {
     const { pairingCode } = await devices.repairDevice(db, owner, kasir);
     await expect(counterAuth.authenticateDevice(db, kasirToken)).rejects.toThrow();
-    const listed = (await devices.listStoreDevices(db, owner.merchantId, null, tebet)).find((d) => d.id === kasir)!;
+    const listed = (await devices.listStoreDevices(db, owner.merchantId, null, tebet, new Date(), { withPairingCodes: true })).find((d) => d.id === kasir)!;
     expect(listed).toMatchObject({ status: "pending", pairingCode });
     // A device that never paired comes back as pending, not active.
     await devices.setDeviceEnabled(db, owner, kasir, false);
@@ -292,6 +295,18 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
     // Clearing the routes makes it the default kitchen printer.
     await devices.setPrinterRoutes(db, owner, tebet, kitchen, [], []);
     expect((await devices.listStorePrinters(db, owner.merchantId, null, tebet)).find((p) => p.id === kitchen)!.routes).toEqual({ categoryIds: [], dishIds: [] });
+  });
+
+  it("refuses a second active printer with the same name in a store, since tickets name their station by it", async () => {
+    const lan = { role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.61", deviceId: "" };
+    await expect(devices.savePrinter(db, owner, parsePrinterInput(printer({ storeId: tebet, name: " dapur PANAS ", ...lan })))).rejects.toThrow(
+      /sudah dipakai di toko ini/,
+    );
+    // Saving the printer itself again under its own name is fine.
+    await devices.savePrinter(db, owner, parsePrinterInput(printer({ storeId: tebet, id: kitchen, name: "Dapur panas", ...lan, address: "192.168.1.60" })));
+    await expect(
+      db.insertInto("printers").values({ store_id: tebet, name: "DAPUR PANAS", role: "kitchen", connection: "lan", address: "192.168.1.62" }).execute(),
+    ).rejects.toThrow(/printers_active_name_uq/);
   });
 
   it("drops a printer's routes when it stops being a kitchen printer", async () => {

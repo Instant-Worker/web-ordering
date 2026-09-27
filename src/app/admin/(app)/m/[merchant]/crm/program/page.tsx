@@ -12,10 +12,11 @@ export const metadata = { title: "Poin dan tier · Servana Studio" };
 
 export default async function ProgramPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const [program, tiers] = await Promise.all([ensureProgram(crm, access.merchantId), listTiers(crm, access.merchantId)]);
-  const canWrite = hasPermission(access, "crm.write");
+  // Points and tiers apply at every store, so staff limited to some stores only view them.
+  const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const example = 75_000;
   const rows = [...tiers.map((t) => ({ ...t, isNew: false })), { id: "", name: "", rank: tiers.length, minSpend: 0, earnMultiplier: 1, benefits: null, color: "#6b5ca5", isNew: true }];
 
@@ -28,6 +29,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             Belanja {formatIdr(example)} memberi {formatNumber(pointsForSpend(example, program.spendPerPoint))} poin, senilai{" "}
             {formatIdr(pointsForSpend(example, program.spendPerPoint) * program.pointValue)} saat ditukar.
           </p>
+          {storeScope && <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Poin dan tier berlaku untuk semua toko, jadi hanya bisa dilihat.</p>}
         </div>
         <span className="crm-status" data-tone={program.isActive ? "good" : "warn"}>
           {program.isActive ? "Program aktif" : "Program berhenti"}

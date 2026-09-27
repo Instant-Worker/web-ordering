@@ -7,11 +7,12 @@ import {
   type AppliedCharge,
   type ChargeRuleInput,
   type OrderTotals,
+  type TotalRounding,
 } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
-import { businessDate, loadStoreRuntime, requireOpenShift, type CounterContext, type StoreRuntime } from "./context";
+import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
 import { recordSaleStock, returnVoidedStock } from "./stock";
 
@@ -54,6 +55,7 @@ export interface DiscountInput {
 
 export interface OfflineTotalsInput {
   orderSeq: number;
+  /** What the device worked out. The server prices the charges with the store's own rules. */
   charges: {
     ruleId?: string;
     type: string;
@@ -84,6 +86,8 @@ export interface CreateOrderInput {
   /** The total the cashier saw; a different server total is refused so nobody is charged a surprise. */
   expectedGrandTotal?: number;
   offline?: OfflineTotalsInput;
+  /** The shift the sale was made in. Offline it may have been closed before the sale reached the server. */
+  shiftId?: string;
 }
 
 export interface OrderLine {
@@ -245,33 +249,37 @@ function discountAmount(discount: DiscountInput, subtotal: number): number {
   return discount.amount ?? 0;
 }
 
-/** Checks the device's offline totals add up, so a corrupt payload cannot record a wrong sale. */
-function offlineTotals(lines: readonly OrderLine[], discount: number, offline: OfflineTotalsInput): OrderTotals {
-  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
-  const discountTotal = Math.min(discount, subtotal);
-  const charges: AppliedCharge[] = offline.charges.map((charge) => ({
-    ruleId: charge.ruleId ?? null,
-    type: charge.type,
-    code: charge.code,
-    name: charge.name,
-    sequence: charge.sequence,
-    base: charge.base,
-    rate: charge.rate ?? null,
-    baseAmount: charge.baseAmount,
-    amount: charge.amount,
-    isInclusive: charge.isInclusive,
-  }));
-  const chargeTotal = charges.filter((charge) => !charge.isInclusive).reduce((sum, charge) => sum + charge.amount, 0);
-  if (Math.abs(offline.roundingAmount) > 1000 || subtotal - discountTotal + chargeTotal + offline.roundingAmount !== offline.grandTotal) {
-    throw new CounterError("unprocessable", "Total pesanan offline tidak cocok dengan item, diskon dan biayanya.", {
-      subtotal,
-      discountTotal,
-      chargeTotal,
-      roundingAmount: offline.roundingAmount,
-      grandTotal: offline.grandTotal,
+/**
+ * The totals of an offline order: the prices the device charged (the guest already paid them), with
+ * charges and rounding from the store's own rules for the channel, not the ones the device sent. When
+ * the device's total differs from that, the order is refused and kept in the sync rejects for staff,
+ * so a wrong or tampered charge is never recorded as the sale.
+ */
+function offlineTotals(
+  lines: readonly OrderLine[],
+  discount: number,
+  offline: OfflineTotalsInput,
+  pricing: { rules: ChargeRuleInput[]; rounding: TotalRounding },
+): OrderTotals {
+  const totals = computeOrderTotals({
+    lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId })),
+    discount,
+    rules: pricing.rules,
+    rounding: pricing.rounding,
+  });
+  if (totals.grandTotal !== offline.grandTotal) {
+    throw new CounterError("unprocessable", "Total pesanan offline tidak cocok dengan item, diskon dan biaya toko.", {
+      reason: "offline_total_mismatch",
+      deviceGrandTotal: offline.grandTotal,
+      deviceCharges: offline.charges.map((charge) => ({ code: charge.code, amount: charge.amount })),
+      subtotal: totals.subtotal,
+      discountTotal: totals.discountTotal,
+      charges: totals.charges.map((charge) => ({ code: charge.code, amount: charge.amount })),
+      roundingAmount: totals.roundingAmount,
+      grandTotal: totals.grandTotal,
     });
   }
-  return { subtotal, discountTotal, charges, chargeTotal, roundingAmount: offline.roundingAmount, grandTotal: offline.grandTotal };
+  return totals;
 }
 
 export async function nextOrderNumber(db: Kysely<DB>, storeId: string, runtime: StoreRuntime, date: string) {
@@ -307,7 +315,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     throw new CounterError("conflict", "Id pesanan sudah dipakai.", { orderId: input.id });
   }
   await checkChannel(ctx, input.channel);
-  const shift = await requireOpenShift(ctx);
+  const shift = await requireShift(ctx, input.shiftId);
 
   let tableId: string | null = null;
   if (input.tableSessionId) {
@@ -351,7 +359,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     rules: pricing.rules,
     rounding: pricing.rounding,
   });
-  const totals = input.offline ? offlineTotals(lines, discount, input.offline) : serverTotals;
+  const totals = input.offline ? offlineTotals(lines, discount, input.offline, pricing) : serverTotals;
   if (!input.offline && input.expectedGrandTotal !== undefined && input.expectedGrandTotal !== totals.grandTotal) {
     throw new CounterError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum menyimpan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -385,6 +393,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       discount_total: totals.discountTotal,
       charge_total: totals.chargeTotal,
       rounding_amount: totals.roundingAmount,
+      rounding_mode: totals.roundingMode,
       grand_total: totals.grandTotal,
       status: "placed",
       payment_status: input.tableSessionId ? "on_bill" : "pay_at_counter",
@@ -423,6 +432,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
         line_total: line.lineTotal,
         note: line.note,
         sort_order: line.sortOrder,
+        tax_category_id_snapshot: line.taxCategoryId,
       })),
     )
     .execute()
@@ -474,53 +484,61 @@ async function insertCharges(db: Kysely<DB>, orderId: string, charges: readonly 
         base_amount: charge.baseAmount,
         amount: charge.amount,
         is_inclusive: charge.isInclusive,
+        code: charge.code,
+        fixed_amount: charge.fixedAmount,
+        exempt_tax_category_ids: charge.exemptTaxCategoryIds ? [...charge.exemptTaxCategoryIds] : null,
+        rounding: charge.rounding,
       })),
     )
     .execute();
 }
 
 /**
- * Prices an existing order again after a void or a discount, from its own lines and the charges it
- * was created with (their rate and sequence are kept on the order, so a later config change does not
- * reach back into it).
+ * Prices an existing order again after a void or a discount, from what it was sold with: its lines
+ * and their tax category at the time, the charges with the rule values stored on each, and the total
+ * rounding stored on the order. Nothing is read from the live config, so editing a charge rule, the
+ * rounding or a dish later does not reach back into an old order.
  */
 export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<void> {
-  const order = await db.selectFrom("orders").select(["merchant_id", "store_id"]).where("id", "=", orderId).executeTakeFirstOrThrow();
-  const [lines, discounts, charges, pricing] = await Promise.all([
+  const order = await db
+    .selectFrom("orders")
+    .select(["merchant_id", "store_id", "channel", "rounding_mode"])
+    .where("id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  const [lines, discounts, charges] = await Promise.all([
     db
-      .selectFrom("order_items as oi")
-      .innerJoin("dishes as d", "d.id", "oi.dish_id")
-      .select(["oi.line_total", "d.tax_category_id"])
-      .where("oi.order_id", "=", orderId)
-      .where("oi.voided_at", "is", null)
+      .selectFrom("order_items")
+      .select(["line_total", "tax_category_id_snapshot"])
+      .where("order_id", "=", orderId)
+      .where("voided_at", "is", null)
       .execute(),
     db.selectFrom("order_discounts").select("amount").where("order_id", "=", orderId).execute(),
     db
-      .selectFrom("order_charges as c")
-      .leftJoin("charge_rules as r", "r.id", "c.charge_rule_id")
-      .select(["c.charge_rule_id", "c.type", "c.name", "c.sequence", "c.base", "c.rate", "c.amount", "c.is_inclusive", "r.code", "r.exempt_tax_category_ids", "r.rounding", "r.fixed_amount"])
-      .where("c.order_id", "=", orderId)
+      .selectFrom("order_charges")
+      .select(["charge_rule_id", "type", "code", "name", "sequence", "base", "rate", "fixed_amount", "is_inclusive", "exempt_tax_category_ids", "rounding"])
+      .where("order_id", "=", orderId)
       .execute(),
-    loadStorePricing(db, order.merchant_id, order.store_id, "dine_in"),
   ]);
+  // Every order carries the rounding it was sold with (NOT NULL, filled on insert by migration 0021).
+  const rounding = order.rounding_mode as TotalRounding;
 
   const totals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: Number(line.line_total), taxCategoryId: line.tax_category_id })),
+    lines: lines.map((line) => ({ lineTotal: Number(line.line_total), taxCategoryId: line.tax_category_id_snapshot })),
     discount: discounts.reduce((sum, d) => sum + Number(d.amount), 0),
     rules: charges.map((charge) => ({
       ruleId: charge.charge_rule_id,
       type: charge.type,
-      code: charge.code ?? charge.name,
+      code: charge.code,
       name: charge.name,
       sequence: charge.sequence,
       base: charge.base as ChargeRuleInput["base"],
       rate: charge.rate,
-      fixedAmount: charge.rate === null ? Number(charge.fixed_amount ?? charge.amount) : null,
+      fixedAmount: charge.fixed_amount === null ? null : Number(charge.fixed_amount),
       isInclusive: charge.is_inclusive,
       exemptTaxCategoryIds: charge.exempt_tax_category_ids,
-      rounding: (charge.rounding ?? "round") as ChargeRuleInput["rounding"],
+      rounding: charge.rounding as ChargeRuleInput["rounding"],
     })),
-    rounding: pricing.rounding,
+    rounding,
   });
 
   await db.deleteFrom("order_charges").where("order_id", "=", orderId).execute();

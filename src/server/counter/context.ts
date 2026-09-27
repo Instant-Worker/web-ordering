@@ -76,3 +76,34 @@ export async function requireOpenShift(ctx: CounterContext): Promise<{ id: strin
   if (!shift) throw new CounterError("invalid_state", "Buka shift dulu sebelum menerima pesanan atau pembayaran.", { reason: "no_open_shift" });
   return shift;
 }
+
+/**
+ * The shift a sale, payment or cash movement belongs to. Online it is the shift open on the device.
+ * Offline the device names the shift it was working in: that shift may have been closed before the
+ * work reached the server, and the work still belongs to it.
+ * Only a shift of this device at this store is accepted. Without a named shift, offline work falls
+ * back to the shift open now.
+ */
+export async function requireShift(
+  ctx: CounterContext,
+  shiftId: string | undefined,
+): Promise<{ id: string; businessDate: string; status: string }> {
+  if (!ctx.offline || !shiftId) {
+    const open = await requireOpenShift(ctx);
+    if (shiftId && shiftId !== open.id) {
+      throw new CounterError("invalid_state", "Shift ini sudah ditutup. Muat ulang shift yang terbuka.", { reason: "shift_closed", shiftId });
+    }
+    return { ...open, status: "open" };
+  }
+  const shift = await ctx.db
+    .selectFrom("cashier_shifts")
+    .select(["id", sql<string>`business_date::text`.as("businessDate"), "status"])
+    .where("id", "=", shiftId)
+    .where("device_id", "=", ctx.device.id)
+    .where("store_id", "=", ctx.device.storeId)
+    // Held until the command commits, so a close running at the same time counts this work or waits for it.
+    .forUpdate()
+    .executeTakeFirst();
+  if (!shift) throw new CounterError("not_found", "Shift ini tidak ada di perangkat ini.", { shiftId });
+  return shift;
+}

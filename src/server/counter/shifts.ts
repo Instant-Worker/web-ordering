@@ -1,7 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { requirePermission } from "./auth";
-import { businessDate, loadStoreRuntime, requireOpenShift, type CounterContext } from "./context";
+import { businessDate, loadStoreRuntime, requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 
 /*
@@ -73,10 +73,10 @@ export async function closeShift(ctx: CounterContext, input: { shiftId: string; 
 
 export async function addCashMovement(
   ctx: CounterContext,
-  input: { id: string; type: "cash_in" | "cash_out"; amount: number; reason: string },
+  input: { id: string; type: "cash_in" | "cash_out"; amount: number; reason: string; shiftId?: string },
 ) {
   requirePermission(ctx.actor, "shift.manage");
-  const shift = await requireOpenShift(ctx);
+  const shift = await requireShift(ctx, input.shiftId);
   if (input.type === "cash_out") {
     const summary = await shiftSummary(ctx.db, ctx.device.storeId, shift.id);
     if (input.amount > summary.expectedCash) {
@@ -97,7 +97,23 @@ export async function addCashMovement(
       ...offlineColumns(ctx),
     })
     .execute();
+  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id);
   return shiftSummary(ctx.db, ctx.device.storeId, shift.id);
+}
+
+/**
+ * Offline cash that reaches the server after its shift was closed was in the drawer when the cashier
+ * counted it, so the expected cash of the closed shift is worked out again to include it.
+ */
+export async function recountClosedShift(db: Kysely<DB>, storeId: string, shiftId: string) {
+  const summary = await shiftSummary(db, storeId, shiftId);
+  await db
+    .updateTable("cashier_shifts")
+    .set({ expected_cash: summary.openingCash + summary.cashSales + summary.cashIn - summary.cashOut })
+    .where("id", "=", shiftId)
+    .where("store_id", "=", storeId)
+    .where("status", "=", "closed")
+    .execute();
 }
 
 export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {

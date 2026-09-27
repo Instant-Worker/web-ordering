@@ -134,14 +134,19 @@ export function OpenShiftScreen() {
   const { client, attempt, refresh, notify, snapshot, signOut } = useCounter();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  // One shift id and key for this form, so a retry after a lost answer does not open a second shift.
-  const command = useRef({ id: client.newId(), key: client.newId() });
+  // One shift id and key per amount, so a retry after a lost answer does not open a second shift, and a
+  // corrected amount is sent as a new request instead of replaying the first one.
+  const command = useRef<{ id: string; key: string; amount: number | null }>({ id: client.newId(), key: client.newId(), amount: null });
   const amount = parseRupiah(text);
   const canManage = snapshot?.cashier.permissions.includes("shift.manage") ?? false;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
+    if (command.current.amount !== null && command.current.amount !== amount) {
+      command.current = { id: client.newId(), key: client.newId(), amount };
+    }
+    command.current.amount = amount;
     const done = await attempt(() => client.send("POST", "shifts", { id: command.current.id, openingCash: amount }, command.current.key));
     if (done) {
       notify("success", `Shift dibuka dengan kas awal ${rupiah(amount)}.`);

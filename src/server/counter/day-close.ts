@@ -120,6 +120,8 @@ export async function dayReport(db: Kysely<DB>, storeId: string, closingId: stri
     cashExpected: n(closing.cash_expected),
     cashCounted: n(closing.cash_counted),
     cashDifference: n(closing.cash_difference),
+    /** Cash the drawers of shifts still open should hold; not part of the expected/counted difference. */
+    openShiftCashExpected: n(closing.open_shift_cash_expected),
     payments: payments.map((p) => ({
       method: p.payment_method_code,
       name: p.display_name,

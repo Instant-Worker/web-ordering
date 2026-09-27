@@ -16,11 +16,14 @@ const RECO_LABELS: Record<string, string> = { rule: "Aturan Anda", habit: "Kebia
 
 export default async function CrmOverviewPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const now = new Date();
   const from = new Date(now.getTime() - PERIOD_DAYS * 86_400_000);
-  const [overview, reco] = await Promise.all([crmOverview(crm, access.merchantId, from, now), recommendationPerformance(crm, access.merchantId, from)]);
+  const [overview, reco] = await Promise.all([
+    crmOverview(crm, access.merchantId, from, now, storeScope),
+    recommendationPerformance(crm, access.merchantId, from, storeScope),
+  ]);
   const base = `/admin/m/${slug}/crm`;
 
   const kpis = [
@@ -57,7 +60,10 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
       <header className="crm-head crm-rise">
         <div>
           <h1>Pelanggan dan loyalti</h1>
-          <p className="admin-muted">{PERIOD_DAYS} hari terakhir. Angka omzet dihitung dari order yang selesai, setelah refund.</p>
+          <p className="admin-muted">
+            {PERIOD_DAYS} hari terakhir. Angka omzet dihitung dari order yang selesai, setelah refund.
+            {storeScope && " Hanya toko yang Anda kelola: member yang pernah order di sana dan order di toko tersebut."}
+          </p>
         </div>
         <Link href={`${base}/messages`} className="admin-button admin-button-link">
           Buat kampanye

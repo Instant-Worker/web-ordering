@@ -1,9 +1,10 @@
 import { sql } from "kysely";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
-import { requireOpenShift, type CounterContext } from "./context";
+import { requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import { getOrder, setOrderStatus } from "./orders";
+import { recountClosedShift } from "./shifts";
 import { getTableSession } from "./tables";
 
 /*
@@ -23,6 +24,8 @@ export interface PaymentInput {
   tendered?: number;
   /** EDC approval code. */
   referenceNo?: string;
+  /** The shift the payment was taken in; see requireShift. */
+  shiftId?: string;
 }
 
 async function loadMethod(ctx: CounterContext, code: string) {
@@ -61,7 +64,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   if (Boolean(input.orderId) === Boolean(input.tableSessionId)) {
     throw new CounterError("invalid_input", "Isi orderId atau tableSessionId, salah satu.");
   }
-  const shift = await requireOpenShift(ctx);
+  const shift = await requireShift(ctx, input.shiftId);
   const method = await loadMethod(ctx, input.method);
   if (method.type === "cash") {
     if (input.referenceNo) throw new CounterError("invalid_input", "referenceNo: hanya untuk EDC");
@@ -83,7 +86,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   await lockKey(ctx.db, `${target.kind}:${target.id}`);
   const { grandTotal, paid } = await balance(ctx, target);
   const outstanding = grandTotal - paid;
-  if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.");
+  if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.", { outstanding: 0 });
   if (input.amount > outstanding) {
     throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
   }
@@ -117,6 +120,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     .execute();
 
   if (paid + input.amount === grandTotal) await settle(ctx, target);
+  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id);
   return paymentResult(ctx, target, input.id);
 }
 

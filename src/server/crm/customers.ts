@@ -2,7 +2,8 @@ import { sql } from "kysely";
 import { normalizeEmail, normalizePhone } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import { ensureProgram, reevaluateTiers } from "./program";
+import { ensureProgram, reevaluateTiers, windowStart } from "./program";
+import { customerInScope, type StoreScope } from "./scope";
 
 export interface ContactInput {
   phone?: string | null;
@@ -139,7 +140,7 @@ export async function mergeCustomers(trx: CrmTx, merchantId: string, keepId: str
   await trx.updateTable("crm_behavior_events").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.updateTable("crm_offer_impressions").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   // Segment snapshots and affinity scores are rebuilt, so the dropped rows simply go.
-  await trx.deleteFrom("crm_segment_members").where("customer_id", "=", dropId).execute();
+  await trx.deleteFrom("crm_segment_members").where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.deleteFrom("crm_customer_affinities").where("customer_id", "=", dropId).execute();
 
   const dropped = await trx
@@ -242,6 +243,8 @@ export interface CustomerListQuery {
   sort?: "recent" | "spend" | "points" | "new";
   page?: number;
   pageSize?: number;
+  /** Only customers who ordered at one of these stores; null or absent means all. */
+  scope?: StoreScope;
 }
 
 export async function listCustomers(
@@ -255,7 +258,8 @@ export async function listCustomers(
     .selectFrom("crm_customers as c")
     .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
     .where("c.merchant_id", "=", merchantId)
-    .where("c.status", "=", "active");
+    .where("c.status", "=", "active")
+    .where(customerInScope(query.scope ?? null));
   if (query.tierId) base = base.where("c.tier_id", "=", query.tierId);
   const search = query.search?.trim();
   if (search) {
@@ -348,7 +352,14 @@ export interface CustomerDetail {
   nextExpiry: { points: number; expiresAt: Date } | null;
 }
 
-export async function getCustomer(db: CrmConn, merchantId: string, customerId: string, now = new Date()): Promise<CustomerDetail | null> {
+/** Null when the customer is not the merchant's, or has no order at a store in `scope`. */
+export async function getCustomer(
+  db: CrmConn,
+  merchantId: string,
+  customerId: string,
+  now = new Date(),
+  scope: StoreScope = null,
+): Promise<CustomerDetail | null> {
   const row = await db
     .selectFrom("crm_customers as c")
     .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
@@ -356,11 +367,11 @@ export async function getCustomer(db: CrmConn, merchantId: string, customerId: s
     .select(["t.name as tier_name", "t.color as tier_color", "t.rank as tier_rank", "t.earn_multiplier"])
     .where("c.merchant_id", "=", merchantId)
     .where("c.id", "=", customerId)
+    .where(customerInScope(scope))
     .executeTakeFirst();
   if (!row) return null;
   const program = await ensureProgram(db, merchantId);
-  const since = new Date(now);
-  since.setMonth(since.getMonth() - program.tierWindowMonths);
+  const since = windowStart(now, program.tierWindowMonths);
   const [identities, consents, spendRow, next, expiry] = await Promise.all([
     db
       .selectFrom("crm_identities")
@@ -509,11 +520,7 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_customer_affinities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
-    await trx
-      .deleteFrom("crm_segment_members")
-      .where("customer_id", "=", customerId)
-      .where("segment_id", "in", (eb) => eb.selectFrom("crm_segments").select("id").where("merchant_id", "=", merchantId))
-      .execute();
+    await trx.deleteFrom("crm_segment_members").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     for (const channel of ["whatsapp", "email"] as const) {
       await recordConsent(trx, merchantId, customerId, channel, false, "studio", erasedBy, now);
     }

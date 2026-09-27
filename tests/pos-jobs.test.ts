@@ -6,6 +6,7 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
+import { PosError, type PosAdapter, type PosOrderSubmission } from "@/server/pos/types";
 import { MAX_ATTEMPTS, RUN_LEASE_MS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -24,6 +25,7 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
         store_id: ids.store,
         channel: "takeaway",
         business_date: "2026-09-26",
+        rounding_mode: "none",
         order_no: `W-${++orderSeq}`,
         subtotal: 125000,
         grand_total: 125000,
@@ -184,6 +186,53 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     hanging.submitOrder = () => new Promise(() => undefined);
     expect(await runOrderPushJob(db, jobId, hanging, new Date(Date.now() + 1), 20)).toBe("retry");
     expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1, lease_expires_at: null });
+  });
+
+  it("keeps one live job when two workers queue the same order at once", async () => {
+    const orderId = await paidOrder();
+    const [a, b] = await Promise.all([enqueueOrderPush(db, orderId), enqueueOrderPush(db, orderId)]);
+    expect(a).toBe(b);
+    const live = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).where("status", "!=", "dead").execute();
+    expect(live).toHaveLength(1);
+  });
+
+  it("lets a job marked dead as a duplicate mid-push finish without clashing with the live one", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const inner = new EsbPosAdapter(new FixtureEsbTransport());
+    // What migration 0021's dedupe does to a claimed job while its worker is still pushing.
+    const adapter: PosAdapter = Object.assign(Object.create(inner) as PosAdapter, {
+      async submitOrder(input: PosOrderSubmission) {
+        await db.updateTable("integration_jobs").set({ status: "dead", last_error: "duplicate" }).where("id", "=", jobId).execute();
+        await db
+          .insertInto("integration_jobs")
+          .values({ integration_id: ids.integration, entity_type: "order", entity_id: orderId, action: "push_order", status: "succeeded" })
+          .execute();
+        return inner.submitOrder(input);
+      },
+    });
+    expect(await runOrderPushJob(db, jobId, adapter)).toBe("succeeded");
+    expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "duplicate" });
+    expect(await orderStatus(orderId)).toBe("sent_to_pos");
+  });
+
+  it("leaves the order to the live job when a duplicate marked dead mid-push fails", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const inner = new EsbPosAdapter(new FixtureEsbTransport());
+    const adapter: PosAdapter = Object.assign(Object.create(inner) as PosAdapter, {
+      async submitOrder(): Promise<never> {
+        await db.updateTable("integration_jobs").set({ status: "dead", last_error: "duplicate" }).where("id", "=", jobId).execute();
+        await db
+          .insertInto("integration_jobs")
+          .values({ integration_id: ids.integration, entity_type: "order", entity_id: orderId, action: "push_order" })
+          .execute();
+        throw new PosError("rejected", false);
+      },
+    });
+    expect(await runOrderPushJob(db, jobId, adapter)).toBe("skipped");
+    expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "duplicate" });
+    expect(await orderStatus(orderId)).toBe("placed");
   });
 
   it("takes over a job whose worker died mid-push once its lease runs out", async () => {

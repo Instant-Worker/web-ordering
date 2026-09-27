@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 
-export type RateKind = "signup_ip" | "login_ip" | "ai_merchant" | "guest_order_ip" | "guest_quote_ip";
+export type RateKind = "signup_ip" | "login_ip" | "pairing_ip" | "ai_merchant" | "guest_order_ip" | "guest_quote_ip";
 
 export interface RateRule {
   limit: number;
@@ -22,6 +22,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Per-account lockout stops guessing one password; this stops one address trying many accounts.
   // Only failed sign-ins are counted (see login), so an office signing its staff in is never refused.
   if (kind === "login_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
+  // A pairing code is 8 characters; this keeps one address from guessing through the code space.
+  if (kind === "pairing_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
   // this only stops a flood: a busy lunch of many guests editing their carts stays well under it.
   if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };

@@ -8,6 +8,7 @@ import { registerCounterDevice, resetDevicePairing, revokeDeviceSessions } from 
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
+import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 import { CONNECTION_NAMES, PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 
@@ -111,12 +112,17 @@ async function storeVisible(db: Db, merchantId: string, membershipId: string | n
   return Boolean(store) && (!allowed || allowed.has(storeId));
 }
 
+/**
+ * The store's devices. The pairing code of a pending device is a credential, so it comes back only
+ * for staff who may pair devices (`device.manage`); everyone else sees that a code is waiting.
+ */
 export async function listStoreDevices(
   db: Db,
   merchantId: string,
   membershipId: string | null,
   storeId: string,
   now = new Date(),
+  { withPairingCodes = false }: { withPairingCodes?: boolean } = {},
 ): Promise<StoreDevice[]> {
   if (!(await storeVisible(db, merchantId, membershipId, storeId))) return [];
   const rows = await db
@@ -147,7 +153,9 @@ export async function listStoreDevices(
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at) : null,
     appVersion: r.app_version,
     pairingCode:
-      r.status === "pending" && r.pairing_code && r.pairing_expires_at && new Date(r.pairing_expires_at) > now ? r.pairing_code : null,
+      withPairingCodes && r.status === "pending" && r.pairing_code && r.pairing_expires_at && new Date(r.pairing_expires_at) > now
+        ? r.pairing_code
+        : null,
     pairingExpiresAt: r.status === "pending" && r.pairing_expires_at ? new Date(r.pairing_expires_at) : null,
   }));
 }
@@ -471,6 +479,9 @@ export async function savePrinter(db: Kysely<DB>, actor: Actor, input: PrinterIn
       // A LAN printer can be driven by any device of the store unless one is chosen.
       device_id: input.deviceId,
     };
+    if (input.isActive && (await printerNameTaken(trx, input.storeId, input.name, input.id))) {
+      throw new DeviceConfigError(PRINTER_NAME_TAKEN);
+    }
     let id = input.id;
     if (id) {
       if (!isUuid(id)) throw new DeviceConfigError("Printer tidak ditemukan.");

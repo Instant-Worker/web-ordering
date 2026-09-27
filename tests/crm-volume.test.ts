@@ -68,6 +68,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
           customer_id: extra.customerId ?? null,
           source: "qr_table",
           channel: "dine_in",
+          rounding_mode: "none",
           business_date: "2026-09-26",
           order_no: `Q-${Math.random().toString(36).slice(2, 8)}`,
           customer_phone: phone,

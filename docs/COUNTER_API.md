@@ -22,15 +22,16 @@ The Android cashier app (Servana Counter) uses this API. Decisions behind it are
 | `forbidden` | 403 | The cashier lacks the permission in `details.permission`. |
 | `not_found` | 404 | Not found at this store (other merchants' data answers the same). |
 | `conflict` | 409 | Id or order number already used. |
-| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`. |
+| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_closed`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`. |
 | `price_changed` | 409 | `expectedGrandTotal` differs; `details.totals` has the new totals. |
 | `unavailable` | 409 | A dish or option is off or out of stock. |
 | `unprocessable` | 422 | Against a business rule (customization rules, overpayment, gateway-only method). |
+| `rate_limited` | 429 | Too many pairing attempts from one network. Wait and try again. |
 
 ## Setting up a device
 
 1. Register the device for a store: `npm run counter:register-device -- --merchant <slug> --store <code> --code POS-01 --name "Kasir depan"` prints a pairing code valid for 24 hours. Servana Studio will get a page for this.
-2. `POST devices/pair` `{ pairingCode, appVersion? }` returns `{ deviceToken, device }`. Keep the token in encrypted storage; it is shown once. `--reset` on the script issues a new code and cuts off the old token and its sessions.
+2. `POST devices/pair` `{ pairingCode, appVersion? }` returns `{ deviceToken, device }`. Keep the token in encrypted storage; it is shown once. `--reset` on the script issues a new code and cuts off the old token and its sessions. The pairing code is kept readable (not hashed) on purpose, so Studio can show it again to staff with `device.manage` until the tablet pairs. It is single-use, expires after 24 hours, and `devices/pair` allows 10 attempts per network address per 15 minutes, which keeps guessing an 8-character code out of reach. A stolen or lost tablet is cut off with re-pairing, which clears its token.
 3. `POST auth/login` `{ email, password }` returns `{ sessionToken, expiresAt, cashier }` (18 hours). Several cashiers can hold sessions on one device; the app switches between them. `POST auth/logout` ends the current one.
 
 ## Endpoints
@@ -61,14 +62,14 @@ Writes (each is a command; the command type is what a sync push uses):
 | --- | --- | --- | --- |
 | `POST shifts` | `shift.open` | `{ id, openingCash, note? }` | `shift.manage` |
 | `POST shifts/:id/close` | `shift.close` | `{ countedCash, note?, print? }` | `shift.manage` |
-| `POST cash-movements` | `cash_movement.create` | `{ id, type: cash_in\|cash_out, amount, reason }` | `shift.manage` |
+| `POST cash-movements` | `cash_movement.create` | `{ id, type: cash_in\|cash_out, amount, reason, shiftId? }` | `shift.manage` |
 | `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts) |
 | `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason }` (top-level items) | `order.void` |
 | `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name? }` | `order.discount` |
 | `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount` |
 | `POST orders/:id/cancel` | `order.cancel` | `{ reason }` | `order.cancel` |
 | `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
-| `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, printReceipt? }` | `payment.take` |
+| `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, printReceipt?, shiftId? }` | `payment.take` |
 | `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
 | `POST table-sessions/:id/move` | `table_session.move` | `{ toTableId }` | `table.manage` |
 | `POST table-sessions/:id/bill` | `table_session.request_bill` | `{ print? }` | `table.manage` |
@@ -115,7 +116,7 @@ Writes (each is a command; the command type is what a sync push uses):
 }
 ```
 
-`customerPhone` is optional. It is stored in E.164 (`+6281234567890`), and CRM credits the order's points to the member with that number. A value that is not a phone number is `invalid_input`. An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device.
+`customerPhone` is optional. It is stored in E.164 (`+6281234567890`), and CRM credits the order's points to the member with that number. A value that is not a phone number is `invalid_input`. An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device. `shiftId` is optional online; when sent it must be the shift open on the device (`shift_closed` otherwise).
 
 ### Payments and split bill
 
@@ -182,9 +183,10 @@ Before going offline the app keeps the last `GET sync/pull` snapshot. It can the
 
 Offline rules:
 
-- An offline order carries the prices the device charged: `unitPrice` on every item and option, plus `offline: { orderSeq, charges, roundingAmount, grandTotal }` worked out with the snapshot's `pricing` for the channel. The server checks that they add up, keeps them, and records how far the current menu would differ (`offlinePriceDiff`). Its number is `<device code>-<orderSeq>`, e.g. `POS-01-0012`.
-- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, ..., isReprint, status, errorCode? }`.
-- A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server.
+- An offline order carries the prices the device charged: `unitPrice` on every item and option, plus `offline: { orderSeq, charges, roundingAmount, grandTotal }` worked out with the snapshot's `pricing` for the channel. The server keeps the item prices, but prices the charges and the rounding itself, with the store's charge rules for the channel; the charges the device sent are not stored. When the device's `grandTotal` differs from that total, the order is refused (`unprocessable`, `details.reason` `offline_total_mismatch`, with both breakdowns) and waits in `sync/rejects`. The server also records how far the current menu would differ (`offlinePriceDiff`). Its number is `<device code>-<orderSeq>`, e.g. `POS-01-0012`.
+- Offline `order.create`, `payment.create` and `cash_movement.create` carry `shiftId`, the shift the device was in. The work is filed under that shift even when it was closed before the command arrived; a closed shift's expected cash is worked out again to include late cash. A shift of another device or store is refused (`not_found`). Without `shiftId` the work goes to the shift open now.
+- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, itemIds?, ..., isReprint, status, errorCode? }`. A kitchen ticket needs `orderId` and `itemIds`, the top-level items it carried; only those count as sent to the kitchen.
+- A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server and at most 30 days behind it (`reason` `clock_ahead` or `clock_behind`).
 - Offline payments are cash or standalone EDC only (ADR-014).
 
 ## Not in v1

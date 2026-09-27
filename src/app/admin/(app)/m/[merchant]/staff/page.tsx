@@ -67,13 +67,14 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
   }
   const db = getDb();
   const now = new Date();
-  const [members, invites, roles, allStores, ownStores, reach] = await Promise.all([
-    listStaff(db, access.merchantId),
-    listInvites(db, access.merchantId, now),
+  const reach = await accessibleStoreIds(db, access.merchantId, access.membershipId);
+  // A manager of some stores sees the people and invites of those stores, not the whole merchant's.
+  const [members, invites, roles, allStores, ownStores] = await Promise.all([
+    listStaff(db, access.merchantId, reach),
+    listInvites(db, access.merchantId, now, reach),
     listRoles(db, access.merchantId),
     listStores(db, access.merchantId, null),
     listStores(db, access.merchantId, access.membershipId),
-    accessibleStoreIds(db, access.merchantId, access.membershipId),
   ]);
   const names = new Map(allStores.map((s) => [s.id, s.name]));
   const stores = ownStores.map((s) => ({ id: s.id, name: s.name }));
