@@ -195,6 +195,7 @@ describe.skipIf(!testDatabaseUrl)("brand against PostgreSQL", () => {
       deleted.push(key);
       files.delete(key);
     },
+    read: async () => null,
     publicUrl: (key: string) => `https://files.test/${key}`,
     keyFromUrl: (url: string) => (url.startsWith("https://files.test/") ? url.slice(19) : null),
   };

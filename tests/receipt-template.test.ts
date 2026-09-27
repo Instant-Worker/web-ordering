@@ -352,6 +352,7 @@ describe.skipIf(!testDatabaseUrl)("receipt templates against PostgreSQL", () => 
       async delete(key: string) {
         files.delete(key);
       },
+      read: async () => null,
       publicUrl: (key: string) => `https://files.test/${key}`,
       keyFromUrl: () => null,
     };

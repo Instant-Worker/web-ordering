@@ -25,6 +25,10 @@ class MemoryStorage implements ObjectStorage {
   async delete(key: string) {
     this.files.delete(key);
   }
+  async read(key: string) {
+    const file = this.files.get(key);
+    return file ? new Response(new Uint8Array(file)) : null;
+  }
   publicUrl(key: string) {
     return `https://img.test/${key}`;
   }

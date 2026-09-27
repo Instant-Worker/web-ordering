@@ -8,6 +8,11 @@ import { AwsClient } from "aws4fetch";
 export interface ObjectStorage {
   put(key: string, body: Uint8Array<ArrayBuffer>, contentType: string): Promise<void>;
   delete(key: string): Promise<void>;
+  /**
+   * Reads a file with the server's own credentials, for the /media route that serves a bucket
+   * without anonymous reads (Garage). Null when the file does not exist.
+   */
+  read(key: string, headers?: HeadersInit): Promise<Response | null>;
   /** The public URL guests load the file from. */
   publicUrl(key: string): string;
   /** The key for a URL this storage produced, or null for any other URL. */
@@ -71,6 +76,13 @@ export class S3ObjectStorage implements ObjectStorage {
     const response = await this.send(key, { method: "DELETE" });
     // S3 answers 204 for a delete, including a key that was already gone.
     if (!response.ok && response.status !== 404) throw new StorageError(`Delete failed with HTTP ${response.status}`);
+  }
+
+  async read(key: string, headers?: HeadersInit): Promise<Response | null> {
+    const response = await this.send(key, { method: "GET", headers });
+    if (response.status === 404) return null;
+    if (!response.ok && response.status !== 304) throw new StorageError(`Read failed with HTTP ${response.status}`);
+    return response;
   }
 
   publicUrl(key: string): string {
