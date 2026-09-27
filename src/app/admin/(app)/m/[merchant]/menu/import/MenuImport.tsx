@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { formatIdr } from "@/lib/ordering/cart";
 import type { DraftDish, MenuDraft } from "@/server/menu/draft";
 import { parseRupiah } from "@/server/menu/validation";
@@ -83,12 +84,16 @@ export function MenuImport({ extractAction, importAction }: Props) {
           multiple
           required
         />
-        <p role="status" aria-live="polite" className={extracted.error ? "admin-error" : "admin-muted"}>
-          {reading ? "AI sedang membaca menu. Biasanya kurang dari satu menit." : (extracted.error ?? "")}
-        </p>
+        {reading ? (
+          <ServingLoader scene="wok" size="sm" label="AI sedang membaca menu. Biasanya kurang dari satu menit." />
+        ) : (
+          <p role="status" aria-live="polite" className={extracted.error ? "admin-error" : "admin-muted"}>
+            {extracted.error ?? ""}
+          </p>
+        )}
         <div>
           <button type="submit" className="admin-button" disabled={reading}>
-            {reading ? "Membaca…" : rows ? "Baca ulang" : "Baca menu"}
+            {reading ? <><ServingSpinner />Membaca…</> : rows ? "Baca ulang" : "Baca menu"}
           </button>
         </div>
       </form>

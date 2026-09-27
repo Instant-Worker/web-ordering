@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Figtree, Fraunces, Playfair_Display } from "next/font/google";
 import "./motion.css";
+import "./serving-loader.css";
 import "./globals.css";
 
 const figtree = Figtree({

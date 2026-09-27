@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { SnapshotTable, TableSessionView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
@@ -134,7 +135,7 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
     >
       {!session ? (
         <div className="c-boot">
-          <span className="c-spinner" aria-label="Memuat" />
+          <ServingLoader scene="cloche" size="sm" label="Memuat meja…" />
         </div>
       ) : (
         <>

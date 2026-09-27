@@ -2,6 +2,7 @@
 
 import { AlertCircle, ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ReceiptText, ShoppingBag, Smartphone, Store, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
@@ -192,7 +193,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
         </label>
       </section>
       <section className="checkout-section checkout-bill" aria-live="polite" aria-busy={quoteState === "loading"}>
-        {quoteState === "loading" ? <p className="checkout-bill__loading">{copy.quoting}</p> : null}
+        {quoteState === "loading" ? <ServingLoader scene="wok" size="sm" label={copy.quoting} className="checkout-bill__cooking" /> : null}
         {quoteState === "failed" && !failure ? <div className="checkout-bill__loading"><p>{copy.quoteFailed}</p><button className="secondary-button" type="button" onClick={() => void loadQuote()}>{copy.retry}</button></div> : null}
         {quote ? (
           <dl className={quoteState === "loading" ? "checkout-bill__rows checkout-bill__rows--stale" : "checkout-bill__rows"}>
@@ -208,7 +209,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
       <div className="payment-dock">
         <div><span>{copy.total}</span><strong>{quote ? <AnimatedRupiah value={quote.grandTotal} /> : "…"}</strong></div>
         <button className="primary-button" type="button" onClick={() => void submit()} disabled={!ready || sending} aria-busy={sending}>
-          {sending ? copy.sendingOrder : priceChanged && quote ? copy.sendWithTotal(formatIdr(quote.grandTotal)) : copy.sendOrder}
+          {sending ? <><ServingSpinner />{copy.sendingOrder}</> : priceChanged && quote ? copy.sendWithTotal(formatIdr(quote.grandTotal)) : copy.sendOrder}
         </button>
       </div>
     </>

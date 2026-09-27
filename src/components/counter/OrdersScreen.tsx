@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { OrderItemView, OrderView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
@@ -68,7 +69,7 @@ export function OrdersScreen() {
       </div>
       {rows === null ? (
         <div className="c-boot" aria-live="polite">
-          <span className="c-spinner" aria-label="Memuat pesanan" />
+          <ServingLoader scene="bowl" label="Memuat pesanan…" />
         </div>
       ) : rows.length === 0 ? (
         <p className="c-empty">{scope === "open" ? "Tidak ada pesanan yang belum selesai." : "Belum ada pesanan hari ini."}</p>
@@ -195,7 +196,7 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
     >
       {!order ? (
         <div className="c-boot">
-          <span className="c-spinner" aria-label="Memuat" />
+          <ServingLoader scene="cloche" size="sm" label="Memuat pesanan…" />
         </div>
       ) : (
         <>

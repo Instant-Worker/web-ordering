@@ -6,10 +6,13 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import type { PlacedOrder } from "@/types/ordering";
+import { ServingArt } from "@/components/motion/ServingLoader";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
 const FINAL = new Set(["completed", "cancelled", "refunded"]);
+// Still with the kitchen: a steaming bowl sits beside the status until the order is ready.
+const COOKING = new Set(["placed", "sent_to_pos", "pos_failed", "preparing"]);
 const POLL_MS = 10_000;
 
 /** A real order: its number for the cashier, and its status, refreshed while the guest waits. */
@@ -40,7 +43,7 @@ function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">{onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}</p>
       <section className="success-card" aria-label={copy.yourItems}>
-        <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{copy.orderStatus[order.status] ?? order.status}</strong></div>
+        <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {order.items.map((item, index) => (

@@ -1,5 +1,6 @@
 "use client";
 
+import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
@@ -198,7 +199,7 @@ function CloseShift({ shift }: { shift: ShiftSummary }) {
               Kembali
             </button>
             <button type="button" className="c-btn c-btn-danger" disabled={busy} onClick={close}>
-              {busy ? <span className="c-spinner" aria-hidden="true" /> : null}
+              {busy ? <ServingSpinner /> : null}
               Ya, tutup shift
             </button>
           </div>

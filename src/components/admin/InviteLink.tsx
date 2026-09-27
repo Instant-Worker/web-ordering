@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, MessageCircle } from "lucide-react";
+import { ServingSpinner } from "@/components/motion/ServingLoader";
 
 export interface InviteLinkState {
   error?: string;
@@ -73,7 +74,7 @@ export function InviteLinkForm({
         {children}
         <div className="studio-form-actions">
           <button type="submit" className={`admin-button${variant === "quiet" ? " admin-button-quiet" : ""}`} disabled={pending}>
-            {pending ? "Membuat link…" : submitLabel}
+            {pending ? <><ServingSpinner />Membuat link…</> : submitLabel}
           </button>
         </div>
         <p id={messageId} className={state.error ? "admin-error" : "admin-saved"} role="status" aria-live="polite">
