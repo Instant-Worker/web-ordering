@@ -832,6 +832,14 @@ export async function addGroupWithOptions(
   group: GroupInput & { options: { name: string; priceDelta: number }[] },
   source: "ai_suggestion" | "studio" = "ai_suggestion",
 ): Promise<string> {
+  // A required group with fewer options than it requires can never be filled, so guests could not order the dish.
+  if (group.minSelect > group.options.length) {
+    throw new MenuError(
+      group.options.length === 0
+        ? `Grup wajib perlu minimal ${group.minSelect} pilihan. Isi pilihannya, atau ubah jadi Boleh dilewati.`
+        : `Grup ini wajib dipilih ${group.minSelect}, tapi baru punya ${group.options.length} pilihan. Tambah pilihan atau kurangi jumlah wajibnya.`,
+    );
+  }
   try {
     return await db.transaction().execute(async (trx) => {
       await assertDishOwned(trx, actor.merchantId, dishId);

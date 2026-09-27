@@ -859,13 +859,16 @@ export default async function DishPage({
         </p>
         {dish.groups.length > 0 && (
           <p className="studio-price-range" role="note">
-            Tamu membayar{" "}
+            Dengan harga jual{" "}
+            {formatIdr(dish.basePrice)}, tamu membayar{" "}
             <strong>
               {guestPrice.min === guestPrice.max
                 ? formatIdr(guestPrice.min)
                 : `${formatIdr(guestPrice.min)} sampai ${formatIdr(guestPrice.max)}`}
             </strong>{" "}
             per porsi, tergantung pilihannya.
+            {storePrices.some((row) => row.price !== null) &&
+              " Toko atau cara pesan dengan harga khusus di bagian Harga per toko bisa berbeda."}
           </p>
         )}
         {dish.groups.map((group, index) => (
