@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { OrderItemView, OrderView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
+import { TablesScreen } from "./TablesScreen";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
@@ -46,7 +47,31 @@ export function StatusTag({ map, value }: { map: Record<string, { label: string;
   return <span className={`c-status${entry.tone ? ` c-status-${entry.tone}` : ""}`}>{entry.label}</span>;
 }
 
+/** Orders and the floor in one tab: the list of orders, or the tables with their open bills. */
 export function OrdersScreen() {
+  const { snapshot } = useCounter();
+  const [view, setView] = useState<"orders" | "tables">("orders");
+  const hasTables = (snapshot?.tables.length ?? 0) > 0;
+  return (
+    <>
+      {hasTables ? (
+        <div className="c-view-switch">
+          <div className="c-segment" role="group" aria-label="Lihat">
+            <button type="button" aria-pressed={view === "orders"} onClick={() => setView("orders")}>
+              Daftar pesanan
+            </button>
+            <button type="button" aria-pressed={view === "tables"} onClick={() => setView("tables")}>
+              Meja
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {hasTables && view === "tables" ? <TablesScreen /> : <OrderList />}
+    </>
+  );
+}
+
+function OrderList() {
   const { snapshot } = useCounter();
   const [scope, setScope] = useState<"open" | "today">("open");
   const { data: rows, reload } = useResource<OrderRow[]>(`orders?scope=${scope}`, { live: true });

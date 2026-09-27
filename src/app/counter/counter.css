@@ -512,6 +512,15 @@
   width: 100%;
 }
 
+/* Orders tab: the switch between the order list and the tables. */
+.c-view-switch {
+  padding: 16px 16px 0;
+}
+
+.c-view-switch .c-segment {
+  max-width: 420px;
+}
+
 /* Settings: facts about the device and the cashier as label and value rows. */
 .c-facts {
   display: grid;

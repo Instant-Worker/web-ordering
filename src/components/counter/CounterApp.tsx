@@ -8,20 +8,17 @@ import { CounterProvider, useCounter } from "./CounterProvider";
 import { OpenShiftScreen, PairScreen, SignInScreen } from "./Gates";
 import { OrdersScreen } from "./OrdersScreen";
 import { PosScreen } from "./PosScreen";
-import { PrintCenter, jobLabel } from "./PrintCenter";
+import { jobLabel } from "./PrintCenter";
 import { ShiftScreen } from "./ShiftScreen";
-import { TablesScreen } from "./TablesScreen";
-import { IconAlert, IconOrders, IconPrinter, IconRefresh, IconSell, IconSettings, IconShift, IconTables, IconWifiOff } from "./icons";
+import { IconAlert, IconOrders, IconRefresh, IconSell, IconSettings, IconShift, IconWifiOff } from "./icons";
 import { SettingsScreen } from "./SettingsScreen";
 import { PULL_THRESHOLD, usePullToRefresh } from "./usePullToRefresh";
 
-type Tab = "sell" | "orders" | "tables" | "prints" | "shift" | "settings";
+type Tab = "sell" | "orders" | "shift" | "settings";
 
 const TABS: { id: Tab; label: string; title: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
   { id: "sell", label: "Jual", title: "Jual", icon: IconSell },
   { id: "orders", label: "Pesanan", title: "Pesanan", icon: IconOrders },
-  { id: "tables", label: "Meja", title: "Meja", icon: IconTables },
-  { id: "prints", label: "Printer", title: "Printer", icon: IconPrinter },
   { id: "shift", label: "Shift", title: "Shift", icon: IconShift },
   { id: "settings", label: "Pengaturan", title: "Pengaturan", icon: IconSettings },
 ];
@@ -81,7 +78,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
   };
   if (!snapshot) return null;
 
-  const tabs = TABS.filter((t) => t.id !== "tables" || snapshot.tables.length > 0);
+  const tabs = TABS;
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   const urgent = alerts.filter((a) => a.kind !== "warning");
   const top = alerts[0];
@@ -102,7 +99,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           <button key={t.id} type="button" className="c-rail-item" aria-current={t.id === current.id ? "page" : undefined} onClick={() => openTab(t.id)}>
             <t.icon />
             {t.label}
-            {t.id === "prints" && alerts.length ? (
+            {t.id === "settings" && alerts.length ? (
               <span className={`c-badge${urgent.length ? "" : " c-badge-warn"}`} aria-label={`${alerts.length} masalah cetak`}>
                 {alerts.length}
               </span>
@@ -135,7 +132,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             </p>
           </div>
         ) : null}
-        {top && current.id !== "prints" ? (
+        {top && current.id !== "settings" ? (
           <div className={`c-print-banner c-print-banner-${top.kind}`} role={top.kind === "warning" ? "status" : "alert"}>
             <IconAlert width={24} height={24} aria-hidden="true" />
             <p>
@@ -145,7 +142,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
                 {alerts.length > 1 ? ` · ${alerts.length - 1} masalah lain` : ""}
               </small>
             </p>
-            <button type="button" className="c-btn c-btn-ghost" onClick={() => openTab("prints")}>
+            <button type="button" className="c-btn c-btn-ghost" onClick={() => openTab("settings")}>
               Lihat
             </button>
           </div>
@@ -162,8 +159,6 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
         <main className="c-screen" key={current.id} ref={screenRef}>
           {current.id === "sell" ? snapshot.shift ? <PosScreen /> : <OpenShiftScreen /> : null}
           {current.id === "orders" ? <OrdersScreen /> : null}
-          {current.id === "tables" ? <TablesScreen /> : null}
-          {current.id === "prints" ? <PrintCenter /> : null}
           {current.id === "shift" ? <ShiftScreen /> : null}
           {current.id === "settings" ? <SettingsScreen /> : null}
         </main>

@@ -5,10 +5,11 @@ import { nativeBridge } from "@/lib/printing/bridge";
 import { ORDER_SOUNDS, playSound, type OrderSound } from "@/lib/counter/sounds";
 import { useCounter } from "./CounterProvider";
 import { IconLogout } from "./icons";
+import { PrintCenter } from "./PrintCenter";
 
 /**
- * Everything this device can be set to, in one place: printing, sounds, the device and the cashier's
- * account (sign out). Store-wide settings (menu, prices, printers) stay in Servana Studio.
+ * The printers (problems, queue, status) and everything this device can be set to, in one place:
+ * printing, sounds, the device and the cashier's account (sign out). Store-wide settings (menu, prices, printers) stay in Servana Studio.
  */
 export function SettingsScreen() {
   const { snapshot, sounds, setSounds, hasShell, previewEnabled, setPreviewEnabled, signOut } = useCounter();
@@ -27,122 +28,125 @@ export function SettingsScreen() {
   };
 
   return (
-    <div className="c-page c-settings">
-      <section className="c-card c-stack" aria-labelledby="settings-print">
-        <h2 id="settings-print">Cetak</h2>
-        <label className="c-switch">
-          <input
-            type="checkbox"
-            checked={sounds.autoPrintIncoming}
-            onChange={(e) => setSounds({ ...sounds, autoPrintIncoming: e.target.checked, autoPrintSince: e.target.checked ? Date.now() : sounds.autoPrintSince })}
-          />
-          <span>
-            Cetak otomatis pesanan masuk
-            <small className="c-muted">
-              {sounds.autoPrintIncoming
-                ? "Tiket dapur pesanan tamu langsung dicetak."
-                : "Tiket dapur pesanan tamu menunggu di Printer › Antrean cetak sampai Anda tekan Cetak."}
-            </small>
-          </span>
-        </label>
-        {!hasShell ? (
+    <>
+      <PrintCenter />
+      <div className="c-page c-settings">
+        <section className="c-card c-stack" aria-labelledby="settings-print">
+          <h2 id="settings-print">Cetak</h2>
           <label className="c-switch">
-            <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={sounds.autoPrintIncoming}
+              onChange={(e) => setSounds({ ...sounds, autoPrintIncoming: e.target.checked, autoPrintSince: e.target.checked ? Date.now() : sounds.autoPrintSince })}
+            />
             <span>
-              Printer layar
-              <small className="c-muted">Di browser Counter tidak bisa mencetak ke kertas. Printer layar menampilkan struk dan tiket di Printer, untuk latihan atau demo.</small>
+              Cetak otomatis pesanan masuk
+              <small className="c-muted">
+                {sounds.autoPrintIncoming
+                  ? "Tiket dapur pesanan tamu langsung dicetak."
+                  : "Tiket dapur pesanan tamu menunggu di Printer › Antrean cetak sampai Anda tekan Cetak."}
+              </small>
             </span>
           </label>
-        ) : null}
-      </section>
-
-      <section className="c-card c-stack" aria-labelledby="settings-sound">
-        <h2 id="settings-sound">Suara</h2>
-        <label className="c-switch">
-          <input type="checkbox" checked={sounds.orderEnabled} onChange={(e) => setSounds({ ...sounds, orderEnabled: e.target.checked })} />
-          <span>Bunyi saat pesanan tamu masuk</span>
-        </label>
-        <fieldset className="c-sound-list" disabled={!sounds.orderEnabled}>
-          <legend>Suara pesanan masuk</legend>
-          {(Object.keys(ORDER_SOUNDS) as OrderSound[]).map((key) => (
-            <label key={key} className="c-sound-option">
-              <input type="radio" name="order-sound" value={key} checked={sounds.orderSound === key} onChange={() => choose(key)} />
-              <span>{ORDER_SOUNDS[key]}</span>
-              <button type="button" className="c-btn c-btn-quiet" onClick={() => playSound(key, sounds.volume)} aria-label={`Dengarkan ${ORDER_SOUNDS[key]}`}>
-                Dengarkan
-              </button>
+          {!hasShell ? (
+            <label className="c-switch">
+              <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} />
+              <span>
+                Printer layar
+                <small className="c-muted">Di browser Counter tidak bisa mencetak ke kertas. Printer layar menampilkan struk dan tiket di Printer, untuk latihan atau demo.</small>
+              </span>
             </label>
-          ))}
-        </fieldset>
-        <label className="c-field">
-          <span>Volume</span>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.1}
-            value={sounds.volume}
-            onChange={(e) => setSounds({ ...sounds, volume: Number(e.target.value) })}
-            onPointerUp={() => playSound(sounds.orderSound, sounds.volume)}
-          />
-        </label>
-        <label className="c-switch">
-          <input type="checkbox" checked={sounds.offlineAlarm} onChange={(e) => setSounds({ ...sounds, offlineAlarm: e.target.checked })} />
-          <span>Alarm saat internet mati</span>
-        </label>
-        <button type="button" className="c-btn c-btn-ghost" onClick={() => playSound("offline", sounds.volume)}>
-          Dengarkan alarm internet mati
-        </button>
-      </section>
-
-      {snapshot ? (
-        <section className="c-card c-stack" aria-labelledby="settings-device">
-          <h2 id="settings-device">Perangkat</h2>
-          <dl className="c-facts">
-            <div>
-              <dt>Toko</dt>
-              <dd>{snapshot.store.name}</dd>
-            </div>
-            <div>
-              <dt>Perangkat</dt>
-              <dd>
-                {snapshot.device.name} · {snapshot.device.code}
-              </dd>
-            </div>
-            <div>
-              <dt>Aplikasi</dt>
-              <dd>{hasShell ? `Servana Counter untuk Android${shellVersion ? ` ${shellVersion}` : ""}` : "Browser"}</dd>
-            </div>
-          </dl>
-          <p className="c-muted">Menu, harga, printer dan perangkat toko diatur di Servana Studio.</p>
+          ) : null}
         </section>
-      ) : null}
 
-      {snapshot ? (
-        <section className="c-card c-stack" aria-labelledby="settings-account">
-          <h2 id="settings-account">Akun</h2>
-          <dl className="c-facts">
-            <div>
-              <dt>Kasir</dt>
-              <dd>
-                {snapshot.cashier.name} · {snapshot.cashier.role}
-              </dd>
-            </div>
-          </dl>
-          <button
-            type="button"
-            className="c-btn c-btn-danger c-btn-xl"
-            disabled={signingOut}
-            onClick={() => {
-              setSigningOut(true);
-              void signOut().finally(() => setSigningOut(false));
-            }}
-          >
-            <IconLogout width={20} height={20} />
-            Keluar
+        <section className="c-card c-stack" aria-labelledby="settings-sound">
+          <h2 id="settings-sound">Suara</h2>
+          <label className="c-switch">
+            <input type="checkbox" checked={sounds.orderEnabled} onChange={(e) => setSounds({ ...sounds, orderEnabled: e.target.checked })} />
+            <span>Bunyi saat pesanan tamu masuk</span>
+          </label>
+          <fieldset className="c-sound-list" disabled={!sounds.orderEnabled}>
+            <legend>Suara pesanan masuk</legend>
+            {(Object.keys(ORDER_SOUNDS) as OrderSound[]).map((key) => (
+              <label key={key} className="c-sound-option">
+                <input type="radio" name="order-sound" value={key} checked={sounds.orderSound === key} onChange={() => choose(key)} />
+                <span>{ORDER_SOUNDS[key]}</span>
+                <button type="button" className="c-btn c-btn-quiet" onClick={() => playSound(key, sounds.volume)} aria-label={`Dengarkan ${ORDER_SOUNDS[key]}`}>
+                  Dengarkan
+                </button>
+              </label>
+            ))}
+          </fieldset>
+          <label className="c-field">
+            <span>Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.1}
+              value={sounds.volume}
+              onChange={(e) => setSounds({ ...sounds, volume: Number(e.target.value) })}
+              onPointerUp={() => playSound(sounds.orderSound, sounds.volume)}
+            />
+          </label>
+          <label className="c-switch">
+            <input type="checkbox" checked={sounds.offlineAlarm} onChange={(e) => setSounds({ ...sounds, offlineAlarm: e.target.checked })} />
+            <span>Alarm saat internet mati</span>
+          </label>
+          <button type="button" className="c-btn c-btn-ghost" onClick={() => playSound("offline", sounds.volume)}>
+            Dengarkan alarm internet mati
           </button>
         </section>
-      ) : null}
-    </div>
+
+        {snapshot ? (
+          <section className="c-card c-stack" aria-labelledby="settings-device">
+            <h2 id="settings-device">Perangkat</h2>
+            <dl className="c-facts">
+              <div>
+                <dt>Toko</dt>
+                <dd>{snapshot.store.name}</dd>
+              </div>
+              <div>
+                <dt>Perangkat</dt>
+                <dd>
+                  {snapshot.device.name} · {snapshot.device.code}
+                </dd>
+              </div>
+              <div>
+                <dt>Aplikasi</dt>
+                <dd>{hasShell ? `Servana Counter untuk Android${shellVersion ? ` ${shellVersion}` : ""}` : "Browser"}</dd>
+              </div>
+            </dl>
+            <p className="c-muted">Menu, harga, printer dan perangkat toko diatur di Servana Studio.</p>
+          </section>
+        ) : null}
+
+        {snapshot ? (
+          <section className="c-card c-stack" aria-labelledby="settings-account">
+            <h2 id="settings-account">Akun</h2>
+            <dl className="c-facts">
+              <div>
+                <dt>Kasir</dt>
+                <dd>
+                  {snapshot.cashier.name} · {snapshot.cashier.role}
+                </dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              className="c-btn c-btn-danger c-btn-xl"
+              disabled={signingOut}
+              onClick={() => {
+                setSigningOut(true);
+                void signOut().finally(() => setSigningOut(false));
+              }}
+            >
+              <IconLogout width={20} height={20} />
+              Keluar
+            </button>
+          </section>
+        ) : null}
+      </div>
+    </>
   );
 }
