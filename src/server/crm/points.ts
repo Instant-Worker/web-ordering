@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { addMonths } from "./dates";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { isVerified } from "./customers";
@@ -10,11 +11,7 @@ export type DebitKind = "redeem" | "expire" | "reverse" | "adjust";
 /** How long points held at checkout stay held; matches the payment timeout (ordering decision). */
 export const POINT_HOLD_MINUTES = 15;
 
-export function addMonths(date: Date, months: number): Date {
-  const result = new Date(date);
-  result.setMonth(result.getMonth() + months);
-  return result;
-}
+export { addMonths };
 
 async function lockCustomer(trx: CrmTx, merchantId: string, customerId: string) {
   const row = await trx
@@ -178,17 +175,28 @@ export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ tran
   return { transactionId: tx.id, taken: taking, duplicate: false };
 }
 
-/** Gives the points of a held redemption back to the lots they came from. */
-export async function releaseHeldTransaction(trx: CrmTx, transactionId: string): Promise<boolean> {
+/**
+ * Gives the points of a held redemption back to the lots they came from. A lot that expired while
+ * the points were held does not get them back: that part is posted as an expire transaction against
+ * the lot, the same way `expirePoints` records expiry, so the ledger still adds up.
+ */
+export async function releaseHeldTransaction(trx: CrmTx, transactionId: string, now: Date = new Date()): Promise<boolean> {
   const tx = await trx
     .selectFrom("crm_point_transactions")
-    .select(["id", "customer_id", "status"])
+    .select(["id", "merchant_id", "customer_id", "status"])
     .where("id", "=", transactionId)
     .forUpdate()
     .executeTakeFirst();
   if (!tx || tx.status !== "held") return false;
-  const usages = await trx.selectFrom("crm_point_lot_usages").select(["lot_id", "points"]).where("transaction_id", "=", tx.id).execute();
+  const usages = await trx
+    .selectFrom("crm_point_lot_usages as u")
+    .innerJoin("crm_point_lots as l", "l.id", "u.lot_id")
+    .select(["u.lot_id", "u.points", "l.expires_at"])
+    .where("u.transaction_id", "=", tx.id)
+    .execute();
+  const expired = usages.filter((usage) => usage.expires_at <= now);
   for (const usage of usages) {
+    if (usage.expires_at <= now) continue;
     await trx
       .updateTable("crm_point_lots")
       .set({ points_remaining: sql`points_remaining + ${usage.points}` })
@@ -201,6 +209,27 @@ export async function releaseHeldTransaction(trx: CrmTx, transactionId: string):
     .set({ status: "released", hold_expires_at: null })
     .where("id", "=", tx.id)
     .execute();
+  const expiredPoints = expired.reduce((sum, usage) => sum + usage.points, 0);
+  if (expiredPoints > 0) {
+    const expiry = await trx
+      .insertInto("crm_point_transactions")
+      .values({
+        merchant_id: tx.merchant_id,
+        customer_id: tx.customer_id,
+        kind: "expire",
+        points: -expiredPoints,
+        status: "posted",
+        idempotency_key: `expire:release:${tx.id}`,
+        note: "Poin kedaluwarsa saat ditahan untuk pesanan yang tidak jadi dibayar.",
+        created_at: now,
+        posted_at: now,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    for (const usage of expired) {
+      await trx.insertInto("crm_point_lot_usages").values({ lot_id: usage.lot_id, transaction_id: expiry.id, points: usage.points }).execute();
+    }
+  }
   await refreshBalance(trx, tx.customer_id);
   return true;
 }
@@ -256,7 +285,7 @@ export async function holdPointsForOrder(
       .where("kind", "=", "redeem")
       .where("status", "=", "held")
       .execute();
-    for (const tx of previous) await releaseHeldTransaction(trx, tx.id);
+    for (const tx of previous) await releaseHeldTransaction(trx, tx.id, now);
     const committed = await trx
       .selectFrom("crm_point_transactions")
       .select("id")
@@ -309,7 +338,7 @@ export async function settlePointHolds(trx: CrmTx, merchantId: string, orderId: 
       await commitHeldTransaction(trx, tx.id, now);
       if (crmOrderId) await trx.updateTable("crm_point_transactions").set({ crm_order_id: crmOrderId }).where("id", "=", tx.id).execute();
     } else {
-      await releaseHeldTransaction(trx, tx.id);
+      await releaseHeldTransaction(trx, tx.id, now);
     }
   }
   return held.length;
@@ -366,7 +395,7 @@ export async function releaseExpiredHolds(db: CrmConn, now: Date, limit = 200): 
     .execute();
   let released = 0;
   for (const tx of due) {
-    if (await inTransaction(db, (trx) => releaseHeldTransaction(trx, tx.id))) released += 1;
+    if (await inTransaction(db, (trx) => releaseHeldTransaction(trx, tx.id, now))) released += 1;
   }
   return released;
 }

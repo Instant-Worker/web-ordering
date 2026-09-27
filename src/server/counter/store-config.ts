@@ -6,6 +6,8 @@ import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import type { PrinterConnection, PrinterDriver } from "@/lib/printing/bridge";
 import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
+import { isPausedNow } from "@/lib/stores/pause";
+import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -80,7 +82,8 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
     businessDayCutoff: settings.business_day_cutoff,
     soldOutDisplay: settings.sold_out_display,
     webOrderingMode: settings.web_ordering_mode,
-    isPaused: settings.is_paused,
+    // A timed pause that has run out reads as not paused, as it does for guests.
+    isPaused: isPausedNow(Boolean(settings.is_paused), own?.paused_until ? new Date(own.paused_until) : null),
     pausedUntil: own?.paused_until ?? null,
     receiptFooter: own?.receipt_footer ?? merchant.receipt_footer,
     allowItemNotes: merchant.allow_item_notes,
@@ -231,6 +234,9 @@ export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
   );
   const existing = await ctx.db.selectFrom("printers").selectAll().where("id", "=", input.id).executeTakeFirst();
   if (existing && existing.store_id !== ctx.device.storeId) throw new CounterError("conflict", "Id printer sudah dipakai.");
+  if (input.isActive && (await printerNameTaken(ctx.db, ctx.device.storeId, input.name, input.id))) {
+    throw new CounterError("conflict", PRINTER_NAME_TAKEN, { field: "name" });
+  }
   const values = {
     name: input.name,
     role: input.role,

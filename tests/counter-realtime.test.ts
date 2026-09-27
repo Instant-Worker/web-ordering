@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// The Counter routes use the shared rate limiter, which is marked server-only.
+vi.mock("server-only", () => ({}));
 import { CounterClient } from "@/lib/counter/api";
 import { CounterLive, type LiveState } from "@/lib/counter/live";
 import type { LiveTopic } from "@/lib/counter/live-protocol";

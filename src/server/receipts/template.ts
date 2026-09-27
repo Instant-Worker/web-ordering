@@ -138,6 +138,13 @@ export async function keepBrandLogoRaster(db: Db, merchantId: string, url: strin
     .values({ merchant_id: merchantId, source: "brand", source_url: url, width: raster.width, height: raster.height, raster: Buffer.from(raster.data, "base64") })
     .onConflict((oc) => oc.columns(["merchant_id", "source_url"]).where("source", "=", "brand").doNothing())
     .execute();
+  // Only the current logo prints; rasters of earlier logos are never read again.
+  await db
+    .deleteFrom("receipt_images")
+    .where("merchant_id", "=", merchantId)
+    .where("source", "=", "brand")
+    .where("source_url", "!=", url)
+    .execute();
 }
 
 /**

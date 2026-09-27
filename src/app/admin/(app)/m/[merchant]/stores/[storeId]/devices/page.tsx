@@ -330,7 +330,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
   const canManage = hasPermission(access, "device.manage");
   const now = new Date();
   const [devices, printers, jobs, choices, stats] = await Promise.all([
-    listStoreDevices(db, access.merchantId, access.membershipId, storeId, now),
+    listStoreDevices(db, access.merchantId, access.membershipId, storeId, now, { withPairingCodes: canManage }),
     listStorePrinters(db, access.merchantId, access.membershipId, storeId),
     listOpenPrintJobs(db, access.merchantId, access.membershipId, storeId),
     listRouteChoices(db, access.merchantId),

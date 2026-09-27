@@ -100,6 +100,8 @@ export interface KitchenTicketDocument {
 
 export interface VoidTicketDocument {
   kind: "void_ticket";
+  /** Missing on void tickets queued before reprints were marked. */
+  reprint?: boolean;
   orderNo: string;
   tableCode: string | null;
   reason: string;

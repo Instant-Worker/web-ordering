@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ReceiptDocument } from "@/lib/printing/documents";
 import { encodeEscPos, fromBase64 } from "@/lib/printing/escpos";
 import { columnsFor, layoutDocument, renderText, smallColumnsFor } from "@/lib/printing/layout";
-import { packRaster, rasterDataUrl, scaleRaster, type Raster } from "@/lib/printing/raster";
+import { isRaster, packRaster, rasterDataUrl, scaleRaster, type Raster } from "@/lib/printing/raster";
 import {
   DEFAULT_RECEIPT_TEMPLATE,
   fillLine,
@@ -194,6 +194,14 @@ describe("receipt template layout", () => {
 });
 
 describe("rasters", () => {
+  it("accepts only data that holds one bit per dot", () => {
+    const raster = packRaster(Uint8Array.from(new Array(16 * 3).fill(0)), 16, 3, "threshold");
+    expect(isRaster(raster)).toBe(true);
+    expect(isRaster({ ...raster, height: 4 })).toBe(false);
+    expect(isRaster({ ...raster, data: "not base64!" })).toBe(false);
+    expect(isRaster({ width: 8, height: 1, data: "AAA=" })).toBe(false);
+  });
+
   it("packs pixels into rows of bytes, black as 1", () => {
     const raster = packRaster(Uint8Array.from([0, 255, 0, 255, 255, 255, 255, 255, 0, 0]), 10, 1, "threshold");
     expect(raster.width).toBe(16);

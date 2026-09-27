@@ -2,6 +2,7 @@ import { sql, type ExpressionBuilder, type Expression, type SqlBool } from "kyse
 import type { CrmTables, CrmConn } from "./db";
 import { inTransaction, toInt } from "./db";
 import { CrmError } from "./errors";
+import { checkKnownIds, customerInScope, type StoreScope } from "./scope";
 
 /**
  * Who a segment contains. Every rule is optional and all given rules must hold. Stored as JSON on
@@ -102,11 +103,31 @@ export function parseSegmentRules(input: unknown): SegmentRules {
 
 type Eb = ExpressionBuilder<CrmTables & { c: CrmTables["crm_customers"] }, "c">;
 
-/** The WHERE clause for a segment over `crm_customers as c`. */
-export function segmentCondition(rules: SegmentRules, merchantId: string, now: Date) {
+/**
+ * Ids a segment's rules may name: the merchant's tiers, dishes and stores. Checked when staff save a
+ * segment, so a rule never points at another merchant's data.
+ */
+export interface KnownSegmentIds {
+  tierIds: ReadonlySet<string>;
+  dishIds: ReadonlySet<string>;
+  storeIds: ReadonlySet<string>;
+}
+
+export function checkSegmentIds(rules: SegmentRules, known: KnownSegmentIds): void {
+  checkKnownIds(rules.tierIds, known.tierIds, "Tier yang dipilih tidak ditemukan. Muat ulang halaman.");
+  checkKnownIds(rules.boughtDishIds, known.dishIds, "Menu yang dipilih tidak ditemukan. Muat ulang halaman.");
+  checkKnownIds(rules.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+}
+
+/**
+ * The WHERE clause for a segment over `crm_customers as c`. A `scope` further limits it to customers
+ * who ordered at one of those stores, for staff who manage only some stores.
+ */
+export function segmentCondition(rules: SegmentRules, merchantId: string, now: Date, scope: StoreScope = null) {
   return (eb: Eb): Expression<SqlBool> => {
     const days = (n: number) => new Date(now.getTime() - n * 86_400_000);
     const parts: Expression<SqlBool>[] = [eb("c.merchant_id", "=", merchantId), eb("c.status", "=", "active")];
+    if (scope) parts.push(customerInScope(scope)(eb));
     if (rules.orderedWithinDays !== undefined) parts.push(eb("c.last_order_at", ">=", days(rules.orderedWithinDays)));
     if (rules.inactiveForDays !== undefined) {
       parts.push(eb.or([eb("c.last_order_at", "is", null), eb("c.last_order_at", "<", days(rules.inactiveForDays))]));
@@ -158,11 +179,11 @@ export function segmentCondition(rules: SegmentRules, merchantId: string, now: D
   };
 }
 
-export async function countSegment(db: CrmConn, merchantId: string, rules: SegmentRules, now = new Date()): Promise<number> {
+export async function countSegment(db: CrmConn, merchantId: string, rules: SegmentRules, now = new Date(), scope: StoreScope = null): Promise<number> {
   const row = await db
     .selectFrom("crm_customers as c")
     .select((eb) => eb.fn.countAll<string>().as("count"))
-    .where(segmentCondition(rules, merchantId, now))
+    .where(segmentCondition(rules, merchantId, now, scope))
     .executeTakeFirstOrThrow();
   return toInt(row.count);
 }
@@ -206,10 +227,12 @@ export async function saveSegment(
   id: string | null,
   input: { name: string; description: string | null; rules: SegmentRules },
   now = new Date(),
+  known?: KnownSegmentIds,
 ): Promise<string> {
   const name = input.name.trim();
   if (!name || name.length > 80) throw new CrmError("Nama segmen wajib diisi, maksimal 80 karakter.");
   const rules = parseSegmentRules(input.rules);
+  if (known) checkSegmentIds(rules, known);
   try {
     const segmentId = id
       ? (
@@ -260,20 +283,21 @@ export async function refreshSegment(db: CrmConn, merchantId: string, segmentId:
       .executeTakeFirst();
     if (!segment) throw new CrmError("Segmen tidak ditemukan.", "not_found");
     const rules = parseSegmentRules(segment.rules);
-    await trx.deleteFrom("crm_segment_members").where("segment_id", "=", segmentId).execute();
+    await trx.deleteFrom("crm_segment_members").where("merchant_id", "=", merchantId).where("segment_id", "=", segmentId).execute();
     await trx
       .insertInto("crm_segment_members")
-      .columns(["segment_id", "customer_id"])
+      .columns(["merchant_id", "segment_id", "customer_id"])
       .expression((eb) =>
         eb
           .selectFrom("crm_customers as c")
-          .select([sql<string>`${segmentId}::uuid`.as("segment_id"), "c.id"])
+          .select(["c.merchant_id", sql<string>`${segmentId}::uuid`.as("segment_id"), "c.id"])
           .where(segmentCondition(rules, merchantId, now)),
       )
       .execute();
     const count = await trx
       .selectFrom("crm_segment_members")
       .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("merchant_id", "=", merchantId)
       .where("segment_id", "=", segmentId)
       .executeTakeFirstOrThrow();
     await trx
@@ -285,12 +309,12 @@ export async function refreshSegment(db: CrmConn, merchantId: string, segmentId:
   });
 }
 
-/** A short sample of members, for the segment page. */
-export async function sampleSegment(db: CrmConn, merchantId: string, rules: SegmentRules, now = new Date(), limit = 8) {
+/** A short sample of members, for the segment page; with a scope, only customers of those stores. */
+export async function sampleSegment(db: CrmConn, merchantId: string, rules: SegmentRules, now = new Date(), limit = 8, scope: StoreScope = null) {
   const rows = await db
     .selectFrom("crm_customers as c")
     .select(["c.id", "c.full_name", "c.order_count", "c.total_spent", "c.last_order_at"])
-    .where(segmentCondition(rules, merchantId, now))
+    .where(segmentCondition(rules, merchantId, now, scope))
     .orderBy("c.total_spent", "desc")
     .limit(limit)
     .execute();

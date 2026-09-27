@@ -412,6 +412,7 @@ export async function printVoidTickets(ctx: CounterContext, input: { orderId: st
         isReprint: false,
         document: {
           kind: "void_ticket",
+          reprint: false,
           orderNo: order.orderNo,
           tableCode: order.table?.code ?? null,
           reason: input.reason,
@@ -676,8 +677,9 @@ export async function resolvePrintJob(
           ? {
               is_reprint: true,
               resolution: "reprint",
-              // The paper says it is a copy, so a ticket that did come out after all is not taken as a second order.
-              document: sql<Json>`CASE WHEN document ? 'reprint' THEN jsonb_set(document, '{reprint}', 'true') ELSE document END`,
+              // The paper says it is a copy, so a ticket that did come out after all is not taken as a second
+              // order (or a second void). Void tickets queued before they carried the flag get it here.
+              document: sql<Json>`CASE WHEN document ? 'reprint' OR type = 'void_ticket' THEN jsonb_set(document, '{reprint}', 'true') ELSE document END`,
               ...resolved,
             }
           : {}),
@@ -699,6 +701,7 @@ export async function recordOfflinePrint(
     tableSessionId?: string;
     tableId?: string;
     shiftId?: string;
+    itemIds?: string[];
     isReprint: boolean;
     status: "printed" | "failed";
     errorCode?: string;
@@ -707,6 +710,29 @@ export async function recordOfflinePrint(
 ) {
   const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === input.printerId);
   if (!printer) throw notFound("Printer");
+  // A kitchen ticket names the items it carried: only those went to the kitchen, not the whole order.
+  let kitchenItemIds: string[] = [];
+  if (input.type === "kitchen_ticket") {
+    if (!input.orderId || !input.itemIds?.length) {
+      throw new CounterError("invalid_input", "orderId dan itemIds: wajib untuk tiket dapur", { field: "itemIds" });
+    }
+    const items = await ctx.db
+      .selectFrom("order_items as oi")
+      .innerJoin("orders as o", "o.id", "oi.order_id")
+      .select("oi.id")
+      .where("oi.order_id", "=", input.orderId)
+      .where("o.store_id", "=", ctx.device.storeId)
+      .where("o.merchant_id", "=", ctx.device.merchantId)
+      .where("oi.depth", "=", 0)
+      .where("oi.id", "in", input.itemIds)
+      .execute();
+    const found = new Set(items.map((item) => item.id));
+    const missing = input.itemIds.filter((id) => !found.has(id));
+    if (missing.length) throw new CounterError("not_found", "Item tiket dapur tidak ada di pesanan ini.", { itemIds: missing });
+    kitchenItemIds = [...found];
+  } else if (input.itemIds) {
+    throw new CounterError("invalid_input", "itemIds: hanya untuk tiket dapur", { field: "itemIds" });
+  }
   await ctx.db
     .insertInto("print_jobs")
     .values({
@@ -735,6 +761,7 @@ export async function recordOfflinePrint(
       .updateTable("order_items")
       .set({ kitchen_printed_at: ctx.at })
       .where("order_id", "=", input.orderId)
+      .where("id", "in", kitchenItemIds)
       .where("depth", "=", 0)
       .where("kitchen_printed_at", "is", null)
       .execute();

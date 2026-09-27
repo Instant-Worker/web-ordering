@@ -27,6 +27,7 @@ const STATUS = {
   unavailable: 409,
   invalid_state: 409,
   unprocessable: 422,
+  rate_limited: 429,
 } as const;
 
 export type CounterErrorCode = keyof typeof STATUS;

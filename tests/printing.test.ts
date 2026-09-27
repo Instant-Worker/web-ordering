@@ -7,7 +7,7 @@ import {
   type NativePrintOutcome,
   type ServanaCounterNative,
 } from "@/lib/printing/bridge";
-import type { BillDocument, KitchenTicketDocument, ReceiptDocument, ShiftReportDocument, TableQrDocument } from "@/lib/printing/documents";
+import type { BillDocument, KitchenTicketDocument, ReceiptDocument, ShiftReportDocument, TableQrDocument, VoidTicketDocument } from "@/lib/printing/documents";
 import { drawerKick, encodeEscPos, toBase64, toPrinterText } from "@/lib/printing/escpos";
 import { columnsFor, formatDateTime, formatRupiah, layoutDocument, renderText, wrap } from "@/lib/printing/layout";
 
@@ -164,6 +164,24 @@ describe("layout", () => {
     expect(text).toMatch(/PPN 11% \(termasuk\)\s+11\.694/);
     expect(text).toMatch(/Pembulatan\s+-94/);
     expect(text).toMatch(/BELUM DIBAYAR\s+129\.800/);
+  });
+
+  it("marks a reprinted void ticket as a copy, and prints older void tickets without the flag as they were", () => {
+    const voidTicket: VoidTicketDocument = {
+      kind: "void_ticket",
+      reprint: true,
+      orderNo: "A002",
+      tableCode: "3",
+      reason: "Salah input",
+      voidedBy: "Rina",
+      items: [{ qty: 1, name: "Rice", note: null, options: [] }],
+    };
+    const text = (doc: VoidTicketDocument) => renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text(voidTicket)).toContain("*** CETAK ULANG ***");
+    expect(text({ ...voidTicket, reprint: false })).not.toContain("CETAK ULANG");
+    const legacy: VoidTicketDocument = { ...voidTicket };
+    delete legacy.reprint;
+    expect(text(legacy)).not.toContain("CETAK ULANG");
   });
 
   it("prints a kitchen ticket with option quantities per unit and big dish names", () => {

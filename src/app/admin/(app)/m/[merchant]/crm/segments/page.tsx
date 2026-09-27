@@ -7,7 +7,7 @@ import { getDb } from "@/server/db/client";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { listTiers, type Tier } from "@/server/crm/program";
-import { SEGMENT_PRESETS, listSegments, sampleSegment, type SegmentRules, type SegmentSummary } from "@/server/crm/segments";
+import { SEGMENT_PRESETS, countSegment, listSegments, sampleSegment, type SegmentRules, type SegmentSummary } from "@/server/crm/segments";
 import { deleteSegmentAction, saveSegmentAction } from "../actions";
 import { SOURCE_LABELS, formatAgo, formatDateTime, formatIdr, formatNumber } from "../_ui/format";
 
@@ -167,7 +167,7 @@ export default async function SegmentsPage({
 }) {
   const { merchant: slug } = await params;
   const { open } = await searchParams;
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const [segments, tiers, menu, storeNames] = await Promise.all([
     listSegments(crm, access.merchantId),
@@ -175,13 +175,18 @@ export default async function SegmentsPage({
     loadMenuIndex(getDb(), access.merchantId),
     loadStoreNames(getDb(), access.merchantId),
   ]);
-  const canWrite = hasPermission(access, "crm.write");
+  // Segments are the merchant's; staff limited to some stores see them read-only, counted over
+  // their own stores' customers.
+  const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const dishNames = new Map(menu.dishes.map((d) => [d.id, d.name]));
   const opened = segments.find((s) => s.id === open);
-  const sample = opened ? await sampleSegment(crm, access.merchantId, opened.rules) : [];
+  const now = new Date();
+  const sample = opened ? await sampleSegment(crm, access.merchantId, opened.rules, now, 8, storeScope) : [];
+  const scopedCounts = storeScope
+    ? new Map(await Promise.all(segments.map(async (s) => [s.id, await countSegment(crm, access.merchantId, s.rules, now, storeScope)] as const)))
+    : null;
   const existingNames = new Set(segments.map((s) => s.name));
   const presets = SEGMENT_PRESETS.filter((p) => !existingNames.has(p.name));
-  const now = new Date();
 
   return (
     <>
@@ -189,6 +194,9 @@ export default async function SegmentsPage({
         <div>
           <h1>Segmen</h1>
           <p className="admin-muted">Kelompok pelanggan untuk kampanye. Isinya dihitung ulang setiap disimpan dan setiap kampanye dikirim.</p>
+          {storeScope && (
+            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Segmen berlaku untuk semua toko, jadi hanya bisa dilihat, dan jumlahnya hanya pelanggan toko Anda.</p>
+          )}
         </div>
       </header>
 
@@ -237,8 +245,9 @@ export default async function SegmentsPage({
               <span className="crm-summary-meta">{describeRules(segment.rules, tiers, storeNames, dishNames).join(" · ")}</span>
             </span>
             <span className="crm-summary-meta">
-              <strong style={{ color: "var(--crm-ink)", fontSize: "1.1rem" }}>{formatNumber(segment.memberCount)}</strong> pelanggan
-              <span>· dihitung {formatDateTime(segment.refreshedAt)}</span>
+              <strong style={{ color: "var(--crm-ink)", fontSize: "1.1rem" }}>{formatNumber(scopedCounts?.get(segment.id) ?? segment.memberCount)}</strong>{" "}
+              {scopedCounts ? "pelanggan di toko Anda" : "pelanggan"}
+              {!scopedCounts && <span>· dihitung {formatDateTime(segment.refreshedAt)}</span>}
               {segment.id !== open && <Link href={`?open=${segment.id}`}>Lihat contoh</Link>}
             </span>
           </summary>

@@ -33,6 +33,14 @@ export const LIVE_HEARTBEAT_MS = 20_000;
 export const LIVE_RECHECK_MS = 60_000;
 const DB_RECONNECT_MS = [1_000, 2_000, 5_000, 10_000] as const;
 const MAX_MESSAGE_BYTES = 4 * 1024;
+/**
+ * Every signed-in device holds one socket. These caps stop a flood of connections from exhausting
+ * memory; sockets that have not signed in yet get the smaller share. Refused ones retry later.
+ */
+export const LIVE_MAX_SOCKETS = 5_000;
+export const LIVE_MAX_PENDING = 500;
+/** WebSocket close code 1013: try again later. */
+const CLOSE_TRY_AGAIN_LATER = 1013;
 
 export interface LiveServerOptions {
   db: Kysely<DB>;
@@ -161,6 +169,12 @@ export async function startLiveServer(opts: LiveServerOptions): Promise<LiveServ
   wss.on("error", (error) => log.warn("counter live: server error", { error: error.message }));
 
   wss.on("connection", (socket: WebSocket) => {
+    let pending = 0;
+    for (const other of all) if (!other.storeId) pending++;
+    if (all.size >= LIVE_MAX_SOCKETS || pending >= LIVE_MAX_PENDING) {
+      socket.close(CLOSE_TRY_AGAIN_LATER, "busy");
+      return;
+    }
     const client: LiveClient = { socket, storeId: null, deviceToken: "", sessionToken: "", lastSeen: Date.now() };
     all.add(client);
     const authTimer = setTimeout(() => {

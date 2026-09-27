@@ -587,6 +587,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
       const members = await db
         .selectFrom("crm_segment_members")
         .select("customer_id")
+        .where("merchant_id", "=", merchantId)
         .where("segment_id", "=", campaign.segment_id)
         .where("customer_id", ">", after)
         .orderBy("customer_id")

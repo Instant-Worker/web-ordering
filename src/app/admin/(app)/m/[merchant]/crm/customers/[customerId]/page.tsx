@@ -63,18 +63,18 @@ const LEDGER_DOT: Record<string, string> = {
 export default async function CustomerPage({ params }: { params: Promise<{ merchant: string; customerId: string }> }) {
   const { merchant: slug, customerId } = await params;
   if (!UUID.test(customerId)) notFound();
-  const { access } = await requireCrmAccess(slug);
+  const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const customer = await getCustomer(crm, merchantId, customerId);
+  const customer = await getCustomer(crm, merchantId, customerId, new Date(), storeScope);
   if (!customer || customer.status === "merged") notFound();
   const [orders, ledger, vouchers, messages, interests, programs] = await Promise.all([
-    listCustomerOrders(crm, merchantId, customerId, 15),
+    listCustomerOrders(crm, merchantId, customerId, 15, storeScope),
     listLedger(crm, merchantId, customerId, 15),
     listCustomerVouchers(crm, merchantId, customerId),
     listCustomerMessages(crm, merchantId, customerId, 15),
     customerInterests(crm, merchantId, customerId),
-    listVoucherPrograms(crm, merchantId),
+    listVoucherPrograms(crm, merchantId, storeScope),
   ]);
   const canWrite = hasPermission(access, "crm.write");
   const canAdjust = hasPermission(access, "crm.points_adjust");
@@ -135,19 +135,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           </dd>
         </div>
         <div>
-          <dt>Order selesai</dt>
+          <dt>Order selesai{storeScope ? " (semua toko)" : ""}</dt>
           <dd>
             <CountUp value={customer.orderCount} />
           </dd>
         </div>
         <div>
-          <dt>Total belanja</dt>
+          <dt>Total belanja{storeScope ? " (semua toko)" : ""}</dt>
           <dd>
             <CountUp value={customer.totalSpent} format="rupiah" />
           </dd>
         </div>
         <div>
-          <dt>Terakhir order</dt>
+          <dt>Terakhir order{storeScope ? " (semua toko)" : ""}</dt>
           <dd>{formatAgo(customer.lastOrderAt)}</dd>
         </div>
         <div>
@@ -161,7 +161,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties}>
             <header>
               <h2>Order</h2>
-              <span className="admin-muted">{orders.length ? `${orders.length} terakhir` : ""}</span>
+              <span className="admin-muted">
+                {orders.length ? `${orders.length} terakhir` : ""}
+                {storeScope ? `${orders.length ? " · " : ""}di toko Anda` : ""}
+              </span>
             </header>
             {orders.length === 0 ? (
               <p className="admin-muted">Belum ada order.</p>

@@ -66,7 +66,11 @@ export interface PermissionGroup {
 
 // ---------------------------------------------------------------- reading
 
-export async function listStaff(db: Db, merchantId: string): Promise<StaffMember[]> {
+/**
+ * The merchant's staff. With `storeIds` (a viewer limited to some stores) only people who work at
+ * one of those stores are listed; merchant-wide staff and other stores' staff stay private.
+ */
+export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySet<string> | null = null): Promise<StaffMember[]> {
   const [members, stores] = await Promise.all([
     db
       .selectFrom("memberships as ms")
@@ -97,7 +101,10 @@ export async function listStaff(db: Db, merchantId: string): Promise<StaffMember
       .execute(),
     db.selectFrom("membership_stores").select(["membership_id", "store_id"]).where("merchant_id", "=", merchantId).execute(),
   ]);
-  return members.map((m) => {
+  const visible = members.filter(
+    (m) => !storeIds || stores.some((s) => s.membership_id === m.id && storeIds.has(s.store_id)),
+  );
+  return visible.map((m) => {
     const own = stores.filter((s) => s.membership_id === m.id).map((s) => s.store_id);
     return {
       membershipId: m.id,
@@ -113,7 +120,13 @@ export async function listStaff(db: Db, merchantId: string): Promise<StaffMember
   });
 }
 
-export async function listInvites(db: Db, merchantId: string, now = new Date()): Promise<StaffInvite[]> {
+/** Open invites; a viewer limited to some stores sees only invites for those stores. */
+export async function listInvites(
+  db: Db,
+  merchantId: string,
+  now = new Date(),
+  storeIds: ReadonlySet<string> | null = null,
+): Promise<StaffInvite[]> {
   const rows = await db
     .selectFrom("staff_invites as i")
     .innerJoin("roles as r", "r.id", "i.role_id")
@@ -123,7 +136,8 @@ export async function listInvites(db: Db, merchantId: string, now = new Date()):
     .where("i.revoked_at", "is", null)
     .orderBy("i.created_at", "desc")
     .execute();
-  return rows.map((r) => ({
+  const visible = rows.filter((r) => !storeIds || (r.store_ids?.length && r.store_ids.every((id) => storeIds.has(id))));
+  return visible.map((r) => ({
     id: r.id,
     email: r.email,
     fullName: r.full_name,
@@ -395,6 +409,7 @@ export async function revokeInvite(db: Kysely<DB>, actor: Actor, inviteId: strin
     if (r.stores && (!invite.store_ids || invite.store_ids.some((id) => !r.stores!.has(id)))) {
       throw new StaffError("Undangan ini untuk toko yang tidak Anda pegang.");
     }
+    assertWithin(r, await rolePermissions(trx, invite.role_id), "Undangan ini untuk peran dengan izin yang tidak Anda punya.");
     await trx.updateTable("staff_invites").set({ revoked_at: now }).where("id", "=", invite.id).execute();
     await audit(trx, actor, "staff_invites", invite.id, { email: invite.email }, { revoked: true });
   });

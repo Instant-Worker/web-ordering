@@ -415,6 +415,7 @@ export interface CrmPrograms {
 
 export interface CrmSegmentMembers {
   customer_id: string;
+  merchant_id: string;
   segment_id: string;
 }
 
@@ -607,6 +608,7 @@ export interface DailyClosings {
   merchant_id: string;
   net_sales: Int8;
   note: string | null;
+  open_shift_cash_expected: Generated<Int8>;
   open_shift_count: number;
   order_count: number;
   paid_total: Int8;
@@ -803,6 +805,7 @@ export interface LatestDailyClosings {
   merchant_id: string | null;
   net_sales: Int8 | null;
   note: string | null;
+  open_shift_cash_expected: Int8 | null;
   open_shift_count: number | null;
   order_count: number | null;
   paid_total: Int8 | null;
@@ -948,11 +951,15 @@ export interface OrderCharges {
   base: string;
   base_amount: Int8;
   charge_rule_id: string | null;
+  code: string;
+  exempt_tax_category_ids: string[] | null;
+  fixed_amount: Int8 | null;
   id: Generated<string>;
   is_inclusive: Generated<boolean>;
   name: string;
   order_id: string | null;
   rate: Numeric | null;
+  rounding: string;
   sequence: number;
   table_session_id: string | null;
   type: string;
@@ -1017,6 +1024,7 @@ export interface OrderItems {
   served_at: Timestamp | null;
   sku_snapshot: string | null;
   sort_order: Generated<number>;
+  tax_category_id_snapshot: string | null;
   unit_price: Int8;
   void_reason: string | null;
   voided_at: Timestamp | null;
@@ -1053,6 +1061,7 @@ export interface Orders {
   placed_at: Generated<Timestamp>;
   queue_number: string | null;
   rounding_amount: Generated<Int8>;
+  rounding_mode: string;
   scheduled_at: Timestamp | null;
   shift_id: string | null;
   source: Generated<string>;
