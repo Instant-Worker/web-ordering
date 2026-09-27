@@ -761,9 +761,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const onOther = (method: string, route: string, opts: { body?: unknown; now?: Date } = {}) => call(method, route, { ...opts, device: token, session });
 
     // The bar printer is on the network, so both devices see its tickets; only one gets each.
-    const ticket = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs.find(
-      (j: { printer: { name: string } }) => j.printer.name === "Bar",
-    );
+    const tickets: { id: string; printer: { name: string } }[] = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs;
+    const ticket = tickets.find((j) => j.printer.name === "Bar")!;
+    // The kitchen ticket from the same call is settled here, so no later test's spooler picks it up.
+    for (const other of tickets.filter((j) => j.id !== ticket.id)) {
+      data(await call("POST", `print-jobs/${other.id}/claim`));
+      data(await call("PATCH", `print-jobs/${other.id}`, { body: { attempt: 1, outcome: "printed" } }));
+    }
     expect(data(await onOther("GET", "print-jobs")).some((j: { id: string }) => j.id === ticket.id)).toBe(true);
     const [mine, theirs] = await Promise.all([call("POST", `print-jobs/${ticket.id}/claim`), onOther("POST", `print-jobs/${ticket.id}/claim`)]);
     const results = [data(mine), data(theirs)];
@@ -1134,6 +1138,32 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       data(await as("POST", `table-sessions/${winner.id}/close`, { body: {} }));
     });
 
+    it("never closes a table's bill over a round added at the same moment", async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const session = randomUUID();
+        data(await as("POST", "table-sessions", { body: { id: session, tableId: table["1"] } }));
+        data(await as("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: session, items: [plain("Rice", 1)], printKitchen: false } }));
+        const bill = data(await as("GET", `table-sessions/${session}`));
+        const [payment, round] = await Promise.all([
+          as("POST", "payments", { body: { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: bill.outstanding } }),
+          as("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: session, items: [plain("Rice", 1)], printKitchen: false } }),
+        ]);
+        expect(payment.status).toBeLessThan(300);
+        const after = data(await as("GET", `table-sessions/${session}`));
+        if (round.status < 300) {
+          // The round landed first: the bill is still open and owes that round.
+          expect(after).toMatchObject({ status: "open" });
+          expect(after.outstanding).toBeGreaterThan(0);
+          data(await as("POST", "payments", { body: { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: after.outstanding } }));
+        } else {
+          // The payment closed the bill first, so the round was refused rather than left unpaid.
+          expect(round.status).toBe(409);
+          expect(after).toMatchObject({ status: "paid", outstanding: 0 });
+        }
+        data(await as("POST", `table-sessions/${session}/close`, { body: {} }));
+      }
+    });
+
     it("puts stock back when an order is cancelled, and removes a discount", async () => {
       const onHand = async () => data(await as("GET", "stock")).find((s: { name: string }) => s.name === "Almond Croissant").qtyOnHand;
       const before = await onHand();
@@ -1299,8 +1329,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           cashMethodNames: snapshot.paymentMethods.filter((m) => m.type === "cash").map((m) => m.name),
           newId: randomUUID,
         });
-        // One job per printer at a time, as the app's sync tick does it.
-        for (let i = 0; i < 100 && (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id); i++) {
+        // One job per printer at a time, as the app's sync tick does it. Older jobs still queued for this
+        // device's printers may be taken first, so it runs until the receipt is out and nothing is mid-print.
+        const journalEmpty = () => Object.keys(JSON.parse(store.get("journal") ?? "{}")).length === 0;
+        for (let i = 0; i < 100 && (!journalEmpty() || (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id)); i++) {
           await spooler.sync();
           await new Promise((r) => setTimeout(r, 5));
         }

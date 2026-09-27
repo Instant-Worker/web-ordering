@@ -142,7 +142,10 @@ export interface MerchantAccess {
   permissions: ReadonlySet<string>;
 }
 
-/** Merchants the user may manage. A platform admin sees every active merchant with every permission. */
+/**
+ * Merchants the user may manage. Staff lose access while their merchant is suspended or closed; a
+ * platform admin sees every merchant that is not deleted, with every permission, so it can be restored.
+ */
 export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Promise<MerchantAccess[]> {
   if (user.isPlatformAdmin) {
     const [merchants, permissions] = await Promise.all([
@@ -173,6 +176,7 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
     .select(["m.id", "m.name", "m.slug", "ms.id as membershipId", "r.name as roleName", "rp.permission_code"])
     .where("ms.user_id", "=", user.userId)
     .where("ms.status", "=", "active")
+    .where("m.status", "=", "active")
     .where("m.deleted_at", "is", null)
     .orderBy("m.name")
     .execute();

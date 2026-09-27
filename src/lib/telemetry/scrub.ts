@@ -25,6 +25,8 @@ export function scrubText(value: string): string {
 }
 
 export function isPersonalKey(key: string): boolean {
+  // `has_note`, `has_phone`: a yes/no about a field, never its value.
+  if (/^has_/i.test(key)) return false;
   return PERSONAL_KEY.test(key) || BARE_NAME.test(key);
 }
 
@@ -76,7 +78,11 @@ export interface ScrubbableSentryEvent {
   exception?: { values?: { value?: string }[] };
   breadcrumbs?: { message?: string; data?: Record<string, unknown> }[];
   extra?: Record<string, unknown>;
+  contexts?: Record<string, Record<string, unknown> | undefined>;
 }
+
+/** Context keys that hold a request URL or path, such as `contexts.nextjs.request_path` from onRequestError. */
+const CONTEXT_URL_KEY = /(^|_)(url|path|href)$/i;
 
 const DROP_HEADERS = new Set(["authorization", "cookie", "set-cookie", "x-device-token", "idempotency-key", "x-forwarded-for", "x-real-ip"]);
 
@@ -106,7 +112,14 @@ export function scrubSentryEvent<T extends ScrubbableSentryEvent>(event: T): T {
     if (crumb.message) crumb.message = scrubText(crumb.message);
     if (crumb.data) crumb.data = scrubProperties(crumb.data);
   }
-  // Contexts (os, browser, runtime, trace) are left alone: their `name` keys are software, not people.
+  // Contexts (os, browser, runtime, trace) keep their `name` keys, which are software, not people.
+  // Request URLs in them lose sensitive query values, as request.url does.
+  for (const context of Object.values(event.contexts ?? {})) {
+    if (!context) continue;
+    for (const [key, value] of Object.entries(context)) {
+      if (typeof value === "string" && CONTEXT_URL_KEY.test(key)) context[key] = scrubUrl(value);
+    }
+  }
   if (event.extra) event.extra = scrubProperties(event.extra);
   return event;
 }

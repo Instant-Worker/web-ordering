@@ -531,6 +531,27 @@ export async function deleteDish(db: Kysely<DB>, actor: Actor, dishId: string): 
       throw new MenuError(`Dish ini masih jadi pilihan di: ${names}. Hapus pilihannya di sana dulu.`);
     }
     await trx.deleteFrom("category_dishes").where("dish_id", "=", dishId).execute();
+    // Featured lists and time windows would keep pointing at a dish nobody can order.
+    await trx.deleteFrom("featured_dishes").where("merchant_id", "=", actor.merchantId).where("dish_id", "=", dishId).execute();
+    await trx.deleteFrom("menu_schedules").where("dish_id", "=", dishId).execute();
+    // The dish's own choices go with it. An option already on a past order stays for that order's
+    // history, and so does its group; every other option and empty group is removed.
+    await trx
+      .deleteFrom("customization_options as o")
+      .where("o.merchant_id", "=", actor.merchantId)
+      .where("o.group_id", "in", (eb) =>
+        eb.selectFrom("customization_groups").select("id").where("merchant_id", "=", actor.merchantId).where("parent_dish_id", "=", dishId),
+      )
+      .where(({ not, exists, selectFrom }) =>
+        not(exists(selectFrom("order_items as oi").select("oi.id").whereRef("oi.customization_option_id", "=", "o.id"))),
+      )
+      .execute();
+    await trx
+      .deleteFrom("customization_groups as g")
+      .where("g.merchant_id", "=", actor.merchantId)
+      .where("g.parent_dish_id", "=", dishId)
+      .where(({ not, exists, selectFrom }) => not(exists(selectFrom("customization_options as o").select("o.id").whereRef("o.group_id", "=", "g.id"))))
+      .execute();
     await trx
       .updateTable("dishes")
       .set({ deleted_at: new Date(), is_active: false, updated_at: new Date() })

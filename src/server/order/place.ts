@@ -265,6 +265,8 @@ async function openTableSession(trx: Transaction<DB>, storeId: string, tableId: 
     .where("table_id", "=", tableId)
     .where("store_id", "=", storeId)
     .where("status", "in", ["open", "bill_requested"])
+    // Waits for a payment settling this bill; a bill it closed no longer matches, so a new one opens.
+    .forUpdate()
     .executeTakeFirst();
   if (open) {
     // Another round after the bill was asked for reopens the bill, as on Counter.

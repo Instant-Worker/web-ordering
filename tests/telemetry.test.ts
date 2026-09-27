@@ -81,6 +81,20 @@ describe("personal data is scrubbed before it reaches Sentry or PostHog", () => 
       breadcrumbs: [{ message: `sent to ${REDACTED}`, data: { url: `/api?token=${REDACTED}` } }],
     });
   });
+
+  it("scrubs the request path Next.js adds to server errors, and keeps yes/no flags about a field", () => {
+    const event = scrubSentryEvent({
+      contexts: {
+        nextjs: { request_path: "/order/nostro?t=tok&store=TBT", router_kind: "App Router" },
+        os: { name: "Linux" },
+      },
+    });
+    expect(event.contexts).toEqual({
+      nextjs: { request_path: `/order/nostro?t=${REDACTED}&store=TBT`, router_kind: "App Router" },
+      os: { name: "Linux" },
+    });
+    expect(scrubProperties({ has_note: true, note: "tanpa gula" })).toEqual({ has_note: true });
+  });
 });
 
 describe("the event catalogue matches the code and the docs", () => {

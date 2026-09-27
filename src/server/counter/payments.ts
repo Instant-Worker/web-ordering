@@ -115,6 +115,8 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
       .where("id", "=", target.id)
       .where("store_id", "=", ctx.device.storeId)
       .where("merchant_id", "=", ctx.device.merchantId)
+      // Row lock: an item edit or void updates this row, so it waits until this payment commits.
+      .forUpdate()
       .executeTakeFirst();
     if (!order) throw notFound("Pesanan");
     if (order.table_session_id) throw new CounterError("unprocessable", "Pesanan ini masuk bill meja; bayar lewat bill meja.");
@@ -126,6 +128,9 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
     .select(["id", "status", "grand_total"])
     .where("id", "=", target.id)
     .where("store_id", "=", ctx.device.storeId)
+    // The same row lock Counter and QR orders take before adding a round, so a new order cannot land
+    // between reading the total and closing the bill.
+    .forUpdate()
     .executeTakeFirst();
   if (!session) throw notFound("Bill meja");
   if (session.status !== "open" && session.status !== "bill_requested") {

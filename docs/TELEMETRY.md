@@ -20,7 +20,7 @@ Both tools are optional. With no keys set, neither SDK starts and every telemetr
 
 `NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables.
 
-Browser errors are sent to `/monitoring` on the app's own domain, which forwards them to Sentry (`tunnelRoute`), so ad blockers do not drop them.
+Browser errors are sent to `/monitoring` on the app's own domain, so ad blockers do not drop them. The route handler (`src/app/monitoring/route.ts`) forwards an envelope only when it names our own DSN, and refuses bodies over 1 MB, so it cannot relay events into another Sentry project.
 
 ### Connecting the Sentry project
 
@@ -112,7 +112,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | Event | Properties | When |
 | --- | --- | --- |
 | `studio.signed_in` | `method` | Sign-in succeeded. |
-| `studio.sign_in_failed` | `reason` (`missing`, `invalid`, `locked`) | Sign-in was refused. |
+| `studio.sign_in_failed` | `reason` (`missing`, `invalid`, `locked`, `rate_limited`) | Sign-in was refused. |
 | `studio.signed_out` | none | A staff member signed out. |
 | `studio.merchant_signed_up` | `merchant_id` | A new merchant account was created. |
 | `studio.sign_up_failed` | `reason` (`missing`, `invalid`, `rate_limited`, `email_taken`) | Sign-up was refused. |

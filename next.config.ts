@@ -61,7 +61,6 @@ export default withSentryConfig(nextConfig, {
   silent: !process.env.CI,
   telemetry: false,
   widenClientFileUpload: true,
-  // Browser errors go to /monitoring on our own domain first, so ad blockers on guests' phones do not drop them.
-  tunnelRoute: "/monitoring",
+  // No tunnelRoute: its rewrite forwards to any Sentry org. src/app/monitoring/route.ts forwards to ours only.
   sourcemaps: { disable: !sentryAuthToken, deleteSourcemapsAfterUpload: true },
 });

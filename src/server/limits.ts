@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 
-export type RateKind = "signup_ip" | "ai_merchant" | "guest_order_ip";
+export type RateKind = "signup_ip" | "login_ip" | "ai_merchant" | "guest_order_ip" | "guest_quote_ip";
 
 export interface RateRule {
   limit: number;
@@ -19,9 +19,33 @@ function positiveInt(value: string | undefined, fallback: number): number {
 /** Limits by kind. AI calls per merchant can be raised with AI_DAILY_LIMIT_PER_MERCHANT. */
 export function rateRule(kind: RateKind, env: Record<string, string | undefined> = process.env): RateRule {
   if (kind === "signup_ip") return { limit: 5, windowMs: HOUR };
+  // Per-account lockout stops guessing one password; this stops one address trying many accounts.
+  // Only failed sign-ins are counted (see login), so an office signing its staff in is never refused.
+  if (kind === "login_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
+  // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
+  // this only stops a flood: a busy lunch of many guests editing their carts stays well under it.
+  if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
   // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
   if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
+}
+
+/** Whether the subject is still under its limit, without recording anything. */
+export async function rateAvailable(
+  db: Kysely<DB>,
+  kind: RateKind,
+  subject: string,
+  rule: RateRule = rateRule(kind),
+  now: Date = new Date(),
+): Promise<boolean> {
+  const row = await db
+    .selectFrom("rate_events")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("kind", "=", kind)
+    .where("subject", "=", subject)
+    .where("occurred_at", ">", new Date(now.getTime() - rule.windowMs))
+    .executeTakeFirstOrThrow();
+  return Number(row.count) < rule.limit;
 }
 
 /**

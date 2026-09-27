@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/server/db/client";
+import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { decodeEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   }
   const { tenantSlug } = await ctx.params;
   const db = getDb();
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip = clientIp((name) => request.headers.get(name)) ?? "unknown";
   if (!(await consumeRate(db, "guest_order_ip", ip))) {
     return problem(429, "rate_limited", "Terlalu banyak pesanan dari jaringan ini. Coba lagi sebentar lagi.");
   }
