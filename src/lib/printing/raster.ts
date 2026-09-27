@@ -91,8 +91,16 @@ export function isRaster(value: unknown): value is Raster {
     r.width % 8 === 0 &&
     r.width <= 576 &&
     r.height > 0 &&
-    r.height <= RASTER_MAX_HEIGHT
+    r.height <= RASTER_MAX_HEIGHT &&
+    // The data must be base64 holding exactly one bit per dot, or a printer would read past its rows.
+    /^[A-Za-z0-9+/]*={0,2}$/.test(r.data) &&
+    base64Length(r.data) === (r.width / 8) * r.height
   );
+}
+
+function base64Length(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return data.length % 4 === 0 ? (data.length / 4) * 3 - padding : -1;
 }
 
 /** A 1-bit BMP of the raster as a data URL, for showing it in a browser. */

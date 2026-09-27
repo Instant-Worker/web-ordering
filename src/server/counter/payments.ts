@@ -83,7 +83,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   await lockKey(ctx.db, `${target.kind}:${target.id}`);
   const { grandTotal, paid } = await balance(ctx, target);
   const outstanding = grandTotal - paid;
-  if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.");
+  if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.", { outstanding: 0 });
   if (input.amount > outstanding) {
     throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
   }
