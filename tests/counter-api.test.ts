@@ -72,7 +72,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   const call = async (
     method: string,
     route: string,
-    opts: { body?: unknown; session?: string | null; device?: string | null; key?: string; now?: Date } = {},
+    opts: { body?: unknown; session?: string | null; device?: string | null; key?: string; now?: Date; via?: Kysely<DB> } = {},
   ): Promise<Reply> => {
     const headers: Record<string, string> = { "content-type": "application/json" };
     const device = opts.device === undefined ? deviceToken : opts.device;
@@ -82,7 +82,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     if (method !== "GET") headers["idempotency-key"] = opts.key ?? randomUUID();
     const url = `http://counter.test/api/counter/v1/${route}`;
     const request = new Request(url, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
-    const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), {
+    // `via` runs the command on its own connection, for the tests that need two of them at once.
+    const response = await handleCounterRequest(opts.via ?? db, request, route.split("?")[0].split("/"), {
       now: opts.now ?? NOON,
       orderBaseUrl: "https://order.servana.test",
     });
@@ -1161,6 +1162,81 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           expect(after).toMatchObject({ status: "paid", outstanding: 0 });
         }
         data(await as("POST", `table-sessions/${session}/close`, { body: {} }));
+      }
+    });
+
+    it("never deadlocks a settlement against a discount change on the same bill (issue #71)", async () => {
+      // Two connections, each running one Counter command through the real handler, held apart by an
+      // ordinary row lock so the interleaving is the same on every run. Connection A is the
+      // settlement path (payments.ts:75 `session:<id>`, then the bill's session row, then its order
+      // rows); connection B is the discount path on one of that bill's orders (orders.ts lockOrder).
+      const settleDb = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 4 }) }) });
+      const changeDb = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 4 }) }) });
+      const gate = new Client({ connectionString: testDatabaseUrl });
+      await gate.connect();
+      const inTime = <T,>(what: string, run: Promise<T>): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout>;
+        return Promise.race([
+          run,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), 20_000);
+          }),
+        ]).finally(() => clearTimeout(timer));
+      };
+      const blocked = async () => Number((await gate.query<{ n: string }>("SELECT count(*)::text AS n FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()")).rows[0].n);
+      const parked = async (count: number, what: string) => {
+        for (let i = 0; i < 400; i++) {
+          if ((await blocked()) >= count) return;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error(`timed out waiting for ${what} to wait on a lock`);
+      };
+
+      try {
+        const billTable = (await db.insertInto("dining_tables").values({ store_id: STORE, code: "71", area: "Uji", qr_token: randomUUID() }).returning("id").executeTakeFirstOrThrow()).id;
+        const session = randomUUID();
+        data(await as("POST", "table-sessions", { body: { id: session, tableId: billTable } }));
+        const orderId = randomUUID();
+        const order = data(await as("POST", "orders", { body: { id: orderId, channel: "dine_in", tableSessionId: session, items: [plain("Rice", 1), plain("Chicken Sambal Matah", 1)], printKitchen: false } })).order;
+        const discountId = randomUUID();
+        data(await as("POST", `orders/${orderId}/discounts`, { body: { id: discountId, amount: 1_000, reason: "Uji kunci" } }));
+        const bill = data(await as("GET", `table-sessions/${session}`));
+        expect(bill.grandTotal).toBeLessThan(order.grandTotal);
+        expect(bill.outstanding).toBe(bill.grandTotal);
+
+        // Holding the discount row parks the discount command with the order row already locked, and
+        // nothing else the two commands touch is behind that row.
+        await gate.query("BEGIN");
+        await gate.query("SELECT id FROM order_discounts WHERE id = $1 FOR UPDATE", [discountId]);
+        const removal = as("DELETE", `orders/${orderId}/discounts/${discountId}`, { via: changeDb });
+        await parked(1, "the discount command");
+
+        // What the bill owes right now: the settlement pays it in full, so it writes the order rows.
+        const settlement = as("POST", "payments", { via: settleDb, body: { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: bill.outstanding } });
+        await parked(2, "the settlement");
+
+        await gate.query("COMMIT");
+        const [removed, paid] = await inTime("the two commands", Promise.all([removal, settlement]));
+        // Without the session lock first, PostgreSQL kills one of the two with 40P01 deadlock detected.
+        expect([removed.status, paid.status], JSON.stringify([removed.body, paid.body])).toEqual([200, 200]);
+
+        // Both commands did their work: the discount is gone, the payment landed, and the bill is open
+        // with the discount's money back on it.
+        const after = data(await as("GET", `table-sessions/${session}`));
+        expect(after).toMatchObject({
+          status: "open",
+          grandTotal: order.grandTotal,
+          paidTotal: bill.grandTotal,
+          outstanding: order.grandTotal - bill.grandTotal,
+        });
+        expect(after.outstanding).toBeGreaterThan(0);
+        expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).execute()).toHaveLength(0);
+        expect(await db.selectFrom("payments").select("id").where("table_session_id", "=", session).execute()).toHaveLength(1);
+      } finally {
+        await gate.query("ROLLBACK").catch(() => {});
+        await gate.end().catch(() => {});
+        await settleDb.destroy();
+        await changeDb.destroy();
       }
     });
 
