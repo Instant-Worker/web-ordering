@@ -26,6 +26,20 @@ describe("retryOnDeadlock", () => {
     expect(calls).toBe(3);
   });
 
+  it("waits longer before each new try", async () => {
+    const started: number[] = [];
+    await retryOnDeadlock(
+      async () => {
+        started.push(Date.now());
+        if (started.length < 3) throw deadlock();
+      },
+      3,
+      20,
+    );
+    expect(started[1] - started[0]).toBeGreaterThanOrEqual(19);
+    expect(started[2] - started[1]).toBeGreaterThanOrEqual(39);
+  });
+
   it("does not repeat other errors", async () => {
     let calls = 0;
     await expect(

@@ -47,14 +47,20 @@ function localMotionProperties(css: string) {
   return problems;
 }
 
+/** UI code: .tsx files, src/components and src/lib (where motion hooks and helpers live), or any file that animates. */
+function isMotionCode(path: string, source: string) {
+  return /\.tsx$|\/src\/(?:components|lib)\//.test(path) || /\bmotion|\.animate\(/.test(source);
+}
+
 /** Scripted motion that brings its own curve or a duration string instead of importing @/lib/motion. */
-function untokenizedScript(source: string) {
+function untokenizedScript(source: string, ui = true) {
   const problems: string[] = [];
   if (/cubic-bezier\(|steps\(/.test(source)) problems.push("curve");
   if (/\bease(?:-in|-out|-in-out)?\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("ease keyword");
   if (/["'`][^"'`\n]*\b\d*\.?\d+m?s\b[^"'`\n]*["'`]/.test(source)) problems.push("duration string");
-  // A bare number handed to a duration or delay (framer-style `duration: 0.3`, `delay: 200`).
-  if (/\b(?:duration|delay)\s*:\s*\d*\.?\d+\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("bare duration");
+  // A bare number handed to a duration or delay (framer-style `duration: 0.3`, `delay: 200`). Only UI
+  // code animates, so a retry or queue `delay` in server code is not motion.
+  if (ui && /\b(?:duration|delay)\s*:\s*\d*\.?\d+\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("bare duration");
   return problems;
 }
 
@@ -95,6 +101,12 @@ describe("motion tokens", () => {
     expect(untokenizedScript('el.animate(frames, { easing: "ease-in", duration: 300 });')).toContain("ease keyword");
     expect(untokenizedScript('<div style={{ animationDuration: "700ms" }} />')).toContain("duration string");
     expect(untokenizedScript('el.animate(frames, { easing: motionEasing.enter, duration: motionDuration.base });')).toEqual([]);
+    expect(untokenizedScript("motion.div.animate({ opacity: 1 }, { duration: 0.3 });")).toContain("bare duration");
+    expect(untokenizedScript("await queue.add(job, { delay: 500 });", false)).toEqual([]);
+    expect(isMotionCode("/repo/src/lib/use-slide.ts", 'const { motionDuration } = await import("./motion");')).toBe(true);
+    expect(isMotionCode("/repo/src/app/fade.ts", "el.animate(frames, { duration: 300 });")).toBe(true);
+    expect(isMotionCode("/repo/src/server/pos/jobs.ts", "await queue.add(job, { delay: 500 });")).toBe(false);
+    expect(isMotionCode("/repo/src/server/crm/vouchers.ts", "const promotion = { delay: 500 };")).toBe(false);
   });
 
   it("is the only source of timings in every stylesheet", () => {
@@ -109,9 +121,10 @@ describe("motion tokens", () => {
 
   it("keeps timings and curves out of components", () => {
     const sources = filesUnder(join(root, "src"), [".ts", ".tsx"]).filter((path) => !path.endsWith("lib/motion.ts"));
-    const problems = sources.flatMap((path) =>
-      untokenizedScript(readFileSync(path, "utf8")).map((problem) => `${relative(root, path)} → ${problem}`),
-    );
+    const problems = sources.flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      return untokenizedScript(source, isMotionCode(path, source)).map((problem) => `${relative(root, path)} → ${problem}`);
+    });
     expect(problems).toEqual([]);
   });
 });
