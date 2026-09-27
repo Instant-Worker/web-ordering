@@ -249,7 +249,7 @@ export function OrderProvider({
   const placeOrder = useCallback(async (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => {
     const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
     if (!serviceMode) return { ok: false as const, error: { code: "channel_unavailable", message: "" } };
-    const signature = cartSignature(serviceMode, cart.lines, input);
+    const signature = cartSignature(serviceMode, cart.lines);
     if (attemptRef.current?.signature !== signature) attemptRef.current = { signature, key: crypto.randomUUID() };
     const result = await sendOrder(tenant.slug, {
       idempotencyKey: attemptRef.current.key,

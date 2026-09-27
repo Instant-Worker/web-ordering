@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type ExpressionBuilder, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { flattenOrderItems, type OrderItemNode } from "./flatten";
 import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type SendAs } from "./types";
@@ -71,6 +71,9 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
   const integration = await findPosIntegration(db, order.merchant_id, order.store_id);
   if (!integration) return null;
 
+  // A succeeded job counts as live on purpose: settling a table bill queues every order on it again,
+  // and an order the POS already has must not be sent twice. Re-sending an edited order will be its
+  // own action, not another push_order.
   const existing = await db
     .selectFrom("integration_jobs")
     .select("id")
@@ -82,13 +85,12 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
     .executeTakeFirst();
   if (existing) return existing.id;
 
-  // A parallel call may queue it first; the unique index on live jobs keeps one, and this returns it.
+  // A parallel call may queue it first. Once the unique index on live jobs exists it keeps one and
+  // this returns the winner; without a conflict target the insert works with or without that index.
   const job = await db
     .insertInto("integration_jobs")
     .values({ integration_id: integration.id, entity_type: "order", entity_id: orderId, action: PUSH_ORDER })
-    .onConflict((oc) =>
-      oc.columns(["integration_id", "entity_type", "entity_id", "action"]).where("status", "<>", "dead").doNothing(),
-    )
+    .onConflict((oc) => oc.doNothing())
     .returning("id")
     .executeTakeFirst();
   if (job) return job.id;
@@ -200,11 +202,35 @@ const clock = (now: Date | undefined) => now ?? sql<Date>`now()`;
 const after = (now: Date | undefined, ms: number) =>
   now ? new Date(now.getTime() + ms) : sql<Date>`now() + make_interval(secs => ${ms / 1000})`;
 
+/** How long one push may take before it counts as failed and is retried with backoff. */
+export const PUSH_TIMEOUT_MS = 60 * 1000;
+
 /**
- * How long a claimed job belongs to its worker. A push takes seconds; after this a job still marked
- * running is taken as abandoned and run again, which the POS de-duplicates by the order's idempotency key.
+ * How long a claimed job belongs to its worker: well past the push timeout, so a job still running
+ * after it means its worker died. Another worker then runs it again, and the POS de-duplicates by the
+ * order's idempotency key.
  */
-export const RUN_LEASE_MS = 5 * 60 * 1000;
+export const RUN_LEASE_MS = 5 * PUSH_TIMEOUT_MS;
+
+/** The push, or a retryable failure once it has taken longer than PUSH_TIMEOUT_MS. */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new PosError(`POS did not answer within ${ms / 1000} s`, true)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Queued or failed and due, or running with its worker's lease run out. */
+const dueNow = (now: Date | undefined) => (eb: ExpressionBuilder<DB, "integration_jobs">) =>
+  eb.or([
+    eb.and([eb("status", "in", ["queued", "failed"]), eb("next_run_at", "<=", clock(now))]),
+    eb.and([eb("status", "=", "running"), eb("lease_expires_at", "<=", clock(now))]),
+  ]);
 
 /** Runs one push_order job if it is due. Safe to call from several workers: only one claims it. */
 export async function runOrderPushJob(
@@ -212,15 +238,15 @@ export async function runOrderPushJob(
   jobId: string,
   adapter: PosAdapter,
   now?: Date,
+  timeoutMs: number = PUSH_TIMEOUT_MS,
 ): Promise<JobOutcome> {
   const job = await db
     .updateTable("integration_jobs")
-    // The lease: a worker that dies mid-push leaves the job running until next_run_at, then another takes it.
-    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), next_run_at: after(now, RUN_LEASE_MS) }))
+    // The lease: a worker that dies mid-push leaves the job running until it expires, then another takes it.
+    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), lease_expires_at: after(now, RUN_LEASE_MS) }))
     .where("id", "=", jobId)
     .where("action", "=", PUSH_ORDER)
-    .where("status", "in", ["queued", "failed", "running"])
-    .where("next_run_at", "<=", clock(now))
+    .where(dueNow(now))
     .returning(["id", "integration_id", "entity_id", "attempts"])
     .executeTakeFirst();
   if (!job) return "skipped";
@@ -228,11 +254,12 @@ export async function runOrderPushJob(
   let request: Awaited<ReturnType<typeof loadSubmission>> | null = null;
   try {
     request = await loadSubmission(db, job.entity_id, await loadPosMappings(db, job.integration_id));
-    const receipt = await adapter.submitOrder(request);
+    const receipt = await withTimeout(adapter.submitOrder(request), timeoutMs);
     await db
       .updateTable("integration_jobs")
       .set({
         status: "succeeded",
+        lease_expires_at: null,
         external_ref: receipt.posOrderId,
         request: JSON.stringify(request),
         response: JSON.stringify(receipt),
@@ -251,6 +278,7 @@ export async function runOrderPushJob(
       .updateTable("integration_jobs")
       .set({
         status: dead ? "dead" : "failed",
+        lease_expires_at: null,
         next_run_at: after(now, backoffMs(job.attempts)),
         request: request ? JSON.stringify(request) : null,
         response: error instanceof PosError && error.detail !== undefined ? JSON.stringify(error.detail) : null,
@@ -276,8 +304,7 @@ export async function duePushJobs(db: Kysely<DB>, now?: Date, limit = 20): Promi
     .selectFrom("integration_jobs")
     .select("id")
     .where("action", "=", PUSH_ORDER)
-    .where("status", "in", ["queued", "failed", "running"])
-    .where("next_run_at", "<=", clock(now))
+    .where(dueNow(now))
     .orderBy("next_run_at")
     .limit(limit)
     .execute();

@@ -216,12 +216,12 @@ async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: 
     const range = { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) };
     ranges.set(mapped, [...(ranges.get(mapped) ?? []), range]);
   }
-  // Several banks share the virtual account channel; the guest can pay when any of them accepts the total.
-  const limits: Partial<Record<PaymentChannel, AmountRange>> = {};
+  // Several banks share the virtual account channel; the guest can pay when any one of them accepts the
+  // total, so each method keeps its own range (10k-50k and 100k-200k do not accept 75k). A channel with
+  // an unbounded method has no limit at all.
+  const limits: Partial<Record<PaymentChannel, AmountRange[]>> = {};
   for (const [channel, list] of ranges) {
-    const min = list.some((r) => r.min === null) ? null : Math.min(...list.map((r) => r.min!));
-    const max = list.some((r) => r.max === null) ? null : Math.max(...list.map((r) => r.max!));
-    if (min !== null || max !== null) limits[channel] = { min, max };
+    if (!list.some((r) => r.min === null && r.max === null)) limits[channel] = list;
   }
   return { channels: result, limits };
 }

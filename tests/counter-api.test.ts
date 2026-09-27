@@ -1121,9 +1121,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(await db.selectFrom("payments").select("id").where("order_id", "=", id).execute()).toHaveLength(1);
     });
 
-    it("keeps each payment inside the range the store set for its method", async () => {
+    it("keeps each payment inside the range the store set for its method, except the one that clears the bill", async () => {
       const id = randomUUID();
-      data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } }));
+      expect(data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Rice", 2)], printKitchen: false } })).order.grandTotal).toBe(11_000);
       const methods = await db.selectFrom("merchant_payment_methods").select(["id", "payment_method_code"]).where("merchant_id", "=", MERCHANT).execute();
       await db
         .insertInto("store_payment_methods")
@@ -1134,6 +1134,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         expect(small.status).toBe(422);
         expect(small.body.error?.message).toBe("Pembayaran dengan metode ini minimal Rp10.000.");
         expect((await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: 5_500 } })).status).toBe(200);
+        // The last 5,500 is below the card minimum but clears the bill, so the card may take it.
+        const last = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV 2" } });
+        expect(last.status).toBe(200);
+        expect(data(last).order).toMatchObject({ outstanding: 0 });
       } finally {
         await db.deleteFrom("store_payment_methods").where("store_id", "=", STORE).execute();
       }

@@ -42,7 +42,7 @@ export interface TenantConfig {
   serviceModes: ServiceMode[];
   paymentChannels: PaymentChannel[];
   /** Order totals each payment channel accepts, from the store's settings in Studio; absent means no limit. */
-  paymentLimits?: Partial<Record<PaymentChannel, AmountRange>>;
+  paymentLimits?: Partial<Record<PaymentChannel, AmountRange[]>>;
   preview: boolean;
   /** Absent for the static fixture tenant. */
   brand?: TenantBrand;

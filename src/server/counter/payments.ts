@@ -73,10 +73,8 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     if (input.tendered !== undefined) throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
   }
 
-  // The range set for this method in Studio applies to each payment, so a split can bring a part into range.
-  if (method.range.min !== null && input.amount < method.range.min) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(method.range.min)}.`, { min: method.range.min });
-  }
+  // The range set for this method in Studio applies to each payment, so a split can bring a part into
+  // range. The minimum is checked below, once the balance is known.
   if (method.range.max !== null && input.amount > method.range.max) {
     throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(method.range.max)}.`, { max: method.range.max });
   }
@@ -88,6 +86,11 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.");
   if (input.amount > outstanding) {
     throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
+  }
+  // A payment that clears the bill is never below the minimum: otherwise the last part of a split
+  // could not be paid with this method at all.
+  if (method.range.min !== null && input.amount < method.range.min && input.amount !== outstanding) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(method.range.min)}.`, { min: method.range.min, outstanding });
   }
 
   await ctx.db
@@ -220,18 +223,25 @@ export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" |
       .execute(),
     ctx.db
       .selectFrom("store_payment_methods")
-      .select(["merchant_payment_method_id", "is_enabled", "sources", "sort_order"])
+      .select(["merchant_payment_method_id", "is_enabled", "sources", "sort_order", "min_amount", "max_amount"])
       .where("store_id", "=", ctx.device.storeId)
       .execute(),
   ]);
+  const withRows = methods.map((m) => ({ m, row: storeRows.find((r) => r.merchant_payment_method_id === m.id) }));
   const usable = storeRows.length
-    ? methods
-        .map((m) => ({ m, row: storeRows.find((r) => r.merchant_payment_method_id === m.id) }))
+    ? withRows
         .filter(({ row }) => row?.is_enabled && (!row.sources || row.sources.includes("console")))
         .sort((a, b) => (a.row?.sort_order ?? 0) - (b.row?.sort_order ?? 0))
-        .map(({ m }) => m)
-    : methods;
-  return usable.map((m) => ({ code: m.code, name: m.display_name, type: m.type, needsReference: m.type === "card_present" }));
+    : withRows;
+  // The range lets the pay screen warn before the cashier tries; the last payment of a bill may go below the minimum.
+  return usable.map(({ m, row }) => ({
+    code: m.code,
+    name: m.display_name,
+    type: m.type,
+    needsReference: m.type === "card_present",
+    minAmount: row?.min_amount == null ? null : Number(row.min_amount),
+    maxAmount: row?.max_amount == null ? null : Number(row.max_amount),
+  }));
 }
 
 const rupiah = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;

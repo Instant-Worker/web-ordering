@@ -110,11 +110,10 @@ describe("switching service mode", () => {
 });
 
 describe("checkout signature", () => {
-  it("changes when the guest changes their name or phone, so a retry is not answered with the old order", async () => {
+  it("follows the cart and service mode only, so a retry after editing the name or phone gets the same order", async () => {
     const { cartSignature } = await import("@/lib/ordering/guest-order");
-    const a = cartSignature("TAKEAWAY", [], { customerName: "Sari", customerPhone: "" });
-    expect(cartSignature("TAKEAWAY", [], { customerName: " Sari ", customerPhone: "" })).toBe(a);
-    expect(cartSignature("TAKEAWAY", [], { customerName: "Budi", customerPhone: "" })).not.toBe(a);
-    expect(cartSignature("TAKEAWAY", [], { customerName: "Sari", customerPhone: "0812" })).not.toBe(a);
+    const a = cartSignature("TAKEAWAY", []);
+    expect(cartSignature("TAKEAWAY", [])).toBe(a);
+    expect(cartSignature("DINE_IN", [])).not.toBe(a);
   });
 });

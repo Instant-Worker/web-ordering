@@ -188,9 +188,9 @@ export async function getSchedule(
   return { ranges: ranges(rows.filter((r) => r.store_id === null)), inherited: storeId !== null };
 }
 
-/** One stored schedule row as a range; an "always on" row has none. */
-function scheduleRange(row: { day_of_week: number | null; start_time: string | null; end_time: string | null }): HoursRange[] {
-  if (row.day_of_week === null || row.start_time === null || row.end_time === null) return [];
+/** One stored schedule row as a range; an "always on" row stands for no ranges at all. */
+function scheduleRange(row: { always_on: boolean; day_of_week: number; start_time: string; end_time: string }): HoursRange[] {
+  if (row.always_on) return [];
   return [{ day: row.day_of_week, open: row.start_time.slice(0, 5), close: row.end_time.slice(0, 5) }];
 }
 
@@ -222,14 +222,20 @@ export async function saveSchedule(
       .where(sql<boolean>`coalesce(store_id, ${NO_STORE}::uuid) = ${storeId ?? NO_STORE}::uuid`)
       .execute();
     if (ranges && ranges.length === 0 && storeId !== null) {
+      // Every day, all day: what "always on" means, even to a version that does not read the flag.
       await trx
         .insertInto("menu_schedules")
-        .values({
-          category_id: column === "category_id" ? id : null,
-          dish_id: column === "dish_id" ? id : null,
-          store_id: storeId,
-          always_on: true,
-        })
+        .values(
+          [1, 2, 3, 4, 5, 6, 7].map((day) => ({
+            category_id: column === "category_id" ? id : null,
+            dish_id: column === "dish_id" ? id : null,
+            store_id: storeId,
+            day_of_week: day,
+            start_time: "00:00",
+            end_time: "24:00",
+            always_on: true,
+          })),
+        )
         .execute();
     }
     if (ranges?.length) {
@@ -261,7 +267,7 @@ export async function loadStoreSchedules(
     .selectFrom("menu_schedules as ms")
     .leftJoin("categories as c", "c.id", "ms.category_id")
     .leftJoin("dishes as d", "d.id", "ms.dish_id")
-    .select(["ms.category_id", "ms.dish_id", "ms.store_id", "ms.day_of_week", "ms.start_time", "ms.end_time"])
+    .select(["ms.category_id", "ms.dish_id", "ms.store_id", "ms.always_on", "ms.day_of_week", "ms.start_time", "ms.end_time"])
     .where((eb) => eb.or([eb("c.merchant_id", "=", merchantId), eb("d.merchant_id", "=", merchantId)]))
     .where((eb) => eb.or([eb("ms.store_id", "is", null), eb("ms.store_id", "=", storeId)]))
     .execute();

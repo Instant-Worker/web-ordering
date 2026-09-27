@@ -169,12 +169,21 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(await orderStatus(orderId)).toBe("sent_to_pos");
   });
 
-  it("keeps one live job when two workers queue the same order at once", async () => {
+  it("never sends an order the POS already has again, even when a settled bill queues it once more", async () => {
     const orderId = await paidOrder();
-    const [a, b] = await Promise.all([enqueueOrderPush(db, orderId), enqueueOrderPush(db, orderId)]);
-    expect(a).toBe(b);
-    const live = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).where("status", "!=", "dead").execute();
-    expect(live).toHaveLength(1);
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(new FixtureEsbTransport()), new Date(Date.now() + 1))).toBe("succeeded");
+    expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
+  });
+
+  it("fails a push that takes too long, so it is retried instead of holding its lease", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const hanging = new EsbPosAdapter(new FixtureEsbTransport());
+    hanging.submitOrder = () => new Promise(() => undefined);
+    expect(await runOrderPushJob(db, jobId, hanging, new Date(Date.now() + 1), 20)).toBe("retry");
+    expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1, lease_expires_at: null });
   });
 
   it("takes over a job whose worker died mid-push once its lease runs out", async () => {
@@ -182,7 +191,7 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     const jobId = (await enqueueOrderPush(db, orderId))!;
     const start = new Date(Date.now() + 1);
     // A worker claims the job and dies before recording the outcome.
-    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, next_run_at: new Date(start.getTime() + RUN_LEASE_MS) }).where("id", "=", jobId).execute();
+    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) }).where("id", "=", jobId).execute();
     const adapter = new EsbPosAdapter(new FixtureEsbTransport());
     expect(await runOrderPushJob(db, jobId, adapter, start)).toBe("skipped");
     const later = new Date(start.getTime() + RUN_LEASE_MS + 1);

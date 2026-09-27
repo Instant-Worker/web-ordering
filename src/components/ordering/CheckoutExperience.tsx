@@ -223,8 +223,11 @@ export function CheckoutExperience() {
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
   const total = getCartTotal(cart.lines);
-  // Methods whose range in Studio does not cover this total are left out.
-  const paymentChannels = tenant.paymentChannels.filter((channel) => amountInRange(tenant.paymentLimits?.[channel], total));
+  // Channels where no method's range in Studio covers this total are left out.
+  const paymentChannels = tenant.paymentChannels.filter((channel) => {
+    const ranges = tenant.paymentLimits?.[channel];
+    return !ranges || ranges.some((range) => amountInRange(range, total));
+  });
   const [chosenChannel, setSelectedChannel] = useState<PaymentChannel | undefined>(paymentChannels[0]);
   const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : paymentChannels[0];
   const [showPaymentDemo, setShowPaymentDemo] = useState(false);
