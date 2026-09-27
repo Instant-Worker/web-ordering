@@ -298,6 +298,10 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.product == 'true'
     runs-on: self-hosted
     timeout-minutes: 40
+    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
+    permissions:
+      contents: read
+      pull-requests: read
     concurrency:
       group: deploy-servana
       # Two deploys must never overlap: a second build would repoint the registry tag while the first
@@ -318,6 +322,44 @@ jobs:
             echo "::error::COOLIFY_TOKEN is missing on this repository; a merge cannot reach the server without it."
             exit 1
           fi
+
+      # The reviewer's verdict travels with the pull request as a label, because the label survives
+      # the merge and a review state does not. `review:skip` is the written override for a hotfix;
+      # the reason belongs in a comment on the pull request, where the next person will read it.
+      - name: Refuse a deploy the reviewer blocked
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          api="https://api.github.com/repos/${REPO}"
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
+
+          prs="$(curl -fsS "${auth[@]}" "${api}/commits/${SHA}/pulls" | jq -r '.[].number' || true)"
+          if [ -z "${prs}" ]; then
+            echo "No pull request found for ${SHA:0:8} — nothing to check."
+            exit 0
+          fi
+
+          blocked=""
+          for pr in ${prs}; do
+            labels="$(curl -fsS "${auth[@]}" "${api}/issues/${pr}/labels" | jq -r '.[].name' || true)"
+            echo "Pull request #${pr}: ${labels//$'\n'/ }"
+            if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested' \
+              && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
+              blocked="${blocked} #${pr}"
+            fi
+          done
+
+          if [ -n "${blocked}" ]; then
+            echo "::error::The reviewer asked for changes on${blocked}. Deploy refused."
+            echo "Fix the findings (the review comment lists them as file:line with a quote) and merge the"
+            echo "fix, or add the 'review:skip' label with the reason in a comment on the pull request."
+            exit 1
+          fi
+          echo "No blocked review on the merged pull request(s): deploy may continue."
 
       - name: Build, deploy and verify
         shell: bash
