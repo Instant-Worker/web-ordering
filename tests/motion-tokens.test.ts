@@ -48,13 +48,14 @@ function localMotionProperties(css: string) {
 }
 
 /** Scripted motion that brings its own curve or a duration string instead of importing @/lib/motion. */
-function untokenizedScript(source: string) {
+function untokenizedScript(source: string, ui = true) {
   const problems: string[] = [];
   if (/cubic-bezier\(|steps\(/.test(source)) problems.push("curve");
   if (/\bease(?:-in|-out|-in-out)?\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("ease keyword");
   if (/["'`][^"'`\n]*\b\d*\.?\d+m?s\b[^"'`\n]*["'`]/.test(source)) problems.push("duration string");
-  // A bare number handed to a duration or delay (framer-style `duration: 0.3`, `delay: 200`).
-  if (/\b(?:duration|delay)\s*:\s*\d*\.?\d+\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("bare duration");
+  // A bare number handed to a duration or delay (framer-style `duration: 0.3`, `delay: 200`). Only UI
+  // code animates, so a retry or queue `delay` in server code is not motion.
+  if (ui && /\b(?:duration|delay)\s*:\s*\d*\.?\d+\b/.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) problems.push("bare duration");
   return problems;
 }
 
@@ -95,6 +96,8 @@ describe("motion tokens", () => {
     expect(untokenizedScript('el.animate(frames, { easing: "ease-in", duration: 300 });')).toContain("ease keyword");
     expect(untokenizedScript('<div style={{ animationDuration: "700ms" }} />')).toContain("duration string");
     expect(untokenizedScript('el.animate(frames, { easing: motionEasing.enter, duration: motionDuration.base });')).toEqual([]);
+    expect(untokenizedScript("motion.div.animate({ opacity: 1 }, { duration: 0.3 });")).toContain("bare duration");
+    expect(untokenizedScript("await queue.add(job, { delay: 500 });", false)).toEqual([]);
   });
 
   it("is the only source of timings in every stylesheet", () => {
@@ -110,7 +113,7 @@ describe("motion tokens", () => {
   it("keeps timings and curves out of components", () => {
     const sources = filesUnder(join(root, "src"), [".ts", ".tsx"]).filter((path) => !path.endsWith("lib/motion.ts"));
     const problems = sources.flatMap((path) =>
-      untokenizedScript(readFileSync(path, "utf8")).map((problem) => `${relative(root, path)} → ${problem}`),
+      untokenizedScript(readFileSync(path, "utf8"), path.endsWith(".tsx") || path.includes("/src/components/")).map((problem) => `${relative(root, path)} → ${problem}`),
     );
     expect(problems).toEqual([]);
   });
