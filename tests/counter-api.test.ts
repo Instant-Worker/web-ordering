@@ -1325,8 +1325,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           cashMethodNames: snapshot.paymentMethods.filter((m) => m.type === "cash").map((m) => m.name),
           newId: randomUUID,
         });
-        // One job per printer at a time, as the app's sync tick does it.
-        for (let i = 0; i < 100 && (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id); i++) {
+        // One job per printer at a time, as the app's sync tick does it. Older jobs still queued for this
+        // device's printers may be taken first, so it runs until the receipt is out and nothing is mid-print.
+        const journalEmpty = () => Object.keys(JSON.parse(store.get("journal") ?? "{}")).length === 0;
+        for (let i = 0; i < 100 && (!journalEmpty() || (await client.get<Loose[]>("print-jobs")).some((j) => j.id === receipt.id)); i++) {
           await spooler.sync();
           await new Promise((r) => setTimeout(r, 5));
         }
