@@ -1,0 +1,365 @@
+/* Servana platform console (ADR-033). Builds on studio.css: same tokens, cards and chips. */
+
+.platform-stats {
+  margin-bottom: 24px;
+}
+
+.platform-stats > div:nth-child(4) {
+  animation-delay: calc(var(--motion-stagger) * 3);
+}
+
+.platform-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.platform-toolbar > .admin-button,
+.platform-actions .admin-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.platform-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.platform-toolbar .platform-filter {
+  margin-bottom: 0;
+}
+
+.platform-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: min(100%, 320px);
+  padding: 0 12px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.platform-search:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.platform-search input {
+  flex: 1;
+  min-height: 42px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  outline: none;
+}
+
+.platform-filter select {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+  font: inherit;
+}
+
+.platform-merchants,
+.platform-users,
+.platform-stores {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.platform-stores {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  margin-bottom: 16px;
+}
+
+.platform-merchant,
+.platform-users > li {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  animation: motion-rise-in var(--motion-base) var(--ease-enter) both;
+}
+
+.platform-merchant:nth-child(2) { animation-delay: var(--motion-stagger); }
+.platform-merchant:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.platform-merchant:nth-child(n + 4) { animation-delay: calc(var(--motion-stagger) * 3); }
+
+.platform-merchant[data-status="suspended"],
+.platform-merchant[data-status="closed"],
+.platform-users > li[data-inactive="true"] {
+  background: color-mix(in srgb, var(--studio-sunken) 60%, var(--studio-surface));
+}
+
+.platform-merchant-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.platform-merchant-head > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.platform-merchant-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+}
+
+.platform-merchant-head h2 a {
+  color: var(--studio-ink);
+  text-decoration: none;
+}
+
+.platform-merchant-head h2 a:hover {
+  text-decoration: underline;
+}
+
+.platform-merchant-head p {
+  margin: 2px 0 0;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.platform-reason {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-size: 0.9rem;
+}
+
+.platform-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.platform-facts dt {
+  color: var(--studio-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.platform-facts dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.platform-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.platform-inline-form {
+  display: contents;
+}
+
+.platform-inline-form > p:empty {
+  display: none;
+}
+
+.platform-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.platform-merchant-title h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.platform-merchant-title .platform-actions {
+  margin-top: 12px;
+}
+
+.platform-add > .admin-form {
+  margin-top: 12px;
+}
+
+.platform-people {
+  display: grid;
+  gap: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.platform-people > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--studio-border);
+}
+
+.platform-people > li > span:first-child {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.platform-people .admin-muted {
+  font-size: 0.86rem;
+}
+
+.platform-memberships {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.platform-memberships li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 0.92rem;
+}
+
+.platform-reset .studio-invite-form {
+  display: contents;
+}
+
+.platform-two {
+  display: grid;
+  gap: 20px;
+}
+
+@media (min-width: 760px) {
+  .platform-two {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.platform-fieldset {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.platform-fieldset legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.platform-activity {
+  display: grid;
+  gap: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.platform-activity > li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--studio-border);
+  overflow-wrap: anywhere;
+}
+
+.platform-activity .admin-muted {
+  font-size: 0.86rem;
+}
+
+.platform-activity-full > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 760px) {
+  .platform-activity-full > li {
+    grid-template-columns: 170px minmax(0, 1fr);
+    column-gap: 16px;
+  }
+
+  .platform-activity-full > li > .admin-muted {
+    grid-column: 2;
+  }
+}
+
+.platform-activity time {
+  color: var(--studio-muted);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.platform-pager {
+  display: flex;
+  gap: 8px;
+}
+
+.studio-invite-next a,
+.platform-actions a,
+.platform-back {
+  text-decoration: none;
+}
+
+.platform-link {
+  font-weight: 650;
+}
+
+.platform-search input:focus-visible {
+  outline: none;
+}
+
+.platform-toolbar .platform-filter {
+  flex: 1 1 520px;
+}
+
+.platform-stack {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.platform-stack label {
+  display: grid;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.platform-stack input,
+.platform-stack select {
+  width: 100%;
+}
+
+.platform-stack .studio-form-actions {
+  margin-top: 4px;
+}
+
+.platform-subhead {
+  margin: 20px 0 4px;
+}

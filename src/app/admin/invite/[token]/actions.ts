@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import type { AcceptState } from "@/components/admin/AcceptForms";
 import { PASSWORD_MAX_LENGTH } from "@/server/auth/password";
 import { createSession } from "@/server/auth/service";
 import { getCurrentUser, requestMeta, setSessionCookie } from "@/server/auth/session";
@@ -8,11 +9,6 @@ import { getDb } from "@/server/db/client";
 import { consumeRate } from "@/server/limits";
 import { StaffError, acceptInvite } from "@/server/staff/staff";
 import { trackServer } from "@/server/telemetry/posthog";
-
-export interface AcceptState {
-  error?: string;
-  fullName?: string;
-}
 
 /** A new person sets their name and password; the account is made, signed in and sent to the merchant. */
 export async function acceptWithNewAccount(token: string, _state: AcceptState, formData: FormData): Promise<AcceptState> {

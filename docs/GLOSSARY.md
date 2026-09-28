@@ -20,7 +20,8 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | staff user | staf | A person who signs in to Servana Studio or Servana Counter with email and password. | `users` | admin user |
 | membership | keanggotaan | A staff user's link to one merchant, with a role and optionally a limited set of stores. | `memberships`, `membership_stores` | |
 | role, permission | role, izin | A merchant-defined role and the system permissions it grants, such as `menu.write`. | `roles`, `permissions` | |
-| platform admin | admin platform | A staff user who can manage every merchant. | `users.is_platform_admin` | |
+| platform admin | admin platform | A Servana team member who can manage every merchant and store from the platform console (`/admin/platform`). | `users.is_platform_admin` | super admin |
+| support membership | akses dukungan | The membership a platform admin works through inside one merchant, hidden from its staff list (ADR-033). | `memberships.is_platform_support`, `roles.is_platform` | |
 | merchant settings, store settings | pengaturan | Defaults per merchant; a store overrides a value by setting it (NULL means inherit). | `merchant_settings`, `store_settings` | tenant config |
 | channel | channel | How an order arrives: `dine_in`, `takeaway`, `delivery`, or an aggregator such as `grabfood`. Enabled per store. | `channels`, `store_channels` | service mode |
 | payment timing | waktu bayar | Per store and channel: `pay_per_order`, `pay_at_counter`, `open_bill` (dine-in only) or `partner`. | `store_channels.payment_timing` | |

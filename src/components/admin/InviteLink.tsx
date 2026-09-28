@@ -8,6 +8,24 @@ export interface InviteLinkState {
   error?: string;
   saved?: number;
   link?: { path: string; email: string; expiresAt: string };
+  /** A page to go to next, such as the merchant a platform admin just added. */
+  next?: { href: string; label: string };
+}
+
+/** What the link is for, which decides the message sent with it. */
+export type LinkKind = "staff" | "owner" | "platform_admin" | "password_reset";
+
+function shareMessage(kind: LinkKind, merchantName: string, url: string): string {
+  switch (kind) {
+    case "owner":
+      return `Halo, akun Servana untuk ${merchantName} sudah siap. Buka link ini untuk membuat akun pemilik: ${url}`;
+    case "platform_admin":
+      return `Halo, Anda diundang menjadi admin platform Servana. Buka link ini untuk bergabung: ${url}`;
+    case "password_reset":
+      return `Halo, ini link untuk membuat password baru akun Servana Anda. Link hanya bisa dipakai sekali: ${url}`;
+    default:
+      return `Halo, Anda diundang menjadi staf ${merchantName} di Servana. Buka link ini untuk membuat akun: ${url}`;
+  }
 }
 
 type Action = (state: InviteLinkState, formData: FormData) => Promise<InviteLinkState>;
@@ -17,6 +35,7 @@ interface InviteLinkFormProps {
   children: ReactNode;
   submitLabel: string;
   merchantName: string;
+  kind?: LinkKind;
   className?: string;
   resetOnSave?: boolean;
   variant?: "primary" | "quiet";
@@ -43,6 +62,7 @@ export function InviteLinkForm({
   children,
   submitLabel,
   merchantName,
+  kind = "staff",
   className,
   resetOnSave,
   variant = "primary",
@@ -81,24 +101,31 @@ export function InviteLinkForm({
           {state.error ?? ""}
         </p>
       </form>
-      {state.link && <LinkPanel key={state.saved} link={state.link} merchantName={merchantName} />}
+      {state.link && <LinkPanel key={state.saved} link={state.link} merchantName={merchantName} kind={kind} />}
+      {state.next && (
+        <p className="studio-invite-next">
+          <a className="admin-button admin-button-quiet" href={state.next.href}>
+            {state.next.label}
+          </a>
+        </p>
+      )}
     </div>
   );
 }
 
 /** The link only exists after the action ran in the browser, so the origin is read at render. */
-function LinkPanel({ link, merchantName }: { link: NonNullable<InviteLinkState["link"]>; merchantName: string }) {
+function LinkPanel({ link, merchantName, kind }: { link: NonNullable<InviteLinkState["link"]>; merchantName: string; kind: LinkKind }) {
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}${link.path}`;
-  const message = `Halo, Anda diundang menjadi staf ${merchantName} di Servana. Buka link ini untuk membuat akun: ${url}`;
+  const message = shareMessage(kind, merchantName, url);
   return (
-    <div className="studio-invite-link" role="region" aria-label={`Link undangan untuk ${link.email}`}>
+    <div className="studio-invite-link" role="region" aria-label={`Link untuk ${link.email}`}>
       <p>
         Link untuk <strong>{link.email}</strong>. Kirim sendiri lewat WhatsApp atau chat. Link hanya tampil sekali dan berlaku sampai{" "}
         {formatUntil(link.expiresAt)}.
       </p>
       <div className="studio-invite-url">
-        <input readOnly value={url} aria-label="Link undangan" onFocus={(event) => event.currentTarget.select()} />
+        <input readOnly value={url} aria-label={kind === "password_reset" ? "Link ganti password" : "Link undangan"} onFocus={(event) => event.currentTarget.select()} />
         <button
           type="button"
           className="admin-button admin-button-quiet"

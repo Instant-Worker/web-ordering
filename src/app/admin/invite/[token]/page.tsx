@@ -3,7 +3,8 @@ import { getCurrentUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { readInvite } from "@/server/staff/staff";
 import { logout } from "../../actions";
-import { AcceptButton, NewAccountForm } from "./AcceptForms";
+import { AcceptButton, NewAccountForm } from "@/components/admin/AcceptForms";
+import { acceptSignedIn, acceptWithNewAccount } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Undangan staf · Servana Studio", robots: { index: false } };
@@ -41,7 +42,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             </p>
             {user ? (
               user.email === invite.email ? (
-                <AcceptButton token={token} />
+                <AcceptButton action={acceptSignedIn.bind(null, token)} />
               ) : (
                 <>
                   <p className="admin-error" role="alert">
@@ -62,7 +63,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
                 </Link>
               </>
             ) : (
-              <NewAccountForm token={token} email={invite.email} fullName={invite.fullName} />
+              <NewAccountForm action={acceptWithNewAccount.bind(null, token)} email={invite.email} fullName={invite.fullName} />
             )}
           </>
         )}

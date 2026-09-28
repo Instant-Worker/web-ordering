@@ -22,7 +22,8 @@ export interface StoreDishPriceInput {
 /**
  * Active stores × the channels each has enabled, with any override saved for this dish.
  * A membership with rows in `membership_stores` sees only those stores; one without rows, or a
- * platform admin (null), sees every store of the merchant.
+ * platform admin (null, or a support membership, which ignores any store list it kept; ADR-033), sees
+ * every store of the merchant.
  */
 export async function getDishStorePrices(
   db: Kysely<DB>,
@@ -44,6 +45,9 @@ export async function getDishStorePrices(
     .$if(membershipId !== null, (query) =>
       query.where((eb) =>
         eb.or([
+          eb.exists(
+            eb.selectFrom("memberships as m").select("m.id").where("m.id", "=", membershipId!).where("m.is_platform_support", "=", true),
+          ),
           eb.not(
             eb.exists(
               eb.selectFrom("membership_stores as ms").select("ms.store_id").where("ms.membership_id", "=", membershipId!),

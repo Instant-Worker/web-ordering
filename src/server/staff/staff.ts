@@ -96,6 +96,8 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
         "seen.last_seen_at",
       ])
       .where("ms.merchant_id", "=", merchantId)
+      // Platform admins' support access is not staff (ADR-033).
+      .where("ms.is_platform_support", "=", false)
       .orderBy(sql`case ms.status when 'active' then 0 when 'invited' then 1 else 2 end`)
       .orderBy("u.full_name")
       .execute(),
@@ -156,6 +158,7 @@ export async function listRoles(db: Db, merchantId: string): Promise<StaffRole[]
       .selectFrom("roles")
       .select(["id", "name", "description", "is_system"])
       .where("merchant_id", "=", merchantId)
+      .where("is_platform", "=", false)
       .orderBy("is_system", "desc")
       .orderBy("name")
       .execute(),
@@ -170,6 +173,7 @@ export async function listRoles(db: Db, merchantId: string): Promise<StaffRole[]
       .select(["role_id", (eb) => eb.fn.countAll<string>().as("n")])
       .where("merchant_id", "=", merchantId)
       .where("status", "!=", "disabled")
+      .where("is_platform_support", "=", false)
       .groupBy("role_id")
       .execute(),
     db
@@ -220,12 +224,20 @@ async function reach(trx: Transaction<DB>, actor: Actor): Promise<Reach> {
     return { permissions: new Set(all.map((p) => p.code)), stores: null };
   }
   const membership = await trx
-    .selectFrom("memberships")
-    .select(["role_id", "status"])
-    .where("id", "=", actor.membershipId)
-    .where("merchant_id", "=", actor.merchantId)
+    .selectFrom("memberships as ms")
+    .innerJoin("users as u", "u.id", "ms.user_id")
+    .select(["ms.role_id", "ms.status", "ms.is_platform_support", "u.is_platform_admin"])
+    .where("ms.id", "=", actor.membershipId)
+    .where("ms.merchant_id", "=", actor.merchantId)
     .executeTakeFirst();
   if (!membership || membership.status !== "active") throw new StaffError("Akun Anda tidak punya izin untuk perubahan ini.");
+  // A platform admin's support membership holds every permission in every store, and only while its
+  // user is still a platform admin (it is also disabled when they stop being one, ADR-033).
+  if (membership.is_platform_support) {
+    if (!membership.is_platform_admin) throw new StaffError("Akun Anda tidak punya izin untuk perubahan ini.");
+    const all = await trx.selectFrom("permissions").select("code").execute();
+    return { permissions: new Set(all.map((p) => p.code)), stores: null };
+  }
   const [grants, stores] = await Promise.all([
     trx.selectFrom("role_permissions").select("permission_code").where("role_id", "=", membership.role_id).execute(),
     accessibleStoreIds(trx, actor.merchantId, actor.membershipId),
@@ -248,6 +260,7 @@ async function lockRole(trx: Transaction<DB>, actor: Actor, roleId: string) {
     .select(["id", "name", "description", "is_system"])
     .where("id", "=", roleId)
     .where("merchant_id", "=", actor.merchantId)
+    .where("is_platform", "=", false)
     .forUpdate()
     .executeTakeFirst();
   if (!role) throw new StaffError("Peran tidak ditemukan.");
@@ -326,11 +339,11 @@ export async function createInvite(db: Kysely<DB>, actor: Actor, input: InviteIn
     const member = await trx
       .selectFrom("memberships as ms")
       .innerJoin("users as u", "u.id", "ms.user_id")
-      .select(["ms.status"])
+      .select(["ms.status", "ms.is_platform_support"])
       .where("ms.merchant_id", "=", actor.merchantId)
       .where("u.email", "=", input.email)
       .executeTakeFirst();
-    if (member?.status === "active") throw new StaffError(`${input.email} sudah menjadi staf. Ubah perannya di daftar staf.`);
+    if (member?.status === "active" && !member.is_platform_support) throw new StaffError(`${input.email} sudah menjadi staf. Ubah perannya di daftar staf.`);
 
     const replaced = await trx
       .updateTable("staff_invites")
@@ -523,15 +536,20 @@ export async function acceptInvite(db: Kysely<DB>, token: string, input: AcceptI
 
     const membership = await trx
       .selectFrom("memberships")
-      .select(["id", "status", "role_id"])
+      .select(["id", "status", "role_id", "is_platform_support"])
       .where("merchant_id", "=", invite.merchant_id)
       .where("user_id", "=", userId)
       .forUpdate()
       .executeTakeFirst();
     let membershipId: string;
     if (membership) {
-      if (membership.status === "active") throw new StaffError("Anda sudah menjadi staf di sini.");
-      await trx.updateTable("memberships").set({ role_id: invite.role_id, status: "active" }).where("id", "=", membership.id).execute();
+      if (membership.status === "active" && !membership.is_platform_support) throw new StaffError("Anda sudah menjadi staf di sini.");
+      // A platform admin invited as staff keeps the membership they had as support, now as real staff.
+      await trx
+        .updateTable("memberships")
+        .set({ role_id: invite.role_id, status: "active", is_platform_support: false })
+        .where("id", "=", membership.id)
+        .execute();
       membershipId = membership.id;
     } else {
       const created = await trx
@@ -565,6 +583,7 @@ async function lockMember(trx: Transaction<DB>, actor: Actor, r: Reach, membersh
     .select(["id", "role_id", "status"])
     .where("id", "=", membershipId)
     .where("merchant_id", "=", actor.merchantId)
+    .where("is_platform_support", "=", false)
     .forUpdate()
     .executeTakeFirst();
   if (!member) throw new StaffError("Staf tidak ditemukan.");

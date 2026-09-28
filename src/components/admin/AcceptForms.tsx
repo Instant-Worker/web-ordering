@@ -1,10 +1,26 @@
 "use client";
 
 import { useActionState } from "react";
-import { acceptSignedIn, acceptWithNewAccount, type AcceptState } from "./actions";
 
-export function NewAccountForm({ token, email, fullName }: { token: string; email: string; fullName: string | null }) {
-  const [state, action, pending] = useActionState<AcceptState, FormData>(acceptWithNewAccount.bind(null, token), {});
+export interface AcceptState {
+  error?: string;
+  fullName?: string;
+}
+
+/**
+ * Accepting an invite link: a new person makes an account, someone signed in with the invited email
+ * accepts. Used by staff invites and platform admin invites; each passes its own bound server actions.
+ */
+export function NewAccountForm({
+  action: accept,
+  email,
+  fullName,
+}: {
+  action: (state: AcceptState, formData: FormData) => Promise<AcceptState>;
+  email: string;
+  fullName: string | null;
+}) {
+  const [state, action, pending] = useActionState<AcceptState, FormData>(accept, {});
   return (
     <form action={action} className="admin-form">
       <label htmlFor="invite-email">Email</label>
@@ -45,8 +61,8 @@ export function NewAccountForm({ token, email, fullName }: { token: string; emai
   );
 }
 
-export function AcceptButton({ token }: { token: string }) {
-  const [state, action, pending] = useActionState<AcceptState>(acceptSignedIn.bind(null, token), {});
+export function AcceptButton({ action: accept }: { action: () => Promise<AcceptState> }) {
+  const [state, action, pending] = useActionState<AcceptState>(accept, {});
   return (
     <form action={action} className="admin-form">
       {state.error ? (

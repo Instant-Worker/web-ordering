@@ -1,0 +1,173 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { ActionState } from "@/components/admin/action-state";
+import type { InviteLinkState } from "@/components/admin/InviteLink";
+import { requirePlatformAdmin } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import type { PlatformAction } from "@/server/platform/audit";
+import {
+  PlatformError,
+  createMerchantForClient,
+  createPlatformStore,
+  inviteOwner,
+  parseNewMerchant,
+  parsePlatformStore,
+  renameMerchant,
+  setMerchantStatus,
+  setPlatformStoreActive,
+  type MerchantStatus,
+} from "@/server/platform/merchants";
+import {
+  createPasswordResetLink,
+  invitePlatformAdmin,
+  parsePlatformInvite,
+  revokePlatformAdmin,
+  revokePlatformAdminInvite,
+  revokeUserSessions,
+  setUserDisabled,
+} from "@/server/platform/people";
+import { trackServer } from "@/server/telemetry/posthog";
+
+/*
+ * Platform console actions (ADR-033). Each one checks for a platform admin itself: a server action is a
+ * public endpoint, so the page having checked is not enough.
+ */
+
+const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
+
+type Change<T> = (adminId: string) => Promise<T>;
+
+/** Runs one platform change and turns a refusal into a message on the form. */
+async function platformChange<T>(action: PlatformAction, change: Change<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+  const admin = await requirePlatformAdmin();
+  try {
+    const value = await change(admin.userId);
+    trackServer("studio.platform_action", { action }, { distinctId: admin.userId });
+    revalidatePath("/admin", "layout");
+    return { ok: true, value };
+  } catch (error) {
+    if (error instanceof PlatformError) {
+      trackServer("studio.platform_action_rejected", { action }, { distinctId: admin.userId });
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}
+
+async function platformForm(action: PlatformAction, change: Change<unknown>): Promise<ActionState> {
+  const result = await platformChange(action, change);
+  return result.ok ? { saved: Date.now() } : { error: result.error };
+}
+
+function linkState(result: { ok: true; value: { path: string; email: string; expiresAt: Date; next?: InviteLinkState["next"] } } | { ok: false; error: string }): InviteLinkState {
+  if (!result.ok) return { error: result.error };
+  const { path, email, expiresAt, next } = result.value;
+  return { link: { path, email, expiresAt: expiresAt.toISOString() }, next, saved: Date.now() };
+}
+
+// ---------------------------------------------------------------- merchants
+
+export async function createMerchantAction(_state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
+  return linkState(
+    await platformChange("merchant_created", async (adminId) => {
+      const input = parseNewMerchant({
+        name: field(formData, "name"),
+        slug: field(formData, "slug"),
+        storeName: field(formData, "storeName"),
+        storeCode: field(formData, "storeCode"),
+        ownerEmail: field(formData, "ownerEmail"),
+        ownerName: field(formData, "ownerName"),
+      });
+      const created = await createMerchantForClient(getDb(), adminId, input);
+      return {
+        path: `/admin/invite/${created.ownerLink.token}`,
+        email: input.ownerEmail,
+        expiresAt: created.ownerLink.expiresAt,
+        next: { href: `/admin/platform/merchants/${created.slug}`, label: `Buka ${input.name}` },
+      };
+    }),
+  );
+}
+
+export async function renameMerchantAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("merchant_updated", (adminId) => renameMerchant(getDb(), adminId, merchantId, field(formData, "name")));
+}
+
+export async function merchantStatusAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("merchant_status_changed", (adminId) =>
+    setMerchantStatus(getDb(), adminId, merchantId, field(formData, "status") as MerchantStatus, field(formData, "reason")),
+  );
+}
+
+export async function inviteOwnerAction(merchantId: string, _state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
+  return linkState(
+    await platformChange("owner_invited", async (adminId) => {
+      const email = field(formData, "email");
+      const link = await inviteOwner(getDb(), adminId, merchantId, { email, fullName: field(formData, "fullName") });
+      return { path: `/admin/invite/${link.token}`, email: email.trim().toLowerCase(), expiresAt: link.expiresAt };
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- stores
+
+export async function createStoreAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("store_created", (adminId) =>
+    createPlatformStore(
+      getDb(),
+      adminId,
+      merchantId,
+      parsePlatformStore({
+        name: field(formData, "name"),
+        code: field(formData, "code"),
+        address: field(formData, "address"),
+        phone: field(formData, "phone"),
+        timezone: field(formData, "timezone"),
+      }),
+    ),
+  );
+}
+
+export async function storeActiveAction(merchantId: string, storeId: string, active: boolean): Promise<ActionState> {
+  return platformForm("store_active_changed", (adminId) => setPlatformStoreActive(getDb(), adminId, merchantId, storeId, active));
+}
+
+// ---------------------------------------------------------------- platform admins
+
+export async function invitePlatformAdminAction(_state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
+  return linkState(
+    await platformChange("platform_admin_invited", async (adminId) => {
+      const input = parsePlatformInvite({ email: field(formData, "email"), fullName: field(formData, "fullName") });
+      const link = await invitePlatformAdmin(getDb(), adminId, input);
+      return { path: `/admin/platform-invite/${link.token}`, email: input.email, expiresAt: link.expiresAt };
+    }),
+  );
+}
+
+export async function revokePlatformInviteAction(inviteId: string): Promise<ActionState> {
+  return platformForm("platform_admin_invite_revoked", (adminId) => revokePlatformAdminInvite(getDb(), adminId, inviteId));
+}
+
+export async function revokePlatformAdminAction(userId: string): Promise<ActionState> {
+  return platformForm("platform_admin_revoked", (adminId) => revokePlatformAdmin(getDb(), adminId, userId));
+}
+
+// ---------------------------------------------------------------- people
+
+export async function userDisabledAction(userId: string, disabled: boolean): Promise<ActionState> {
+  return platformForm(disabled ? "user_disabled" : "user_enabled", (adminId) => setUserDisabled(getDb(), adminId, userId, disabled));
+}
+
+export async function revokeSessionsAction(userId: string): Promise<ActionState> {
+  return platformForm("user_sessions_revoked", (adminId) => revokeUserSessions(getDb(), adminId, userId));
+}
+
+export async function passwordResetAction(userId: string): Promise<InviteLinkState> {
+  return linkState(
+    await platformChange("password_reset_link_created", async (adminId) => {
+      const link = await createPasswordResetLink(getDb(), adminId, userId);
+      return { path: `/admin/reset/${link.token}`, email: link.email, expiresAt: link.expiresAt };
+    }),
+  );
+}

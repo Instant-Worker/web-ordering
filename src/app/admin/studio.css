@@ -4039,3 +4039,196 @@ details[open] > :not(summary) {
   display: grid;
   gap: 8px 16px;
 }
+
+/* ---------------------------------------------------------------- merchant and store switcher, platform admin (ADR-033) */
+
+.admin-header-platform {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+  font-size: 0.88rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.studio-switcher {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.studio-switcher > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: 11px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  list-style: none;
+  cursor: pointer;
+  transition: border-color var(--studio-fast) var(--ease-standard);
+}
+
+.studio-switcher > summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-switcher > summary:hover {
+  border-color: var(--studio-border-strong);
+}
+
+.studio-switcher-chevron {
+  margin-left: auto;
+  transition: transform var(--studio-fast) var(--ease-standard);
+}
+
+.studio-switcher[open] .studio-switcher-chevron {
+  transform: rotate(180deg);
+}
+
+.studio-switcher-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 12px;
+  max-height: min(70vh, 520px);
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+  background: var(--studio-surface);
+  box-shadow: var(--studio-shadow-lg);
+  animation: motion-rise-in var(--studio-fast) var(--studio-ease) both;
+}
+
+@media (max-width: 959px) {
+  .studio-switcher-panel {
+    right: auto;
+    width: min(360px, calc(100vw - 32px));
+  }
+}
+
+.studio-switcher-panel h3 {
+  margin: 0 0 4px;
+  color: var(--studio-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.studio-switcher-panel ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-switcher-panel ul a,
+.studio-switcher-console {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--studio-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.studio-switcher-panel ul a > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-switcher-panel ul a:hover,
+.studio-switcher-console:hover {
+  background: var(--studio-sunken);
+}
+
+.studio-switcher-console {
+  border-top: 1px solid var(--studio-border);
+  border-radius: 0 0 9px 9px;
+  padding-top: 8px;
+  color: var(--studio-primary-strong);
+}
+
+.studio-switcher-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--studio-border);
+  border-radius: 9px;
+}
+
+.studio-switcher-search input:focus-visible {
+  outline: none;
+}
+
+.studio-switcher-search input {
+  flex: 1;
+  min-height: 38px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  outline: none;
+}
+
+.studio-switcher-search:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-platform-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--studio-primary) 25%, var(--studio-border));
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+  font-size: 0.92rem;
+  animation: motion-rise-in var(--studio-medium) var(--studio-ease) both;
+}
+
+.studio-platform-banner[data-status="suspended"],
+.studio-platform-banner[data-status="closed"] {
+  border-color: color-mix(in srgb, var(--studio-warning) 30%, var(--studio-border));
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.studio-platform-banner > span {
+  flex: 1 1 240px;
+}
+
+.studio-platform-banner a {
+  font-weight: 650;
+}
+
+.studio-invite-next {
+  margin: 10px 0 0;
+}

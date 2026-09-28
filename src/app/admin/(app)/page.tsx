@@ -1,9 +1,12 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireUser } from "@/server/auth/session";
 
 export default async function AdminHomePage() {
   const user = await requireUser();
+  // A platform admin's home is the console, which lists every merchant with its state.
+  if (user.isPlatformAdmin) redirect("/admin/platform");
   const merchants = await getMerchantAccess(user);
 
   return (

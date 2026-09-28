@@ -831,6 +831,7 @@ export interface LoginAttempts {
 export interface Memberships {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  is_platform_support: Generated<boolean>;
   merchant_id: string;
   pin_hash: string | null;
   role_id: string;
@@ -904,6 +905,8 @@ export interface Merchants {
   name: string;
   slug: string;
   status: Generated<string>;
+  status_changed_at: Timestamp | null;
+  status_reason: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -1093,6 +1096,17 @@ export interface PairingRules {
   when_category_id: string;
 }
 
+export interface PasswordResetLinks {
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+  used_at: Timestamp | null;
+  user_id: string;
+}
+
 export interface PaymentMethods {
   code: string;
   display_name: string;
@@ -1130,6 +1144,30 @@ export interface Permissions {
   code: string;
   description: string;
   module: string;
+}
+
+export interface PlatformAdminInvites {
+  accepted_at: Timestamp | null;
+  accepted_by: string | null;
+  created_at: Generated<Timestamp>;
+  email: string;
+  expires_at: Timestamp;
+  full_name: string | null;
+  id: Generated<string>;
+  invited_by: string;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+}
+
+export interface PlatformAuditLog {
+  action: string;
+  actor_user_id: string | null;
+  created_at: Generated<Timestamp>;
+  detail: Json | null;
+  id: Generated<Int8>;
+  merchant_id: string | null;
+  store_id: string | null;
+  target_user_id: string | null;
 }
 
 export interface Printers {
@@ -1262,6 +1300,7 @@ export interface RolePermissions {
 export interface Roles {
   description: string | null;
   id: Generated<string>;
+  is_platform: Generated<boolean>;
   is_system: Generated<boolean>;
   merchant_id: string;
   name: string;
@@ -1571,9 +1610,12 @@ export interface DB {
   ordering_devices: OrderingDevices;
   orders: Orders;
   pairing_rules: PairingRules;
+  password_reset_links: PasswordResetLinks;
   payment_methods: PaymentMethods;
   payments: Payments;
   permissions: Permissions;
+  platform_admin_invites: PlatformAdminInvites;
+  platform_audit_log: PlatformAuditLog;
   print_jobs: PrintJobs;
   print_routes: PrintRoutes;
   printers: Printers;

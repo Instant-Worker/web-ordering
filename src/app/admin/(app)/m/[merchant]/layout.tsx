@@ -1,11 +1,15 @@
 import type { CSSProperties } from "react";
+import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { MerchantSwitcher } from "@/components/admin/MerchantSwitcher";
 import { StudioNav, type StudioNavItem } from "@/components/admin/StudioNav";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { brandCssVars } from "@/lib/brand/palette";
 import { hasPermission } from "@/server/auth/policy";
-import { requireMerchant } from "@/server/auth/session";
+import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
+import { listStores } from "@/server/stores/config";
 
 export default async function MerchantLayout({
   children,
@@ -31,7 +35,12 @@ export default async function MerchantLayout({
   if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
 
-  const brand = await getBrand(getDb(), access.merchantId);
+  const db = getDb();
+  const [brand, merchants, stores] = await Promise.all([
+    getBrand(db, access.merchantId),
+    getMerchantAccess(user),
+    hasPermission(access, "store.read") ? listStores(db, access.merchantId, access.membershipId) : Promise.resolve([]),
+  ]);
   // The merchant's pages wear its brand colour; Studio's own header keeps Servana's (ADR-023).
   const style = brand
     ? ({
@@ -50,8 +59,29 @@ export default async function MerchantLayout({
         logoUrl={brand?.markUrl ?? null}
         roleName={access.roleName ?? "Admin platform"}
         items={items}
+        switcher={
+          <MerchantSwitcher
+            currentSlug={slug}
+            merchants={merchants.map((m) => ({ slug: m.merchantSlug, name: m.merchantName, status: m.merchantStatus }))}
+            stores={stores.map((s) => ({ id: s.id, name: s.name, isActive: s.isActive }))}
+            platformAdmin={user.isPlatformAdmin}
+          />
+        }
       />
-      <div>{children}</div>
+      <div>
+        {access.viaPlatform && (
+          <p className="studio-platform-banner" data-status={access.merchantStatus}>
+            <ShieldCheck size={18} aria-hidden="true" />
+            <span>
+              Anda membuka <strong>{access.merchantName}</strong> sebagai admin platform. Perubahan tercatat atas nama Anda.
+              {access.merchantStatus !== "active" &&
+                ` Merchant ini ${access.merchantStatus === "suspended" ? "ditangguhkan" : "ditutup"}: stafnya tidak bisa masuk dan tamu tidak bisa memesan.`}
+            </span>
+            <Link href={`/admin/platform/merchants/${slug}`}>Lihat di konsol</Link>
+          </p>
+        )}
+        {children}
+      </div>
     </div>
   );
 }

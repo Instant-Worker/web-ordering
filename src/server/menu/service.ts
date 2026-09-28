@@ -81,6 +81,8 @@ export async function audit(
   recordId: string,
   oldValue: unknown,
   newValue: unknown,
+  /** "console" when the platform console, not a Studio edit, caused the change (ADR-033). */
+  changedVia: "web_admin" | "console" = "web_admin",
 ): Promise<void> {
   await db
     .insertInto("settings_audit_log")
@@ -89,7 +91,7 @@ export async function audit(
       table_name: tableName,
       record_id: recordId,
       changed_by: actor.membershipId,
-      changed_via: "web_admin",
+      changed_via: changedVia,
       old_value: oldValue === undefined ? null : JSON.stringify(oldValue),
       new_value: newValue === undefined ? null : JSON.stringify(newValue),
     })

@@ -3,6 +3,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { authenticate, type RequestMeta } from "@/server/auth/service";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
+import { ensureSupportMembership } from "@/server/platform/support";
 import { CounterError } from "./errors";
 
 /*
@@ -200,13 +201,36 @@ export async function loadActor(
     .selectFrom("memberships as ms")
     .innerJoin("users as u", "u.id", "ms.user_id")
     .innerJoin("roles as r", "r.id", "ms.role_id")
-    .select(["ms.id", "u.id as userId", "u.full_name", "u.email", "r.name as roleName", "r.id as roleId"])
+    .select([
+      "ms.id",
+      "ms.is_platform_support",
+      "u.id as userId",
+      "u.full_name",
+      "u.email",
+      "u.is_platform_admin",
+      "r.name as roleName",
+      "r.id as roleId",
+    ])
     .where("ms.merchant_id", "=", device.merchantId)
     .where("ms.status", "=", "active")
     .where("u.disabled_at", "is", null);
   query = "userId" in where ? query.where("ms.user_id", "=", where.userId) : query.where("ms.id", "=", where.membershipId);
   const membership = await query.executeTakeFirst();
   if (!membership) return null;
+
+  // A platform admin works at any store with every permission while they are one (ADR-033).
+  if (membership.is_platform_support) {
+    if (!membership.is_platform_admin) return null;
+    const all = await db.selectFrom("permissions").select("code").execute();
+    return {
+      membershipId: membership.id,
+      userId: membership.userId,
+      fullName: membership.full_name,
+      email: membership.email,
+      roleName: "Admin platform",
+      permissions: new Set(all.map((row) => row.code)),
+    };
+  }
 
   const [stores, permissions] = await Promise.all([
     db.selectFrom("membership_stores").select("store_id").where("membership_id", "=", membership.id).execute(),
@@ -245,7 +269,14 @@ export async function signIn(
       { reason: result.reason },
     );
   }
-  const actor = await loadActor(db, device, { userId: result.userId });
+  let actor = await loadActor(db, device, { userId: result.userId });
+  if (!actor) {
+    // A platform admin without a membership here gets their support membership on first sign-in.
+    const user = await db.selectFrom("users").select("is_platform_admin").where("id", "=", result.userId).executeTakeFirst();
+    if (user?.is_platform_admin && (await ensureSupportMembership(db, result.userId, device.merchantId, now))) {
+      actor = await loadActor(db, device, { userId: result.userId });
+    }
+  }
   if (!actor) throw new CounterError("forbidden", "Akun ini tidak punya akses kasir di toko ini.");
 
   const sessionToken = newSessionToken();

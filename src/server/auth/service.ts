@@ -136,10 +136,17 @@ export interface MerchantAccess {
   merchantId: string;
   merchantName: string;
   merchantSlug: string;
-  /** Null for a platform admin, who has no membership. Used as `changed_by` in the audit log. */
+  merchantStatus: "active" | "suspended" | "closed";
+  /**
+   * The membership changes are made through, used as `changed_by` in the audit log. A platform admin
+   * works through their own active membership there, or else a support membership made when they first
+   * open the merchant (ADR-033); null until then.
+   */
   membershipId: string | null;
   roleName: string | null;
   permissions: ReadonlySet<string>;
+  /** True when the access comes from `users.is_platform_admin`, not from a staff role. */
+  viaPlatform: boolean;
 }
 
 /**
@@ -150,10 +157,13 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
   if (user.isPlatformAdmin) {
     const [merchants, permissions] = await Promise.all([
       db
-        .selectFrom("merchants")
-        .select(["id", "name", "slug"])
-        .where("deleted_at", "is", null)
-        .orderBy("name")
+        .selectFrom("merchants as m")
+        .leftJoin("memberships as ms", (join) =>
+          join.onRef("ms.merchant_id", "=", "m.id").on("ms.user_id", "=", user.userId).on("ms.status", "=", "active"),
+        )
+        .select(["m.id", "m.name", "m.slug", "m.status", "ms.id as membershipId"])
+        .where("m.deleted_at", "is", null)
+        .orderBy("m.name")
         .execute(),
       db.selectFrom("permissions").select("code").execute(),
     ]);
@@ -162,9 +172,11 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
       merchantId: m.id,
       merchantName: m.name,
       merchantSlug: m.slug,
-      membershipId: null,
+      merchantStatus: m.status as MerchantAccess["merchantStatus"],
+      membershipId: m.membershipId,
       roleName: null,
       permissions: all,
+      viaPlatform: true,
     }));
   }
 
@@ -176,6 +188,8 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
     .select(["m.id", "m.name", "m.slug", "ms.id as membershipId", "r.name as roleName", "rp.permission_code"])
     .where("ms.user_id", "=", user.userId)
     .where("ms.status", "=", "active")
+    // A support membership only works while its user is a platform admin (ADR-033).
+    .where("ms.is_platform_support", "=", false)
     .where("m.status", "=", "active")
     .where("m.deleted_at", "is", null)
     .orderBy("m.name")
@@ -189,9 +203,11 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
         merchantId: row.id,
         merchantName: row.name,
         merchantSlug: row.slug,
+        merchantStatus: "active",
         membershipId: row.membershipId,
         roleName: row.roleName,
         permissions: new Set(),
+        viaPlatform: false,
       };
       byMerchant.set(row.id, access);
     }
