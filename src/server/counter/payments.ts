@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import { notAwaitingRefund, takeOrderStock } from "@/server/payments/settlement";
+import { keptAmount, takeOrderStock } from "@/server/payments/settlement";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
 import { requireShift, type CounterContext } from "./context";
@@ -163,8 +163,9 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
 }
 
 async function paidAmount(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
-  const rows = await ctx.db.selectFrom("payments").select("amount").where(column, "=", id).where("status", "=", "paid").where(notAwaitingRefund("payments.id")).execute();
-  return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+  // Net of refunds: a gateway payment flagged for a refund pays only what it keeps.
+  const rows = await ctx.db.selectFrom("payments").select(keptAmount("payments").as("kept")).where(column, "=", id).where("status", "=", "paid").execute();
+  return rows.reduce((sum, row) => sum + Number(row.kept), 0);
 }
 
 /** Fully paid: the order (or every order on the bill) becomes paid, completes if everything was served, and may go to the POS. */

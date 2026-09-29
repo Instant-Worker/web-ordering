@@ -14,7 +14,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
-import { notAwaitingRefund } from "@/server/payments/settlement";
+import { notFullyRefunded } from "@/server/payments/settlement";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock, returnVoidedStock } from "./stock";
 
@@ -603,7 +603,7 @@ async function hasPayments(db: Kysely<DB>, order: { id: string; table_session_id
     .selectFrom("payments")
     .select("id")
     .where("status", "=", "paid")
-    .where(notAwaitingRefund("payments.id"))
+    .where(notFullyRefunded("payments"))
     .where((eb) =>
       order.table_session_id
         ? eb.or([eb("order_id", "=", order.id), eb("table_session_id", "=", order.table_session_id)])

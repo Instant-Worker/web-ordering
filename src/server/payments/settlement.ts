@@ -30,12 +30,18 @@ export async function lockOrderForPayment(trx: Kysely<DB>, merchantId: string, o
 }
 
 /**
- * True for a payment row (`paymentId` names its id column) that does not wait for a refund. A gateway
- * payment that settled too late for its order (applyProviderStatus: `duplicate_payment`,
- * `needs_refund`) has a `refunds` row and does not pay the order, so the counter still can.
+ * What a payment row (`table` is its alias) still keeps for its order: its amount less every refund
+ * not marked failed, pending or done. A gateway payment that settled too late for its order
+ * (applyProviderStatus: `duplicate_payment`, `needs_refund`) is refunded in full and keeps nothing; one
+ * that paid more than was outstanding keeps only the part that paid the order.
  */
-export function notAwaitingRefund(paymentId: "p.id" | "payments.id"): RawBuilder<SqlBool> {
-  return sql<SqlBool>`NOT EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${sql.ref(paymentId)})`;
+export function keptAmount(table: "p" | "payments"): RawBuilder<string> {
+  return sql<string>`(${sql.ref(`${table}.amount`)} - COALESCE((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${sql.ref(`${table}.id`)} AND r.status <> 'failed'), 0))`;
+}
+
+/** True for a payment row that still keeps money for its order (keptAmount above zero). */
+export function notFullyRefunded(table: "p" | "payments"): RawBuilder<SqlBool> {
+  return sql<SqlBool>`${keptAmount(table)} > 0`;
 }
 
 /**

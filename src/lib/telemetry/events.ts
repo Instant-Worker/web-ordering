@@ -99,8 +99,8 @@ export type EventCatalog = {
   "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
   "order.payment_notification_rejected": { provider: string; reason: string };
-  /** A gateway payment settled on an order that cannot take it (paid twice, cancelled, or changed); a refund row waits for staff. */
-  "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" };
+  /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
+  "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
   "order.payment_tick_skipped": { reason: "flag_off" };
 
   // ------------------------------------------------------------------ Public site (browser)
@@ -151,7 +151,7 @@ export const STUDIO_ACTIONS = [
   "printer_saved", "printer_removed", "printer_routes_saved",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
-  "merchant_payment_methods_saved", "store_payment_methods_saved", "payment_gateway_saved",
+  "merchant_payment_methods_saved", "store_payment_methods_saved", "payment_gateway_saved", "payment_refund_marked",
   // brand
   "brand_saved", "brand_image_saved", "store_cover_saved",
   "receipt_template_saved", "receipt_image_uploaded",

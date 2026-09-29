@@ -1,4 +1,4 @@
-import { EXPIRY_GRACE_MS, endPaymentForCounter, notAwaitingRefund } from "@/server/payments/settlement";
+import { EXPIRY_GRACE_MS, endPaymentForCounter, notFullyRefunded } from "@/server/payments/settlement";
 import type { CounterContext } from "./context";
 import { CounterError } from "./errors";
 
@@ -6,7 +6,7 @@ import { CounterError } from "./errors";
  * Before the counter takes money for an order or changes it, while a guest may be paying it online
  * (ADR-034):
  * - paid online already: refused, the order needs no second payment (a payment that settled too late
- *   for the order and waits for a refund does not count);
+ *   for the order and is refunded in full does not count);
  * - an open gateway payment within its time and grace (or held for fraud review): refused, because
  *   the gateway may still take the guest's money for the current total;
  * - an open gateway payment past its time and grace: ended here (endPaymentForCounter), in the
@@ -25,7 +25,7 @@ export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: stri
     .where("o.merchant_id", "=", ctx.device.merchantId)
     .where("p.status", "in", ["pending", "paid"])
     .where("p.integration_id", "is not", null)
-    .where(notAwaitingRefund("p.id"))
+    .where(notFullyRefunded("p"))
     .execute();
   if (payments.some((p) => p.status === "paid")) {
     throw new CounterError("invalid_state", "Pesanan ini sudah dibayar online, jadi tidak perlu dibayar atau diubah di kasir.", { reason: "online_payment_paid" });

@@ -7,7 +7,7 @@ import type { DB } from "@/server/db/types";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
-import { EXPIRY_GRACE_MS, closeMismatchEvents, lockOrderForPayment, takeOrderStock } from "./settlement";
+import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock } from "./settlement";
 
 export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
 
@@ -207,6 +207,18 @@ export interface ApplyOptions {
   reportMismatch?: boolean;
 }
 
+/**
+ * What applying a status did. `refundRupiah` is set when part or all of a settled payment was flagged
+ * for a refund (a pending `refunds` row): all of it for `duplicate_payment` and `needs_refund`, the
+ * excess over what the order still owed for `paid`.
+ */
+export interface AppliedStatus {
+  outcome: ApplyOutcome;
+  orderId: string;
+  storeId: string;
+  refundRupiah?: number;
+}
+
 /** Outcomes after which the payment is settled one way or the other. */
 const RESOLVED: ApplyOutcome[] = ["paid", "duplicate_payment", "needs_refund", "expired", "ended"];
 
@@ -222,7 +234,7 @@ export async function applyProviderStatus(
   source: "notification" | "status_check",
   now: Date = new Date(),
   options: ApplyOptions = {},
-): Promise<{ outcome: ApplyOutcome; orderId: string; storeId: string }> {
+): Promise<AppliedStatus> {
   return inTransaction(db, async (trx) => {
     const applied = await applyIn(trx, merchantId, paymentId, status, source, now, options);
     if (RESOLVED.includes(applied.outcome)) await closeMismatchEvents(trx, paymentId, now);
@@ -238,7 +250,7 @@ async function applyIn(
   source: "notification" | "status_check",
   now: Date,
   options: ApplyOptions,
-): Promise<{ outcome: ApplyOutcome; orderId: string; storeId: string }> {
+): Promise<AppliedStatus> {
   {
     // The one lock order (lockOrderForPayment): the order's advisory lock and row, then the payment
     // row. This first read only finds the order; everything is read again under the locks.
@@ -272,7 +284,7 @@ async function applyIn(
       .where("o.merchant_id", "=", merchantId)
       .forUpdate("p")
       .executeTakeFirstOrThrow();
-    const result = (outcome: ApplyOutcome) => ({ outcome, orderId: payment.order_id, storeId: payment.store_id });
+    const result = (outcome: ApplyOutcome, refundRupiah?: number): AppliedStatus => ({ outcome, orderId: payment.order_id, storeId: payment.store_id, ...(refundRupiah ? { refundRupiah } : {}) });
     const provider = {
       provider_status: status.rawStatus,
       provider_fraud_status: status.fraudStatus,
@@ -328,22 +340,44 @@ async function applyIn(
         .where("id", "=", payment.id)
         .execute();
 
-      // The guest's money is taken. When the order cannot take it (paid another way, cancelled by the
-      // shop, or its total changed at the counter since this payment opened), the order is left as it
-      // is and the payment is flagged for a refund.
-      const refund = async (outcome: "duplicate_payment" | "needs_refund", reason: string) => {
-        await trx.insertInto("refunds").values({ order_id: payment.order_id, payment_id: payment.id, amount, reason, status: "pending", created_at: now }).execute();
-        captureServerError(new Error(`online payment needs a refund: ${reason}`), {
+      // The guest's money is taken. The order keeps only what it still owed; the rest is flagged for a
+      // refund (a pending `refunds` row staff action in Studio) and reported. When the order cannot take
+      // any of it (paid another way, cancelled by the shop, or owing more than this payment) it is left
+      // exactly as it is and the whole payment is flagged.
+      const flagRefund = async (refundAmount: number, reason: string, outcome: ApplyOutcome) => {
+        await trx.insertInto("refunds").values({ order_id: payment.order_id, payment_id: payment.id, amount: refundAmount, reason, status: "pending", created_at: now }).execute();
+        captureServerError(new Error(`online payment needs a refund (${outcome})`), {
           service: "order",
-          tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, status: payment.order_status, outcome },
+          tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, status: payment.order_status, outcome, refund_rupiah: refundAmount },
         });
-        return result(outcome);
+        return result(outcome, refundAmount);
       };
-      if (payment.order_payment_status === "paid") return refund("duplicate_payment", "gateway payment settled on an order already paid");
+      // The reasons are shown to staff in Studio (Pembayaran > Refund menunggu).
+      const alreadyPaid = "Pesanan sudah dibayar dengan cara lain sebelum pembayaran online ini masuk.";
+      if (payment.order_payment_status === "paid") return flagRefund(amount, alreadyPaid, "duplicate_payment");
       const revivable =
         REVIVABLE.includes(payment.order_status) || (payment.order_status === "cancelled" && payment.cancel_reason === PAYMENT_ENDED);
-      if (!revivable) return refund("needs_refund", `gateway payment settled on an order that is ${payment.order_status}`);
-      if (amount !== Number(payment.grand_total)) return refund("needs_refund", "gateway payment settled for a total the order no longer has");
+      if (!revivable) {
+        const why = payment.order_status === "cancelled" ? "Pesanan dibatalkan toko sebelum pembayaran online ini masuk." : "Pesanan tidak menunggu pembayaran lagi saat pembayaran online ini masuk.";
+        return flagRefund(amount, why, "needs_refund");
+      }
+      // What the order still owes: its total less what its other payments keep (cash or EDC taken at the
+      // counter after it took the order over, net of their refunds).
+      const others = await trx
+        .selectFrom("payments")
+        .select(keptAmount("payments").as("kept"))
+        .where("order_id", "=", payment.order_id)
+        .where("status", "=", "paid")
+        .where("id", "!=", payment.id)
+        .execute();
+      const outstanding = Number(payment.grand_total) - others.reduce((sum, row) => sum + Math.max(0, Number(row.kept)), 0);
+      if (outstanding <= 0) return flagRefund(amount, alreadyPaid, "duplicate_payment");
+      if (amount < outstanding) return flagRefund(amount, "Pembayaran online ini kurang dari sisa tagihan pesanan, jadi pesanan tetap dibayar di kasir.", "needs_refund");
+      const excess = amount - outstanding;
+      if (excess > 0) {
+        const idr = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
+        await flagRefund(excess, `Pembayaran online ${idr(amount)} melebihi sisa tagihan ${idr(outstanding)}; kelebihannya dikembalikan.`, "paid");
+      }
       await trx
         .updateTable("orders")
         .set({ payment_status: "paid", paid_at: now, status: "placed", cancelled_at: null, cancel_reason: null })
@@ -353,7 +387,7 @@ async function applyIn(
       await takeOrderStock(trx, payment.order_id);
       // Paid, so it goes to the POS (CLAUDE.md). The job is queued in this transaction; a store without a POS gets none.
       await enqueueOrderPush(trx, payment.order_id);
-      return result("paid");
+      return result("paid", excess);
     }
 
     if (payment.status !== "pending") {
@@ -460,14 +494,17 @@ export async function checkOverduePayment(db: Kysely<DB>, merchantId: string, or
  */
 async function afterPaid(
   db: Kysely<DB>,
-  applied: { outcome: ApplyOutcome; orderId: string; storeId: string },
+  applied: AppliedStatus,
   paymentId: string,
   source: "notification" | "status_check",
   now: Date,
 ) {
-  if (applied.outcome === "needs_refund" || applied.outcome === "duplicate_payment") {
-    trackServer("order.payment_needs_refund", { order_id: applied.orderId, payment_id: paymentId, reason: applied.outcome }, systemActor("payments"));
-    return;
+  if (applied.refundRupiah) {
+    trackServer(
+      "order.payment_needs_refund",
+      { order_id: applied.orderId, payment_id: paymentId, reason: applied.outcome === "paid" ? "overpaid" : (applied.outcome as "duplicate_payment" | "needs_refund"), refund_rupiah: applied.refundRupiah },
+      systemActor("payments"),
+    );
   }
   if (applied.outcome !== "paid") return;
   trackServer("order.payment_verified", { order_id: applied.orderId, payment_id: paymentId, source }, systemActor("payments"));
