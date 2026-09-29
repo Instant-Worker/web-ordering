@@ -51,6 +51,11 @@ export interface TenantConfig {
    * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
    */
   guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
+  /**
+   * The merchant's payment gateway for orders paid online first (ADR-034): only what a browser may
+   * know. Absent when no account is connected, and online checkout then runs the demo.
+   */
+  onlinePayment?: { provider: "midtrans"; clientKey: string; scriptUrl: string };
 }
 
 export type GuestPayment = "counter" | "bill" | "online";
@@ -188,6 +193,18 @@ export interface PlacedOrder {
   charges: { name: string; amount: number; isInclusive: boolean }[];
   items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
   placedAt: string;
+  /** The newest online payment of an order paid online first; null for counter and open-bill orders. */
+  payment: OrderPayment | null;
+}
+
+/** An online payment as the guest's browser sees it: enough to open the payment page, nothing secret. */
+export interface OrderPayment {
+  paymentId: string;
+  status: "pending" | "paid" | "expired" | "failed" | "cancelled";
+  /** Set only while the payment can still be paid. */
+  token: string | null;
+  redirectUrl: string | null;
+  expiresAt: string | null;
 }
 
 /** The server's price for the cart, shown at checkout before the order is sent. */
@@ -196,6 +213,6 @@ export interface OrderQuote {
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;
-  payment: "counter" | "bill";
+  payment: "counter" | "bill" | "online";
   minOrderAmount: number;
 }

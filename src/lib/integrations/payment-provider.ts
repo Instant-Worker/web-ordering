@@ -1,32 +1,86 @@
+/*
+ * The provider-neutral payment contract (docs/ARCHITECTURE.md, ADR-034). Ordering and payment code
+ * depends on this file only; each gateway (Midtrans today) implements it in its own adapter, which is
+ * the only code that knows the gateway's request and response shapes. Money is integer rupiah here;
+ * an adapter converts to its gateway's representation at its own boundary.
+ */
+
+/** A code from `payment_methods` (qris, gopay, va_bca, ...). */
+export type PaymentMethodCode = string;
+
+export interface PaymentLineItem {
+  id: string;
+  name: string;
+  /** Integer rupiah; may be negative for a rounding line. */
+  unitPriceRupiah: number;
+  qty: number;
+}
+
 export interface PaymentRequest {
-  tenantId: string;
-  paymentIntentId: string;
+  /** Our payment id, sent as the gateway's order id: unique and never reused for another cart. */
+  providerPaymentId: string;
   amountRupiah: number;
   currency: "IDR";
+  /** Must add up to `amountRupiah`; an adapter may send one summary line when they do not. */
+  items: PaymentLineItem[];
+  /** The methods the guest may pay with. */
+  methods: PaymentMethodCode[];
+  expiryMinutes: number;
+  /** Where the gateway sends the guest back after paying; null when unknown. */
+  finishUrl: string | null;
+  customer: { firstName: string | null; phone: string | null } | null;
 }
 
 export interface CheckoutSession {
-  provider: "FIXTURE" | "MIDTRANS";
-  paymentIntentId: string;
-  status: "NOT_CONFIGURED" | "READY";
-  snapToken: string | null;
+  providerPaymentId: string;
+  /** What the browser opens the gateway's payment page with (a Snap token). */
+  token: string;
+  /** The same payment page as a plain link, for when the gateway's script cannot load. */
+  redirectUrl: string;
+}
+
+/**
+ * The gateway's verdict on a payment, in our words:
+ * - `paid`: final and accepted (Midtrans: settlement, or capture with fraud status accept);
+ * - `pending`: waiting for the guest; `review`: paid but held for a fraud review;
+ * - `failed`, `cancelled`, `expired`: over, no money taken;
+ * - `not_found`: the gateway has no transaction yet (the guest never picked a method);
+ * - `other`: a state this contract does not act on (refunds, chargebacks), left for an operator.
+ */
+export type ProviderPaymentState = "paid" | "pending" | "review" | "failed" | "cancelled" | "expired" | "not_found" | "other";
+
+export interface ProviderPaymentStatus {
+  providerPaymentId: string;
+  state: ProviderPaymentState;
+  transactionId: string | null;
+  /** Integer rupiah, or null when the gateway did not say. */
+  grossAmountRupiah: number | null;
+  /** The method actually used, mapped to `payment_methods.code` when known. */
+  methodCode: PaymentMethodCode | null;
+  paymentType: string | null;
+  rawStatus: string | null;
+  fraudStatus: string | null;
 }
 
 export interface PaymentProvider {
+  readonly provider: string;
   createCheckout(input: PaymentRequest): Promise<CheckoutSession>;
+  getStatus(providerPaymentId: string): Promise<ProviderPaymentStatus>;
 }
 
-export class FixturePaymentProvider implements PaymentProvider {
-  async createCheckout(input: PaymentRequest): Promise<CheckoutSession> {
-    if (!Number.isInteger(input.amountRupiah) || input.amountRupiah <= 0) {
-      throw new Error("Payment amount must be a positive integer rupiah value");
-    }
-
-    return {
-      provider: "FIXTURE",
-      paymentIntentId: input.paymentIntentId,
-      status: "NOT_CONFIGURED",
-      snapToken: null,
-    };
+/** A gateway call that failed. `retryable` says whether trying again can help. */
+export class PaymentProviderError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly detail?: unknown,
+  ) {
+    super(message);
+    this.name = "PaymentProviderError";
   }
+}
+
+/** Checks the amount rule every provider shares: a positive whole number of rupiah. */
+export function assertRupiah(amount: number, label = "Payment amount"): void {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new PaymentProviderError(`${label} must be a positive integer rupiah value`, false);
 }

@@ -787,6 +787,14 @@ export interface Integrations {
   store_id: string | null;
 }
 
+export interface IntegrationSecrets {
+  ciphertext: string;
+  hint: string;
+  integration_id: string;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface LatestDailyClosings {
   business_date: Timestamp | null;
   cancelled_order_count: number | null;
@@ -1130,14 +1138,21 @@ export interface Payments {
   merchant_payment_method_id: string;
   order_id: string | null;
   paid_at: Timestamp | null;
+  provider_fraud_status: string | null;
+  provider_payment_type: string | null;
   provider_ref: string | null;
+  provider_status: string | null;
+  provider_token: string | null;
+  provider_transaction_id: string | null;
   qr_string: string | null;
   received_by: string | null;
   reference_no: string | null;
   shift_id: string | null;
   status: Generated<string>;
+  status_checked_at: Timestamp | null;
   synced_at: Timestamp | null;
   table_session_id: string | null;
+  verified_via: string | null;
 }
 
 export interface Permissions {
@@ -1591,6 +1606,7 @@ export interface DB {
   featured_dishes: FeaturedDishes;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
+  integration_secrets: IntegrationSecrets;
   integrations: Integrations;
   latest_daily_closings: LatestDailyClosings;
   login_attempts: LoginAttempts;

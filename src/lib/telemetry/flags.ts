@@ -18,6 +18,11 @@ export const FEATURE_FLAGS = {
    */
   "crm-background-jobs": { default: true },
   /**
+   * The online payment expiry sweep (the minute tick for ADR-034). Off pauses it for every merchant;
+   * pending payments past their time are swept when it is back on.
+   */
+  "payments-background-jobs": { default: true },
+  /**
    * POS background work (the minute tick: order pushes and menu pushes, ADR-036). Off pauses it for
    * every merchant; queued pushes wait and resume when it is back on. Payment is never affected.
    */

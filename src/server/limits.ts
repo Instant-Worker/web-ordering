@@ -2,7 +2,17 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 
-export type RateKind = "signup_ip" | "login_ip" | "pairing_ip" | "ai_merchant" | "guest_order_ip" | "guest_order_store" | "guest_quote_ip";
+export type RateKind =
+  | "signup_ip"
+  | "login_ip"
+  | "pairing_ip"
+  | "ai_merchant"
+  | "guest_order_ip"
+  | "guest_order_store"
+  | "guest_quote_ip"
+  | "payment_check_ip"
+  | "payment_notification_ip"
+  | "payment_notification_order";
 
 export interface RateRule {
   limit: number;
@@ -27,6 +37,15 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
   // this only stops a flood: a busy lunch of many guests editing their carts stays well under it.
   if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // The status page asks every few seconds while a guest pays; a cafe of guests paying at once stays
+  // well under this. The gateway itself is asked at most once per payment per few seconds.
+  if (kind === "payment_check_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // Midtrans notifications are limited per payment (the order_id in the body): a payment gets a few
+  // status changes and resends, so one merchant's rush or one forged payment cannot delay another's.
+  if (kind === "payment_notification_order") return { limit: 30, windowMs: 60 * 1000 };
+  // Midtrans sends every merchant's notifications from its own few addresses, so the per-address limit
+  // is only a backstop against a flood. Midtrans retries a notification that is refused.
+  if (kind === "payment_notification_ip") return { limit: 6000, windowMs: 60 * 1000 };
   // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
   if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above

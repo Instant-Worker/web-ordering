@@ -5,8 +5,9 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
+import { saveMidtransAccount, type GatewayActor } from "@/server/payments/gateway";
+import { markRefunded } from "@/server/payments/refunds";
 import {
   FEE_FIXED_MAX,
   PaymentConfigError,
@@ -22,15 +23,20 @@ import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
-async function run(action: StudioAction, slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
+async function run(action: StudioAction, slug: string, change: (actor: GatewayActor) => Promise<void>, permission = "payment.config"): Promise<ActionState> {
   const context = await requireMerchant(slug);
   const { access } = context;
   if (!hasPermission(access, "payment.config")) {
     trackStaffActionDenied(action, context);
     return { error: "Akun Anda tidak punya izin mengatur pembayaran." };
   }
+  if (!hasPermission(access, permission)) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin mengatur koneksi payment gateway." };
+  }
   try {
-    await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+    const actor: GatewayActor = { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions };
+    await change(actor);
   } catch (error) {
     if (error instanceof PaymentConfigError) {
       trackStaffActionRejected(action, context, "rule");
@@ -86,10 +92,31 @@ function readStoreMethods(raw: string): StoreMethod[] | null {
   });
 }
 
+/** The merchant's Midtrans account. A blank server key keeps the stored one; the key never comes back to the page. */
+export async function saveMidtransAccountAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("payment_gateway_saved", slug, (actor) =>
+    saveMidtransAccount(getDb(), actor, {
+      enabled: formData.get("enabled") === "on",
+      environment: field(formData, "environment"),
+      clientKey: field(formData, "clientKey"),
+      serverKey: field(formData, "serverKey"),
+      merchantCode: field(formData, "merchantCode"),
+    }),
+    "integration.manage",
+  );
+}
+
 export async function saveStoreMethodsAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("store_payment_methods_saved", slug, (actor) => {
     const storeId = field(formData, "storeId");
     if (!isUuid(storeId)) throw new PaymentConfigError("Toko tidak ditemukan.");
     return saveStoreMethods(getDb(), actor, storeId, readStoreMethods(field(formData, "methods")));
   });
+}
+
+/** Staff returned a pending refund in the gateway's dashboard; this only records it (ADR-034). */
+export async function markRefundedAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("payment_refund_marked", slug, (actor) =>
+    markRefunded(getDb(), actor, { refundId: field(formData, "refundId"), storeId: field(formData, "storeId"), providerRef: field(formData, "providerRef") }),
+  );
 }

@@ -4,6 +4,8 @@ import { getBrand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
+import { getPublicGateway } from "@/server/payments/gateway";
+import { payFirstRule } from "@/server/payments/methods";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import type {
@@ -42,7 +44,7 @@ export type GuestChannel = "dine_in" | "takeaway";
 const serviceModeOf: Record<GuestChannel, ServiceMode> = { dine_in: "DINE_IN", takeaway: "TAKEAWAY" };
 
 /** Payment method codes Servana Order can show today; card and pay-at-counter wait for checkout. */
-const paymentChannelOf: Record<string, PaymentChannel> = {
+export const paymentChannelOf: Record<string, PaymentChannel> = {
   qris: "QRIS",
   gopay: "GOPAY",
   shopeepay: "SHOPEEPAY",
@@ -179,7 +181,18 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
   return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels: linkChannels(first.id) };
 }
 
-async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: string, channel: GuestChannel) {
+/** One payment method a store offers on a channel, with the order totals it accepts. */
+export interface MethodOffer {
+  code: string;
+  range: AmountRange;
+}
+
+/**
+ * The payment methods a store offers guests on one channel, in the store's order: its own list when it
+ * has one, else every method the merchant turned on. Only methods the merchant has on and the catalog
+ * keeps active are returned.
+ */
+export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, storeId: string, channel: GuestChannel): Promise<MethodOffer[]> {
   const merchantMethods = db
     .selectFrom("merchant_payment_methods as m")
     .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
@@ -206,14 +219,31 @@ async function loadPaymentChannels(db: Kysely<DB>, merchantId: string, storeId: 
   const active = new Set(
     (await merchantMethods.select("m.payment_method_code as code").execute()).map((row) => row.code),
   );
+  return codes
+    .filter((code) => active.has(code))
+    .map((code) => {
+      const row = storeRows.find((r) => r.code === code);
+      return { code, range: { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) } };
+    });
+}
+
+/**
+ * The payment channels checkout shows. `usable` leaves out methods the connected gateway cannot take,
+ * so a guest is never offered a channel that cannot be paid.
+ */
+async function loadPaymentChannels(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string,
+  channel: GuestChannel,
+  usable: (code: string) => boolean,
+) {
   const result: PaymentChannel[] = [];
   const ranges = new Map<PaymentChannel, AmountRange[]>();
-  for (const code of codes) {
+  for (const { code, range } of await loadMethodOffers(db, merchantId, storeId, channel)) {
     const mapped = paymentChannelOf[code];
-    if (!active.has(code) || !mapped) continue;
+    if (!mapped || !usable(code)) continue;
     if (!result.includes(mapped)) result.push(mapped);
-    const row = storeRows.find((r) => r.code === code);
-    const range = { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) };
     ranges.set(mapped, [...(ranges.get(mapped) ?? []), range]);
   }
   // Several banks share the virtual account channel; the guest can pay when any one of them accepts the
@@ -435,9 +465,13 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const menuChannels: GuestChannel[] = entry.channels.length ? entry.channels : [priceChannel];
 
   const now = new Date();
+  // The merchant's own gateway account (ADR-034); without one, checkout for pay-first channels is the demo.
+  const [gateway, payFirst] = await Promise.all([getPublicGateway(db, merchant.id), payFirstRule(db, merchant.id)]);
   const [menuList, payment, storeState, brand, store, channelRows] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now))),
-    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel),
+    // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
+    // placement filters); without it the page runs the demo checkout, which never places an order.
+    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
     storeOrderingState(db, entry.storeId, now),
     getBrand(db, merchant.id),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
@@ -480,9 +514,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
       paymentChannels: payment.channels,
       paymentLimits: payment.limits,
-      // Online payment still runs the demo until Midtrans is wired in; counter and bill orders are real.
-      preview: true,
+      // Without a gateway account, online payment runs the demo; counter and bill orders are real either way.
+      preview: !gateway,
       guestPayment,
+      // Public by design: the client key and script identify the account but cannot move money.
+      onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       brand: brand
         ? {
             tagline: brand.tagline,
