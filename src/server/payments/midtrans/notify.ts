@@ -13,8 +13,9 @@ import { verifyMidtransSignature } from "./signature";
  * Midtrans HTTP notifications (ADR-034). A notification is authenticated with the merchant's server
  * key (an unsigned one is refused and never stored), stored once in `webhook_events` with its
  * signature removed, and then only prompts a server-to-server status check: the status API's answer,
- * not the notification body, changes the payment. Answers: 200 when handled or safely ignored, 400 for a malformed body, 401 for a bad
- * signature, 500/503 when Midtrans should send it again.
+ * not the notification body, changes the payment. Answers: 200 when handled or safely ignored, 400
+ * for a malformed body, 401 for a bad signature, 500/503 when Midtrans should send it again (also a
+ * paid transaction that does not match the payment, so it is never dropped as handled).
  */
 
 export interface NotificationResult {
@@ -115,8 +116,16 @@ export async function handleMidtransNotification(
   try {
     const gateway = gatewayFrom(integrationId, credentials, deps.providerFactory ?? defaultProviderFactory);
     const outcome = await syncPayment(db, gateway, payment.merchant_id, payment.id, "notification", now);
-    if (outcome === "rejected_mismatch") rejected("mismatch");
-    await finish(outcome === "rejected_mismatch" ? "status_mismatch" : null);
+    if (outcome === "rejected_mismatch") {
+      // Midtrans says the guest paid, but not what this payment asked for. Answering 200 would stop
+      // Midtrans resending it while the money sits unmatched, so the event stays unprocessed (the
+      // retry reuses this row), keeps the reason, and an operator is told.
+      rejected("mismatch");
+      await db.updateTable("webhook_events").set({ error: "status_mismatch" }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
+      console.error(`midtrans notification for payment ${payment.id} does not match it (amount or transaction); left for Midtrans to resend and for an operator`);
+      return { status: 500, outcome };
+    }
+    await finish(null);
     return { status: 200, outcome };
   } catch (error) {
     // Left unprocessed, so Midtrans's next attempt runs it again.
