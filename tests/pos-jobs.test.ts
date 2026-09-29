@@ -10,7 +10,8 @@ import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
 import { HttpEsbTransport } from "@/server/pos/esb/http-transport";
 import { PosError, type PosAdapter, type PosOrderSubmission } from "@/server/pos/types";
-import { MAX_ATTEMPTS, RUN_LEASE_MS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
+import type { EsbTransport } from "@/server/pos/esb/adapter";
+import { MAX_ATTEMPTS, RUN_LEASE_FLOOR_MS, duePushJobs, enqueueOrderPush, runLeaseMs, runOrderPushJob } from "@/server/pos/jobs";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -387,15 +388,51 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(await orderStatus(orderId)).toBe("placed");
   });
 
+  it("leases a claimed push for three times its transport timeout (at least a minute), then lets another worker take it", async () => {
+    const leaseOf = async (timeoutMs: number | undefined) => {
+      const orderId = await paidOrder();
+      const jobId = (await enqueueOrderPush(db, orderId))!;
+      const start = new Date(Date.now() + 1);
+      let entered!: () => void;
+      const inSend = new Promise<void>((resolve) => (entered = resolve));
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      // A worker that is still sending (or died while sending): the job stays claimed.
+      const transport: EsbTransport = {
+        timeoutMs,
+        async send() {
+          entered();
+          await gate;
+          return { status: 201, body: { orderId: `ESB-${jobId}` } };
+        },
+      };
+      const push = runOrderPushJob(db, jobId, new EsbPosAdapter(transport), start);
+      await inSend;
+      const claimed = await job(jobId);
+      const lease = new Date(claimed.lease_expires_at!).getTime() - start.getTime();
+      // Not taken again before the lease runs out, taken once it has.
+      expect(await duePushJobs(db, new Date(start.getTime() + lease - 1), 100)).not.toContain(jobId);
+      expect(await duePushJobs(db, new Date(start.getTime() + lease + 1), 100)).toContain(jobId);
+      release();
+      await push;
+      return lease;
+    };
+    expect(await leaseOf(40_000)).toBe(120_000);
+    expect(await leaseOf(30_000)).toBe(90_000);
+    // The fixture answers at once and declares no timeout: the floor.
+    expect(await leaseOf(undefined)).toBe(RUN_LEASE_FLOOR_MS);
+    expect(runLeaseMs(new EsbPosAdapter(new FixtureEsbTransport()))).toBe(60_000);
+  });
+
   it("takes over a job whose worker died mid-push once its lease runs out", async () => {
     const orderId = await paidOrder();
     const jobId = (await enqueueOrderPush(db, orderId))!;
     const start = new Date(Date.now() + 1);
     // A worker claims the job and dies before recording the outcome.
-    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) }).where("id", "=", jobId).execute();
+    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_FLOOR_MS) }).where("id", "=", jobId).execute();
     const adapter = new EsbPosAdapter(new FixtureEsbTransport());
     expect(await runOrderPushJob(db, jobId, adapter, start)).toBe("skipped");
-    const later = new Date(start.getTime() + RUN_LEASE_MS + 1);
+    const later = new Date(start.getTime() + RUN_LEASE_FLOOR_MS + 1);
     expect(await duePushJobs(db, later, 100)).toContain(jobId);
     expect(await runOrderPushJob(db, jobId, adapter, later)).toBe("succeeded");
     expect(await job(jobId)).toMatchObject({ status: "succeeded", attempts: 2 });

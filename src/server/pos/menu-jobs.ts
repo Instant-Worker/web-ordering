@@ -6,8 +6,8 @@ import { DEFAULT_PRICE_CHANNEL, PosConfigError, ignoredConfigKeys, posPriceChann
 import { flattenMenu, type MenuDishNode, type MenuGroupNode } from "./flatten";
 import {
   MAX_ATTEMPTS,
-  PUSH_TIMEOUT_MS,
-  RUN_LEASE_MS,
+  menuPushTimeoutMs,
+  runLeaseMs,
   after,
   backoffMs,
   clock,
@@ -302,7 +302,7 @@ export async function runMenuPushJob(
   jobId: string,
   adapter: PosAdapter,
   now?: Date,
-  timeoutMs: number = PUSH_TIMEOUT_MS,
+  timeoutMs: number = menuPushTimeoutMs(adapter),
 ): Promise<JobOutcome> {
   const job = await db.transaction().execute(async (trx) => {
     const row = await trx
@@ -347,7 +347,7 @@ export async function runMenuPushJob(
     if (busy) return undefined;
     return trx
       .updateTable("integration_jobs")
-      .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), lease_expires_at: after(now, RUN_LEASE_MS) }))
+      .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), lease_expires_at: after(now, runLeaseMs(adapter)) }))
       .where("id", "=", jobId)
       .where("action", "=", PUSH_MENU)
       .where(dueNow(now))

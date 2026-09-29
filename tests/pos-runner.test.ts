@@ -22,7 +22,7 @@ import { PRICE_CHANNELS, posTargetFor, type PosIntegrationRow } from "@/server/p
 import { OWN_CHANNELS } from "@/server/stores/config";
 import type { EsbTransport } from "@/server/pos/esb/adapter";
 import { runOrderPushJob } from "@/server/pos/jobs";
-import { MAX_ATTEMPTS, RUN_LEASE_MS, enqueueOrderPush } from "@/server/pos/jobs";
+import { MAX_ATTEMPTS, RUN_LEASE_FLOOR_MS, enqueueOrderPush } from "@/server/pos/jobs";
 import { MenuPushError, PUSH_MENU, enqueueMenuPush, loadPosMenu, runMenuPushJob, storePosPanel } from "@/server/pos/menu-jobs";
 import { REDACTED } from "@/server/pos/redact";
 import type { PosError } from "@/server/pos/types";
@@ -874,7 +874,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     const start = new Date(Date.now() + 1);
     await db
       .updateTable("integration_jobs")
-      .set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) })
+      .set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_FLOOR_MS) })
       .where("id", "=", running)
       .execute();
     const waiting = (await enqueueMenuPush(db, actor(), ids.store))!;
@@ -884,7 +884,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     expect(await runMenuPushJob(db, waiting, adapter, start)).toBe("skipped");
     expect(await job(waiting)).toMatchObject({ status: "queued", attempts: 0 });
     // Once the first one's lease has run out, both may run; the later one goes out after it.
-    const later = new Date(start.getTime() + RUN_LEASE_MS + 1);
+    const later = new Date(start.getTime() + RUN_LEASE_FLOOR_MS + 1);
     expect(await runMenuPushJob(db, waiting, adapter, later)).toBe("succeeded");
   });
 
@@ -893,7 +893,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     const start = new Date(Date.now() + 1);
     await db
       .updateTable("integration_jobs")
-      .set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) })
+      .set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_FLOOR_MS) })
       .where("id", "=", running)
       .execute();
     const waiting = (await enqueueMenuPush(db, actor(), ids.store))!;
@@ -919,7 +919,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
 
   it("drops a failed menu push when a newer one for the store is waiting, instead of sending the menu twice", async () => {
     const older = (await enqueueMenuPush(db, actor(), ids.store))!;
-    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(Date.now() + RUN_LEASE_MS) }).where("id", "=", older).execute();
+    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(Date.now() + RUN_LEASE_FLOOR_MS) }).where("id", "=", older).execute();
     const newer = (await enqueueMenuPush(db, actor(), ids.store))!;
     // The running push fails after the newer one was queued, without anyone asking again.
     await db.updateTable("integration_jobs").set({ status: "failed", lease_expires_at: null, next_run_at: new Date(Date.now() - 1000) }).where("id", "=", older).execute();

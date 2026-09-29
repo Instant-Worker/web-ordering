@@ -325,19 +325,33 @@ class PushFailed extends Error {
 }
 
 /**
- * How long one menu push may take before it counts as failed and is retried with backoff. Order
- * pushes have no timer of their own: the transport's abort bounds them (see runOrderPushJob).
+ * How long one call to the POS can take at most: the transport's own abort (`timeout_ms` of a live
+ * integration, at most 50 s). 0 for an adapter that answers at once (the fixture) or declares none.
  */
-export const PUSH_TIMEOUT_MS = 60 * 1000;
+export const sendTimeoutOf = (adapter: PosAdapter): number => adapter.sendTimeoutMs ?? 0;
+
+/** Shortest lease, which also covers the database work around a send (the lock wait, the record). */
+export const RUN_LEASE_FLOOR_MS = 60 * 1000;
 
 /**
- * How long a claimed job belongs to its worker: well past the push timeout, so a job still running
- * after it means its worker died. Another worker then runs it again, and the POS de-duplicates by the
- * order's idempotency key.
+ * How long a claimed job belongs to its worker. It is a worker-death detector, not a send bound: it
+ * is three times the transport timeout that bounds the send (at least RUN_LEASE_FLOOR_MS), so a job
+ * still `running` after it means its worker died. Another worker then runs it again, and the POS
+ * de-duplicates by the order's idempotency key.
  */
-export const RUN_LEASE_MS = 5 * PUSH_TIMEOUT_MS;
+export const runLeaseMs = (adapter: PosAdapter): number => Math.max(RUN_LEASE_FLOOR_MS, 3 * sendTimeoutOf(adapter));
 
-/** The push, or a retryable failure once it has taken longer than PUSH_TIMEOUT_MS. */
+/** Extra time a menu push gets past the transport's own timeout before this side gives up on it. */
+const MENU_TIMEOUT_MARGIN_MS = 10 * 1000;
+
+/**
+ * How long one menu push may take before it counts as failed and is retried: the transport timeout
+ * plus a margin, so the transport's abort normally fires first. Well inside the lease. Order pushes
+ * have no timer of their own: the transport's abort bounds them (see runOrderPushJob).
+ */
+export const menuPushTimeoutMs = (adapter: PosAdapter): number => sendTimeoutOf(adapter) + MENU_TIMEOUT_MARGIN_MS;
+
+/** The work, or a retryable failure once it has taken longer than `ms`. */
 export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -369,7 +383,7 @@ export async function runOrderPushJob(db: Kysely<DB>, jobId: string, adapter: Po
   const job = await db
     .updateTable("integration_jobs")
     // The lease: a worker that dies mid-push leaves the job running until it expires, then another takes it.
-    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), lease_expires_at: after(now, RUN_LEASE_MS) }))
+    .set((eb) => ({ status: "running", attempts: eb("attempts", "+", 1), lease_expires_at: after(now, runLeaseMs(adapter)) }))
     .where("id", "=", jobId)
     .where("action", "=", PUSH_ORDER)
     .where(dueNow(now))

@@ -38,6 +38,8 @@ export interface EsbTransport {
   send(request: EsbRequest): Promise<EsbResponse>;
   /** What the request looks like on the wire (URL, headers) with credentials left out, for the job row. */
   describe?(request: EsbRequest): Record<string, unknown>;
+  /** How long `send` can take at most before it aborts itself; absent when it answers at once. */
+  readonly timeoutMs?: number;
   /** Cuts the credential this transport holds out of every string in a value. */
   scrub?<T>(value: T): T;
 }
@@ -131,6 +133,10 @@ export class EsbPosAdapter implements PosAdapter {
     const response = await this.call({ method: "GET", path: `/oms/orders/${encodeURIComponent(posOrderId)}` });
     const status = (response.body as { status?: unknown } | null)?.status;
     return (typeof status === "string" && statusMap[status]) || "unknown";
+  }
+
+  get sendTimeoutMs(): number | undefined {
+    return this.transport.timeoutMs;
   }
 
   scrub<T>(value: T): T {

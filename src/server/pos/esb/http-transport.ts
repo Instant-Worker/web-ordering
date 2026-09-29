@@ -66,6 +66,11 @@ export class HttpEsbTransport implements EsbTransport {
     return headers;
   }
 
+  /** The request's own abort; the job's lease is derived from it (jobs.ts, runLeaseMs). */
+  get timeoutMs(): number {
+    return this.config.timeoutMs;
+  }
+
   /** The value with the token, and its JSON-escaped forms, cut out of every string. */
   scrub<T>(value: T): T {
     return scrubSecretDeep(value, this.config.token);
