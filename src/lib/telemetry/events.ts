@@ -99,6 +99,7 @@ export type EventCatalog = {
   "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
   "order.payment_notification_rejected": { provider: string; reason: string };
+  "order.payment_tick_skipped": { reason: "flag_off" };
 
   // ------------------------------------------------------------------ Public site (browser)
   /** A WhatsApp button to Servana's sales team was pressed. `placement` names the button. */

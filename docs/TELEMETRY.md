@@ -99,6 +99,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
 | `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
 | `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
+| `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
 
 ## Public site (browser)
 
@@ -247,6 +248,7 @@ Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when
 | --- | --- | --- |
 | `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions) and refuses their calls. Still needs `ANTHROPIC_API_KEY`. |
 | `crm-background-jobs` | on | Off pauses the CRM minute tick for every merchant; queued work resumes when it is back on. Evaluated as `system:crm`. |
+| `payments-background-jobs` | on | Off pauses the online payment expiry sweep (`POST /api/internal/payments/tick`) for every merchant; overdue payments are swept when it is back on. Evaluated as `system:payments`. |
 
 On the server call `isFlagEnabled(flag, actor)`; in a client component call `useFeatureFlag(flag)`, which starts at the default and updates when PostHog answers. Tests pin values with `recordTelemetry({ flag: value })`.
 

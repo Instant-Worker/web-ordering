@@ -1,0 +1,51 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+const sweep = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("@/server/payments/online", () => ({
+  sweepExpiredPayments: async () => {
+    sweep.calls += 1;
+    return { checked: 0, expired: 0, paid: 0, failed: 0 };
+  },
+}));
+vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
+
+const { POST } = await import("@/app/api/internal/payments/tick/route");
+const { recordTelemetry, stopRecordingTelemetry } = await import("@/server/telemetry/posthog");
+
+const SECRET = "payments-tick-secret-for-tests-0123456789";
+
+/* The payment expiry tick (ADR-034): the cron secret, then the `payments-background-jobs` flag. */
+const call = () =>
+  POST(new Request("http://app.test/api/internal/payments/tick", { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }) as never);
+
+describe("payments tick", () => {
+  afterEach(() => {
+    stopRecordingTelemetry();
+    sweep.calls = 0;
+    vi.unstubAllEnvs();
+  });
+
+  it("sweeps when the flag is on, which is its default without PostHog", async () => {
+    vi.stubEnv("PAYMENTS_CRON_SECRET", SECRET);
+    recordTelemetry();
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(sweep.calls).toBe(1);
+  });
+
+  it("is paused by the payments-background-jobs flag, and says so", async () => {
+    vi.stubEnv("PAYMENTS_CRON_SECRET", SECRET);
+    const events = recordTelemetry({ "payments-background-jobs": false });
+    const response = await call();
+    expect(await response.json()).toEqual({ skipped: "payments-background-jobs is off" });
+    expect(sweep.calls).toBe(0);
+    expect(events.map((e) => e.event)).toEqual(["order.payment_tick_skipped"]);
+  });
+
+  it("answers 404 without the cron secret", async () => {
+    vi.stubEnv("PAYMENTS_CRON_SECRET", "other");
+    expect((await call()).status).toBe(404);
+    expect(sweep.calls).toBe(0);
+  });
+});

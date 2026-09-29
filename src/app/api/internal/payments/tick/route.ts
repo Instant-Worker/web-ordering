@@ -2,6 +2,9 @@ import type { NextRequest } from "next/server";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { getDb } from "@/server/db/client";
 import { sweepExpiredPayments } from "@/server/payments/online";
+import { isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
+
+const PAYMENTS_JOB = systemActor("payments");
 
 // Ends online payments past their time (ADR-034): each one is checked with its gateway once more, so a
 // late payment is still accepted, and the rest become `expired` with their orders. A scheduler calls it
@@ -11,6 +14,11 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   if (!cronAuthorized(request.headers.get("authorization"), process.env.PAYMENTS_CRON_SECRET)) {
     return new Response(null, { status: 404 });
+  }
+  // PostHog's `payments-background-jobs` flag pauses the sweep without a redeploy (docs/TELEMETRY.md).
+  if (!(await isFlagEnabled("payments-background-jobs", PAYMENTS_JOB))) {
+    trackServer("order.payment_tick_skipped", { reason: "flag_off" }, PAYMENTS_JOB);
+    return Response.json({ skipped: "payments-background-jobs is off" });
   }
   const report = await sweepExpiredPayments(getDb());
   return Response.json(report, { status: report.failed ? 500 : 200 });
