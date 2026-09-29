@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { PaymentProvider } from "@/lib/integrations/payment-provider";
+import { hasPermission } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { accessibleStoreIds } from "@/server/stores/access";
@@ -143,11 +144,20 @@ export interface MidtransAccountInput {
   merchantCode: string;
 }
 
+/** Who saves the gateway account, with their permissions: the account needs `integration.manage`. */
+export interface GatewayActor extends Actor {
+  permissions: ReadonlySet<string>;
+}
+
 /**
- * Saves the merchant's Midtrans account. Only staff who manage every store may change it, as with the
- * merchant's payment methods. Methods the account can take are linked to it so reports know their gateway.
+ * Saves the merchant's Midtrans account. Only staff with `integration.manage` ("Atur koneksi POS dan
+ * payment gateway") who manage every store may change it. Methods the account can take are linked to
+ * it so reports know their gateway.
  */
-export async function saveMidtransAccount(db: Kysely<DB>, actor: Actor, input: MidtransAccountInput): Promise<void> {
+export async function saveMidtransAccount(db: Kysely<DB>, actor: GatewayActor, input: MidtransAccountInput): Promise<void> {
+  if (!hasPermission(actor, "integration.manage")) {
+    throw new PaymentConfigError("Akun Anda tidak punya izin mengatur koneksi payment gateway, jadi tidak bisa mengubah akun Midtrans.");
+  }
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
     throw new PaymentConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah akun Midtrans.");
   }

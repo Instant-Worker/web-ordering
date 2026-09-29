@@ -5,9 +5,8 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
-import { saveMidtransAccount } from "@/server/payments/gateway";
+import { saveMidtransAccount, type GatewayActor } from "@/server/payments/gateway";
 import {
   FEE_FIXED_MAX,
   PaymentConfigError,
@@ -23,15 +22,20 @@ import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
-async function run(action: StudioAction, slug: string, change: (actor: Actor) => Promise<void>): Promise<ActionState> {
+async function run(action: StudioAction, slug: string, change: (actor: GatewayActor) => Promise<void>, permission = "payment.config"): Promise<ActionState> {
   const context = await requireMerchant(slug);
   const { access } = context;
   if (!hasPermission(access, "payment.config")) {
     trackStaffActionDenied(action, context);
     return { error: "Akun Anda tidak punya izin mengatur pembayaran." };
   }
+  if (!hasPermission(access, permission)) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin mengatur koneksi payment gateway." };
+  }
   try {
-    await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+    const actor: GatewayActor = { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions };
+    await change(actor);
   } catch (error) {
     if (error instanceof PaymentConfigError) {
       trackStaffActionRejected(action, context, "rule");
@@ -97,6 +101,7 @@ export async function saveMidtransAccountAction(slug: string, _prev: ActionState
       serverKey: field(formData, "serverKey"),
       merchantCode: field(formData, "merchantCode"),
     }),
+    "integration.manage",
   );
 }
 

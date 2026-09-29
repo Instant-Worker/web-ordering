@@ -48,6 +48,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
   ]);
   const byCode = new Map(merchantMethods.map((m) => [m.code, m]));
   const canEditAll = !restricted;
+  // The gateway account also needs "Atur koneksi POS dan payment gateway".
+  const canManageGateway = hasPermission(access, "integration.manage");
+  const canEditGateway = canEditAll && canManageGateway;
   const enabledMethods = catalog.filter((m) => byCode.get(m.code)?.isEnabled).map((m) => ({ code: m.code, name: m.name }));
   const storeLists = await Promise.all(stores.filter((s) => s.isActive).map(async (s) => ({ store: s, own: await getStoreMethods(db, access.merchantId, s.id) })));
   const gatewayConnected = Boolean(account?.enabled && account.serverKeyHint);
@@ -81,7 +84,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           </div>
         </header>
         <ActionForm action={saveMidtransAccountAction.bind(null, slug)} className="admin-form studio-gateway-form" aria-label="Akun Midtrans">
-          <fieldset disabled={!canEditAll}>
+          <fieldset disabled={!canEditGateway}>
             <legend>Mode</legend>
             <div className="studio-segments">
               <label>
@@ -96,7 +99,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           </fieldset>
           <label>
             Client key
-            <input name="clientKey" defaultValue={account?.clientKey ?? ""} autoComplete="off" spellCheck={false} placeholder="SB-Mid-client-…" disabled={!canEditAll} />
+            <input name="clientKey" defaultValue={account?.clientKey ?? ""} autoComplete="off" spellCheck={false} placeholder="SB-Mid-client-…" disabled={!canEditGateway} />
           </label>
           <label>
             Server key
@@ -107,7 +110,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
               spellCheck={false}
               placeholder={account?.serverKeyHint ? `Tersimpan: ••••${account.serverKeyHint}. Kosongkan untuk tetap memakai.` : "SB-Mid-server-…"}
               aria-describedby="server-key-hint"
-              disabled={!canEditAll}
+              disabled={!canEditGateway}
             />
             <small id="server-key-hint" className="admin-muted">
               Disimpan terenkripsi dan tidak pernah ditampilkan lagi atau dikirim ke browser tamu.
@@ -115,10 +118,10 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           </label>
           <label>
             Merchant ID (opsional)
-            <input name="merchantCode" defaultValue={account?.merchantCode ?? ""} autoComplete="off" spellCheck={false} placeholder="G123456789" disabled={!canEditAll} />
+            <input name="merchantCode" defaultValue={account?.merchantCode ?? ""} autoComplete="off" spellCheck={false} placeholder="G123456789" disabled={!canEditGateway} />
           </label>
           <label className="studio-switch">
-            <input type="checkbox" name="enabled" defaultChecked={account ? account.enabled : true} disabled={!canEditAll} />
+            <input type="checkbox" name="enabled" defaultChecked={account ? account.enabled : true} disabled={!canEditGateway} />
             <span className="studio-switch-track" aria-hidden="true" />
             Terima pembayaran online lewat akun ini
           </label>
@@ -129,12 +132,16 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           {!secretsConfigured() && (
             <p className="admin-error" role="note">Server ini belum bisa menyimpan kunci pembayaran (PAYMENT_SECRETS_KEY belum diatur). Hubungi tim Servana.</p>
           )}
-          {canEditAll ? (
+          {canEditGateway ? (
             <div className="studio-form-actions">
               <SubmitButton>Simpan akun Midtrans</SubmitButton>
             </div>
           ) : (
-            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu, jadi akun Midtrans hanya bisa dilihat.</p>
+            <p className="admin-muted">
+              {canManageGateway
+                ? "Akun Anda hanya mengelola toko tertentu, jadi akun Midtrans hanya bisa dilihat."
+                : "Akun Anda tidak punya izin mengatur koneksi payment gateway, jadi akun Midtrans hanya bisa dilihat."}
+            </p>
           )}
         </ActionForm>
       </section>
