@@ -14,6 +14,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
+import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock, returnVoidedStock } from "./stock";
 
 /*
@@ -617,6 +618,9 @@ async function assertChangeable(ctx: CounterContext, order: { id: string; status
   if (await hasPayments(ctx.db, order)) {
     throw new CounterError("invalid_state", "Pesanan ini sudah dibayar sebagian atau penuh; perubahan butuh refund.", { reason: "has_payments" });
   }
+  // A void, discount or cancel would change the total the guest is paying online right now.
+  if (order.table_session_id) await refuseWhilePayingOnline(ctx, "table_session_id", order.table_session_id);
+  else await refuseWhilePayingOnline(ctx, "order_id", order.id);
 }
 
 /** Voids top-level items and their customizations, with a reason. Stock comes back and the kitchen is told. */
