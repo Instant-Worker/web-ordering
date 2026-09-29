@@ -1,5 +1,11 @@
-/** Keys Servana writes (merchants/<id>/dishes/..., merchants/<id>/brand/...); nothing else is served. */
-const MEDIA_KEY = /^merchants\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/[A-Za-z0-9_-]+\.(?:webp|png|jpe?g|gif|avif|svg)$/;
+/**
+ * Keys Servana writes, all under `merchants/<id>/`: dish photos (`dishes/<dish>/<uuid>.webp`, plus
+ * `<uuid>.still.webp` for the still frame of an animated photo), brand images (`brand/<uuid>.<ext>`)
+ * and store covers (`stores/<store>/<uuid>.<ext>`). Segments are plain `[A-Za-z0-9_-]` at any depth;
+ * the only dot allowed before the extension is the `.still` suffix, so no segment can be `.` or `..`.
+ * Extensions are matched in lowercase because every writer produces them in lowercase.
+ */
+const MEDIA_KEY = /^merchants\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/[A-Za-z0-9_-]+(?:\.still)?\.(webp|png|jpe?g|gif|avif|svg)$/;
 
 export function isMediaKey(key: string): boolean {
   return MEDIA_KEY.test(key);
@@ -15,14 +21,20 @@ const TYPES: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
+/** The content type for a key that passed `isMediaKey`; the allowlist only admits these extensions. */
+function mediaType(key: string): string {
+  const extension = MEDIA_KEY.exec(key)?.[1];
+  if (!extension) throw new Error(`Not a media key: ${key}`);
+  return TYPES[extension];
+}
+
 /**
  * Response headers for a served file. The type comes from the key, not the bucket, and scripts
  * never run, so an SVG cannot act as a page on Servana's own domain.
  */
 export function mediaHeaders(key: string, upstream: Headers): Headers {
-  const extension = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
   const headers = new Headers({
-    "content-type": TYPES[extension] ?? "application/octet-stream",
+    "content-type": mediaType(key),
     // Keys are random per upload, so a file never changes.
     "cache-control": "public, max-age=31536000, immutable",
     "x-content-type-options": "nosniff",
