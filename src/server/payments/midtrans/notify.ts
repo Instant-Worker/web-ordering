@@ -1,5 +1,4 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import type { DB } from "@/server/db/types";
@@ -12,9 +11,9 @@ import { verifyMidtransSignature } from "./signature";
 
 /*
  * Midtrans HTTP notifications (ADR-034). A notification is authenticated with the merchant's server
- * key, stored once in `webhook_events` with its signature removed, and then only prompts a
- * server-to-server status check: the status API's answer, not the notification body, changes the
- * payment. Answers: 200 when handled or safely ignored, 400 for a malformed body, 401 for a bad
+ * key (an unsigned one is refused and never stored), stored once in `webhook_events` with its
+ * signature removed, and then only prompts a server-to-server status check: the status API's answer,
+ * not the notification body, changes the payment. Answers: 200 when handled or safely ignored, 400 for a malformed body, 401 for a bad
  * signature, 500/503 when Midtrans should send it again.
  */
 
@@ -63,19 +62,22 @@ export async function handleMidtransNotification(
   const credentials = await loadCredentials(db, payment.merchant_id, integrationId);
   // Without the key the notification cannot be checked; Midtrans retries, and the status page and the sweep still check.
   if (!credentials) return { status: 503, outcome: "no_credentials" };
-  const signatureValid = verifyMidtransSignature(notification, credentials.serverKey);
+  // Only a signed notification is kept. An unsigned one is refused before anything is written, so
+  // whoever can reach this address cannot fill webhook_events; a redacted line in the log is enough.
+  if (!verifyMidtransSignature(notification, credentials.serverKey)) {
+    console.warn(`midtrans notification with a bad signature for payment ${payment.id} (status ${notification.transactionStatus.slice(0, 40)}) was refused`);
+    rejected("bad_signature");
+    return { status: 401, outcome: "bad_signature" };
+  }
 
-  // One row per distinct signed notification; Midtrans resending the same one is the same row. An
-  // unsigned one gets a row of its own, so it can never stand in for the real notification.
-  const externalId = signatureValid
-    ? [
-        notification.transactionId ?? notification.orderId,
-        notification.transactionStatus,
-        notification.fraudStatus ?? "",
-        notification.statusCode,
-        notification.grossAmount,
-      ].join(":")
-    : `unsigned:${randomUUID()}`;
+  // One row per distinct signed notification; Midtrans resending the same one is the same row.
+  const externalId = [
+    notification.transactionId ?? notification.orderId,
+    notification.transactionStatus,
+    notification.fraudStatus ?? "",
+    notification.statusCode,
+    notification.grossAmount,
+  ].join(":");
   const inserted = await db
     .insertInto("webhook_events")
     .values({
@@ -83,7 +85,7 @@ export async function handleMidtransNotification(
       external_event_id: externalId,
       event_type: notification.transactionStatus.slice(0, 40),
       payload: JSON.stringify(redactMidtransPayload(body)),
-      signature_valid: signatureValid,
+      signature_valid: true,
       received_at: now,
     })
     .onConflict((oc) => oc.columns(["integration_id", "external_event_id"]).doNothing())
@@ -102,11 +104,6 @@ export async function handleMidtransNotification(
   const finish = (error: string | null) =>
     db.updateTable("webhook_events").set({ processed_at: now, error }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
 
-  if (!signatureValid) {
-    await finish("bad_signature");
-    rejected("bad_signature");
-    return { status: 401, outcome: "bad_signature" };
-  }
   // A signed notification for another amount is not trusted to prompt anything; an operator looks at it.
   if (parseMidtransGrossAmount(notification.grossAmount) !== Number(payment.amount)) {
     await finish("amount_mismatch");
