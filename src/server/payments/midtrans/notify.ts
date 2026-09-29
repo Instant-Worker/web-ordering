@@ -2,6 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import type { DB } from "@/server/db/types";
+import { consumeRate } from "@/server/limits";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, gatewayFrom, loadCredentials, type ProviderFactory } from "../gateway";
 import { syncPayment } from "../online";
@@ -14,12 +15,13 @@ import { verifyMidtransSignature } from "./signature";
  * key (an unsigned one is refused and never stored), stored once in `webhook_events` with its
  * signature removed, and then only prompts a server-to-server status check: the status API's answer,
  * not the notification body, changes the payment. Answers: 200 when handled or safely ignored, 400
- * for a malformed body, 401 for a bad signature, 500/503 when Midtrans should send it again (also a
+ * for a malformed body, 401 for a bad signature, 429 when one payment's signed notifications come
+ * faster than `payment_notification_order` allows, 500/503 when Midtrans should send it again (also a
  * paid transaction that does not match the payment, so it is never dropped as handled).
  */
 
 export interface NotificationResult {
-  status: 200 | 400 | 401 | 500 | 503;
+  status: 200 | 400 | 401 | 429 | 500 | 503;
   outcome: string;
 }
 
@@ -73,6 +75,9 @@ export async function handleMidtransNotification(
     rejected("bad_signature");
     return { status: 401, outcome: "bad_signature" };
   }
+  // The limit per payment counts only signed notifications, so whoever learns a payment id cannot
+  // spend its budget with forged ones. Midtrans sends a refused notification again.
+  if (!(await consumeRate(db, "payment_notification_order", payment.id, undefined, now))) return { status: 429, outcome: "rate_limited" };
 
   // One row per distinct signed notification; Midtrans resending the same one is the same row.
   const externalId = [

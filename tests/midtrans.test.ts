@@ -5,7 +5,7 @@ import { MidtransPaymentProvider, midtransState } from "@/server/payments/midtra
 import { midtransKeyProblem, snapScriptUrl } from "@/server/payments/midtrans/config";
 import { methodFromMidtrans, snapPaymentCode } from "@/server/payments/midtrans/methods";
 import { parseMidtransGrossAmount, toMidtransGrossAmount, toMidtransItemPrice } from "@/server/payments/midtrans/money";
-import { MidtransNotificationError, notificationOrderId, parseMidtransNotification, redactMidtransPayload } from "@/server/payments/midtrans/notification";
+import { MidtransNotificationError, parseMidtransNotification, redactMidtransPayload } from "@/server/payments/midtrans/notification";
 import { midtransSignature, verifyMidtransSignature } from "@/server/payments/midtrans/signature";
 import type { MidtransHttpRequest, MidtransHttpResponse } from "@/server/payments/midtrans/transport";
 import { gatewayCanTake } from "@/server/payments/providers";
@@ -86,16 +86,6 @@ describe("notification signature", () => {
     expect(verifyMidtransSignature({ ...good, signatureKey: "not-hex" }, SERVER_KEY)).toBe(false);
     expect(verifyMidtransSignature({ ...good, signatureKey: expected.slice(0, 64) }, SERVER_KEY)).toBe(false);
     expect(verifyMidtransSignature(good, "")).toBe(false);
-  });
-});
-
-describe("Midtrans notification rate-limit subject", () => {
-  it("is the payment the notification is about, read before the signature is checked", () => {
-    expect(notificationOrderId({ order_id: "4E0D0000-0000-4000-8000-0000000000AA" })).toBe("4e0d0000-0000-4000-8000-0000000000aa");
-    expect(notificationOrderId({})).toBe("invalid");
-    expect(notificationOrderId({ order_id: 12 })).toBe("invalid");
-    expect(notificationOrderId({ order_id: "x".repeat(65) })).toBe("invalid");
-    expect(notificationOrderId(null)).toBe("invalid");
   });
 });
 
