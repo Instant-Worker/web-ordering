@@ -21,11 +21,13 @@ const TYPES: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
-/** The content type for a key that passed `isMediaKey`; the allowlist only admits these extensions. */
+/**
+ * The content type for a key that passed `isMediaKey`. An extension the allowlist admits but TYPES
+ * forgets is served as a download instead of failing the request.
+ */
 function mediaType(key: string): string {
   const extension = MEDIA_KEY.exec(key)?.[1];
-  if (!extension) throw new Error(`Not a media key: ${key}`);
-  return TYPES[extension];
+  return (extension && TYPES[extension]) || "application/octet-stream";
 }
 
 /**
