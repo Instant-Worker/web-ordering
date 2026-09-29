@@ -1,0 +1,133 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import { hasPermission } from "@/server/auth/policy";
+import type { DB } from "@/server/db/types";
+import { audit, type Actor } from "@/server/menu/service";
+import { isUuid } from "@/server/menu/validation";
+import { accessibleStoreIds } from "@/server/stores/access";
+import { PaymentConfigError } from "./methods";
+
+/*
+ * Refunds waiting for staff (ADR-034). A gateway payment that settled for more than its order could
+ * take gets a pending `refunds` row (online.ts). Servana does not call a refund API: staff return the
+ * money in the gateway's own dashboard, then mark the row done here, which records when and by whom
+ * (the settings audit log) and, optionally, the gateway's refund reference.
+ */
+
+/** Staff acting on refunds, with their permissions: refunds need `payment.config`. */
+export interface RefundActor extends Actor {
+  permissions: ReadonlySet<string>;
+}
+
+export interface PendingRefund {
+  id: string;
+  orderId: string;
+  orderNo: string;
+  storeId: string;
+  storeName: string;
+  /** The store's time zone, to show `createdAt` in local time. */
+  timezone: string;
+  amount: number;
+  reason: string;
+  createdAt: Date;
+  /** The gateway's order id for the payment (Midtrans `order_id`), to find it in the dashboard. */
+  paymentRef: string | null;
+  /** The gateway's transaction id, when it settled. */
+  transactionId: string | null;
+}
+
+function requireRefundPermission(actor: RefundActor) {
+  if (!hasPermission(actor, "payment.config")) {
+    throw new PaymentConfigError("Akun Anda tidak punya izin mengurus refund pembayaran.");
+  }
+}
+
+/** Pending refunds of the merchant's stores the actor manages, oldest first. */
+export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Promise<PendingRefund[]> {
+  requireRefundPermission(actor);
+  const stores = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (stores && stores.size === 0) return [];
+  let query = db
+    .selectFrom("refunds as r")
+    .innerJoin("orders as o", "o.id", "r.order_id")
+    .innerJoin("payments as p", (join) => join.onRef("p.id", "=", "r.payment_id").onRef("p.order_id", "=", "o.id"))
+    .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "o.store_id").onRef("s.merchant_id", "=", "o.merchant_id"))
+    .select([
+      "r.id",
+      "r.amount",
+      "r.reason",
+      "r.created_at",
+      "o.id as order_id",
+      "o.order_no",
+      "o.store_id",
+      "s.name as store_name",
+      "s.timezone",
+      "p.provider_ref",
+      "p.provider_transaction_id",
+    ])
+    .where("o.merchant_id", "=", actor.merchantId)
+    .where("r.status", "=", "pending");
+  if (stores) query = query.where("o.store_id", "in", [...stores]);
+  const rows = await query.orderBy("r.created_at").orderBy("r.id").limit(200).execute();
+  return rows.map((row) => ({
+    id: row.id,
+    orderId: row.order_id,
+    orderNo: row.order_no,
+    storeId: row.store_id,
+    storeName: row.store_name,
+    timezone: row.timezone,
+    amount: Number(row.amount),
+    reason: row.reason,
+    createdAt: row.created_at,
+    paymentRef: row.provider_ref,
+    transactionId: row.provider_transaction_id,
+  }));
+}
+
+export interface MarkRefundedInput {
+  refundId: string;
+  storeId: string;
+  /** The gateway's refund reference, when staff have one. */
+  providerRef: string;
+}
+
+/**
+ * Records that staff returned a pending refund's money in the gateway's dashboard: the row becomes
+ * `succeeded` with `completed_at`, and the audit log keeps who did it. Reports and CRM count it from then.
+ */
+export async function markRefunded(db: Kysely<DB>, actor: RefundActor, input: MarkRefundedInput, now: Date = new Date()): Promise<void> {
+  requireRefundPermission(actor);
+  if (!isUuid(input.refundId) || !isUuid(input.storeId)) throw new PaymentConfigError("Refund tidak ditemukan.");
+  const providerRef = input.providerRef.trim();
+  if (providerRef.length > 100) throw new PaymentConfigError("Nomor refund terlalu panjang (maksimal 100 karakter).");
+  const stores = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (stores && !stores.has(input.storeId)) throw new PaymentConfigError("Refund tidak ditemukan.");
+
+  await db.transaction().execute(async (trx) => {
+    const refund = await trx
+      .selectFrom("refunds as r")
+      .innerJoin("orders as o", "o.id", "r.order_id")
+      .select(["r.id", "r.status", "r.amount", "r.provider_ref", "r.payment_id", "o.order_no"])
+      .where("r.id", "=", input.refundId)
+      .where("o.merchant_id", "=", actor.merchantId)
+      .where("o.store_id", "=", input.storeId)
+      .forUpdate("r")
+      .executeTakeFirst();
+    if (!refund) throw new PaymentConfigError("Refund tidak ditemukan.");
+    if (refund.status !== "pending") throw new PaymentConfigError("Refund ini sudah ditandai sebelumnya.");
+    await trx
+      .updateTable("refunds")
+      .set({ status: "succeeded", completed_at: now, ...(providerRef ? { provider_ref: providerRef } : {}) })
+      .where("id", "=", refund.id)
+      .where("status", "=", "pending")
+      .execute();
+    await audit(
+      trx,
+      actor,
+      "refunds",
+      refund.id,
+      { status: "pending", provider_ref: refund.provider_ref },
+      { status: "succeeded", provider_ref: providerRef || refund.provider_ref, completed_at: now.toISOString(), order_no: refund.order_no, amount: Number(refund.amount) },
+    );
+  });
+}

@@ -7,6 +7,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { saveMidtransAccount, type GatewayActor } from "@/server/payments/gateway";
+import { markRefunded } from "@/server/payments/refunds";
 import {
   FEE_FIXED_MAX,
   PaymentConfigError,
@@ -111,4 +112,11 @@ export async function saveStoreMethodsAction(slug: string, _prev: ActionState, f
     if (!isUuid(storeId)) throw new PaymentConfigError("Toko tidak ditemukan.");
     return saveStoreMethods(getDb(), actor, storeId, readStoreMethods(field(formData, "methods")));
   });
+}
+
+/** Staff returned a pending refund in the gateway's dashboard; this only records it (ADR-034). */
+export async function markRefundedAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("payment_refund_marked", slug, (actor) =>
+    markRefunded(getDb(), actor, { refundId: field(formData, "refundId"), storeId: field(formData, "storeId"), providerRef: field(formData, "providerRef") }),
+  );
 }
