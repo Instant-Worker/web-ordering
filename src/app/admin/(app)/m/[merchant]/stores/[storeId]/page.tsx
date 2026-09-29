@@ -444,7 +444,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
           {pos.mode === "fixture" && !pos.configError && (
             <p>Belum tersambung ke server {pos.providerName}. Pesanan dan menu dicatat terkirim, tapi belum benar-benar sampai ke POS.</p>
           )}
-          {!pos.priceChannelEnabled && (
+          {!pos.configError && !pos.priceChannelEnabled && (
             <p>
               Harga menu di POS memakai harga {priceChannelName}, tapi toko ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti channel harga POS.
             </p>

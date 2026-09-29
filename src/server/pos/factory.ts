@@ -160,10 +160,20 @@ export function esbHttpConfig(row: PosIntegrationRow, env: NodeJS.ProcessEnv): E
   };
 }
 
-/** Whether an integration's config asks for the live POS or the fixture. Anything else is a PosConfigError. */
+/** Every key an integration's config may have. A misspelled one ("Mode") is an error, not a quiet default. */
+export const CONFIG_KEYS = ["mode", "base_url", "price_channel", "auth_header", "auth_scheme", "idempotency_header", "timeout_ms"] as const;
+
+/**
+ * Whether an integration's config asks for the live POS or the fixture. A config that is not an
+ * object, has a key not in CONFIG_KEYS, or a mode other than "live" or "fixture" is a PosConfigError.
+ */
 export function posModeOf(config: unknown): PosMode {
   if (config !== null && config !== undefined && (typeof config !== "object" || Array.isArray(config))) {
     throw new PosConfigError("config must be an object");
+  }
+  const unknown = Object.keys(record(config)).filter((key) => !(CONFIG_KEYS as readonly string[]).includes(key));
+  if (unknown.length > 0) {
+    throw new PosConfigError(`config has unknown ${unknown.length === 1 ? "key" : "keys"} ${unknown.map((key) => JSON.stringify(key)).join(", ")}; allowed: ${CONFIG_KEYS.join(", ")}`);
   }
   const mode = record(config).mode;
   if (mode === undefined) return "fixture";
@@ -171,8 +181,11 @@ export function posModeOf(config: unknown): PosMode {
   throw new PosConfigError(`config.mode must be "live" or "fixture", not ${JSON.stringify(mode)}`);
 }
 
-/** Channel codes in the `channels` reference table (migration 0002); a guard test keeps them equal. */
-export const CHANNEL_CODES = ["dine_in", "takeaway", "delivery", "grabfood", "gofood", "shopeefood"] as const;
+/**
+ * Channels whose store prices a POS menu can carry: the store's own channels (OWN_CHANNELS in
+ * src/server/stores/config.ts, the only ones a store can switch on; a guard test keeps them equal).
+ */
+export const PRICE_CHANNELS = ["dine_in", "takeaway"] as const;
 
 export const DEFAULT_PRICE_CHANNEL = "dine_in";
 
@@ -180,8 +193,8 @@ export const DEFAULT_PRICE_CHANNEL = "dine_in";
 export function posPriceChannelOf(config: unknown): string {
   const channel = record(config).price_channel;
   if (channel === undefined) return DEFAULT_PRICE_CHANNEL;
-  if (typeof channel !== "string" || !(CHANNEL_CODES as readonly string[]).includes(channel)) {
-    throw new PosConfigError(`config.price_channel must be one of ${CHANNEL_CODES.join(", ")}`);
+  if (typeof channel !== "string" || !(PRICE_CHANNELS as readonly string[]).includes(channel)) {
+    throw new PosConfigError(`config.price_channel must be one of ${PRICE_CHANNELS.join(", ")}`);
   }
   return channel;
 }

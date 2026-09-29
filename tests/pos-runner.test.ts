@@ -18,7 +18,10 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { cancelOrder } from "@/server/counter/orders";
 import type { CounterContext } from "@/server/counter/context";
-import { CHANNEL_CODES, posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
+import { PRICE_CHANNELS, posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
+import { OWN_CHANNELS } from "@/server/stores/config";
+import type { EsbTransport } from "@/server/pos/esb/adapter";
+import { runOrderPushJob } from "@/server/pos/jobs";
 import { MAX_ATTEMPTS, RUN_LEASE_MS, enqueueOrderPush } from "@/server/pos/jobs";
 import { MenuPushError, PUSH_MENU, enqueueMenuPush, loadPosMenu, runMenuPushJob, storePosPanel } from "@/server/pos/menu-jobs";
 import { REDACTED } from "@/server/pos/redact";
@@ -403,7 +406,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
       expect(esb.calls).toHaveLength(0);
       expect(await job(jobId)).toMatchObject({ status: "queued", attempts: 0, external_ref: null });
       expect(await order(orderId)).toEqual({ status: "placed", payment_status: "paid" });
-      expect(await storePosPanel(db, ids.merchant, ids.store)).toMatchObject({ mode: null, configError: expect.stringContaining("config.mode") });
+      expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ mode: null, configError: expect.stringContaining("config.mode") });
       await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("id", "=", jobId).execute();
     }
   });
@@ -418,9 +421,75 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     expect(await job(jobId)).toMatchObject({ status: "queued", attempts: 0 });
   });
 
-  it("knows every channel code in the channels table", async () => {
+  it("takes POS prices only from the channels a store can switch on", async () => {
+    expect([...PRICE_CHANNELS].sort()).toEqual([...OWN_CHANNELS].sort());
     const rows = await db.selectFrom("channels").select("code").execute();
-    expect(rows.map((row) => row.code).sort()).toEqual([...CHANNEL_CODES].sort());
+    expect(rows.map((row) => row.code)).toEqual(expect.arrayContaining([...PRICE_CHANNELS]));
+  });
+
+  it("shows a live integration with no base URL or credentials as set up wrongly, as the runner does", async () => {
+    await setConfig({ mode: "live" }, null);
+    expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ mode: null, configError: "config.base_url is missing" });
+    await setConfig(live, null);
+    expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ mode: null, configError: expect.stringContaining("credentials_ref") });
+    await setConfig(live, "env:ESB_NOSTRO_TOKEN");
+    expect(await storePosPanel(db, ids.merchant, ids.store, {} as NodeJS.ProcessEnv)).toMatchObject({ mode: null, configError: "ESB_NOSTRO_TOKEN is not set" });
+    expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ mode: "live", configError: null });
+  });
+
+  it("makes a Counter cancel wait for a push that is on the wire, so it is never sent after the cancel", async () => {
+    const orderId = await paidOrder("pay_at_counter");
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    let entered!: () => void;
+    const inSend = new Promise<void>((resolve) => (entered = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const pausing: EsbTransport = {
+      async send() {
+        entered();
+        await gate;
+        return { status: 201, body: { orderId: "ESB-PAUSED" } };
+      },
+    };
+    const push = runOrderPushJob(db, jobId, new EsbPosAdapter(pausing), new Date(Date.now() + 1));
+    await inSend;
+
+    // The cashier cancels while the push is on the wire: the cancel waits for the order row.
+    let cancelled = false;
+    const cancel = db
+      .transaction()
+      .execute((trx) => cancelOrder(counter(trx), { orderId, reason: "Tamu batal" }))
+      .then(() => (cancelled = true));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(cancelled).toBe(false);
+      expect(await order(orderId)).toEqual({ status: "placed", payment_status: "pay_at_counter" });
+    } finally {
+      release();
+    }
+    expect(await push).toBe("succeeded");
+    await cancel;
+    // The true sequence: sent to the POS, then cancelled. Never "succeeded" for an order cancelled before the send.
+    expect(await job(jobId)).toMatchObject({ status: "succeeded", external_ref: "ESB-PAUSED" });
+    expect(await order(orderId)).toEqual({ status: "cancelled", payment_status: "unpaid" });
+    const history = await db.selectFrom("order_status_history").select("to_status").where("order_id", "=", orderId).orderBy("created_at").orderBy("id").execute();
+    expect(history.map((row) => row.to_status)).toEqual(["sent_to_pos", "cancelled"]);
+  });
+
+  it("does not send a push whose order the Counter cancelled while the push waited for the order row", async () => {
+    const orderId = await paidOrder("pay_at_counter");
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const transport = new FixtureEsbTransport();
+    // The cancel holds the order row first; the push waits for it, then sees the cancel.
+    let push!: Promise<unknown>;
+    await db.transaction().execute(async (trx) => {
+      await cancelOrder(counter(trx), { orderId, reason: "Tamu batal" });
+      push = runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(await push).toBe("skipped");
+    expect(transport.requests).toHaveLength(0);
+    expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "order cancelled before push" });
   });
 
   it("keeps a token the POS echoes behind a JSON escape out of the job row and Sentry", async () => {
@@ -543,6 +612,19 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     }
   });
 
+  it("leaves an add-on the store marked unavailable out of the POS menu, as the guest menu does", async () => {
+    await db.insertInto("store_dish_prices").values({ store_id: ids.store, dish_id: ids.cola, channel: "dine_in", is_available: false }).execute();
+    try {
+      const [pizza] = await loadPosMenu(db, ids.merchant, ids.store);
+      expect(pizza.groups).toMatchObject([{ name: "Minuman", options: [] }]);
+      // Switched off for dine-in only: a takeaway price push still offers it.
+      const [takeaway] = await loadPosMenu(db, ids.merchant, ids.store, "takeaway");
+      expect(takeaway.groups[0].options.map((option) => option.id)).toEqual([ids.option]);
+    } finally {
+      await db.deleteFrom("store_dish_prices").where("store_id", "=", ids.store).where("dish_id", "=", ids.cola).execute();
+    }
+  });
+
   it("prices the POS menu from the integration's price channel and warns when the store does not offer it", async () => {
     await db.insertInto("store_dish_prices").values({ store_id: ids.store, dish_id: ids.pizza, channel: "takeaway", price: 115000 }).execute();
     await db
@@ -554,10 +636,10 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
       .execute();
     try {
       // Default: dine-in prices, which this takeaway-only store does not sell at.
-      expect(await storePosPanel(db, ids.merchant, ids.store)).toMatchObject({ configError: null, priceChannel: "dine_in", priceChannelEnabled: false });
+      expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ configError: null, priceChannel: "dine_in", priceChannelEnabled: false });
 
       await setConfig({ ...live, price_channel: "takeaway" });
-      expect(await storePosPanel(db, ids.merchant, ids.store)).toMatchObject({ priceChannel: "takeaway", priceChannelEnabled: true });
+      expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ priceChannel: "takeaway", priceChannelEnabled: true });
       await enqueueMenuPush(db, actor(), ids.store);
       expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).menus.succeeded).toBe(1);
       expect(esb.calls[0].body).toMatchObject({ menus: [{ menuCode: "P01", price: 115000 }] });
@@ -603,12 +685,12 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     expect(row.response).toMatchObject({ outcome: { itemCount: 1, warnings: [] } });
     expect(JSON.stringify(row.request)).not.toContain(TOKEN);
 
-    expect((await storePosPanel(db, ids.merchant, ids.store))?.latestMenuPush).toMatchObject({ status: "succeeded", itemCount: 1, pushedAt: expect.any(Date) });
+    expect((await storePosPanel(db, ids.merchant, ids.store, env))?.latestMenuPush).toMatchObject({ status: "succeeded", itemCount: 1, pushedAt: expect.any(Date) });
 
     // After a push has gone out, asking again queues a new one.
     const second = (await enqueueMenuPush(db, actor(), ids.store))!;
     expect(second).not.toBe(first);
-    const panel = await storePosPanel(db, ids.merchant, ids.store);
+    const panel = await storePosPanel(db, ids.merchant, ids.store, env);
     expect(panel).toMatchObject({ providerName: "ESB POS", mode: "live", latestMenuPush: { status: "queued" } });
   });
 
@@ -695,7 +777,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     expect(esb.calls).toHaveLength(0);
     expect((await job(jobId)).last_error).toContain("has no active, available dish");
     expect(captured).toHaveLength(0);
-    expect((await storePosPanel(db, ids.merchant, empty.id))?.latestMenuPush).toMatchObject({ status: "dead" });
+    expect((await storePosPanel(db, ids.merchant, empty.id, env))?.latestMenuPush).toMatchObject({ status: "dead" });
   });
 
   it("stops a menu push at once when a code is missing, and names it", async () => {

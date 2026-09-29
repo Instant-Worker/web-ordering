@@ -18,8 +18,11 @@ import { captureServerError, systemActor, trackServer } from "@/server/telemetry
 export const MAX_ATTEMPTS = 8;
 const PUSH_ORDER = "push_order";
 
-/** Payment states that allow the kitchen to start: paid, paid by an aggregator, open bill, pay at counter. */
-export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter"];
+/**
+ * Payment states that allow the kitchen to start: paid, paid by an aggregator, open bill, pay at
+ * counter, and partly refunded (still a sale: some of it was paid for and kept). A full refund is not.
+ */
+export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter", "partially_refunded"];
 
 /**
  * Order states that are still a sale the POS should have. Counter can move an order on (the kitchen
@@ -30,10 +33,13 @@ export const PUSHABLE_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "pr
 
 /** Why an order must not go to the POS now, or null when it may. Checked when queued and again just before sending. */
 export function pushBlocker(order: { status: string; payment_status: string }): string | null {
-  if (!PUSHABLE_ORDER_STATUS.includes(order.status)) return `order ${order.status} before push`;
-  if (!PUSHABLE_PAYMENT.includes(order.payment_status)) return `order payment ${order.payment_status} before push`;
+  if (!PUSHABLE_ORDER_STATUS.includes(order.status)) return `order ${order.status}${BLOCKED}`;
+  if (!PUSHABLE_PAYMENT.includes(order.payment_status)) return `order payment ${order.payment_status}${BLOCKED}`;
   return null;
 }
+
+/** Ends the `last_error` of a job stopped by `pushBlocker`, so queueing the order again can revive it. */
+const BLOCKED = " before push";
 
 /** 30 s, 1 min, 2 min ... capped at 30 min. */
 export const backoffMs = (attempts: number): number => Math.min(30_000 * 2 ** Math.max(attempts - 1, 0), 30 * 60_000);
@@ -102,6 +108,41 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
     .where("status", "!=", "dead")
     .executeTakeFirst();
   if (existing) return existing.id;
+
+  // A push stopped because the order was not pushable when it ran (pushBlocker) is revived, so the
+  // order's push history stays on one job. Any other dead job (it failed at the POS) stays dead and a
+  // new one is queued.
+  const blocked = await db
+    .selectFrom("integration_jobs")
+    .select("id")
+    .where("integration_id", "=", integration.id)
+    .where("entity_type", "=", "order")
+    .where("entity_id", "=", orderId)
+    .where("action", "=", PUSH_ORDER)
+    .where("status", "=", "dead")
+    .where("last_error", "like", `%${BLOCKED}`)
+    .orderBy("created_at", "desc")
+    .executeTakeFirst();
+  if (blocked) {
+    // Callers often run inside their own transaction (placing an order, settling a bill); a savepoint
+    // keeps a lost race on the unique index from aborting it.
+    if (db.isTransaction) await sql`savepoint revive_push`.execute(db);
+    try {
+      const revived = await db
+        .updateTable("integration_jobs")
+        .set({ status: "queued", attempts: 0, next_run_at: sql<Date>`now()`, last_error: null, lease_expires_at: null })
+        .where("id", "=", blocked.id)
+        .where("status", "=", "dead")
+        .returning("id")
+        .executeTakeFirst();
+      if (db.isTransaction) await sql`release savepoint revive_push`.execute(db);
+      if (revived) return revived.id;
+    } catch (error) {
+      if (db.isTransaction) await sql`rollback to savepoint revive_push`.execute(db);
+      // A parallel call queued a live job first (unique index, migration 0021); return that one below.
+      if ((error as { code?: string }).code !== "23505") throw error;
+    }
+  }
 
   // A parallel call may queue it first. The unique index on live order pushes (migration 0021) keeps
   // one and this returns the winner.
@@ -257,6 +298,16 @@ export const clock = (now: Date | undefined) => now ?? sql<Date>`now()`;
 export const after = (now: Date | undefined, ms: number) =>
   now ? new Date(now.getTime() + ms) : sql<Date>`now() + make_interval(secs => ${ms / 1000})`;
 
+/** How long a push waits for a Counter transaction that holds the order row before it retries later. */
+export const LOCK_WAIT_MS = 10 * 1000;
+
+/** A failure of the send (or of reading what to send), carried out of the push transaction. */
+class PushFailed extends Error {
+  constructor(override readonly cause: unknown) {
+    super("push failed");
+  }
+}
+
 /** How long one push may take before it counts as failed and is retried with backoff. */
 export const PUSH_TIMEOUT_MS = 60 * 1000;
 
@@ -307,39 +358,82 @@ export async function runOrderPushJob(
   if (!job) return "skipped";
 
   // The order may have been cancelled or refunded since it was queued. Re-read it, scoped to the
-  // integration's merchant (and store), and stop the job without calling the POS if it is no longer a sale.
-  const current = await db
-    .selectFrom("orders as o")
-    .innerJoin("integrations as i", "i.merchant_id", "o.merchant_id")
-    .select(["o.status", "o.payment_status"])
-    .where("i.id", "=", job.integration_id)
-    .where("o.id", "=", job.entity_id)
-    .where((eb) => eb.or([eb("i.store_id", "is", null), eb("i.store_id", "=", eb.ref("o.store_id"))]))
-    .executeTakeFirst();
-  const blocker = current ? pushBlocker(current) : `order ${job.entity_id} is not covered by integration ${job.integration_id}`;
-  if (blocker) {
-    await db
-      .updateTable("integration_jobs")
-      .set({
-        status: "dead",
-        lease_expires_at: null,
-        ...jobAudit(adapter, null, { skipped: blocker, orderStatus: current?.status ?? null, paymentStatus: current?.payment_status ?? null }),
-        last_error: blocker,
-      })
-      .where("id", "=", job.id)
-      .where("status", "=", "running")
-      .execute();
-    return "skipped";
-  }
-
+  // integration's merchant (and store), and lock its row until the push is recorded: a Counter
+  // cancel, void or refund writes that row, so it waits for the push and lands on a `sent_to_pos`
+  // order (the usual "cancel after sent" case) instead of racing a send it cannot see. The lock is
+  // bounded by the push timeout; the runner waits at most LOCK_WAIT for a Counter transaction.
   let request: Awaited<ReturnType<typeof loadSubmission>> | null = null;
-  let receipt: PosOrderReceipt;
+  let pushed: { outcome: "blocked" } | { outcome: "sent"; receipt: PosOrderReceipt; recorded: boolean };
   try {
-    request = await loadSubmission(db, job.entity_id, await loadPosMappings(db, job.integration_id));
-    receipt = await withTimeout(adapter.submitOrder(request), timeoutMs);
+    pushed = await db.transaction().execute(async (trx) => {
+      await sql`set local lock_timeout = ${sql.lit(`${LOCK_WAIT_MS}ms`)}`.execute(trx);
+      const current = await trx
+        .selectFrom("orders as o")
+        .innerJoin("integrations as i", "i.merchant_id", "o.merchant_id")
+        .select(["o.status", "o.payment_status"])
+        .where("i.id", "=", job.integration_id)
+        .where("o.id", "=", job.entity_id)
+        .where((eb) => eb.or([eb("i.store_id", "is", null), eb("i.store_id", "=", eb.ref("o.store_id"))]))
+        .forUpdate("o")
+        .executeTakeFirst();
+      const blocker = current ? pushBlocker(current) : `order ${job.entity_id} is not covered by integration ${job.integration_id}`;
+      if (blocker) {
+        await trx
+          .updateTable("integration_jobs")
+          .set({
+            status: "dead",
+            lease_expires_at: null,
+            ...jobAudit(adapter, null, { skipped: blocker, orderStatus: current?.status ?? null, paymentStatus: current?.payment_status ?? null }),
+            last_error: blocker,
+          })
+          .where("id", "=", job.id)
+          .where("status", "=", "running")
+          .execute();
+        return { outcome: "blocked" as const };
+      }
+
+      let receipt: PosOrderReceipt;
+      try {
+        request = await loadSubmission(trx, job.entity_id, await loadPosMappings(trx, job.integration_id));
+        receipt = await withTimeout(adapter.submitOrder(request), timeoutMs);
+      } catch (error) {
+        // Nothing was written in this transaction; roll it back and record the failure outside it.
+        throw new PushFailed(error);
+      }
+
+      // The POS has the order. Record that first: a database error after this point must never turn
+      // the job back into a failure that sends the order again.
+      const recorded = await trx
+        .updateTable("integration_jobs")
+        .set({
+          status: "succeeded",
+          lease_expires_at: null,
+          external_ref: receipt.posOrderId,
+          ...jobAudit(adapter, request, receipt),
+          last_error: null,
+        })
+        .where("id", "=", job.id)
+        // A job marked dead meanwhile (a duplicate of another live push) stays dead; the POS has the order either way.
+        .where("status", "!=", "dead")
+        .executeTakeFirst();
+      // The order's own status goes in a savepoint, so its failure cannot undo the success above.
+      await sql`savepoint order_status`.execute(trx);
+      try {
+        await setOrderStatus(trx, job.entity_id, ["placed", "pos_failed"], "sent_to_pos", `${adapter.provider} ${receipt.posOrderId}`);
+        await sql`release savepoint order_status`.execute(trx);
+      } catch (error) {
+        await sql`rollback to savepoint order_status`.execute(trx);
+        // The job stays succeeded and is not run again; the order keeps its status until someone looks.
+        captureServerError(scrubbedError(adapter, error), {
+          service: "pos",
+          tags: { provider: adapter.provider, order_id: job.entity_id, step: "order_status_after_push" },
+        });
+      }
+      return { outcome: "sent" as const, receipt, recorded: Number(recorded.numUpdatedRows) > 0 };
+    });
   } catch (raw) {
-    const error = scrubbedError(adapter, raw);
-    // An unexpected error (database, bug) is retried; only a PosError can say a retry is pointless.
+    const error = scrubbedError(adapter, raw instanceof PushFailed ? raw.cause : raw);
+    // An unexpected error (database, lock wait, bug) is retried; only a PosError can say a retry is pointless.
     const retryable = error instanceof PosError ? error.retryable : true;
     const dead = !retryable || job.attempts >= MAX_ATTEMPTS;
     const failed = await db
@@ -367,29 +461,9 @@ export async function runOrderPushJob(
     return dead ? "dead" : "retry";
   }
 
-  // The POS has the order. Record that on its own, before anything else can fail: a database error
-  // after this point must never turn the job back into a failure that sends the order again.
-  const recorded = await db
-    .updateTable("integration_jobs")
-    .set({
-      status: "succeeded",
-      lease_expires_at: null,
-      external_ref: receipt.posOrderId,
-      ...jobAudit(adapter, request, receipt),
-      last_error: null,
-    })
-    .where("id", "=", job.id)
-    // A job marked dead meanwhile (a duplicate of another live push) stays dead; the POS has the order either way.
-    .where("status", "!=", "dead")
-    .executeTakeFirst();
-  try {
-    await setOrderStatus(db, job.entity_id, ["placed", "pos_failed"], "sent_to_pos", `${adapter.provider} ${receipt.posOrderId}`);
-  } catch (error) {
-    // The job stays succeeded and is not run again; the order keeps its status until someone looks.
-    captureServerError(error, { service: "pos", tags: { provider: adapter.provider, order_id: job.entity_id, step: "order_status_after_push" } });
-  }
+  if (pushed.outcome === "blocked") return "skipped";
   // The job was marked dead meanwhile; the order still went to the POS, but this job is not the one that counts.
-  if (Number(recorded.numUpdatedRows) === 0) return "skipped";
+  if (!pushed.recorded) return "skipped";
   trackServer("pos.order_pushed", { order_id: job.entity_id, provider: adapter.provider, attempt: job.attempts }, systemActor("pos"));
   return "succeeded";
 }

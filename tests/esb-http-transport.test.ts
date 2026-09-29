@@ -283,12 +283,29 @@ describe("POS adapter factory", () => {
     for (const config of ["live", ["live"], 1]) expect(() => posModeOf(config)).toThrow("config must be an object");
   });
 
+  it("refuses a config key it does not know, so a misspelled mode is not a quiet fixture", () => {
+    for (const config of [{ Mode: "live" }, { mode_: "live" }, { mode: "live", base_url: "https://oms.example.test", baseUrl: "x" }, { priceChannel: "takeaway" }]) {
+      expect(() => posModeOf(config)).toThrow(PosConfigError);
+      expect(() => posTargetFor(row(config), env)).toThrow("config has unknown key");
+    }
+    const full = {
+      mode: "live",
+      base_url: "https://oms.example.test",
+      price_channel: "takeaway",
+      auth_header: "X-Token",
+      auth_scheme: "",
+      idempotency_header: "X-Idem",
+      timeout_ms: 5000,
+    };
+    expect(posTargetFor(row(full), env).mode).toBe("live");
+  });
+
   it("reads the POS price channel from the config, dine-in by default", () => {
     expect(posPriceChannelOf({})).toBe("dine_in");
     expect(posPriceChannelOf(null)).toBe("dine_in");
     expect(posPriceChannelOf({ price_channel: "takeaway" })).toBe("takeaway");
     expect(posTargetFor(row({ price_channel: "takeaway" }), env).mode).toBe("fixture");
-    for (const price_channel of ["Takeaway", "dine-in", "pickup", "", null, 1]) {
+    for (const price_channel of ["Takeaway", "dine-in", "pickup", "delivery", "grabfood", "", null, 1]) {
       expect(() => posPriceChannelOf({ price_channel })).toThrow(PosConfigError);
       expect(() => posTargetFor(row({ price_channel }), env)).toThrow("config.price_channel");
     }

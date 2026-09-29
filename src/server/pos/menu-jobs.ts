@@ -2,7 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
-import { DEFAULT_PRICE_CHANNEL, PosConfigError, posModeOf, posPriceChannelOf, type PosMode } from "./factory";
+import { DEFAULT_PRICE_CHANNEL, PosConfigError, posPriceChannelOf, posTargetFor, type PosMode } from "./factory";
 import { flattenMenu, type MenuDishNode, type MenuGroupNode } from "./flatten";
 import {
   MAX_ATTEMPTS,
@@ -122,8 +122,10 @@ export async function enqueueMenuPush(
 
 /**
  * The store's menu as the POS receives it: every active dish in a category, with its customizations,
- * priced for `priceChannel`. A dish the store has marked unavailable on that channel is left out, as
- * on the guest menu (ESB's availability model is not known yet; see docs/INTEGRATIONS.md).
+ * priced for `priceChannel`. A dish or add-on the store has switched off for that channel
+ * (`store_dish_prices.is_available = false`) is left out; that is the only availability rule applied.
+ * Stock sold-out, dish schedules and the guest menu's "hide or grey out" setting are not: the POS
+ * menu is the store's catalogue, and ESB's availability model is not known yet (docs/INTEGRATIONS.md).
  */
 export async function loadPosMenu(
   db: Kysely<DB>,
@@ -171,7 +173,12 @@ export async function loadPosMenu(
     const levelOptions = await db
       .selectFrom("customization_options as o")
       .innerJoin("dishes as child", "child.id", "o.child_dish_id")
+      // An add-on switched off at this store for the channel is left out, as on the guest menu (order/menu.ts).
+      .leftJoin("store_dish_prices as cp", (join) =>
+        join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", storeId).on("cp.channel", "=", priceChannel),
+      )
       .select(["o.id", "o.group_id", "o.child_dish_id", "o.price_delta"])
+      .where((eb) => eb.or([eb("cp.is_available", "is", null), eb("cp.is_available", "=", true)]))
       .where("o.merchant_id", "=", merchantId)
       .where("child.merchant_id", "=", merchantId)
       .where("o.group_id", "in", levelGroups.map((group) => group.id))
@@ -459,13 +466,18 @@ export interface StorePosPanel {
 }
 
 /** What Studio shows about a store's POS: which one, whether it is live, its price channel and the latest menu push. */
-export async function storePosPanel(db: Kysely<DB>, merchantId: string, storeId: string): Promise<StorePosPanel | null> {
+export async function storePosPanel(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<StorePosPanel | null> {
   const found = await findPosIntegration(db, merchantId, storeId);
   if (!found) return null;
   const integration = await db
     .selectFrom("integrations as i")
     .innerJoin("integration_providers as p", "p.code", "i.provider_code")
-    .select(["i.config", "p.name"])
+    .select(["i.id", "i.provider_code", "i.config", "i.credentials_ref", "p.capabilities", "p.name"])
     .where("i.id", "=", found.id)
     .where("i.merchant_id", "=", merchantId)
     .executeTakeFirstOrThrow();
@@ -473,7 +485,9 @@ export async function storePosPanel(db: Kysely<DB>, merchantId: string, storeId:
   let priceChannel = DEFAULT_PRICE_CHANNEL;
   let configError: string | null = null;
   try {
-    mode = posModeOf(integration.config);
+    // The same checks the runner makes before it takes the integration's jobs, so Studio never says
+    // "Tersambung" for an integration whose pushes are held (a live one with no base URL or token).
+    mode = posTargetFor(integration, env).mode;
     priceChannel = posPriceChannelOf(integration.config);
   } catch (error) {
     if (!(error instanceof PosConfigError)) throw error;

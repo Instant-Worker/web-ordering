@@ -144,6 +144,67 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     }
   });
 
+  it("still sends an order that was partly refunded before its push ran: it is still a sale", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    await db.updateTable("orders").set({ payment_status: "partially_refunded" }).where("id", "=", orderId).execute();
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("succeeded");
+    expect(transport.requests).toHaveLength(1);
+    expect(await enqueueOrderPush(db, await paidOrder("partially_refunded"))).toEqual(expect.any(String));
+  });
+
+  it("revives a push that was stopped while its order was not pushable, once it is queued again", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    await db.updateTable("orders").set({ payment_status: "pending" }).where("id", "=", orderId).execute();
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("skipped");
+    expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "order payment pending before push" });
+
+    // Paid after all: queueing it again (as settling does) brings the same job back.
+    await db.updateTable("orders").set({ payment_status: "paid" }).where("id", "=", orderId).execute();
+    expect(await db.transaction().execute((trx) => enqueueOrderPush(trx, orderId))).toBe(jobId);
+    expect(await job(jobId)).toMatchObject({ status: "queued", attempts: 0, last_error: null });
+    expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("succeeded");
+    expect(transport.requests).toHaveLength(1);
+    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
+  });
+
+  it("does not revive a push that failed at the POS; it queues a new one", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    await db.updateTable("integration_jobs").set({ status: "dead", last_error: "ESB replied 400 to POST /oms/orders" }).where("id", "=", jobId).execute();
+    const next = await enqueueOrderPush(db, orderId);
+    expect(next).not.toBe(jobId);
+    expect((await job(jobId)).status).toBe("dead");
+  });
+
+  it("never sends an order of another store through a store's own integration", async () => {
+    const otherStore = await db.insertInto("stores").values({ merchant_id: ids.merchant, code: "KEMANG", name: "Kemang" }).returning("id").executeTakeFirstOrThrow();
+    const storeIntegration = await db
+      .insertInto("integrations")
+      .values({ merchant_id: ids.merchant, store_id: otherStore.id, provider_code: "esb" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    try {
+      const orderId = await paidOrder();
+      const stray = await db
+        .insertInto("integration_jobs")
+        .values({ integration_id: storeIntegration.id, entity_type: "order", entity_id: orderId, action: "push_order" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const transport = new FixtureEsbTransport();
+      expect(await runOrderPushJob(db, stray.id, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("skipped");
+      expect(transport.requests).toHaveLength(0);
+      expect(await job(stray.id)).toMatchObject({ status: "dead", last_error: expect.stringContaining("is not covered by integration") });
+      expect(await orderStatus(orderId)).toBe("placed");
+    } finally {
+      await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", storeIntegration.id).execute();
+    }
+  });
+
   it("still sends an order the kitchen completed before its push ran, and leaves it completed", async () => {
     const orderId = await paidOrder();
     const jobId = (await enqueueOrderPush(db, orderId))!;
