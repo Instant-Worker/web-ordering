@@ -1,4 +1,5 @@
 import "server-only";
+import { isIPv4, isIPv6 } from "node:net";
 import { EsbPosAdapter } from "./esb/adapter";
 import { FixtureEsbTransport } from "./esb/fixture-transport";
 import { DEFAULT_HTTP_CONFIG, HttpEsbTransport, type EsbHttpConfig } from "./esb/http-transport";
@@ -70,7 +71,58 @@ function optionalString(config: Record<string, unknown>, key: string, pattern: R
   return value;
 }
 
-/** The base URL without a trailing slash; https only, with no credentials, query or fragment. */
+/** Host names that reach this machine or the cloud provider's metadata service. */
+const INTERNAL_NAMES = new Set(["localhost", "metadata.google.internal", "metadata"]);
+
+/** 0.0.0.0/8, 10/8, 127/8, 169.254/16 (link-local, cloud metadata), 172.16/12, 192.168/16. */
+function isInternalIPv4(address: string): boolean {
+  const [a, b] = address.split(".").map(Number);
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/** The eight 16-bit groups of an IPv6 address (with any embedded IPv4 written as two groups). */
+function ipv6Groups(address: string): number[] {
+  let text = address;
+  const v4 = text.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4) {
+    const [a, b, c, d] = v4[1].split(".").map(Number);
+    text = `${text.slice(0, -v4[1].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = text.includes("::") ? text.split("::") : [text, null];
+  const part = (s: string) => (s ? s.split(":").map((g) => parseInt(g, 16)) : []);
+  const left = part(head);
+  const right = tail === null ? [] : part(tail);
+  return tail === null ? left : [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
+}
+
+/** ::, ::1, fe80::/10 (link-local), fc00::/7 (unique local), and an IPv4-mapped internal address. */
+function isInternalIPv6(address: string): boolean {
+  const g = ipv6Groups(address);
+  if (g.slice(0, 7).every((x) => x === 0) && (g[7] === 0 || g[7] === 1)) return true;
+  if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xfe00) === 0xfc00) return true;
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) {
+    return isInternalIPv4(`${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`);
+  }
+  return false;
+}
+
+/**
+ * Refuses a POS host on this machine, the private network or the metadata service, read from the
+ * URL as Node normalises it (so 0x7f.0.0.1 and 2130706433 are already 127.0.0.1).
+ * ASSUMPTION: the host's DNS answer is not checked; a public name that resolves to a private address
+ * (DNS rebinding) is out of scope until ESB's host is known and can be allow-listed.
+ */
+function assertPublicHost(url: URL): void {
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const internal =
+    INTERNAL_NAMES.has(host) ||
+    host.endsWith(".localhost") ||
+    (isIPv4(host) && isInternalIPv4(host)) ||
+    (isIPv6(host) && isInternalIPv6(host));
+  if (internal) throw new PosConfigError("config.base_url must not point at a local, private or metadata address");
+}
+
+/** The base URL without a trailing slash; https only, with no credentials, query or fragment, on a public host. */
 function baseUrlOf(value: string): string {
   let url: URL;
   try {
@@ -82,6 +134,7 @@ function baseUrlOf(value: string): string {
   if (url.username || url.password || url.search || url.hash) {
     throw new PosConfigError("config.base_url must not carry credentials, a query or a fragment");
   }
+  assertPublicHost(url);
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 

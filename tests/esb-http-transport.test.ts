@@ -6,7 +6,7 @@ import { EsbPosAdapter, type EsbRequest } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
 import { HttpEsbTransport, type EsbHttpConfig } from "@/server/pos/esb/http-transport";
 import { PosConfigError, posModeOf, posPriceChannelOf, posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
-import { REDACTED, redact } from "@/server/pos/redact";
+import { REDACTED, jsonEscapedForms, redact, scrubSecret, scrubSecretDeep } from "@/server/pos/redact";
 import { PosError, type PosMenuPush } from "@/server/pos/types";
 
 const TOKEN = "esb-test-token-5f3a9c";
@@ -77,6 +77,52 @@ describe("HttpEsbTransport", () => {
     const response = await new HttpEsbTransport(config, impl).send(orderRequest);
     expect(JSON.stringify(response)).not.toContain(TOKEN);
     expect(response.body).toEqual({ message: `invalid token ${REDACTED}` });
+  });
+
+  describe("with a token a JSON escape could hide", () => {
+    // Base64-like, so it has "/" and "+", which a JSON encoder may write as "\/" (and some as "\+").
+    const SLASHY = "esb/TEST+token/5f3a9c=";
+    const slashy = { ...config, token: SLASHY };
+    const unicodeEscaped = [...SLASHY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+    const raw = (status: number, text: string) => new Response(text, { status, headers: { "content-type": "application/json" } });
+    const replies: [string, string][] = [
+      ["slash-escaped", `{"message":"token esb\\/TEST+token\\/5f3a9c="}`],
+      ["u-escaped", `{"message":"token ${unicodeEscaped}","errors":["${unicodeEscaped}"],"headers":{"X-Auth":"Bearer ${unicodeEscaped}"}}`],
+      ["mixed-escaped", `{"message":"token esb\\/TEST\\u002btok\\u0065n\\/5f3a9c="}`],
+      ["upper u-escaped", `{"message":"token ${unicodeEscaped.toUpperCase().replace(/\\U/g, "\\u")}"}`],
+      ["not JSON, slash-escaped", `<html>token esb\\/TEST\\+token\\/5f3a9c=</html>`],
+      ["not JSON, u-escaped", `oops ${unicodeEscaped}`],
+    ];
+
+    for (const [name, text] of replies) {
+      it(`cuts a ${name} echo out of the parsed reply, the thrown error and its detail`, async () => {
+        const { impl } = fakeFetch(() => raw(400, text));
+        const response = await new HttpEsbTransport(slashy, impl).send(orderRequest);
+        expect(JSON.stringify(response)).not.toContain(SLASHY);
+        expect(JSON.stringify(response)).toContain(REDACTED);
+
+        const adapter = new EsbPosAdapter(new HttpEsbTransport(slashy, fakeFetch(() => raw(400, text)).impl));
+        const error = await adapter.submitOrder(orderForFactory).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(PosError);
+        expect(JSON.stringify({ message: (error as PosError).message, detail: (error as PosError).detail })).not.toContain(SLASHY);
+        expect(JSON.stringify(adapter.takeExchanges())).not.toContain(SLASHY);
+      });
+    }
+
+    it("covers every JSON-escaped form of the token", () => {
+      const forms = jsonEscapedForms(SLASHY);
+      expect(forms).toEqual(expect.arrayContaining([SLASHY, "esb\\/TEST+token\\/5f3a9c=", "esb/TEST\\+token/5f3a9c=", unicodeEscaped, unicodeEscaped.toUpperCase().replace(/\\U/g, "\\u")]));
+      for (const form of forms) expect(scrubSecret(`a ${form} b`, SLASHY)).toBe(`a ${REDACTED} b`);
+    });
+
+    it("scrubs every string at any depth, including array items, header values and keys", () => {
+      const value = { errors: [SLASHY, { deep: [`x ${SLASHY}`] }], headers: { "X-Auth": `Bearer ${SLASHY}` }, [SLASHY]: 1, n: 5, ok: true, none: null };
+      const clean = scrubSecretDeep(value, SLASHY);
+      expect(JSON.stringify(clean)).not.toContain(SLASHY);
+      expect(clean).toEqual({ errors: [REDACTED, { deep: [`x ${REDACTED}`] }], headers: { "X-Auth": `Bearer ${REDACTED}` }, [REDACTED]: 1, n: 5, ok: true, none: null });
+      // By key name alone, redact() would have kept both.
+      expect(JSON.stringify(redact(value))).toContain(SLASHY);
+    });
   });
 
   it("gives up after its timeout", async () => {
@@ -245,6 +291,37 @@ describe("POS adapter factory", () => {
     for (const price_channel of ["Takeaway", "dine-in", "pickup", "", null, 1]) {
       expect(() => posPriceChannelOf({ price_channel })).toThrow(PosConfigError);
       expect(() => posTargetFor(row({ price_channel }), env)).toThrow("config.price_channel");
+    }
+  });
+
+  it("refuses a base URL on this machine, the private network or the metadata service", () => {
+    const hosts = [
+      "https://127.0.0.1",
+      "https://0x7f.0.0.1",
+      "https://2130706433",
+      "https://localhost",
+      "https://api.localhost",
+      "https://169.254.169.254",
+      "https://metadata.google.internal",
+      "https://METADATA.GOOGLE.INTERNAL.",
+      "https://10.0.0.5",
+      "https://172.16.0.1",
+      "https://172.31.255.255",
+      "https://192.168.1.10",
+      "https://0.0.0.0",
+      "https://[::1]",
+      "https://[::]",
+      "https://[fe80::1]",
+      "https://[fc00::1]",
+      "https://[fd12:3456::1]",
+      "https://[::ffff:127.0.0.1]",
+      "https://[::ffff:169.254.169.254]",
+    ];
+    for (const base_url of hosts) {
+      expect(() => posTargetFor(row({ mode: "live", base_url }), env), base_url).toThrow("must not point at a local, private or metadata address");
+    }
+    for (const base_url of ["https://oms.example.test", "https://8.8.8.8", "https://172.32.0.1", "https://[2001:db8::1]", "https://metadata.example.com"]) {
+      expect(posTargetFor(row({ mode: "live", base_url }), env).mode, base_url).toBe("live");
     }
   });
 

@@ -1,9 +1,18 @@
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+
+/** What the POS code reports to Sentry, kept here instead. */
+const captured = vi.hoisted(() => [] as { error: unknown; context: unknown }[]);
+vi.mock("@/server/telemetry/posthog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/telemetry/posthog")>()),
+  captureServerError: (error: unknown, context: unknown) => {
+    captured.push({ error, context });
+  },
+}));
 
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -13,6 +22,7 @@ import { CHANNEL_CODES, posTargetFor, type PosIntegrationRow } from "@/server/po
 import { MAX_ATTEMPTS, RUN_LEASE_MS, enqueueOrderPush } from "@/server/pos/jobs";
 import { MenuPushError, PUSH_MENU, enqueueMenuPush, loadPosMenu, runMenuPushJob, storePosPanel } from "@/server/pos/menu-jobs";
 import { REDACTED } from "@/server/pos/redact";
+import type { PosError } from "@/server/pos/types";
 import { runPosTick } from "@/server/pos/runner";
 import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
@@ -207,6 +217,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
 
   beforeEach(async () => {
     esb = fakeEsb();
+    captured.length = 0;
     // Each test starts with nothing left due from the one before.
     await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("status", "!=", "succeeded").execute();
     await setConfig(live);
@@ -412,6 +423,96 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     expect(rows.map((row) => row.code).sort()).toEqual([...CHANNEL_CODES].sort());
   });
 
+  it("keeps a token the POS echoes behind a JSON escape out of the job row and Sentry", async () => {
+    const escaped = [...TOKEN].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+    const mixed = `${TOKEN.slice(0, 4)}\\u${TOKEN.charCodeAt(4).toString(16).padStart(4, "0")}${TOKEN.slice(5)}`;
+    esb.replies.push(
+      () =>
+        new Response(`{"message":"bad token ${escaped}","errors":["${mixed}"],"headers":{"X-Auth":"Bearer ${mixed}"}}`, {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).orders.dead).toBe(1);
+
+    const row = await job(jobId);
+    expect(row.response).toMatchObject({ outcome: { detail: { message: `bad token ${REDACTED}`, errors: [REDACTED] } } });
+    expect(JSON.stringify([row.request, row.response, row.last_error])).not.toContain(TOKEN);
+    expect(captured).toHaveLength(1);
+    const reported = captured[0].error as PosError;
+    expect(JSON.stringify({ message: reported.message, stack: reported.stack, detail: reported.detail, context: captured[0].context })).not.toContain(TOKEN);
+    expect(reported.detail).toMatchObject({ headers: { "X-Auth": `Bearer ${REDACTED}` } });
+  });
+
+  it("keeps a push the POS accepted succeeded when marking the order sent fails, and does not send it again", async () => {
+    await sql`
+      CREATE FUNCTION test_fail_sent_to_pos() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'database went away'; END $$;
+      CREATE TRIGGER test_fail_sent_to_pos BEFORE UPDATE ON orders
+        FOR EACH ROW WHEN (NEW.status = 'sent_to_pos') EXECUTE FUNCTION test_fail_sent_to_pos();
+    `.execute(db);
+    try {
+      const orderId = await paidOrder();
+      const jobId = (await enqueueOrderPush(db, orderId))!;
+      const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+      expect(report.orders).toMatchObject({ succeeded: 1, retry: 0, dead: 0 });
+      expect(await job(jobId)).toMatchObject({ status: "succeeded", external_ref: "ESB-1", last_error: null });
+      expect(await order(orderId)).toEqual({ status: "placed", payment_status: "paid" });
+      expect(captured).toHaveLength(1);
+      expect((captured[0].error as Error).message).toContain("database went away");
+
+      // Not due again, so the next pass sends nothing.
+      await runPosTick(db, { targetFor, now: new Date(Date.now() + 60 * 60_000) });
+      expect(esb.calls).toHaveLength(1);
+    } finally {
+      await sql`DROP TRIGGER test_fail_sent_to_pos ON orders; DROP FUNCTION test_fail_sent_to_pos();`.execute(db);
+    }
+  });
+
+  it("takes due jobs in turns across integrations, so one backlog does not hold up another merchant", async () => {
+    for (let i = 0; i < 25; i++) await enqueueOrderPush(db, await paidOrder());
+    const merchant = await db.insertInto("merchants").values({ name: "Kedai B", slug: "kedai-b" }).returning("id").executeTakeFirstOrThrow();
+    const store = await db.insertInto("stores").values({ merchant_id: merchant.id, code: "B1", name: "B1" }).returning("id").executeTakeFirstOrThrow();
+    const integration = await db.insertInto("integrations").values({ merchant_id: merchant.id, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
+    const dish = await db.insertInto("dishes").values({ merchant_id: merchant.id, name: "Teh", base_price: 10000 }).returning("id").executeTakeFirstOrThrow();
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: integration.id, entity_type: "store", entity_id: store.id, external_code: "B-1" },
+        { integration_id: integration.id, entity_type: "dish", entity_id: dish.id, external_code: "T01" },
+      ])
+      .execute();
+    const bOrder = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: merchant.id,
+        store_id: store.id,
+        channel: "takeaway",
+        business_date: "2026-09-26",
+        rounding_mode: "none",
+        order_no: "B-1",
+        subtotal: 10000,
+        grand_total: 10000,
+        status: "placed",
+        payment_status: "paid",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("order_items").values({ order_id: bOrder.id, dish_id: dish.id, name_snapshot: "Teh", unit_price: 10000, qty: 1, line_total: 10000 }).execute();
+    // Queued last, so ordering by due time alone would put it behind all 25.
+    const bJob = (await enqueueOrderPush(db, bOrder.id))!;
+    try {
+      const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1), limit: 20 });
+      expect(report.orders.succeeded).toBe(20);
+      expect((await job(bJob)).status).toBe("succeeded");
+      expect(esb.calls).toHaveLength(19);
+    } finally {
+      await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", integration.id).execute();
+    }
+  });
+
   it("sends an order once when two ticks run at the same time", async () => {
     const orderId = await paidOrder();
     await enqueueOrderPush(db, orderId);
@@ -539,6 +640,62 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     // Once the first one's lease has run out, both may run; the later one goes out after it.
     const later = new Date(start.getTime() + RUN_LEASE_MS + 1);
     expect(await runMenuPushJob(db, waiting, adapter, later)).toBe("succeeded");
+  });
+
+  it("keeps at most one menu push waiting behind a running one, and sends the store's menu once after it", async () => {
+    const running = (await enqueueMenuPush(db, actor(), ids.store))!;
+    const start = new Date(Date.now() + 1);
+    await db
+      .updateTable("integration_jobs")
+      .set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) })
+      .where("id", "=", running)
+      .execute();
+    const waiting = (await enqueueMenuPush(db, actor(), ids.store))!;
+    expect(await enqueueMenuPush(db, actor(), ids.store)).toBe(waiting);
+    // The running push then fails and would retry; asking again keeps only the newest waiting one.
+    await db.updateTable("integration_jobs").set({ status: "failed", lease_expires_at: null, next_run_at: start }).where("id", "=", running).execute();
+    expect(await enqueueMenuPush(db, actor(), ids.store)).toBe(waiting);
+    const live = await db
+      .selectFrom("integration_jobs")
+      .select(["id", "status", "last_error"])
+      .where("action", "=", PUSH_MENU)
+      .where("entity_id", "=", ids.store)
+      .where("id", "in", [running, waiting])
+      .orderBy("created_at")
+      .execute();
+    expect(live).toEqual([
+      { id: running, status: "dead", last_error: "superseded by a newer menu push for this store" },
+      { id: waiting, status: "queued", last_error: null },
+    ]);
+    expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).menus.succeeded).toBe(1);
+    expect(esb.calls).toHaveLength(1);
+  });
+
+  it("drops a failed menu push when a newer one for the store is waiting, instead of sending the menu twice", async () => {
+    const older = (await enqueueMenuPush(db, actor(), ids.store))!;
+    await db.updateTable("integration_jobs").set({ status: "running", attempts: 1, lease_expires_at: new Date(Date.now() + RUN_LEASE_MS) }).where("id", "=", older).execute();
+    const newer = (await enqueueMenuPush(db, actor(), ids.store))!;
+    // The running push fails after the newer one was queued, without anyone asking again.
+    await db.updateTable("integration_jobs").set({ status: "failed", lease_expires_at: null, next_run_at: new Date(Date.now() - 1000) }).where("id", "=", older).execute();
+    const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(report.menus).toMatchObject({ succeeded: 1, skipped: 1 });
+    expect(esb.calls).toHaveLength(1);
+    expect(await job(older)).toMatchObject({ status: "dead", last_error: "superseded by a newer menu push for this store" });
+    expect((await job(newer)).status).toBe("succeeded");
+  });
+
+  it("fails a menu push for a store with no dish to send instead of reporting an empty menu as sent", async () => {
+    const empty = await db.insertInto("stores").values({ merchant_id: ids.merchant, code: "KOSONG", name: "Kosong" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("external_mappings").values({ integration_id: ids.integration, entity_type: "store", entity_id: empty.id, external_code: "NOSTRO-KOSONG" }).execute();
+    // Every dish is unavailable at this store on the price channel.
+    await db.insertInto("store_dish_prices").values({ store_id: empty.id, dish_id: ids.pizza, channel: "dine_in", is_available: false }).execute();
+    const jobId = (await enqueueMenuPush(db, actor(), empty.id))!;
+    const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(report.menus).toMatchObject({ dead: 1, succeeded: 0 });
+    expect(esb.calls).toHaveLength(0);
+    expect((await job(jobId)).last_error).toContain("has no active, available dish");
+    expect(captured).toHaveLength(0);
+    expect((await storePosPanel(db, ids.merchant, empty.id))?.latestMenuPush).toMatchObject({ status: "dead" });
   });
 
   it("stops a menu push at once when a code is missing, and names it", async () => {

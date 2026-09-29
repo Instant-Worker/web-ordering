@@ -11,8 +11,10 @@ import {
   after,
   backoffMs,
   clock,
+  dueJobIds,
   dueNow,
   failureOutcome,
+  scrubbedError,
   findPosIntegration,
   jobAudit,
   loadPosMappings,
@@ -50,9 +52,22 @@ const lockStoreMenu = (db: Kysely<DB>, integrationId: string, storeId: string) =
 
 export class MenuPushError extends Error {}
 
+const SUPERSEDED = "superseded by a newer menu push for this store";
+
+/** The store has no dish to send; a push of an empty menu would read as a healthy one. */
+export class EmptyMenuError extends PosError {
+  constructor(storeId: string) {
+    super(`store ${storeId} has no active, available dish in a category; nothing was sent`, false);
+    this.name = "EmptyMenuError";
+  }
+}
+
 /**
  * Queues a menu push for a store of the actor's merchant and returns the job id, or null when the
- * store has no active POS. A push already waiting is brought forward and returned instead.
+ * store has no active POS. A push already waiting (queued, or failed and due for a retry) is brought
+ * forward and returned instead, and any older waiting one is dropped, so a store has at most one.
+ * A push that is running does not count as waiting: it may have read the menu before the change
+ * that made staff ask again, so one push is queued behind it (and runs once it is done).
  */
 export async function enqueueMenuPush(
   db: Kysely<DB>,
@@ -74,16 +89,28 @@ export async function enqueueMenuPush(
   return db.transaction().execute(async (trx) => {
     await lockStoreMenu(trx, integration.id, storeId);
     const waiting = await trx
-      .updateTable("integration_jobs")
-      .set({ status: "queued", attempts: 0, next_run_at: sql<Date>`now()`, last_error: null, lease_expires_at: null })
+      .selectFrom("integration_jobs")
+      .select("id")
       .where("integration_id", "=", integration.id)
       .where("entity_type", "=", "store")
       .where("entity_id", "=", storeId)
       .where("action", "=", PUSH_MENU)
       .where("status", "in", ["queued", "failed"])
-      .returning("id")
+      .orderBy("created_at", "desc")
+      .orderBy("id", "desc")
       .execute();
-    if (waiting.length > 0) return waiting[0].id;
+    if (waiting.length > 0) {
+      const [newest, ...older] = waiting.map((row) => row.id);
+      if (older.length > 0) {
+        await trx.updateTable("integration_jobs").set({ status: "dead", last_error: SUPERSEDED, lease_expires_at: null }).where("id", "in", older).execute();
+      }
+      await trx
+        .updateTable("integration_jobs")
+        .set({ status: "queued", attempts: 0, next_run_at: sql<Date>`now()`, last_error: null, lease_expires_at: null })
+        .where("id", "=", newest)
+        .execute();
+      return newest;
+    }
     const job = await trx
       .insertInto("integration_jobs")
       .values({ integration_id: integration.id, entity_type: "store", entity_id: storeId, action: PUSH_MENU })
@@ -254,6 +281,7 @@ async function loadMenuPush(db: Kysely<DB>, integrationId: string, storeId: stri
     throw error;
   }
   if (!storeCode) throw new PosMappingError([`store (${storeId})`]);
+  if (flat.items.length === 0) throw new EmptyMenuError(storeId);
   const push: PosMenuPush = { storeId, storeCode, items: flat.items };
   return { push, warnings: flat.warnings, merchantId: store.merchant_id };
 }
@@ -278,6 +306,26 @@ export async function runMenuPushJob(
       .executeTakeFirst();
     if (!row) return undefined;
     await lockStoreMenu(trx, row.integration_id, row.entity_id);
+    // A newer push for the store exists (this one failed while a newer one was queued behind it):
+    // that one reads the menu no earlier than this one would, so this one is dropped rather than
+    // sending the menu twice.
+    const newer = await trx
+      .selectFrom("integration_jobs as other")
+      .innerJoin("integration_jobs as self", (join) => join.on("self.id", "=", jobId))
+      .select("other.id")
+      .where("other.integration_id", "=", row.integration_id)
+      .where("other.entity_type", "=", "store")
+      .where("other.entity_id", "=", row.entity_id)
+      .where("other.action", "=", PUSH_MENU)
+      .where("other.id", "!=", jobId)
+      .where("other.status", "!=", "dead")
+      .where("self.status", "in", ["queued", "failed"])
+      .whereRef("other.created_at", ">", "self.created_at")
+      .executeTakeFirst();
+    if (newer) {
+      await trx.updateTable("integration_jobs").set({ status: "dead", last_error: SUPERSEDED }).where("id", "=", jobId).execute();
+      return undefined;
+    }
     const busy = await trx
       .selectFrom("integration_jobs")
       .select("id")
@@ -324,7 +372,8 @@ export async function runMenuPushJob(
       actor(),
     );
     return "succeeded";
-  } catch (error) {
+  } catch (raw) {
+    const error = scrubbedError(adapter, raw);
     const retryable = error instanceof PosError ? error.retryable : true;
     const dead = !retryable || job.attempts >= MAX_ATTEMPTS;
     await db
@@ -334,32 +383,22 @@ export async function runMenuPushJob(
         lease_expires_at: null,
         next_run_at: after(now, backoffMs(job.attempts)),
         ...jobAudit(adapter, payload?.push ?? null, failureOutcome(error)),
-        last_error: (error as Error).message,
+        last_error: error.message,
       })
       .where("id", "=", job.id)
       .execute();
     trackServer("pos.menu_push_failed", { provider: adapter.provider, attempt: job.attempts, retryable, gave_up: dead }, actor());
-    if (dead && !(error instanceof PosMappingError)) {
+    // A missing code or an empty menu is for staff to fix in Studio, not an error to report.
+    if (dead && !(raw instanceof PosMappingError) && !(raw instanceof EmptyMenuError)) {
       captureServerError(error, { service: "pos", tags: { provider: adapter.provider, store_id: job.entity_id, attempt: job.attempts } });
     }
     return dead ? "dead" : "retry";
   }
 }
 
-/** Ids of push_menu jobs that are due, oldest first, for a worker loop; see `duePushJobs`. */
-export async function dueMenuJobs(db: Kysely<DB>, now?: Date, limit = 20, integrationIds?: string[]): Promise<string[]> {
-  if (integrationIds?.length === 0) return [];
-  const rows = await db
-    .selectFrom("integration_jobs")
-    .select("id")
-    .where("action", "=", PUSH_MENU)
-    .$if(integrationIds !== undefined, (qb) => qb.where("integration_id", "in", integrationIds!))
-    .where(dueNow(now))
-    .orderBy("next_run_at")
-    .limit(limit)
-    .execute();
-  return rows.map((row) => row.id);
-}
+/** Ids of push_menu jobs that are due, in turns across integrations (`dueJobIds`), for a worker loop. */
+export const dueMenuJobs = (db: Kysely<DB>, now?: Date, limit = 20, integrationIds?: string[]): Promise<string[]> =>
+  dueJobIds(db, PUSH_MENU, now, limit, integrationIds);
 
 export interface MenuPushStatus {
   status: string;

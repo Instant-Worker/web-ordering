@@ -1,5 +1,5 @@
 import "server-only";
-import { REDACTED, scrubSecret } from "../redact";
+import { REDACTED, scrubSecret, scrubSecretDeep } from "../redact";
 import type { EsbRequest, EsbResponse, EsbTransport } from "./adapter";
 
 /*
@@ -11,7 +11,8 @@ import type { EsbRequest, EsbResponse, EsbTransport } from "./adapter";
  * paths in `adapter.ts` should change once the OMS documentation and sandbox arrive.
  *
  * The token is read on the server from the environment (see `factory.ts`) and never leaves this class:
- * `describe` shows the header as redacted, and a reply that echoes the token has it cut out.
+ * `describe` shows the header as redacted, and a reply that echoes the token has it cut out after it
+ * is parsed (so a JSON escape such as "\/" or "\u0041" cannot hide it) from every string at any depth.
  */
 
 export interface EsbHttpConfig {
@@ -65,6 +66,11 @@ export class HttpEsbTransport implements EsbTransport {
     return headers;
   }
 
+  /** The value with the token, and its JSON-escaped forms, cut out of every string. */
+  scrub<T>(value: T): T {
+    return scrubSecretDeep(value, this.config.token);
+  }
+
   describe(request: EsbRequest): Record<string, unknown> {
     return { url: this.url(request.path), headers: this.headers(request, REDACTED) };
   }
@@ -82,8 +88,8 @@ export class HttpEsbTransport implements EsbTransport {
         redirect: "error",
         cache: "no-store",
       });
-      const text = scrubSecret(await readCapped(response), this.config.token);
-      return { status: response.status, body: parseBody(text) };
+      // Parse first, then scrub: parsing decodes escapes that would hide the token from a scrub of the raw text.
+      return { status: response.status, body: this.scrub(parseBody(await readCapped(response))) };
     } catch (error) {
       if (controller.signal.aborted) throw new EsbTimeoutError(this.config.timeoutMs);
       // Network errors carry no headers, but strip the token in case a library ever puts it in a message.

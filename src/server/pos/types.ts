@@ -135,6 +135,8 @@ export interface PosAdapter {
   getOrderStatus?(posOrderId: string): Promise<PosOrderStatus>;
   /** The calls made since the last time this was asked, oldest first. Secrets are already left out. */
   takeExchanges?(): PosExchange[];
+  /** Cuts the adapter's credential out of every string in a value, before it is stored or reported. */
+  scrub?<T>(value: T): T;
 }
 
 /** A failed POS call. `retryable` false means retrying the same request cannot succeed. */

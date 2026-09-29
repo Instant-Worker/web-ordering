@@ -38,6 +38,8 @@ export interface EsbTransport {
   send(request: EsbRequest): Promise<EsbResponse>;
   /** What the request looks like on the wire (URL, headers) with credentials left out, for the job row. */
   describe?(request: EsbRequest): Record<string, unknown>;
+  /** Cuts the credential this transport holds out of every string in a value. */
+  scrub?<T>(value: T): T;
 }
 
 // ASSUMPTION: placeholder status names until ESB lists its order states.
@@ -131,6 +133,10 @@ export class EsbPosAdapter implements PosAdapter {
     return (typeof status === "string" && statusMap[status]) || "unknown";
   }
 
+  scrub<T>(value: T): T {
+    return this.transport.scrub ? this.transport.scrub(value) : value;
+  }
+
   takeExchanges(): PosExchange[] {
     const taken = this.exchanges;
     this.exchanges = [];
@@ -144,12 +150,13 @@ export class EsbPosAdapter implements PosAdapter {
     try {
       response = await this.transport.send(request);
     } catch (error) {
-      this.exchanges.push({ request: sent, response: { error: (error as Error).message } });
-      throw new PosError(`ESB unreachable: ${(error as Error).message}`, true);
+      const message = this.scrub((error as Error).message);
+      this.exchanges.push({ request: this.scrub(sent), response: { error: message } });
+      throw new PosError(`ESB unreachable: ${message}`, true);
     }
-    this.exchanges.push({ request: sent, response: redact(response) });
+    this.exchanges.push({ request: this.scrub(sent), response: this.scrub(redact(response)) });
     if ((response.status >= 200 && response.status < 300) || response.status === options.duplicateStatus) return response;
     const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-    throw new PosError(`ESB replied ${response.status} to ${request.method} ${request.path}`, retryable, response.body);
+    throw new PosError(`ESB replied ${response.status} to ${request.method} ${request.path}`, retryable, this.scrub(response.body));
   }
 }
