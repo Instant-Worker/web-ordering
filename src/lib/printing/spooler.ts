@@ -3,6 +3,7 @@ import {
   opensDrawer,
   printThroughShell,
   type NativePrintOutcome,
+  type NativePrinterStatus,
   type PrinterConnection,
   type PrinterDriver,
   type PrinterTarget,
@@ -292,18 +293,20 @@ export class PrintSpooler {
       this.setAlert(job, "error", "unsupported", "Tidak berjalan di aplikasi Servana Counter.", null);
       return true;
     }
-    let status;
+    let status: NativePrinterStatus;
     try {
       status = await bridge.status(toTarget(job));
     } catch (error) {
-      status = { ready: false, problems: ["unknown" as PrinterErrorCode], detail: errorMessage(error) };
+      status = { ready: false, problems: ["unknown"], detail: errorMessage(error) };
     }
     if (status.ready) {
       const warning = status.problems.find((p) => p === "paper_near_end");
       if (warning) this.setAlert(job, "warning", warning, "", null);
       return false;
     }
-    this.scheduleRetry(job, status.problems[0] ?? "unknown", "");
+    // Older shells send no detail; a newer one says why (e.g. the bad address and an example).
+    const detail = typeof status.detail === "string" ? status.detail.slice(0, 300) : "";
+    this.scheduleRetry(job, status.problems[0] ?? "unknown", detail);
     return true;
   }
 

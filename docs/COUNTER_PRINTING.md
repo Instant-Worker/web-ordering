@@ -76,7 +76,7 @@ sealed class SendResult {
 | `send` returns `Unconfirmed`, throws, or passes `PRINT_TIMEOUT_MS` (60 s) | `uncertain` |
 | Always | `close()` in a `finally` |
 
-`status` is `connect`, `status()`, `close()`. `openDrawer` is a `send` with an empty job and `openDrawer = true`. Connections are not kept open between jobs: each print opens and closes its own, so a printer turned off between jobs gives a clean `failed` rather than a stale socket. A driver may keep the SDK's service bound (Sunmi, iMin) as long as `connect` and `close` still mean the same thing to the runner.
+`status` is `connect`, `status()`, `close()`. It answers `{ ready, problems, detail? }`; `detail` carries the words of a failed connect or status read (for a bad LAN address, the address and an example), and the Counter screen shows it under the alert. Shells before `detail` leave it out. `openDrawer` is a `send` with an empty job and `openDrawer = true`. Connections are not kept open between jobs: each print opens and closes its own, so a printer turned off between jobs gives a clean `failed` rather than a stale socket. A driver may keep the SDK's service bound (Sunmi, iMin) as long as `connect` and `close` still mean the same thing to the runner.
 
 Adding a printer: write a `PrinterDriver`, map its SDK errors to codes in `errors.ts` (sections below), add it to `PrinterDrivers.create`, and add its value to `PRINTER_DRIVERS` and `DRIVER_CONNECTIONS` in `bridge.ts`. Nothing on the server or in the Counter screens changes.
 
@@ -230,13 +230,13 @@ For the older `IWoyouService`, `updatePrinterState()` returns:
 | n=4, bits 5–6 (`0x60`) | `paper_out` |
 | n=4, bits 2–3 (`0x0C`) | the `paper_near_end` warning |
 
-A byte counts as a `DLE EOT` reply only when its fixed bits match: bits 1 and 4 set, bits 0 and 7 clear (`b & 0x93 == 0x12`) [A].
+A byte counts as a `DLE EOT` reply only when its fixed bits match: bits 1 and 4 set, bits 0 and 7 clear (`b & 0x93 == 0x12`) [A]. The ASCII digits `2` and `6` of a `GS ( H` answer match too, so the shell discards input waiting before the first `DLE EOT` and skips any `GS ( H` answer (`37 22` id `00`) among the replies.
 
 What a raw socket or Bluetooth SPP failure means:
 
 | Failure | Result |
 | --- | --- |
-| LAN address is not `host`, `host:port` (port 1–65535) or an IPv6 literal | `failed` `invalid_job`, not retried; nothing is sent |
+| LAN address is not what Studio accepts: an IPv4 address (each part 0–255) or a host name of proper labels, with an optional port 1–65535 (`src/server/printing/rules.ts`, the same rules as `TcpTransport.parse`) | `failed` `invalid_address`, not retried; nothing is sent. `status()` reports it too, with the address and an example in `detail` |
 | `connect()` fails | `failed` `printer_offline` (Bluetooth off: `bluetooth_off`; permission missing: `permission_denied`) |
 | A write fails after any byte went out | `uncertain` `disconnected` |
 | No `GS ( H` answer | `uncertain` `timeout` |

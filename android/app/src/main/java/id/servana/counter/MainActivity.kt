@@ -205,6 +205,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            override fun onPageFinished(view: WebView, url: String?) {
+                // The onPageStarted injection can land in the outgoing document, leaving the new page without
+                // a bridge. Inject again, main frame only as before, with the token issued at page start (not a
+                // new one, which would break a shim that did land); the shim does nothing where it already ran.
+                if (!documentStartShim && isCounter(url)) {
+                    view.evaluateJavascript(if (legacy) bridgeShim(legacyGate.current() ?: legacyGate.issue()) else BRIDGE_SHIM, null)
+                }
+            }
+
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 // Counter works offline through its service worker; only show the error when the page itself failed.
                 if (request.isForMainFrame) {

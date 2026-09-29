@@ -5,6 +5,7 @@ import id.servana.counter.printing.decodeBase64
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,21 +55,30 @@ class EscPosProtocolTest {
 
     @Test
     fun `lan addresses default to port 9100`() {
-        assertEquals("192.168.1.20" to 9100, TcpTransport.parse("192.168.1.20"))
-        assertEquals("192.168.1.20" to 9101, TcpTransport.parse("192.168.1.20:9101"))
-        assertEquals("printer.local" to 9100, TcpTransport.parse(" printer.local "))
-        assertEquals("fe80::1" to 9100, TcpTransport.parse("fe80::1"))
-        assertEquals("fe80::1" to 9101, TcpTransport.parse("[fe80::1]:9101"))
+        assertEquals("192.168.1.50" to 9100, TcpTransport.parse("192.168.1.50"))
+        assertEquals("192.168.1.50" to 9101, TcpTransport.parse(" 192.168.1.50:9101 "))
+        assertEquals("printer-dapur.local" to 9100, TcpTransport.parse("printer-dapur.local"))
+        assertEquals("10.0.0.2" to 80, TcpTransport.parse("10.0.0.2:00080"))
     }
 
+    /**
+     * The same lists as "LAN addresses the shell accepts" in tests/printing-rules.test.ts: an address
+     * Studio saved must parse here, and one Studio refuses must not.
+     */
     @Test
-    fun `a malformed lan address is not read as a host`() {
-        for (bad in listOf(
-            "", "192.168.1.20:", "192.168.1.20:abc", "192.168.1.20:0", "192.168.1.20:65536", ":9100",
-            "192.168.1.20 :9100", "192.168.1.20:9100/x", "[fe80::1", "[fe80::1]9100", "[printer]:9100", "x:y:z",
-        )) {
-            assertNull("\"$bad\"", TcpTransport.parse(bad))
-        }
+    fun `lan addresses follow the rules Studio saves them by`() {
+        val good = listOf(
+            "192.168.1.50:9100", "10.0.0.2", "printer-dapur.local:9100", "EPSON1234", " 192.168.1.50:9101 ",
+            "0.0.0.0", "10.0.0.2:00080", "10.0.0.2:65535",
+        )
+        val bad = listOf(
+            "", "...", "1234", "192.168.1.300", "256.1.1.1", "1.2.3.4.5", "10.0.0", "-dapur.local", "-bad.local",
+            "dapur-.local", "dapur..local", "printer.local.", "printer_local", "10.0.0.2:99999", "10.0.0.2:0",
+            "10.0.0.2:", "10.0.0.2:123456", ":9100", "10.0.0.2:abc", "192.168.1.50 :9100", "192.168.1.50:9100/x",
+            "fe80::1", "[fe80::1]:9100",
+        )
+        for (address in good) assertNotNull("\"$address\"", TcpTransport.parse(address))
+        for (address in bad) assertNull("\"$address\"", TcpTransport.parse(address))
     }
 
     @Test

@@ -1,8 +1,10 @@
 package id.servana.counter.bridge
 
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +33,16 @@ class LegacyCallGateTest {
         assertTrue(gate.accepts(call(second)))
         gate.revoke()
         assertFalse(gate.accepts(call(second)))
+    }
+
+    @Test
+    fun `injecting the shim again reuses the page's token`() {
+        val gate = LegacyCallGate()
+        val token = gate.issue()
+        assertEquals(token, gate.current())
+        assertTrue("a shim injected at page start still works", gate.accepts(call(token)))
+        gate.revoke()
+        assertNull(gate.current())
     }
 
     @Test

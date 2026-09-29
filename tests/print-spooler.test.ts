@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { NativePrintOutcome, NativePrintRequest, NativePrinterStatus, ServanaCounterNative } from "@/lib/printing/bridge";
 import type { KitchenTicketDocument } from "@/lib/printing/documents";
+import { printerError } from "@/lib/printing/errors";
 import {
   PrintSpooler,
   journalJob,
@@ -540,6 +541,36 @@ describe("print spooler", () => {
     await settle();
     expect(printer.paper).toEqual(["BAR"]);
     expect(server.jobs.get(id)!.status).toBe("printed");
+  });
+
+  it("shows a mistyped printer address as one to fix in Studio, with the shell's detail, and does not retry", async () => {
+    const printer = new FakePrinter();
+    const detail = 'Alamat printer LAN "192.168.1.300" tidak valid. Contoh: 192.168.1.50 atau 192.168.1.50:9100.';
+    printer.statuses = [{ ready: false, problems: ["invalid_address"], detail }];
+    const { spooler } = device("POS-01", printer);
+    const id = server.add({ document: ticket("A001") }, { address: "192.168.1.300" });
+    await spooler.sync();
+    await settle();
+    await clock.advance(10 * 60_000, server);
+    expect(printer.paper).toEqual([]);
+    expect(server.jobs.get(id)).toMatchObject({ status: "queued", attempts: 0 });
+    const [alert] = spooler.currentAlerts();
+    expect(alert).toMatchObject({ kind: "error", detail, nextRetryAt: null, error: { code: "invalid_address", retry: "manual" } });
+    expect(alert.error.title).toBe("Alamat printer salah");
+    expect(alert.error.action).toMatch(/Servana Studio/);
+    expect(alert.error.action).not.toMatch(/tim Servana/);
+  });
+
+  it("reads a status without detail from an older shell, and an unknown code as unknown", async () => {
+    const printer = new FakePrinter();
+    printer.statuses = [{ ready: false, problems: ["cover_open"] }];
+    const { spooler } = device("POS-01", printer);
+    server.add({ document: ticket("A001") });
+    await spooler.sync();
+    await settle();
+    expect(spooler.currentAlerts()[0]).toMatchObject({ detail: "", error: { code: "cover_open" } });
+    // What a web app without a code does with it: a generic "check the printer" alert, retried once ready.
+    expect(printerError("a_code_from_a_newer_shell")).toMatchObject({ code: "unknown", retry: "after_fix" });
   });
 
   it("prints one job at a time per printer, in order", async () => {

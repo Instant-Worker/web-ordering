@@ -83,40 +83,34 @@ class TcpTransport(private val host: String, private val port: Int) : Transport 
         /** LAN printers answer in milliseconds; a slow connect is an offline printer, and PrintRunner retries. */
         const val CONNECT_TIMEOUT_MS = 1_500
 
-        private val HOST = Regex("[A-Za-z0-9._-]+")
-        private val IPV6 = Regex("[0-9A-Fa-f:.]+(%[A-Za-z0-9._-]+)?")
+        // The same rules as checkPrinter in src/server/printing/rules.ts (HOST_PORT, IPV4, LABEL, isHost),
+        // which every saved address passed. Keep the two in step: EscPosProtocolTest and
+        // tests/printing-rules.test.ts share the same list of good and bad addresses.
+        private val HOST_PORT = Regex("([^:]+)(?::([0-9]{1,5}))?")
+        private val IPV4 = Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")
+        private val LABEL = Regex("[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
         /**
-         * "192.168.1.20", "192.168.1.20:9100", "printer.local:9100", "fe80::1" or "[fe80::1]:9100". Null
-         * for anything else, such as a port that is not 1–65535, so a typo is reported as a bad address
-         * instead of a printer that does not answer.
+         * "192.168.1.50", "192.168.1.50:9100" or "printer-dapur.local:9100": an IPv4 address with every part
+         * 0–255 or a host name of proper labels, and a port 1–65535 (9100 when left out). Null for anything
+         * else, so a typo is reported as a bad address instead of a printer that does not answer.
          */
         fun parse(address: String): Pair<String, Int>? {
             val trimmed = address.trim()
-            if (trimmed.startsWith("[")) {
-                val close = trimmed.indexOf(']')
-                if (close < 0) return null
-                val host = trimmed.substring(1, close).takeIf { it.contains(':') && IPV6.matches(it) } ?: return null
-                val rest = trimmed.substring(close + 1)
-                return when {
-                    rest.isEmpty() -> host to DEFAULT_PORT
-                    rest.startsWith(":") -> port(rest.substring(1))?.let { host to it }
-                    else -> null
-                }
-            }
-            return when (trimmed.count { it == ':' }) {
-                0 -> if (HOST.matches(trimmed)) trimmed to DEFAULT_PORT else null
-                1 -> {
-                    val host = trimmed.substringBefore(':').takeIf { HOST.matches(it) } ?: return null
-                    port(trimmed.substringAfter(':'))?.let { host to it }
-                }
-                // A bare IPv6 literal has no room for a port.
-                else -> if (IPV6.matches(trimmed)) trimmed to DEFAULT_PORT else null
-            }
+            if (trimmed.isEmpty() || trimmed.length > 100) return null
+            val match = HOST_PORT.matchEntire(trimmed) ?: return null
+            val host = match.groupValues[1]
+            if (!isHost(host)) return null
+            val port = match.groups[2]?.value?.toInt() ?: DEFAULT_PORT
+            return if (port in 1..65535) host to port else null
         }
 
-        private fun port(text: String): Int? =
-            text.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toIntOrNull()?.takeIf { it in 1..65535 }
+        private fun isHost(host: String): Boolean =
+            if (host.all { it in '0'..'9' || it == '.' }) {
+                IPV4.matches(host) && host.split('.').all { it.toInt() <= 255 }
+            } else {
+                host.length <= 253 && host.split('.').all { LABEL.matches(it) }
+            }
     }
 }
 

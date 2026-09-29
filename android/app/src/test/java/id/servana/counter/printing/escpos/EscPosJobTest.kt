@@ -18,10 +18,12 @@ private class FakePrinter(
     val status: IntArray? = intArrayOf(0x16, 0x12, 0x12, 0x12),
     val confirms: Boolean = true,
     val failWriteAfterStatus: Boolean = false,
+    /** Bytes already waiting on the line when the connection opens, one read each. */
+    pending: List<ByteArray> = emptyList(),
 ) : Transport {
     var now = 0L
     val written = ByteArrayOutputStream()
-    private val inbox = ArrayDeque<ByteArray>()
+    private val inbox = ArrayDeque(pending)
 
     override fun open() = Unit
     override fun close() = Unit
@@ -66,6 +68,26 @@ class EscPosJobTest {
         val status = job(FakePrinter(status = intArrayOf(0x16, 0x12, 0x12, 0x1e))).readStatus()!!
         assertTrue(status.ready)
         assertEquals(listOf(ErrorCodes.PAPER_NEAR_END), status.warnings)
+    }
+
+    @Test
+    fun `a stale GS ( H answer on the line is not read as status`() {
+        // An earlier job's answer, id "2626": its digits 0x32 and 0x36 have the shape of status bytes.
+        // Read as the n=1 reply, it would push every real reply one query late (0x16 read for n=2 is cover open).
+        val stale = byteArrayOf(0x37, 0x22) + "2626".toByteArray() + byteArrayOf(0x00)
+        val status = job(FakePrinter(pending = listOf(stale))).readStatus()!!
+        assertTrue(status.ready)
+        assertEquals(emptyList<String>(), status.problems)
+    }
+
+    @Test
+    fun `status filter skips a GS ( H answer split across reads but keeps real status of the same value`() {
+        val filter = StatusFilter()
+        assertNull(filter.lastStatus(byteArrayOf(0x37, 0x22, '2'.code.toByte())))
+        assertEquals(0x12, filter.lastStatus("626".toByteArray() + byteArrayOf(0x00, 0x12)))
+        // 0x32 on its own is DLE EOT 2 with the paper-out bit, not an id digit.
+        assertEquals(0x32, StatusFilter().lastStatus(byteArrayOf(0x32)))
+        assertEquals(0x36, StatusFilter().lastStatus(byteArrayOf(0x37, 0x36)))
     }
 
     @Test

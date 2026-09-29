@@ -51,7 +51,7 @@ class EscPosDriver(private val context: Context, private val permissions: Permis
         return when (target.connection) {
             Connections.LAN -> TcpTransport.parse(address)?.let { (host, port) -> TcpTransport(host, port) }
                 // A typo in the address is not an offline printer: retrying cannot fix it.
-                ?: throw PrinterException(ErrorCodes.INVALID_JOB, "Alamat printer LAN \"$address\" tidak valid. Contoh: 192.168.1.20 atau 192.168.1.20:9100.")
+                ?: throw PrinterException(ErrorCodes.INVALID_ADDRESS, "Alamat printer LAN \"$address\" tidak valid. Contoh: 192.168.1.50 atau 192.168.1.50:9100.")
             Connections.BLUETOOTH -> BluetoothTransport(context, address)
             Connections.USB -> UsbTransport(context, address)
             else -> null

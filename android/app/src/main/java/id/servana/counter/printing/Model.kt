@@ -49,6 +49,9 @@ object ErrorCodes {
     const val UNSUPPORTED = "unsupported"
     const val INVALID_JOB = "invalid_job"
 
+    /** The printer's saved address cannot be read (a typo in Studio); fixing it in Studio is the only cure. */
+    const val INVALID_ADDRESS = "invalid_address"
+
     /** Every byte was written but the printer cannot confirm, and the store did not accept that as printed. */
     const val UNCONFIRMED = "unconfirmed"
     const val UNKNOWN = "unknown"
@@ -140,16 +143,23 @@ sealed class PrintOutcome {
     }
 }
 
-data class PrinterStatus(val ready: Boolean, val problems: List<String>) {
+data class PrinterStatus(
+    val ready: Boolean,
+    val problems: List<String>,
+    /** Why, in words the cashier can act on (e.g. the bad address and an example); null when the code says it all. */
+    val detail: String? = null,
+) {
     /** The first problem that stops printing, if any. */
     val blocking: String? get() = problems.firstOrNull { it !in ErrorCodes.WARNINGS }
     val warnings: List<String> get() = problems.filter { it in ErrorCodes.WARNINGS }
 
+    /** `detail` is left out when null, as older web apps expect only ready and problems. */
     fun toJson(): JSONObject = JSONObject().put("ready", ready).put("problems", JSONArray(problems))
+        .apply { if (!detail.isNullOrEmpty()) put("detail", detail) }
 
     companion object {
         fun of(problems: List<String>) = PrinterStatus(problems.none { it !in ErrorCodes.WARNINGS }, problems.distinct())
-        fun notReady(code: String) = PrinterStatus(false, listOf(code))
+        fun notReady(code: String, detail: String? = null) = PrinterStatus(false, listOf(code), detail?.takeIf { it.isNotEmpty() })
     }
 }
 

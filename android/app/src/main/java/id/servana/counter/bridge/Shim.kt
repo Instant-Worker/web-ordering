@@ -76,6 +76,9 @@ class LegacyCallGate(private val random: SecureRandom = SecureRandom()) {
         return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }.also { token = it }
     }
 
+    /** The token of the page now loading or loaded, to inject the shim again without retiring it. */
+    fun current(): String? = token
+
     /** No page may call, e.g. while the main frame is not on the Counter origin. */
     fun revoke() {
         token = null
