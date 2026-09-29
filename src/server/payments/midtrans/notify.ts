@@ -75,10 +75,6 @@ export async function handleMidtransNotification(
     rejected("bad_signature");
     return { status: 401, outcome: "bad_signature" };
   }
-  // The limit per payment counts only signed notifications, so whoever learns a payment id cannot
-  // spend its budget with forged ones. Midtrans sends a refused notification again.
-  if (!(await consumeRate(db, "payment_notification_order", payment.id, undefined, now))) return { status: 429, outcome: "rate_limited" };
-
   // One row per distinct signed notification; Midtrans resending the same one is the same row.
   const externalId = [
     notification.transactionId ?? notification.orderId,
@@ -87,30 +83,40 @@ export async function handleMidtransNotification(
     notification.statusCode,
     notification.grossAmount,
   ].join(":");
-  const inserted = await db
-    .insertInto("webhook_events")
-    .values({
-      integration_id: integrationId,
-      external_event_id: externalId,
-      event_type: notification.transactionStatus.slice(0, 40),
-      payload: JSON.stringify(redactMidtransPayload(body)),
-      signature_valid: true,
-      received_at: now,
-    })
-    .onConflict((oc) => oc.columns(["integration_id", "external_event_id"]).doNothing())
-    .returning("id")
-    .executeTakeFirst();
-  const event =
-    inserted ??
-    (await db
+  const stored = () =>
+    db
       .selectFrom("webhook_events")
       .select(["id", "processed_at", "error"])
       .where("integration_id", "=", integrationId)
       .where("external_event_id", "=", externalId)
-      .executeTakeFirstOrThrow());
-  if (!inserted && "processed_at" in event && event.processed_at) return { status: 200, outcome: "duplicate" };
+      .executeTakeFirst();
+  const earlier = await stored();
+  if (earlier?.processed_at) return { status: 200, outcome: "duplicate" };
+  // The limit per payment counts only new signed notifications: forged ones never reach it, so whoever
+  // learns a payment id cannot spend its budget, and a resend of one already stored (a mismatch left
+  // for Midtrans to resend) does not either. Midtrans sends a refused notification again.
+  if (!earlier && !(await consumeRate(db, "payment_notification_order", payment.id, undefined, now))) return { status: 429, outcome: "rate_limited" };
+  const inserted = earlier
+    ? undefined
+    : await db
+        .insertInto("webhook_events")
+        .values({
+          integration_id: integrationId,
+          external_event_id: externalId,
+          event_type: notification.transactionStatus.slice(0, 40),
+          payload: JSON.stringify(redactMidtransPayload(body)),
+          signature_valid: true,
+          received_at: now,
+        })
+        .onConflict((oc) => oc.columns(["integration_id", "external_event_id"]).doNothing())
+        .returning("id")
+        .executeTakeFirst();
+  // Another request may have stored the same notification a moment ago.
+  const event = inserted ? { id: inserted.id, processed_at: null, error: null } : (earlier ?? (await stored()));
+  if (!event) throw new Error(`midtrans notification ${externalId} was neither stored nor found`);
+  if (!inserted && event.processed_at) return { status: 200, outcome: "duplicate" };
   // A resend of a notification already found not to match is not reported again.
-  const reportedMismatch = !inserted && "error" in event && event.error === MISMATCH;
+  const reportedMismatch = !inserted && event.error === MISMATCH;
 
   const finish = (error: string | null) =>
     db.updateTable("webhook_events").set({ processed_at: now, error }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
