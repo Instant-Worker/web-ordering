@@ -3,7 +3,8 @@
  *
  * Assumption (Midtrans public docs, Snap `enabled_payments` and the status API's `payment_type`): the
  * codes below. DANA and OVO have no Snap code we could confirm, so a merchant on Midtrans is not offered
- * them until one is confirmed with Midtrans; cards stay off until a merchant approves them (ADR-003).
+ * them until one is confirmed with Midtrans; cards stay off until a merchant approves them (ADR-003), so
+ * `card` has no Snap code here either.
  */
 
 const SNAP_CODE: Record<string, string> = {
@@ -15,7 +16,8 @@ const SNAP_CODE: Record<string, string> = {
   va_bri: "bri_va",
   va_mandiri: "echannel",
   va_permata: "permata_va",
-  card: "credit_card",
+  // No `card` → `credit_card`: cards are off in the catalog until a merchant approves them (ADR-003),
+  // and a mapping here would link and offer them the moment that row is switched on. Add it on purpose.
 };
 
 /** The Snap `enabled_payments` code for a Servana method, or null when Midtrans cannot take it. */
