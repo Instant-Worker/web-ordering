@@ -615,12 +615,11 @@ async function assertChangeable(ctx: CounterContext, order: { id: string; status
   if (order.status === "cancelled" || order.status === "completed" || order.status === "refunded") {
     throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
+  // A void, discount or cancel would change the total the guest is paying online right now.
+  await refuseWhilePayingOnline(ctx, order.id);
   if (await hasPayments(ctx.db, order)) {
     throw new CounterError("invalid_state", "Pesanan ini sudah dibayar sebagian atau penuh; perubahan butuh refund.", { reason: "has_payments" });
   }
-  // A void, discount or cancel would change the total the guest is paying online right now.
-  if (order.table_session_id) await refuseWhilePayingOnline(ctx, "table_session_id", order.table_session_id);
-  else await refuseWhilePayingOnline(ctx, "order_id", order.id);
 }
 
 /** Voids top-level items and their customizations, with a reason. Stock comes back and the kitchen is told. */

@@ -23,6 +23,9 @@ export interface NotificationResult {
   outcome: string;
 }
 
+/** webhook_events.error of a paid notification that did not match its payment. */
+const MISMATCH = "status_mismatch";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const rejected = (reason: string) => trackServer("order.payment_notification_rejected", { provider: "midtrans", reason }, systemActor("payments"));
@@ -96,11 +99,13 @@ export async function handleMidtransNotification(
     inserted ??
     (await db
       .selectFrom("webhook_events")
-      .select(["id", "processed_at"])
+      .select(["id", "processed_at", "error"])
       .where("integration_id", "=", integrationId)
       .where("external_event_id", "=", externalId)
       .executeTakeFirstOrThrow());
   if (!inserted && "processed_at" in event && event.processed_at) return { status: 200, outcome: "duplicate" };
+  // A resend of a notification already found not to match is not reported again.
+  const reportedMismatch = !inserted && "error" in event && event.error === MISMATCH;
 
   const finish = (error: string | null) =>
     db.updateTable("webhook_events").set({ processed_at: now, error }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
@@ -115,14 +120,17 @@ export async function handleMidtransNotification(
 
   try {
     const gateway = gatewayFrom(integrationId, credentials, deps.providerFactory ?? defaultProviderFactory);
-    const outcome = await syncPayment(db, gateway, payment.merchant_id, payment.id, "notification", now);
+    const outcome = await syncPayment(db, gateway, payment.merchant_id, payment.id, "notification", now, { reportMismatch: !reportedMismatch });
     if (outcome === "rejected_mismatch") {
       // Midtrans says the guest paid, but not what this payment asked for. Answering 200 would stop
       // Midtrans resending it while the money sits unmatched, so the event stays unprocessed (the
-      // retry reuses this row), keeps the reason, and an operator is told.
-      rejected("mismatch");
-      await db.updateTable("webhook_events").set({ error: "status_mismatch" }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
-      console.error(`midtrans notification for payment ${payment.id} does not match it (amount or transaction); left for Midtrans to resend and for an operator`);
+      // retry reuses this row), keeps the reason, and an operator is told once. It is closed when the
+      // payment is settled another way (online.ts closeMismatchEvents).
+      if (!reportedMismatch) {
+        rejected("mismatch");
+        await db.updateTable("webhook_events").set({ error: MISMATCH }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
+        console.error(`midtrans notification for payment ${payment.id} does not match it (amount or transaction); left for Midtrans to resend and for an operator`);
+      }
       return { status: 500, outcome };
     }
     await finish(null);

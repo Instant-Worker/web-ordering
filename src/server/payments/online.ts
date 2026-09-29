@@ -5,8 +5,11 @@ import { PaymentProviderError, type PaymentLineItem, type ProviderPaymentStatus 
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import type { DB } from "@/server/db/types";
 import { enqueueOrderPush } from "@/server/pos/jobs";
-import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
+import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
+import { EXPIRY_GRACE_MS, closeMismatchEvents, takeOrderStock } from "./settlement";
+
+export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
 
 /*
  * Online payments for orders paid before the kitchen sees them (ADR-034). Provider-neutral: the
@@ -22,8 +25,6 @@ type Db = Kysely<DB> | Transaction<DB>;
 
 /** How long a payment row may wait for its gateway token before it counts as abandoned. */
 export const TOKEN_WAIT_MS = 60_000;
-/** A pending payment past its time is expired locally this long after, if the gateway still has not ended it. */
-export const EXPIRY_GRACE_MS = 2 * 60_000;
 /** The status page may ask the gateway about one payment at most this often. */
 export const CHECK_INTERVAL_MS = 5_000;
 
@@ -192,22 +193,26 @@ export type ApplyOutcome =
   | "duplicate_payment"
   | "needs_review";
 
-/** Takes the order's stock once it is paid. Never refuses: the guest has paid, so a shortfall is the store's to resolve. */
-async function takeStock(trx: Transaction<DB>, orderId: string) {
-  await sql`
-    INSERT INTO stock_movements (store_id, dish_id, type, qty, order_item_id)
-    SELECT o.store_id, oi.dish_id, 'sale', -oi.qty, oi.id
-      FROM order_items oi
-      JOIN orders o ON o.id = oi.order_id
-      JOIN dishes d ON d.id = oi.dish_id AND d.merchant_id = o.merchant_id
-     WHERE oi.order_id = ${orderId} AND d.track_stock AND oi.voided_at IS NULL`.execute(trx);
-}
-
 /** Why an order was cancelled when its payment failed; a late settlement may still bring it back. */
 export const PAYMENT_ENDED = "payment_failed";
 
 /** Orders a late payment may bring back: still waiting, or ended by the payment clock. */
 const REVIVABLE = ["pending_payment", "expired"];
+
+/** Runs in the caller's transaction when it has one (a Counter command), otherwise in a new one. */
+function inTransaction<T>(db: Kysely<DB>, run: (trx: Transaction<DB>) => Promise<T>): Promise<T> {
+  return db.isTransaction ? run(db as Transaction<DB>) : db.transaction().execute(run);
+}
+
+export interface ApplyOptions {
+  /** Why the payment was ended by Servana rather than by the gateway, for the order's history. */
+  note?: string;
+  /** False when the same mismatch was already reported (a gateway resending one notification). */
+  reportMismatch?: boolean;
+}
+
+/** Outcomes after which the payment is settled one way or the other. */
+const RESOLVED: ApplyOutcome[] = ["paid", "duplicate_payment", "expired", "ended"];
 
 /**
  * Applies a gateway status to one payment. `source` records which verified path asked. Returns what
@@ -220,8 +225,25 @@ export async function applyProviderStatus(
   status: ProviderPaymentStatus,
   source: "notification" | "status_check",
   now: Date = new Date(),
+  options: ApplyOptions = {},
 ): Promise<{ outcome: ApplyOutcome; orderId: string; storeId: string }> {
-  return db.transaction().execute(async (trx) => {
+  return inTransaction(db, async (trx) => {
+    const applied = await applyIn(trx, merchantId, paymentId, status, source, now, options);
+    if (RESOLVED.includes(applied.outcome)) await closeMismatchEvents(trx, paymentId, now);
+    return applied;
+  });
+}
+
+async function applyIn(
+  trx: Transaction<DB>,
+  merchantId: string,
+  paymentId: string,
+  status: ProviderPaymentStatus,
+  source: "notification" | "status_check",
+  now: Date,
+  options: ApplyOptions,
+): Promise<{ outcome: ApplyOutcome; orderId: string; storeId: string }> {
+  {
     const payment = await trx
       .selectFrom("payments as p")
       .innerJoin("orders as o", "o.id", "p.order_id")
@@ -260,7 +282,7 @@ export async function applyProviderStatus(
       const amount = Number(payment.amount);
       // The amount the gateway took must be the amount asked for, and that must be the order's total.
       if (status.grossAmountRupiah !== amount || amount !== Number(payment.grand_total) || !status.transactionId) {
-        captureServerError(new Error("payment amount or transaction does not match"), {
+        if (options.reportMismatch !== false) captureServerError(new Error("payment amount or transaction does not match"), {
           service: "order",
           tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, gateway_amount: status.grossAmountRupiah ?? "none", amount },
         });
@@ -275,7 +297,7 @@ export async function applyProviderStatus(
         .where("id", "!=", payment.id)
         .executeTakeFirst();
       if (taken) {
-        captureServerError(new Error("gateway transaction already applied to another payment"), { service: "order", tags: { area: "payments", payment_id: payment.id, other_payment_id: taken.id } });
+        if (options.reportMismatch !== false) captureServerError(new Error("gateway transaction already applied to another payment"), { service: "order", tags: { area: "payments", payment_id: payment.id, other_payment_id: taken.id } });
         return result("rejected_mismatch");
       }
       const method = status.methodCode
@@ -321,7 +343,7 @@ export async function applyProviderStatus(
         return result("needs_review");
       }
       await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}`);
-      await takeStock(trx, payment.order_id);
+      await takeOrderStock(trx, payment.order_id);
       // Paid, so it goes to the POS (CLAUDE.md). The job is queued in this transaction; a store without a POS gets none.
       await enqueueOrderPush(trx, payment.order_id);
       return result("paid");
@@ -362,10 +384,67 @@ export async function applyProviderStatus(
         .where("id", "=", payment.order_id)
         .where("status", "=", "pending_payment")
         .execute();
-      await orderHistory("pending_payment", orderStatus, `payment ${payment.id} ${ended}`);
+      await orderHistory("pending_payment", orderStatus, `payment ${payment.id} ${ended}${options.note ? ` (${options.note})` : ""}`);
     }
     return result(ended === "expired" ? "expired" : "ended");
-  });
+  }
+}
+
+/**
+ * Ends a pending payment without the gateway's word, when the gateway cannot be asked (its account is
+ * gone, or it does not answer) and the payment is well past its time. `reason` is kept in the
+ * payment's `provider_status` (prefixed `servana:`) and in the order's history. A settlement the
+ * gateway still reports later goes through applyProviderStatus like any late payment: it revives the
+ * order, or, when the order was paid another way meanwhile, is recorded as `duplicate_payment` and
+ * reported for a refund.
+ */
+export async function expirePaymentLocally(db: Kysely<DB>, merchantId: string, paymentId: string, reason: string, now: Date = new Date()): Promise<ApplyOutcome> {
+  const applied = await applyProviderStatus(
+    db,
+    merchantId,
+    paymentId,
+    { providerPaymentId: paymentId, state: "expired", transactionId: null, grossAmountRupiah: null, methodCode: null, paymentType: null, rawStatus: `servana:${reason}`, fraudStatus: null },
+    "status_check",
+    now,
+    { note: `ended by Servana: ${reason}` },
+  );
+  if (applied.outcome === "expired") {
+    captureServerMessage("online payment expired without the gateway's answer", { service: "order", tags: { area: "payments", payment_id: paymentId, order_id: applied.orderId, reason } });
+  }
+  return applied.outcome;
+}
+
+/**
+ * Before a Counter command touches an order: when its gateway payment is past its time and grace,
+ * asks the gateway once, and applies the answer only when the guest paid (or it waits for fraud
+ * review), so a payment completed at Midtrans whose notification has not arrived is not taken twice.
+ * Any other answer, or no answer, leaves the payment for the command to end (endPaymentForCounter).
+ * Runs outside the command's transaction so the answer is kept even when the command is refused.
+ * Never throws.
+ */
+export async function checkOverduePayment(db: Kysely<DB>, merchantId: string, orderId: string, deps: PaymentDeps = {}, now: Date = new Date()): Promise<void> {
+  const payment = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.integration_id"])
+    .where("o.id", "=", orderId)
+    .where("o.merchant_id", "=", merchantId)
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .where("p.expires_at", "<=", new Date(now.getTime() - EXPIRY_GRACE_MS))
+    .executeTakeFirst();
+  if (!payment?.integration_id) return;
+  try {
+    const gateway = await loadGatewayById(db, merchantId, payment.integration_id, deps.providerFactory ?? defaultProviderFactory);
+    if (!gateway) return;
+    const status = await gateway.provider.getStatus(payment.id);
+    if (status.state !== "paid" && status.state !== "review") return;
+    const applied = await applyProviderStatus(db, merchantId, payment.id, status, "status_check", now);
+    await afterPaid(db, applied, payment.id, "status_check", now);
+  } catch (error) {
+    console.error(`overdue payment ${payment.id} could not be checked before a counter command`, error);
+    if (!(error instanceof PaymentProviderError && error.retryable)) captureServerError(error, { service: "order", tags: { area: "payments", payment_id: payment.id } });
+  }
 }
 
 /** Queues kitchen tickets after the paid order committed. A failure leaves the order for Counter, as with counter orders. */
@@ -393,9 +472,10 @@ export async function syncPayment(
   paymentId: string,
   source: "notification" | "status_check",
   now: Date = new Date(),
+  options: ApplyOptions = {},
 ): Promise<ApplyOutcome> {
   const status = await gateway.provider.getStatus(paymentId);
-  const applied = await applyProviderStatus(db, merchantId, paymentId, status, source, now);
+  const applied = await applyProviderStatus(db, merchantId, paymentId, status, source, now, options);
   await afterPaid(db, applied, paymentId, source, now);
   return applied.outcome;
 }
@@ -446,7 +526,7 @@ export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {
   const due = await db
     .selectFrom("payments as p")
     .innerJoin("orders as o", "o.id", "p.order_id")
-    .select(["p.id", "p.integration_id", "o.merchant_id"])
+    .select(["p.id", "p.integration_id", "p.expires_at", "o.merchant_id"])
     .where("p.status", "=", "pending")
     .where("p.integration_id", "is not", null)
     .where("p.expires_at", "<=", now)
@@ -457,7 +537,15 @@ export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {
   for (const row of due) {
     try {
       const gateway = await loadGatewayById(db, row.merchant_id, row.integration_id!, deps.providerFactory ?? defaultProviderFactory);
-      if (!gateway) continue;
+      if (!gateway) {
+        // The gateway account (or its key) is gone, so nobody can ask about this payment again. Left
+        // pending it would block the order at the counter for good, so it ends here; it is reported.
+        if (now.getTime() >= new Date(row.expires_at!).getTime() + EXPIRY_GRACE_MS) {
+          const outcome = await expirePaymentLocally(db, row.merchant_id, row.id, "gateway_unavailable", now);
+          if (outcome === "expired") report.expired += 1;
+        }
+        continue;
+      }
       report.checked += 1;
       const outcome = await syncPayment(db, gateway, row.merchant_id, row.id, "status_check", now);
       if (outcome === "paid") report.paid += 1;

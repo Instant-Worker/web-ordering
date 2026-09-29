@@ -1,6 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
 import { COUNTER_COMMAND_EVENTS, CRM_ACTIONS, STUDIO_ACTIONS, counterCommandEvent, serviceOf } from "@/lib/telemetry/events";
 import { FEATURE_FLAGS, resolveFlag } from "@/lib/telemetry/flags";
@@ -8,6 +8,9 @@ import { REDACTED, scrubProperties, scrubSentryEvent, scrubText, scrubUrl } from
 import { COMMANDS } from "@/server/counter/commands";
 import { commandDetails } from "@/server/telemetry/counter";
 import { isFlagEnabled, recordTelemetry, stopRecordingTelemetry, systemActor, trackServer } from "@/server/telemetry/posthog";
+
+// Counter commands reach the payment service, which is marked server-only.
+vi.mock("server-only", () => ({}));
 
 const root = process.cwd();
 

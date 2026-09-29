@@ -1,10 +1,12 @@
 import { sql } from "kysely";
+import { takeOrderStock } from "@/server/payments/settlement";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { getOrder, setOrderStatus } from "./orders";
+import { printKitchenTickets } from "./printing";
 import { recountClosedShift } from "./shifts";
 import { getTableSession } from "./tables";
 
@@ -13,7 +15,7 @@ import { getTableSession } from "./tables";
  * approval code the cashier types in. One order or table bill can take several payments (split bill:
  * equal shares, by item or any amounts); it is paid when they add up to its total. QRIS and e-wallets
  * need the gateway and are not taken here, and nothing is taken while the guest has an online payment
- * open for the order.
+ * open for the order (online-payment.ts).
  */
 
 export interface PaymentInput {
@@ -141,7 +143,7 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
     if (order.table_session_id) throw new CounterError("unprocessable", "Pesanan ini masuk bill meja; bayar lewat bill meja.");
     if (order.status === "cancelled" || order.status === "expired") throw new CounterError("invalid_state", "Pesanan ini sudah dibatalkan.");
     // Under the order's row lock, which opening an online payment takes too, so the two cannot cross.
-    await refuseWhilePayingOnline(ctx, "order_id", order.id);
+    await refuseWhilePayingOnline(ctx, order.id);
     return { grandTotal: Number(order.grand_total), paid: await paidAmount(ctx, "order_id", order.id) };
   }
   const session = await ctx.db
@@ -157,7 +159,6 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
   if (session.status !== "open" && session.status !== "bill_requested") {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
-  await refuseWhilePayingOnline(ctx, "table_session_id", session.id);
   return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
 }
 
@@ -176,7 +177,16 @@ async function settle(ctx: CounterContext, target: { kind: "order" | "session"; 
     .execute();
   for (const order of orders) {
     await ctx.db.updateTable("orders").set({ payment_status: "paid", paid_at: ctx.at }).where("id", "=", order.id).execute();
-    if (await allServed(ctx, order.id)) await setOrderStatus(ctx, order.id, order.status, "completed", "Lunas dan sudah diantar");
+    let status = order.status;
+    if (status === "pending_payment") {
+      // A guest meant to pay this online and did not (the payment ended past its time); paid here, it
+      // goes to the kitchen as a paid online order would: placed, its stock taken, tickets queued.
+      await setOrderStatus(ctx, order.id, status, "placed", "Dibayar di kasir");
+      await takeOrderStock(ctx.db, order.id);
+      await printKitchenTickets(ctx, { orderId: order.id });
+      status = "placed";
+    }
+    if (await allServed(ctx, order.id)) await setOrderStatus(ctx, order.id, status, "completed", "Lunas dan sudah diantar");
     await enqueueOrderPush(ctx.db, order.id);
   }
   if (target.kind === "session") {
