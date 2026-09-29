@@ -102,13 +102,14 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     // The order's lock makes two taps (or a retry racing the first request) open one payment.
     const order = await trx
       .selectFrom("orders")
-      .select(["id", "status", "grand_total"])
+      .select(["id", "status", "payment_status", "grand_total"])
       .where("id", "=", input.orderId)
       .where("merchant_id", "=", input.merchantId)
       .where("store_id", "=", input.storeId)
       .forUpdate()
       .executeTakeFirstOrThrow();
-    if (order.status !== "pending_payment" || Number(order.grand_total) !== input.amount) return "closed" as const;
+    // Already paid (at the counter, say): another payment would charge the guest twice.
+    if (order.status !== "pending_payment" || order.payment_status === "paid" || Number(order.grand_total) !== input.amount) return "closed" as const;
     const open = await trx
       .selectFrom("payments")
       .select(["id", "provider_token", "created_at"])

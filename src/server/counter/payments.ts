@@ -11,7 +11,8 @@ import { getTableSession } from "./tables";
  * Payments taken at the counter without a payment gateway: cash, and cards on a standalone EDC whose
  * approval code the cashier types in. One order or table bill can take several payments (split bill:
  * equal shares, by item or any amounts); it is paid when they add up to its total. QRIS and e-wallets
- * need the gateway and are not taken here.
+ * need the gateway and are not taken here, and nothing is taken while the guest has an online payment
+ * open for the order.
  */
 
 export interface PaymentInput {
@@ -138,6 +139,8 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
     if (!order) throw notFound("Pesanan");
     if (order.table_session_id) throw new CounterError("unprocessable", "Pesanan ini masuk bill meja; bayar lewat bill meja.");
     if (order.status === "cancelled" || order.status === "expired") throw new CounterError("invalid_state", "Pesanan ini sudah dibatalkan.");
+    // Under the order's row lock, which opening an online payment takes too, so the two cannot cross.
+    await refuseWhilePayingOnline(ctx, "order_id", order.id);
     return { grandTotal: Number(order.grand_total), paid: await paidAmount(ctx, "order_id", order.id) };
   }
   const session = await ctx.db
@@ -153,7 +156,32 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
   if (session.status !== "open" && session.status !== "bill_requested") {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
+  await refuseWhilePayingOnline(ctx, "table_session_id", session.id);
   return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
+}
+
+/**
+ * A guest paying the order online (an open gateway payment) may still be charged, so the counter
+ * cannot take the money too: the guest would pay twice. The cashier waits until the online payment
+ * is paid or has expired (ADR-034).
+ */
+async function refuseWhilePayingOnline(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
+  const open = await ctx.db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.expires_at"])
+    .where(column === "order_id" ? "o.id" : "o.table_session_id", "=", id)
+    .where("o.merchant_id", "=", ctx.device.merchantId)
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .executeTakeFirst();
+  if (open) {
+    throw new CounterError(
+      "invalid_state",
+      "Tamu sedang membayar pesanan ini secara online. Tunggu sampai pembayarannya selesai atau kedaluwarsa, lalu coba lagi.",
+      { reason: "online_payment_open", expiresAt: open.expires_at },
+    );
+  }
 }
 
 async function paidAmount(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
