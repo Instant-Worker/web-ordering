@@ -33,6 +33,10 @@ The initial payment provider is Midtrans Snap, transacting in IDR. Launch with Q
 - Use real image assets supplied or licensed by the merchant. Do not invent food claims, allergy information, menu availability, or prices.
 - Write tests for currency conversion, customization rules, idempotency, payment verification, and ESB adapter mapping before/with each integration.
 
+## Workflow
+
+Every change follows the written standard in `docs/principles/` (ADR-037): read `docs/principles/process.md` and the area files your change touches. Run the team routine in `.claude/skills/`: `/team-plan`, `/team-work`, `/team-ship`, `/team-babysit`. New standards go into `docs/principles/`, plans into `docs/plans/`, lessons from missed bugs into `docs/solutions/`.
+
 ## Documentation discipline
 
 Before changing an architectural decision, update `docs/DECISIONS.md`. Keep unknown third-party details explicitly marked as assumptions and do not invent ESB endpoints or payment credentials.

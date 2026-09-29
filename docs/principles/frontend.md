@@ -1,0 +1,22 @@
+# Frontend and copy
+
+Applies to Servana Order, Studio, Counter and the marketing site. `CLAUDE.md` ("Quality bar") holds the product rules; this file points to them and adds how they are checked.
+
+**F1. Use the design skills.** `ui-ux-pro-max` before any customer-facing UI work; `no-ai-slop` and `docs/CONTENT_STANDARDS.md` for copy and docs.
+Enforced by: review only.
+
+**F2. Merchant branding comes from configuration.** Colours, logo, name and font come from the `--brand-*` CSS variables set in Studio (ADR-023). No hard-coded merchant, and no `nostro` outside seeds and demos.
+Enforced by: review only.
+
+**F3. Accessible by default.** Every control has an accessible name, works by keyboard, shows focus, and meets contrast. One-hand mobile first.
+Enforced by: review; Playwright where a journey has an e2e test.
+
+**F4. Motion informs and respects reduced motion.** Use the motion tokens (`docs/MOTION.md`) and the food-themed loaders (ADR-030).
+Enforced by: review only.
+
+**F5. Show it.** A UI change carries before and after screenshots at phone width in the PR.
+Why: evidence over assertion (G3).
+Enforced by: the PR template's Verification section.
+
+**F6. Never invent food facts.** No taste claims, ingredients, allergens, availability or prices that the merchant did not supply.
+Enforced by: review only.

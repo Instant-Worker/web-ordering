@@ -181,6 +181,16 @@ Everything done from the console is written to `platform_audit_log` (who, action
 
 Links replace email, as with staff invites (ADR-024): a platform admin invite (`platform_admin_invites`, 3 days) and a password reset link (`password_reset_links`, 24 hours, one open link per person, made only by a platform admin). Only SHA-256 of each token is stored and each is shown once. Using a reset link sets the password and signs the person out of every Studio browser and Counter device. Nobody revokes their own platform access, the last active platform admin cannot be removed, and a platform admin must lose that access before their account can be disabled. There is no self-service "forgot password" yet: it needs email or WhatsApp sending, which is a third-party integration.
 
+### ADR-037: One written standard, and a plan → work → ship → babysit routine
+
+**Status:** accepted (2026-09-29, asked for by the product owner, issue #86). The rules for how a change reaches production were spread across `CLAUDE.md`, `AGENTS.md`, project memory and the Hermes reviewer's own prompt, which lives outside the repository where nobody can change it in a PR. Planning, the review bar and lesson write-ups depended on which Claude thread did the work.
+
+`docs/principles/` is now the one standard that people, Claude threads and Hermes read: eight general principles, the stages from issue to production with a gate for each (`process.md`), the review standard (severity blocking/should-fix/note, escalation, answer every finding), and one file per area. It links to `CLAUDE.md` and the other docs rather than copying them. A plan in `docs/plans/` is required for changes over about 300 lines, risky paths or work spanning Order, Studio and Counter; lessons from bugs the tests missed go to `docs/solutions/` when a guard test cannot hold them.
+
+Risky paths (payments and pricing, auth and staff, migrations and the database layer, the ESB push, the AI seam, delivery) are listed in `.github/CODEOWNERS`, and escalate to the owner's approval on the PR. Everything else stays reviewed by Hermes alone. The merge rule is written down (`git.md` P6): `CI Report` green, no conflict, latest Hermes review APPROVED, owner approval on risky paths; a Claude thread may merge once all hold. A `PR hygiene` workflow requires every PR to name an existing issue (label `ticket:none` overrides with a reason) and warns above 1,000 changed lines. Four repo skills (`/team-plan`, `/team-work`, `/team-ship`, `/team-babysit`) run the routine, and a guard test keeps them linked to `docs/principles/`.
+
+Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

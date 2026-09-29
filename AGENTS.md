@@ -20,6 +20,8 @@ For customer-facing copy, product prose, or documentation, use the installed `no
 
 ## Pull-request expectations
 
+The full standard is `docs/principles/` (process, review and merge rule included); fill in `.github/pull_request_template.md`. In short:
+
 - Keep changes small and focused.
 - Include tests for business rules or integration mappings you change.
 - Explain merchant impact, migrations, and any API contract changes.
