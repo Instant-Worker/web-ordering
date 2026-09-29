@@ -43,9 +43,10 @@ export function midtransState(transactionStatus: string | null, fraudStatus: str
     case "settlement":
       return "paid";
     case "capture":
-      // Card captures carry a fraud verdict; only an accepted one is final.
-      if (fraudStatus === null || fraudStatus === "accept") return "paid";
-      return fraudStatus === "challenge" ? "review" : "failed";
+      // Card captures carry a fraud verdict; only an accepted one is final. A capture with no verdict
+      // waits for review like a challenged one, rather than being taken as paid.
+      if (fraudStatus === "accept") return "paid";
+      return fraudStatus === null || fraudStatus === "challenge" ? "review" : "failed";
     case "pending":
     case "authorize":
       return "pending";

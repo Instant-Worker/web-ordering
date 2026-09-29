@@ -92,7 +92,8 @@ describe("Midtrans status mapping", () => {
   it.each([
     ["settlement", null, "paid"],
     ["capture", "accept", "paid"],
-    ["capture", null, "paid"],
+    // No fraud verdict on a capture is not an accepted one: a person looks at it.
+    ["capture", null, "review"],
     ["capture", "challenge", "review"],
     ["capture", "deny", "failed"],
     ["pending", null, "pending"],
