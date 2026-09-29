@@ -1,0 +1,30 @@
+# Only the risky paths from docs/principles/process.md are listed. Everything else is reviewed by
+# Hermes alone. A PR touching these needs the owner's approval once "Require review from Code
+# Owners" is on for `main` (docs/principles/review.md, Escalation).
+
+# Money and payments
+/src/server/payments/  @jamalbaharun-umk
+/src/server/pricing/   @jamalbaharun-umk
+/src/server/charges/   @jamalbaharun-umk
+/src/server/order/     @jamalbaharun-umk
+
+# Auth and staff access
+/src/server/auth/      @jamalbaharun-umk
+/src/server/staff/     @jamalbaharun-umk
+/src/server/platform/  @jamalbaharun-umk
+
+# Data
+/db/migrations/        @jamalbaharun-umk
+/src/server/db/        @jamalbaharun-umk
+
+# POS (ESB push)
+/src/server/pos/       @jamalbaharun-umk
+
+# AI seam
+/src/server/ai/        @jamalbaharun-umk
+
+# Delivery
+/.github/workflows/    @jamalbaharun-umk
+/Dockerfile            @jamalbaharun-umk
+/scripts/deploy-coolify.sh @jamalbaharun-umk
+/.github/CODEOWNERS    @jamalbaharun-umk
