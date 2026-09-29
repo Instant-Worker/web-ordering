@@ -6,6 +6,8 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import type { CounterContext } from "@/server/counter/context";
+import type { CounterDevice } from "@/server/counter/auth";
 import type { MidtransHttpRequest, MidtransHttpResponse } from "@/server/payments/midtrans/transport";
 
 vi.mock("server-only", () => ({}));
@@ -32,7 +34,10 @@ const { checkOrderPayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await impor
 const { runOrderPushJob } = await import("@/server/pos/jobs");
 const { EsbPosAdapter } = await import("@/server/pos/esb/adapter");
 const { FixtureEsbTransport } = await import("@/server/pos/esb/fixture-transport");
-const { PaymentConfigError } = await import("@/server/payments/methods");
+const { PaymentConfigError, saveMerchantMethods, saveStoreMethods } = await import("@/server/payments/methods");
+const { listCounterPaymentMethods, takePayment } = await import("@/server/counter/payments");
+const { CounterError } = await import("@/server/counter/errors");
+const { registerCounterDevice } = await import("@/server/counter/auth");
 
 /*
  * Stores paid online first, end to end against PostgreSQL and a fake Midtrans (ADR-034): the order is
@@ -51,6 +56,7 @@ const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as con
 const SERVER_KEY = "SB-Mid-server-TESTONLYabcdWXYZ";
 const CLIENT_KEY = "SB-Mid-client-TESTONLY12345678";
 const OWNER = { merchantId: MERCHANT, membershipId: null };
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
 
 /** Answers like Midtrans: Snap hands out a token; the status API knows a transaction once the test "pays" it. */
 class FakeMidtrans {
@@ -94,7 +100,7 @@ class FakeMidtrans {
 /** A notification as Midtrans would send it, signed with the merchant's server key unless told otherwise. */
 function notification(orderId: string, amount: number, status: string, extra: Record<string, string> = {}, key = SERVER_KEY) {
   const grossAmount = `${amount}.00`;
-  const statusCode = status === "settlement" || status === "capture" ? "200" : status === "pending" ? "201" : "202";
+  const statusCode = status === "settlement" || status === "capture" ? "200" : status === "pending" ? "201" : status === "expire" ? "407" : "202";
   return {
     transaction_time: "2026-09-26 12:01:00",
     transaction_status: status,
@@ -157,8 +163,11 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       .insertInto("store_hours")
       .values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" })))
       .execute();
-    // DANA is on for the merchant, but has no confirmed Snap rail.
-    await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "dana" }).execute();
+    // DANA is on for the merchant, but has no confirmed Snap rail. Cash and EDC cards are taken at the counter.
+    await db
+      .insertInto("merchant_payment_methods")
+      .values(["dana", "cash_at_counter", "edc_debit"].map((code) => ({ merchant_id: MERCHANT, payment_method_code: code })))
+      .execute();
     // Nostro's POS, so a paid order gets a push job.
     await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).execute();
   });
@@ -206,9 +215,22 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect((await db.selectFrom("integration_secrets").select("ciphertext").executeTakeFirstOrThrow()).ciphertext).toBe(secret.ciphertext);
     await expect(save({ serverKey: "", environment: "production", clientKey: "Mid-client-TESTONLY12345678" })).rejects.toThrow("Mode berubah");
 
-    // Online methods are now taken by this gateway.
+    // Methods Midtrans can take are now linked to it; cash, EDC cards and DANA are not.
     const methods = await db.selectFrom("merchant_payment_methods").select(["payment_method_code", "integration_id"]).where("merchant_id", "=", MERCHANT).execute();
-    expect(methods.every((m) => m.integration_id === account!.integrationId)).toBe(true);
+    const linked = Object.fromEntries(methods.map((m) => [m.payment_method_code, m.integration_id]));
+    expect(linked).toEqual({
+      qris: account!.integrationId,
+      gopay: account!.integrationId,
+      va_bca: account!.integrationId,
+      dana: null,
+      cash_at_counter: null,
+      edc_debit: null,
+    });
+  });
+
+  it("keeps cash and EDC cards on Counter after the merchant connects Midtrans", async () => {
+    const methods = await listCounterPaymentMethods({ db, device: { merchantId: MERCHANT, storeId: STORE } as CounterDevice });
+    expect(methods.map((m) => m.code)).toEqual(["cash_at_counter", "edc_debit"]);
   });
 
   it("gives the guest page the client key and Snap script, never the server key, and hides methods Midtrans cannot take", async () => {
@@ -317,8 +339,13 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const paymentId = result.order.payment!.paymentId;
     midtrans.set(paymentId, result.order.grandTotal, "settlement");
 
+    const events = async () => Number((await db.selectFrom("webhook_events").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow()).n);
+    const stored = await events();
     const forged = notification(paymentId, result.order.grandTotal, "settlement", {}, "SB-Mid-server-SOMEONEELSE00000");
     expect(await handleMidtransNotification(db, forged, deps(), NOON)).toEqual({ status: 401, outcome: "bad_signature" });
+    expect(await handleMidtransNotification(db, { ...forged, signature_key: "0".repeat(128) }, deps(), NOON)).toEqual({ status: 401, outcome: "bad_signature" });
+    // Nothing unsigned is stored, however often it is sent.
+    expect(await events()).toBe(stored);
     expect(midtrans.statusCalls).toEqual([]);
     expect(await orderRow(result.order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
 
@@ -407,6 +434,89 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
     expect(await jobsOf(order.id)).toHaveLength(1);
     expect(kitchen.calls).toEqual([order.id]);
+  });
+
+  it("reads Midtrans's status code 407 as an expired transaction, from a status check or a notification", async () => {
+    // The status page asks: Midtrans answers 407 "expire" for the transaction.
+    const first = (await place()).result.order;
+    midtrans.set(first.payment!.paymentId, first.grandTotal, "expire", { status_code: "407", status_message: "Success, transaction is found" });
+    expect(await checkOrderPayment(db, MERCHANT, first.id, deps(), new Date(NOON.getTime() + 60_000))).toMatchObject({ status: "expired" });
+    expect(await orderRow(first.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
+    expect((await paymentsOf(first.id))[0]).toMatchObject({ status: "expired", provider_status: "expire" });
+
+    // Midtrans sends the expiry notification; its status check answers 407 too, and the event is done.
+    const second = (await place()).result.order;
+    const paymentId = second.payment!.paymentId;
+    midtrans.set(paymentId, second.grandTotal, "expire", { status_code: "407" });
+    expect(await handleMidtransNotification(db, notification(paymentId, second.grandTotal, "expire"), deps(), NOON)).toEqual({ status: 200, outcome: "expired" });
+    expect(await orderRow(second.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
+    const [event] = await db.selectFrom("webhook_events").selectAll().where("external_event_id", "like", `tx-${paymentId}%`).execute();
+    expect(event).toMatchObject({ event_type: "expire", error: null, signature_valid: true });
+    expect(event.processed_at).not.toBeNull();
+    expect(kitchen.calls).toEqual([]);
+  });
+
+  it("refuses cash at the counter while the guest has an online payment open for the order", async () => {
+    const user = await db.insertInto("users").values({ email: `kasir-${randomUUID()}@nostro.test`, full_name: "Kasir Uji" }).returning("id").executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { deviceId } = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-77", name: "Kasir uji" }, NOON);
+    await db.insertInto("cashier_shifts").values({ store_id: STORE, device_id: deviceId, opened_by: membership.id, opened_at: NOON }).execute();
+    const counter = (trx: Kysely<DB>): CounterContext => ({
+      db: trx,
+      device: { id: deviceId, code: "POS-77", name: "Kasir uji", storeId: STORE, storeCode: "TBT", storeName: "Nostro Cafe Tebet", timezone: "Asia/Jakarta", merchantId: MERCHANT, merchantSlug: "nostro-cafe", merchantName: "Nostro Cafe" },
+      actor: { sessionId: null, membershipId: membership.id, userId: user.id, fullName: "Kasir Uji", email: "kasir@nostro.test", roleName: "Owner", permissions: new Set(["payment.take"]) },
+      now: NOON,
+      at: NOON,
+      offline: false,
+      orderBaseUrl: null,
+    });
+
+    const order = (await place()).result.order;
+    const error = await db
+      .transaction()
+      .execute((trx) => takePayment(counter(trx), { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: order.grandTotal }))
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(CounterError);
+    expect(error).toMatchObject({ code: "invalid_state", details: { reason: "online_payment_open" } });
+    expect(error.message).toContain("membayar pesanan ini secara online");
+    // Nothing was taken: the guest's online payment is the only one, and the order still waits for it.
+    expect((await paymentsOf(order.id)).map((p) => p.status)).toEqual(["pending"]);
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
+    expect(await jobsOf(order.id)).toEqual([]);
+  });
+
+  it("counts only methods Midtrans can take when a store paid first is checked, and links only those", async () => {
+    const method = (code: string, isEnabled: boolean) => ({ code, isEnabled, feePercent: "0", feeFixed: 0, feeChargedToCustomer: false });
+    const linkedIds = async () =>
+      Object.fromEntries(
+        (await db.selectFrom("merchant_payment_methods").select(["payment_method_code", "integration_id"]).where("merchant_id", "=", MERCHANT).execute()).map((m) => [
+          m.payment_method_code,
+          m.integration_id,
+        ]),
+      );
+    const before = await linkedIds();
+    const gatewayId = before.qris;
+    expect(gatewayId).toBeTruthy();
+
+    // DANA alone cannot pay a takeaway order through Midtrans, so the change is refused and nothing is saved.
+    const refused = await saveMerchantMethods(db, OWNER, [method("qris", false), method("gopay", false), method("va_bca", false), method("dana", true)]).catch((e) => e);
+    expect(refused).toBeInstanceOf(PaymentConfigError);
+    expect(refused.message).toContain("bisa diproses Midtrans Snap");
+    expect(await linkedIds()).toEqual(before);
+    // The same for a store's own list.
+    await expect(saveStoreMethods(db, OWNER, STORE, [{ code: "dana", isEnabled: true, channels: null, minAmount: null, maxAmount: null }])).rejects.toThrow("bisa diproses Midtrans Snap");
+
+    // Switched on after the account was connected: ShopeePay is linked, OVO and EDC cards are not, and
+    // saving a method again never leaves it with the wrong link.
+    await db.updateTable("merchant_payment_methods").set({ integration_id: gatewayId }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "edc_debit").execute();
+    await saveMerchantMethods(db, OWNER, [method("shopeepay", true), method("ovo", true), method("edc_debit", true), method("qris", true)]);
+    expect(await linkedIds()).toMatchObject({ shopeepay: gatewayId, ovo: null, edc_debit: null, qris: gatewayId, dana: null, cash_at_counter: null });
+    expect((await listCounterPaymentMethods({ db, device: { merchantId: MERCHANT, storeId: STORE } as CounterDevice })).map((m) => m.code)).toEqual(["cash_at_counter", "edc_debit"]);
+    await saveMerchantMethods(db, OWNER, [method("shopeepay", false), method("ovo", false)]);
   });
 
   it("keeps a payment Midtrans still has pending until the grace period, then expires it", async () => {
