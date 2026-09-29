@@ -178,6 +178,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
     : openState(hours, new Set(closures.map((c) => c.date)), store.timezone, now, Number(settings.effective.last_order_before_close_min ?? 0));
   const base = `/admin/m/${slug}/stores`;
   const menuPush = pos ? menuPushSummary(pos.latestMenuPush, store.timezone) : null;
+  const priceChannelName = pos ? (CHANNEL_NAMES[pos.priceChannel] ?? pos.priceChannel).toLowerCase() : "";
 
   return (
     <>
@@ -425,15 +426,28 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
             </div>
           </header>
           <div className="studio-card-meta">
-            {pos.mode === "fixture" ? (
+            {pos.configError ? (
+              <span className="studio-chip" data-tone="warning">Pengaturan salah</span>
+            ) : pos.mode === "fixture" ? (
               <span className="studio-chip" data-tone="warning">Mode uji</span>
             ) : (
               <span className="studio-chip" data-tone="success">Tersambung</span>
             )}
             <span className="studio-chip" data-tone={menuPush.tone}>{menuPush.label}</span>
           </div>
-          {pos.mode === "fixture" && (
+          {pos.configError && (
+            <p>
+              Pengaturan {pos.providerName} untuk toko ini salah, jadi pesanan dan menu ditahan dan belum dikirim. Minta admin Servana memperbaikinya.
+              <span className="admin-muted"> Penyebab: {pos.configError}</span>
+            </p>
+          )}
+          {pos.mode === "fixture" && !pos.configError && (
             <p>Belum tersambung ke server {pos.providerName}. Pesanan dan menu dicatat terkirim, tapi belum benar-benar sampai ke POS.</p>
+          )}
+          {!pos.priceChannelEnabled && (
+            <p>
+              Harga menu di POS memakai harga {priceChannelName}, tapi toko ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti channel harga POS.
+            </p>
           )}
           <p>{menuPush.text}</p>
           {pos.latestMenuPush?.lastError && (pos.latestMenuPush.status === "failed" || pos.latestMenuPush.status === "dead") && (

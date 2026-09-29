@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 import { EsbPosAdapter, type EsbRequest } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
 import { HttpEsbTransport, type EsbHttpConfig } from "@/server/pos/esb/http-transport";
-import { PosConfigError, posModeOf, posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
+import { PosConfigError, posModeOf, posPriceChannelOf, posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
 import { REDACTED, redact } from "@/server/pos/redact";
 import { PosError, type PosMenuPush } from "@/server/pos/types";
 
@@ -225,6 +225,27 @@ describe("POS adapter factory", () => {
     expect(calls[0].init.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
     // Each job gets its own adapter, so its recorded calls are its own.
     expect(target.create()).not.toBe(target.create());
+  });
+
+  it("refuses a mode that is not exactly live or fixture instead of falling back to the fixture", () => {
+    for (const mode of ["Live", "LIVE", true, "prod", "", null, 1]) {
+      const config = { mode, base_url: "https://oms.example.test" };
+      expect(() => posModeOf(config)).toThrow(PosConfigError);
+      expect(() => posTargetFor(row(config), env)).toThrow(PosConfigError);
+      expect(() => posTargetFor(row(config), env)).toThrow("config.mode");
+    }
+    for (const config of ["live", ["live"], 1]) expect(() => posModeOf(config)).toThrow("config must be an object");
+  });
+
+  it("reads the POS price channel from the config, dine-in by default", () => {
+    expect(posPriceChannelOf({})).toBe("dine_in");
+    expect(posPriceChannelOf(null)).toBe("dine_in");
+    expect(posPriceChannelOf({ price_channel: "takeaway" })).toBe("takeaway");
+    expect(posTargetFor(row({ price_channel: "takeaway" }), env).mode).toBe("fixture");
+    for (const price_channel of ["Takeaway", "dine-in", "pickup", "", null, 1]) {
+      expect(() => posPriceChannelOf({ price_channel })).toThrow(PosConfigError);
+      expect(() => posTargetFor(row({ price_channel }), env)).toThrow("config.price_channel");
+    }
   });
 
   it("refuses a live integration that is set up wrongly", () => {

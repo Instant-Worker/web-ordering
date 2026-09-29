@@ -2,7 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
-import { posModeOf, type PosMode } from "./factory";
+import { DEFAULT_PRICE_CHANNEL, PosConfigError, posModeOf, posPriceChannelOf, type PosMode } from "./factory";
 import { flattenMenu, type MenuDishNode, type MenuGroupNode } from "./flatten";
 import {
   MAX_ATTEMPTS,
@@ -34,12 +34,12 @@ import { PosError, PosMappingError, type PosAdapter, type PosMappings, type PosM
 
 export const PUSH_MENU = "push_menu";
 
-/**
+/*
  * ASSUMPTION: ESB holds one price per branch item. Prices in Servana can differ per channel, so the
- * menu carries the store's dine-in price (or the dish's base price). Orders always carry their own
- * unit prices. Revisit once ESB says how it models channel prices.
+ * menu carries the store's price for one channel (or the dish's base price): the integration's
+ * `config.price_channel`, dine-in by default (factory.ts). Orders always carry their own unit prices.
+ * Revisit once ESB says how it models channel prices.
  */
-export const MENU_PRICE_CHANNEL = "dine_in";
 
 /** Deepest customization level read; deeper (or looping) choices are left out of the POS menu. */
 const MAX_MENU_DEPTH = 6;
@@ -93,18 +93,31 @@ export async function enqueueMenuPush(
   });
 }
 
-/** The store's menu as the POS receives it: every active dish in a category, with its customizations. */
-export async function loadPosMenu(db: Kysely<DB>, merchantId: string, storeId: string): Promise<MenuDishNode[]> {
+/**
+ * The store's menu as the POS receives it: every active dish in a category, with its customizations,
+ * priced for `priceChannel`. A dish the store has marked unavailable on that channel is left out, as
+ * on the guest menu (ESB's availability model is not known yet; see docs/INTEGRATIONS.md).
+ */
+export async function loadPosMenu(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string,
+  priceChannel: string = DEFAULT_PRICE_CHANNEL,
+): Promise<MenuDishNode[]> {
   const itemRows = await db
     .selectFrom("dishes as d")
     .innerJoin("category_dishes as cd", "cd.dish_id", "d.id")
     .innerJoin("categories as c", "c.id", "cd.category_id")
+    .leftJoin("store_dish_prices as sp", (join) =>
+      join.onRef("sp.dish_id", "=", "d.id").on("sp.store_id", "=", storeId).on("sp.channel", "=", priceChannel),
+    )
     .select("d.id")
     .where("d.merchant_id", "=", merchantId)
     .where("c.merchant_id", "=", merchantId)
     .where("d.kind", "=", "item")
     .where("d.is_active", "=", true)
     .where("d.deleted_at", "is", null)
+    .where((eb) => eb.or([eb("sp.is_available", "is", null), eb("sp.is_available", "=", true)]))
     .orderBy("c.sort_order")
     .orderBy("c.name")
     .orderBy("cd.sort_order")
@@ -155,7 +168,7 @@ export async function loadPosMenu(db: Kysely<DB>, merchantId: string, storeId: s
       .select(["p.dish_id", "p.price"])
       .where("s.merchant_id", "=", merchantId)
       .where("p.store_id", "=", storeId)
-      .where("p.channel", "=", MENU_PRICE_CHANNEL)
+      .where("p.channel", "=", priceChannel)
       .where("p.dish_id", "in", ids)
       .execute(),
     options.length
@@ -166,7 +179,7 @@ export async function loadPosMenu(db: Kysely<DB>, merchantId: string, storeId: s
           .where("o.merchant_id", "=", merchantId)
           .where("po.option_id", "in", options.map((option) => option.id))
           .where((eb) => eb.or([eb("po.store_id", "is", null), eb("po.store_id", "=", storeId)]))
-          .where((eb) => eb.or([eb("po.channel", "is", null), eb("po.channel", "=", MENU_PRICE_CHANNEL)]))
+          .where((eb) => eb.or([eb("po.channel", "is", null), eb("po.channel", "=", priceChannel)]))
           .execute()
       : Promise.resolve([]),
   ]);
@@ -210,9 +223,17 @@ export async function loadPosMenu(db: Kysely<DB>, merchantId: string, storeId: s
 async function loadMenuPush(db: Kysely<DB>, integrationId: string, storeId: string, mappings: PosMappings) {
   const integration = await db
     .selectFrom("integrations")
-    .select(["merchant_id", "store_id"])
+    .select(["merchant_id", "store_id", "config"])
     .where("id", "=", integrationId)
     .executeTakeFirstOrThrow();
+  let priceChannel: string;
+  try {
+    priceChannel = posPriceChannelOf(integration.config);
+  } catch (error) {
+    // The runner holds a misconfigured integration before this; a direct call must not retry it.
+    if (error instanceof PosConfigError) throw new PosError(error.message, false);
+    throw error;
+  }
   const store = await db
     .selectFrom("stores")
     .select(["id", "merchant_id"])
@@ -223,7 +244,7 @@ async function loadMenuPush(db: Kysely<DB>, integrationId: string, storeId: stri
   if (!store || (integration.store_id && integration.store_id !== storeId)) {
     throw new PosError(`store ${storeId} is not covered by integration ${integrationId}`, false);
   }
-  const dishes = await loadPosMenu(db, store.merchant_id, storeId);
+  const dishes = await loadPosMenu(db, store.merchant_id, storeId, priceChannel);
   const storeCode = mappings.stores.get(storeId)?.code;
   let flat: ReturnType<typeof flattenMenu>;
   try {
@@ -388,12 +409,17 @@ export async function latestMenuPush(
 
 export interface StorePosPanel {
   providerName: string;
-  /** "fixture" until the integration is set up to reach the real POS. */
-  mode: PosMode;
+  /** "fixture" until the integration is set up to reach the real POS; null when its config is not valid. */
+  mode: PosMode | null;
+  /** Why the config is not valid (its jobs are held); null when it is. */
+  configError: string | null;
+  /** The channel whose store prices the menu push carries, and whether this store has it switched on. */
+  priceChannel: string;
+  priceChannelEnabled: boolean;
   latestMenuPush: MenuPushStatus | null;
 }
 
-/** What Studio shows about a store's POS: which one, whether it is live, and the latest menu push. */
+/** What Studio shows about a store's POS: which one, whether it is live, its price channel and the latest menu push. */
 export async function storePosPanel(db: Kysely<DB>, merchantId: string, storeId: string): Promise<StorePosPanel | null> {
   const found = await findPosIntegration(db, merchantId, storeId);
   if (!found) return null;
@@ -404,5 +430,30 @@ export async function storePosPanel(db: Kysely<DB>, merchantId: string, storeId:
     .where("i.id", "=", found.id)
     .where("i.merchant_id", "=", merchantId)
     .executeTakeFirstOrThrow();
-  return { providerName: integration.name, mode: posModeOf(integration.config), latestMenuPush: await latestMenuPush(db, merchantId, storeId, found.id) };
+  let mode: PosMode | null = null;
+  let priceChannel = DEFAULT_PRICE_CHANNEL;
+  let configError: string | null = null;
+  try {
+    mode = posModeOf(integration.config);
+    priceChannel = posPriceChannelOf(integration.config);
+  } catch (error) {
+    if (!(error instanceof PosConfigError)) throw error;
+    configError = error.message;
+  }
+  const channel = await db
+    .selectFrom("store_channels as sc")
+    .innerJoin("stores as s", "s.id", "sc.store_id")
+    .select("sc.is_enabled")
+    .where("s.merchant_id", "=", merchantId)
+    .where("sc.store_id", "=", storeId)
+    .where("sc.channel", "=", priceChannel)
+    .executeTakeFirst();
+  return {
+    providerName: integration.name,
+    mode,
+    configError,
+    priceChannel,
+    priceChannelEnabled: channel?.is_enabled === true,
+    latestMenuPush: await latestMenuPush(db, merchantId, storeId, found.id),
+  };
 }

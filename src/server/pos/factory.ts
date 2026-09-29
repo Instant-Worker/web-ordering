@@ -16,11 +16,14 @@ import type { PosAdapter, PosCapabilities } from "./types";
  * variable that holds it, as `env:ESB_<NAME>`. Only `ESB_` variables can be named, so a row cannot
  * send another service's secret (a Midtrans key, the database URL) to the POS host.
  *
- * Any other mode (none, or "fixture") runs against the fixture transport, so no request leaves
- * Servana for a host nobody configured. A fixture push still marks the order `sent_to_pos`; its POS
- * order id starts with "FIXTURE-" so it is not mistaken for a real one. A row that asks for "live"
- * but lacks the base URL or token is an error, never a quiet fall back to the fixture: that would
- * report orders as sent that ESB never received.
+ * With no mode, or "fixture", it runs against the fixture transport, so no request leaves Servana
+ * for a host nobody configured. A fixture push still marks the order `sent_to_pos`; its POS order id
+ * starts with "FIXTURE-" so it is not mistaken for a real one. Any other mode ("Live", true, "prod")
+ * is an error, and so is a row that asks for "live" but lacks the base URL or token: never a quiet
+ * fall back to the fixture, which would report orders as sent that ESB never received.
+ *
+ * Both modes accept "price_channel": the channel whose store prices the menu push carries (default
+ * "dine_in"; ESB is assumed to keep one price per branch item, see menu-jobs.ts).
  */
 
 export interface PosIntegrationRow {
@@ -104,21 +107,45 @@ export function esbHttpConfig(row: PosIntegrationRow, env: NodeJS.ProcessEnv): E
   };
 }
 
-/** Whether an integration's config asks for the live POS; the rest runs on the fixture. */
+/** Whether an integration's config asks for the live POS or the fixture. Anything else is a PosConfigError. */
 export function posModeOf(config: unknown): PosMode {
-  return record(config).mode === "live" ? "live" : "fixture";
+  if (config !== null && config !== undefined && (typeof config !== "object" || Array.isArray(config))) {
+    throw new PosConfigError("config must be an object");
+  }
+  const mode = record(config).mode;
+  if (mode === undefined) return "fixture";
+  if (mode === "live" || mode === "fixture") return mode;
+  throw new PosConfigError(`config.mode must be "live" or "fixture", not ${JSON.stringify(mode)}`);
+}
+
+/** Channel codes in the `channels` reference table (migration 0002); a guard test keeps them equal. */
+export const CHANNEL_CODES = ["dine_in", "takeaway", "delivery", "grabfood", "gofood", "shopeefood"] as const;
+
+export const DEFAULT_PRICE_CHANNEL = "dine_in";
+
+/** The channel whose store prices the POS menu carries: `config.price_channel`, else dine-in. */
+export function posPriceChannelOf(config: unknown): string {
+  const channel = record(config).price_channel;
+  if (channel === undefined) return DEFAULT_PRICE_CHANNEL;
+  if (typeof channel !== "string" || !(CHANNEL_CODES as readonly string[]).includes(channel)) {
+    throw new PosConfigError(`config.price_channel must be one of ${CHANNEL_CODES.join(", ")}`);
+  }
+  return channel;
 }
 
 /**
- * The adapter target for an integration. Throws PosConfigError when a live integration is missing
- * something, or the provider has no adapter.
+ * The adapter target for an integration. Throws PosConfigError when the mode or price channel is
+ * not valid, a live integration is missing something, or the provider has no adapter.
  */
 export function posTargetFor(row: PosIntegrationRow, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): PosTarget {
   if (row.provider_code !== "esb") throw new PosConfigError(`no POS adapter for provider ${row.provider_code}`);
   const capabilities = capabilitiesOf(row.capabilities);
-  if (posModeOf(row.config) === "fixture") {
-    return { mode: "fixture", create: () => new EsbPosAdapter(new FixtureEsbTransport({ idPrefix: "FIXTURE-" }), capabilities) };
+  const mode = posModeOf(row.config);
+  // Checked here so the runner holds the integration's jobs; the menu job reads it again when it runs.
+  posPriceChannelOf(row.config);
+  if (mode === "fixture") {
+    return { mode, create: () => new EsbPosAdapter(new FixtureEsbTransport({ idPrefix: "FIXTURE-" }), capabilities) };
   }
   const http = esbHttpConfig(row, env);
-  return { mode: "live", create: () => new EsbPosAdapter(new HttpEsbTransport(http, fetchImpl), capabilities) };
+  return { mode, create: () => new EsbPosAdapter(new HttpEsbTransport(http, fetchImpl), capabilities) };
 }
