@@ -1,11 +1,14 @@
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
+import { HttpEsbTransport } from "@/server/pos/esb/http-transport";
 import { PosError, type PosAdapter, type PosOrderSubmission } from "@/server/pos/types";
 import { MAX_ATTEMPTS, RUN_LEASE_MS, duePushJobs, enqueueOrderPush, runOrderPushJob } from "@/server/pos/jobs";
 
@@ -172,6 +175,32 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
   });
 
+  it("does not send an order whose every item was voided, and revives it only once it has items again", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const user = await db.insertInto("users").values({ email: "kasir-void@nostro.test", full_name: "Kasir" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.insertInto("roles").values({ merchant_id: ids.merchant, name: "Kasir void" }).returning("id").executeTakeFirstOrThrow();
+    const cashier = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: ids.merchant, role_id: role.id, status: "active" }).returning("id").executeTakeFirstOrThrow();
+    await db.updateTable("order_items").set({ voided_at: new Date(), voided_by: cashier.id, void_reason: "habis" }).where("order_id", "=", orderId).execute();
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("skipped");
+    expect(transport.requests).toHaveLength(0);
+    expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "order has no items before push" });
+    expect(await orderStatus(orderId)).toBe("placed");
+
+    // Queued again with still nothing on it: stays stopped.
+    expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+    expect((await job(jobId)).status).toBe("dead");
+    // A new item on the order: the same job is revived and sent.
+    await db
+      .insertInto("order_items")
+      .values({ order_id: orderId, dish_id: ids.pizza, name_snapshot: "Pizza Bundle", unit_price: 120000, qty: 1, line_total: 120000 })
+      .execute();
+    expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("succeeded");
+    expect(transport.requests).toHaveLength(1);
+  });
+
   it("does not revive a push that failed at the POS; it queues a new one", async () => {
     const orderId = await paidOrder();
     const jobId = (await enqueueOrderPush(db, orderId))!;
@@ -287,13 +316,28 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
   });
 
-  it("fails a push that takes too long, so it is retried instead of holding its lease", async () => {
+  it("fails a push the transport aborts for taking too long, so it is retried instead of holding its lease", async () => {
     const orderId = await paidOrder();
     const jobId = (await enqueueOrderPush(db, orderId))!;
-    const hanging = new EsbPosAdapter(new FixtureEsbTransport());
-    hanging.submitOrder = () => new Promise(() => undefined);
-    expect(await runOrderPushJob(db, jobId, hanging, new Date(Date.now() + 1), 20)).toBe("retry");
-    expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1, lease_expires_at: null });
+    const signals: AbortSignal[] = [];
+    // A POS that would answer after the transport has given up; like fetch, it stops on abort.
+    const slow = ((_: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        signals.push(init!.signal!);
+        const timer = setTimeout(() => resolve(Response.json({ orderId: "ESB-LATE" }, { status: 201 })), 2_000);
+        init!.signal!.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      })) as typeof fetch;
+    const transport = new HttpEsbTransport(
+      { baseUrl: "https://oms.example.test", token: "esb-jobs-token-71c2", authHeader: "Authorization", authScheme: "Bearer", idempotencyHeader: "Idempotency-Key", timeoutMs: 50 },
+      slow,
+    );
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("retry");
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+    expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1, lease_expires_at: null, last_error: expect.stringContaining("no reply within 0.05 s") });
   });
 
   it("keeps one live job when two workers queue the same order at once", async () => {

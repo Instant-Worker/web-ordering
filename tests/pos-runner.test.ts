@@ -29,6 +29,7 @@ import type { PosError } from "@/server/pos/types";
 import { runPosTick } from "@/server/pos/runner";
 import { EsbPosAdapter } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
+import { HttpEsbTransport } from "@/server/pos/esb/http-transport";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -580,6 +581,169 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     } finally {
       await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", integration.id).execute();
     }
+  });
+
+  /** Another merchant on the fixture, with `count` paid orders queued for its POS. */
+  async function merchantWithQueuedOrders(slug: string, count: number) {
+    const merchant = await db.insertInto("merchants").values({ name: slug, slug }).returning("id").executeTakeFirstOrThrow();
+    const store = await db.insertInto("stores").values({ merchant_id: merchant.id, code: "S1", name: "S1" }).returning("id").executeTakeFirstOrThrow();
+    const integration = await db.insertInto("integrations").values({ merchant_id: merchant.id, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
+    const dish = await db.insertInto("dishes").values({ merchant_id: merchant.id, name: "Teh", base_price: 10000 }).returning("id").executeTakeFirstOrThrow();
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: integration.id, entity_type: "store", entity_id: store.id, external_code: `${slug}-S1` },
+        { integration_id: integration.id, entity_type: "dish", entity_id: dish.id, external_code: "T01" },
+      ])
+      .execute();
+    const jobs: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const placed = await db
+        .insertInto("orders")
+        .values({
+          merchant_id: merchant.id,
+          store_id: store.id,
+          channel: "takeaway",
+          business_date: "2026-09-26",
+          rounding_mode: "none",
+          order_no: `${slug}-${i}`,
+          subtotal: 10000,
+          grand_total: 10000,
+          status: "placed",
+          payment_status: "paid",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db.insertInto("order_items").values({ order_id: placed.id, dish_id: dish.id, name_snapshot: "Teh", unit_price: 10000, qty: 1, line_total: 10000 }).execute();
+      jobs.push((await enqueueOrderPush(db, placed.id))!);
+    }
+    const pause = () => db.updateTable("integrations").set({ status: "paused" }).where("id", "=", integration.id).execute();
+    return { integration: integration.id, jobs, pause };
+  }
+
+  const succeededOf = async (jobIds: string[]) =>
+    (await db.selectFrom("integration_jobs").select("status").where("id", "in", jobIds).execute()).filter((row) => row.status === "succeeded").length;
+
+  it("shares a pass's limit between integrations with due work: 10 and 10 due, limit 6, three each", async () => {
+    await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", ids.integration).execute();
+    const a = await merchantWithQueuedOrders("fair-a", 10);
+    const b = await merchantWithQueuedOrders("fair-b", 10);
+    try {
+      const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1), limit: 6 });
+      expect(report.orders.succeeded).toBe(6);
+      expect(await succeededOf(a.jobs)).toBe(3);
+      expect(await succeededOf(b.jobs)).toBe(3);
+    } finally {
+      await a.pause();
+      await b.pause();
+      await db.updateTable("integrations").set({ status: "active" }).where("id", "=", ids.integration).execute();
+    }
+  });
+
+  it("gives the whole limit to the only integration with due work", async () => {
+    await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", ids.integration).execute();
+    const only = await merchantWithQueuedOrders("fair-only", 5);
+    try {
+      expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1), limit: 3 })).orders.succeeded).toBe(3);
+      expect(await succeededOf(only.jobs)).toBe(3);
+    } finally {
+      await only.pause();
+      await db.updateTable("integrations").set({ status: "active" }).where("id", "=", ids.integration).execute();
+    }
+  });
+
+  it("holds the order row until the transport has given up, so a cancel never lands before a POST that is still on the wire", async () => {
+    const orderId = await paidOrder("pay_at_counter");
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    let abortedAt = 0;
+    let entered!: () => void;
+    const inSend = new Promise<void>((resolve) => (entered = resolve));
+    const signals: AbortSignal[] = [];
+    // A POS that would accept after the transport's own abort window; like fetch, it stops on abort.
+    const slow = ((_: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        signals.push(init!.signal!);
+        entered();
+        const timer = setTimeout(() => resolve(Response.json({ orderId: "ESB-LATE" }, { status: 201 })), 3_000);
+        init!.signal!.addEventListener("abort", () => {
+          abortedAt = Date.now();
+          clearTimeout(timer);
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      })) as typeof fetch;
+    const transport = new HttpEsbTransport(
+      { baseUrl: "https://oms.example.test", token: TOKEN, authHeader: "Authorization", authScheme: "Bearer", idempotencyHeader: "Idempotency-Key", timeoutMs: 400 },
+      slow,
+    );
+    const push = runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1));
+    await inSend;
+    let cancelledAt = 0;
+    const cancel = db
+      .transaction()
+      .execute((trx) => cancelOrder(counter(trx), { orderId, reason: "Tamu batal" }))
+      .then(() => (cancelledAt = Date.now()));
+
+    expect(await push).toBe("retry");
+    await cancel;
+    // The transport aborted the request itself, and only then did the cancel get the row.
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+    expect(abortedAt).toBeGreaterThan(0);
+    expect(cancelledAt).toBeGreaterThanOrEqual(abortedAt);
+    expect(await job(jobId)).toMatchObject({ status: "failed", last_error: "ESB unreachable: no reply within 0.4 s" });
+    expect(await order(orderId)).toEqual({ status: "cancelled", payment_status: "unpaid" });
+
+    // The retry sees the cancel and sends nothing.
+    expect((await runPosTick(db, { targetFor, now: await dueAt(jobId) })).orders.skipped).toBe(1);
+    expect(await job(jobId)).toMatchObject({ status: "dead", last_error: "order cancelled before push" });
+    expect(esb.calls).toHaveLength(0);
+  });
+
+  it("never retries a push the POS accepted when even recording the success fails", async () => {
+    await sql`
+      CREATE FUNCTION test_fail_job_success() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'connection reset by peer'; END $$;
+      CREATE TRIGGER test_fail_job_success BEFORE UPDATE ON integration_jobs
+        FOR EACH ROW WHEN (NEW.status = 'succeeded') EXECUTE FUNCTION test_fail_job_success();
+    `.execute(db);
+    try {
+      const orderId = await paidOrder();
+      const jobId = (await enqueueOrderPush(db, orderId))!;
+      const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+      expect(report.orders).toMatchObject({ succeeded: 0, retry: 0, dead: 1 });
+      expect(esb.calls).toHaveLength(1);
+      expect(await job(jobId)).toMatchObject({
+        status: "dead",
+        external_ref: "ESB-1",
+        last_error: expect.stringContaining("accepted by POS as ESB-1, recording the success failed"),
+      });
+      expect(await order(orderId)).toEqual({ status: "sent_to_pos", payment_status: "paid" });
+      expect(captured).toHaveLength(1);
+      expect((captured[0].error as Error).message).toContain("connection reset by peer");
+
+      // Nothing sends it again: not the next pass, and not queueing it again (settling a bill does).
+      expect(await enqueueOrderPush(db, orderId)).toBe(jobId);
+      await runPosTick(db, { targetFor, now: new Date(Date.now() + 60 * 60_000) });
+      expect(esb.calls).toHaveLength(1);
+    } finally {
+      await sql`DROP TRIGGER test_fail_job_success ON integration_jobs; DROP FUNCTION test_fail_job_success();`.execute(db);
+    }
+  });
+
+  it("runs an integration whose config has a key it does not use, and reports the key as a warning", async () => {
+    await setConfig({ ...live, rollout_note: "Tebet first" });
+    const orderId = await paidOrder();
+    await enqueueOrderPush(db, orderId);
+    const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(report).toMatchObject({ held: [], errors: [], warnings: [{ integrationId: ids.integration, message: 'config key "rollout_note" is not used and was ignored' }] });
+    expect(report.orders.succeeded).toBe(1);
+    expect(await storePosPanel(db, ids.merchant, ids.store, env)).toMatchObject({ mode: "live", configError: null, ignoredConfigKeys: ["rollout_note"] });
+
+    await setConfig({ ...live, Mode: "fixture" });
+    const held = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(held.held).toEqual([]);
+    await enqueueOrderPush(db, await paidOrder());
+    expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).errors[0].message).toContain("looks like a misspelled");
   });
 
   it("sends an order once when two ticks run at the same time", async () => {

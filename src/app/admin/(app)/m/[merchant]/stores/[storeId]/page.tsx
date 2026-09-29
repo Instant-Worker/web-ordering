@@ -441,6 +441,9 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
               <span className="admin-muted"> Penyebab: {pos.configError}</span>
             </p>
           )}
+          {!pos.configError && pos.ignoredConfigKeys.length > 0 && (
+            <p className="admin-muted">Pengaturan {pos.providerName} berisi isian yang tidak dipakai dan diabaikan: {pos.ignoredConfigKeys.join(", ")}. Pesanan dan menu tetap dikirim.</p>
+          )}
           {pos.mode === "fixture" && !pos.configError && (
             <p>Belum tersambung ke server {pos.providerName}. Pesanan dan menu dicatat terkirim, tapi belum benar-benar sampai ke POS.</p>
           )}

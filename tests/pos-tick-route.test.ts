@@ -18,7 +18,7 @@ import { recordTelemetry, stopRecordingTelemetry } from "@/server/telemetry/post
 
 const SECRET = "pos-cron-secret-0123456789abcdef-0123";
 const counts = () => ({ succeeded: 0, retry: 0, dead: 0, skipped: 0 });
-const report = (errors: unknown[] = []) => ({ orders: { ...counts(), succeeded: 1 }, menus: counts(), held: [], errors });
+const report = (errors: unknown[] = [], warnings: unknown[] = []) => ({ orders: { ...counts(), succeeded: 1 }, menus: counts(), held: [], errors, warnings });
 
 const call = (authorization?: string) =>
   POST(
@@ -68,6 +68,15 @@ describe("POST /api/internal/pos/tick", () => {
     expect(await response.json()).toMatchObject({ orders: { succeeded: 1 }, errors: [] });
     expect(tick.runPosTick).toHaveBeenCalledTimes(1);
     expect(tick.messages).toHaveLength(0);
+  });
+
+  it("answers 200 and logs a warning once when the pass ignored config keys", async () => {
+    recordTelemetry({ "pos-background-jobs": true });
+    const warnings = [{ integrationId: "i1", message: 'config key "rollout_note" is not used and was ignored' }];
+    tick.runPosTick.mockResolvedValue(report([], warnings));
+    const response = await call(`Bearer ${SECRET}`);
+    expect(response.status).toBe(200);
+    expect(tick.messages).toEqual([["POS tick ignored config keys", expect.objectContaining({ level: "warning", extra: { warnings } })]]);
   });
 
   it("answers 500 and reports when the pass has errors", async () => {

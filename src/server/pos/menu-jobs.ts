@@ -2,7 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
-import { DEFAULT_PRICE_CHANNEL, PosConfigError, posPriceChannelOf, posTargetFor, type PosMode } from "./factory";
+import { DEFAULT_PRICE_CHANNEL, PosConfigError, ignoredConfigKeys, posPriceChannelOf, posTargetFor, type PosMode } from "./factory";
 import { flattenMenu, type MenuDishNode, type MenuGroupNode } from "./flatten";
 import {
   MAX_ATTEMPTS,
@@ -459,6 +459,8 @@ export interface StorePosPanel {
   mode: PosMode | null;
   /** Why the config is not valid (its jobs are held); null when it is. */
   configError: string | null;
+  /** Config keys that are not used and were ignored; nothing is held for them. */
+  ignoredConfigKeys: string[];
   /** The channel whose store prices the menu push carries, and whether this store has it switched on. */
   priceChannel: string;
   priceChannelEnabled: boolean;
@@ -484,10 +486,12 @@ export async function storePosPanel(
   let mode: PosMode | null = null;
   let priceChannel = DEFAULT_PRICE_CHANNEL;
   let configError: string | null = null;
+  let ignoredKeys: string[] = [];
   try {
     // The same checks the runner makes before it takes the integration's jobs, so Studio never says
     // "Tersambung" for an integration whose pushes are held (a live one with no base URL or token).
     mode = posTargetFor(integration, env).mode;
+    ignoredKeys = ignoredConfigKeys(integration.config);
     priceChannel = posPriceChannelOf(integration.config);
   } catch (error) {
     if (!(error instanceof PosConfigError)) throw error;
@@ -505,6 +509,7 @@ export async function storePosPanel(
     providerName: integration.name,
     mode,
     configError,
+    ignoredConfigKeys: ignoredKeys,
     priceChannel,
     priceChannelEnabled: channel?.is_enabled === true,
     latestMenuPush: await latestMenuPush(db, merchantId, storeId, found.id),

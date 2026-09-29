@@ -283,11 +283,31 @@ describe("POS adapter factory", () => {
     for (const config of ["live", ["live"], 1]) expect(() => posModeOf(config)).toThrow("config must be an object");
   });
 
-  it("refuses a config key it does not know, so a misspelled mode is not a quiet fixture", () => {
-    for (const config of [{ Mode: "live" }, { mode_: "live" }, { mode: "live", base_url: "https://oms.example.test", baseUrl: "x" }, { priceChannel: "takeaway" }]) {
-      expect(() => posModeOf(config)).toThrow(PosConfigError);
-      expect(() => posTargetFor(row(config), env)).toThrow("config has unknown key");
+  it("refuses a misspelled config key, so a typo in mode is not a quiet fixture", () => {
+    for (const config of [
+      { Mode: "live" },
+      { mode_: "live" },
+      { MODE: "live" },
+      { mode: "live", base_url: "https://oms.example.test", baseUrl: "x" },
+      { priceChannel: "takeaway" },
+      { "price-channel": "takeaway" },
+      { timeout: 5000 },
+      { base_ur: "https://oms.example.test" },
+    ]) {
+      expect(() => posModeOf(config), JSON.stringify(config)).toThrow(PosConfigError);
+      expect(() => posTargetFor(row(config), env)).toThrow("looks like a misspelled");
     }
+  });
+
+  it("ignores any other unknown config key with a warning instead of holding the integration", () => {
+    const config = { mode: "live", base_url: "https://oms.example.test", rollout_note: "Tebet first", webhook_secret_ref: "env:ESB_HOOK" };
+    const target = posTargetFor(row(config), env);
+    expect(target.mode).toBe("live");
+    expect(target.warnings).toEqual([
+      'config key "rollout_note" is not used and was ignored',
+      'config key "webhook_secret_ref" is not used and was ignored',
+    ]);
+    expect(posTargetFor(row({}), env).warnings).toEqual([]);
     const full = {
       mode: "live",
       base_url: "https://oms.example.test",

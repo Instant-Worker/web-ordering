@@ -48,6 +48,8 @@ export class PosConfigError extends Error {
 
 export interface PosTarget {
   mode: PosMode;
+  /** Config keys that were ignored (posConfigWarnings). */
+  warnings: string[];
   /** Builds a fresh adapter, one per job, so each job records only its own calls. */
   create(): PosAdapter;
 }
@@ -160,20 +162,62 @@ export function esbHttpConfig(row: PosIntegrationRow, env: NodeJS.ProcessEnv): E
   };
 }
 
-/** Every key an integration's config may have. A misspelled one ("Mode") is an error, not a quiet default. */
+/** Every key the factory reads from an integration's config. */
 export const CONFIG_KEYS = ["mode", "base_url", "price_channel", "auth_header", "auth_scheme", "idempotency_header", "timeout_ms"] as const;
+
+const squash = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Levenshtein distance, for spotting a misspelled config key. */
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** The known key an unknown one looks like a misspelling of ("Mode", "mode_", "baseUrl"), or null. */
+function nearMiss(key: string): string | null {
+  const squashed = squash(key);
+  return (
+    CONFIG_KEYS.find((known) => {
+      const target = squash(known);
+      // Same letters in another case or spelling, one letter off, or a known key cut short or run on ("timeout").
+      return target === squashed || editDistance(squashed, target) <= 1 || (squashed.length >= 4 && (target.startsWith(squashed) || squashed.startsWith(target)));
+    }) ?? null
+  );
+}
+
+/**
+ * Keys in an integration's config that the factory does not read and that are not a misspelling of
+ * one it does. They are ignored; the runner and Studio show them as a warning.
+ */
+export function ignoredConfigKeys(config: unknown): string[] {
+  return Object.keys(record(config)).filter((key) => !(CONFIG_KEYS as readonly string[]).includes(key) && !nearMiss(key));
+}
+
+/** One warning per ignored config key, for the tick report. */
+export const posConfigWarnings = (config: unknown): string[] =>
+  ignoredConfigKeys(config).map((key) => `config key ${JSON.stringify(key)} is not used and was ignored`);
 
 /**
  * Whether an integration's config asks for the live POS or the fixture. A config that is not an
- * object, has a key not in CONFIG_KEYS, or a mode other than "live" or "fixture" is a PosConfigError.
+ * object, a key that looks like a misspelled known key (it would silently change what runs), or a
+ * mode other than "live" or "fixture" is a PosConfigError. Other unknown keys are ignored
+ * (posConfigWarnings).
  */
 export function posModeOf(config: unknown): PosMode {
   if (config !== null && config !== undefined && (typeof config !== "object" || Array.isArray(config))) {
     throw new PosConfigError("config must be an object");
   }
-  const unknown = Object.keys(record(config)).filter((key) => !(CONFIG_KEYS as readonly string[]).includes(key));
-  if (unknown.length > 0) {
-    throw new PosConfigError(`config has unknown ${unknown.length === 1 ? "key" : "keys"} ${unknown.map((key) => JSON.stringify(key)).join(", ")}; allowed: ${CONFIG_KEYS.join(", ")}`);
+  for (const key of Object.keys(record(config))) {
+    if ((CONFIG_KEYS as readonly string[]).includes(key)) continue;
+    const known = nearMiss(key);
+    if (known) throw new PosConfigError(`config key ${JSON.stringify(key)} looks like a misspelled ${JSON.stringify(known)}`);
   }
   const mode = record(config).mode;
   if (mode === undefined) return "fixture";
@@ -210,8 +254,8 @@ export function posTargetFor(row: PosIntegrationRow, env: NodeJS.ProcessEnv = pr
   // Checked here so the runner holds the integration's jobs; the menu job reads it again when it runs.
   posPriceChannelOf(row.config);
   if (mode === "fixture") {
-    return { mode, create: () => new EsbPosAdapter(new FixtureEsbTransport({ idPrefix: "FIXTURE-" }), capabilities) };
+    return { mode, warnings: posConfigWarnings(row.config), create: () => new EsbPosAdapter(new FixtureEsbTransport({ idPrefix: "FIXTURE-" }), capabilities) };
   }
   const http = esbHttpConfig(row, env);
-  return { mode, create: () => new EsbPosAdapter(new HttpEsbTransport(http, fetchImpl), capabilities) };
+  return { mode, warnings: posConfigWarnings(row.config), create: () => new EsbPosAdapter(new HttpEsbTransport(http, fetchImpl), capabilities) };
 }

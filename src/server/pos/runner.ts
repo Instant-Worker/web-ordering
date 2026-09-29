@@ -21,6 +21,8 @@ export interface PosTickReport {
   /** Integrations whose due jobs were left queued: paused, or set up wrongly (then also in `errors`). */
   held: string[];
   errors: { integrationId: string | null; jobId: string | null; message: string }[];
+  /** Things to look at that do not hold any job, such as an ignored config key. */
+  warnings: { integrationId: string; message: string }[];
 }
 
 export interface PosTickOptions {
@@ -43,7 +45,7 @@ async function inBatches<T>(items: T[], size: number, work: (item: T) => Promise
 
 export async function runPosTick(db: Kysely<DB>, options: PosTickOptions = {}): Promise<PosTickReport> {
   const { now, limit = 20, concurrency = 4, targetFor = (row) => posTargetFor(row) } = options;
-  const report: PosTickReport = { orders: emptyCounts(), menus: emptyCounts(), held: [], errors: [] };
+  const report: PosTickReport = { orders: emptyCounts(), menus: emptyCounts(), held: [], errors: [], warnings: [] };
 
   // The POS integrations with work due. Each one's adapter is chosen once per pass, before any job is
   // taken, so jobs held back for one integration never use up the pass's limit for the others.
@@ -69,7 +71,9 @@ export async function runPosTick(db: Kysely<DB>, options: PosTickOptions = {}): 
       continue;
     }
     try {
-      targets.set(integration.id, targetFor(integration));
+      const target = targetFor(integration);
+      targets.set(integration.id, target);
+      for (const message of target.warnings ?? []) report.warnings.push({ integrationId: integration.id, message });
     } catch (error) {
       if (!(error instanceof PosConfigError)) throw error;
       report.held.push(integration.id);

@@ -38,6 +38,10 @@ export async function POST(request: NextRequest) {
   if (report.errors.length) {
     captureServerMessage("POS tick reported errors", { service: "pos", extra: { errors: report.errors } });
   }
+  // Ignored config keys hold nothing, so the tick still answers 200; they are logged once per pass.
+  if (report.warnings.length) {
+    captureServerMessage("POS tick ignored config keys", { service: "pos", level: "warning", extra: { warnings: report.warnings } });
+  }
   // A wrongly set up integration, or a database error, answers 500 so the scheduler's alerting sees it.
   return Response.json(report, { status: report.errors.length ? 500 : 200 });
 }
