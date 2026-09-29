@@ -145,6 +145,7 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`
+- POS: `pos_menu_push_requested`
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
@@ -232,6 +233,10 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 | --- | --- | --- |
 | `pos.order_pushed` | `order_id`, `provider`, `attempt` | The POS accepted an order. |
 | `pos.order_push_failed` | `order_id`, `provider`, `attempt`, `retryable`, `gave_up` | A push failed. When it gives up (`pos_failed`) the error also goes to Sentry. |
+| `pos.menu_pushed` | `provider`, `attempt`, `item_count`, `warning_count` | The POS accepted a store's menu. |
+| `pos.menu_push_failed` | `provider`, `attempt`, `retryable`, `gave_up` | A menu push failed. When it gives up for a reason other than a missing POS code, the error also goes to Sentry. |
+| `pos.tick_completed` | `orders_succeeded`, `orders_retry`, `orders_dead`, `menus_succeeded`, `menus_retry`, `menus_dead`, `held`, `errors` | Each minute's POS tick finished. `held` counts integrations whose jobs were left queued because they are paused or set up wrongly; a tick with errors also sends a Sentry warning. |
+| `pos.tick_skipped` | `reason` (`flag_off`) | The `pos-background-jobs` flag paused the tick. |
 
 ## Other errors sent to Sentry
 
@@ -250,6 +255,7 @@ Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when
 | `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions) and refuses their calls. Still needs `ANTHROPIC_API_KEY`. |
 | `crm-background-jobs` | on | Off pauses the CRM minute tick for every merchant; queued work resumes when it is back on. Evaluated as `system:crm`. |
 | `payments-background-jobs` | on | Off pauses the online payment expiry sweep (`POST /api/internal/payments/tick`) for every merchant; overdue payments are swept when it is back on. Evaluated as `system:payments`. |
+| `pos-background-jobs` | on | Off pauses the POS minute tick (order and menu pushes) for every merchant; queued pushes resume when it is back on. Payment is never affected. Evaluated as `system:pos`. |
 
 On the server call `isFlagEnabled(flag, actor)`; in a client component call `useFeatureFlag(flag)`, which starts at the default and updates when PostHog answers. Tests pin values with `recordTelemetry({ flag: value })`.
 

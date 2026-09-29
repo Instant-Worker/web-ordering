@@ -120,12 +120,25 @@ export interface PosOrderReceipt {
 
 export type PosOrderStatus = "accepted" | "preparing" | "ready" | "completed" | "cancelled" | "unknown";
 
+/** One call to the POS as it went over the wire, for `integration_jobs.request/response`. */
+export interface PosExchange {
+  request: unknown;
+  /** The reply, or `{ error }` when none came back. */
+  response: unknown;
+}
+
 export interface PosAdapter {
   readonly provider: string;
   getCapabilities(): PosCapabilities;
   pushMenu(input: PosMenuPush): Promise<PosMenuReceipt>;
   submitOrder(input: PosOrderSubmission): Promise<PosOrderReceipt>;
   getOrderStatus?(posOrderId: string): Promise<PosOrderStatus>;
+  /** The calls made since the last time this was asked, oldest first. Secrets are already left out. */
+  takeExchanges?(): PosExchange[];
+  /** The longest one call can take (the transport's own abort); absent for an adapter that answers at once. */
+  readonly sendTimeoutMs?: number;
+  /** Cuts the adapter's credential out of every string in a value, before it is stored or reported. */
+  scrub?<T>(value: T): T;
 }
 
 /** A failed POS call. `retryable` false means retrying the same request cannot succeed. */
