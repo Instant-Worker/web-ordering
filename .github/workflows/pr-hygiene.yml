@@ -1,0 +1,109 @@
+name: PR hygiene
+
+# Checks that follow the written standard in docs/principles/ and need nothing but the PR itself:
+# the PR names an existing issue (G1, git.md P1), and a soft warning when the diff is large (G4).
+#
+# A separate workflow from CI on purpose: it re-runs when the PR body or labels change, and that
+# must not re-run the full suite on the self-hosted runner.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: pr-hygiene-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: PR hygiene
+    runs-on: self-hosted
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      # The body and labels come from the event through env, never interpolated into the script,
+      # so a PR body cannot inject shell.
+      - name: Require an existing issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BODY: ${{ github.event.pull_request.body }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          if printf '%s' ",${LABELS}," | grep -q ',ticket:none,'; then
+            echo "::notice::Label ticket:none is set; the PR body must say why there is no issue."
+            exit 0
+          fi
+
+          refs="$(printf '%s' "${BODY:-}" \
+            | grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)[[:space:]]+#[0-9]+' \
+            | grep -oE '[0-9]+' | sort -u || true)"
+          if [ -z "${refs}" ]; then
+            echo "::error::The PR body names no issue. Add 'Closes #N' (or 'Refs #N'), or the ticket:none label with a reason. See docs/principles/git.md P1."
+            exit 1
+          fi
+
+          found=""
+          for n in ${refs}; do
+            # Fail closed: an unreadable answer is not a pass.
+            if ! issue="$(curl -fsS --max-time 20 --retry 3 \
+                -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${REPO}/issues/${n}")"; then
+              echo "::warning::#${n} could not be read (missing, or the API did not answer)."
+              continue
+            fi
+            if [ "$(printf '%s' "${issue}" | jq -r 'has("pull_request")')" = "true" ]; then
+              echo "::warning::#${n} is a pull request, not an issue."
+              continue
+            fi
+            echo "#${n}: $(printf '%s' "${issue}" | jq -r '.title') ($(printf '%s' "${issue}" | jq -r '.state'))"
+            found="${found} #${n}"
+          done
+
+          if [ -z "${found}" ]; then
+            echo "::error::None of the referenced numbers (${refs//$'\n'/ }) is an existing issue in ${REPO}."
+            exit 1
+          fi
+          echo "Issue reference OK:${found}"
+
+      # Soft limit (docs/principles/process.md, Size): warn, never fail. Lockfiles, generated DB
+      # types, plans and images are left out of the count.
+      - name: Warn on a large diff
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LIMIT: "1000"
+        run: |
+          set -euo pipefail
+          total=0
+          page=1
+          while :; do
+            files="$(curl -fsS --max-time 20 --retry 3 \
+              -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPO}/pulls/${PR}/files?per_page=100&page=${page}")" || {
+              echo "::warning::Could not read the PR's files; size not checked."
+              exit 0
+            }
+            count="$(printf '%s' "${files}" | jq 'length')"
+            [ "${count}" -gt 0 ] || break
+            add="$(printf '%s' "${files}" | jq '[.[]
+              | select(.filename | test("(^|/)package-lock\\.json$|^src/server/db/types\\.ts$|^docs/plans/|\\.(png|jpe?g|gif|webp|webm|svg)$") | not)
+              | .changes] | add // 0')"
+            total=$((total + add))
+            [ "${count}" -eq 100 ] || break
+            page=$((page + 1))
+          done
+          echo "Changed lines (counted): ${total} (soft limit ${LIMIT})" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${total}" -gt "${LIMIT}" ]; then
+            echo "::warning::This PR changes ${total} lines (soft limit ${LIMIT}). Consider stacked PRs, one plan unit each (docs/principles/process.md, Size)."
+          else
+            echo "Size OK: ${total} changed lines."
+          fi

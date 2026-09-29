@@ -74,6 +74,8 @@ export interface NativePrinterStatus {
   ready: boolean;
   /** Everything wrong or worth a warning, e.g. ["paper_near_end"] while still ready. */
   problems: PrinterErrorCode[];
+  /** Why, in words the cashier can act on, e.g. the bad address and an example. Absent from older shells. */
+  detail?: string;
 }
 
 export interface DiscoveredPrinter {
