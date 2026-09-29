@@ -181,6 +181,16 @@ Everything done from the console is written to `platform_audit_log` (who, action
 
 Links replace email, as with staff invites (ADR-024): a platform admin invite (`platform_admin_invites`, 3 days) and a password reset link (`password_reset_links`, 24 hours, one open link per person, made only by a platform admin). Only SHA-256 of each token is stored and each is shown once. Using a reset link sets the password and signs the person out of every Studio browser and Counter device. Nobody revokes their own platform access, the last active platform admin cannot be removed, and a platform admin must lose that access before their account can be disabled. There is no self-service "forgot password" yet: it needs email or WhatsApp sending, which is a third-party integration.
 
+### ADR-036: POS pushes run from a minute tick, with the adapter each integration's config picks
+
+**Status:** accepted (2026-09-29, issue #62). Order pushes were queued as `integration_jobs` but nothing ran them, and there was no menu push. `POST /api/internal/pos/tick` now runs every due `push_order` and `push_menu` job, each with the adapter of its own integration (`src/server/pos/runner.ts`). A scheduler calls it every minute with `Authorization: Bearer $POS_CRON_SECRET`, the same way as the CRM tick (ADR-019); it has its own secret and its own flag (`pos-background-jobs`) so either tick can be paused or rotated without the other. Overlapping calls are safe: a job is claimed by one conditional update and held by a lease (jobs.ts).
+
+`src/server/pos/factory.ts` picks the adapter. An integration runs against the real POS only when its `config` says `"mode": "live"`; any other mode runs on the fixture, whose POS order ids start with `FIXTURE-`, so nothing is sent to a host nobody configured. The token is never in the database: `credentials_ref` names an environment variable, `env:ESB_<NAME>`, and only `ESB_` variables can be named. A live integration that is missing something (an https `base_url`, the token) never falls back to the fixture: its jobs are left queued, untouched, and the tick answers 500, so a paid order is not marked `pos_failed` for a configuration mistake. Every call the adapter makes is kept on the job row (`request`, `response`) with credentials, phone numbers and emails replaced by `[redacted]`.
+
+A menu push is one `push_menu` job per store, queued from the store page in Servana Studio ("Kirim menu ke POS"). The menu is read when the job runs, so it is always the current one. A store has at most one waiting push (asking again brings it forward), and pushes for one store never run side by side, so an older menu cannot land after a newer one; both rules hold under an advisory lock per integration and store, with no schema change.
+
+Assumptions until ESB's OMS documentation and sandbox arrive: the auth header and scheme (`Authorization: Bearer`), the idempotency header (`Idempotency-Key`), every path and field name, and that the menu carries the store's dine-in price because ESB keeps one price per branch item. All of them are configuration or live in `src/server/pos/esb/`.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

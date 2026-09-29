@@ -1,0 +1,431 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
+import { MAX_ATTEMPTS, RUN_LEASE_MS, enqueueOrderPush } from "@/server/pos/jobs";
+import { MenuPushError, PUSH_MENU, enqueueMenuPush, loadPosMenu, runMenuPushJob, storePosPanel } from "@/server/pos/menu-jobs";
+import { REDACTED } from "@/server/pos/redact";
+import { runPosTick } from "@/server/pos/runner";
+import { EsbPosAdapter } from "@/server/pos/esb/adapter";
+import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const TOKEN = "esb-runner-token-8c1e4b";
+const env = { ESB_NOSTRO_TOKEN: TOKEN } as unknown as NodeJS.ProcessEnv;
+
+interface Call {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+/** A fake ESB reached over HTTP: answers from a queue first, then accepts everything. */
+function fakeEsb() {
+  const calls: Call[] = [];
+  const replies: (() => Response | Promise<Response>)[] = [];
+  let next = 1;
+  const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const call = {
+      url: String(input),
+      method: init?.method ?? "GET",
+      headers: init?.headers as Record<string, string>,
+      body: init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined,
+    };
+    calls.push(call);
+    const queued = replies.shift();
+    if (queued) return queued();
+    if (call.url.endsWith("/oms/menu")) return Response.json({ syncId: `SYNC-${next++}` });
+    return Response.json({ orderId: `ESB-${next++}` }, { status: 201 });
+  }) as typeof fetch;
+  return { calls, replies, impl };
+}
+
+describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const ids = { merchant: "", store: "", integration: "", pizza: "", cola: "", big: "", option: "", sizeBig: "", otherMerchant: "", otherStore: "" };
+  let orderSeq = 0;
+  let esb: ReturnType<typeof fakeEsb>;
+  const targetFor = (row: PosIntegrationRow) => posTargetFor(row, env, esb.impl);
+
+  async function paidOrder(paymentStatus = "paid") {
+    const order = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: ids.merchant,
+        store_id: ids.store,
+        channel: "takeaway",
+        business_date: "2026-09-26",
+        rounding_mode: "none",
+        order_no: `R-${++orderSeq}`,
+        subtotal: 125000,
+        grand_total: 125000,
+        status: "placed",
+        payment_status: paymentStatus,
+        customer_name: "Rina",
+        customer_phone: "081234567890",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const top = await db
+      .insertInto("order_items")
+      .values({ order_id: order.id, dish_id: ids.pizza, name_snapshot: "Pizza Bundle", unit_price: 120000, qty: 1, line_total: 120000 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("order_items")
+      .values({
+        order_id: order.id,
+        parent_order_item_id: top.id,
+        customization_option_id: ids.option,
+        depth: 1,
+        dish_id: ids.cola,
+        name_snapshot: "Coca Cola",
+        unit_price: 5000,
+        qty: 1,
+        line_total: 5000,
+      })
+      .execute();
+    return order.id;
+  }
+
+  const job = (id: string) => db.selectFrom("integration_jobs").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+  const order = (id: string) => db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", id).executeTakeFirstOrThrow();
+  const setConfig = (config: object, credentialsRef: string | null = "env:ESB_NOSTRO_TOKEN") =>
+    db.updateTable("integrations").set({ config: JSON.stringify(config), credentials_ref: credentialsRef }).where("id", "=", ids.integration).execute();
+  const live = { mode: "live", base_url: "https://oms.example.test" };
+  /** One millisecond past the job's next run, read back from the database (see pos-jobs.test.ts). */
+  const dueAt = async (jobId: string) => new Date(new Date((await job(jobId)).next_run_at).getTime() + 1);
+  const actor = () => ({ merchantId: ids.merchant, membershipId: null });
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    ids.merchant = (await db.insertInto("merchants").values({ name: "Nostro", slug: "nostro" }).returning("id").executeTakeFirstOrThrow()).id;
+    ids.store = (await db.insertInto("stores").values({ merchant_id: ids.merchant, code: "TEBET", name: "Tebet" }).returning("id").executeTakeFirstOrThrow()).id;
+    ids.integration = (await db.insertInto("integrations").values({ merchant_id: ids.merchant, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow()).id;
+    ids.otherMerchant = (await db.insertInto("merchants").values({ name: "Other", slug: "other" }).returning("id").executeTakeFirstOrThrow()).id;
+    ids.otherStore = (await db.insertInto("stores").values({ merchant_id: ids.otherMerchant, code: "X", name: "X" }).returning("id").executeTakeFirstOrThrow()).id;
+
+    const [pizza, cola, big] = await db
+      .insertInto("dishes")
+      .values([
+        { merchant_id: ids.merchant, name: "Pizza Bundle", base_price: 120000 },
+        { merchant_id: ids.merchant, name: "Coca Cola", base_price: 15000, kind: "modifier" },
+        { merchant_id: ids.merchant, name: "Big", base_price: 0, kind: "modifier" },
+      ])
+      .returning("id")
+      .execute();
+    ids.pizza = pizza.id;
+    ids.cola = cola.id;
+    ids.big = big.id;
+    const category = await db.insertInto("categories").values({ merchant_id: ids.merchant, name: "Pizza" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: ids.pizza }).execute();
+    // The store sells the pizza for 110.000 dine in; the POS menu carries that price.
+    await db.insertInto("store_dish_prices").values({ store_id: ids.store, dish_id: ids.pizza, channel: "dine_in", price: 110000 }).execute();
+    const drinks = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: ids.merchant, parent_dish_id: ids.pizza, name: "Minuman", min_select: 1 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.option = (await db
+      .insertInto("customization_options")
+      .values({ merchant_id: ids.merchant, group_id: drinks.id, child_dish_id: ids.cola, price_delta: 5000 })
+      .returning("id")
+      .executeTakeFirstOrThrow()).id;
+    const size = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: ids.merchant, parent_dish_id: ids.cola, name: "Ukuran" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.sizeBig = (await db
+      .insertInto("customization_options")
+      .values({ merchant_id: ids.merchant, group_id: size.id, child_dish_id: ids.big, price_delta: 3000 })
+      .returning("id")
+      .executeTakeFirstOrThrow()).id;
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: ids.integration, entity_type: "store", entity_id: ids.store, external_code: "NOSTRO-TEBET" },
+        { integration_id: ids.integration, entity_type: "dish", entity_id: ids.pizza, external_code: "P01" },
+        { integration_id: ids.integration, entity_type: "customization_option", entity_id: ids.option, external_code: "C01" },
+        { integration_id: ids.integration, entity_type: "customization_option", entity_id: ids.sizeBig, external_code: "C02" },
+      ])
+      .execute();
+  });
+
+  beforeEach(async () => {
+    esb = fakeEsb();
+    // Each test starts with nothing left due from the one before.
+    await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("status", "!=", "succeeded").execute();
+    await setConfig(live);
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("pushes a due order over HTTP and keeps the exchange on the job without the token or the phone", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+
+    const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(report.orders).toMatchObject({ succeeded: 1, retry: 0, dead: 0 });
+    expect(report.errors).toEqual([]);
+    expect(esb.calls).toHaveLength(1);
+    expect(esb.calls[0]).toMatchObject({
+      url: "https://oms.example.test/oms/orders",
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "Idempotency-Key": orderId },
+      body: { branchCode: "NOSTRO-TEBET", customer: { name: "Rina" } },
+    });
+    expect(JSON.stringify(esb.calls[0].body)).not.toContain("081234567890");
+
+    const row = await job(jobId);
+    expect(row).toMatchObject({ status: "succeeded", external_ref: "ESB-1" });
+    expect(row.request).toMatchObject({
+      payload: { orderId, storeCode: "NOSTRO-TEBET" },
+      sent: [{ url: "https://oms.example.test/oms/orders", headers: { Authorization: REDACTED }, body: { branchCode: "NOSTRO-TEBET" } }],
+    });
+    expect(row.response).toMatchObject({ outcome: { posOrderId: "ESB-1" }, received: [{ status: 201, body: { orderId: "ESB-1" } }] });
+    expect(JSON.stringify([row.request, row.response])).not.toContain(TOKEN);
+    expect(JSON.stringify([row.request, row.response])).not.toContain("081234567890");
+    expect(await order(orderId)).toEqual({ status: "sent_to_pos", payment_status: "paid" });
+  });
+
+  it("retries a failing push with backoff, then marks the order pos_failed and leaves it paid", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    for (let i = 0; i < MAX_ATTEMPTS; i++) esb.replies.push(() => Response.json({ error: "busy" }, { status: 503 }));
+
+    let now = new Date(Date.now() + 1);
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const report = await runPosTick(db, { targetFor, now });
+      expect(report.orders[attempt < MAX_ATTEMPTS ? "retry" : "dead"]).toBe(1);
+      // Not due again until its backoff has passed.
+      if (attempt < MAX_ATTEMPTS) expect((await runPosTick(db, { targetFor, now })).orders.retry).toBe(0);
+      now = await dueAt(jobId);
+    }
+    expect(esb.calls).toHaveLength(MAX_ATTEMPTS);
+    const row = await job(jobId);
+    expect(row).toMatchObject({ status: "dead", attempts: MAX_ATTEMPTS, last_error: "ESB replied 503 to POST /oms/orders" });
+    expect(row.response).toMatchObject({ outcome: { retryable: true, detail: { error: "busy" } }, received: [{ status: 503 }] });
+    expect(await order(orderId)).toEqual({ status: "pos_failed", payment_status: "paid" });
+  });
+
+  it("leaves jobs queued and reports the integration when a live one has no token", async () => {
+    await setConfig(live, "env:ESB_NOT_SET");
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(report.held).toEqual([ids.integration]);
+    expect(report.errors).toEqual([{ integrationId: ids.integration, jobId: null, message: "ESB_NOT_SET is not set" }]);
+    expect(esb.calls).toHaveLength(0);
+    expect(await job(jobId)).toMatchObject({ status: "queued", attempts: 0 });
+    expect(await order(orderId)).toEqual({ status: "placed", payment_status: "paid" });
+  });
+
+  it("still runs other merchants' pushes while one integration's jobs are held", async () => {
+    await setConfig(live, "env:ESB_NOT_SET");
+    for (let i = 0; i < 3; i++) await enqueueOrderPush(db, await paidOrder());
+
+    // Another merchant on the fixture, with one order due.
+    const other = await db.insertInto("integrations").values({ merchant_id: ids.otherMerchant, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
+    const dish = await db.insertInto("dishes").values({ merchant_id: ids.otherMerchant, name: "Kopi", base_price: 20000 }).returning("id").executeTakeFirstOrThrow();
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: other.id, entity_type: "store", entity_id: ids.otherStore, external_code: "OTHER-X" },
+        { integration_id: other.id, entity_type: "dish", entity_id: dish.id, external_code: "K01" },
+      ])
+      .execute();
+    const otherOrder = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: ids.otherMerchant,
+        store_id: ids.otherStore,
+        channel: "takeaway",
+        business_date: "2026-09-26",
+        rounding_mode: "none",
+        order_no: "X-1",
+        subtotal: 20000,
+        grand_total: 20000,
+        status: "placed",
+        payment_status: "paid",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("order_items")
+      .values({ order_id: otherOrder.id, dish_id: dish.id, name_snapshot: "Kopi", unit_price: 20000, qty: 1, line_total: 20000 })
+      .execute();
+    const otherJob = (await enqueueOrderPush(db, otherOrder.id))!;
+
+    try {
+      const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1), limit: 1 });
+      expect(report.held).toEqual([ids.integration]);
+      expect(report.orders.succeeded).toBe(1);
+      expect((await job(otherJob)).status).toBe("succeeded");
+      expect(await order(otherOrder.id)).toEqual({ status: "sent_to_pos", payment_status: "paid" });
+    } finally {
+      await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", other.id).execute();
+    }
+  });
+
+  it("holds the jobs of a paused integration without reporting an error", async () => {
+    await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", ids.integration).execute();
+    try {
+      // Nothing new is queued for a paused integration...
+      expect(await enqueueOrderPush(db, await paidOrder())).toBeNull();
+    } finally {
+      await db.updateTable("integrations").set({ status: "active" }).where("id", "=", ids.integration).execute();
+    }
+    // ...and what was queued before the pause waits.
+    const jobId = (await enqueueOrderPush(db, await paidOrder()))!;
+    await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", ids.integration).execute();
+    try {
+      const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+      expect(report).toMatchObject({ held: [ids.integration], errors: [] });
+      expect(await job(jobId)).toMatchObject({ status: "queued", attempts: 0 });
+    } finally {
+      await db.updateTable("integrations").set({ status: "active" }).where("id", "=", ids.integration).execute();
+    }
+  });
+
+  it("uses the fixture, and calls nobody, when the integration is not set to live", async () => {
+    await setConfig({});
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).orders.succeeded).toBe(1);
+    expect(esb.calls).toHaveLength(0);
+    expect((await job(jobId)).external_ref).toMatch(/^FIXTURE-/);
+  });
+
+  it("sends an order once when two ticks run at the same time", async () => {
+    const orderId = await paidOrder();
+    await enqueueOrderPush(db, orderId);
+    const now = new Date(Date.now() + 1);
+    const [a, b] = await Promise.all([runPosTick(db, { targetFor, now }), runPosTick(db, { targetFor, now })]);
+    expect(a.orders.succeeded + b.orders.succeeded).toBe(1);
+    expect(esb.calls).toHaveLength(1);
+  });
+
+  it("builds the store's POS menu from the database with store prices and nested choices", async () => {
+    const [pizza] = await loadPosMenu(db, ids.merchant, ids.store);
+    expect(pizza).toMatchObject({
+      id: ids.pizza,
+      basePrice: 110000,
+      groups: [{ name: "Minuman", minSelect: 1, options: [{ id: ids.option, priceDelta: 5000, dish: { id: ids.cola, groups: [{ name: "Ukuran" }] } }] }],
+    });
+    expect(await loadPosMenu(db, ids.otherMerchant, ids.store)).toEqual([]);
+  });
+
+  it("keeps one queued menu push per store and sends the flattened menu", async () => {
+    const first = (await enqueueMenuPush(db, actor(), ids.store))!;
+    expect(await enqueueMenuPush(db, actor(), ids.store)).toBe(first);
+    const queued = await db
+      .selectFrom("integration_jobs")
+      .select("id")
+      .where("action", "=", PUSH_MENU)
+      .where("status", "in", ["queued", "failed"])
+      .execute();
+    expect(queued).toHaveLength(1);
+
+    const report = await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) });
+    expect(report.menus).toMatchObject({ succeeded: 1 });
+    expect(esb.calls).toHaveLength(1);
+    expect(esb.calls[0]).toMatchObject({
+      url: "https://oms.example.test/oms/menu",
+      body: {
+        branchCode: "NOSTRO-TEBET",
+        menus: [
+          {
+            menuCode: "P01",
+            price: 110000,
+            extraGroups: [
+              { name: "Minuman", min: 1, max: 1, extras: [{ menuCode: "C01", name: "Coca Cola", price: 5000 }] },
+              { name: "Coca Cola > Ukuran", min: 0, max: 1, extras: [{ menuCode: "C02", name: "Big", price: 3000 }] },
+            ],
+          },
+        ],
+      },
+    });
+    expect(esb.calls[0].headers).not.toHaveProperty("Idempotency-Key");
+    const row = await job(first);
+    expect(row).toMatchObject({ status: "succeeded", external_ref: "SYNC-1" });
+    expect(row.response).toMatchObject({ outcome: { itemCount: 1, warnings: [] } });
+    expect(JSON.stringify(row.request)).not.toContain(TOKEN);
+
+    expect((await storePosPanel(db, ids.merchant, ids.store))?.latestMenuPush).toMatchObject({ status: "succeeded", itemCount: 1, pushedAt: expect.any(Date) });
+
+    // After a push has gone out, asking again queues a new one.
+    const second = (await enqueueMenuPush(db, actor(), ids.store))!;
+    expect(second).not.toBe(first);
+    const panel = await storePosPanel(db, ids.merchant, ids.store);
+    expect(panel).toMatchObject({ providerName: "ESB POS", mode: "live", latestMenuPush: { status: "queued" } });
+  });
+
+  it("brings a failed menu push forward when staff ask again", async () => {
+    const jobId = (await enqueueMenuPush(db, actor(), ids.store))!;
+    esb.replies.push(() => Response.json({}, { status: 500 }));
+    expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).menus.retry).toBe(1);
+    expect(await job(jobId)).toMatchObject({ status: "failed", attempts: 1 });
+
+    expect(await enqueueMenuPush(db, actor(), ids.store)).toBe(jobId);
+    expect(await job(jobId)).toMatchObject({ status: "queued", attempts: 0, last_error: null });
+    expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).menus.succeeded).toBe(1);
+  });
+
+  it("does not start a store's menu push while another one for it is running", async () => {
+    const running = (await enqueueMenuPush(db, actor(), ids.store))!;
+    const start = new Date(Date.now() + 1);
+    await db
+      .updateTable("integration_jobs")
+      .set({ status: "running", attempts: 1, lease_expires_at: new Date(start.getTime() + RUN_LEASE_MS) })
+      .where("id", "=", running)
+      .execute();
+    const waiting = (await enqueueMenuPush(db, actor(), ids.store))!;
+    expect(waiting).not.toBe(running);
+
+    const adapter = new EsbPosAdapter(new FixtureEsbTransport());
+    expect(await runMenuPushJob(db, waiting, adapter, start)).toBe("skipped");
+    expect(await job(waiting)).toMatchObject({ status: "queued", attempts: 0 });
+    // Once the first one's lease has run out, both may run; the later one goes out after it.
+    const later = new Date(start.getTime() + RUN_LEASE_MS + 1);
+    expect(await runMenuPushJob(db, waiting, adapter, later)).toBe("succeeded");
+  });
+
+  it("stops a menu push at once when a code is missing, and names it", async () => {
+    await db.deleteFrom("external_mappings").where("entity_id", "=", ids.sizeBig).execute();
+    try {
+      const jobId = (await enqueueMenuPush(db, actor(), ids.store))!;
+      expect((await runPosTick(db, { targetFor, now: new Date(Date.now() + 1) })).menus.dead).toBe(1);
+      expect((await job(jobId)).last_error).toContain('option "Big"');
+      expect(esb.calls).toHaveLength(0);
+    } finally {
+      await db
+        .insertInto("external_mappings")
+        .values({ integration_id: ids.integration, entity_type: "customization_option", entity_id: ids.sizeBig, external_code: "C02" })
+        .execute();
+    }
+  });
+
+  it("refuses a menu push for another merchant's store and returns null for a store without a POS", async () => {
+    await expect(enqueueMenuPush(db, actor(), ids.otherStore)).rejects.toBeInstanceOf(MenuPushError);
+    const plain = await db.insertInto("stores").values({ merchant_id: ids.otherMerchant, code: "Y", name: "Y" }).returning("id").executeTakeFirstOrThrow();
+    expect(await enqueueMenuPush(db, { merchantId: ids.otherMerchant, membershipId: null }, plain.id)).toBeNull();
+  });
+});

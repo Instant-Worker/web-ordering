@@ -1,0 +1,287 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { EsbPosAdapter, type EsbRequest } from "@/server/pos/esb/adapter";
+import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
+import { HttpEsbTransport, type EsbHttpConfig } from "@/server/pos/esb/http-transport";
+import { PosConfigError, posModeOf, posTargetFor, type PosIntegrationRow } from "@/server/pos/factory";
+import { REDACTED, redact } from "@/server/pos/redact";
+import { PosError, type PosMenuPush } from "@/server/pos/types";
+
+const TOKEN = "esb-test-token-5f3a9c";
+
+const config: EsbHttpConfig = {
+  baseUrl: "https://oms.example.test/api",
+  token: TOKEN,
+  authHeader: "Authorization",
+  authScheme: "Bearer",
+  idempotencyHeader: "Idempotency-Key",
+  timeoutMs: 1_000,
+};
+
+interface Call {
+  url: string;
+  init: RequestInit;
+}
+
+function fakeFetch(reply: (call: Call) => Response | Promise<Response>) {
+  const calls: Call[] = [];
+  const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const call = { url: String(input), init: init ?? {} };
+    calls.push(call);
+    return reply(call);
+  }) as typeof fetch;
+  return { calls, impl };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const orderRequest: EsbRequest = { method: "POST", path: "/oms/orders", body: { externalOrderId: "o-1" }, idempotencyKey: "o-1" };
+
+describe("HttpEsbTransport", () => {
+  it("sends JSON with the credential and idempotency headers to the configured base URL", async () => {
+    const { calls, impl } = fakeFetch(() => json(201, { orderId: "ESB-9" }));
+    const response = await new HttpEsbTransport(config, impl).send(orderRequest);
+
+    expect(response).toEqual({ status: 201, body: { orderId: "ESB-9" } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://oms.example.test/api/oms/orders");
+    expect(calls[0].init).toMatchObject({ method: "POST", redirect: "error", body: JSON.stringify({ externalOrderId: "o-1" }) });
+    expect(calls[0].init.headers).toMatchObject({
+      Authorization: `Bearer ${TOKEN}`,
+      "Idempotency-Key": "o-1",
+      "content-type": "application/json",
+      accept: "application/json",
+    });
+  });
+
+  it("uses the configured header and scheme, and sends no body on a GET", async () => {
+    const { calls, impl } = fakeFetch(() => json(200, {}));
+    await new HttpEsbTransport({ ...config, authHeader: "X-Api-Key", authScheme: "" }, impl).send({ method: "GET", path: "/oms/orders/ESB-9" });
+    expect(calls[0].init.headers).toEqual({ accept: "application/json", "X-Api-Key": TOKEN });
+    expect(calls[0].init.body).toBeUndefined();
+  });
+
+  it("returns non-2xx replies for the adapter to judge, and keeps non-JSON text", async () => {
+    const { impl } = fakeFetch(() => new Response("<html>Bad gateway</html>", { status: 502 }));
+    await expect(new HttpEsbTransport(config, impl).send(orderRequest)).resolves.toEqual({
+      status: 502,
+      body: { text: "<html>Bad gateway</html>" },
+    });
+  });
+
+  it("cuts the token out of a reply that echoes it", async () => {
+    const { impl } = fakeFetch(() => json(401, { message: `invalid token ${TOKEN}` }));
+    const response = await new HttpEsbTransport(config, impl).send(orderRequest);
+    expect(JSON.stringify(response)).not.toContain(TOKEN);
+    expect(response.body).toEqual({ message: `invalid token ${REDACTED}` });
+  });
+
+  it("gives up after its timeout", async () => {
+    const { impl } = fakeFetch(
+      (call) =>
+        new Promise<Response>((_, reject) => {
+          call.init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    const started = Date.now();
+    await expect(new HttpEsbTransport({ ...config, timeoutMs: 30 }, impl).send(orderRequest)).rejects.toThrow("no reply within 0.03 s");
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("describes a request without the credential", () => {
+    const described = new HttpEsbTransport(config, fakeFetch(() => json(200, {})).impl).describe(orderRequest);
+    expect(described).toEqual({
+      url: "https://oms.example.test/api/oms/orders",
+      headers: { accept: "application/json", "content-type": "application/json", Authorization: `Bearer ${REDACTED}`, "Idempotency-Key": "o-1" },
+    });
+  });
+});
+
+describe("EsbPosAdapter over HTTP", () => {
+  const order = {
+    orderId: "0a2c5e9e-5b1d-4b8e-9a53-4f6c0c1f2a01",
+    orderNo: "W-1",
+    queueNumber: null,
+    storeCode: "NOSTRO-TEBET",
+    channel: "takeaway",
+    tableCode: null,
+    customerName: "Rina",
+    note: null,
+    lines: [],
+    subtotal: 0,
+    discountTotal: 0,
+    chargeTotal: 0,
+    roundingAmount: 0,
+    grandTotal: 0,
+    paymentStatus: "paid",
+    placedAt: "2026-09-26T05:00:00.000Z",
+  };
+
+  it("maps a timeout and 5xx to a retry, a 4xx to a stop, and records every call without the token", async () => {
+    const replies = [json(503, { error: "busy" }), json(422, { error: "unknown branch" })];
+    const { impl } = fakeFetch(() => replies.shift()!);
+    const adapter = new EsbPosAdapter(new HttpEsbTransport(config, impl));
+
+    const busy = await adapter.submitOrder(order).catch((e: unknown) => e);
+    expect(busy).toBeInstanceOf(PosError);
+    expect((busy as PosError).retryable).toBe(true);
+    const rejected = await adapter.submitOrder(order).catch((e: unknown) => e);
+    expect((rejected as PosError).retryable).toBe(false);
+    expect((rejected as PosError).detail).toEqual({ error: "unknown branch" });
+
+    const exchanges = adapter.takeExchanges();
+    expect(exchanges).toHaveLength(2);
+    expect(exchanges[0].request).toMatchObject({
+      method: "POST",
+      url: "https://oms.example.test/api/oms/orders",
+      idempotencyKey: order.orderId,
+      headers: { Authorization: REDACTED },
+    });
+    expect(exchanges[1].response).toEqual({ status: 422, body: { error: "unknown branch" } });
+    expect(JSON.stringify(exchanges)).not.toContain(TOKEN);
+    expect(adapter.takeExchanges()).toEqual([]);
+
+    const slow = new EsbPosAdapter(
+      new HttpEsbTransport(
+        { ...config, timeoutMs: 20 },
+        fakeFetch((call) => new Promise((_, reject) => call.init.signal?.addEventListener("abort", () => reject(new Error("aborted"))))).impl,
+      ),
+    );
+    const timedOut = await slow.submitOrder(order).catch((e: unknown) => e);
+    expect((timedOut as PosError).retryable).toBe(true);
+    expect(slow.takeExchanges()[0].response).toEqual({ error: "no reply within 0.02 s" });
+  });
+});
+
+describe("ESB menu mapping", () => {
+  it("sends the flattened menu with ESB codes, prices in rupiah and group rules", async () => {
+    const transport = new FixtureEsbTransport();
+    const menu: PosMenuPush = {
+      storeId: "s1",
+      storeCode: "NOSTRO-TEBET",
+      items: [
+        {
+          ref: "pizza",
+          code: "P01",
+          name: "Pizza Bundle",
+          price: 120000,
+          groups: [
+            { ref: "g1", name: "Minuman", minSelect: 1, maxSelect: 1, options: [{ ref: "o1", code: "C01", name: "Coca Cola", price: 5000 }] },
+          ],
+        },
+      ],
+    };
+    const receipt = await new EsbPosAdapter(transport).pushMenu(menu);
+    expect(receipt).toEqual({ itemCount: 1, externalRef: expect.stringMatching(/^SYNC-/) });
+    expect(transport.requests[0]).toEqual({
+      method: "POST",
+      path: "/oms/menu",
+      body: {
+        branchCode: "NOSTRO-TEBET",
+        menus: [
+          {
+            menuCode: "P01",
+            name: "Pizza Bundle",
+            price: 120000,
+            extraGroups: [{ name: "Minuman", min: 1, max: 1, extras: [{ menuCode: "C01", name: "Coca Cola", price: 5000 }] }],
+          },
+        ],
+      },
+    });
+  });
+});
+
+describe("POS adapter factory", () => {
+  const row = (config: unknown, credentials_ref: string | null = "env:ESB_NOSTRO_TOKEN", provider_code = "esb"): PosIntegrationRow => ({
+    id: "i1",
+    provider_code,
+    config,
+    credentials_ref,
+    capabilities: { max_modifier_depth: 1 },
+  });
+  const env = { ESB_NOSTRO_TOKEN: TOKEN, MIDTRANS_SERVER_KEY: "midtrans-secret" } as unknown as NodeJS.ProcessEnv;
+
+  it("uses the fixture unless the integration is set to live", async () => {
+    for (const config of [{}, { mode: "fixture", base_url: "https://oms.example.test" }, { base_url: "https://oms.example.test" }, null]) {
+      expect(posModeOf(config)).toBe("fixture");
+      const { calls, impl } = fakeFetch(() => json(201, { orderId: "x" }));
+      const target = posTargetFor(row(config, null), env, impl);
+      expect(target.mode).toBe("fixture");
+      const receipt = await target.create().submitOrder({ ...orderForFactory });
+      expect(receipt.posOrderId).toMatch(/^FIXTURE-/);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("sends a live integration's requests over HTTP with the token from the environment", async () => {
+    const { calls, impl } = fakeFetch(() => json(201, { orderId: "ESB-77" }));
+    const target = posTargetFor(row({ mode: "live", base_url: "https://oms.example.test/v1/", timeout_ms: 5000 }), env, impl);
+    expect(target.mode).toBe("live");
+    await expect(target.create().submitOrder(orderForFactory)).resolves.toEqual({ posOrderId: "ESB-77", duplicate: false });
+    expect(calls[0].url).toBe("https://oms.example.test/v1/oms/orders");
+    expect(calls[0].init.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
+    // Each job gets its own adapter, so its recorded calls are its own.
+    expect(target.create()).not.toBe(target.create());
+  });
+
+  it("refuses a live integration that is set up wrongly", () => {
+    const live = { mode: "live", base_url: "https://oms.example.test" };
+    const cases: [PosIntegrationRow, string][] = [
+      [row({ mode: "live" }), "config.base_url is missing"],
+      [row({ ...live, base_url: "not a url" }), "not a URL"],
+      [row({ ...live, base_url: "http://oms.example.test" }), "https"],
+      [row({ ...live, base_url: "https://user:pw@oms.example.test" }), "credentials"],
+      [row(live, null), "credentials_ref"],
+      [row(live, "env:MIDTRANS_SERVER_KEY"), "credentials_ref"],
+      [row(live, "ESB_NOSTRO_TOKEN"), "credentials_ref"],
+      [row(live, "env:ESB_MISSING"), "ESB_MISSING is not set"],
+      [row({ ...live, timeout_ms: 90_000 }), "timeout_ms"],
+      [row({ ...live, auth_header: "Bad Header:" }), "auth_header"],
+      [row(live, "env:ESB_NOSTRO_TOKEN", "grabfood"), "no POS adapter"],
+    ];
+    for (const [integration, message] of cases) {
+      expect(() => posTargetFor(integration, env)).toThrow(PosConfigError);
+      expect(() => posTargetFor(integration, env)).toThrow(message);
+    }
+  });
+});
+
+const orderForFactory = {
+  orderId: "o-factory",
+  orderNo: "W-2",
+  queueNumber: null,
+  storeCode: "S",
+  channel: "takeaway",
+  tableCode: null,
+  customerName: null,
+  note: null,
+  lines: [],
+  subtotal: 0,
+  discountTotal: 0,
+  chargeTotal: 0,
+  roundingAmount: 0,
+  grandTotal: 0,
+  paymentStatus: "paid",
+  placedAt: "2026-09-26T05:00:00.000Z",
+};
+
+describe("redact", () => {
+  it("replaces credentials and contact details at any depth and keeps the rest", () => {
+    expect(
+      redact({
+        headers: { Authorization: "Bearer abc", "X-Api-Key": "k", "Idempotency-Key": "o-1" },
+        customer: { name: "Rina", phone: "0812", customerPhone: "0813", email: "r@example.test" },
+        items: [{ menuCode: "P01", accessToken: "t" }],
+        clientSecret: null,
+      }),
+    ).toEqual({
+      headers: { Authorization: REDACTED, "X-Api-Key": REDACTED, "Idempotency-Key": "o-1" },
+      customer: { name: "Rina", phone: REDACTED, customerPhone: REDACTED, email: REDACTED },
+      items: [{ menuCode: "P01", accessToken: REDACTED }],
+      clientSecret: null,
+    });
+  });
+});

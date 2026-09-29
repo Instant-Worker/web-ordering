@@ -1,6 +1,8 @@
+import { redact } from "../redact";
 import {
   PosError,
   type PosAdapter,
+  type PosExchange,
   type PosCapabilities,
   type PosMenuPush,
   type PosMenuReceipt,
@@ -31,9 +33,11 @@ export interface EsbResponse {
   body: unknown;
 }
 
-/** How requests reach ESB. The HTTP transport is written once the OMS contract is known. */
+/** How requests reach ESB: `HttpEsbTransport` in a live integration, `FixtureEsbTransport` otherwise. */
 export interface EsbTransport {
   send(request: EsbRequest): Promise<EsbResponse>;
+  /** What the request looks like on the wire (URL, headers) with credentials left out, for the job row. */
+  describe?(request: EsbRequest): Record<string, unknown>;
 }
 
 // ASSUMPTION: placeholder status names until ESB lists its order states.
@@ -97,6 +101,7 @@ const stringField = (body: unknown, key: string): string | null => {
 
 export class EsbPosAdapter implements PosAdapter {
   readonly provider = "esb";
+  private exchanges: PosExchange[] = [];
 
   constructor(
     private readonly transport: EsbTransport,
@@ -126,14 +131,23 @@ export class EsbPosAdapter implements PosAdapter {
     return (typeof status === "string" && statusMap[status]) || "unknown";
   }
 
+  takeExchanges(): PosExchange[] {
+    const taken = this.exchanges;
+    this.exchanges = [];
+    return taken;
+  }
+
   /** 2xx (and a duplicate reply when allowed) succeed; 408, 429 and 5xx retry; other 4xx do not. */
   private async call(request: EsbRequest, options: { duplicateStatus?: number } = {}): Promise<EsbResponse> {
+    const sent = redact({ ...request, ...this.transport.describe?.(request) });
     let response: EsbResponse;
     try {
       response = await this.transport.send(request);
     } catch (error) {
+      this.exchanges.push({ request: sent, response: { error: (error as Error).message } });
       throw new PosError(`ESB unreachable: ${(error as Error).message}`, true);
     }
+    this.exchanges.push({ request: sent, response: redact(response) });
     if ((response.status >= 200 && response.status < 300) || response.status === options.duplicateStatus) return response;
     const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
     throw new PosError(`ESB replied ${response.status} to ${request.method} ${request.path}`, retryable, response.body);

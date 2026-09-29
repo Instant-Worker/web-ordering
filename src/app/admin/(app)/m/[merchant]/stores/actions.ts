@@ -8,6 +8,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
+import { MenuPushError, enqueueMenuPush } from "@/server/pos/menu-jobs";
 import { FIELD_BY_KEY, STORE_FIELDS, SETTING_FIELDS, parseSetting, type SettingKey, type SettingValue } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
 import {
@@ -63,7 +64,7 @@ async function run(
   try {
     destination = await change(actor);
   } catch (error) {
-    if (error instanceof InputError || error instanceof StoreConfigError || error instanceof StoreError) {
+    if (error instanceof InputError || error instanceof StoreConfigError || error instanceof StoreError || error instanceof MenuPushError) {
       trackStaffActionRejected(action, context, error instanceof InputError ? "input" : "rule");
       return { error: error.message };
     }
@@ -173,6 +174,16 @@ export async function pauseAction(slug: string, _prev: ActionState, formData: Fo
     if (!PAUSE_MINUTES.has(choice)) throw new InputError("Pilih berapa lama pesanan dijeda.");
     const until = new Date(Date.now() + Number(choice) * 60_000);
     return setStorePause(getDb(), actor, storeId(formData), true, until);
+  });
+}
+
+// ---------------------------------------------------------------- POS
+
+/** Queues the store's menu for its POS (ADR-007: the POS receives a flattened copy). */
+export async function pushMenuToPosAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("pos_menu_push_requested", slug, "menu.write", async (actor) => {
+    const jobId = await enqueueMenuPush(getDb(), actor, storeId(formData));
+    if (!jobId) throw new InputError("Toko ini belum tersambung ke POS.");
   });
 }
 

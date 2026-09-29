@@ -22,17 +22,45 @@ ESB publicly describes OMS as enabling external systems to interact with POS in 
 - Keep ESB source IDs alongside normalised records; never use menu labels as identifiers.
 - ESB errors must result in a recoverable customer message and an operator-visible event, never a duplicate payment.
 
-### What is built (fixture only)
+### What is built
 
-ESB is in phase 1 (confirmed 2026-09-26). Until the OMS documentation and sandbox arrive, the adapter runs against a fixture:
+ESB is in phase 1 (confirmed 2026-09-26). Everything below runs today against a fixture, and against ESB once an integration is set up as live (below). **Assumption:** every path, field name, header name, the auth scheme and the status values are placeholders until ESB supplies the OMS contract; only `src/server/pos/esb/` and an integration's `config` change when it does.
 
 - `src/server/pos/types.ts`: the provider-neutral `PosAdapter` and `PosError` (`retryable` says whether a retry can help).
 - `src/server/pos/flatten.ts`: flattens multi-level customizations to ESB's one level. Level-1 choices are always sent with their own code. Deeper choices follow `external_mappings.send_as`: `extra` becomes another modifier on the line, `note` goes into the line note and its price is added to the level-1 modifier above it. Without a mapping, a priced choice is an `extra` and a free one a `note`. Sent totals always equal the order's totals. A missing ESB code stops the push and names every missing dish or option.
-- `src/server/pos/esb/adapter.ts`: `EsbPosAdapter` over an `EsbTransport`. **Assumption:** every path, field name, status value and the idempotency header are placeholders until ESB supplies its contract; only this file changes when it does.
+- `src/server/pos/esb/adapter.ts`: `EsbPosAdapter` over an `EsbTransport`, with the placeholder paths `POST /oms/orders`, `POST /oms/menu` and `GET /oms/orders/{id}`. It records every call it makes for the job row.
+- `src/server/pos/esb/http-transport.ts`: `HttpEsbTransport`, JSON over https with a timeout (30 s by default, under the job's 60 s), no redirects, the credential in one header and the order id in an idempotency header. A reply that echoes the token has it cut out.
 - `src/server/pos/esb/fixture-transport.ts`: a fake ESB that answers a repeated order with 409 and the first order id, and can be told to fail.
-- `src/server/pos/jobs.ts`: one `integration_jobs` row per order push, keyed by the order id. Only orders that are paid, paid by a partner, on an open bill or pay-at-counter are queued. Network errors, 408, 429 and 5xx retry with backoff (30 s doubling, capped at 30 min) up to 8 attempts; other failures stop at once. A stopped push marks the order `pos_failed` and leaves `payment_status` alone. The order becomes `sent_to_pos` on success.
+- `src/server/pos/factory.ts`: picks the adapter for an integration (below).
+- `src/server/pos/jobs.ts`: one `integration_jobs` row per order push, keyed by the order id. Only orders that are paid, paid by a partner, on an open bill or pay-at-counter are queued. Network errors, timeouts, 408, 429 and 5xx retry with backoff (30 s doubling, capped at 30 min) up to 8 attempts; other failures stop at once. A stopped push marks the order `pos_failed` and leaves `payment_status` alone. The order becomes `sent_to_pos` on success.
+- `src/server/pos/menu-jobs.ts`: one `push_menu` job per store, queued from Servana Studio's store page ("Kirim menu ke POS", needs `menu.write`). The job reads the store's menu when it runs: every active dish in a category, the store's dine-in price (else the base price), and customizations down to six levels, flattened as above. Same retries as orders; a missing code stops at once. A store has at most one waiting push, and two pushes for one store never run at once.
+- `src/server/pos/runner.ts` and `POST /api/internal/pos/tick`: run every due order and menu push (ADR-036).
 
-Still needed from ESB: the HTTP transport (base URL, auth), the real payload and status names, the menu push job, and status updates (webhook or polling).
+Every job row keeps what was sent and received: `request` is `{ payload, sent }` (our neutral payload, then each HTTP request with its URL and headers) and `response` is `{ outcome, received }`. Credentials, phone numbers and emails are replaced by `[redacted]` at any depth. The guest's phone is never sent to ESB in the first place (#58); only the name goes, to call the order out.
+
+### Connecting a store to ESB
+
+There is no Studio screen for integration credentials yet; a platform admin sets them in the database and the server environment.
+
+1. An `integrations` row: `provider_code = 'esb'`, the merchant, and `store_id` for one store or NULL for all of them. Codes go in `external_mappings` (the store, every dish and every customization option).
+2. While ESB's sandbox is not available, leave `config` as `{}` (or `{"mode": "fixture"}`). The integration runs on the fixture: orders become `sent_to_pos` with a `FIXTURE-` id and Studio shows the store as "Mode uji". Nothing leaves Servana.
+3. To go live, set `config` to `{"mode": "live", "base_url": "https://<host from ESB>"}` and `credentials_ref` to `env:ESB_<NAME>`, and put the token in that environment variable on the server. Optional, all placeholders until the OMS docs say otherwise: `auth_header` (default `Authorization`), `auth_scheme` (default `Bearer`, empty for the token alone), `idempotency_header` (default `Idempotency-Key`), `timeout_ms` (1000 to 50000, default 30000).
+4. A live integration without an https `base_url`, a `credentials_ref` or the variable it names never falls back to the fixture: its jobs stay queued and the tick answers 500 until it is fixed. Its orders stay `placed` and paid.
+
+### Scheduling the POS tick
+
+Production needs one more scheduled job next to the CRM tick, set up in Coolify (not in this repository):
+
+- every minute: `POST https://<app domain>/api/internal/pos/tick` with `Authorization: Bearer <POS_CRON_SECRET>`;
+- `POS_CRON_SECRET` set on the `servana` app, at least 32 characters. Without it the route answers 404 and pushes wait in the queue;
+- the answer is 200 with counts, or 500 with `errors` when an integration is set up wrongly or the database failed. PostHog's `pos-background-jobs` flag pauses it.
+
+### Still needed from ESB
+
+- The OMS contract: base URL per environment, auth scheme and credentials, the order and menu payloads, the idempotency behaviour (header name, what a repeat returns), error codes and rate limits.
+- How ESB models channel prices, stock and scheduled availability (a `set_availability` job is not built), and whether menu sync is push or pull.
+- Order status updates (webhook or polling); `getOrderStatus` exists but nothing calls it yet.
+- A sandbox and a test store, to replace the placeholders and run the fixture tests against the real thing.
 
 ## Midtrans Snap
 

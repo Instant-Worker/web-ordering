@@ -103,4 +103,4 @@ interface PosAdapter {
 }
 ```
 
-`EsbPosAdapter` is the only module allowed to know ESB endpoint shapes. Use an adapter fixture for development until ESB's contract is provided. `pushMenu` sends the platform menu flattened to the POS's customization depth. Every outgoing request is an `integration_jobs` row with its own idempotency, and ESB codes live in `external_mappings`.
+`EsbPosAdapter` is the only module allowed to know ESB endpoint shapes. Use an adapter fixture for development until ESB's contract is provided. `pushMenu` sends the platform menu flattened to the POS's customization depth. Every outgoing request is an `integration_jobs` row with its own idempotency, and ESB codes live in `external_mappings`. A minute tick (`POST /api/internal/pos/tick`, ADR-036) runs the due jobs with the adapter each integration's config picks.

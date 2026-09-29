@@ -1,6 +1,7 @@
 import { sql, type ExpressionBuilder, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { flattenOrderItems, type OrderItemNode } from "./flatten";
+import { redact } from "./redact";
 import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type SendAs } from "./types";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
@@ -192,14 +193,33 @@ async function setOrderStatus(db: Kysely<DB>, orderId: string, from: string[], t
 
 export type JobOutcome = "succeeded" | "retry" | "dead" | "skipped";
 
+/**
+ * What a job row keeps of its run: our provider-neutral payload and outcome, and every call the
+ * adapter made on the wire, with credentials and guest contact details redacted.
+ */
+export function jobAudit(adapter: PosAdapter, payload: unknown, outcome: unknown) {
+  const exchanges = adapter.takeExchanges?.() ?? [];
+  return {
+    request: payload === null && exchanges.length === 0 ? null : JSON.stringify(redact({ payload, sent: exchanges.map((e) => e.request) })),
+    response: JSON.stringify(redact({ outcome, received: exchanges.map((e) => e.response) })),
+  };
+}
+
+/** A failure as kept on the job row: its message, whether a retry can help, and what the POS said. */
+export const failureOutcome = (error: unknown) => ({
+  error: (error as Error).message,
+  retryable: error instanceof PosError ? error.retryable : true,
+  ...(error instanceof PosError && error.detail !== undefined ? { detail: error.detail } : {}),
+});
+
 /*
  * Due times are compared on the database clock. `next_run_at` defaults to the database's now(),
  * which has microseconds; a JavaScript Date has milliseconds and comes from another clock, so a job
  * queued and run within the same millisecond (or on a runner whose clock is behind the database)
  * would look not yet due. Tests pass an explicit `now` to step through backoff.
  */
-const clock = (now: Date | undefined) => now ?? sql<Date>`now()`;
-const after = (now: Date | undefined, ms: number) =>
+export const clock = (now: Date | undefined) => now ?? sql<Date>`now()`;
+export const after = (now: Date | undefined, ms: number) =>
   now ? new Date(now.getTime() + ms) : sql<Date>`now() + make_interval(secs => ${ms / 1000})`;
 
 /** How long one push may take before it counts as failed and is retried with backoff. */
@@ -213,7 +233,7 @@ export const PUSH_TIMEOUT_MS = 60 * 1000;
 export const RUN_LEASE_MS = 5 * PUSH_TIMEOUT_MS;
 
 /** The push, or a retryable failure once it has taken longer than PUSH_TIMEOUT_MS. */
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new PosError(`POS did not answer within ${ms / 1000} s`, true)), ms);
@@ -226,7 +246,7 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Queued or failed and due, or running with its worker's lease run out. */
-const dueNow = (now: Date | undefined) => (eb: ExpressionBuilder<DB, "integration_jobs">) =>
+export const dueNow = (now: Date | undefined) => (eb: ExpressionBuilder<DB, "integration_jobs">) =>
   eb.or([
     eb.and([eb("status", "in", ["queued", "failed"]), eb("next_run_at", "<=", clock(now))]),
     eb.and([eb("status", "=", "running"), eb("lease_expires_at", "<=", clock(now))]),
@@ -261,8 +281,7 @@ export async function runOrderPushJob(
         status: "succeeded",
         lease_expires_at: null,
         external_ref: receipt.posOrderId,
-        request: JSON.stringify(request),
-        response: JSON.stringify(receipt),
+        ...jobAudit(adapter, request, receipt),
         last_error: null,
       })
       .where("id", "=", job.id)
@@ -284,8 +303,7 @@ export async function runOrderPushJob(
         status: dead ? "dead" : "failed",
         lease_expires_at: null,
         next_run_at: after(now, backoffMs(job.attempts)),
-        request: request ? JSON.stringify(request) : null,
-        response: error instanceof PosError && error.detail !== undefined ? JSON.stringify(error.detail) : null,
+        ...jobAudit(adapter, request, failureOutcome(error)),
         last_error: (error as Error).message,
       })
       .where("id", "=", job.id)
@@ -305,12 +323,17 @@ export async function runOrderPushJob(
   }
 }
 
-/** Ids of push_order jobs that are due, oldest first, for a worker loop. */
-export async function duePushJobs(db: Kysely<DB>, now?: Date, limit = 20): Promise<string[]> {
+/**
+ * Ids of push_order jobs that are due, oldest first, for a worker loop. `integrationIds` limits them
+ * to those integrations, so jobs held back for one integration do not use up the limit for the rest.
+ */
+export async function duePushJobs(db: Kysely<DB>, now?: Date, limit = 20, integrationIds?: string[]): Promise<string[]> {
+  if (integrationIds?.length === 0) return [];
   const rows = await db
     .selectFrom("integration_jobs")
     .select("id")
     .where("action", "=", PUSH_ORDER)
+    .$if(integrationIds !== undefined, (qb) => qb.where("integration_id", "in", integrationIds!))
     .where(dueNow(now))
     .orderBy("next_run_at")
     .limit(limit)
