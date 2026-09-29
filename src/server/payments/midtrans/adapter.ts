@@ -20,7 +20,8 @@ import type { MidtransHttpResponse, MidtransTransport } from "./transport";
  *   `redirect_url`; `enabled_payments` limits the rails, `expiry` sets the timeout in minutes and
  *   `callbacks.finish` is where the guest returns;
  * - GET {api}/v2/{order_id}/status returns the transaction; an order Midtrans does not know yet (the
- *   guest never picked a method) answers `status_code` "404";
+ *   guest never picked a method) answers `status_code` "404", and an expired transaction answers
+ *   HTTP 200 with `status_code` "407" and `transaction_status` "expire";
  * - both use HTTP Basic auth with the server key as user name and an empty password;
  * - an `Idempotency-Key` header makes Midtrans answer a repeated request once (docs: API headers).
  *   The order id is unique on its own, so this only helps when Midtrans honours it for Snap.
@@ -32,6 +33,9 @@ export interface MidtransCredentials {
 }
 
 const NAME_MAX = 50;
+
+/** The status API's `status_code` for an expired transaction (with `transaction_status` "expire"). */
+const EXPIRED_STATUS_CODE = "407";
 
 /** Midtrans's own words for a transaction, mapped to the contract's states. */
 export function midtransState(transactionStatus: string | null, fraudStatus: string | null): ProviderPaymentState {
@@ -158,13 +162,15 @@ export class MidtransPaymentProvider implements PaymentProvider {
     const empty = { providerPaymentId, transactionId: null, grossAmountRupiah: null, methodCode: null, paymentType: null, rawStatus: null, fraudStatus: null };
     if (response.status === 404 || statusCode === "404") return { ...empty, state: "not_found" };
     if (response.status !== 200) throw failure(response, "status");
-    // Midtrans puts HTTP-like codes in the body too; a 4xx or 5xx there is an error, not a transaction.
-    if (statusCode && !/^2\d\d$/.test(statusCode)) {
+    // Midtrans puts HTTP-like codes in the body too. "407" is an expired transaction, not an error: it
+    // is a state like any other. Any other 4xx or 5xx there is an error, not a transaction.
+    const expired = statusCode === EXPIRED_STATUS_CODE;
+    if (statusCode && !expired && !/^2\d\d$/.test(statusCode)) {
       throw failure({ status: Number(statusCode) || 502, body: json }, "status");
     }
     const orderId = text(json.order_id);
     if (orderId !== providerPaymentId) throw new PaymentProviderError(`Midtrans status answered for another order (${orderId ?? "none"})`, false);
-    const rawStatus = text(json.transaction_status);
+    const rawStatus = expired ? "expire" : text(json.transaction_status);
     const fraudStatus = text(json.fraud_status);
     return {
       providerPaymentId,
