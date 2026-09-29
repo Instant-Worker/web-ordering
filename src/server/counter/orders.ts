@@ -1,5 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
@@ -764,6 +765,8 @@ export async function setOrderStatus(ctx: CounterContext, orderId: string, from:
       .insertInto("order_status_history")
       .values({ order_id: orderId, from_status: from, to_status: to, actor_type: "staff", actor_id: ctx.actor.membershipId, note, created_at: ctx.at })
       .execute();
+    // A voucher or points still held for the order (one paid online first) are given back with it (ADR-035).
+    if (to === "cancelled") await releaseOrderLoyalty(ctx.db, ctx.device.merchantId, orderId, ctx.at);
   }
 }
 

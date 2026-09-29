@@ -527,13 +527,15 @@ export async function settleVoucherHolds(trx: CrmTx, merchantId: string, orderId
     .where("status", "=", "held")
     .execute();
   for (const redemption of held) {
+    // Each update checks the status again: the payment path may have settled the hold since it was read.
     if (outcome === "commit") {
-      await trx
+      const committed = await trx
         .updateTable("crm_voucher_redemptions")
         .set({ status: "committed", committed_at: now, hold_expires_at: null })
         .where("id", "=", redemption.id)
-        .execute();
-      if (redemption.voucher_id) {
+        .where("status", "=", "held")
+        .executeTakeFirst();
+      if (Number(committed.numUpdatedRows) > 0 && redemption.voucher_id) {
         await trx
           .updateTable("crm_vouchers")
           .set({ status: "used", used_at: now })
@@ -546,10 +548,89 @@ export async function settleVoucherHolds(trx: CrmTx, merchantId: string, orderId
         .updateTable("crm_voucher_redemptions")
         .set({ status: "released", hold_expires_at: null })
         .where("id", "=", redemption.id)
+        .where("status", "=", "held")
         .execute();
     }
   }
   return held.length;
+}
+
+/**
+ * Makes an order's vouchers final when its payment is final (ADR-035). Besides the holds still open,
+ * a redemption the order was priced with (`pricedWith`, from its discounts) that was released since is
+ * committed again: its hold lapsed, or its payment expired and then settled late, and either way the
+ * guest paid the discounted total. It stays released when the same voucher, or the same programme on
+ * this order, has been redeemed again since; those are returned as `conflicts` to report.
+ *
+ * The programme rows are locked first, as holdVoucherForOrder does, so a new hold cannot take the
+ * voucher between the check and the commit. A usage limit reached meanwhile does not stop it: the
+ * discount was already given.
+ */
+export async function commitOrderVouchers(
+  trx: CrmTx,
+  merchantId: string,
+  orderId: string,
+  pricedWith: readonly string[],
+  now: Date,
+): Promise<{ committed: number; conflicts: number }> {
+  const rows = await trx
+    .selectFrom("crm_voucher_redemptions")
+    .select(["id", "program_id", "voucher_id", "status"])
+    .where("merchant_id", "=", merchantId)
+    .where("source_order_id", "=", orderId)
+    .where((eb) =>
+      eb.or([eb("status", "=", "held"), ...(pricedWith.length ? [eb.and([eb("status", "=", "released"), eb("id", "in", [...pricedWith])])] : [])]),
+    )
+    .execute();
+  if (!rows.length) return { committed: 0, conflicts: 0 };
+  await trx
+    .selectFrom("crm_voucher_programs")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "in", [...new Set(rows.map((row) => row.program_id))])
+    .orderBy("id")
+    .forUpdate()
+    .execute();
+  let committed = 0;
+  let conflicts = 0;
+  for (const row of rows) {
+    if (row.status === "released") {
+      const taken = await trx
+        .selectFrom("crm_voucher_redemptions")
+        .select("id")
+        .where("merchant_id", "=", merchantId)
+        .where("status", "<>", "released")
+        .where("id", "<>", row.id)
+        .where((eb) =>
+          eb.or([
+            eb.and([eb("program_id", "=", row.program_id), eb("source_order_id", "=", orderId)]),
+            ...(row.voucher_id ? [eb("voucher_id", "=", row.voucher_id)] : []),
+          ]),
+        )
+        .executeTakeFirst();
+      if (taken) {
+        conflicts += 1;
+        continue;
+      }
+    }
+    const updated = await trx
+      .updateTable("crm_voucher_redemptions")
+      .set({ status: "committed", committed_at: now, hold_expires_at: null })
+      .where("id", "=", row.id)
+      .where("status", "=", row.status)
+      .executeTakeFirst();
+    if (Number(updated.numUpdatedRows) === 0) continue;
+    committed += 1;
+    if (row.voucher_id) {
+      await trx
+        .updateTable("crm_vouchers")
+        .set({ status: "used", used_at: now })
+        .where("id", "=", row.voucher_id)
+        .where("status", "=", "active")
+        .execute();
+    }
+  }
+  return { committed, conflicts };
 }
 
 /** After a paid order is cancelled or fully refunded, its vouchers can be used again if still valid. */
