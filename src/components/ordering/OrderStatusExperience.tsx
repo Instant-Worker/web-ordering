@@ -6,6 +6,7 @@ import { ServingLoader } from "@/components/motion/ServingLoader";
 import { formatIdr } from "@/lib/ordering/cart";
 import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
 import { openPayment } from "@/lib/ordering/snap";
+import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
 import { PlacedOrderStatus } from "./OrderSuccessExperience";
 import { useOrder } from "./OrderProvider";
@@ -18,7 +19,9 @@ const CHECK_MS = 4_000;
  * The live status of one order, at `/order/{merchant}/status/{orderId}`. The payment gateway sends the
  * guest here, and checkout comes here after the payment page closes. While the order waits for payment
  * the page asks the server to check it with the gateway; what the browser or the gateway's page said
- * never counts (ADR-034). Once paid it shows the order as the kitchen has it.
+ * never counts (ADR-034). Once paid it shows the order as the kitchen has it. When the counter took
+ * the order over after its payment time (`pay_at_counter`), it shows the order with "pay at the
+ * cashier", as for an order paid at the counter.
  */
 export function OrderStatusExperience({ orderId }: { orderId: string }) {
   const { tenant, placedOrder, cart, copy, locale, clearCart, restartCheckout } = useOrder();
@@ -43,7 +46,10 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     }
   }, [tenant.slug, orderId]);
 
-  const waiting = !order || order.status === "pending_payment";
+  // Only an order still waiting for its online payment is checked with the gateway. One the counter
+  // took over (`pay_at_counter`) is followed by PlacedOrderStatus instead.
+  const view = order ? guestStatusView(order) : null;
+  const waiting = !order || view === "waiting";
   useEffect(() => {
     if (!waiting || missing) return;
     const first = window.setTimeout(() => void check(), 0);
@@ -83,7 +89,7 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     );
   }
 
-  if (order.status === "pending_payment") {
+  if (view === "waiting") {
     const payment = order.payment;
     const deadline = payment?.expiresAt
       ? new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(payment.expiresAt))
@@ -120,8 +126,20 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     );
   }
 
+  // The guest's payment arrived after the shop cancelled the order: it is flagged for a refund (ADR-034).
+  if (view === "paid_after_cancel") {
+    return (
+      <main className="success-screen success-screen--empty">
+        <XCircle size={36} aria-hidden="true" />
+        <h1>{copy.paidAfterCancelTitle}</h1>
+        <p className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</p>
+        <p>{copy.paidAfterCancelBody}</p>
+      </main>
+    );
+  }
+
   // Ended without payment: nothing reached the kitchen. The cart is still here, so the guest can try again.
-  if (order.status === "expired" || (order.status === "cancelled" && order.paymentStatus === "unpaid")) {
+  if (view === "ended") {
     const again = () => {
       restartCheckout();
       router.push(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);

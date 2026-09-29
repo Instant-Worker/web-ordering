@@ -1,0 +1,24 @@
+/**
+ * Which screen the guest's order status page shows (ADR-034), read only from the server's order:
+ * - `waiting`: the order waits for its online payment, which the page keeps checking;
+ * - `paid_after_cancel`: the guest's payment settled after the shop cancelled the order, and it
+ *   waits for a refund;
+ * - `ended`: the payment ended without money, so nothing reached the kitchen;
+ * - `order`: anything else, shown as the order the kitchen or the counter has, including an order
+ *   the counter took over after its payment time (`pay_at_counter`: pay at the cashier).
+ */
+export type GuestStatusView = "waiting" | "paid_after_cancel" | "ended" | "order";
+
+/** What the decision reads: the order as the server returns it (JSON on the page, rows on the server). */
+export interface GuestStatusInput {
+  status: string;
+  paymentStatus: string;
+  payment: { status: string } | null;
+}
+
+export function guestStatusView(order: GuestStatusInput): GuestStatusView {
+  if (order.status === "pending_payment") return order.paymentStatus === "pay_at_counter" ? "order" : "waiting";
+  if (order.status === "cancelled" && order.paymentStatus !== "paid" && order.payment?.status === "paid") return "paid_after_cancel";
+  if (order.status === "expired" || (order.status === "cancelled" && order.paymentStatus === "unpaid")) return "ended";
+  return "order";
+}
