@@ -8,7 +8,7 @@ import { MidtransPaymentProvider } from "./midtrans/adapter";
 import { isMidtransEnvironment, midtransKeyProblem, snapScriptUrl, type MidtransEnvironment } from "./midtrans/config";
 import { fetchTransport } from "./midtrans/transport";
 import { PaymentConfigError, checkMerchantCoverage } from "./methods";
-import { gatewayCanTake } from "./providers";
+import { gatewayCanTake, isGatewayOn } from "./providers";
 import { decryptSecret, encryptSecret, secretsConfigured } from "./secrets";
 
 /*
@@ -73,9 +73,11 @@ export interface PublicGateway {
 }
 
 export async function getPublicGateway(db: Db, merchantId: string): Promise<PublicGateway | null> {
-  const account = await getGatewayAccount(db, merchantId);
   // A key that cannot be decrypted here cannot take payments, so the page must not offer them.
-  if (!account?.enabled || !account.serverKeyHint || !secretsConfigured()) return null;
+  const on = await isGatewayOn(db, merchantId);
+  if (on?.providerCode !== PROVIDER) return null;
+  const account = await getGatewayAccount(db, merchantId);
+  if (!account) return null;
   return { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => gatewayCanTake(PROVIDER, code) };
 }
 
@@ -127,9 +129,9 @@ export function gatewayFrom(integrationId: string, credentials: GatewayCredentia
 
 /** The gateway that takes new payments for the merchant, or null when none is switched on. */
 export async function loadActiveGateway(db: Db, merchantId: string, factory: ProviderFactory = defaultProviderFactory): Promise<PaymentGateway | null> {
-  const account = await getGatewayAccount(db, merchantId);
-  if (!account?.enabled || !account.serverKeyHint) return null;
-  return loadGatewayById(db, merchantId, account.integrationId, factory);
+  const on = await isGatewayOn(db, merchantId);
+  if (on?.providerCode !== PROVIDER) return null;
+  return loadGatewayById(db, merchantId, on.integrationId, factory);
 }
 
 export interface MidtransAccountInput {
@@ -219,7 +221,15 @@ export async function saveMidtransAccount(db: Kysely<DB>, actor: Actor, input: M
         .execute();
     }
     // A store paid first must still have a method the gateway (or, when switched off, the demo) can take.
-    await checkMerchantCoverage(trx, actor.merchantId);
+    // The methods are switched on in the section below the account, so the message says to go there first.
+    try {
+      await checkMerchantCoverage(trx, actor.merchantId);
+    } catch (error) {
+      if (!(error instanceof PaymentConfigError)) throw error;
+      throw new PaymentConfigError(
+        `Akun Midtrans belum disimpan. ${error.message} Aktifkan minimal satu metode yang bisa diproses Midtrans (misalnya QRIS) di bagian Metode untuk semua toko, lalu simpan akun Midtrans lagi.`,
+      );
+    }
     const after = await getGatewayAccount(trx, actor.merchantId);
     // The audit log never holds the key, only which one (its last four characters).
     await audit(trx, actor, "integrations", integrationId, before, after);

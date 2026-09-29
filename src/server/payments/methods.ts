@@ -5,7 +5,7 @@ import { audit, type Actor } from "@/server/menu/service";
 import { PRICE_MAX_RUPIAH } from "@/server/menu/validation";
 import { accessibleStoreIds, lockStore } from "@/server/stores/access";
 import { OWN_CHANNELS, getStoreChannels, type OwnChannel } from "@/server/stores/config";
-import { gatewayCanTake } from "./providers";
+import { gatewayCanTake, isGatewayOn } from "./providers";
 
 /**
  * Which payment methods a merchant offers and, per store, on which channels. Fees and the gateway
@@ -136,21 +136,13 @@ export interface PayFirstRule {
 }
 
 /**
- * With a gateway switched on (and its key saved), only the methods it can take pay an order paid first,
- * as on the guest page; without one, the demo takes any QRIS, e-wallet or virtual account method.
+ * With a gateway on (isGatewayOn: switched on, key saved and decryptable), only the methods it can take
+ * pay an order paid first, as on the guest page and at checkout; without one, the demo takes any QRIS,
+ * e-wallet or virtual account method.
  */
 export async function payFirstRule(db: Db, merchantId: string): Promise<PayFirstRule> {
-  const gateway = await db
-    .selectFrom("integrations as i")
-    .innerJoin("integration_providers as p", "p.code", "i.provider_code")
-    .innerJoin("integration_secrets as s", (join) => join.onRef("s.integration_id", "=", "i.id").onRef("s.merchant_id", "=", "i.merchant_id"))
-    .select(["i.provider_code", "p.name"])
-    .where("i.merchant_id", "=", merchantId)
-    .where("i.store_id", "is", null)
-    .where("i.status", "=", "active")
-    .where("p.category", "=", "payment")
-    .executeTakeFirst();
-  if (gateway) return { accepts: (code) => gatewayCanTake(gateway.provider_code, code), gatewayName: gateway.name };
+  const gateway = await isGatewayOn(db, merchantId);
+  if (gateway) return { accepts: (code) => gatewayCanTake(gateway.providerCode, code), gatewayName: gateway.name };
   const types = new Map((await listCatalog(db)).map((m) => [m.code, m.type]));
   return { accepts: (code) => DEMO_ONLINE_TYPES.has(types.get(code) ?? ""), gatewayName: null };
 }

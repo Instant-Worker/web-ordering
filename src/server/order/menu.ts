@@ -5,6 +5,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway } from "@/server/payments/gateway";
+import { payFirstRule } from "@/server/payments/methods";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import type {
@@ -465,10 +466,12 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
 
   const now = new Date();
   // The merchant's own gateway account (ADR-034); without one, checkout for pay-first channels is the demo.
-  const gateway = await getPublicGateway(db, merchant.id);
+  const [gateway, payFirst] = await Promise.all([getPublicGateway(db, merchant.id), payFirstRule(db, merchant.id)]);
   const [menuList, payment, storeState, brand, store, channelRows] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now))),
-    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, gateway ? gateway.canTake : () => true),
+    // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
+    // placement filters); without it the page runs the demo checkout, which never places an order.
+    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
     storeOrderingState(db, entry.storeId, now),
     getBrand(db, merchant.id),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
