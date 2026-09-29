@@ -45,6 +45,12 @@ export function parseMidtransNotification(body: unknown): MidtransNotification {
   };
 }
 
+/** The payment a notification is about, for its rate limit; anything unusable shares one bucket. */
+export function notificationOrderId(body: unknown): string {
+  const orderId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).order_id : undefined;
+  return typeof orderId === "string" && orderId.length > 0 && orderId.length <= 64 ? orderId.toLowerCase() : "invalid";
+}
+
 /** Keys removed before a notification is stored: its signature, and anything that could carry a key or token. */
 const SECRET_KEY = /signature|server_key|authorization|password|token|secret/i;
 
