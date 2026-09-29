@@ -4,6 +4,7 @@ import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { decodeEntryRequest } from "@/server/order/menu";
+import { MEMBER_COOKIE } from "@/server/order/loyalty";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, parseGuestOrderInput, placeGuestOrder } from "@/server/order/place";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
@@ -35,8 +36,8 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   }
   try {
     const input = parseGuestOrderInput(body);
-    const entry = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
-    const result = await placeGuestOrder(db, tenantSlug, entry, input);
+    const jar = await cookies();
+    const result = await placeGuestOrder(db, tenantSlug, decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value), input, new Date(), jar.get(MEMBER_COOKIE)?.value ?? null);
     const { order } = result;
     trackServer(
       "order.order_saved",

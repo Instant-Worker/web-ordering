@@ -48,17 +48,17 @@ async function post<T>(url: string, body: unknown, pick: (json: Record<string, u
   return { ok: true, value: pick(json) };
 }
 
-export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[]) {
+export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[], voucherCode: string | null = null) {
   return post<OrderQuote>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
-    { channel: channelOf[serviceMode], items: cartItems(lines) },
+    { channel: channelOf[serviceMode], items: cartItems(lines), voucherCode: voucherCode ?? undefined },
     (json) => json.quote as OrderQuote,
   );
 }
 
 export function sendOrder(
   merchantSlug: string,
-  input: { idempotencyKey: string; serviceMode: ServiceMode; lines: readonly CartLine[]; customerName: string; customerPhone: string; expectedGrandTotal: number },
+  input: { idempotencyKey: string; serviceMode: ServiceMode; lines: readonly CartLine[]; customerName: string; customerPhone: string; expectedGrandTotal: number; voucherCode?: string | null },
 ) {
   return post<PlacedOrder>(
     `/order/${encodeURIComponent(merchantSlug)}/orders`,
@@ -69,6 +69,7 @@ export function sendOrder(
       customerName: input.customerName.trim() || undefined,
       customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
+      voucherCode: input.voucherCode ?? undefined,
     },
     (json) => json.order as PlacedOrder,
   );

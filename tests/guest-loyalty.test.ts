@@ -1,0 +1,461 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { crmDb, type CrmDb } from "@/server/crm/db";
+import { identifyCustomer } from "@/server/crm/customers";
+import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
+import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
+import { adjustPoints } from "@/server/crm/points";
+import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/program";
+import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
+import { issueVoucher, redeemReward, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
+
+vi.mock("server-only", () => ({}));
+
+const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
+const { GuestLoyaltyError, identifyGuest, loyaltyView, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
+
+/*
+ * Guest loyalty in Servana Order (ADR-035) against PostgreSQL: verification codes, the guest's points
+ * and vouchers, vouchers at checkout and rewards bought with points. Uses the dev seed's Nostro Cafe
+ * (one store, Tebet) and adds a second store to check store scoping.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const SLUG = "nostro-cafe";
+// Saturday 12:00 in Jakarta.
+const NOON = new Date("2026-09-26T12:00:00+07:00");
+const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as const;
+const minutes = (n: number) => new Date(NOON.getTime() + n * 60_000);
+
+let phoneSeq = 100;
+/** A fresh number per test, so rate limits and codes of one test never meet another's. */
+const nextPhone = () => `+62812000${String(phoneSeq++).padStart(4, "0")}`;
+const nextIp = () => `203.0.113.${phoneSeq++ % 250}`;
+
+describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let crm: CrmDb;
+  let otherStore: string;
+  const dish: Record<string, string> = {};
+  const whatsapp = new FakeMessageSender({ channels: ["whatsapp"] });
+
+  const base: VoucherProgramInput = {
+    name: "Potongan 10rb",
+    discountType: "amount",
+    value: 10_000,
+    maxDiscount: null,
+    minSpend: 0,
+    freeDishId: null,
+    storeIds: null,
+    channels: null,
+    sharedCode: null,
+    validDays: 30,
+    startsAt: null,
+    endsAt: null,
+    usageLimit: null,
+    perCustomerLimit: 1,
+    pointsCost: null,
+    minTierRank: 0,
+    isActive: true,
+  };
+
+  const loyaltyError = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof GuestLoyaltyError) return error;
+      throw error;
+    }
+    throw new Error("expected a GuestLoyaltyError");
+  };
+  const orderError = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof GuestOrderError) return error;
+      throw error;
+    }
+    throw new Error("expected a GuestOrderError");
+  };
+
+  /** Signs a number in through the WhatsApp code, as the loyalty sheet does. */
+  async function signIn(phone: string, now = NOON): Promise<string> {
+    const ip = nextIp();
+    const sent = await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip }, whatsapp, now);
+    expect(sent.state).toBe("code_sent");
+    const code = whatsapp.sent.at(-1)!.otp!.code;
+    return (await verifyGuest(db, SLUG, TAKEAWAY, { phone, code, ip }, now)).token;
+  }
+
+  async function member(phone: string, points = 0): Promise<string> {
+    const customerId = (await identifyCustomer(crm, MERCHANT, { phone, name: "Rani Putri" }, NOON))!.customerId;
+    if (points) await adjustPoints(crm, { merchantId: MERCHANT, customerId, points, note: "Saldo awal", membershipId: randomUUID(), now: minutes(-60) });
+    return customerId;
+  }
+
+  async function personalVoucher(customerId: string, input: Partial<VoucherProgramInput> = {}) {
+    const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, ...input });
+    const voucher = await db.transaction().execute((trx) => issueVoucher(crmDb(trx) as never, { merchantId: MERCHANT, programId, customerId, reason: "manual", now: minutes(-30) }));
+    return { programId, code: voucher.code };
+  }
+
+  const order = (items: { dish: string; qty?: number }[], expectedGrandTotal: number, extra: { key?: string; voucherCode?: string | null } = {}) =>
+    parseGuestOrderInput({
+      idempotencyKey: extra.key ?? randomUUID(),
+      channel: "takeaway",
+      items: items.map((item) => ({ dishId: dish[item.dish], qty: item.qty ?? 1, note: null, options: [] })),
+      expectedGrandTotal,
+      voucherCode: extra.voucherCode ?? undefined,
+    });
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 8 }) }) });
+    crm = crmDb(db);
+
+    const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Kopi", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
+    for (const [index, [name, price]] of ([["Kopi Susu", 25_000], ["Croissant", 30_000]] as const).entries()) {
+      dish[name] = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, base_price: price }).returning("id").executeTakeFirstOrThrow()).id;
+      await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: dish[name], sort_order: index }).execute();
+    }
+    await db
+      .insertInto("store_hours")
+      .values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" })))
+      .execute();
+    await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter" }).where("store_id", "=", STORE).execute();
+    otherStore = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "BLM", name: "Nostro Cafe Blok M" }).returning("id").executeTakeFirstOrThrow()).id;
+    await ensureProgram(crm, MERCHANT);
+  });
+
+  beforeEach(async () => {
+    whatsapp.sent.length = 0;
+    await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: true });
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  describe("verification codes", () => {
+    it("stores only a salted hash of the code, and the right code works once", async () => {
+      const phone = nextPhone();
+      const otp = await createOtp(crm, { merchantId: MERCHANT, phone, now: NOON, code: "123456" });
+      await recordOtpSend(crm, MERCHANT, otp.id, { ok: true, providerMessageId: "fake-1" }, NOON);
+      const row = await db.selectFrom("crm_phone_otps").selectAll().where("id", "=", otp.id).executeTakeFirstOrThrow();
+      expect(row.code_hash).toBe(hashOtp(otp.id, phone, "123456"));
+      expect(row.code_hash).not.toContain("123456");
+      // The same code for another number, or another row, hashes differently.
+      expect(hashOtp(otp.id, nextPhone(), "123456")).not.toBe(row.code_hash);
+      expect(hashOtp(randomUUID(), phone, "123456")).not.toBe(row.code_hash);
+
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "654321", now: minutes(1) })).toEqual({ ok: false, reason: "wrong", attemptsLeft: OTP_MAX_ATTEMPTS - 1 });
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "123456", now: minutes(1) })).toEqual({ ok: true });
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "123456", now: minutes(1) })).toEqual({ ok: false, reason: "no_code" });
+    });
+
+    it("expires after five minutes", async () => {
+      const phone = nextPhone();
+      const otp = await createOtp(crm, { merchantId: MERCHANT, phone, now: NOON, code: "222222" });
+      await recordOtpSend(crm, MERCHANT, otp.id, { ok: true, providerMessageId: "fake-2" }, NOON);
+      expect(otp.expiresAt).toEqual(minutes(5));
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "222222", now: minutes(5) })).toEqual({ ok: false, reason: "expired" });
+    });
+
+    it("stops working after five wrong codes, even for the right one", async () => {
+      const phone = nextPhone();
+      const otp = await createOtp(crm, { merchantId: MERCHANT, phone, now: NOON, code: "333333" });
+      await recordOtpSend(crm, MERCHANT, otp.id, { ok: true, providerMessageId: "fake-3" }, NOON);
+      for (let i = 1; i < OTP_MAX_ATTEMPTS; i++) {
+        expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "000000", now: minutes(1) })).toMatchObject({ reason: "wrong", attemptsLeft: OTP_MAX_ATTEMPTS - i });
+      }
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "000000", now: minutes(1) })).toEqual({ ok: false, reason: "too_many" });
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "333333", now: minutes(1) })).toEqual({ ok: false, reason: "too_many" });
+    });
+
+    it("accepts only the latest code, and never one that was not sent", async () => {
+      const phone = nextPhone();
+      const first = await createOtp(crm, { merchantId: MERCHANT, phone, now: NOON, code: "444444" });
+      await recordOtpSend(crm, MERCHANT, first.id, { ok: true, providerMessageId: "fake-4" }, NOON);
+      const second = await createOtp(crm, { merchantId: MERCHANT, phone, now: minutes(1), code: "555555" });
+      await recordOtpSend(crm, MERCHANT, second.id, { ok: true, providerMessageId: "fake-5" }, minutes(1));
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "444444", now: minutes(2) })).toMatchObject({ ok: false, reason: "wrong" });
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "555555", now: minutes(2) })).toEqual({ ok: true });
+
+      const unsent = await createOtp(crm, { merchantId: MERCHANT, phone, now: minutes(3), code: "666666" });
+      await recordOtpSend(crm, MERCHANT, unsent.id, { ok: false, error: "provider down" }, minutes(3));
+      expect(await verifyOtp(crm, { merchantId: MERCHANT, phone, code: "666666", now: minutes(3) })).toEqual({ ok: false, reason: "no_code" });
+    });
+
+    it("sends the code by WhatsApp and signs the guest in with a verified number", async () => {
+      const phone = nextPhone();
+      const ip = nextIp();
+      const sent = await identifyGuest(db, SLUG, TAKEAWAY, { phone: `0${phone.slice(3)}`, ip }, whatsapp, NOON);
+      expect(sent).toMatchObject({ state: "code_sent", expiresAt: minutes(5) });
+      expect(sent.state === "code_sent" && sent.phone).not.toContain(phone.slice(-7, -3));
+      expect(whatsapp.sent).toHaveLength(1);
+      expect(whatsapp.sent[0]).toMatchObject({ channel: "whatsapp", to: phone });
+      expect(whatsapp.sent[0].otp?.code).toMatch(/^\d{6}$/);
+      const row = await db.selectFrom("crm_phone_otps").select(["sent_at", "provider_message_id"]).where("phone", "=", phone).executeTakeFirstOrThrow();
+      expect(row.sent_at).toEqual(NOON);
+      expect(row.provider_message_id).toBe(`fake-${(await db.selectFrom("crm_phone_otps").select("id").where("phone", "=", phone).executeTakeFirstOrThrow()).id}`);
+
+      const wrong = await loyaltyError(verifyGuest(db, SLUG, TAKEAWAY, { phone, code: whatsapp.sent[0].otp!.code === "000000" ? "111111" : "000000", ip }, NOON));
+      expect(wrong).toMatchObject({ code: "code_wrong", details: { attemptsLeft: 4 } });
+      const session = await verifyGuest(db, SLUG, TAKEAWAY, { phone, code: whatsapp.sent[0].otp!.code, ip }, NOON);
+      const view = await loyaltyView(db, SLUG, TAKEAWAY, session.token, true, NOON);
+      expect(view).toMatchObject({ active: true, requiresVerification: true, session: { verified: true }, member: null });
+      expect(view.session!.phone).not.toBe(phone);
+      const cookieRow = await db.selectFrom("crm_guest_sessions").select("token_hash").where("phone", "=", phone).executeTakeFirstOrThrow();
+      expect(cookieRow.token_hash).not.toBe(session.token);
+    });
+
+    it("limits codes to three per number and twenty per address in fifteen minutes", async () => {
+      const phone = nextPhone();
+      const ip = nextIp();
+      for (let i = 0; i < 3; i++) await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, whatsapp, minutes(10));
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, whatsapp, minutes(10)))).toMatchObject({ code: "rate_limited" });
+      expect(whatsapp.sent).toHaveLength(3);
+      // After the window the number can ask again.
+      await expect(identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, whatsapp, minutes(26))).resolves.toMatchObject({ state: "code_sent" });
+
+      for (let i = 0; i < 20; i++) await identifyGuest(db, SLUG, TAKEAWAY, { phone: nextPhone(), ip }, whatsapp, minutes(30));
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: nextPhone(), ip }, whatsapp, minutes(30)))).toMatchObject({ code: "rate_limited" });
+    });
+
+    it("closes a code the provider could not send and tells the guest", async () => {
+      const phone = nextPhone();
+      const failing: MessageSender = { channels: ["whatsapp"], send: async () => Promise.reject(new ProviderError("Template paused", false)) };
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, failing, NOON))).toMatchObject({ code: "send_failed" });
+      const row = await db.selectFrom("crm_phone_otps").select(["consumed_at", "error"]).where("phone", "=", phone).executeTakeFirstOrThrow();
+      expect(row).toMatchObject({ consumed_at: NOON, error: "Template paused" });
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: nextPhone(), ip: nextIp() }, null, NOON))).toMatchObject({ code: "verification_unavailable" });
+    });
+
+    it("signs in without a code when the programme does not ask for one, without showing the member's name", async () => {
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
+      const phone = nextPhone();
+      await member(phone, 300);
+      const result = await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, null, NOON);
+      expect(result.state).toBe("signed_in");
+      expect(whatsapp.sent).toHaveLength(0);
+      const view = await loyaltyView(db, SLUG, TAKEAWAY, result.state === "signed_in" ? result.token : null, false, NOON);
+      expect(view).toMatchObject({ session: { verified: false }, member: { points: 300, firstName: null } });
+    });
+
+    it("shows nothing to an unverified session once the programme asks for verification", async () => {
+      const phone = nextPhone();
+      await member(phone, 200);
+      const session = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, session.token, true, NOON)).toMatchObject({ session: { verified: false }, member: null });
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, "svg_not-a-real-token", true, NOON)).toMatchObject({ session: null, member: null });
+    });
+  });
+
+  describe("points, tier, vouchers and rewards", () => {
+    it("shows the member's balance, tier, and only the vouchers and rewards that work at this store", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone, 250);
+      const here = await personalVoucher(customerId, { name: "Voucher Tebet", storeIds: [STORE] });
+      await personalVoucher(customerId, { name: "Voucher Blok M", storeIds: [otherStore] });
+      const cheap = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah 100 poin", pointsCost: 100 });
+      await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah 900 poin", pointsCost: 900 });
+      await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah Blok M", pointsCost: 50, storeIds: [otherStore] });
+      await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah Gold", pointsCost: 50, minTierRank: 2 });
+
+      const summary = await guestLoyalty(crm, { merchantId: MERCHANT, storeId: STORE, phone, now: NOON });
+      expect(summary).toMatchObject({ active: true, requiresVerification: true });
+      expect(summary.member).toMatchObject({ firstName: "Rani", points: 250, pointsValue: 25_000, tier: { name: "Member", rank: 0 }, nextTier: { name: "Silver", remainingSpend: 1_000_000 } });
+      expect(summary.member!.nextExpiry?.points).toBe(250);
+      expect(summary.member!.vouchers.map((v) => v.code)).toEqual([here.code]);
+      const rewards = Object.fromEntries(summary.member!.rewards.map((r) => [r.name, r.affordable]));
+      expect(rewards).toEqual({ "Hadiah 100 poin": true, "Hadiah 900 poin": false });
+      expect(summary.member!.rewards.find((r) => r.programId === cheap)?.pointsCost).toBe(100);
+
+      // Other merchants' members are not found by the same number.
+      const otherMerchant = (await db.insertInto("merchants").values({ name: "Kopi Lain", slug: "kopi-lain" }).returning("id").executeTakeFirstOrThrow()).id;
+      expect((await guestLoyalty(crm, { merchantId: otherMerchant, storeId: STORE, phone, now: NOON })).member).toBeNull();
+    });
+
+    it("buys a reward once per tap, however often the tap is repeated", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone, 250);
+      const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah 100", pointsCost: 100, perCustomerLimit: 5 });
+      const token = await signIn(phone);
+      const key = randomUUID();
+      const ip = nextIp();
+      const [a, b] = await Promise.all([
+        redeemGuestReward(db, SLUG, TAKEAWAY, token, { programId, idempotencyKey: key, ip }, NOON),
+        redeemGuestReward(db, SLUG, TAKEAWAY, token, { programId, idempotencyKey: key, ip }, NOON),
+      ]);
+      expect(a.code).toBe(b.code);
+      expect([a.duplicate, b.duplicate].sort()).toEqual([false, true]);
+      const view = await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON);
+      expect(view.member?.points).toBe(150);
+      expect(await db.selectFrom("crm_vouchers").select("id").where("customer_id", "=", customerId).where("reason", "=", "reward").execute()).toHaveLength(1);
+      // A new tap buys another one.
+      await redeemGuestReward(db, SLUG, TAKEAWAY, token, { programId, idempotencyKey: randomUUID(), ip }, NOON);
+      expect((await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON)).member?.points).toBe(50);
+    });
+
+    it("refuses rewards for other stores, unverified sessions and missing sessions", async () => {
+      const phone = nextPhone();
+      await member(phone, 500);
+      const elsewhere = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah Blok M saja", pointsCost: 50, storeIds: [otherStore] });
+      const token = await signIn(phone);
+      expect(await loyaltyError(redeemGuestReward(db, SLUG, TAKEAWAY, token, { programId: elsewhere, idempotencyKey: randomUUID(), ip: nextIp() }, NOON))).toMatchObject({
+        code: "reward_refused",
+        details: { reason: "store" },
+      });
+      await expect(redeemReward(crm, { merchantId: MERCHANT, customerId: (await member(phone))!, programId: elsewhere, storeId: STORE, now: NOON })).rejects.toThrow(/toko ini/);
+
+      const anywhere = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah semua toko", pointsCost: 50 });
+      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });
+      expect(await loyaltyError(redeemGuestReward(db, SLUG, TAKEAWAY, unverified.token, { programId: anywhere, idempotencyKey: randomUUID(), ip: nextIp() }, NOON))).toMatchObject({
+        code: "verification_required",
+      });
+      expect(await loyaltyError(redeemGuestReward(db, SLUG, TAKEAWAY, null, { programId: anywhere, idempotencyKey: randomUUID(), ip: nextIp() }, NOON))).toMatchObject({ code: "not_signed_in" });
+    });
+  });
+
+  describe("vouchers at checkout", () => {
+    it("prices the voucher on the server, keeps it on the order and spends it at once for pay at counter", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId, { name: "Potongan 10rb" });
+      const token = await signIn(phone);
+
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Kopi Susu", qty: 2 }], 0).items, voucherCode: code.toLowerCase() }, NOON, token);
+      expect(quote).toMatchObject({ subtotal: 50_000, discount: { code, name: "Potongan 10rb", amount: 10_000 }, voucherError: null, grandTotal: 40_000 });
+
+      const placed = await placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu", qty: 2 }], 40_000, { voucherCode: code }), NOON, token);
+      expect(placed.created).toBe(true);
+      expect(placed.order).toMatchObject({ subtotal: 50_000, discountTotal: 10_000, grandTotal: 40_000, discounts: [{ name: "Potongan 10rb", code, amount: 10_000 }] });
+      const saved = await db.selectFrom("orders").select(["customer_phone", "discount_total"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+      expect(saved).toMatchObject({ customer_phone: phone });
+      const redemption = await db
+        .selectFrom("order_discounts as d")
+        .innerJoin("crm_voucher_redemptions as r", "r.id", "d.crm_voucher_redemption_id")
+        .select(["r.status", "r.discount_amount", "r.merchant_id", "r.customer_id"])
+        .where("d.order_id", "=", placed.order.id)
+        .executeTakeFirstOrThrow();
+      expect(redemption).toMatchObject({ status: "committed", merchant_id: MERCHANT, customer_id: customerId });
+      expect(Number(redemption.discount_amount)).toBe(10_000);
+      expect((await db.selectFrom("crm_vouchers").select("status").where("code", "=", code).executeTakeFirstOrThrow()).status).toBe("used");
+
+      // Used once: the next quote shows why it no longer applies, and an order with it is refused.
+      const again = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Kopi Susu" }], 0).items, voucherCode: code }, NOON, token);
+      expect(again).toMatchObject({ discount: null, grandTotal: 25_000 });
+      expect(again.voucherError).not.toBeNull();
+      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu" }], 25_000, { voucherCode: code }), NOON, token))).toMatchObject({ code: "voucher_unavailable" });
+    });
+
+    it("needs a signed-in, verified number", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId);
+      const items = order([{ dish: "Croissant" }], 0).items;
+      expect((await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: code }, NOON, null)).voucherError).toMatchObject({ code: "member_required" });
+      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });
+      expect((await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: code }, NOON, unverified.token)).voucherError).toMatchObject({ code: "verification_required" });
+      // Someone else's personal voucher does not work for a signed-in stranger.
+      const stranger = await signIn(nextPhone());
+      const refused = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: code }, NOON, stranger);
+      expect(refused.discount).toBeNull();
+      expect(refused.voucherError).not.toBeNull();
+    });
+
+    it("refuses a voucher meant for another store", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId, { storeIds: [otherStore] });
+      const token = await signIn(phone);
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Croissant" }], 0).items, voucherCode: code }, NOON, token);
+      expect(quote).toMatchObject({ discount: null, grandTotal: 30_000 });
+      expect(quote.voucherError).not.toBeNull();
+      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 30_000, { voucherCode: code }), NOON, token))).toMatchObject({ code: "voucher_unavailable" });
+      expect(await db.selectFrom("crm_voucher_redemptions").select("id").where("customer_id", "=", customerId).execute()).toHaveLength(0);
+    });
+
+    it("places one order and holds the voucher once when the same checkout is sent twice at once", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId);
+      const token = await signIn(phone);
+      const input = order([{ dish: "Croissant" }], 20_000, { voucherCode: code });
+      const results = await Promise.all([placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, token), placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, token)]);
+      expect(results[0].order.id).toBe(results[1].order.id);
+      expect(results.map((r) => r.created).sort()).toEqual([false, true]);
+      expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute()).toHaveLength(1);
+      expect(await db.selectFrom("crm_voucher_redemptions").select("id").where("customer_id", "=", customerId).execute()).toHaveLength(1);
+      expect(await db.selectFrom("order_discounts").select("id").where("order_id", "=", results[0].order.id).execute()).toHaveLength(1);
+    });
+
+    it("lets only one of two members take the last use of a shared code", async () => {
+      await db.updateTable("crm_voucher_programs").set({ is_active: false }).where("shared_code", "=", "KOPIHEMAT").execute();
+      await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Kopi hemat", sharedCode: "KOPIHEMAT", usageLimit: 1 });
+      const phones = [nextPhone(), nextPhone()];
+      const tokens = [await signIn(phones[0]), await signIn(phones[1])];
+      const outcomes = await Promise.allSettled(
+        tokens.map((token) => placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 20_000, { voucherCode: "KOPIHEMAT" }), NOON, token)),
+      );
+      const placed = outcomes.filter((o) => o.status === "fulfilled");
+      const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === "rejected");
+      expect(placed).toHaveLength(1);
+      expect(refused).toHaveLength(1);
+      expect(refused[0].reason).toBeInstanceOf(GuestOrderError);
+      expect(refused[0].reason.code).toBe("voucher_unavailable");
+      // The member made on the first order owns the redemption.
+      expect(await db.selectFrom("crm_voucher_redemptions as r").innerJoin("crm_voucher_programs as p", "p.id", "r.program_id").select("r.id").where("p.shared_code", "=", "KOPIHEMAT").execute()).toHaveLength(1);
+      // The refused order left nothing behind.
+      expect(await db.selectFrom("orders").select("id").where("customer_phone", "in", phones).execute()).toHaveLength(1);
+    });
+  });
+
+  describe("message queue with providers", () => {
+    it("sends only the channels the sender has, and keeps the provider log; a final refusal fails at once", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const waTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
+      const mailTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo email", channel: "email", purpose: "transactional", subject: "Halo", body: "Halo {{nama}}", providerTemplateName: null });
+      const insert = (templateId: string, channel: string, to: string) =>
+        db
+          .insertInto("crm_messages")
+          .values({ merchant_id: MERCHANT, customer_id: customerId, template_id: templateId, channel, purpose: "transactional", dedupe_key: randomUUID(), to_address: to, body: "Halo Rani", send_after: NOON })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+      const wa = await insert(waTemplate, "whatsapp", phone);
+      const mail = await insert(mailTemplate, "email", "rani@contoh.test");
+
+      const log = { provider: "resend", request: { method: "POST", url: "https://api.resend.com/emails", headers: { authorization: "[redacted]" }, body: {} }, response: { status: 422, body: { message: "bad" } }, at: NOON.toISOString() };
+      const emailOnly: MessageSender = { channels: ["email"], send: async () => Promise.reject(new ProviderError("Email provider refused the message: bad", false, log, 422)) };
+      expect(await dispatchDueMessages(crm, emailOnly, minutes(1))).toEqual({ sent: 0, failed: 1 });
+      const failed = await db.selectFrom("crm_messages").select(["status", "attempts", "provider_log"]).where("id", "=", mail.id).executeTakeFirstOrThrow();
+      expect(failed).toMatchObject({ status: "failed", attempts: 1, provider_log: log });
+      expect((await db.selectFrom("crm_messages").select("status").where("id", "=", wa.id).executeTakeFirstOrThrow()).status).toBe("queued");
+
+      const sentLog = { ...log, provider: "whatsapp_cloud", response: { status: 200, body: { messages: [{ id: "wamid.9" }] } } };
+      const waOnly: MessageSender = { channels: ["whatsapp"], send: async () => ({ providerMessageId: "wamid.9", log: sentLog }) };
+      expect(await dispatchDueMessages(crm, waOnly, minutes(2))).toEqual({ sent: 1, failed: 0 });
+      expect(await db.selectFrom("crm_messages").select(["status", "provider_message_id", "provider_log"]).where("id", "=", wa.id).executeTakeFirstOrThrow()).toMatchObject({
+        status: "sent",
+        provider_message_id: "wamid.9",
+        provider_log: sentLog,
+      });
+    });
+  });
+});

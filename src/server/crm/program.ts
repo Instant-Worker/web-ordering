@@ -57,6 +57,27 @@ function toProgram(row: ProgramRow): Program {
   };
 }
 
+/** The column defaults of crm_programs (migration 0020), for a merchant whose programme was never saved. */
+export const PROGRAM_DEFAULTS: Omit<Program, "merchantId"> = {
+  isActive: true,
+  spendPerPoint: 10_000,
+  pointValue: 100,
+  pointsExpiryMonths: 12,
+  minRedeemPoints: 100,
+  maxRedeemPercent: 50,
+  redeemRequiresVerified: true,
+  tierWindowMonths: 12,
+};
+
+/**
+ * The merchant's programme without creating it: the defaults when it was never saved. For guest pages,
+ * which must not write a programme for every merchant whose menu is opened.
+ */
+export async function readProgram(db: CrmConn, merchantId: string): Promise<Program> {
+  const row = await db.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).executeTakeFirst();
+  return row ? toProgram(row) : { merchantId, ...PROGRAM_DEFAULTS };
+}
+
 /**
  * The merchant's programme, created with defaults and three tiers the first time CRM needs it, so a
  * new merchant's first order already earns points.

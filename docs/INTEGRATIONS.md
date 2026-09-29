@@ -71,6 +71,29 @@ Midtrans is the selected launch payment provider. Snap is the recommended first 
 
 The provider-neutral payment contract allows another merchant to use Xendit or another Bank Indonesia-compatible gateway. Adding a provider must be a new integration adapter plus merchant configuration, not a fork of checkout or ordering logic.
 
+## CRM messages: WhatsApp and email (ADR-035)
+
+CRM campaigns, automations and guest verification codes go through the sender interface in `src/server/crm/sender.ts`. Each provider is an adapter that calls the provider's HTTP API with `fetch` through an injectable transport; no provider SDK is installed.
+
+### Assumptions to confirm with the merchant
+
+- ASSUMPTION: WhatsApp messages use Meta's WhatsApp Cloud API (`POST /{version}/{phone-number-id}/messages`, bearer token). The merchant's WhatsApp Business account, number ID, token and template approvals are not known yet. A BSP (a WhatsApp Business Solution Provider) would be a new adapter behind the same interface.
+- ASSUMPTION: CRM templates are sent as approved Meta templates with named parameters matching the CRM template variables. A template without an approved Meta name is sent as plain text, which Meta accepts only inside the 24-hour customer service window.
+- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, live WhatsApp sends no codes and a programme that asks for verification shows guests "ask the cashier".
+- ASSUMPTION: email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID). The sending domain must be verified in Resend.
+
+### Behaviour without credentials
+
+| Setting | Development and tests | Production |
+| --- | --- | --- |
+| Channel credentials set | Real adapter | Real adapter |
+| No credentials | Fake sender: marks messages sent and prints verification codes to the server log | Messages stay queued; guests cannot verify their number |
+| `CRM_MESSAGE_SENDER=off` | Messages stay queued | Messages stay queued |
+
+### What is kept
+
+Each send stores the request and the provider's answer in `crm_messages.provider_log` (and `crm_phone_otps.provider_log` for codes), with the access token, API key and the verification code replaced by `[redacted]`. Provider errors with status 408, 409, 429 or 5xx, and network failures, are retried by the message queue; other refusals fail the message at once.
+
 ## Sources consulted
 
 - [ESB developer portal](https://developers.esb.co.id/) describes ESB OMS and ESB Order capabilities, but does not provide Nostro's contract.

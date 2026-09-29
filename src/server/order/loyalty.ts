@@ -1,0 +1,261 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import { normalizePhone } from "@/lib/contact";
+import type { DB } from "@/server/db/types";
+import { maskPhone } from "@/server/crm/contact";
+import { crmDb } from "@/server/crm/db";
+import { CrmError } from "@/server/crm/errors";
+import {
+  createOtp,
+  endGuestSession,
+  guestLoyalty,
+  memberIdForPhone,
+  readGuestSession,
+  recordOtpSend,
+  startGuestSession,
+  verifyOtp,
+  type GuestLoyalty,
+  type GuestSession,
+} from "@/server/crm/guest";
+import { readProgram } from "@/server/crm/program";
+import { ProviderError, type MessageSender } from "@/server/crm/sender";
+import { redeemReward } from "@/server/crm/vouchers";
+import { consumeRate } from "@/server/limits";
+import type { EntryRequest } from "./menu";
+import { findEntry, findMerchant, GuestOrderError } from "./place";
+
+/*
+ * Guest loyalty in Servana Order (ADR-035): the ordering side of CRM's guest functions. It resolves the
+ * merchant and store from the link the guest scanned, applies the rate limits, and keeps the guest
+ * session in a cookie. CRM decides everything about points, vouchers and codes.
+ */
+
+/** Cookie with the guest session token, scoped to one merchant's pages like the entry cookie. */
+export const MEMBER_COOKIE = "servana_member";
+
+export type GuestLoyaltyErrorCode =
+  | "invalid_input"
+  | "not_found"
+  | "program_inactive"
+  | "verification_unavailable"
+  | "verification_required"
+  | "not_signed_in"
+  | "code_wrong"
+  | "code_expired"
+  | "code_too_many"
+  | "send_failed"
+  | "reward_refused"
+  | "rate_limited";
+
+const STATUS: Record<GuestLoyaltyErrorCode, number> = {
+  invalid_input: 400,
+  not_found: 404,
+  program_inactive: 409,
+  verification_unavailable: 409,
+  verification_required: 403,
+  not_signed_in: 401,
+  code_wrong: 422,
+  code_expired: 410,
+  code_too_many: 429,
+  send_failed: 502,
+  reward_refused: 409,
+  rate_limited: 429,
+};
+
+export class GuestLoyaltyError extends Error {
+  constructor(
+    readonly code: GuestLoyaltyErrorCode,
+    message: string,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "GuestLoyaltyError";
+  }
+
+  get status(): number {
+    return STATUS[this.code];
+  }
+}
+
+/** What the loyalty sheet shows. `member` is null until the guest is signed in, or when the number has no member yet. */
+export interface GuestLoyaltyView {
+  active: boolean;
+  requiresVerification: boolean;
+  /** Whether a code can be sent right now (a WhatsApp sender is set up). */
+  verificationAvailable: boolean;
+  session: { phone: string; verified: boolean } | null;
+  member: GuestLoyalty["member"];
+}
+
+async function place(db: Kysely<DB>, merchantSlug: string, entryRequest: EntryRequest) {
+  try {
+    const merchant = await findMerchant(db, merchantSlug);
+    const entry = await findEntry(db, merchant.id, entryRequest);
+    return { merchantId: merchant.id, storeId: entry.storeId };
+  } catch (error) {
+    if (error instanceof GuestOrderError) throw new GuestLoyaltyError("not_found", error.message);
+    throw error;
+  }
+}
+
+function phoneOf(value: unknown): string {
+  const phone = typeof value === "string" && value.length <= 20 ? normalizePhone(value) : null;
+  if (!phone) throw new GuestLoyaltyError("invalid_input", "Nomor HP belum benar.", { field: "phone" });
+  return phone;
+}
+
+async function limit(db: Kysely<DB>, kind: Parameters<typeof consumeRate>[1], subject: string, now: Date, message: string) {
+  if (!(await consumeRate(db, kind, subject, undefined, now))) throw new GuestLoyaltyError("rate_limited", message);
+}
+
+/**
+ * The loyalty sheet for this browser. A session of a programme that now asks for verification, made
+ * before it did, shows nothing until the number is verified.
+ */
+export async function loyaltyView(
+  db: Kysely<DB>,
+  merchantSlug: string,
+  entryRequest: EntryRequest,
+  token: string | null | undefined,
+  verificationAvailable: boolean,
+  now: Date = new Date(),
+): Promise<GuestLoyaltyView> {
+  const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
+  const crm = crmDb(db);
+  const program = await readProgram(crm, merchantId);
+  const session = await readGuestSession(crm, merchantId, token, now);
+  const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified, verificationAvailable };
+  if (!session) return { ...base, session: null, member: null };
+  const view = { phone: maskPhone(session.phone), verified: session.verified };
+  if (program.redeemRequiresVerified && !session.verified) return { ...base, session: view, member: null };
+  const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now });
+  // Anyone can type a number when the programme does not ask for a code, so the member's name is
+  // shown only to a verified number.
+  const member = loyalty.member && !session.verified ? { ...loyalty.member, firstName: null } : loyalty.member;
+  return { ...base, session: view, member };
+}
+
+export type IdentifyResult = { state: "code_sent"; phone: string; expiresAt: Date } | { state: "signed_in"; token: string; expiresAt: Date };
+
+/**
+ * A guest types their number. When the programme asks for verification a code goes out by WhatsApp;
+ * otherwise the guest is signed in with the number as typed.
+ */
+export async function identifyGuest(
+  db: Kysely<DB>,
+  merchantSlug: string,
+  entryRequest: EntryRequest,
+  input: { phone: unknown; ip: string },
+  sender: MessageSender | null,
+  now: Date = new Date(),
+): Promise<IdentifyResult> {
+  const phone = phoneOf(input.phone);
+  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  const crm = crmDb(db);
+  const program = await readProgram(crm, merchantId);
+  if (!program.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
+  await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
+  if (!program.redeemRequiresVerified) {
+    const session = await startGuestSession(crm, { merchantId, phone, verified: false, now });
+    return { state: "signed_in", ...session };
+  }
+  if (!sender?.channels.includes("whatsapp")) {
+    throw new GuestLoyaltyError("verification_unavailable", "Verifikasi nomor belum tersedia. Tanyakan poin ke kasir.");
+  }
+  await limit(db, "otp_send_ip", input.ip, now, "Terlalu banyak permintaan kode dari jaringan ini. Coba lagi sebentar lagi.");
+  await limit(db, "otp_send_phone", `${merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali. Tunggu 15 menit lalu minta lagi.");
+  const otp = await createOtp(crm, { merchantId, phone, now });
+  try {
+    const result = await sender.send({
+      id: otp.id,
+      channel: "whatsapp",
+      to: phone,
+      subject: null,
+      body: "Kode verifikasi nomor HP",
+      providerTemplateName: null,
+      otp: { code: otp.code },
+    });
+    await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "send failed";
+    await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
+    console.error(`verification code for merchant ${merchantId} was not sent`, reason);
+    throw new GuestLoyaltyError("send_failed", "Kode belum terkirim ke WhatsApp. Coba lagi sebentar lagi.");
+  }
+  return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt };
+}
+
+/** Checks the code and signs the guest in with a verified number. */
+export async function verifyGuest(
+  db: Kysely<DB>,
+  merchantSlug: string,
+  entryRequest: EntryRequest,
+  input: { phone: unknown; code: unknown; ip: string },
+  now: Date = new Date(),
+): Promise<{ token: string; expiresAt: Date }> {
+  const phone = phoneOf(input.phone);
+  const code = typeof input.code === "string" ? input.code.trim() : "";
+  if (!/^\d{6}$/.test(code)) throw new GuestLoyaltyError("invalid_input", "Kode terdiri dari 6 angka.", { field: "code" });
+  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  await limit(db, "otp_verify_ip", input.ip, now, "Terlalu banyak percobaan dari jaringan ini. Coba lagi sebentar lagi.");
+  const crm = crmDb(db);
+  const check = await verifyOtp(crm, { merchantId, phone, code, now });
+  if (!check.ok) {
+    if (check.reason === "wrong") {
+      throw new GuestLoyaltyError("code_wrong", "Kodenya belum cocok.", { attemptsLeft: check.attemptsLeft });
+    }
+    if (check.reason === "too_many") throw new GuestLoyaltyError("code_too_many", "Terlalu banyak kode salah. Minta kode baru.");
+    throw new GuestLoyaltyError("code_expired", "Kodenya sudah tidak berlaku. Minta kode baru.");
+  }
+  return startGuestSession(crm, { merchantId, phone, verified: true, now });
+}
+
+/** Buys a reward with points for the signed-in member, at the store of the entry link. */
+export async function redeemGuestReward(
+  db: Kysely<DB>,
+  merchantSlug: string,
+  entryRequest: EntryRequest,
+  token: string | null | undefined,
+  input: { programId: unknown; idempotencyKey: unknown; ip: string },
+  now: Date = new Date(),
+): Promise<{ code: string; pointsSpent: number; expiresAt: Date; duplicate: boolean }> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (typeof input.programId !== "string" || !uuid.test(input.programId)) throw new GuestLoyaltyError("invalid_input", "Hadiah tidak ditemukan.", { field: "programId" });
+  if (typeof input.idempotencyKey !== "string" || !uuid.test(input.idempotencyKey)) {
+    throw new GuestLoyaltyError("invalid_input", "Permintaan tidak valid.", { field: "idempotencyKey" });
+  }
+  const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
+  await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
+  const crm = crmDb(db);
+  const session = await requireSession(crm, merchantId, token, now);
+  const customerId = await memberIdForPhone(crm, merchantId, session.phone);
+  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  try {
+    const reward = await redeemReward(crm, { merchantId, customerId, programId: input.programId, storeId, idempotencyKey: input.idempotencyKey, now });
+    return { code: reward.code, pointsSpent: reward.pointsSpent, expiresAt: reward.expiresAt, duplicate: reward.duplicate };
+  } catch (error) {
+    if (error instanceof CrmError) throw new GuestLoyaltyError("reward_refused", error.message, { reason: error.code });
+    throw error;
+  }
+}
+
+/**
+ * The live session, verified when the programme asks for it. An unverified session is not enough to
+ * spend points or vouchers even when the number was verified before by someone else's browser.
+ */
+async function requireSession(crm: ReturnType<typeof crmDb>, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestSession> {
+  const session = await readGuestSession(crm, merchantId, token, now);
+  if (!session) throw new GuestLoyaltyError("not_signed_in", "Masuk dengan nomor HP dulu.");
+  const program = await readProgram(crm, merchantId);
+  if (program.redeemRequiresVerified && !session.verified) throw new GuestLoyaltyError("verification_required", "Verifikasi nomor HP dulu.");
+  return session;
+}
+
+/** Signs the browser out. */
+export async function signOutGuest(db: Kysely<DB>, merchantSlug: string, token: string | null | undefined, now: Date = new Date()): Promise<void> {
+  const merchant = await findMerchant(db, merchantSlug).catch((error: unknown) => {
+    if (error instanceof GuestOrderError) return null;
+    throw error;
+  });
+  if (merchant) await endGuestSession(crmDb(db), merchant.id, token, now);
+}

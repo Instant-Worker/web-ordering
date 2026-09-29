@@ -1,0 +1,101 @@
+/**
+ * The door between CRM and the WhatsApp and email providers. CRM decides what to send and records it;
+ * a MessageSender delivers it. Real adapters live in ./providers, the fake here serves tests and
+ * development (ADR-035).
+ */
+
+export type MessageChannel = "whatsapp" | "email";
+
+export interface OutgoingMessage {
+  /** The crm_messages id, or the crm_phone_otps id for a code. Sent to the provider as the idempotency key where it takes one. */
+  id: string;
+  channel: MessageChannel;
+  /** E.164 phone for WhatsApp, lowercased address for email. */
+  to: string;
+  subject: string | null;
+  body: string;
+  /** The template name registered with Meta, when the CRM template has one. */
+  providerTemplateName: string | null;
+  /** The values the template's {{variables}} were filled with, for a provider template's parameters. */
+  variables?: Readonly<Record<string, string>> | null;
+  /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
+  otp?: { code: string } | null;
+}
+
+/** A provider call as it is kept for audit: secrets and codes already replaced. */
+export interface ProviderLog {
+  provider: string;
+  request: { method: string; url: string; headers: Record<string, string>; body: unknown };
+  response: { status: number; body: unknown } | null;
+  error?: string;
+  at: string;
+}
+
+export interface SendResult {
+  providerMessageId: string;
+  /** Provider charge in rupiah, when the provider reports it. */
+  cost?: number;
+  log?: ProviderLog;
+}
+
+/** The only door to WhatsApp and email providers. A real adapter implements this; CRM never calls a provider itself. */
+export interface MessageSender {
+  /** The channels this sender delivers. Messages of other channels stay queued. */
+  readonly channels: readonly MessageChannel[];
+  send(message: OutgoingMessage): Promise<SendResult>;
+}
+
+/**
+ * A provider refused or could not be reached. `retryable` is false when sending the same request again
+ * cannot help (a bad number, a rejected template, wrong credentials), so the message fails at once.
+ */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly log?: ProviderLog,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "ProviderError";
+  }
+}
+
+/** Records messages in memory. Used in tests, and in development when no provider is configured. */
+export class FakeMessageSender implements MessageSender {
+  readonly channels: readonly MessageChannel[];
+  readonly sent: OutgoingMessage[] = [];
+  failNext = 0;
+  private readonly logCodes: boolean;
+
+  constructor(options: { channels?: readonly MessageChannel[]; logCodes?: boolean } = {}) {
+    this.channels = options.channels ?? ["whatsapp", "email"];
+    this.logCodes = options.logCodes ?? false;
+  }
+
+  async send(message: OutgoingMessage): Promise<SendResult> {
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error("Fake provider refused the message");
+    }
+    this.sent.push(message);
+    // In development there is no phone to receive the code, so the fake prints it for the developer.
+    if (message.otp && this.logCodes) console.info(`[fake whatsapp] verification code for ${message.to}: ${message.otp.code}`);
+    return { providerMessageId: `fake-${message.id}`, cost: message.channel === "whatsapp" ? 350 : 0 };
+  }
+}
+
+/** Sends each message through the sender configured for its channel. */
+export class ChannelSender implements MessageSender {
+  readonly channels: readonly MessageChannel[];
+
+  constructor(private readonly byChannel: Partial<Record<MessageChannel, MessageSender>>) {
+    this.channels = (Object.keys(byChannel) as MessageChannel[]).filter((channel) => byChannel[channel]);
+  }
+
+  send(message: OutgoingMessage): Promise<SendResult> {
+    const sender = this.byChannel[message.channel];
+    if (!sender) return Promise.reject(new ProviderError(`No sender for ${message.channel}`, false));
+    return sender.send(message);
+  }
+}

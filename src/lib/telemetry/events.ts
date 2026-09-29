@@ -90,6 +90,11 @@ export type EventCatalog = {
   /** The server refused the order (closed, sold out, price changed…) or could not be reached. */
   "order.order_failed": { error_code: string };
   "order.success_viewed": { channel: PaymentChannel | null; total_rupiah: number | null; payment_status?: string };
+  /** Guest points (ADR-035). The phone number and codes are never sent. */
+  "order.loyalty_opened": { signed_in: boolean };
+  "order.loyalty_signed_in": { verified: boolean };
+  "order.voucher_chosen": { source: "wallet" | "typed" };
+  "order.reward_redeemed": { points_spent: number };
   // Servana Order (server)
   "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
   "order.order_refused": { merchant_slug: string; error_code: string };
@@ -110,7 +115,7 @@ export type EventCatalog = {
   "studio.sign_up_failed": { reason: "missing" | "invalid" | "rate_limited" | "email_taken" };
   "studio.action_denied": StaffActionProps & { action: StudioAction | CrmAction };
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
-  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
+  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   "studio.invite_accepted": { new_account: boolean };
   /** A platform admin changed something in the platform console (ADR-033). `action` is a platform audit action. */

@@ -1,12 +1,13 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ReceiptText, ShoppingBag, Smartphone, Store, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Building2, CheckCircle2, Copy, QrCode, ReceiptText, ShoppingBag, Smartphone, Store, Ticket, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
+import { memberReady } from "@/lib/ordering/loyalty";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
@@ -89,8 +90,11 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
 /** Orders paid at the counter or on the table's bill: the server prices the cart, the guest sends it, the kitchen gets it. */
 function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
   const router = useMotionRouter();
-  const { tenant, cart, copy, locale, placeOrder, showToast, orderingBlock } = useOrder();
+  const { tenant, cart, copy, locale, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
+  const signedIn = memberReady(loyalty);
+  const [voucherDraft, setVoucherDraft] = useState("");
+  const [voucherDraftError, setVoucherDraftError] = useState(false);
   const [quote, setQuote] = useState<OrderQuote | null>(null);
   const [quoteState, setQuoteState] = useState<"loading" | "ready" | "failed">("loading");
   const [customerName, setCustomerName] = useState("");
@@ -104,7 +108,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
-    const result = await requestQuote(tenant.slug, serviceMode, cart.lines);
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, voucherCode);
     if (result.ok) {
       setQuote(result.value);
       setQuoteState("ready");
@@ -114,7 +118,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [tenant.slug, serviceMode, signature]);
+  }, [tenant.slug, serviceMode, signature, voucherCode]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => void loadQuote());
@@ -130,7 +134,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
   async function submit() {
     if (!quote || sending) return;
     // The same check the server makes, so a typo is fixed here instead of coming back as a failed order.
-    if (customerPhone.trim() && !normalizePhone(customerPhone)) {
+    if (!signedIn && customerPhone.trim() && !normalizePhone(customerPhone)) {
       setPhoneError(true);
       return;
     }
@@ -156,11 +160,33 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
       setPriceChanged(true);
       return;
     }
+    // The voucher was taken or changed since the quote: price again, which shows why.
+    if (result.error.code === "voucher_unavailable") void loadQuote();
     setFailure(result.error);
   }
 
+  function applyVoucher() {
+    const code = voucherDraft.trim().toUpperCase();
+    if (!/^[A-Z0-9-]{3,24}$/.test(code)) {
+      setVoucherDraftError(true);
+      return;
+    }
+    track("order.voucher_chosen", { source: "typed" });
+    setPriceChanged(false);
+    setFailure(null);
+    setVoucherCode(code);
+    setVoucherDraft("");
+  }
+
+  function removeVoucher() {
+    setPriceChanged(false);
+    setFailure(null);
+    setVoucherCode(null);
+  }
+
   const Icon = payment === "bill" ? ReceiptText : Store;
-  const ready = quoteState === "ready" && quote !== null;
+  const voucherRefused = Boolean(voucherCode && quote?.voucherError);
+  const ready = quoteState === "ready" && quote !== null && !voucherRefused;
 
   return (
     <>
@@ -171,6 +197,9 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
           <span>{copy.nameLabel}</span>
           <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={40} autoComplete="given-name" placeholder={copy.namePlaceholder} />
         </label>
+        {signedIn && loyalty?.session ? (
+          <p className="text-field__hint loyalty-sheet__note">{copy.loyalty.phoneFromSession(loyalty.session.phone)}</p>
+        ) : (
         <label className="text-field">
           <span>{copy.phoneLabel}</span>
           <input
@@ -191,13 +220,65 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
             {phoneError ? copy.phoneInvalid : copy.phoneHint}
           </small>
         </label>
+        )}
       </section>
+      {loyalty?.active ? (
+        <section className="checkout-section" aria-labelledby="voucher-heading">
+          <div className="checkout-section__heading"><h2 id="voucher-heading">{copy.loyalty.voucherTitle}</h2></div>
+          {voucherCode ? (
+            <div className="voucher-field">
+              <div className="voucher-applied">
+                <span><Ticket size={17} aria-hidden="true" />{copy.loyalty.voucherApplied(voucherCode)}</span>
+                <button className="icon-button icon-button--plain" type="button" onClick={removeVoucher} aria-label={copy.loyalty.removeVoucher(voucherCode)}><X size={18} aria-hidden="true" /></button>
+              </div>
+              {quote?.voucherError ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{locale === "id" ? quote.voucherError.message : copy.orderError.voucher_unavailable}</p> : null}
+            </div>
+          ) : signedIn ? (
+            <div className="voucher-field">
+              <div className="voucher-field__row">
+                <label className="text-field">
+                  <span>{copy.loyalty.voucherLabel}</span>
+                  <input
+                    value={voucherDraft}
+                    onChange={(event) => {
+                      setVoucherDraft(event.target.value);
+                      setVoucherDraftError(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        applyVoucher();
+                      }
+                    }}
+                    maxLength={24}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={copy.loyalty.voucherPlaceholder}
+                    aria-invalid={voucherDraftError || undefined}
+                    aria-describedby={voucherDraftError ? "voucher-error" : undefined}
+                  />
+                </label>
+                <button className="secondary-button" type="button" onClick={applyVoucher} disabled={!voucherDraft.trim()}>{copy.loyalty.applyVoucher}</button>
+              </div>
+              {voucherDraftError ? <small id="voucher-error" className="text-field__hint text-field__hint--error" role="alert">{copy.loyalty.voucherInvalid}</small> : null}
+              {loyalty.member?.vouchers.length ? <button className="text-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.myVouchers}</button> : null}
+            </div>
+          ) : (
+            <div className="voucher-field">
+              <p className="loyalty-sheet__note">{copy.loyalty.voucherNeedsSignIn}</p>
+              <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.signInForVoucher}</button>
+            </div>
+          )}
+        </section>
+      ) : null}
       <section className="checkout-section checkout-bill" aria-live="polite" aria-busy={quoteState === "loading"}>
         {quoteState === "loading" ? <ServingLoader scene="wok" size="sm" label={copy.quoting} className="checkout-bill__cooking" /> : null}
         {quoteState === "failed" && !failure ? <div className="checkout-bill__loading"><p>{copy.quoteFailed}</p><button className="secondary-button" type="button" onClick={() => void loadQuote()}>{copy.retry}</button></div> : null}
         {quote ? (
           <dl className={quoteState === "loading" ? "checkout-bill__rows checkout-bill__rows--stale" : "checkout-bill__rows"}>
             <div><dt>{copy.subtotal}</dt><dd>{formatIdr(quote.subtotal)}</dd></div>
+            {quote.discount ? <div className="checkout-bill__discount"><dt>{copy.discountRow(quote.discount.name)}</dt><dd>−{formatIdr(quote.discount.amount)}</dd></div> : null}
             {quote.charges.map((charge) => <div key={charge.name}><dt>{charge.isInclusive ? copy.includedCharge(charge.name) : charge.name}</dt><dd>{formatIdr(charge.amount)}</dd></div>)}
             {quote.roundingAmount ? <div><dt>{copy.rounding}</dt><dd>{formatIdr(quote.roundingAmount)}</dd></div> : null}
             <div className="checkout-bill__total"><dt>{copy.total}</dt><dd><AnimatedRupiah value={quote.grandTotal} /></dd></div>

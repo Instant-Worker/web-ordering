@@ -15,6 +15,7 @@ import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
+import { fetchLoyalty, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { setTelemetryContext, track } from "@/lib/telemetry/browser";
 import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
 
@@ -55,6 +56,15 @@ interface OrderContextValue {
   /** Sends the cart as a real order. Repeating it for the same cart never orders twice. */
   placeOrder: (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => Promise<OrderResult<PlacedOrder>>;
   clearPlacedOrder: () => void;
+  /** The guest's points and vouchers (ADR-035); null until read, or when this store has no points. */
+  loyalty: LoyaltyView | null;
+  setLoyalty: (view: LoyaltyView | null) => void;
+  /** The voucher code the guest chose for this order. The server prices it and may refuse it. */
+  voucherCode: string | null;
+  setVoucherCode: (code: string | null) => void;
+  /** Opens or closes the points sheet. */
+  loyaltyOpen: boolean;
+  setLoyaltyOpen: (open: boolean) => void;
 }
 
 const OrderContext = createContext<OrderContextValue | null>(null);
@@ -243,7 +253,24 @@ export function OrderProvider({
   const clearDemoOrder = useCallback(() => setDemoOrder(null), []);
 
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null);
-  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart, name or phone gets a new one.
+  const [loyalty, setLoyalty] = useState<LoyaltyView | null>(null);
+  const [voucherCode, setVoucherCode] = useState<string | null>(null);
+  const [loyaltyOpen, setLoyaltyOpen] = useState(false);
+
+  // Points are read once per page load; a store without a points programme, or a page without a
+  // database (the demo), answers with nothing to show and the points button stays hidden.
+  useEffect(() => {
+    let live = true;
+    void fetchLoyalty(tenant.slug).then((result) => {
+      if (live && result.ok) setLoyalty(result.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [tenant.slug]);
+  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart gets a
+  // new one. The name, phone and voucher are payload: changing them after a lost answer returns the order
+  // already placed, never a second one.
   const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const placeOrder = useCallback(async (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => {
@@ -258,15 +285,17 @@ export function OrderProvider({
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       expectedGrandTotal: input.expectedGrandTotal,
+      voucherCode,
     });
     if (result.ok) {
       attemptRef.current = null;
       setPlacedOrder(result.value);
+      setVoucherCode(null);
       setCart((current) => ({ ...current, lines: [] }));
       setLastAddedMenuItemId(null);
     }
     return result;
-  }, [cart.lines, cart.serviceMode, tenant.serviceModes, tenant.slug]);
+  }, [cart.lines, cart.serviceMode, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 
@@ -279,8 +308,9 @@ export function OrderProvider({
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder,
+      loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder],
+    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;

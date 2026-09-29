@@ -1,5 +1,6 @@
 import { sql } from "kysely";
 import type { CrmConn } from "./db";
+import { purgeGuestSessions, purgeOtps } from "./guest";
 import { purgeMemberTokens } from "./members";
 import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, type MessageSender } from "./messaging";
 import { expirePoints, releaseExpiredHolds } from "./points";
@@ -53,6 +54,8 @@ export async function runCrmMaintenance(db: CrmConn, sender: MessageSender | nul
   const delivery = await step("dispatch", { sent: 0, failed: 0 }, () => dispatchDueMessages(db, sender, now));
   const nightlyMerchants = await step("nightly", 0, () => runNightly(db, now));
   await step("purge_member_tokens", undefined, () => purgeMemberTokens(db, now).then(() => undefined));
+  await step("purge_guest_codes", undefined, () => purgeOtps(db, now).then(() => undefined));
+  await step("purge_guest_sessions", undefined, () => purgeGuestSessions(db, now).then(() => undefined));
   return {
     releasedPointHolds,
     releasedVoucherHolds,

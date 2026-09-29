@@ -1,0 +1,102 @@
+import type { OrderFailure, OrderResult } from "./guest-order";
+
+/*
+ * The guest page's side of loyalty (ADR-035): the shapes the loyalty routes answer with, and the
+ * requests. The server decides everything; the browser only shows it and never sees the full number.
+ */
+
+export type LoyaltyDiscountType = "percent" | "amount" | "free_dish";
+
+export interface LoyaltyVoucher {
+  code: string;
+  name: string;
+  discountType: LoyaltyDiscountType;
+  value: number;
+  maxDiscount: number | null;
+  minSpend: number;
+  expiresAt: string;
+  channels: string[] | null;
+}
+
+export interface LoyaltyReward {
+  programId: string;
+  name: string;
+  pointsCost: number;
+  discountType: LoyaltyDiscountType;
+  value: number;
+  maxDiscount: number | null;
+  minSpend: number;
+  affordable: boolean;
+}
+
+export interface LoyaltyMember {
+  firstName: string | null;
+  points: number;
+  pointsValue: number;
+  tier: { name: string; color: string; rank: number } | null;
+  nextTier: { name: string; remainingSpend: number } | null;
+  nextExpiry: { points: number; expiresAt: string } | null;
+  vouchers: LoyaltyVoucher[];
+  rewards: LoyaltyReward[];
+}
+
+export interface LoyaltyView {
+  active: boolean;
+  requiresVerification: boolean;
+  verificationAvailable: boolean;
+  /** The signed-in number, masked by the server. */
+  session: { phone: string; verified: boolean } | null;
+  member: LoyaltyMember | null;
+}
+
+export type IdentifyAnswer = { state: "code_sent"; phone: string; expiresAt: string } | { state: "signed_in"; loyalty: LoyaltyView };
+
+const base = (slug: string) => `/order/${encodeURIComponent(slug)}/loyalty`;
+
+async function call<T>(url: string, init: RequestInit, pick: (json: Record<string, unknown>) => T): Promise<OrderResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: "no-store", ...init, headers: init.body ? { "content-type": "application/json" } : undefined });
+  } catch {
+    return { ok: false, error: { code: "network", message: "" } };
+  }
+  const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!response.ok || !json) {
+    const error = (json?.error as OrderFailure | undefined) ?? { code: response.status >= 500 ? "other" : "network", message: "" };
+    return { ok: false, error };
+  }
+  return { ok: true, value: pick(json) };
+}
+
+export function fetchLoyalty(slug: string) {
+  return call<LoyaltyView>(base(slug), { method: "GET" }, (json) => json.loyalty as LoyaltyView);
+}
+
+export function identifyMember(slug: string, phone: string) {
+  return call<IdentifyAnswer>(`${base(slug)}/identify`, { method: "POST", body: JSON.stringify({ phone }) }, (json) =>
+    json.state === "code_sent"
+      ? { state: "code_sent", phone: String(json.phone), expiresAt: String(json.expiresAt) }
+      : { state: "signed_in", loyalty: json.loyalty as LoyaltyView },
+  );
+}
+
+export function verifyMember(slug: string, phone: string, code: string) {
+  return call<LoyaltyView>(`${base(slug)}/verify`, { method: "POST", body: JSON.stringify({ phone, code }) }, (json) => json.loyalty as LoyaltyView);
+}
+
+export function redeemMemberReward(slug: string, programId: string, idempotencyKey: string) {
+  return call<{ voucher: { code: string; pointsSpent: number; expiresAt: string; duplicate: boolean }; loyalty: LoyaltyView }>(
+    `${base(slug)}/rewards`,
+    { method: "POST", body: JSON.stringify({ programId, idempotencyKey }) },
+    (json) => ({ voucher: json.voucher as { code: string; pointsSpent: number; expiresAt: string; duplicate: boolean }, loyalty: json.loyalty as LoyaltyView }),
+  );
+}
+
+export function signOutMember(slug: string) {
+  return call<true>(base(slug), { method: "DELETE" }, () => true);
+}
+
+/** Whether the guest can use points and vouchers now, as far as the page knows. */
+export function memberReady(view: LoyaltyView | null): boolean {
+  return Boolean(view?.active && view.session && (!view.requiresVerification || view.session.verified));
+}

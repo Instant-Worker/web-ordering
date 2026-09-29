@@ -273,11 +273,15 @@ export async function issueVoucher(
 /**
  * Trades points for a reward voucher from the catalogue. Spending points needs a verified phone or
  * email when the programme asks for it, as at checkout (`holdPointsForOrder`).
+ *
+ * With `storeId` (a guest in Servana Order), a reward valid only at other stores is refused. With an
+ * `idempotencyKey` (one per tap, made by the browser), a repeat returns the voucher the first request
+ * bought instead of spending the points again; the customer row lock makes two racing taps wait.
  */
 export async function redeemReward(
   db: CrmConn,
-  input: { merchantId: string; customerId: string; programId: string; now?: Date },
-): Promise<{ voucherId: string; code: string; pointsSpent: number }> {
+  input: { merchantId: string; customerId: string; programId: string; storeId?: string | null; idempotencyKey?: string | null; now?: Date },
+): Promise<{ voucherId: string; code: string; pointsSpent: number; expiresAt: Date; duplicate: boolean }> {
   const now = input.now ?? new Date();
   return inTransaction(db, async (trx) => {
     const loyalty = await ensureProgram(trx, input.merchantId);
@@ -293,22 +297,46 @@ export async function redeemReward(
       .forUpdate("c")
       .executeTakeFirst();
     if (!customer || customer.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
+    const requestKey = input.idempotencyKey ? `reward-request:${input.customerId}:${input.idempotencyKey}` : null;
+    if (requestKey) {
+      const earlier = await trx
+        .selectFrom("crm_point_transactions")
+        .select(["reference", "points"])
+        .where("merchant_id", "=", input.merchantId)
+        .where("customer_id", "=", input.customerId)
+        .where("idempotency_key", "=", requestKey)
+        .executeTakeFirst();
+      const bought = earlier?.reference
+        ? await trx
+            .selectFrom("crm_vouchers")
+            .select(["id", "code", "expires_at"])
+            .where("merchant_id", "=", input.merchantId)
+            .where("customer_id", "=", input.customerId)
+            .where(sql<string>`id::text`, "=", earlier.reference)
+            .executeTakeFirst()
+        : undefined;
+      if (earlier && bought) return { voucherId: bought.id, code: bought.code, pointsSpent: -earlier.points, expiresAt: bought.expires_at, duplicate: true };
+    }
     if (loyalty.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
       throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
     }
     if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk tier yang lebih tinggi.", "tier_too_low");
+    if (input.storeId && program.storeIds && !program.storeIds.includes(input.storeId)) {
+      throw new CrmError("Hadiah ini tidak berlaku di toko ini.", "store");
+    }
+    if (program.startsAt && program.startsAt > now) throw new CrmError("Hadiah ini belum bisa ditukar.", "not_started");
     const voucher = await issueVoucher(trx, { ...input, reason: "reward", now });
     await debitPoints(trx, {
       merchantId: input.merchantId,
       customerId: input.customerId,
       kind: "redeem",
       points: program.pointsCost,
-      idempotencyKey: `reward:${voucher.id}`,
+      idempotencyKey: requestKey ?? `reward:${voucher.id}`,
       reference: voucher.id,
       note: `Ditukar dengan ${program.name}`,
       now,
     });
-    return { voucherId: voucher.id, code: voucher.code, pointsSpent: program.pointsCost };
+    return { voucherId: voucher.id, code: voucher.code, pointsSpent: program.pointsCost, expiresAt: voucher.expiresAt, duplicate: false };
   });
 }
 

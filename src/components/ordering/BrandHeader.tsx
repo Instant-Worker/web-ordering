@@ -3,6 +3,7 @@
 import type { ComponentType, CSSProperties } from "react";
 import { ArrowUpRight, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
+import { LoyaltyButton } from "./LoyaltySheet";
 import { LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { TenantMark } from "./TenantMark";
@@ -39,6 +40,7 @@ export function MenuHeader() {
           <span className="menu-header__meta">
             <span>{tenant.locationName}</span>
             <ServiceModeChip />
+            <LoyaltyButton />
           </span>
         </div>
         {coverUrl ? null : <LanguageToggle />}

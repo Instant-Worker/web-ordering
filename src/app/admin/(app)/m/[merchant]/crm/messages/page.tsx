@@ -8,18 +8,21 @@ import {
   AUTOMATION_TRIGGERS,
   TEMPLATE_VARIABLES,
   campaignReport,
-  configuredSender,
   listAutomations,
   listCampaigns,
   listTemplates,
   type CampaignReport,
   type CampaignSummary,
+  senderModes,
   type Template,
 } from "@/server/crm/messaging";
+import { getCrmAssistant } from "@/server/ai/crm-assistant";
+import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { listSegments } from "@/server/crm/segments";
 import { listVoucherPrograms } from "@/server/crm/vouchers";
 import {
   cancelCampaignAction,
+  draftTemplateAction,
   saveAutomationAction,
   saveCampaignAction,
   saveTemplateAction,
@@ -39,7 +42,7 @@ const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
-function TemplateForm({ slug, template }: { slug: string; template: Template | null }) {
+function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Template | null; aiDraft: boolean }) {
   return (
     <ActionForm action={saveTemplateAction.bind(null, slug)} className="admin-form">
       {template && <input type="hidden" name="id" value={template.id} />}
@@ -67,6 +70,7 @@ function TemplateForm({ slug, template }: { slug: string; template: Template | n
         defaultBody={template?.body ?? "Halo {{nama}}, "}
         defaultChannel={template?.channel ?? "whatsapp"}
         defaultSubject={template?.subject ?? ""}
+        draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
       <SubmitButton>{template ? "Simpan template" : "Buat template"}</SubmitButton>
     </ActionForm>
@@ -176,7 +180,8 @@ function CampaignRow({
 
 export default async function MessagesPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access, storeScope } = await requireCrmAccess(slug);
+  const session = await requireCrmAccess(slug);
+  const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
   const [templates, campaigns, automations, segments, programs] = await Promise.all([
@@ -196,7 +201,11 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const canSend = hasPermission(access, "crm.campaign") && !storeScope;
   const personal = programs.filter((p) => p.isActive && !p.sharedCode);
   const marketing = templates.filter((t) => t.purpose === "marketing");
-  const senderReady = configuredSender() !== null;
+  const modes = senderModes();
+  const offChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "off");
+  const fakeChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "fake");
+  const channelNames = (list: readonly ("whatsapp" | "email")[]) => list.map((c) => (c === "whatsapp" ? "WhatsApp" : "email")).join(" dan ");
+  const aiDraft = canSend && getCrmAssistant() !== null && (await aiAssistEnabled(session));
 
   return (
     <>
@@ -210,9 +219,14 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
         </div>
       </header>
 
-      {!senderReady && (
+      {offChannels.length > 0 && (
         <p className="crm-hint crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
-          Pengirim WhatsApp dan email belum tersambung. Pesan disiapkan dan menunggu di antrean sampai penyedia dipasang.
+          Pengirim {channelNames(offChannels)} belum tersambung. Pesannya disiapkan dan menunggu di antrean sampai penyedia dipasang.
+        </p>
+      )}
+      {fakeChannels.length > 0 && (
+        <p className="crm-hint crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
+          Mode uji untuk {channelNames(fakeChannels)}: pesan ditandai terkirim tanpa benar-benar dikirim.
         </p>
       )}
 
@@ -406,7 +420,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <details className="crm-details crm-new">
             <summary>+ Template baru</summary>
             <div className="crm-details-body">
-              <TemplateForm slug={slug} template={null} />
+              <TemplateForm slug={slug} template={null} aiDraft={aiDraft} />
             </div>
           </details>
         )}
@@ -420,7 +434,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 </span>
               </span>
             </summary>
-            <div className="crm-details-body">{canSend ? <TemplateForm slug={slug} template={t} /> : <p className="crm-template-preview">{t.body}</p>}</div>
+            <div className="crm-details-body">{canSend ? <TemplateForm slug={slug} template={t} aiDraft={aiDraft} /> : <p className="crm-template-preview">{t.body}</p>}</div>
           </details>
         ))}
       </section>

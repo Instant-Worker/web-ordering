@@ -702,6 +702,17 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   requirePermission(ctx.actor, "order.discount");
   const order = await lockOrder(ctx, input.orderId);
   await assertChangeable(ctx, order);
+  // A member's voucher is held or spent in CRM for this order (ADR-035); removing only the discount
+  // here would leave the voucher used without its discount.
+  const discount = await ctx.db
+    .selectFrom("order_discounts")
+    .select(["id", "crm_voucher_redemption_id"])
+    .where("id", "=", input.discountId)
+    .where("order_id", "=", order.id)
+    .executeTakeFirst();
+  if (discount?.crm_voucher_redemption_id) {
+    throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
+  }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);

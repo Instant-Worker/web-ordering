@@ -4,15 +4,17 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { refreshSegment } from "./segments";
+import { ProviderError, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
 /**
  * WhatsApp and email for CRM: templates, one-off campaigns to a segment, and automations that fire
  * on a customer's own events. CRM decides who gets what and records it in crm_messages; a
- * MessageSender delivers it. No real provider is wired yet, so without one messages stay queued.
+ * MessageSender delivers it (./sender, adapters in ./providers). A channel with no sender keeps its
+ * messages queued.
  */
 
-export type MessageChannel = "whatsapp" | "email";
+export type { MessageChannel } from "./sender";
 export type MessagePurpose = "transactional" | "marketing";
 export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
 
@@ -54,47 +56,9 @@ export function localDate(now: Date): { year: number; month: number; day: number
 
 // ---------------------------------------------------------------- Sender
 
-export interface OutgoingMessage {
-  id: string;
-  channel: MessageChannel;
-  to: string;
-  subject: string | null;
-  body: string;
-  providerTemplateName: string | null;
-}
-
-export interface SendResult {
-  providerMessageId: string;
-  /** Provider charge in rupiah, when the provider reports it. */
-  cost?: number;
-}
-
-/** The only door to WhatsApp and email providers. A real adapter implements this; CRM never calls a provider itself. */
-export interface MessageSender {
-  send(message: OutgoingMessage): Promise<SendResult>;
-}
-
-/** Records messages in memory. Used in tests and in development with CRM_MESSAGE_SENDER=fake. */
-export class FakeMessageSender implements MessageSender {
-  readonly sent: OutgoingMessage[] = [];
-  failNext = 0;
-  async send(message: OutgoingMessage): Promise<SendResult> {
-    if (this.failNext > 0) {
-      this.failNext--;
-      throw new Error("Fake provider refused the message");
-    }
-    this.sent.push(message);
-    return { providerMessageId: `fake-${message.id}`, cost: message.channel === "whatsapp" ? 350 : 0 };
-  }
-}
-
-let fakeSender: FakeMessageSender | null = null;
-/** The configured sender, or null when none is configured (messages then wait in the queue). */
-export function configuredSender(env: NodeJS.ProcessEnv = process.env): MessageSender | null {
-  // The fake would mark real members' messages as sent, so production never uses it.
-  if (env.CRM_MESSAGE_SENDER === "fake" && env.NODE_ENV !== "production") return (fakeSender ??= new FakeMessageSender());
-  return null;
-}
+export { ChannelSender, FakeMessageSender, ProviderError } from "./sender";
+export type { MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
+export { configuredSender, otpSendingAvailable, senderModes, type SenderMode } from "./providers";
 
 // ---------------------------------------------------------------- Templates
 
@@ -328,7 +292,10 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
           : program.name;
   }
   const body = renderTemplate(template.body, vars);
-  const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId });
+  // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
+  const used: Record<string, string> = {};
+  for (const key of templateVariables(`${template.subject ?? ""} ${template.body}`)) used[key] = vars[key as TemplateVariable] ?? "";
+  const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId, variables: JSON.stringify(used) });
   if (!ok) throw new Error("Message dedupe key taken inside the same transaction");
   return "queued";
 }
@@ -997,12 +964,32 @@ const MAX_ATTEMPTS = 5;
 /** How long a claimed message stays out of other workers' reach while it is being sent. */
 const SEND_LEASE_MS = 10 * 60_000;
 
+/** The template variables stored with a message, or null when there are none or they are malformed. */
+function storedVariables(value: unknown): Record<string, string> | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const out: Record<string, string> = {};
+  for (const [key, text] of Object.entries(parsed as Record<string, unknown>)) if (typeof text === "string") out[key] = text;
+  return out;
+}
+
+const logJson = (log: ProviderLog | undefined) => (log ? JSON.stringify(log) : null);
+
 /**
  * Sends due messages through the sender. Messages are claimed in a short transaction (SKIP LOCKED,
  * then pushed back by a lease), so two workers never send the same one, and the provider is called
  * outside any transaction. Each outcome is written on its own, so one failed write never undoes the
  * others. A worker that dies mid-send leaves its messages to come back after the lease; the message
- * id goes to the provider as the idempotency key for that case.
+ * id goes to the provider as the idempotency key for that case. Only channels the sender delivers are
+ * claimed; the others wait in the queue. A provider that says a retry cannot help fails the message
+ * at once. The redacted request and response of the last attempt are kept on the message.
  */
 export async function dispatchDueMessages(
   db: CrmConn,
@@ -1010,14 +997,15 @@ export async function dispatchDueMessages(
   now: Date,
   limit = 100,
 ): Promise<{ sent: number; failed: number }> {
-  if (!sender) return { sent: 0, failed: 0 };
+  if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0 };
   const due = await inTransaction(db, async (trx) => {
     const rows = await trx
       .selectFrom("crm_messages as m")
       .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
-      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.attempts", "t.subject", "t.provider_template_name"])
+      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.variables", "m.attempts", "t.subject", "t.provider_template_name"])
       .where("m.status", "=", "queued")
       .where("m.send_after", "<=", now)
+      .where("m.channel", "in", [...sender.channels])
       .orderBy("m.send_after")
       .limit(limit)
       .forUpdate("m")
@@ -1045,10 +1033,11 @@ export async function dispatchDueMessages(
         subject: message.subject,
         body: message.body ?? "",
         providerTemplateName: message.provider_template_name,
+        variables: storedVariables(message.variables),
       });
     } catch (error) {
       const attempts = message.attempts + 1;
-      const giveUp = attempts >= MAX_ATTEMPTS;
+      const giveUp = attempts >= MAX_ATTEMPTS || (error instanceof ProviderError && !error.retryable);
       await db
         .updateTable("crm_messages")
         .set({
@@ -1056,6 +1045,7 @@ export async function dispatchDueMessages(
           attempts,
           error: error instanceof Error ? error.message.slice(0, 500) : "send failed",
           send_after: new Date(now.getTime() + 2 ** attempts * 60_000),
+          ...(error instanceof ProviderError && error.log ? { provider_log: logJson(error.log) } : {}),
         })
         .where("id", "=", message.id)
         .where("status", "=", "queued")
@@ -1063,7 +1053,7 @@ export async function dispatchDueMessages(
       if (giveUp) failed++;
       continue;
     }
-    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null } as const;
+    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null, provider_log: logJson(result.log) } as const;
     try {
       await db
         .updateTable("crm_messages")
