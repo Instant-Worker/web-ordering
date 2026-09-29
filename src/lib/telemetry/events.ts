@@ -99,6 +99,8 @@ export type EventCatalog = {
   "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
   "order.payment_notification_rejected": { provider: string; reason: string };
+  /** A gateway payment settled on an order that cannot take it (paid twice, cancelled, or changed); a refund row waits for staff. */
+  "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" };
   "order.payment_tick_skipped": { reason: "flag_off" };
 
   // ------------------------------------------------------------------ Public site (browser)

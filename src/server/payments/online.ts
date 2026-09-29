@@ -7,7 +7,7 @@ import type { DB } from "@/server/db/types";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
-import { EXPIRY_GRACE_MS, closeMismatchEvents, takeOrderStock } from "./settlement";
+import { EXPIRY_GRACE_MS, closeMismatchEvents, lockOrderForPayment, takeOrderStock } from "./settlement";
 
 export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
 
@@ -100,17 +100,12 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
   if (!input.methods.length) throw new OnlinePaymentError("payment_unavailable", "no payment method for this order");
   const paymentId = randomUUID();
   const opened = await db.transaction().execute(async (trx) => {
-    // The order's lock makes two taps (or a retry racing the first request) open one payment.
-    const order = await trx
-      .selectFrom("orders")
-      .select(["id", "status", "payment_status", "grand_total"])
-      .where("id", "=", input.orderId)
-      .where("merchant_id", "=", input.merchantId)
-      .where("store_id", "=", input.storeId)
-      .forUpdate()
-      .executeTakeFirstOrThrow();
-    // Already paid (at the counter, say): another payment would charge the guest twice.
-    if (order.status !== "pending_payment" || order.payment_status === "paid" || Number(order.grand_total) !== input.amount) return "closed" as const;
+    // The order's lock makes two taps (or a retry racing the first request) open one payment. It is
+    // taken in the one lock order (lockOrderForPayment), the same as Counter's.
+    const order = await lockOrderForPayment(trx, input.merchantId, input.orderId);
+    if (!order || order.store_id !== input.storeId) throw new OnlinePaymentError("payment_unavailable", "the order is not waiting for payment");
+    // Paid, or taken over by the counter (`pay_at_counter`): another payment could charge the guest twice.
+    if (order.status !== "pending_payment" || order.payment_status !== "pending" || Number(order.grand_total) !== input.amount) return "closed" as const;
     const open = await trx
       .selectFrom("payments")
       .select(["id", "provider_token", "created_at"])
@@ -191,6 +186,7 @@ export type ApplyOutcome =
   | "expired"
   | "rejected_mismatch"
   | "duplicate_payment"
+  | "needs_refund"
   | "needs_review";
 
 /** Why an order was cancelled when its payment failed; a late settlement may still bring it back. */
@@ -212,7 +208,7 @@ export interface ApplyOptions {
 }
 
 /** Outcomes after which the payment is settled one way or the other. */
-const RESOLVED: ApplyOutcome[] = ["paid", "duplicate_payment", "expired", "ended"];
+const RESOLVED: ApplyOutcome[] = ["paid", "duplicate_payment", "needs_refund", "expired", "ended"];
 
 /**
  * Applies a gateway status to one payment. `source` records which verified path asked. Returns what
@@ -244,6 +240,16 @@ async function applyIn(
   options: ApplyOptions,
 ): Promise<{ outcome: ApplyOutcome; orderId: string; storeId: string }> {
   {
+    // The one lock order (lockOrderForPayment): the order's advisory lock and row, then the payment
+    // row. This first read only finds the order; everything is read again under the locks.
+    const target = await trx
+      .selectFrom("payments as p")
+      .innerJoin("orders as o", "o.id", "p.order_id")
+      .select("o.id")
+      .where("p.id", "=", paymentId)
+      .where("o.merchant_id", "=", merchantId)
+      .executeTakeFirstOrThrow();
+    await lockOrderForPayment(trx, merchantId, target.id);
     const payment = await trx
       .selectFrom("payments as p")
       .innerJoin("orders as o", "o.id", "p.order_id")
@@ -262,6 +268,7 @@ async function applyIn(
         "o.cancel_reason",
       ])
       .where("p.id", "=", paymentId)
+      .where("o.id", "=", target.id)
       .where("o.merchant_id", "=", merchantId)
       .forUpdate("p")
       .executeTakeFirstOrThrow();
@@ -280,8 +287,8 @@ async function applyIn(
     if (status.state === "paid") {
       if (payment.status === "paid") return result("unchanged");
       const amount = Number(payment.amount);
-      // The amount the gateway took must be the amount asked for, and that must be the order's total.
-      if (status.grossAmountRupiah !== amount || amount !== Number(payment.grand_total) || !status.transactionId) {
+      // The amount the gateway took must be the amount this payment asked for.
+      if (status.grossAmountRupiah !== amount || !status.transactionId) {
         if (options.reportMismatch !== false) captureServerError(new Error("payment amount or transaction does not match"), {
           service: "order",
           tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, gateway_amount: status.grossAmountRupiah ?? "none", amount },
@@ -321,27 +328,27 @@ async function applyIn(
         .where("id", "=", payment.id)
         .execute();
 
-      if (payment.order_payment_status === "paid") {
-        // Another payment already paid this order: the guest paid twice and one must be refunded.
-        captureServerError(new Error("order paid twice"), { service: "order", tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id } });
-        return result("duplicate_payment");
-      }
+      // The guest's money is taken. When the order cannot take it (paid another way, cancelled by the
+      // shop, or its total changed at the counter since this payment opened), the order is left as it
+      // is and the payment is flagged for a refund.
+      const refund = async (outcome: "duplicate_payment" | "needs_refund", reason: string) => {
+        await trx.insertInto("refunds").values({ order_id: payment.order_id, payment_id: payment.id, amount, reason, status: "pending", created_at: now }).execute();
+        captureServerError(new Error(`online payment needs a refund: ${reason}`), {
+          service: "order",
+          tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, status: payment.order_status, outcome },
+        });
+        return result(outcome);
+      };
+      if (payment.order_payment_status === "paid") return refund("duplicate_payment", "gateway payment settled on an order already paid");
       const revivable =
         REVIVABLE.includes(payment.order_status) || (payment.order_status === "cancelled" && payment.cancel_reason === PAYMENT_ENDED);
+      if (!revivable) return refund("needs_refund", `gateway payment settled on an order that is ${payment.order_status}`);
+      if (amount !== Number(payment.grand_total)) return refund("needs_refund", "gateway payment settled for a total the order no longer has");
       await trx
         .updateTable("orders")
-        .set({
-          payment_status: "paid",
-          paid_at: now,
-          ...(revivable ? { status: "placed", cancelled_at: null, cancel_reason: null } : {}),
-        })
+        .set({ payment_status: "paid", paid_at: now, status: "placed", cancelled_at: null, cancel_reason: null })
         .where("id", "=", payment.order_id)
         .execute();
-      if (!revivable) {
-        // Paid, but the order was ended by someone else (a cashier cancelled it). It needs a person.
-        captureServerError(new Error("payment settled on an order that is no longer waiting"), { service: "order", tags: { area: "payments", order_id: payment.order_id, status: payment.order_status } });
-        return result("needs_review");
-      }
       await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}`);
       await takeOrderStock(trx, payment.order_id);
       // Paid, so it goes to the POS (CLAUDE.md). The job is queued in this transaction; a store without a POS gets none.
@@ -447,7 +454,10 @@ export async function checkOverduePayment(db: Kysely<DB>, merchantId: string, or
   }
 }
 
-/** Queues kitchen tickets after the paid order committed. A failure leaves the order for Counter, as with counter orders. */
+/**
+ * After a status committed: a payment flagged for a refund is counted, and a paid order's kitchen
+ * tickets are queued (a failure leaves the order for Counter, as with counter orders).
+ */
 async function afterPaid(
   db: Kysely<DB>,
   applied: { outcome: ApplyOutcome; orderId: string; storeId: string },
@@ -455,6 +465,10 @@ async function afterPaid(
   source: "notification" | "status_check",
   now: Date,
 ) {
+  if (applied.outcome === "needs_refund" || applied.outcome === "duplicate_payment") {
+    trackServer("order.payment_needs_refund", { order_id: applied.orderId, payment_id: paymentId, reason: applied.outcome }, systemActor("payments"));
+    return;
+  }
   if (applied.outcome !== "paid") return;
   trackServer("order.payment_verified", { order_id: applied.orderId, payment_id: paymentId, source }, systemActor("payments"));
   try {

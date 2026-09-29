@@ -1,5 +1,5 @@
 import "server-only";
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type RawBuilder, type SqlBool } from "kysely";
 import type { DB } from "@/server/db/types";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 
@@ -10,6 +10,33 @@ import { captureServerMessage } from "@/server/telemetry/posthog";
 
 /** A pending payment past its time is expired locally this long after, if the gateway still has not ended it. */
 export const EXPIRY_GRACE_MS = 2 * 60_000;
+
+/**
+ * The one lock order for an order and its payments (ADR-034): the order's advisory lock `order:<id>`,
+ * then the order row, then any payment row. Counter's lockOrder and takePayment take the same key
+ * first (counter/auth.ts lockKey), so a gateway status and a Counter command on one order queue
+ * behind each other instead of deadlocking. Returns the order row, or undefined when the order is
+ * not this merchant's.
+ */
+export async function lockOrderForPayment(trx: Kysely<DB>, merchantId: string, orderId: string) {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`order:${orderId}`}, 0))`.execute(trx);
+  return trx
+    .selectFrom("orders")
+    .select(["id", "store_id", "status", "payment_status", "grand_total", "cancel_reason"])
+    .where("id", "=", orderId)
+    .where("merchant_id", "=", merchantId)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+/**
+ * True for a payment row (`paymentId` names its id column) that does not wait for a refund. A gateway
+ * payment that settled too late for its order (applyProviderStatus: `duplicate_payment`,
+ * `needs_refund`) has a `refunds` row and does not pay the order, so the counter still can.
+ */
+export function notAwaitingRefund(paymentId: "p.id" | "payments.id"): RawBuilder<SqlBool> {
+  return sql<SqlBool>`NOT EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${sql.ref(paymentId)})`;
+}
 
 /**
  * Notifications left open because the gateway's answer did not match the payment (notify.ts answers
@@ -40,10 +67,12 @@ export async function takeOrderStock(trx: Kysely<DB>, orderId: string) {
 /**
  * Counter is taking over an order whose guest did not finish paying online (ADR-034): the gateway
  * payment is past its time and its grace, so it ends here as `expired`, with `servana:<reason>` as its
- * status, in the Counter command's own transaction. Unlike the sweep, the order is left as it is, so
- * the cashier can take the money, void or cancel it. A late settlement from the gateway still goes
- * through applyProviderStatus: it revives the order if nothing else paid it, or is recorded as
- * `duplicate_payment` (reported, to refund) if the counter did.
+ * status, in the Counter command's own transaction (which holds the order's lock). The order stays
+ * `pending_payment` for the cashier to take the money, void or cancel it, and its `payment_status`
+ * becomes `pay_at_counter`, so the guest's status page says to pay at the cashier instead of waiting
+ * on a payment that can no longer be paid. A late settlement from the gateway still goes through
+ * applyProviderStatus: it revives the order if nothing else paid or changed it, and otherwise is
+ * recorded for a refund.
  */
 export async function endPaymentForCounter(trx: Kysely<DB>, paymentId: string, reason: string, now: Date): Promise<boolean> {
   const ended = await trx
@@ -51,8 +80,18 @@ export async function endPaymentForCounter(trx: Kysely<DB>, paymentId: string, r
     .set({ status: "expired", provider_status: `servana:${reason}`, status_checked_at: now })
     .where("id", "=", paymentId)
     .where("status", "=", "pending")
+    .returning("order_id")
     .executeTakeFirst();
-  if (Number(ended.numUpdatedRows) === 0) return false;
+  if (!ended) return false;
+  if (ended.order_id) {
+    await trx
+      .updateTable("orders")
+      .set({ payment_status: "pay_at_counter" })
+      .where("id", "=", ended.order_id)
+      .where("status", "=", "pending_payment")
+      .where("payment_status", "=", "pending")
+      .execute();
+  }
   await closeMismatchEvents(trx, paymentId, now);
   captureServerMessage("online payment ended by the counter after its time", { service: "order", tags: { area: "payments", payment_id: paymentId, reason } });
   return true;
