@@ -6,7 +6,7 @@ import { addLine, discountValue, indexMenu, orderItems, pickLabels, setQty, unit
 import { quickCash } from "@/lib/counter/cash";
 import { LocalJournal } from "@/lib/counter/storage";
 import type { SnapshotDish } from "@/lib/counter/types";
-import type { SpoolerJob } from "@/lib/printing/spooler";
+import type { JournalJob } from "@/lib/printing/spooler";
 
 /* The Counter app's browser-side pieces that do not need a server: the API client, the cart, the journal, brand colours. */
 
@@ -182,7 +182,7 @@ describe("Counter print journal", () => {
   it("keeps one entry per job across restarts and survives unreadable storage", async () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-    const job = { id: "job-1" } as SpoolerJob;
+    const job = { id: "job-1", document: null } as JournalJob;
     await new LocalJournal("j", storage).save({ stage: "claiming", jobId: "job-1", job, claimKey: "k" });
     await new LocalJournal("j", storage).save({ stage: "sending", jobId: "job-1", job, attempt: 1 });
     expect(await new LocalJournal("j", storage).load()).toEqual([{ stage: "sending", jobId: "job-1", job, attempt: 1 }]);
@@ -190,6 +190,24 @@ describe("Counter print journal", () => {
     expect(await new LocalJournal("j", storage).load()).toEqual([]);
     store.set("j", "{not json");
     expect(await new LocalJournal("j", storage).load()).toEqual([]);
+  });
+
+  it("keeps no customer data in plain storage, even when handed a job with its document", async () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const document = { kind: "receipt", customerName: "Rina Wulandari", phone: "0812-5555-0101", items: [{ name: "Kopi", note: "Tanpa gula" }] };
+    const job = { id: "job-1", type: "receipt", document } as unknown as JournalJob;
+    await new LocalJournal("j", storage).save({ stage: "sending", jobId: "job-1", job, attempt: 1 });
+    expect(store.get("j")).not.toMatch(/Rina|0812|Tanpa gula|Kopi/);
+    expect(await new LocalJournal("j", storage).load()).toEqual([
+      { stage: "sending", jobId: "job-1", job: { id: "job-1", type: "receipt", document: null }, attempt: 1 },
+    ]);
+
+    // An entry an older app version saved with the document is rewritten without it on the next load.
+    store.set("j", JSON.stringify({ "job-2": { stage: "claiming", jobId: "job-2", claimKey: "k", job: { id: "job-2", document } } }));
+    const [entry] = await new LocalJournal("j", storage).load();
+    expect(entry).toMatchObject({ stage: "claiming", claimKey: "k", job: { id: "job-2", document: null } });
+    expect(store.get("j")).not.toMatch(/Rina|0812|Tanpa gula|Kopi/);
   });
 });
 

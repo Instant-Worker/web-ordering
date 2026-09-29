@@ -4,6 +4,7 @@ import type { NativePrintOutcome, NativePrintRequest, NativePrinterStatus, Serva
 import type { KitchenTicketDocument } from "@/lib/printing/documents";
 import {
   PrintSpooler,
+  journalJob,
   RETRY_DELAYS_MS,
   STATUS_POLL_MS,
   type ClaimResult,
@@ -398,7 +399,7 @@ describe("print spooler", () => {
     const id = server.add({ document: ticket("A001") });
     // The first app claimed the job and handed it to the printer, then died before the answer.
     const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
-    await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: claim.job });
+    await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
 
     const { spooler } = device("POS-01", printer, journal);
     await spooler.sync();
@@ -415,7 +416,7 @@ describe("print spooler", () => {
     const id = server.add({ document: ticket("A001") });
     const claimKey = `POS-01|x|${randomUUID()}`;
     await server.claim(id, claimKey);
-    await journal.save({ jobId: id, stage: "claiming", claimKey, job: server.view(id) });
+    await journal.save({ jobId: id, stage: "claiming", claimKey, job: journalJob(server.view(id)) });
 
     const { spooler } = device("POS-01", printer, journal);
     await spooler.sync();
@@ -455,6 +456,48 @@ describe("print spooler", () => {
     expect(journal.entries.size).toBe(0);
     expect(server.jobs.get(id)!.status).toBe("printed");
     expect(printer.paper).toHaveLength(1);
+  });
+
+  it("never writes a ticket's customer data to the journal, and still recovers without printing twice", async () => {
+    const saved: string[] = [];
+    class RecordingJournal extends MemoryJournal {
+      override async save(entry: JournalEntry) {
+        saved.push(JSON.stringify(entry));
+        await super.save(entry);
+      }
+    }
+    const customer: KitchenTicketDocument = {
+      ...ticket("A001"),
+      customerName: "Rina Wulandari",
+      orderNote: "Telepon 0812-5555-0101 kalau sudah siap",
+      items: [{ qty: 1, name: "Kopi Susu Nostro", note: "Tanpa gula untuk Rina", options: [] }],
+    };
+    const printer = new FakePrinter();
+    const journal = new RecordingJournal();
+    const first = server.add({ document: customer });
+    const second = server.add({ document: { ...customer, orderNo: "A002" } }, { id: "printer-kitchen", name: "Kitchen" });
+    // The first claim's answer is lost; the second job's print comes back uncertain and its report is lost.
+    server.failNext.claim = 1;
+    printer.outcomes.push({ outcome: "uncertain", code: "timeout", detail: "" });
+    server.failNext.report = 1;
+    await device("POS-01", printer, journal).spooler.sync();
+    await settle();
+    expect([...journal.entries.values()].map((e) => e.stage).sort()).toEqual(["claiming", "reporting"]);
+
+    // A restarted app finishes both from the journal alone.
+    const restarted = device("POS-01", printer, journal).spooler;
+    await restarted.sync();
+    await settle();
+    expect(server.jobs.get(first)!.status).toBe("printed");
+    expect(server.jobs.get(second)!.status).toBe("uncertain");
+    expect(printer.paper).toHaveLength(2);
+    expect(journal.entries.size).toBe(0);
+
+    expect(saved.length).toBeGreaterThanOrEqual(4);
+    for (const json of saved) {
+      expect(json).not.toMatch(/Rina|0812|Telepon|Tanpa gula|Kopi Susu/);
+      expect(JSON.parse(json).job.document).toBeNull();
+    }
   });
 
   it("lets only one of two devices print a shared network printer's job", async () => {

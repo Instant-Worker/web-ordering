@@ -10,7 +10,11 @@ import id.servana.counter.printing.ErrorCodes
 object EscPosProtocol {
     fun statusQuery(n: Int): ByteArray = byteArrayOf(0x10, 0x04, n.toByte())
 
-    /** A DLE EOT reply has bit 1 set and bits 0, 4 and 7 clear. */
+    /**
+     * Every DLE EOT n reply has the fixed bits 1 and 4 set and bits 0 and 7 clear (mask 0x93 = bits
+     * 0, 1, 4, 7; expected 0x12 = bits 1 and 4). Other bytes on the line, such as a GS ( H reply, are not
+     * status. [A] Per the ESC/POS reference; not yet checked against a real printer's replies.
+     */
     fun isStatusByte(b: Int): Boolean = (b and 0x93) == 0x12
 
     /** Problems in one DLE EOT n reply. */

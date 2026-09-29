@@ -83,16 +83,40 @@ class TcpTransport(private val host: String, private val port: Int) : Transport 
         /** LAN printers answer in milliseconds; a slow connect is an offline printer, and PrintRunner retries. */
         const val CONNECT_TIMEOUT_MS = 1_500
 
-        /** "192.168.1.20" or "192.168.1.20:9100". */
-        fun parse(address: String): Pair<String, Int> {
+        private val HOST = Regex("[A-Za-z0-9._-]+")
+        private val IPV6 = Regex("[0-9A-Fa-f:.]+(%[A-Za-z0-9._-]+)?")
+
+        /**
+         * "192.168.1.20", "192.168.1.20:9100", "printer.local:9100", "fe80::1" or "[fe80::1]:9100". Null
+         * for anything else, such as a port that is not 1–65535, so a typo is reported as a bad address
+         * instead of a printer that does not answer.
+         */
+        fun parse(address: String): Pair<String, Int>? {
             val trimmed = address.trim()
-            val colon = trimmed.lastIndexOf(':')
-            if (colon > 0 && trimmed.indexOf(':') == colon) {
-                val port = trimmed.substring(colon + 1).toIntOrNull()
-                if (port != null && port in 1..65535) return trimmed.substring(0, colon) to port
+            if (trimmed.startsWith("[")) {
+                val close = trimmed.indexOf(']')
+                if (close < 0) return null
+                val host = trimmed.substring(1, close).takeIf { it.contains(':') && IPV6.matches(it) } ?: return null
+                val rest = trimmed.substring(close + 1)
+                return when {
+                    rest.isEmpty() -> host to DEFAULT_PORT
+                    rest.startsWith(":") -> port(rest.substring(1))?.let { host to it }
+                    else -> null
+                }
             }
-            return trimmed to DEFAULT_PORT
+            return when (trimmed.count { it == ':' }) {
+                0 -> if (HOST.matches(trimmed)) trimmed to DEFAULT_PORT else null
+                1 -> {
+                    val host = trimmed.substringBefore(':').takeIf { HOST.matches(it) } ?: return null
+                    port(trimmed.substringAfter(':'))?.let { host to it }
+                }
+                // A bare IPv6 literal has no room for a port.
+                else -> if (IPV6.matches(trimmed)) trimmed to DEFAULT_PORT else null
+            }
         }
+
+        private fun port(text: String): Int? =
+            text.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toIntOrNull()?.takeIf { it in 1..65535 }
     }
 }
 

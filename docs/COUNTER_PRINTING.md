@@ -230,10 +230,13 @@ For the older `IWoyouService`, `updatePrinterState()` returns:
 | n=4, bits 5–6 (`0x60`) | `paper_out` |
 | n=4, bits 2–3 (`0x0C`) | the `paper_near_end` warning |
 
+A byte counts as a `DLE EOT` reply only when its fixed bits match: bits 1 and 4 set, bits 0 and 7 clear (`b & 0x93 == 0x12`) [A].
+
 What a raw socket or Bluetooth SPP failure means:
 
 | Failure | Result |
 | --- | --- |
+| LAN address is not `host`, `host:port` (port 1–65535) or an IPv6 literal | `failed` `invalid_job`, not retried; nothing is sent |
 | `connect()` fails | `failed` `printer_offline` (Bluetooth off: `bluetooth_off`; permission missing: `permission_denied`) |
 | A write fails after any byte went out | `uncertain` `disconnected` |
 | No `GS ( H` answer | `uncertain` `timeout` |

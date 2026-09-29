@@ -36,7 +36,9 @@ import androidx.webkit.WebViewFeature
 import id.servana.counter.bridge.BRIDGE_SHIM
 import id.servana.counter.bridge.HOST_OBJECT
 import id.servana.counter.bridge.KeyValueStore
+import id.servana.counter.bridge.LegacyCallGate
 import id.servana.counter.bridge.NativeBridge
+import id.servana.counter.bridge.bridgeShim
 import id.servana.counter.printing.PermissionGate
 import id.servana.counter.printing.PrinterDrivers
 import id.servana.counter.storage.SecureStore
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var errorView: View
     private lateinit var bridge: NativeBridge
+    private val legacyGate = LegacyCallGate()
 
     private val counterUrl: Uri = (BuildConfig.SERVER_URL.trimEnd('/') + "/counter").toUri()
     private val counterOrigin: String = "${counterUrl.scheme}://${counterUrl.encodedAuthority}"
@@ -166,16 +169,20 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
         val originRules = setOf(counterOrigin)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        val legacy = !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        if (!legacy) {
             WebViewCompat.addWebMessageListener(webView, HOST_OBJECT, originRules) { _, message, _, isMainFrame, reply ->
                 val data = message.data
                 if (isMainFrame && data != null) answer(data) { reply.postMessage(it) }
             }
         } else {
-            // WebView older than 83: the interface is visible to every page, so each call checks the origin.
+            // WebView older than 83: the interface is visible to every frame, iframes of other origins
+            // included, so each call must carry the token only the Counter main frame's shim holds.
             webView.addJavascriptInterface(LegacyHost(), HOST_OBJECT)
         }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        // The legacy shim carries a per-page token, so it is always evaluated at page start instead.
+        val documentStartShim = !legacy && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (documentStartShim) {
             WebViewCompat.addDocumentStartJavaScript(webView, BRIDGE_SHIM, originRules)
         }
 
@@ -191,8 +198,10 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 errorView.visibility = View.GONE
                 webView.visibility = View.VISIBLE
-                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && isCounter(url)) {
-                    view.evaluateJavascript(BRIDGE_SHIM, null)
+                if (legacy) legacyGate.revoke()
+                if (!documentStartShim && isCounter(url)) {
+                    // evaluateJavascript runs in the main frame only, so no iframe gets the legacy token.
+                    view.evaluateJavascript(if (legacy) bridgeShim(legacyGate.issue()) else BRIDGE_SHIM, null)
                 }
             }
 
@@ -214,6 +223,10 @@ class MainActivity : ComponentActivity() {
     /** Runs one bridge call and posts `{id, result}` back. */
     private fun answer(data: String, post: (String) -> Unit) {
         val call = runCatching { JSONObject(data) }.getOrNull() ?: return
+        answer(call, post)
+    }
+
+    private fun answer(call: JSONObject, post: (String) -> Unit) {
         val id = call.opt("id")
         val method = call.optString("method")
         val arg = call.optJSONObject("arg")
@@ -223,12 +236,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The JavascriptInterface for WebView before 83. webView.url is the main frame's, so it cannot tell an
+     * iframe's call from the page's: a call is only answered when it carries the token [legacyGate] gave
+     * the Counter main frame's shim at page start (see [LegacyCallGate]); anything else is dropped.
+     */
     private inner class LegacyHost {
         @JavascriptInterface
         fun postMessage(data: String) {
             runOnUiThread {
                 if (!isCounter(webView.url)) return@runOnUiThread
-                answer(data) { reply ->
+                val call = runCatching { JSONObject(data) }.getOrNull() ?: return@runOnUiThread
+                if (!legacyGate.accepts(call)) return@runOnUiThread
+                answer(call) { reply ->
                     webView.evaluateJavascript("window.__servanaNativeReply && window.__servanaNativeReply(${JSONObject.quote(reply)})", null)
                 }
             }

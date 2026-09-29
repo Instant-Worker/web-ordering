@@ -16,8 +16,9 @@ import { printerError, type PrinterErrorCode, type PrinterErrorInfo } from "./er
  * or printed twice:
  *
  * 1. A job is claimed on the server before it is printed, so only one device prints it.
- * 2. Every step is written to a journal on the device before it happens. After a crash, a job that was
- *    being sent to the printer is reported uncertain, never sent again on its own.
+ * 2. Every step is written to a journal on the device before it happens, without the job's document,
+ *    which holds customer data (JournalJob). After a crash, a job that was being sent to the printer
+ *    is reported uncertain, never sent again on its own.
  * 3. Claims and reports carry an idempotency key kept in the journal, so a retry after a lost answer
  *    gets the first answer back.
  * 4. Only a job that surely did not print (failed) is retried by the app. An uncertain job waits for
@@ -75,9 +76,21 @@ export interface SpoolerApi {
 }
 
 export type JournalEntry =
-  | { jobId: string; stage: "claiming"; claimKey: string; job: SpoolerJob }
-  | { jobId: string; stage: "sending"; attempt: number; job: SpoolerJob }
-  | { jobId: string; stage: "reporting"; attempt: number; reportKey: string; report: PrintReport; job: SpoolerJob };
+  | { jobId: string; stage: "claiming"; claimKey: string; job: JournalJob }
+  | { jobId: string; stage: "sending"; attempt: number; job: JournalJob }
+  | { jobId: string; stage: "reporting"; attempt: number; reportKey: string; report: PrintReport; job: JournalJob };
+
+/**
+ * A job as the journal keeps it: without its document. The document carries customer names, order and
+ * item notes and payment references, and the journal rests in the WebView's plain localStorage.
+ * Recovery never prints from the journal: it claims again (the server answers with the document) or
+ * reports what happened, and both need only the job's id, type and printer.
+ */
+export type JournalJob = Omit<SpoolerJob, "document"> & { document: null };
+
+export function journalJob(job: SpoolerJob): JournalJob {
+  return { ...job, document: null };
+}
 
 /** Durable storage on the device; a write must be on disk when the promise resolves. */
 export interface JournalStore {
@@ -295,7 +308,7 @@ export class PrintSpooler {
   }
 
   private async claimAndPrint(job: SpoolerJob, claimKey: string): Promise<void> {
-    await this.opts.journal.save({ jobId: job.id, stage: "claiming", claimKey, job });
+    await this.opts.journal.save({ jobId: job.id, stage: "claiming", claimKey, job: journalJob(job) });
     let claim: ClaimResult;
     try {
       claim = await this.opts.api.claim(job.id, claimKey);
@@ -321,7 +334,7 @@ export class PrintSpooler {
       openDrawer: current.printer.opensDrawer && opensDrawer(current.document, this.opts.cashMethodNames),
       acceptUnconfirmed: Boolean(current.printer.acceptUnconfirmed),
     });
-    await this.opts.journal.save({ jobId: job.id, stage: "sending", attempt: claim.attempt, job: current });
+    await this.opts.journal.save({ jobId: job.id, stage: "sending", attempt: claim.attempt, job: journalJob(current) });
     const outcome = await printThroughShell(this.opts.bridge, request);
     await this.finish(current, claim.attempt, outcome);
   }
@@ -332,7 +345,7 @@ export class PrintSpooler {
         ? { attempt, outcome: "printed" }
         : { attempt, outcome: outcome.outcome, errorCode: outcome.code, error: outcome.detail.slice(0, 300) || undefined };
     const reportKey = this.opts.newId();
-    await this.opts.journal.save({ jobId: job.id, stage: "reporting", attempt, reportKey, report, job });
+    await this.opts.journal.save({ jobId: job.id, stage: "reporting", attempt, reportKey, report, job: journalJob(job) });
 
     if (outcome.outcome === "printed") {
       this.clearAlert(job.id);
