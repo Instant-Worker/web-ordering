@@ -5,9 +5,10 @@ import { MidtransPaymentProvider, midtransState } from "@/server/payments/midtra
 import { midtransKeyProblem, snapScriptUrl } from "@/server/payments/midtrans/config";
 import { methodFromMidtrans, snapPaymentCode } from "@/server/payments/midtrans/methods";
 import { parseMidtransGrossAmount, toMidtransGrossAmount, toMidtransItemPrice } from "@/server/payments/midtrans/money";
-import { MidtransNotificationError, parseMidtransNotification, redactMidtransPayload } from "@/server/payments/midtrans/notification";
+import { MidtransNotificationError, notificationOrderId, parseMidtransNotification, redactMidtransPayload } from "@/server/payments/midtrans/notification";
 import { midtransSignature, verifyMidtransSignature } from "@/server/payments/midtrans/signature";
 import type { MidtransHttpRequest, MidtransHttpResponse } from "@/server/payments/midtrans/transport";
+import { gatewayCanTake } from "@/server/payments/providers";
 import { SecretsKeyError, decryptSecret, encryptSecret, secretsConfigured } from "@/server/payments/secrets";
 
 /*
@@ -88,6 +89,16 @@ describe("notification signature", () => {
   });
 });
 
+describe("Midtrans notification rate-limit subject", () => {
+  it("is the payment the notification is about, read before the signature is checked", () => {
+    expect(notificationOrderId({ order_id: "4E0D0000-0000-4000-8000-0000000000AA" })).toBe("4e0d0000-0000-4000-8000-0000000000aa");
+    expect(notificationOrderId({})).toBe("invalid");
+    expect(notificationOrderId({ order_id: 12 })).toBe("invalid");
+    expect(notificationOrderId({ order_id: "x".repeat(65) })).toBe("invalid");
+    expect(notificationOrderId(null)).toBe("invalid");
+  });
+});
+
 describe("Midtrans status mapping", () => {
   it.each([
     ["settlement", null, "paid"],
@@ -116,6 +127,12 @@ describe("Midtrans status mapping", () => {
     expect(snapPaymentCode("dana")).toBeNull();
     expect(snapPaymentCode("ovo")).toBeNull();
     expect(snapPaymentCode("cash_at_counter")).toBeNull();
+    // Cards stay off until a merchant approves them, so the gateway never takes or offers them yet.
+    expect(snapPaymentCode("card")).toBeNull();
+    expect(gatewayCanTake("midtrans", "card")).toBe(false);
+    expect(gatewayCanTake("midtrans", "edc_debit")).toBe(false);
+    expect(gatewayCanTake("midtrans", "qris")).toBe(true);
+    expect(gatewayCanTake("xendit", "qris")).toBe(false);
     expect(methodFromMidtrans({ payment_type: "qris" })).toBe("qris");
     expect(methodFromMidtrans({ payment_type: "bank_transfer", va_numbers: [{ bank: "bca", va_number: "123" }] })).toBe("va_bca");
     expect(methodFromMidtrans({ payment_type: "bank_transfer", permata_va_number: "8562" })).toBe("va_permata");
