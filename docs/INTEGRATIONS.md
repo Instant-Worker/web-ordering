@@ -75,24 +75,55 @@ The provider-neutral payment contract allows another merchant to use Xendit or a
 
 CRM campaigns, automations and guest verification codes go through the sender interface in `src/server/crm/sender.ts`. Each provider is an adapter that calls the provider's HTTP API with `fetch` through an injectable transport; no provider SDK is installed.
 
-### Assumptions to confirm with the merchant
+Providers, as decided on 2026-09-29: email through Resend (confirmed); WhatsApp through Mekari Qontak "for now" (`CRM_WHATSAPP_PROVIDER=qontak`, the default), with Meta's WhatsApp Cloud API kept as the alternative (`CRM_WHATSAPP_PROVIDER=meta`). No credentials are set yet.
 
-- ASSUMPTION: WhatsApp messages use Meta's WhatsApp Cloud API (`POST /{version}/{phone-number-id}/messages`, bearer token). The merchant's WhatsApp Business account, number ID, token and template approvals are not known yet. A BSP (a WhatsApp Business Solution Provider) would be a new adapter behind the same interface.
+### WhatsApp through Qontak
+
+The adapter is `src/server/crm/providers/qontak.ts`. Everything below about Qontak's API comes from these public sources, not from a tested account:
+
+- [Qontak: WhatsApp outbound message, direct API](https://docs.qontak.com/docs/omnichannel-hub/08dd8ed375f87-whats-app-outbound-message-direct-api)
+- [Go client `impack-pratama/qontak`, direct message](https://pkg.go.dev/github.com/impack-pratama/qontak/whatsapp/broadcasts/direct_message)
+- [Mekari `qontak-api-js`, WhatsApp broadcast API](https://github.com/mekari-engineering/qontak-api-js/blob/main/WhatsAppBroadcastAPI.md)
+
+- ASSUMPTION: the API is at `https://service-chat.qontak.com/api/open/v1` with `Authorization: Bearer <access token>`. Qontak also offers the Mekari API at `api.mekari.com`, signed with HMAC; it is not built.
+- ASSUMPTION: a message is sent with `POST /broadcasts/whatsapp/direct` and the body `{ to_name, to_number, message_template_id, channel_integration_id, language: { code }, parameters: { body: [{ key: "1", value: "<variable name>", value_text: "<text>" }, ...] } }`. `to_number` is the number with the country code and no `+` (`628…`; a local `08…` number becomes `628…`). `to_name` is the member's first name when the message has one, else the number.
+- ASSUMPTION: the answer is `{ status: "success", data: { id, ... } }`; `data.id` (the broadcast id) is stored as the message's provider id.
+- ASSUMPTION: the status is read with `GET /broadcasts/{id}/whatsapp/log`, whose `data` is a list of entries with `status` (`pending`, `sent`, `delivered`, `read` or `failed`), `whatsapp_error_message` and `created_at`. The newest entry is the message's state.
+- ASSUMPTION: an authentication template takes the code as body parameter `{{1}}` and, when it has a copy-code button, again in `parameters.buttons` as `{ index: "0", type: "url", value: <code> }`. Set `QONTAK_OTP_COPY_BUTTON=false` for a template without the button.
+- ASSUMPTION: 401, 403, 404 and 422 answers are final; 408, 409, 429, 5xx and network failures are retried by the queue.
+- Qontak sends only approved templates. There is no free-text fallback.
+
+#### What to set up in Qontak
+
+1. Connect the merchant's WhatsApp Business number in Qontak and copy its channel integration id into `QONTAK_CHANNEL_INTEGRATION_ID`.
+2. Create an Open API access token and put it in `QONTAK_ACCESS_TOKEN` (a secret; never in the browser or the repository).
+3. Submit an authentication template in Indonesian whose `{{1}}` is the code, preferably with a copy-code button, and put its template id in `QONTAK_OTP_TEMPLATE_ID` once approved. Until then guests cannot verify their number, and a programme that asks for verification is not offered to guests.
+4. For each CRM WhatsApp template in Studio (CRM, Pesan), submit a matching template in Qontak. Once approved, enter its template id in "ID template Qontak", and in "Urutan variabel di template Qontak" list the CRM variables that fill `{{1}}`, `{{2}}` and so on (for example `nama, poin`). Left empty, the variables are used in the order they first appear in the CRM body. Messages from a template without an id wait in the queue, with the reason shown on the message, and go out within the hour after the id is added.
+
+Qontak does not call us back in this set-up: the minute tick (`/api/internal/crm/tick`) asks Qontak for the status of sent messages for 3 days after sending, with growing gaps between checks.
+
+### WhatsApp through Meta (alternative)
+
+- ASSUMPTION: messages use Meta's WhatsApp Cloud API (`POST /{version}/{phone-number-id}/messages`, bearer token), selected with `CRM_WHATSAPP_PROVIDER=meta`.
 - ASSUMPTION: CRM templates are sent as approved Meta templates with named parameters matching the CRM template variables. A template without an approved Meta name is sent as plain text, which Meta accepts only inside the 24-hour customer service window.
-- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, live WhatsApp sends no codes and a programme that asks for verification is not offered to guests at all: no points button, no voucher field.
-- ASSUMPTION: email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID). The sending domain must be verified in Resend.
+- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, a programme that asks for verification is not offered to guests.
+- Delivery receipts would come from Meta's webhook, which is not built.
+
+### Email through Resend
+
+Email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID). The sending domain must be verified in Resend and `CRM_EMAIL_FROM` must use it.
 
 ### Behaviour without credentials
 
 | Setting | Development and tests | Production |
 | --- | --- | --- |
-| Channel credentials set | Real adapter | Real adapter |
+| Channel credentials set (Qontak: access token and channel integration id) | Real adapter | Real adapter |
 | No credentials | Fake sender: marks messages sent and prints verification codes to the server log | Messages stay queued; guests cannot verify their number, so a programme that asks for it is hidden from guests |
 | `CRM_MESSAGE_SENDER=off` | Messages stay queued | Messages stay queued |
 
 ### What is kept
 
-Each send stores the request and the provider's answer in `crm_messages.provider_log` (and `crm_phone_otps.provider_log` for codes), with the access token, API key and the verification code replaced by `[redacted]`. Provider errors with status 408, 409, 429 or 5xx, and network failures, are retried by the message queue; other refusals fail the message at once.
+Each send stores the request and the provider's answer in `crm_messages.provider_log` (and `crm_phone_otps.provider_log` for codes), with the access tokens, API key and the verification code replaced by `[redacted]`. Provider errors with status 408, 409, 429 or 5xx, and network failures, are retried by the message queue; other refusals fail the message at once.
 
 ## Sources consulted
 

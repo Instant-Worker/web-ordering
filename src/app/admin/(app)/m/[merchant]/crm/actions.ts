@@ -13,6 +13,7 @@ import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import {
   cancelCampaign,
+  parseProviderVariables,
   saveAutomation,
   saveCampaign,
   saveTemplate,
@@ -309,6 +310,7 @@ export async function saveTemplateAction(slug: string, _prev: ActionState, formD
       subject: text(formData, "subject") || null,
       body: String(formData.get("body") ?? ""),
       providerTemplateName: text(formData, "providerTemplateName") || null,
+      providerVariables: parseProviderVariables(text(formData, "providerVariables")),
     });
   });
 }

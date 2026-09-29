@@ -2,13 +2,14 @@ import type { ProviderLog } from "../sender";
 
 /**
  * The HTTP call a provider adapter makes, behind a function so tests hand in a fake and no SDK is
- * needed. The request body is JSON text; the response body is kept as text and parsed by the adapter.
+ * needed. A POST body is JSON text (a GET has none); the response body is kept as text and parsed by
+ * the adapter.
  */
 export interface HttpRequest {
-  method: "POST";
+  method: "POST" | "GET";
   url: string;
   headers: Record<string, string>;
-  body: string;
+  body: string | null;
 }
 
 export interface HttpResponse {
@@ -24,7 +25,7 @@ export function fetchTransport(timeoutMs = 15_000): HttpTransport {
     const response = await fetch(request.url, {
       method: request.method,
       headers: request.headers,
-      body: request.body,
+      body: request.body ?? undefined,
       signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
@@ -72,7 +73,7 @@ export function providerLog(
   }
   return {
     provider,
-    request: { method: request.method, url: scrub(request.url, secrets), headers, body: keepBody(request.body, secrets) },
+    request: { method: request.method, url: scrub(request.url, secrets), headers, body: request.body === null ? null : keepBody(request.body, secrets) },
     response: response ? { status: response.status, body: keepBody(response.body, secrets) } : null,
     ...(error ? { error: scrub(error, secrets).slice(0, 500) } : {}),
     at: at.toISOString(),

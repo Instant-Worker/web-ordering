@@ -10,6 +10,9 @@
 -- 4. crm_programs.saved_at records when staff last saved the programme in Studio. CRM creates the
 --    row with defaults on its own (first relayed order, first CRM page), so only saved_at tells that
 --    the merchant set up points; guest pages offer them only then.
+-- 5. A WhatsApp template can list, in order, the variables that fill a provider template's numbered
+--    body parameters (Qontak), and a sent message records when its delivery status was last asked
+--    for, so the minute tick polls with backoff.
 --
 -- Nothing here depends on another migration after 0023, and every change adds columns, tables or a
 -- wider CHECK, so the version still serving traffic keeps working while it applies (ADR-031).
@@ -59,8 +62,16 @@ CREATE UNIQUE INDEX order_discounts_crm_redemption_uq ON order_discounts (crm_vo
 
 ---------------------------------------------------------------- Message provider records
 ALTER TABLE crm_messages
-  ADD COLUMN variables    jsonb,
-  ADD COLUMN provider_log jsonb;
+  ADD COLUMN variables         jsonb,
+  ADD COLUMN provider_log      jsonb,
+  ADD COLUMN status_checked_at timestamptz,
+  ADD COLUMN status_checks     integer NOT NULL DEFAULT 0;
+-- Sent WhatsApp messages whose delivery status may still change, oldest check first.
+CREATE INDEX crm_messages_status_sync ON crm_messages ((coalesce(status_checked_at, sent_at)))
+  WHERE status IN ('sent', 'delivered') AND provider_message_id IS NOT NULL;
+
+ALTER TABLE crm_message_templates
+  ADD COLUMN provider_variables text[];
 
 ---------------------------------------------------------------- Programme set up by the merchant
 ALTER TABLE crm_programs ADD COLUMN saved_at timestamptz;

@@ -239,6 +239,9 @@ type SystemEvents = {
     automation_messages: number;
     sent: number;
     failed: number;
+    waiting: number;
+    status_checked: number;
+    status_updated: number;
     nightly_merchants: number;
     failed_steps: number;
   };

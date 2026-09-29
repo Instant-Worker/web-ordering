@@ -280,6 +280,8 @@ export interface CrmMessages {
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
   status: Generated<string>;
+  status_checked_at: Timestamp | null;
+  status_checks: Generated<number>;
   suppressed_reason: string | null;
   template_id: string;
   to_address: string | null;
@@ -296,6 +298,7 @@ export interface CrmMessageTemplates {
   merchant_id: string;
   name: string;
   provider_template_name: string | null;
+  provider_variables: string[] | null;
   purpose: string;
   subject: string | null;
   updated_at: Generated<Timestamp>;

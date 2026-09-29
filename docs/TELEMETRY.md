@@ -169,7 +169,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `nightly_merchants`, `failed_steps` | Each minute's tick finished. |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `status_checked`, `status_updated`, `nightly_merchants`, `failed_steps` | Each minute's tick finished. `waiting` counts messages kept queued until staff finish their set-up (a WhatsApp template without a Qontak template id); `status_checked` and `status_updated` count delivery statuses asked of the provider and changed. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 
 A failed maintenance step and a failed order relay also go to Sentry, tagged with the `step` or `job`.
