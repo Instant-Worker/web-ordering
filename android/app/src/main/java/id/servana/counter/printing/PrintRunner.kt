@@ -31,7 +31,7 @@ class PrintRunner(
         } catch (e: PrinterException) {
             return@withSession PrintOutcome.Failed(e.code, e.message.orEmpty())
         }
-        status.blocking?.let { return@withSession PrintOutcome.Failed(it, "Printer belum siap.") }
+        status.blocking?.let { return@withSession PrintOutcome.Failed(it, status.detail ?: "Printer belum siap.") }
         outcome(sending(request.target) { session.send(request.job) }, status.warnings, request.job.acceptUnconfirmed)
     }
 
@@ -40,11 +40,11 @@ class PrintRunner(
         outcome(sending(target) { session.send(PrintJob.DRAWER_ONLY) }, emptyList(), acceptUnconfirmed = true)
     }
 
-    suspend fun status(target: PrinterTarget): PrinterStatus = withSession(target, { code, _ -> PrinterStatus.notReady(code) }) { session ->
+    suspend fun status(target: PrinterTarget): PrinterStatus = withSession(target, { code, detail -> PrinterStatus.notReady(code, detail) }) { session ->
         try {
             session.status()
         } catch (e: PrinterException) {
-            PrinterStatus.notReady(e.code)
+            PrinterStatus.notReady(e.code, e.message)
         }
     }
 

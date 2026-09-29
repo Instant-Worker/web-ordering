@@ -59,7 +59,7 @@ class NativeBridge(
         "status" -> status(PrinterTarget.fromJson(arg)).toJson().toString()
         "openDrawer" -> openDrawer(PrinterTarget.fromJson(arg)).toJson().toString()
         "secureGet" -> store.get(arg.getString("key"))?.let(JSONObject::quote) ?: "null"
-        // Not in bridge.ts yet: the web app may call it after pairing so native reports carry device_id.
+        // bridge.ts tagNativeDevice: the paired device's id after pairing or a restart, null on the pairing screen.
         "setDeviceId" -> {
             onDeviceId(arg.optNullableStringOrEmpty("deviceId"))
             "null"
