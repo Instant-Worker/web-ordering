@@ -36,6 +36,7 @@ const { EsbPosAdapter } = await import("@/server/pos/esb/adapter");
 const { FixtureEsbTransport } = await import("@/server/pos/esb/fixture-transport");
 const { PaymentConfigError, saveMerchantMethods, saveStoreMethods } = await import("@/server/payments/methods");
 const { listCounterPaymentMethods, takePayment } = await import("@/server/counter/payments");
+const { applyDiscount, cancelOrder, voidItems } = await import("@/server/counter/orders");
 const { CounterError } = await import("@/server/counter/errors");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 
@@ -362,8 +363,15 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(midtrans.statusCalls).toEqual([]);
 
     // The notification says settled, but the status API has another amount.
+    // It is answered 500 so Midtrans resends it, the event stays unprocessed with its reason, and a
+    // resend runs again on the same row instead of being dropped as a duplicate.
     midtrans.set(paymentId, order.grandTotal + 5_000, "settlement");
-    expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "rejected_mismatch" });
+    const mismatched = notification(paymentId, order.grandTotal, "settlement");
+    expect(await handleMidtransNotification(db, mismatched, deps(), NOON)).toEqual({ status: 500, outcome: "rejected_mismatch" });
+    expect(await handleMidtransNotification(db, mismatched, deps(), NOON)).toEqual({ status: 500, outcome: "rejected_mismatch" });
+    const mismatchRows = await db.selectFrom("webhook_events").selectAll().where("external_event_id", "=", `tx-${paymentId}:settlement::200:${order.grandTotal}.00`).execute();
+    expect(mismatchRows).toHaveLength(1);
+    expect(mismatchRows[0]).toMatchObject({ processed_at: null, error: "status_mismatch" });
 
     // The notification says settled, but Midtrans still has it pending.
     midtrans.set(paymentId, order.grandTotal, "pending");
@@ -456,7 +464,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(kitchen.calls).toEqual([]);
   });
 
-  it("refuses cash at the counter while the guest has an online payment open for the order", async () => {
+  it("refuses cash and order changes at the counter while the guest has an online payment open, and the guest can still pay", async () => {
     const user = await db.insertInto("users").values({ email: `kasir-${randomUUID()}@nostro.test`, full_name: "Kasir Uji" }).returning("id").executeTakeFirstOrThrow();
     const membership = await db
       .insertInto("memberships")
@@ -468,7 +476,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const counter = (trx: Kysely<DB>): CounterContext => ({
       db: trx,
       device: { id: deviceId, code: "POS-77", name: "Kasir uji", storeId: STORE, storeCode: "TBT", storeName: "Nostro Cafe Tebet", timezone: "Asia/Jakarta", merchantId: MERCHANT, merchantSlug: "nostro-cafe", merchantName: "Nostro Cafe" },
-      actor: { sessionId: null, membershipId: membership.id, userId: user.id, fullName: "Kasir Uji", email: "kasir@nostro.test", roleName: "Owner", permissions: new Set(["payment.take"]) },
+      actor: { sessionId: null, membershipId: membership.id, userId: user.id, fullName: "Kasir Uji", email: "kasir@nostro.test", roleName: "Owner", permissions: new Set(["payment.take", "order.void", "order.discount", "order.cancel"]) },
       now: NOON,
       at: NOON,
       offline: false,
@@ -483,10 +491,37 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(error).toBeInstanceOf(CounterError);
     expect(error).toMatchObject({ code: "invalid_state", details: { reason: "online_payment_open" } });
     expect(error.message).toContain("membayar pesanan ini secara online");
-    // Nothing was taken: the guest's online payment is the only one, and the order still waits for it.
-    expect((await paymentsOf(order.id)).map((p) => p.status)).toEqual(["pending"]);
-    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
+    const counterRefuses = async (action: (ctx: CounterContext) => Promise<unknown>) => {
+      const refused = await db.transaction().execute((trx) => action(counter(trx))).catch((e) => e);
+      expect(refused).toMatchObject({ code: "invalid_state", details: { reason: "online_payment_open" } });
+    };
+    // Nothing that reprices the order either: Snap was asked for this total.
+    const [item] = await db.selectFrom("order_items").select("id").where("order_id", "=", order.id).where("depth", "=", 0).execute();
+    await counterRefuses((ctx) => voidItems(ctx, { orderId: order.id, itemIds: [item.id], reason: "Salah input" }));
+    await counterRefuses((ctx) => applyDiscount(ctx, { orderId: order.id, id: randomUUID(), amount: 1_000, reason: "Pelanggan tetap" }));
+    await counterRefuses((ctx) => cancelOrder(ctx, { orderId: order.id, reason: "Batal" }));
+
+    // Nothing was taken or changed: the guest's online payment is the only one, still open and payable.
+    const [payment] = await paymentsOf(order.id);
+    expect((await paymentsOf(order.id)).map((p) => [p.status, p.integration_id !== null])).toEqual([["pending", true]]);
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending", grand_total: String(order.grandTotal) });
+    expect(await getGuestOrder(db, MERCHANT, order.id)).toMatchObject({ payment: { status: "pending", token: payment.provider_token } });
+    expect(payment.provider_token).toBeTruthy();
     expect(await jobsOf(order.id)).toEqual([]);
+    // The guest finishes paying: it counts once, with no duplicate.
+    midtrans.set(payment.id, order.grandTotal, "settlement");
+    expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
+    expect((await paymentsOf(order.id)).map((p) => p.status)).toEqual(["paid"]);
+
+    // The same on a table bill: a bill with an order the guest is paying online is not taken at the counter.
+    const other = (await place()).result.order;
+    const diningTable = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).executeTakeFirstOrThrow();
+    const session = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: diningTable.id, grand_total: other.grandTotal }).returning("id").executeTakeFirstOrThrow();
+    await db.updateTable("orders").set({ table_session_id: session.id }).where("id", "=", other.id).execute();
+    await counterRefuses((ctx) => takePayment(ctx, { id: randomUUID(), tableSessionId: session.id, method: "cash_at_counter", amount: other.grandTotal }));
+    expect((await paymentsOf(other.id)).map((p) => p.status)).toEqual(["pending"]);
+    expect(await db.selectFrom("payments").select("id").where("table_session_id", "=", session.id).execute()).toEqual([]);
+    await db.updateTable("orders").set({ table_session_id: null }).where("id", "=", other.id).execute();
   });
 
   it("counts only methods Midtrans can take when a store paid first is checked, and links only those", async () => {
