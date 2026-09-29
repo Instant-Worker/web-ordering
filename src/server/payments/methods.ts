@@ -5,6 +5,7 @@ import { audit, type Actor } from "@/server/menu/service";
 import { PRICE_MAX_RUPIAH } from "@/server/menu/validation";
 import { accessibleStoreIds, lockStore } from "@/server/stores/access";
 import { OWN_CHANNELS, getStoreChannels, type OwnChannel } from "@/server/stores/config";
+import { gatewayCanTake } from "./providers";
 
 /**
  * Which payment methods a merchant offers and, per store, on which channels. Fees and the gateway
@@ -124,23 +125,74 @@ export function parseRupiahAmount(raw: string, label: string, max = PRICE_MAX_RU
 
 const isCash = (code: string) => code === "cash_at_counter";
 
+/** Method types a guest can pay online with in the demo checkout (ADR-028): not cash, EDC or cards. */
+const DEMO_ONLINE_TYPES = new Set(["qris", "ewallet", "va"]);
+
+/** Which methods can pay an order paid first at this merchant, and the gateway that takes them. */
+export interface PayFirstRule {
+  accepts: (code: string) => boolean;
+  /** The switched-on gateway's name, or null while checkout runs the demo. */
+  gatewayName: string | null;
+}
+
+/**
+ * With a gateway switched on (and its key saved), only the methods it can take pay an order paid first,
+ * as on the guest page; without one, the demo takes any QRIS, e-wallet or virtual account method.
+ */
+export async function payFirstRule(db: Db, merchantId: string): Promise<PayFirstRule> {
+  const gateway = await db
+    .selectFrom("integrations as i")
+    .innerJoin("integration_providers as p", "p.code", "i.provider_code")
+    .innerJoin("integration_secrets as s", (join) => join.onRef("s.integration_id", "=", "i.id").onRef("s.merchant_id", "=", "i.merchant_id"))
+    .select(["i.provider_code", "p.name"])
+    .where("i.merchant_id", "=", merchantId)
+    .where("i.store_id", "is", null)
+    .where("i.status", "=", "active")
+    .where("p.category", "=", "payment")
+    .executeTakeFirst();
+  if (gateway) return { accepts: (code) => gatewayCanTake(gateway.provider_code, code), gatewayName: gateway.name };
+  const types = new Map((await listCatalog(db)).map((m) => [m.code, m.type]));
+  return { accepts: (code) => DEMO_ONLINE_TYPES.has(types.get(code) ?? ""), gatewayName: null };
+}
+
 /**
  * Checks that every enabled channel paid online at a store still has an online method it can use.
  * `methods` is what the store offers: its own list, or the merchant's enabled ones.
  */
-async function checkStoreCoverage(db: Db, storeId: string, storeName: string, methods: StoreMethod[]): Promise<void> {
+async function checkStoreCoverage(db: Db, storeId: string, storeName: string, methods: StoreMethod[], rule: PayFirstRule): Promise<void> {
   const channels = await getStoreChannels(db, storeId);
   for (const channel of channels) {
     if (!channel.isEnabled || channel.paymentTiming !== "pay_per_order") continue;
     const online = methods.some(
-      (m) => m.isEnabled && !isCash(m.code) && (!m.channels || m.channels.includes(channel.channel)),
+      (m) => m.isEnabled && rule.accepts(m.code) && (!m.channels || m.channels.includes(channel.channel)),
     );
     if (!online) {
       const name = channel.channel === "dine_in" ? "makan di tempat" : "bawa pulang";
       throw new PaymentConfigError(
-        `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode online (QRIS, e-wallet atau VA).`,
+        rule.gatewayName
+          ? `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode yang bisa diproses ${rule.gatewayName}, misalnya QRIS atau virtual account.`
+          : `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode online (QRIS, e-wallet atau VA).`,
       );
     }
+  }
+}
+
+/** Checks every active store of the merchant against its current methods and gateway. */
+export async function checkMerchantCoverage(db: Db, merchantId: string): Promise<void> {
+  const merchant = await getMerchantMethods(db, merchantId);
+  const rule = await payFirstRule(db, merchantId);
+  const enabled = new Set(merchant.filter((m) => m.isEnabled).map((m) => m.code));
+  const stores = await db
+    .selectFrom("stores")
+    .select(["id", "name"])
+    .where("merchant_id", "=", merchantId)
+    .where("deleted_at", "is", null)
+    .where("is_active", "=", true)
+    .execute();
+  for (const store of stores) {
+    const own = await getStoreMethods(db, merchantId, store.id);
+    const offered = own ? own.map((m) => ({ ...m, isEnabled: m.isEnabled && enabled.has(m.code) })) : merchantAsStore(merchant);
+    await checkStoreCoverage(db, store.id, store.name, offered, rule);
   }
 }
 
@@ -178,11 +230,12 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
   await db.transaction().execute(async (trx) => {
     await trx.selectFrom("merchant_settings").select("merchant_id").where("merchant_id", "=", actor.merchantId).forUpdate().execute();
     const before = await getMerchantMethods(trx, actor.merchantId);
-    // A method switched on after the gateway account was connected is taken by that gateway too (ADR-034).
+    // A method switched on after the gateway account was connected is taken by that gateway too, when it
+    // can take it (ADR-034). Cash, EDC cards and methods the gateway cannot take stay unlinked.
     const gateway = await trx
       .selectFrom("integrations as i")
       .innerJoin("integration_providers as p", "p.code", "i.provider_code")
-      .select("i.id")
+      .select(["i.id", "i.provider_code"])
       .where("i.merchant_id", "=", actor.merchantId)
       .where("i.store_id", "is", null)
       .where("p.category", "=", "payment")
@@ -193,36 +246,21 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
         fee_percent: parseFeePercent(input.feePercent),
         fee_fixed: input.feeFixed,
         fee_charged_to_customer: input.feeChargedToCustomer,
+        // The same rule on insert and update, so a saved row never keeps a link it should not have.
+        integration_id: gateway && gatewayCanTake(gateway.provider_code, input.code) ? gateway.id : null,
       };
       const existing = before.find((m) => m.code === input.code);
       // A method never switched on needs no row; leaving it out keeps the table to what the merchant uses.
       if (!existing && !input.isEnabled) continue;
       await trx
         .insertInto("merchant_payment_methods")
-        .values({
-          merchant_id: actor.merchantId,
-          payment_method_code: input.code,
-          integration_id: isCash(input.code) ? null : (gateway?.id ?? null),
-          ...values,
-        })
+        .values({ merchant_id: actor.merchantId, payment_method_code: input.code, ...values })
         .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet(values))
         .execute();
     }
     const after = await getMerchantMethods(trx, actor.merchantId);
     if (!after.some((m) => m.isEnabled)) throw new PaymentConfigError("Aktifkan minimal satu metode pembayaran.");
-    const stores = await trx
-      .selectFrom("stores")
-      .select(["id", "name"])
-      .where("merchant_id", "=", actor.merchantId)
-      .where("deleted_at", "is", null)
-      .where("is_active", "=", true)
-      .execute();
-    const enabled = new Set(after.filter((m) => m.isEnabled).map((m) => m.code));
-    for (const store of stores) {
-      const own = await getStoreMethods(trx, actor.merchantId, store.id);
-      const offered = own ? own.map((m) => ({ ...m, isEnabled: m.isEnabled && enabled.has(m.code) })) : merchantAsStore(after);
-      await checkStoreCoverage(trx, store.id, store.name, offered);
-    }
+    await checkMerchantCoverage(trx, actor.merchantId);
     await audit(trx, actor, "merchant_payment_methods", actor.merchantId, before, after);
   });
 }
@@ -251,13 +289,14 @@ export async function saveStoreMethods(db: Kysely<DB>, actor: Actor, storeId: st
     const merchant = await getMerchantMethods(trx, actor.merchantId);
     const byCode = new Map(merchant.map((m) => [m.code, m]));
     const before = await getStoreMethods(trx, actor.merchantId, storeId);
+    const rule = await payFirstRule(trx, actor.merchantId);
     if (methods) {
       for (const m of methods) {
         if (!byCode.get(m.code)?.isEnabled) throw new PaymentConfigError("Aktifkan metode ini untuk semua toko dulu.");
       }
-      await checkStoreCoverage(trx, storeId, store.name, methods);
+      await checkStoreCoverage(trx, storeId, store.name, methods, rule);
     } else {
-      await checkStoreCoverage(trx, storeId, store.name, merchantAsStore(merchant));
+      await checkStoreCoverage(trx, storeId, store.name, merchantAsStore(merchant), rule);
     }
     await trx.deleteFrom("store_payment_methods").where("store_id", "=", storeId).execute();
     if (methods?.length) {

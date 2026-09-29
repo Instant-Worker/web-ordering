@@ -6,9 +6,9 @@ import { audit, type Actor } from "@/server/menu/service";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { MidtransPaymentProvider } from "./midtrans/adapter";
 import { isMidtransEnvironment, midtransKeyProblem, snapScriptUrl, type MidtransEnvironment } from "./midtrans/config";
-import { snapPaymentCode } from "./midtrans/methods";
 import { fetchTransport } from "./midtrans/transport";
-import { PaymentConfigError } from "./methods";
+import { PaymentConfigError, checkMerchantCoverage } from "./methods";
+import { gatewayCanTake } from "./providers";
 import { decryptSecret, encryptSecret, secretsConfigured } from "./secrets";
 
 /*
@@ -76,7 +76,7 @@ export async function getPublicGateway(db: Db, merchantId: string): Promise<Publ
   const account = await getGatewayAccount(db, merchantId);
   // A key that cannot be decrypted here cannot take payments, so the page must not offer them.
   if (!account?.enabled || !account.serverKeyHint || !secretsConfigured()) return null;
-  return { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => snapPaymentCode(code) !== null };
+  return { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => gatewayCanTake(PROVIDER, code) };
 }
 
 export interface GatewayCredentials {
@@ -122,7 +122,7 @@ export async function loadGatewayById(db: Db, merchantId: string, integrationId:
 }
 
 export function gatewayFrom(integrationId: string, credentials: GatewayCredentials, factory: ProviderFactory = defaultProviderFactory): PaymentGateway {
-  return { integrationId, provider: factory(credentials), canTake: (code) => snapPaymentCode(code) !== null };
+  return { integrationId, provider: factory(credentials), canTake: (code) => gatewayCanTake(PROVIDER, code) };
 }
 
 /** The gateway that takes new payments for the merchant, or null when none is switched on. */
@@ -143,7 +143,7 @@ export interface MidtransAccountInput {
 
 /**
  * Saves the merchant's Midtrans account. Only staff who manage every store may change it, as with the
- * merchant's payment methods. Online methods are linked to the account so reports know their gateway.
+ * merchant's payment methods. Methods the account can take are linked to it so reports know their gateway.
  */
 export async function saveMidtransAccount(db: Kysely<DB>, actor: Actor, input: MidtransAccountInput): Promise<void> {
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
@@ -201,12 +201,25 @@ export async function saveMidtransAccount(db: Kysely<DB>, actor: Actor, input: M
         .onConflict((oc) => oc.column("integration_id").doUpdateSet(values))
         .execute();
     }
-    await trx
-      .updateTable("merchant_payment_methods")
-      .set({ integration_id: integrationId })
+    // Only methods Midtrans can take are linked to it. Cash and EDC cards stay unlinked, so Counter
+    // keeps taking them; a method Midtrans cannot take (DANA, OVO) is not offered to guests paying first.
+    const methods = await trx
+      .selectFrom("merchant_payment_methods")
+      .select(["id", "payment_method_code", "integration_id"])
       .where("merchant_id", "=", actor.merchantId)
-      .where("payment_method_code", "!=", "cash_at_counter")
       .execute();
+    for (const method of methods) {
+      const linked = gatewayCanTake(PROVIDER, method.payment_method_code) ? integrationId : null;
+      if (method.integration_id === linked) continue;
+      await trx
+        .updateTable("merchant_payment_methods")
+        .set({ integration_id: linked })
+        .where("id", "=", method.id)
+        .where("merchant_id", "=", actor.merchantId)
+        .execute();
+    }
+    // A store paid first must still have a method the gateway (or, when switched off, the demo) can take.
+    await checkMerchantCoverage(trx, actor.merchantId);
     const after = await getGatewayAccount(trx, actor.merchantId);
     // The audit log never holds the key, only which one (its last four characters).
     await audit(trx, actor, "integrations", integrationId, before, after);
