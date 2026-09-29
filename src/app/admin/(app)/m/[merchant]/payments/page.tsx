@@ -1,13 +1,17 @@
-import { Banknote, Building2, CreditCard, QrCode, Store, Wallet } from "lucide-react";
+import { Banknote, Building2, CreditCard, KeyRound, QrCode, Store, Wallet } from "lucide-react";
+import { headers } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { StorePaymentEditor } from "@/components/admin/StorePaymentEditor";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { publicOrigin } from "@/server/http/public-origin";
+import { getGatewayAccount } from "@/server/payments/gateway";
+import { secretsConfigured } from "@/server/payments/secrets";
 import { getMerchantMethods, getStoreMethods, listCatalog, type MerchantMethod } from "@/server/payments/methods";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
-import { saveMerchantMethodsAction, saveStoreMethodsAction } from "./actions";
+import { saveMerchantMethodsAction, saveMidtransAccountAction, saveStoreMethodsAction } from "./actions";
 
 export const metadata = { title: "Pembayaran · Servana Studio" };
 
@@ -34,17 +38,21 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
     return <p className="admin-error">Akun Anda tidak punya izin mengatur pembayaran {access.merchantName}.</p>;
   }
   const db = getDb();
-  const [catalog, merchantMethods, stores, restricted] = await Promise.all([
+  const [catalog, merchantMethods, stores, restricted, account, requestHeaders] = await Promise.all([
     listCatalog(db),
     getMerchantMethods(db, access.merchantId),
     listStores(db, access.merchantId, access.membershipId),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
+    getGatewayAccount(db, access.merchantId),
+    headers(),
   ]);
   const byCode = new Map(merchantMethods.map((m) => [m.code, m]));
   const canEditAll = !restricted;
   const enabledMethods = catalog.filter((m) => byCode.get(m.code)?.isEnabled).map((m) => ({ code: m.code, name: m.name }));
   const storeLists = await Promise.all(stores.filter((s) => s.isActive).map(async (s) => ({ store: s, own: await getStoreMethods(db, access.merchantId, s.id) })));
-  const gatewayConnected = merchantMethods.some((m) => m.hasGateway);
+  const gatewayConnected = Boolean(account?.enabled && account.serverKeyHint);
+  const origin = publicOrigin((name) => requestHeaders.get(name), new URL("https://localhost"));
+  const notificationUrl = `${origin ?? ""}/api/payments/midtrans/notification`;
 
   return (
     <>
@@ -56,10 +64,80 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
 
       {!gatewayConnected && (
         <p className="studio-callout" role="note">
-          Akun payment gateway {access.merchantName} belum tersambung. Pilihan di sini tersimpan dan langsung dipakai begitu akun
-          Midtrans tersambung. Sampai itu, checkout memakai pembayaran demo.
+          Akun Midtrans {access.merchantName} belum tersambung atau sedang dimatikan. Toko yang dibayar tiap pesan memakai
+          pembayaran demo sampai akun di bawah diisi dan diaktifkan. Pilihan metode tetap tersimpan.
         </p>
       )}
+
+      <section className="studio-section" aria-labelledby="judul-midtrans">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><KeyRound size={20} /></span>
+          <div>
+            <h2 id="judul-midtrans">Akun Midtrans</h2>
+            <p>
+              Pembayaran online masuk ke akun Midtrans milik {access.merchantName}. Salin kunci dari dashboard Midtrans, menu
+              Settings, Access Keys.
+            </p>
+          </div>
+        </header>
+        <ActionForm action={saveMidtransAccountAction.bind(null, slug)} className="admin-form studio-gateway-form" aria-label="Akun Midtrans">
+          <fieldset disabled={!canEditAll}>
+            <legend>Mode</legend>
+            <div className="studio-segments">
+              <label>
+                <input type="radio" name="environment" value="sandbox" defaultChecked={(account?.environment ?? "sandbox") === "sandbox"} />
+                <span>Sandbox (uji coba)</span>
+              </label>
+              <label>
+                <input type="radio" name="environment" value="production" defaultChecked={account?.environment === "production"} />
+                <span>Production</span>
+              </label>
+            </div>
+          </fieldset>
+          <label>
+            Client key
+            <input name="clientKey" defaultValue={account?.clientKey ?? ""} autoComplete="off" spellCheck={false} placeholder="SB-Mid-client-…" disabled={!canEditAll} />
+          </label>
+          <label>
+            Server key
+            <input
+              name="serverKey"
+              type="password"
+              autoComplete="new-password"
+              spellCheck={false}
+              placeholder={account?.serverKeyHint ? `Tersimpan: ••••${account.serverKeyHint}. Kosongkan untuk tetap memakai.` : "SB-Mid-server-…"}
+              aria-describedby="server-key-hint"
+              disabled={!canEditAll}
+            />
+            <small id="server-key-hint" className="admin-muted">
+              Disimpan terenkripsi dan tidak pernah ditampilkan lagi atau dikirim ke browser tamu.
+            </small>
+          </label>
+          <label>
+            Merchant ID (opsional)
+            <input name="merchantCode" defaultValue={account?.merchantCode ?? ""} autoComplete="off" spellCheck={false} placeholder="G123456789" disabled={!canEditAll} />
+          </label>
+          <label className="studio-switch">
+            <input type="checkbox" name="enabled" defaultChecked={account ? account.enabled : true} disabled={!canEditAll} />
+            <span className="studio-switch-track" aria-hidden="true" />
+            Terima pembayaran online lewat akun ini
+          </label>
+          <p className="admin-muted">
+            Di dashboard Midtrans, isi Payment Notification URL dengan <code>{notificationUrl}</code>. Tanpa itu, status bayar
+            tetap dicek saat tamu membuka halaman pesanannya, tetapi lebih lambat.
+          </p>
+          {!secretsConfigured() && (
+            <p className="admin-error" role="note">Server ini belum bisa menyimpan kunci pembayaran (PAYMENT_SECRETS_KEY belum diatur). Hubungi tim Servana.</p>
+          )}
+          {canEditAll ? (
+            <div className="studio-form-actions">
+              <SubmitButton>Simpan akun Midtrans</SubmitButton>
+            </div>
+          ) : (
+            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu, jadi akun Midtrans hanya bisa dilihat.</p>
+          )}
+        </ActionForm>
+      </section>
 
       <section className="studio-section" aria-labelledby="judul-metode">
         <header>

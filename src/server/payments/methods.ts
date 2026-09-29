@@ -178,6 +178,15 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
   await db.transaction().execute(async (trx) => {
     await trx.selectFrom("merchant_settings").select("merchant_id").where("merchant_id", "=", actor.merchantId).forUpdate().execute();
     const before = await getMerchantMethods(trx, actor.merchantId);
+    // A method switched on after the gateway account was connected is taken by that gateway too (ADR-034).
+    const gateway = await trx
+      .selectFrom("integrations as i")
+      .innerJoin("integration_providers as p", "p.code", "i.provider_code")
+      .select("i.id")
+      .where("i.merchant_id", "=", actor.merchantId)
+      .where("i.store_id", "is", null)
+      .where("p.category", "=", "payment")
+      .executeTakeFirst();
     for (const input of inputs) {
       const values = {
         is_enabled: input.isEnabled,
@@ -190,7 +199,12 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
       if (!existing && !input.isEnabled) continue;
       await trx
         .insertInto("merchant_payment_methods")
-        .values({ merchant_id: actor.merchantId, payment_method_code: input.code, ...values })
+        .values({
+          merchant_id: actor.merchantId,
+          payment_method_code: input.code,
+          integration_id: isCash(input.code) ? null : (gateway?.id ?? null),
+          ...values,
+        })
         .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet(values))
         .execute();
     }

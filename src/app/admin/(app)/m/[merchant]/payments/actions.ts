@@ -7,6 +7,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
+import { saveMidtransAccount } from "@/server/payments/gateway";
 import {
   FEE_FIXED_MAX,
   PaymentConfigError,
@@ -84,6 +85,19 @@ function readStoreMethods(raw: string): StoreMethod[] | null {
       maxAmount: parseRupiahAmount(String(m.maxAmount ?? ""), "Batas atas"),
     };
   });
+}
+
+/** The merchant's Midtrans account. A blank server key keeps the stored one; the key never comes back to the page. */
+export async function saveMidtransAccountAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("payment_gateway_saved", slug, (actor) =>
+    saveMidtransAccount(getDb(), actor, {
+      enabled: formData.get("enabled") === "on",
+      environment: field(formData, "environment"),
+      clientKey: field(formData, "clientKey"),
+      serverKey: field(formData, "serverKey"),
+      merchantCode: field(formData, "merchantCode"),
+    }),
+  );
 }
 
 export async function saveStoreMethodsAction(slug: string, _prev: ActionState, formData: FormData) {

@@ -1,0 +1,214 @@
+import "server-only";
+import { sql, type Kysely, type Transaction } from "kysely";
+import type { PaymentProvider } from "@/lib/integrations/payment-provider";
+import type { DB } from "@/server/db/types";
+import { audit, type Actor } from "@/server/menu/service";
+import { accessibleStoreIds } from "@/server/stores/access";
+import { MidtransPaymentProvider } from "./midtrans/adapter";
+import { isMidtransEnvironment, midtransKeyProblem, snapScriptUrl, type MidtransEnvironment } from "./midtrans/config";
+import { snapPaymentCode } from "./midtrans/methods";
+import { fetchTransport } from "./midtrans/transport";
+import { PaymentConfigError } from "./methods";
+import { decryptSecret, encryptSecret, secretsConfigured } from "./secrets";
+
+/*
+ * A merchant's own payment gateway account (ADR-034): one merchant-wide `integrations` row per
+ * provider, with its public settings in `config` and its server key encrypted in
+ * `integration_secrets`. This module is where a provider is chosen; ordering and payment code gets a
+ * PaymentGateway and never sees which gateway it is or its keys.
+ */
+
+type Db = Kysely<DB> | Transaction<DB>;
+
+const PROVIDER = "midtrans";
+
+/** Studio's view of the account. The server key appears only as its last four characters. */
+export interface GatewayAccount {
+  integrationId: string;
+  provider: "midtrans";
+  enabled: boolean;
+  environment: MidtransEnvironment;
+  clientKey: string;
+  merchantCode: string | null;
+  serverKeyHint: string | null;
+}
+
+interface StoredConfig {
+  environment: MidtransEnvironment;
+  clientKey: string;
+  merchantCode: string | null;
+}
+
+function readConfig(config: unknown): StoredConfig | null {
+  const c = (config ?? {}) as Record<string, unknown>;
+  if (!isMidtransEnvironment(c.environment) || typeof c.clientKey !== "string" || !c.clientKey) return null;
+  return { environment: c.environment, clientKey: c.clientKey, merchantCode: typeof c.merchantCode === "string" && c.merchantCode ? c.merchantCode : null };
+}
+
+async function accountRow(db: Db, merchantId: string) {
+  return db
+    .selectFrom("integrations as i")
+    .leftJoin("integration_secrets as s", (join) => join.onRef("s.integration_id", "=", "i.id").onRef("s.merchant_id", "=", "i.merchant_id"))
+    .select(["i.id", "i.status", "i.config", "s.hint"])
+    .where("i.merchant_id", "=", merchantId)
+    .where("i.provider_code", "=", PROVIDER)
+    .where("i.store_id", "is", null)
+    .executeTakeFirst();
+}
+
+export async function getGatewayAccount(db: Db, merchantId: string): Promise<GatewayAccount | null> {
+  const row = await accountRow(db, merchantId);
+  const config = row ? readConfig(row.config) : null;
+  if (!row || !config) return null;
+  return { integrationId: row.id, provider: PROVIDER, enabled: row.status === "active", ...config, serverKeyHint: row.hint ?? null };
+}
+
+/** What a guest page may know: which gateway, its public client key and script. Null means checkout runs the demo. */
+export interface PublicGateway {
+  provider: "midtrans";
+  clientKey: string;
+  scriptUrl: string;
+  /** Whether this gateway can take a payment method (`payment_methods.code`). */
+  canTake: (methodCode: string) => boolean;
+}
+
+export async function getPublicGateway(db: Db, merchantId: string): Promise<PublicGateway | null> {
+  const account = await getGatewayAccount(db, merchantId);
+  // A key that cannot be decrypted here cannot take payments, so the page must not offer them.
+  if (!account?.enabled || !account.serverKeyHint || !secretsConfigured()) return null;
+  return { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => snapPaymentCode(code) !== null };
+}
+
+export interface GatewayCredentials {
+  provider: "midtrans";
+  environment: MidtransEnvironment;
+  serverKey: string;
+}
+
+export type ProviderFactory = (credentials: GatewayCredentials) => PaymentProvider;
+
+export const defaultProviderFactory: ProviderFactory = (credentials) =>
+  new MidtransPaymentProvider({ environment: credentials.environment, serverKey: credentials.serverKey }, fetchTransport());
+
+/** A merchant's gateway, ready to call. */
+export interface PaymentGateway {
+  integrationId: string;
+  provider: PaymentProvider;
+  canTake: (methodCode: string) => boolean;
+}
+
+/** The decrypted credentials of one of the merchant's gateway integrations, whatever its on/off state. */
+export async function loadCredentials(db: Db, merchantId: string, integrationId: string): Promise<GatewayCredentials | null> {
+  const row = await db
+    .selectFrom("integrations as i")
+    .innerJoin("integration_secrets as s", (join) => join.onRef("s.integration_id", "=", "i.id").onRef("s.merchant_id", "=", "i.merchant_id"))
+    .select(["i.id", "i.config", "s.ciphertext"])
+    .where("i.id", "=", integrationId)
+    .where("i.merchant_id", "=", merchantId)
+    .where("i.provider_code", "=", PROVIDER)
+    .executeTakeFirst();
+  const config = row ? readConfig(row.config) : null;
+  if (!row || !config) return null;
+  return { provider: PROVIDER, environment: config.environment, serverKey: decryptSecret(row.ciphertext, row.id) };
+}
+
+/**
+ * The gateway for an existing payment, looked up by its integration. It stays usable after the
+ * merchant switches the account off, so payments already started can still be verified.
+ */
+export async function loadGatewayById(db: Db, merchantId: string, integrationId: string, factory: ProviderFactory = defaultProviderFactory): Promise<PaymentGateway | null> {
+  const credentials = await loadCredentials(db, merchantId, integrationId);
+  return credentials ? gatewayFrom(integrationId, credentials, factory) : null;
+}
+
+export function gatewayFrom(integrationId: string, credentials: GatewayCredentials, factory: ProviderFactory = defaultProviderFactory): PaymentGateway {
+  return { integrationId, provider: factory(credentials), canTake: (code) => snapPaymentCode(code) !== null };
+}
+
+/** The gateway that takes new payments for the merchant, or null when none is switched on. */
+export async function loadActiveGateway(db: Db, merchantId: string, factory: ProviderFactory = defaultProviderFactory): Promise<PaymentGateway | null> {
+  const account = await getGatewayAccount(db, merchantId);
+  if (!account?.enabled || !account.serverKeyHint) return null;
+  return loadGatewayById(db, merchantId, account.integrationId, factory);
+}
+
+export interface MidtransAccountInput {
+  enabled: boolean;
+  environment: string;
+  clientKey: string;
+  /** Blank keeps the stored key. */
+  serverKey: string;
+  merchantCode: string;
+}
+
+/**
+ * Saves the merchant's Midtrans account. Only staff who manage every store may change it, as with the
+ * merchant's payment methods. Online methods are linked to the account so reports know their gateway.
+ */
+export async function saveMidtransAccount(db: Kysely<DB>, actor: Actor, input: MidtransAccountInput): Promise<void> {
+  if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
+    throw new PaymentConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah akun Midtrans.");
+  }
+  if (!isMidtransEnvironment(input.environment)) throw new PaymentConfigError("Pilih mode sandbox atau production.");
+  const environment = input.environment;
+  const clientKey = input.clientKey.trim();
+  const serverKey = input.serverKey.trim();
+  const merchantCode = input.merchantCode.trim();
+  const clientProblem = midtransKeyProblem("client", clientKey, environment);
+  if (clientProblem) throw new PaymentConfigError(clientProblem);
+  if (serverKey) {
+    const serverProblem = midtransKeyProblem("server", serverKey, environment);
+    if (serverProblem) throw new PaymentConfigError(serverProblem);
+  }
+  if (merchantCode && !/^[A-Za-z0-9-]{1,40}$/.test(merchantCode)) throw new PaymentConfigError("Merchant ID Midtrans tidak valid.");
+  if (!secretsConfigured()) {
+    throw new PaymentConfigError("Server belum bisa menyimpan kunci pembayaran (PAYMENT_SECRETS_KEY belum diatur). Hubungi tim Servana.");
+  }
+
+  await db.transaction().execute(async (trx) => {
+    // One save at a time per merchant, so two staff saving together cannot create two accounts.
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`payment_gateway:${actor.merchantId}`}, 0))`.execute(trx);
+    const before = await getGatewayAccount(trx, actor.merchantId);
+    if (!serverKey && !before?.serverKeyHint) throw new PaymentConfigError("Isi server key Midtrans.");
+    // A stored key belongs to the mode it was entered for.
+    if (!serverKey && before && before.environment !== environment) {
+      throw new PaymentConfigError("Mode berubah, jadi isi lagi server key untuk mode baru.");
+    }
+    const config = JSON.stringify({ environment, clientKey, merchantCode: merchantCode || null });
+    const status = input.enabled ? "active" : "paused";
+    const integrationId = before
+      ? before.integrationId
+      : (
+          await trx
+            .insertInto("integrations")
+            .values({ merchant_id: actor.merchantId, store_id: null, provider_code: PROVIDER, status, config })
+            .returning("id")
+            .executeTakeFirstOrThrow()
+        ).id;
+    if (before) {
+      await trx
+        .updateTable("integrations")
+        .set({ status, config })
+        .where("id", "=", integrationId)
+        .where("merchant_id", "=", actor.merchantId)
+        .execute();
+    }
+    if (serverKey) {
+      const values = { ciphertext: encryptSecret(serverKey, integrationId), hint: serverKey.slice(-4), updated_at: new Date() };
+      await trx
+        .insertInto("integration_secrets")
+        .values({ integration_id: integrationId, merchant_id: actor.merchantId, ...values })
+        .onConflict((oc) => oc.column("integration_id").doUpdateSet(values))
+        .execute();
+    }
+    await trx
+      .updateTable("merchant_payment_methods")
+      .set({ integration_id: integrationId })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("payment_method_code", "!=", "cash_at_counter")
+      .execute();
+    const after = await getGatewayAccount(trx, actor.merchantId);
+    // The audit log never holds the key, only which one (its last four characters).
+    await audit(trx, actor, "integrations", integrationId, before, after);
+  });
+}

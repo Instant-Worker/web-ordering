@@ -1,0 +1,130 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { Kysely } from "kysely";
+import { PaymentProviderError } from "@/lib/integrations/payment-provider";
+import type { DB } from "@/server/db/types";
+import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
+import { defaultProviderFactory, gatewayFrom, loadCredentials, type ProviderFactory } from "../gateway";
+import { syncPayment } from "../online";
+import { parseMidtransGrossAmount } from "./money";
+import { MidtransNotificationError, parseMidtransNotification, redactMidtransPayload } from "./notification";
+import { verifyMidtransSignature } from "./signature";
+
+/*
+ * Midtrans HTTP notifications (ADR-034). A notification is authenticated with the merchant's server
+ * key, stored once in `webhook_events` with its signature removed, and then only prompts a
+ * server-to-server status check: the status API's answer, not the notification body, changes the
+ * payment. Answers: 200 when handled or safely ignored, 400 for a malformed body, 401 for a bad
+ * signature, 500/503 when Midtrans should send it again.
+ */
+
+export interface NotificationResult {
+  status: 200 | 400 | 401 | 500 | 503;
+  outcome: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const rejected = (reason: string) => trackServer("order.payment_notification_rejected", { provider: "midtrans", reason }, systemActor("payments"));
+
+export async function handleMidtransNotification(
+  db: Kysely<DB>,
+  body: unknown,
+  deps: { providerFactory?: ProviderFactory } = {},
+  now: Date = new Date(),
+): Promise<NotificationResult> {
+  let notification;
+  try {
+    notification = parseMidtransNotification(body);
+  } catch (error) {
+    if (!(error instanceof MidtransNotificationError)) throw error;
+    rejected("invalid");
+    return { status: 400, outcome: "invalid" };
+  }
+
+  // Our Midtrans order ids are payment ids. Anything else (the dashboard's test button, another
+  // system sharing the account) is acknowledged and left alone, so Midtrans stops resending it.
+  const payment = UUID.test(notification.orderId)
+    ? await db
+        .selectFrom("payments as p")
+        .innerJoin("orders as o", "o.id", "p.order_id")
+        .innerJoin("integrations as i", (join) => join.onRef("i.id", "=", "p.integration_id").onRef("i.merchant_id", "=", "o.merchant_id"))
+        .select(["p.id", "p.amount", "p.integration_id", "o.merchant_id"])
+        .where("p.provider_ref", "=", notification.orderId.toLowerCase())
+        .where("i.provider_code", "=", "midtrans")
+        .executeTakeFirst()
+    : undefined;
+  if (!payment?.integration_id) {
+    rejected("unknown_payment");
+    return { status: 200, outcome: "unknown_payment" };
+  }
+  const integrationId = payment.integration_id;
+
+  const credentials = await loadCredentials(db, payment.merchant_id, integrationId);
+  // Without the key the notification cannot be checked; Midtrans retries, and the status page and the sweep still check.
+  if (!credentials) return { status: 503, outcome: "no_credentials" };
+  const signatureValid = verifyMidtransSignature(notification, credentials.serverKey);
+
+  // One row per distinct signed notification; Midtrans resending the same one is the same row. An
+  // unsigned one gets a row of its own, so it can never stand in for the real notification.
+  const externalId = signatureValid
+    ? [
+        notification.transactionId ?? notification.orderId,
+        notification.transactionStatus,
+        notification.fraudStatus ?? "",
+        notification.statusCode,
+        notification.grossAmount,
+      ].join(":")
+    : `unsigned:${randomUUID()}`;
+  const inserted = await db
+    .insertInto("webhook_events")
+    .values({
+      integration_id: integrationId,
+      external_event_id: externalId,
+      event_type: notification.transactionStatus.slice(0, 40),
+      payload: JSON.stringify(redactMidtransPayload(body)),
+      signature_valid: signatureValid,
+      received_at: now,
+    })
+    .onConflict((oc) => oc.columns(["integration_id", "external_event_id"]).doNothing())
+    .returning("id")
+    .executeTakeFirst();
+  const event =
+    inserted ??
+    (await db
+      .selectFrom("webhook_events")
+      .select(["id", "processed_at"])
+      .where("integration_id", "=", integrationId)
+      .where("external_event_id", "=", externalId)
+      .executeTakeFirstOrThrow());
+  if (!inserted && "processed_at" in event && event.processed_at) return { status: 200, outcome: "duplicate" };
+
+  const finish = (error: string | null) =>
+    db.updateTable("webhook_events").set({ processed_at: now, error }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
+
+  if (!signatureValid) {
+    await finish("bad_signature");
+    rejected("bad_signature");
+    return { status: 401, outcome: "bad_signature" };
+  }
+  // A signed notification for another amount is not trusted to prompt anything; an operator looks at it.
+  if (parseMidtransGrossAmount(notification.grossAmount) !== Number(payment.amount)) {
+    await finish("amount_mismatch");
+    rejected("mismatch");
+    captureServerError(new Error("Midtrans notification amount does not match the payment"), { service: "order", tags: { area: "payments", payment_id: payment.id } });
+    return { status: 200, outcome: "amount_mismatch" };
+  }
+
+  try {
+    const gateway = gatewayFrom(integrationId, credentials, deps.providerFactory ?? defaultProviderFactory);
+    const outcome = await syncPayment(db, gateway, payment.merchant_id, payment.id, "notification", now);
+    if (outcome === "rejected_mismatch") rejected("mismatch");
+    await finish(outcome === "rejected_mismatch" ? "status_mismatch" : null);
+    return { status: 200, outcome };
+  } catch (error) {
+    // Left unprocessed, so Midtrans's next attempt runs it again.
+    await db.updateTable("webhook_events").set({ error: (error as Error).message.slice(0, 500) }).where("id", "=", event.id).execute();
+    if (!(error instanceof PaymentProviderError && error.retryable)) captureServerError(error, { service: "order", tags: { area: "payments", payment_id: payment.id } });
+    return { status: 500, outcome: "retry" };
+  }
+}

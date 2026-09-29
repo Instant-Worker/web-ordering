@@ -16,7 +16,7 @@ const COOKING = new Set(["placed", "sent_to_pos", "pos_failed", "preparing"]);
 const POLL_MS = 10_000;
 
 /** A real order: its number for the cashier, and its status, refreshed while the guest waits. */
-function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
+export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   const { clearPlacedOrder, tenant, copy } = useOrder();
   const router = useMotionRouter();
   const [order, setOrder] = useState(initial);
@@ -41,7 +41,9 @@ function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
-      <p className="success-screen__lead">{onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}</p>
+      <p className="success-screen__lead">
+        {order.paymentStatus === "paid" ? copy.orderReceivedPaid : onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}
+      </p>
       <section className="success-card" aria-label={copy.yourItems}>
         <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}

@@ -36,7 +36,7 @@ Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the dat
 | `ordering` | Cart validation, IDR pricing, charge rules, order status, and the jobs that push orders to the POS. |
 | `payments` | Provider-neutral payments, checkout sessions, server-side payment verification, refunds/manual review. |
 | `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. Lives in `src/server/pos` (neutral contract, flattening, push jobs) and `src/server/pos/esb`. |
-| `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. |
+| `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. Lives in `src/server/payments/midtrans`; the provider-neutral payment lifecycle is `src/server/payments/online.ts`. |
 | `counter` | Servana Counter API (`/api/counter/v1`, `docs/COUNTER_API.md`): device pairing, cashier sessions, orders, payments, tables, printing, stock, shifts, day close and offline sync. Lives in `src/server/counter`; order pricing it shares is in `src/server/pricing`. |
 | `operations` | Audit trail, reconciliation, alerts, support tools, and retries. |
 
@@ -88,6 +88,8 @@ interface PaymentProvider {
   refund?(input: RefundRequest): Promise<RefundResult>
 }
 ```
+
+`createCheckout` and `getStatus` are built (`src/lib/integrations/payment-provider.ts`, ADR-034); cancel and refund are not yet. Each merchant connects its own gateway account in Servana Studio. `src/server/payments/gateway.ts` picks the provider for a merchant; the order and payment domain (`src/server/payments/online.ts`) and the guest pages see only this contract, and `src/server/payments/midtrans/` is the only code that knows Midtrans. A pay-first order is saved as `pending_payment` with `payment_status = pending` and holds no stock; the transaction that verifies its payment moves it to `placed`, takes its stock and queues `push_order`.
 
 ## POS integration contract
 

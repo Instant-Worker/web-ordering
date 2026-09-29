@@ -79,9 +79,9 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.motion_toggled` | `paused` | Animated dish photos are paused or played. |
 | `order.checkout_started` | `line_count`, `item_count`, `subtotal_rupiah` | The guest moves from cart to checkout. |
 | `order.payment_channel_selected` | `channel` | A payment method is picked. |
-| `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The payment sheet opens. |
+| `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The demo payment sheet opens (`demo: true`), or the order was saved and the Midtrans payment page is being opened (`demo: false`). |
 | `order.payment_cancelled` | `channel` | The payment sheet is closed without paying. |
-| `order.payment_completed` | `channel`, `total_rupiah`, `demo` | Payment is confirmed. Today this is the demo payment (`demo: true`); the Midtrans integration must send it only after the server has verified payment. |
+| `order.payment_completed` | `channel`, `total_rupiah`, `demo` | The demo payment is confirmed (`demo: true`). A real online payment is recorded on the server instead, as `order.payment_verified`, because only the server may say it is paid. |
 | `order.order_sent` | `order_id`, `payment_status`, `item_count`, `total_rupiah` | The server accepted an order paid at the cashier or on a table's open bill. |
 | `order.order_failed` | `error_code` | The server refused the order (`closed`, `unavailable`, `price_changed`…) or could not be reached (`network`). |
 | `order.success_viewed` | `channel`, `total_rupiah`, `payment_status` | The confirmation page shows. `channel` is set for the demo payment, `payment_status` for a saved order. |
@@ -96,6 +96,9 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | --- | --- | --- |
 | `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
+| `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
+| `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
+| `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 
 ## Public site (browser)
 
@@ -143,7 +146,7 @@ Studio form actions, each sent as `studio.<action>`:
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `payment_gateway_saved`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
 - staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `role_created`, `role_updated`, `role_deleted`

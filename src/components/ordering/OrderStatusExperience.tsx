@@ -1,0 +1,140 @@
+"use client";
+
+import { ChevronRight, ReceiptText, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ServingLoader } from "@/components/motion/ServingLoader";
+import { formatIdr } from "@/lib/ordering/cart";
+import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
+import { openPayment } from "@/lib/ordering/snap";
+import type { PlacedOrder } from "@/types/ordering";
+import { PlacedOrderStatus } from "./OrderSuccessExperience";
+import { useOrder } from "./OrderProvider";
+import { useMotionRouter } from "./RouteTransition";
+
+/** How often the page asks the server to check a payment that is still open. */
+const CHECK_MS = 4_000;
+
+/**
+ * The live status of one order, at `/order/{merchant}/status/{orderId}`. The payment gateway sends the
+ * guest here, and checkout comes here after the payment page closes. While the order waits for payment
+ * the page asks the server to check it with the gateway; what the browser or the gateway's page said
+ * never counts (ADR-034). Once paid it shows the order as the kitchen has it.
+ */
+export function OrderStatusExperience({ orderId }: { orderId: string }) {
+  const { tenant, placedOrder, cart, copy, locale, clearCart, restartCheckout } = useOrder();
+  const router = useMotionRouter();
+  const [order, setOrder] = useState<PlacedOrder | null>(placedOrder?.id === orderId ? placedOrder : null);
+  const [missing, setMissing] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [pageFailed, setPageFailed] = useState(false);
+  const cleared = useRef(false);
+
+  const check = useCallback(async () => {
+    const result = await checkPayment(tenant.slug, orderId);
+    if (result.ok) {
+      setOrder(result.value);
+      return;
+    }
+    if (result.error.code === "not_found") {
+      // Maybe not a payment order at all: read it plainly before calling it missing.
+      const plain = await fetchOrder(tenant.slug, orderId);
+      if (plain) setOrder(plain);
+      else setMissing(true);
+    }
+  }, [tenant.slug, orderId]);
+
+  const waiting = !order || order.status === "pending_payment";
+  useEffect(() => {
+    if (!waiting || missing) return;
+    const first = window.setTimeout(() => void check(), 0);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void check();
+    }, CHECK_MS);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [waiting, missing, check]);
+
+  // Paid: this cart has become an order, so it is emptied (once).
+  const paid = order?.paymentStatus === "paid";
+  useEffect(() => {
+    if (!paid || cleared.current) return;
+    cleared.current = true;
+    clearCart();
+  }, [paid, clearCart]);
+
+  if (missing) {
+    return (
+      <main className="success-screen success-screen--empty">
+        <ReceiptText size={36} aria-hidden="true" />
+        <h1>{copy.orderNotFoundTitle}</h1>
+        <p>{copy.orderNotFoundBody}</p>
+        <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>{copy.browseMenu}</button>
+      </main>
+    );
+  }
+
+  if (!order) {
+    return (
+      <main className="success-screen">
+        <ServingLoader scene="cloche" label={copy.checkingPayment} />
+      </main>
+    );
+  }
+
+  if (order.status === "pending_payment") {
+    const payment = order.payment;
+    const deadline = payment?.expiresAt
+      ? new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(payment.expiresAt))
+      : null;
+    const resume = async () => {
+      if (!payment?.token || !tenant.onlinePayment || opening) return;
+      setOpening(true);
+      setPageFailed(false);
+      const opened = await openPayment(tenant.onlinePayment, { token: payment.token, redirectUrl: payment.redirectUrl }, () => {
+        setOpening(false);
+        void check();
+      });
+      if (opened === "failed") {
+        setOpening(false);
+        setPageFailed(true);
+      }
+    };
+    return (
+      <main className="success-screen">
+        <ServingLoader scene="wok" label={copy.paymentWaitingTitle} />
+        <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
+        <p className="success-screen__lead">{copy.paymentWaitingBody}</p>
+        <section className="success-card" aria-label={copy.yourItems}>
+          <div><span>{copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
+          {deadline ? <div><span>{copy.orderStatusLabel}</span><strong>{copy.payBefore(deadline)}</strong></div> : null}
+        </section>
+        {pageFailed ? <p className="checkout-alert" role="alert">{copy.paymentPageFailed}</p> : null}
+        {payment?.token && tenant.onlinePayment ? (
+          <button className="primary-button" type="button" onClick={() => void resume()} disabled={opening} aria-busy={opening}>
+            {opening ? copy.openingPayment : copy.resumePayment} <ChevronRight size={19} aria-hidden="true" />
+          </button>
+        ) : null}
+      </main>
+    );
+  }
+
+  // Ended without payment: nothing reached the kitchen. The cart is still here, so the guest can try again.
+  if (order.status === "expired" || (order.status === "cancelled" && order.paymentStatus === "unpaid")) {
+    const again = () => {
+      restartCheckout();
+      router.push(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
+    };
+    return (
+      <main className="success-screen success-screen--empty">
+        <XCircle size={36} aria-hidden="true" />
+        <h1>{order.status === "expired" ? copy.paymentEndedTitle.expired : copy.paymentEndedTitle.failed}</h1>
+        <p>{copy.paymentEndedBody}</p>
+        <button className="primary-button" type="button" onClick={again}>{copy.payAgain}</button>
+      </main>
+    );
+  }
+
+  return <PlacedOrderStatus initial={order} />;
+}

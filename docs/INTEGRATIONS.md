@@ -48,13 +48,34 @@ Midtrans is the selected launch payment provider. Snap is the recommended first 
 
 ### Integration requirements
 
-- Environment variables: `MIDTRANS_ENVIRONMENT`, `MIDTRANS_MERCHANT_ID`, `MIDTRANS_CLIENT_KEY`, and server-only `MIDTRANS_SERVER_KEY`. Validate required configuration at startup.
+- Credentials are per merchant (each uses its own Midtrans account), entered in Servana Studio > Pembayaran: environment, client key, server key and optional merchant ID. The server key is encrypted at rest with `PAYMENT_SECRETS_KEY` and never sent to a browser (ADR-034).
 - Generate a unique immutable provider `order_id` for every payment; never reuse a successfully created payment ID for a changed cart.
 - Create the Snap token on the server only after dish availability, customizations, charges, and the final IDR total are validated.
 - Treat Snap success/pending/error/close callbacks only as UX signals. They must never set authoritative payment state.
 - Authenticate and process Midtrans HTTP notifications idempotently. Verify amount and status, and use the server-side status API when the notification is ambiguous.
 - Record Midtrans transaction ID, provider order ID, payment type, transaction status, fraud status when present, gross amount, event receipt time, and verification source.
 - Keep a reconciliation worker for missed/delayed notifications and recovery of paid orders whose POS push failed.
+
+### What is built (ADR-034)
+
+Runs against a fake transport in tests; no sandbox keys have been used yet.
+
+- `src/lib/integrations/payment-provider.ts`: the provider-neutral `PaymentProvider` (`createCheckout`, `getStatus`) in integer rupiah.
+- `src/server/payments/midtrans/`: the only Midtrans-aware code. `adapter.ts` creates Snap transactions and reads the status API over an injectable `MidtransTransport` (`transport.ts`, plain `fetch`); `money.ts` converts rupiah at the boundary; `signature.ts` checks notification signatures; `notification.ts` validates and redacts notifications; `notify.ts` handles them; `methods.ts` maps Servana methods to Snap rails.
+- `src/server/payments/gateway.ts`: the merchant's account (`integrations` + `integration_secrets`), the Studio save, and the choice of provider.
+- `src/server/payments/online.ts`: provider-neutral payment lifecycle: open a payment for a `pending_payment` order, apply a verified status (paid, review, failed, expired), queue the POS push and kitchen tickets when paid, and sweep expired payments.
+- Routes: `POST /order/{merchant}/orders` (places the order and returns the Snap token), `POST /order/{merchant}/orders/{id}/payment` (the status page's server-side check), `POST /api/payments/midtrans/notification`, `POST /api/internal/payments/tick` (`PAYMENTS_CRON_SECRET`). The guest status page is `/order/{merchant}/status/{id}`, which is also Snap's finish URL.
+
+**Assumptions** from Midtrans's public docs, to confirm with the merchant's sandbox account:
+
+| Topic | Assumption |
+| --- | --- |
+| Hosts | Snap on `app.sandbox.midtrans.com` / `app.midtrans.com`, status API on `api.sandbox.midtrans.com` / `api.midtrans.com`, script at `{app}/snap/snap.js` with `data-client-key`. |
+| Auth | HTTP Basic, server key as user name, empty password. Keys start `SB-Mid-server-` / `SB-Mid-client-` (sandbox) or `Mid-server-` / `Mid-client-` (production). |
+| Snap request | `POST /snap/v1/transactions` with `transaction_details` (IDR `gross_amount` as a whole number), `item_details` that add up to it, `enabled_payments`, `expiry: {unit: "minutes", duration}`, `callbacks.finish`; answers 201 with `token` and `redirect_url`. An `Idempotency-Key` header is sent with the payment id; the unique order id protects us whether or not Snap honours it. |
+| Status | `GET /v2/{order_id}/status`; `status_code` "404" in the body for a transaction the guest never started; `gross_amount` as a decimal string such as "52800.00". |
+| Notification | JSON POST with `signature_key` = SHA-512(`order_id` + `status_code` + `gross_amount` + server key), over the strings as sent. The merchant sets the URL in its Midtrans dashboard. |
+| Rails | `enabled_payments` codes: `other_qris`, `gopay`, `shopeepay`, `bca_va`, `bni_va`, `bri_va`, `echannel` (Mandiri), `permata_va`, `credit_card`. DANA and OVO have no confirmed Snap code, so they are not offered to a merchant on Midtrans. |
 
 ### Payment and order failure matrix
 
