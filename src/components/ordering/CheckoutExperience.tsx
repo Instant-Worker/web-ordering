@@ -222,7 +222,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
         </label>
         )}
       </section>
-      {loyalty?.active ? (
+      {loyalty?.available ? (
         <section className="checkout-section" aria-labelledby="voucher-heading">
           <div className="checkout-section__heading"><h2 id="voucher-heading">{copy.loyalty.voucherTitle}</h2></div>
           {voucherCode ? (

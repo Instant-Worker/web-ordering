@@ -22,7 +22,7 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabin
 /** The points button in the menu header and at checkout; hidden where the store has no points programme. */
 export function LoyaltyButton({ className = "loyalty-chip" }: { className?: string }) {
   const { loyalty, copy, setLoyaltyOpen } = useOrder();
-  if (!loyalty?.active) return null;
+  if (!loyalty?.available) return null;
   const points = loyalty.member && memberReady(loyalty) ? loyalty.member.points : null;
   return (
     <button

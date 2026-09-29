@@ -44,6 +44,8 @@ export interface LoyaltyView {
   active: boolean;
   requiresVerification: boolean;
   verificationAvailable: boolean;
+  /** Whether points are offered here at all; false hides the points button and the voucher field. */
+  available: boolean;
   /** The signed-in number, masked by the server. */
   session: { phone: string; verified: boolean } | null;
   member: LoyaltyMember | null;
@@ -98,5 +100,5 @@ export function signOutMember(slug: string) {
 
 /** Whether the guest can use points and vouchers now, as far as the page knows. */
 export function memberReady(view: LoyaltyView | null): boolean {
-  return Boolean(view?.active && view.session && (!view.requiresVerification || view.session.verified));
+  return Boolean(view?.available && view.session && (!view.requiresVerification || view.session.verified));
 }

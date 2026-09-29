@@ -8,7 +8,8 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
-import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
+import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, readGuestSession, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
+import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
 import { adjustPoints } from "@/server/crm/points";
 import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/program";
@@ -149,6 +150,73 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
 
   afterAll(async () => {
     await db?.destroy();
+  });
+
+  describe("whether guests are offered points", () => {
+    it("offers nothing until the merchant saves an active programme in Studio", async () => {
+      // CRM makes the row with defaults on its own (the first relayed order, the first CRM page).
+      await db.deleteFrom("crm_programs").where("merchant_id", "=", MERCHANT).execute();
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, null, true, NOON)).toMatchObject({ active: false, available: false, session: null, member: null });
+      await ensureProgram(crm, MERCHANT);
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, null, true, NOON)).toMatchObject({ active: false, available: false });
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: nextPhone(), ip: nextIp() }, whatsapp, NOON))).toMatchObject({ code: "program_inactive" });
+      expect(whatsapp.sent).toHaveLength(0);
+
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, isActive: false });
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, null, true, NOON)).toMatchObject({ active: false, available: false });
+
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS });
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, null, true, NOON)).toMatchObject({ active: true, available: true });
+    });
+
+    it("refuses vouchers and rewards for a session once the programme is switched off", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone, 500);
+      const { code } = await personalVoucher(customerId);
+      const reward = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah nonaktif", pointsCost: 50 });
+      const token = await signIn(phone);
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, isActive: false });
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Croissant" }], 0).items, voucherCode: code }, NOON, token);
+      expect(quote).toMatchObject({ discount: null, voucherError: { code: "program_inactive" } });
+      expect(await loyaltyError(redeemGuestReward(db, SLUG, TAKEAWAY, token, { programId: reward, idempotencyKey: randomUUID(), ip: nextIp() }, NOON))).toMatchObject({ code: "program_inactive" });
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON)).toMatchObject({ available: false, session: null, member: null });
+      // Keep the reward out of the later catalogue checks.
+      await db.updateTable("crm_voucher_programs").set({ is_active: false }).where("id", "=", reward).execute();
+    });
+
+    it("hides points when the programme asks for a code and no WhatsApp sender can send one", async () => {
+      // Production without WhatsApp credentials or an approved code template.
+      const verification = otpSendingAvailable({ NODE_ENV: "production" });
+      expect(verification).toBe(false);
+      const phone = nextPhone();
+      await member(phone, 100);
+      const signedIn = await signIn(phone);
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, signedIn, verification, NOON)).toMatchObject({ active: true, requiresVerification: true, available: false, session: null, member: null });
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: nextPhone(), ip: nextIp() }, configuredSender({ NODE_ENV: "production" }), NOON))).toMatchObject({
+        code: "verification_unavailable",
+      });
+
+      // Without verification the programme needs no sender.
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, null, verification, NOON)).toMatchObject({ requiresVerification: false, available: true });
+    });
+  });
+
+  describe("guest sessions", () => {
+    it("records when a session was last used, at most every five minutes", async () => {
+      const phone = nextPhone();
+      const session = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: NOON });
+      const seen = async () => (await db.selectFrom("crm_guest_sessions").select("last_seen_at").where("phone", "=", phone).executeTakeFirstOrThrow()).last_seen_at;
+      expect(await readGuestSession(crm, MERCHANT, session.token, minutes(4))).toMatchObject({ phone, verified: true });
+      expect(await seen()).toEqual(NOON);
+      await readGuestSession(crm, MERCHANT, session.token, minutes(6));
+      expect(await seen()).toEqual(minutes(6));
+      await readGuestSession(crm, MERCHANT, session.token, minutes(10));
+      expect(await seen()).toEqual(minutes(6));
+      // Another merchant's pages never read or touch it.
+      expect(await readGuestSession(crm, randomUUID(), session.token, minutes(30))).toBeNull();
+      expect(await seen()).toEqual(minutes(6));
+    });
   });
 
   describe("verification codes", () => {

@@ -17,7 +17,7 @@ import {
   type GuestLoyalty,
   type GuestSession,
 } from "@/server/crm/guest";
-import { readProgram } from "@/server/crm/program";
+import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { redeemReward } from "@/server/crm/vouchers";
 import { consumeRate } from "@/server/limits";
@@ -79,10 +79,16 @@ export class GuestLoyaltyError extends Error {
 
 /** What the loyalty sheet shows. `member` is null until the guest is signed in, or when the number has no member yet. */
 export interface GuestLoyaltyView {
+  /** The merchant saved an active points programme in Studio. */
   active: boolean;
   requiresVerification: boolean;
   /** Whether a code can be sent right now (a WhatsApp sender is set up). */
   verificationAvailable: boolean;
+  /**
+   * Whether guests are offered points at all: an active programme, and a way to verify the number when
+   * it asks for one. Without it Servana Order shows no points button and no voucher field.
+   */
+  available: boolean;
   session: { phone: string; verified: boolean } | null;
   member: GuestLoyalty["member"];
 }
@@ -122,12 +128,16 @@ export async function loyaltyView(
 ): Promise<GuestLoyaltyView> {
   const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
   const crm = crmDb(db);
-  const program = await readProgram(crm, merchantId);
+  const program = await readSavedProgram(crm, merchantId);
+  const active = Boolean(program?.isActive);
+  const requiresVerification = program?.redeemRequiresVerified ?? PROGRAM_DEFAULTS.redeemRequiresVerified;
+  const available = active && (!requiresVerification || verificationAvailable);
+  const base = { active, requiresVerification, verificationAvailable, available };
+  if (!available) return { ...base, session: null, member: null };
   const session = await readGuestSession(crm, merchantId, token, now);
-  const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified, verificationAvailable };
   if (!session) return { ...base, session: null, member: null };
   const view = { phone: maskPhone(session.phone), verified: session.verified };
-  if (program.redeemRequiresVerified && !session.verified) return { ...base, session: view, member: null };
+  if (requiresVerification && !session.verified) return { ...base, session: view, member: null };
   const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now });
   // Anyone can type a number when the programme does not ask for a code, so the member's name is
   // shown only to a verified number.
@@ -152,8 +162,8 @@ export async function identifyGuest(
   const phone = phoneOf(input.phone);
   const { merchantId } = await place(db, merchantSlug, entryRequest);
   const crm = crmDb(db);
-  const program = await readProgram(crm, merchantId);
-  if (!program.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
+  const program = await readSavedProgram(crm, merchantId);
+  if (!program?.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
   await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
   if (!program.redeemRequiresVerified) {
     const session = await startGuestSession(crm, { merchantId, phone, verified: false, now });
@@ -246,7 +256,8 @@ export async function redeemGuestReward(
 async function requireSession(crm: ReturnType<typeof crmDb>, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestSession> {
   const session = await readGuestSession(crm, merchantId, token, now);
   if (!session) throw new GuestLoyaltyError("not_signed_in", "Masuk dengan nomor HP dulu.");
-  const program = await readProgram(crm, merchantId);
+  const program = await readSavedProgram(crm, merchantId);
+  if (!program?.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
   if (program.redeemRequiresVerified && !session.verified) throw new GuestLoyaltyError("verification_required", "Verifikasi nomor HP dulu.");
   return session;
 }

@@ -70,6 +70,16 @@ export const PROGRAM_DEFAULTS: Omit<Program, "merchantId"> = {
 };
 
 /**
+ * The programme the merchant saved in Studio, or null when it never did. CRM creates the row with
+ * defaults by itself (`ensureProgram`), so only `saved_at` shows the merchant set points up. Guest
+ * pages offer points only for a saved, active programme (ADR-035).
+ */
+export async function readSavedProgram(db: CrmConn, merchantId: string): Promise<Program | null> {
+  const row = await db.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).where("saved_at", "is not", null).executeTakeFirst();
+  return row ? toProgram(row) : null;
+}
+
+/**
  * The merchant's programme without creating it: the defaults when it was never saved. For guest pages,
  * which must not write a programme for every merchant whose menu is opened.
  */
@@ -159,6 +169,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
       redeem_requires_verified: input.redeemRequiresVerified,
       tier_window_months: input.tierWindowMonths,
       updated_at: new Date(),
+      saved_at: new Date(),
     })
     .where("merchant_id", "=", merchantId)
     .returningAll()

@@ -437,6 +437,7 @@ export interface CrmPrograms {
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
   redeem_requires_verified: Generated<boolean>;
+  saved_at: Timestamp | null;
   spend_per_point: Generated<Int8>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;

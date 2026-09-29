@@ -79,7 +79,7 @@ CRM campaigns, automations and guest verification codes go through the sender in
 
 - ASSUMPTION: WhatsApp messages use Meta's WhatsApp Cloud API (`POST /{version}/{phone-number-id}/messages`, bearer token). The merchant's WhatsApp Business account, number ID, token and template approvals are not known yet. A BSP (a WhatsApp Business Solution Provider) would be a new adapter behind the same interface.
 - ASSUMPTION: CRM templates are sent as approved Meta templates with named parameters matching the CRM template variables. A template without an approved Meta name is sent as plain text, which Meta accepts only inside the 24-hour customer service window.
-- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, live WhatsApp sends no codes and a programme that asks for verification shows guests "ask the cashier".
+- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, live WhatsApp sends no codes and a programme that asks for verification is not offered to guests at all: no points button, no voucher field.
 - ASSUMPTION: email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID). The sending domain must be verified in Resend.
 
 ### Behaviour without credentials
@@ -87,7 +87,7 @@ CRM campaigns, automations and guest verification codes go through the sender in
 | Setting | Development and tests | Production |
 | --- | --- | --- |
 | Channel credentials set | Real adapter | Real adapter |
-| No credentials | Fake sender: marks messages sent and prints verification codes to the server log | Messages stay queued; guests cannot verify their number |
+| No credentials | Fake sender: marks messages sent and prints verification codes to the server log | Messages stay queued; guests cannot verify their number, so a programme that asks for it is hidden from guests |
 | `CRM_MESSAGE_SENDER=off` | Messages stay queued | Messages stay queued |
 
 ### What is kept

@@ -15,7 +15,7 @@ import type { CartLine as CrmCartLine } from "@/server/crm/contracts";
 import { identifyCustomer } from "@/server/crm/customers";
 import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
-import { readProgram } from "@/server/crm/program";
+import { readSavedProgram } from "@/server/crm/program";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, type VoucherContext } from "@/server/crm/vouchers";
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { enqueueOrderPush } from "@/server/pos/jobs";
@@ -620,7 +620,8 @@ async function voucherContext(
   input: { merchantId: string; storeId: string; channel: string; code: string; member: GuestMember | null; lines: readonly OrderLine[]; subtotal: number; now: Date },
 ): Promise<{ ok: true; ctx: VoucherContext } | { ok: false; code: string; message: string }> {
   if (!input.member) return { ok: false, code: "member_required", message: "Masuk dengan nomor HP dulu untuk memakai voucher." };
-  const program = await readProgram(crm, input.merchantId);
+  const program = await readSavedProgram(crm, input.merchantId);
+  if (!program?.isActive) return { ok: false, code: "program_inactive", message: "Program poin sedang tidak aktif." };
   if (program.redeemRequiresVerified && !input.member.verified) {
     return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dulu untuk memakai voucher." };
   }

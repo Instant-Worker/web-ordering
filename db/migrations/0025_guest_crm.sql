@@ -7,6 +7,9 @@
 --    redemption lives in CRM, so the column is a plain uuid without a foreign key (ADR-019).
 -- 3. crm_messages keeps the variables a template was filled with, so a WhatsApp template can be sent
 --    with them as parameters, and the redacted request and response of the last send attempt.
+-- 4. crm_programs.saved_at records when staff last saved the programme in Studio. CRM creates the
+--    row with defaults on its own (first relayed order, first CRM page), so only saved_at tells that
+--    the merchant set up points; guest pages offer them only then.
 --
 -- Nothing here depends on another migration after 0023, and every change adds columns, tables or a
 -- wider CHECK, so the version still serving traffic keeps working while it applies (ADR-031).
@@ -58,3 +61,6 @@ CREATE UNIQUE INDEX order_discounts_crm_redemption_uq ON order_discounts (crm_vo
 ALTER TABLE crm_messages
   ADD COLUMN variables    jsonb,
   ADD COLUMN provider_log jsonb;
+
+---------------------------------------------------------------- Programme set up by the merchant
+ALTER TABLE crm_programs ADD COLUMN saved_at timestamptz;

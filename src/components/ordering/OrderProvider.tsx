@@ -257,8 +257,9 @@ export function OrderProvider({
   const [voucherCode, setVoucherCode] = useState<string | null>(null);
   const [loyaltyOpen, setLoyaltyOpen] = useState(false);
 
-  // Points are read once per page load; a store without a points programme, or a page without a
-  // database (the demo), answers with nothing to show and the points button stays hidden.
+  // Points are read once per page load. A merchant without a saved, active points programme, one whose
+  // programme asks for a WhatsApp code that cannot be sent, or a page without a database (the demo)
+  // answers `available: false` or an error, and the points button and voucher field stay hidden.
   useEffect(() => {
     let live = true;
     void fetchLoyalty(tenant.slug).then((result) => {

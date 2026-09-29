@@ -15,6 +15,8 @@ import type { DiscountType } from "./vouchers";
 export const OTP_TTL_SECONDS = 300;
 export const OTP_MAX_ATTEMPTS = 5;
 export const GUEST_SESSION_DAYS = 14;
+/** A session's last_seen_at is refreshed at most this often, so reading it does not write on every request. */
+export const GUEST_SESSION_TOUCH_MS = 5 * 60_000;
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -152,18 +154,22 @@ export async function startGuestSession(
   return { token, expiresAt };
 }
 
-/** The live session behind a cookie of this merchant, or null. */
+/** The live session behind a cookie of this merchant, or null. Marks it seen, at most every few minutes. */
 export async function readGuestSession(db: CrmConn, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestSession | null> {
   if (!token || !SESSION_TOKEN.test(token)) return null;
   const row = await db
     .selectFrom("crm_guest_sessions")
-    .select(["id", "merchant_id", "phone", "verified_at"])
+    .select(["id", "merchant_id", "phone", "verified_at", "last_seen_at"])
     .where("merchant_id", "=", merchantId)
     .where("token_hash", "=", sha256(token))
     .where("revoked_at", "is", null)
     .where("expires_at", ">", now)
     .executeTakeFirst();
-  return row ? { id: row.id, merchantId: row.merchant_id, phone: row.phone, verified: row.verified_at !== null } : null;
+  if (!row) return null;
+  if (now.getTime() - row.last_seen_at.getTime() > GUEST_SESSION_TOUCH_MS) {
+    await db.updateTable("crm_guest_sessions").set({ last_seen_at: now }).where("merchant_id", "=", merchantId).where("id", "=", row.id).execute();
+  }
+  return { id: row.id, merchantId: row.merchant_id, phone: row.phone, verified: row.verified_at !== null };
 }
 
 export async function endGuestSession(db: CrmConn, merchantId: string, token: string | null | undefined, now: Date): Promise<void> {
