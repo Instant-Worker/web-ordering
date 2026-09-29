@@ -2,6 +2,8 @@ package id.servana.counter.printing.escpos
 
 import id.servana.counter.printing.ErrorCodes
 import id.servana.counter.printing.decodeBase64
+import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,21 +64,16 @@ class EscPosProtocolTest {
     }
 
     /**
-     * The same lists as "LAN addresses the shell accepts" in tests/printing-rules.test.ts: an address
-     * Studio saved must parse here, and one Studio refuses must not.
+     * tests/fixtures/lan-printer-addresses.json is also read by tests/printing-rules.test.ts: an address
+     * Studio saved must parse here, and one Studio refuses must not. Unit tests run from android/app.
      */
     @Test
     fun `lan addresses follow the rules Studio saves them by`() {
-        val good = listOf(
-            "192.168.1.50:9100", "10.0.0.2", "printer-dapur.local:9100", "EPSON1234", " 192.168.1.50:9101 ",
-            "0.0.0.0", "10.0.0.2:00080", "10.0.0.2:65535",
-        )
-        val bad = listOf(
-            "", "...", "1234", "192.168.1.300", "256.1.1.1", "1.2.3.4.5", "10.0.0", "-dapur.local", "-bad.local",
-            "dapur-.local", "dapur..local", "printer.local.", "printer_local", "10.0.0.2:99999", "10.0.0.2:0",
-            "10.0.0.2:", "10.0.0.2:123456", ":9100", "10.0.0.2:abc", "192.168.1.50 :9100", "192.168.1.50:9100/x",
-            "fe80::1", "[fe80::1]:9100",
-        )
+        val fixture = JSONObject(File("../../tests/fixtures/lan-printer-addresses.json").readText())
+        fun list(name: String) = fixture.getJSONArray(name).let { array -> List(array.length()) { array.getString(it) } }
+        val good = list("good")
+        val bad = list("bad")
+        assertTrue("fixture lists are empty", good.isNotEmpty() && bad.isNotEmpty())
         for (address in good) assertNotNull("\"$address\"", TcpTransport.parse(address))
         for (address in bad) assertNull("\"$address\"", TcpTransport.parse(address))
     }
