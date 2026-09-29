@@ -124,6 +124,53 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     await expect(enqueueOrderPush(db, await paidOrder("pending"))).rejects.toThrow("after payment");
   });
 
+  it("does not send an order that was refunded or expired after it was queued, and leaves the order alone", async () => {
+    for (const [change, reason] of [
+      [{ payment_status: "refunded" }, "order payment refunded before push"],
+      [{ status: "expired" }, "order expired before push"],
+      [{ status: "cancelled", payment_status: "unpaid" }, "order cancelled before push"],
+    ] as const) {
+      const orderId = await paidOrder();
+      const jobId = (await enqueueOrderPush(db, orderId))!;
+      await db.updateTable("orders").set(change).where("id", "=", orderId).execute();
+      const before = await db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+      const transport = new FixtureEsbTransport();
+
+      expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("skipped");
+      expect(transport.requests).toHaveLength(0);
+      expect(await job(jobId)).toMatchObject({ status: "dead", attempts: 1, last_error: reason, lease_expires_at: null, external_ref: null });
+      expect(await db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow()).toEqual(before);
+      expect(await duePushJobs(db, new Date(Date.now() + 60 * 60_000), 100)).not.toContain(jobId);
+    }
+  });
+
+  it("still sends an order the kitchen completed before its push ran, and leaves it completed", async () => {
+    const orderId = await paidOrder();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    await db.updateTable("orders").set({ status: "completed" }).where("id", "=", orderId).execute();
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("succeeded");
+    expect(transport.requests).toHaveLength(1);
+    expect(await orderStatus(orderId)).toBe("completed");
+  });
+
+  it("never sends another merchant's order through this integration", async () => {
+    const other = await db.insertInto("merchants").values({ name: "Other", slug: "other-jobs" }).returning("id").executeTakeFirstOrThrow();
+    const otherIntegration = await db.insertInto("integrations").values({ merchant_id: other.id, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
+    const orderId = await paidOrder();
+    // A job row that points one merchant's integration at another merchant's order.
+    const stray = await db
+      .insertInto("integration_jobs")
+      .values({ integration_id: otherIntegration.id, entity_type: "order", entity_id: orderId, action: "push_order" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, stray.id, new EsbPosAdapter(transport), new Date(Date.now() + 1))).toBe("skipped");
+    expect(transport.requests).toHaveLength(0);
+    expect((await job(stray.id)).last_error).toContain("is not covered by integration");
+    await db.updateTable("integrations").set({ status: "paused" }).where("id", "=", otherIntegration.id).execute();
+  });
+
   it("retries with backoff, then gives up and marks the order pos_failed without touching payment", async () => {
     const orderId = await paidOrder();
     const jobId = (await enqueueOrderPush(db, orderId))!;

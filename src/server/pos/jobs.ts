@@ -10,14 +10,30 @@ import { captureServerError, systemActor, trackServer } from "@/server/telemetry
  * The order id is the idempotency key, so a retry after a lost response returns the same POS order.
  * A failure that can pass on retry is retried with backoff; after MAX_ATTEMPTS, or on a failure no
  * retry can fix (missing POS code, a 4xx), the job is dead and the order becomes `pos_failed`.
- * Payment is never touched here: a paid order stays paid (CLAUDE.md, ordering rules).
+ * Payment is never touched here: a paid order stays paid (CLAUDE.md, ordering rules). An order that
+ * was cancelled, expired or refunded after it was queued is not sent: its job ends `dead` with the
+ * reason and the order is left as it is.
  */
 
 export const MAX_ATTEMPTS = 8;
 const PUSH_ORDER = "push_order";
 
 /** Payment states that allow the kitchen to start: paid, paid by an aggregator, open bill, pay at counter. */
-const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter"];
+export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter"];
+
+/**
+ * Order states that are still a sale the POS should have. Counter can move an order on (the kitchen
+ * marks it preparing or ready, settling a served bill completes it) before its push has run, so
+ * those still go; a cancelled, expired or refunded order, or one not yet placed, never does.
+ */
+export const PUSHABLE_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"];
+
+/** Why an order must not go to the POS now, or null when it may. Checked when queued and again just before sending. */
+export function pushBlocker(order: { status: string; payment_status: string }): string | null {
+  if (!PUSHABLE_ORDER_STATUS.includes(order.status)) return `order ${order.status} before push`;
+  if (!PUSHABLE_PAYMENT.includes(order.payment_status)) return `order payment ${order.payment_status} before push`;
+  return null;
+}
 
 /** 30 s, 1 min, 2 min ... capped at 30 min. */
 export const backoffMs = (attempts: number): number => Math.min(30_000 * 2 ** Math.max(attempts - 1, 0), 30 * 60_000);
@@ -66,6 +82,7 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
     .select(["id", "merchant_id", "store_id", "payment_status", "status"])
     .where("id", "=", orderId)
     .executeTakeFirstOrThrow();
+  // The job checks the order again (status and payment) just before it sends (runOrderPushJob).
   if (!PUSHABLE_PAYMENT.includes(order.payment_status)) {
     throw new PosError(`order ${orderId} is ${order.payment_status}; it goes to the POS after payment`, false);
   }
@@ -270,6 +287,32 @@ export async function runOrderPushJob(
     .returning(["id", "integration_id", "entity_id", "attempts"])
     .executeTakeFirst();
   if (!job) return "skipped";
+
+  // The order may have been cancelled or refunded since it was queued. Re-read it, scoped to the
+  // integration's merchant (and store), and stop the job without calling the POS if it is no longer a sale.
+  const current = await db
+    .selectFrom("orders as o")
+    .innerJoin("integrations as i", "i.merchant_id", "o.merchant_id")
+    .select(["o.status", "o.payment_status"])
+    .where("i.id", "=", job.integration_id)
+    .where("o.id", "=", job.entity_id)
+    .where((eb) => eb.or([eb("i.store_id", "is", null), eb("i.store_id", "=", eb.ref("o.store_id"))]))
+    .executeTakeFirst();
+  const blocker = current ? pushBlocker(current) : `order ${job.entity_id} is not covered by integration ${job.integration_id}`;
+  if (blocker) {
+    await db
+      .updateTable("integration_jobs")
+      .set({
+        status: "dead",
+        lease_expires_at: null,
+        ...jobAudit(adapter, null, { skipped: blocker, orderStatus: current?.status ?? null, paymentStatus: current?.payment_status ?? null }),
+        last_error: blocker,
+      })
+      .where("id", "=", job.id)
+      .where("status", "=", "running")
+      .execute();
+    return "skipped";
+  }
 
   let request: Awaited<ReturnType<typeof loadSubmission>> | null = null;
   try {
