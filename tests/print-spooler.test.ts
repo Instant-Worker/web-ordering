@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { NativePrintOutcome, NativePrintRequest, NativePrinterStatus, ServanaCounterNative } from "@/lib/printing/bridge";
 import type { KitchenTicketDocument } from "@/lib/printing/documents";
+import { printerError } from "@/lib/printing/errors";
 import {
   PrintSpooler,
+  journalJob,
   RETRY_DELAYS_MS,
   STATUS_POLL_MS,
   type ClaimResult,
@@ -398,7 +400,7 @@ describe("print spooler", () => {
     const id = server.add({ document: ticket("A001") });
     // The first app claimed the job and handed it to the printer, then died before the answer.
     const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
-    await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: claim.job });
+    await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
 
     const { spooler } = device("POS-01", printer, journal);
     await spooler.sync();
@@ -415,7 +417,7 @@ describe("print spooler", () => {
     const id = server.add({ document: ticket("A001") });
     const claimKey = `POS-01|x|${randomUUID()}`;
     await server.claim(id, claimKey);
-    await journal.save({ jobId: id, stage: "claiming", claimKey, job: server.view(id) });
+    await journal.save({ jobId: id, stage: "claiming", claimKey, job: journalJob(server.view(id)) });
 
     const { spooler } = device("POS-01", printer, journal);
     await spooler.sync();
@@ -455,6 +457,48 @@ describe("print spooler", () => {
     expect(journal.entries.size).toBe(0);
     expect(server.jobs.get(id)!.status).toBe("printed");
     expect(printer.paper).toHaveLength(1);
+  });
+
+  it("never writes a ticket's customer data to the journal, and still recovers without printing twice", async () => {
+    const saved: string[] = [];
+    class RecordingJournal extends MemoryJournal {
+      override async save(entry: JournalEntry) {
+        saved.push(JSON.stringify(entry));
+        await super.save(entry);
+      }
+    }
+    const customer: KitchenTicketDocument = {
+      ...ticket("A001"),
+      customerName: "Rina Wulandari",
+      orderNote: "Telepon 0812-5555-0101 kalau sudah siap",
+      items: [{ qty: 1, name: "Kopi Susu Nostro", note: "Tanpa gula untuk Rina", options: [] }],
+    };
+    const printer = new FakePrinter();
+    const journal = new RecordingJournal();
+    const first = server.add({ document: customer });
+    const second = server.add({ document: { ...customer, orderNo: "A002" } }, { id: "printer-kitchen", name: "Kitchen" });
+    // The first claim's answer is lost; the second job's print comes back uncertain and its report is lost.
+    server.failNext.claim = 1;
+    printer.outcomes.push({ outcome: "uncertain", code: "timeout", detail: "" });
+    server.failNext.report = 1;
+    await device("POS-01", printer, journal).spooler.sync();
+    await settle();
+    expect([...journal.entries.values()].map((e) => e.stage).sort()).toEqual(["claiming", "reporting"]);
+
+    // A restarted app finishes both from the journal alone.
+    const restarted = device("POS-01", printer, journal).spooler;
+    await restarted.sync();
+    await settle();
+    expect(server.jobs.get(first)!.status).toBe("printed");
+    expect(server.jobs.get(second)!.status).toBe("uncertain");
+    expect(printer.paper).toHaveLength(2);
+    expect(journal.entries.size).toBe(0);
+
+    expect(saved.length).toBeGreaterThanOrEqual(4);
+    for (const json of saved) {
+      expect(json).not.toMatch(/Rina|0812|Telepon|Tanpa gula|Kopi Susu/);
+      expect(JSON.parse(json).job.document).toBeNull();
+    }
   });
 
   it("lets only one of two devices print a shared network printer's job", async () => {
@@ -497,6 +541,36 @@ describe("print spooler", () => {
     await settle();
     expect(printer.paper).toEqual(["BAR"]);
     expect(server.jobs.get(id)!.status).toBe("printed");
+  });
+
+  it("shows a mistyped printer address as one to fix in Studio, with the shell's detail, and does not retry", async () => {
+    const printer = new FakePrinter();
+    const detail = 'Alamat printer LAN "192.168.1.300" tidak valid. Contoh: 192.168.1.50 atau 192.168.1.50:9100.';
+    printer.statuses = [{ ready: false, problems: ["invalid_address"], detail }];
+    const { spooler } = device("POS-01", printer);
+    const id = server.add({ document: ticket("A001") }, { address: "192.168.1.300" });
+    await spooler.sync();
+    await settle();
+    await clock.advance(10 * 60_000, server);
+    expect(printer.paper).toEqual([]);
+    expect(server.jobs.get(id)).toMatchObject({ status: "queued", attempts: 0 });
+    const [alert] = spooler.currentAlerts();
+    expect(alert).toMatchObject({ kind: "error", detail, nextRetryAt: null, error: { code: "invalid_address", retry: "manual" } });
+    expect(alert.error.title).toBe("Alamat printer salah");
+    expect(alert.error.action).toMatch(/Servana Studio/);
+    expect(alert.error.action).not.toMatch(/tim Servana/);
+  });
+
+  it("reads a status without detail from an older shell, and an unknown code as unknown", async () => {
+    const printer = new FakePrinter();
+    printer.statuses = [{ ready: false, problems: ["cover_open"] }];
+    const { spooler } = device("POS-01", printer);
+    server.add({ document: ticket("A001") });
+    await spooler.sync();
+    await settle();
+    expect(spooler.currentAlerts()[0]).toMatchObject({ detail: "", error: { code: "cover_open" } });
+    // What a web app without a code does with it: a generic "check the printer" alert, retried once ready.
+    expect(printerError("a_code_from_a_newer_shell")).toMatchObject({ code: "unknown", retry: "after_fix" });
   });
 
   it("prints one job at a time per printer, in order", async () => {

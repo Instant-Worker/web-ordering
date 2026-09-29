@@ -79,9 +79,9 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.motion_toggled` | `paused` | Animated dish photos are paused or played. |
 | `order.checkout_started` | `line_count`, `item_count`, `subtotal_rupiah` | The guest moves from cart to checkout. |
 | `order.payment_channel_selected` | `channel` | A payment method is picked. |
-| `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The payment sheet opens. |
+| `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The demo payment sheet opens (`demo: true`), or the order was saved and the Midtrans payment page is being opened (`demo: false`). |
 | `order.payment_cancelled` | `channel` | The payment sheet is closed without paying. |
-| `order.payment_completed` | `channel`, `total_rupiah`, `demo` | Payment is confirmed. Today this is the demo payment (`demo: true`); the Midtrans integration must send it only after the server has verified payment. |
+| `order.payment_completed` | `channel`, `total_rupiah`, `demo` | The demo payment is confirmed (`demo: true`). A real online payment is recorded on the server instead, as `order.payment_verified`, because only the server may say it is paid. |
 | `order.order_sent` | `order_id`, `payment_status`, `item_count`, `total_rupiah` | The server accepted an order paid at the cashier or on a table's open bill. |
 | `order.order_failed` | `error_code` | The server refused the order (`closed`, `unavailable`, `price_changed`…) or could not be reached (`network`). |
 | `order.success_viewed` | `channel`, `total_rupiah`, `payment_status` | The confirmation page shows. `channel` is set for the demo payment, `payment_status` for a saved order. |
@@ -100,6 +100,11 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | --- | --- | --- |
 | `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
+| `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
+| `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
+| `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
+| `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, or owes more than the payment, so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
+| `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
 
 ## Public site (browser)
 
@@ -144,10 +149,11 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`
+- POS: `pos_menu_push_requested`
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `payment_gateway_saved`, `payment_refund_marked`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
 - staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `role_created`, `role_updated`, `role_deleted`
@@ -231,6 +237,10 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 | --- | --- | --- |
 | `pos.order_pushed` | `order_id`, `provider`, `attempt` | The POS accepted an order. |
 | `pos.order_push_failed` | `order_id`, `provider`, `attempt`, `retryable`, `gave_up` | A push failed. When it gives up (`pos_failed`) the error also goes to Sentry. |
+| `pos.menu_pushed` | `provider`, `attempt`, `item_count`, `warning_count` | The POS accepted a store's menu. |
+| `pos.menu_push_failed` | `provider`, `attempt`, `retryable`, `gave_up` | A menu push failed. When it gives up for a reason other than a missing POS code, the error also goes to Sentry. |
+| `pos.tick_completed` | `orders_succeeded`, `orders_retry`, `orders_dead`, `menus_succeeded`, `menus_retry`, `menus_dead`, `held`, `errors` | Each minute's POS tick finished. `held` counts integrations whose jobs were left queued because they are paused or set up wrongly; a tick with errors also sends a Sentry warning. |
+| `pos.tick_skipped` | `reason` (`flag_off`) | The `pos-background-jobs` flag paused the tick. |
 
 ## Other errors sent to Sentry
 
@@ -248,6 +258,8 @@ Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when
 | --- | --- | --- |
 | `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions, CRM message drafts) and refuses their calls. Still needs `ANTHROPIC_API_KEY` (outside production, CRM message drafts use a fake without it). |
 | `crm-background-jobs` | on | Off pauses the CRM minute tick for every merchant; queued work resumes when it is back on. Evaluated as `system:crm`. |
+| `payments-background-jobs` | on | Off pauses the online payment expiry sweep (`POST /api/internal/payments/tick`) for every merchant; overdue payments are swept when it is back on. Evaluated as `system:payments`. |
+| `pos-background-jobs` | on | Off pauses the POS minute tick (order and menu pushes) for every merchant; queued pushes resume when it is back on. Payment is never affected. Evaluated as `system:pos`. |
 
 On the server call `isFlagEnabled(flag, actor)`; in a client component call `useFeatureFlag(flag)`, which starts at the default and updates when PostHog answers. Tests pin values with `recordTelemetry({ flag: value })`.
 

@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB, Json } from "@/server/db/types";
+import { checkOverduePayment } from "@/server/payments/online";
 import type { CounterActor, CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
 import { closeDay } from "./day-close";
@@ -430,6 +431,9 @@ export async function runCommand(db: Kysely<DB>, command: CommandEnvelope, optio
   }
 }
 
+/** Commands that take money for an order or change it (see online-payment.ts). */
+const ONLINE_PAYMENT_CHECK = new Set(["payment.create", "order.void_items", "order.discount", "order.remove_discount", "order.cancel"]);
+
 async function applyCommand(db: Kysely<DB>, command: CommandEnvelope, options: RunOptions): Promise<CommandOutcome> {
   const def = COMMANDS[command.type];
   if (!def) throw new CounterError("invalid_input", `type: perintah ${command.type} tidak dikenal`);
@@ -439,6 +443,10 @@ async function applyCommand(db: Kysely<DB>, command: CommandEnvelope, options: R
   if (replay) return replay;
 
   const input = parse(def.parse, command.payload);
+  // An order a guest was paying online whose payment is past its time: ask the gateway first, in its
+  // own transaction, so a payment the guest completed is recorded even if this command is refused.
+  const orderId = ONLINE_PAYMENT_CHECK.has(command.type) ? (input as { orderId?: string }).orderId : undefined;
+  if (orderId && !options.offline) await checkOverduePayment(db, options.device.merchantId, orderId, {}, options.now);
   try {
     return await db.transaction().execute(async (trx) => {
       const ctx: CounterContext = {

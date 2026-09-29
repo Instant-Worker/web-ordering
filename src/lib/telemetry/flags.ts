@@ -17,6 +17,16 @@ export const FEATURE_FLAGS = {
    * Off pauses it for every merchant; queued work resumes when it is back on.
    */
   "crm-background-jobs": { default: true },
+  /**
+   * The online payment expiry sweep (the minute tick for ADR-034). Off pauses it for every merchant;
+   * pending payments past their time are swept when it is back on.
+   */
+  "payments-background-jobs": { default: true },
+  /**
+   * POS background work (the minute tick: order pushes and menu pushes, ADR-036). Off pauses it for
+   * every merchant; queued pushes wait and resume when it is back on. Payment is never affected.
+   */
+  "pos-background-jobs": { default: true },
 } as const satisfies Record<string, { default: boolean }>;
 
 export type FeatureFlag = keyof typeof FEATURE_FLAGS;

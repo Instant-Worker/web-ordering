@@ -148,7 +148,7 @@ Each job goes through these steps, so it is printed once and never lost:
 4. A job whose claim ran out without a report becomes `uncertain`.
 5. `POST print-jobs/:id/resolve`: for an `uncertain` job, `printed` or `reprint` (queued again with `reprint: true`, so the paper says CETAK ULANG; `printerId` picks another printer). A `queued` or `failed` job can be `move`d to another printer. The other printer must print that kind of job: kitchen and void tickets need a `kitchen` or `receipt_kitchen` printer, everything else a `receipt` or `receipt_kitchen` one. Any unfinished job can be `cancel`led.
 
-`errorCode` is one of `printer_offline`, `not_found`, `busy`, `timeout`, `disconnected`, `service_disconnected`, `bluetooth_off`, `permission_denied`, `paper_out`, `paper_near_end`, `cover_open`, `cutter_error`, `overheated`, `mechanical_error`, `auto_recover_error`, `unrecoverable_error`, `battery_low`, `wait_removal`, `bad_response`, `memory`, `unconfirmed`, `unsupported`, `invalid_job`, `unknown`. `src/lib/printing/errors.ts` gives each one its Indonesian title, what the cashier should do, and whether the app retries by itself.
+`errorCode` is one of `printer_offline`, `not_found`, `busy`, `timeout`, `disconnected`, `service_disconnected`, `bluetooth_off`, `permission_denied`, `paper_out`, `paper_near_end`, `cover_open`, `cutter_error`, `overheated`, `mechanical_error`, `auto_recover_error`, `unrecoverable_error`, `battery_low`, `wait_removal`, `bad_response`, `memory`, `unconfirmed`, `unsupported`, `invalid_job`, `invalid_address`, `unknown`. `src/lib/printing/errors.ts` gives each one its Indonesian title, what the cashier should do, and whether the app retries by itself.
 
 ## Live socket
 

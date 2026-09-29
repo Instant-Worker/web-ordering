@@ -53,8 +53,11 @@ interface OrderContextValue {
   clearDemoOrder: () => void;
   /** The order the server saved in this visit, shown on the status page. */
   placedOrder: PlacedOrder | null;
-  /** Sends the cart as a real order. Repeating it for the same cart never orders twice. */
-  placeOrder: (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => Promise<OrderResult<PlacedOrder>>;
+  /**
+   * Sends the cart as a real order. Repeating it for the same cart never orders twice. An order paid
+   * online first keeps the cart until its payment is verified, so a guest whose payment fails can try again.
+   */
+  placeOrder: (input: PlaceOrderInput) => Promise<OrderResult<PlacedOrder>>;
   clearPlacedOrder: () => void;
   /** The guest's points and vouchers (ADR-035); null until read, or when this store has no points. */
   loyalty: LoyaltyView | null;
@@ -65,6 +68,17 @@ interface OrderContextValue {
   /** Opens or closes the points sheet. */
   loyaltyOpen: boolean;
   setLoyaltyOpen: (open: boolean) => void;
+  /** Empties the cart once an order paid online first is paid. */
+  clearCart: () => void;
+  /** Starts a new checkout for the same cart (after a payment that failed or ran out of time), so it becomes a new order. */
+  restartCheckout: () => void;
+}
+
+interface PlaceOrderInput {
+  customerName: string;
+  customerPhone: string;
+  expectedGrandTotal: number;
+  paymentChannel?: PaymentChannel;
 }
 
 const OrderContext = createContext<OrderContextValue | null>(null);
@@ -274,10 +288,11 @@ export function OrderProvider({
   // already placed, never a second one.
   const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
-  const placeOrder = useCallback(async (input: { customerName: string; customerPhone: string; expectedGrandTotal: number }) => {
+  const placeOrder = useCallback(async (input: PlaceOrderInput) => {
     const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
     if (!serviceMode) return { ok: false as const, error: { code: "channel_unavailable", message: "" } };
-    const signature = cartSignature(serviceMode, cart.lines);
+    // Another payment method is another payment page, so it is a new checkout; the unpaid one simply runs out.
+    const signature = `${cartSignature(serviceMode, cart.lines)}|${input.paymentChannel ?? ""}`;
     if (attemptRef.current?.signature !== signature) attemptRef.current = { signature, key: crypto.randomUUID() };
     const result = await sendOrder(tenant.slug, {
       idempotencyKey: attemptRef.current.key,
@@ -287,18 +302,35 @@ export function OrderProvider({
       customerPhone: input.customerPhone,
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode,
+      paymentChannel: input.paymentChannel,
     });
     if (result.ok) {
-      attemptRef.current = null;
       setPlacedOrder(result.value);
-      setVoucherCode(null);
-      setCart((current) => ({ ...current, lines: [] }));
-      setLastAddedMenuItemId(null);
+      // Waiting for payment: the same key brings this order back if the guest pays it later, and the
+      // cart and its voucher stay, so a retry prices the same order again.
+      if (result.value.status !== "pending_payment") {
+        attemptRef.current = null;
+        setVoucherCode(null);
+        setCart((current) => ({ ...current, lines: [] }));
+        setLastAddedMenuItemId(null);
+      }
     }
     return result;
   }, [cart.lines, cart.serviceMode, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
+
+  const clearCart = useCallback(() => {
+    attemptRef.current = null;
+    setVoucherCode(null);
+    setCart((current) => (current.lines.length ? { ...current, lines: [] } : current));
+    setLastAddedMenuItemId(null);
+  }, []);
+
+  const restartCheckout = useCallback(() => {
+    attemptRef.current = null;
+    setPlacedOrder(null);
+  }, []);
 
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
@@ -308,10 +340,10 @@ export function OrderProvider({
       tenant, menu, entry, orderingBlock: block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
-      placedOrder, placeOrder, clearPlacedOrder,
+      placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, loyalty, voucherCode, loyaltyOpen],
+    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;

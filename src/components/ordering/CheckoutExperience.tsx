@@ -8,6 +8,7 @@ import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
+import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
@@ -87,10 +88,16 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
   );
 }
 
-/** Orders paid at the counter or on the table's bill: the server prices the cart, the guest sends it, the kitchen gets it. */
-function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
+/**
+ * Checkout against the server: it prices the cart, then the guest sends it. Orders paid at the counter
+ * or on the table's bill go to the kitchen at once; an order paid online first opens the merchant's
+ * payment page and the guest lands on its status page, which shows it paid only once the server has
+ * verified the payment (ADR-034).
+ */
+function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" }) {
   const router = useMotionRouter();
   const { tenant, cart, copy, locale, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
+  const online = payment === "online";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const signedIn = memberReady(loyalty);
   const [voucherDraft, setVoucherDraft] = useState("");
@@ -104,6 +111,16 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
   const [failure, setFailure] = useState<OrderFailure | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
   const signature = cartSignature(serviceMode ?? null, cart.lines);
+  // Channels whose methods accept the server's total (Studio can limit a method to a range).
+  const total = quote?.grandTotal ?? getCartTotal(cart.lines);
+  const paymentChannels = online
+    ? tenant.paymentChannels.filter((channel) => {
+        const ranges = tenant.paymentLimits?.[channel];
+        return !ranges || ranges.some((range) => amountInRange(range, total));
+      })
+    : [];
+  const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>(paymentChannels[0]);
+  const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : paymentChannels[0];
 
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
@@ -127,6 +144,7 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
 
   // Server messages are in Indonesian and name the exact dish; in English the page says it in general terms.
   const failureText = (error: OrderFailure) => {
+    if (error.code === "payment_page") return copy.paymentPageFailed;
     const specific = ["unavailable", "invalid_choice", "below_minimum"].includes(error.code) && locale === "id" && error.message;
     return specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
   };
@@ -138,9 +156,26 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
       setPhoneError(true);
       return;
     }
+    if (online && !selectedChannel) return;
     setSending(true);
     setFailure(null);
-    const result = await placeOrder({ customerName, customerPhone, expectedGrandTotal: quote.grandTotal });
+    const result = await placeOrder({ customerName, customerPhone, expectedGrandTotal: quote.grandTotal, paymentChannel: online ? selectedChannel : undefined });
+    if (result.ok && result.value.status === "pending_payment") {
+      const order = result.value;
+      const statusHref = `/order/${tenant.slug}/status/${order.id}`;
+      if (!order.payment?.token || !tenant.onlinePayment) {
+        router.push(statusHref);
+        return;
+      }
+      track("order.payment_opened", { channel: selectedChannel!, total_rupiah: order.grandTotal, demo: false });
+      // Whatever Snap reports (paid, pending, closed), the status page asks the server what happened.
+      const opened = await openPayment(tenant.onlinePayment, { token: order.payment.token, redirectUrl: order.payment.redirectUrl }, () => router.push(statusHref));
+      if (opened === "failed") {
+        setSending(false);
+        setFailure({ code: "payment_page", message: "" });
+      }
+      return;
+    }
     if (result.ok) {
       const order = result.value;
       track("order.order_sent", {
@@ -186,13 +221,34 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
 
   const Icon = payment === "bill" ? ReceiptText : Store;
   const voucherRefused = Boolean(voucherCode && quote?.voucherError);
-  const ready = quoteState === "ready" && quote !== null && !voucherRefused;
+  const ready = quoteState === "ready" && quote !== null && !voucherRefused && (!online || Boolean(selectedChannel));
 
   return (
     <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
-        <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
-        <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : copy.payAtCounterBody}</p></div>
+        {online ? (
+          <>
+            <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>
+            {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
+            <div className="payment-options" role="radiogroup" aria-labelledby="payment-method-heading">
+              {paymentChannels.map((channel) => {
+                const PaymentIcon = channelIcons[channel];
+                return (
+                  <label className="payment-option" key={channel}>
+                    <span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span>
+                    <span><strong>{copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
+                    <input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setChosenChannel(channel); }} />
+                  </label>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
+            <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : copy.payAtCounterBody}</p></div>
+          </>
+        )}
         <label className="text-field">
           <span>{copy.nameLabel}</span>
           <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={40} autoComplete="given-name" placeholder={copy.namePlaceholder} />
@@ -291,7 +347,15 @@ function CounterCheckout({ payment }: { payment: "counter" | "bill" }) {
       <div className="payment-dock">
         <div><span>{copy.total}</span><strong>{quote ? <AnimatedRupiah value={quote.grandTotal} /> : "…"}</strong></div>
         <button className="primary-button" type="button" onClick={() => void submit()} disabled={!ready || sending || Boolean(orderingBlock)} aria-busy={sending}>
-          {sending ? <><ServingSpinner />{copy.sendingOrder}</> : priceChanged && quote ? copy.sendWithTotal(formatIdr(quote.grandTotal)) : copy.sendOrder}
+          {sending ? (
+            <><ServingSpinner />{online ? copy.openingPayment : copy.sendingOrder}</>
+          ) : online && quote ? (
+            copy.payWithTotal(formatIdr(quote.grandTotal))
+          ) : priceChanged && quote ? (
+            copy.sendWithTotal(formatIdr(quote.grandTotal))
+          ) : (
+            copy.sendOrder
+          )}
         </button>
       </div>
     </>
@@ -303,6 +367,8 @@ export function CheckoutExperience() {
   const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
+  // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is connected; otherwise the demo.
+  const serverPayment = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && tenant.onlinePayment) ? guestPayment : null;
   const total = getCartTotal(cart.lines);
   // Channels where no method's range in Studio covers this total are left out.
   const paymentChannels = tenant.paymentChannels.filter((channel) => {
@@ -338,9 +404,9 @@ export function CheckoutExperience() {
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
         <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
-        {guestPayment === "counter" || guestPayment === "bill" ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
+        {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
-      {guestPayment === "counter" || guestPayment === "bill" ? <CounterCheckout payment={guestPayment} /> : <>
+      {serverPayment ? <ServerCheckout payment={serverPayment} /> : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
         {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}<div className="payment-options">{paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>

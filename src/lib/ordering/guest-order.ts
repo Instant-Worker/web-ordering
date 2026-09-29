@@ -1,4 +1,4 @@
-import type { CartLine, OrderQuote, PlacedOrder, ServiceMode } from "@/types/ordering";
+import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } from "@/types/ordering";
 
 /*
  * The guest page's side of placing an order: the cart as the server takes it, and the two requests.
@@ -58,7 +58,17 @@ export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lin
 
 export function sendOrder(
   merchantSlug: string,
-  input: { idempotencyKey: string; serviceMode: ServiceMode; lines: readonly CartLine[]; customerName: string; customerPhone: string; expectedGrandTotal: number; voucherCode?: string | null },
+  input: {
+    idempotencyKey: string;
+    serviceMode: ServiceMode;
+    lines: readonly CartLine[];
+    customerName: string;
+    customerPhone: string;
+    expectedGrandTotal: number;
+    /** Only for an order paid online first. */
+    paymentChannel?: PaymentChannel;
+    voucherCode?: string | null;
+  },
 ) {
   return post<PlacedOrder>(
     `/order/${encodeURIComponent(merchantSlug)}/orders`,
@@ -70,7 +80,17 @@ export function sendOrder(
       customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode: input.voucherCode ?? undefined,
+      paymentChannel: input.paymentChannel,
     },
+    (json) => json.order as PlacedOrder,
+  );
+}
+
+/** Asks the server to check the order's online payment with the gateway, and returns the order as it stands. */
+export function checkPayment(merchantSlug: string, orderId: string) {
+  return post<PlacedOrder>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/payment`,
+    {},
     (json) => json.order as PlacedOrder,
   );
 }

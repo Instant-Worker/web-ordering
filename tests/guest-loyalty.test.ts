@@ -412,7 +412,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Kopi Susu", qty: 2 }], 0).items, voucherCode: code.toLowerCase() }, NOON, token);
       expect(quote).toMatchObject({ subtotal: 50_000, discount: { code, name: "Potongan 10rb", amount: 10_000 }, voucherError: null, grandTotal: 40_000 });
 
-      const placed = await placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu", qty: 2 }], 40_000, { voucherCode: code }), NOON, token);
+      const placed = await placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu", qty: 2 }], 40_000, { voucherCode: code }), NOON, { memberToken: token });
       expect(placed.created).toBe(true);
       expect(placed.order).toMatchObject({ subtotal: 50_000, discountTotal: 10_000, grandTotal: 40_000, discounts: [{ name: "Potongan 10rb", code, amount: 10_000 }] });
       const saved = await db.selectFrom("orders").select(["customer_phone", "discount_total"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
@@ -431,7 +431,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const again = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Kopi Susu" }], 0).items, voucherCode: code }, NOON, token);
       expect(again).toMatchObject({ discount: null, grandTotal: 25_000 });
       expect(again.voucherError).not.toBeNull();
-      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu" }], 25_000, { voucherCode: code }), NOON, token))).toMatchObject({ code: "voucher_unavailable" });
+      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu" }], 25_000, { voucherCode: code }), NOON, { memberToken: token }))).toMatchObject({ code: "voucher_unavailable" });
     });
 
     it("needs a signed-in, verified number", async () => {
@@ -457,7 +457,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Croissant" }], 0).items, voucherCode: code }, NOON, token);
       expect(quote).toMatchObject({ discount: null, grandTotal: 30_000 });
       expect(quote.voucherError).not.toBeNull();
-      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 30_000, { voucherCode: code }), NOON, token))).toMatchObject({ code: "voucher_unavailable" });
+      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 30_000, { voucherCode: code }), NOON, { memberToken: token }))).toMatchObject({ code: "voucher_unavailable" });
       expect(await db.selectFrom("crm_voucher_redemptions").select("id").where("customer_id", "=", customerId).execute()).toHaveLength(0);
     });
 
@@ -467,7 +467,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const { code } = await personalVoucher(customerId);
       const token = await signIn(phone);
       const input = order([{ dish: "Croissant" }], 20_000, { voucherCode: code });
-      const results = await Promise.all([placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, token), placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, token)]);
+      const results = await Promise.all([placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { memberToken: token }), placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { memberToken: token })]);
       expect(results[0].order.id).toBe(results[1].order.id);
       expect(results.map((r) => r.created).sort()).toEqual([false, true]);
       expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute()).toHaveLength(1);
@@ -481,7 +481,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const phones = [nextPhone(), nextPhone()];
       const tokens = [await signIn(phones[0]), await signIn(phones[1])];
       const outcomes = await Promise.allSettled(
-        tokens.map((token) => placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 20_000, { voucherCode: "KOPIHEMAT" }), NOON, token)),
+        tokens.map((token) => placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 20_000, { voucherCode: "KOPIHEMAT" }), NOON, { memberToken: token })),
       );
       const placed = outcomes.filter((o) => o.status === "fulfilled");
       const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === "rejected");

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
+import { publicOrigin } from "@/server/http/public-origin";
 import { consumeRate } from "@/server/limits";
 import { decodeEntryRequest } from "@/server/order/menu";
 import { MEMBER_COOKIE } from "@/server/order/loyalty";
@@ -9,7 +10,8 @@ import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, parseGuestOrderInput, placeGuestOrder } from "@/server/order/place";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
-// Guest checkout: saves the order and sends it to the kitchen. Always reads and writes the database.
+// Guest checkout: saves the order and sends it to the kitchen, or, for a store paid online first, opens
+// its payment and answers with the gateway token. Always reads and writes the database.
 export const dynamic = "force-dynamic";
 
 const problem = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
@@ -37,7 +39,13 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   try {
     const input = parseGuestOrderInput(body);
     const jar = await cookies();
-    const result = await placeGuestOrder(db, tenantSlug, decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value), input, new Date(), jar.get(MEMBER_COOKIE)?.value ?? null);
+    const entry = decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value);
+    const origin = publicOrigin((name) => request.headers.get(name), request.nextUrl);
+    const result = await placeGuestOrder(db, tenantSlug, entry, input, new Date(), {
+      // The gateway returns the guest to the order's status page, which only asks the server to check.
+      finishUrl: (orderId) => (origin ? `${origin}/order/${encodeURIComponent(tenantSlug)}/status/${orderId}` : null),
+      memberToken: jar.get(MEMBER_COOKIE)?.value ?? null,
+    });
     const { order } = result;
     trackServer(
       "order.order_saved",

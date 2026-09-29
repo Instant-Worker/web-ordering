@@ -10,6 +10,12 @@ export class FixtureEsbTransport implements EsbTransport {
   private readonly orders = new Map<string, { orderId: string; status: string }>();
   private failures: EsbResponse[] = [];
   private nextId = 1;
+  private readonly idPrefix: string;
+
+  /** `idPrefix` starts every order id it hands out ("ESB-00001" by default). */
+  constructor(options: { idPrefix?: string } = {}) {
+    this.idPrefix = options.idPrefix ?? "ESB-";
+  }
 
   /** Queue responses (or thrown network errors, as status 0) returned before normal handling. */
   failNext(...responses: EsbResponse[]): this {
@@ -33,7 +39,7 @@ export class FixtureEsbTransport implements EsbTransport {
       const key = request.idempotencyKey ?? "";
       const existing = this.orders.get(key);
       if (existing) return { status: 409, body: { orderId: existing.orderId } };
-      const orderId = `ESB-${String(this.nextId++).padStart(5, "0")}`;
+      const orderId = `${this.idPrefix}${String(this.nextId++).padStart(5, "0")}`;
       this.orders.set(key, { orderId, status: "ACCEPTED" });
       return { status: 201, body: { orderId } };
     }

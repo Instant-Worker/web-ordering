@@ -12,6 +12,10 @@ const { consumeRate, rateAvailable, rateRule } = await import("@/server/limits")
 describe("rate rules", () => {
   it("caps sign-ups per address per hour and AI calls per merchant per day", () => {
     expect(rateRule("signup_ip")).toEqual({ limit: 5, windowMs: 60 * 60 * 1000 });
+    // Midtrans notifications are limited per payment; every merchant's come from Midtrans's few
+    // addresses, so the per-address rule is only a much higher backstop.
+    expect(rateRule("payment_notification_order")).toEqual({ limit: 30, windowMs: 60 * 1000 });
+    expect(rateRule("payment_notification_ip")).toEqual({ limit: 6000, windowMs: 60 * 1000 });
     expect(rateRule("ai_merchant", {})).toEqual({ limit: 100, windowMs: 24 * 60 * 60 * 1000 });
     expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "250" }).limit).toBe(250);
     expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "-1" }).limit).toBe(100);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PRINTER_ROLES, canPrintJob, isPrinterRole, printsKitchen, printsReceipts } from "@/lib/printing/roles";
 import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable, type PrinterRuleInput } from "@/server/printing/rules";
+import lanAddresses from "./fixtures/lan-printer-addresses.json";
 
 const base: PrinterRuleInput = {
   role: "receipt",
@@ -47,6 +48,14 @@ describe("shared printer rules", () => {
     const lan = (address: string) => field({ connection: "lan", address, onDevice: false });
     for (const ok of ["192.168.1.50:9100", "10.0.0.2", "printer-dapur.local:9100", "EPSON1234"]) expect(lan(ok)).toBeNull();
     for (const bad of ["...", "192.168.1.300", "10.0.0", "-dapur.local", "dapur..local", "10.0.0.2:99999", "10.0.0.2:"]) expect(lan(bad)).toBe("address");
+  });
+
+  // One list for both parsers: android/.../escpos/EscPosProtocolTest.kt reads the same file, so
+  // TcpTransport.parse and checkPrinter cannot drift apart.
+  it("accepts exactly the LAN addresses the Android shell can parse", () => {
+    const lan = (address: string) => field({ connection: "lan", address, onDevice: false });
+    for (const address of lanAddresses.good) expect(lan(address), address).toBeNull();
+    for (const address of lanAddresses.bad) expect(lan(address), address).toBe("address");
   });
 
   it("keeps routes on kitchen printers only and removes duplicates", () => {

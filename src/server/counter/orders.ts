@@ -14,6 +14,8 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
+import { notFullyRefunded } from "@/server/payments/settlement";
+import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock, returnVoidedStock } from "./stock";
 
 /*
@@ -601,6 +603,7 @@ async function hasPayments(db: Kysely<DB>, order: { id: string; table_session_id
     .selectFrom("payments")
     .select("id")
     .where("status", "=", "paid")
+    .where(notFullyRefunded("payments"))
     .where((eb) =>
       order.table_session_id
         ? eb.or([eb("order_id", "=", order.id), eb("table_session_id", "=", order.table_session_id)])
@@ -614,6 +617,8 @@ async function assertChangeable(ctx: CounterContext, order: { id: string; status
   if (order.status === "cancelled" || order.status === "completed" || order.status === "refunded") {
     throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
+  // A void, discount or cancel would change the total the guest is paying online right now.
+  await refuseWhilePayingOnline(ctx, order.id);
   if (await hasPayments(ctx.db, order)) {
     throw new CounterError("invalid_state", "Pesanan ini sudah dibayar sebagian atau penuh; perubahan butuh refund.", { reason: "has_payments" });
   }

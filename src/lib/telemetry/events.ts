@@ -98,6 +98,15 @@ export type EventCatalog = {
   // Servana Order (server)
   "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
   "order.order_refused": { merchant_slug: string; error_code: string };
+  /** A gateway payment (a Snap transaction) was opened for an order paid online first. */
+  "order.payment_started": { order_id: string; payment_id: string; provider: string; total_rupiah: number };
+  /** The server verified a gateway payment and the order went to the kitchen. */
+  "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
+  /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
+  "order.payment_notification_rejected": { provider: string; reason: string };
+  /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
+  "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
+  "order.payment_tick_skipped": { reason: "flag_off" };
 
   // ------------------------------------------------------------------ Public site (browser)
   /** A WhatsApp button to Servana's sales team was pressed. `placement` names the button. */
@@ -142,12 +151,14 @@ export const STUDIO_ACTIONS = [
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated",
+  // POS
+  "pos_menu_push_requested",
   // devices and printers
   "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
   "printer_saved", "printer_removed", "printer_routes_saved",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
-  "merchant_payment_methods_saved", "store_payment_methods_saved",
+  "merchant_payment_methods_saved", "store_payment_methods_saved", "payment_gateway_saved", "payment_refund_marked",
   // brand
   "brand_saved", "brand_image_saved", "store_cover_saved",
   "receipt_template_saved", "receipt_image_uploaded",
@@ -248,6 +259,19 @@ type SystemEvents = {
   "crm.tick_skipped": { reason: "flag_off" };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
   "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };
+  "pos.menu_pushed": { provider: string; attempt: number; item_count: number; warning_count: number };
+  "pos.menu_push_failed": { provider: string; attempt: number; retryable: boolean; gave_up: boolean };
+  "pos.tick_completed": {
+    orders_succeeded: number;
+    orders_retry: number;
+    orders_dead: number;
+    menus_succeeded: number;
+    menus_retry: number;
+    menus_dead: number;
+    held: number;
+    errors: number;
+  };
+  "pos.tick_skipped": { reason: "flag_off" };
 };
 
 export type TelemetryEvent = keyof EventCatalog;
