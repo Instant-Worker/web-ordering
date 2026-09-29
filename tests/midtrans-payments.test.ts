@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -9,6 +9,7 @@ import type { DB } from "@/server/db/types";
 import type { CounterContext } from "@/server/counter/context";
 import type { CounterDevice } from "@/server/counter/auth";
 import type { MidtransHttpRequest, MidtransHttpResponse } from "@/server/payments/midtrans/transport";
+import type { ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 
 vi.mock("server-only", () => ({}));
 // Kitchen tickets belong to Servana Counter; here they are counted, to show a paid order prints once and an unpaid one never.
@@ -30,7 +31,8 @@ const { getGatewayAccount, saveMidtransAccount } = await import("@/server/paymen
 const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/adapter");
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
-const { checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { applyProviderStatus, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
 const { getPublicGateway } = await import("@/server/payments/gateway");
 const { recordTelemetry, stopRecordingTelemetry } = await import("@/server/telemetry/posthog");
@@ -59,7 +61,8 @@ const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as con
 // Made-up keys with the sandbox shape. Nothing here reaches Midtrans.
 const SERVER_KEY = "SB-Mid-server-TESTONLYabcdWXYZ";
 const CLIENT_KEY = "SB-Mid-client-TESTONLY12345678";
-const OWNER = { merchantId: MERCHANT, membershipId: null };
+// The merchant's owner holds every permission, among them payment.config and integration.manage.
+const OWNER = { merchantId: MERCHANT, membershipId: null, permissions: new Set(["payment.config", "integration.manage"]) };
 const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
 
 /** Answers like Midtrans: Snap hands out a token; the status API knows a transaction once the test "pays" it. */
@@ -128,13 +131,14 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   const options = () => ({ providerFactory: (credentials: { environment: "sandbox" | "production"; serverKey: string }) => new MidtransPaymentProvider(credentials, midtrans.transport), finishUrl: (id: string) => `https://order.example.test/order/nostro-cafe/status/${id}` });
   const deps = () => ({ providerFactory: options().providerFactory });
 
-  const cart = (qty = 1) => [{ dishId: kopi, qty, note: null, options: [] }];
-  async function place(input: { key?: string; qty?: number; paymentChannel?: string; expected?: number } = {}, at = NOON) {
-    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart(input.qty) }, at);
+  const cart = (qty = 1): { dishId: string; qty: number; note: string | null; options: never[] }[] => [{ dishId: kopi, qty, note: null, options: [] }];
+  async function place(input: { key?: string; qty?: number; paymentChannel?: string; expected?: number; items?: ReturnType<typeof cart> } = {}, at = NOON) {
+    const items = input.items ?? cart(input.qty);
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items }, at);
     const parsed = parseGuestOrderInput({
       idempotencyKey: input.key ?? randomUUID(),
       channel: "takeaway",
-      items: cart(input.qty),
+      items,
       customerName: "Sari",
       expectedGrandTotal: input.expected ?? quote.grandTotal,
       paymentChannel: input.paymentChannel ?? "QRIS",
@@ -144,6 +148,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
   const orderRow = (id: string) => db.selectFrom("orders").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
   const paymentsOf = (orderId: string) => db.selectFrom("payments").selectAll().where("order_id", "=", orderId).orderBy("created_at").execute();
+  const refundsOf = (orderId: string) => db.selectFrom("refunds").selectAll().where("order_id", "=", orderId).execute();
   const jobsOf = (orderId: string) => db.selectFrom("integration_jobs").selectAll().where("entity_id", "=", orderId).execute();
   const stockOnHand = async () =>
     Number((await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", kopi).executeTakeFirstOrThrow()).qty_on_hand);
@@ -180,6 +185,32 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   };
   /** Just past a payment's time and the grace the sweep gives it. */
   const pastGrace = async (orderId: string) => new Date(new Date((await paymentsOf(orderId))[0].expires_at!).getTime() + EXPIRY_GRACE_MS);
+  /** What the status API answers once the guest paid, as the provider adapter maps it. */
+  const settled = (paymentId: string, amount: number): ProviderPaymentStatus => ({
+    providerPaymentId: paymentId,
+    state: "paid",
+    transactionId: `tx-${paymentId}`,
+    grossAmountRupiah: amount,
+    methodCode: "qris",
+    paymentType: "qris",
+    rawStatus: "settlement",
+    fraudStatus: null,
+  });
+  /** A gate one side of a race opens for the other. */
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    return { opened, open };
+  };
+  /** Waits until another connection is blocked on a lock, and says which kinds of lock it waits for. */
+  async function blockedOn(): Promise<string[]> {
+    for (let i = 0; i < 200; i++) {
+      const { rows } = await sql<{ locktype: string }>`SELECT locktype FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()`.execute(db);
+      if (rows.length) return rows.map((r) => r.locktype);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("no connection was blocked");
+  }
 
   beforeAll(async () => {
     process.env.PAYMENT_SECRETS_KEY = randomBytes(32).toString("base64");
@@ -239,7 +270,9 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const secret = await db.selectFrom("integration_secrets").selectAll().executeTakeFirstOrThrow();
     expect(secret.ciphertext).not.toContain(SERVER_KEY);
     expect(secret.ciphertext).not.toContain("TESTONLY");
-    expect(secret).toMatchObject({ merchant_id: MERCHANT, hint: "WXYZ" });
+    // The hint is the key's last four characters and nothing more.
+    expect(secret).toMatchObject({ merchant_id: MERCHANT, hint: SERVER_KEY.slice(-4) });
+    expect(secret.hint).toBe("WXYZ");
     const account = await getGatewayAccount(db, MERCHANT);
     expect(account).toMatchObject({ enabled: true, environment: "sandbox", clientKey: CLIENT_KEY, serverKeyHint: "WXYZ" });
     expect(JSON.stringify(account)).not.toContain(SERVER_KEY);
@@ -368,7 +401,18 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(midtrans.statusCalls).toHaveLength(1);
 
     // The guest's status page shows it paid.
-    expect(await getGuestOrder(db, MERCHANT, order.id)).toMatchObject({ status: "placed", paymentStatus: "paid", payment: { status: "paid", token: null } });
+    const guest = await getGuestOrder(db, MERCHANT, order.id);
+    expect(guest).toMatchObject({ status: "placed", paymentStatus: "paid", payment: { status: "paid", token: null } });
+
+    // Midtrans was only ever called with the merchant's own server key (Snap and the status API both
+    // authenticate with it), and it went nowhere else: not to the guest, the Studio account view or the audit log.
+    expect([...midtrans.keysSeen]).toEqual([`${SERVER_KEY}:`]);
+    expect(JSON.stringify(guest)).not.toContain(SERVER_KEY);
+    expect(JSON.stringify(await loadOrderPage(db, "nostro-cafe", TAKEAWAY))).not.toContain(SERVER_KEY);
+    const account = await getGatewayAccount(db, MERCHANT);
+    expect(account?.serverKeyHint).toBe("WXYZ");
+    expect(JSON.stringify(account)).not.toContain(SERVER_KEY);
+    expect(JSON.stringify(await db.selectFrom("settings_audit_log").selectAll().execute())).not.toContain(SERVER_KEY);
   });
 
   it("refuses an unsigned notification, and the real one still counts afterwards", async () => {
@@ -575,6 +619,8 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     // Should Midtrans still settle the abandoned payment, it is recorded as the order's second payment, to refund.
     midtrans.set(payment.id, order.grandTotal, "settlement");
     expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toMatchObject({ outcome: "duplicate_payment" });
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal), status: "pending" })]);
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
   });
 
   it("lets the counter void or cancel such an order even when Midtrans cannot be reached", async () => {
@@ -772,5 +818,164 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await orderRow(order.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
     const history = await db.selectFrom("order_status_history").select("note").where("order_id", "=", order.id).where("to_status", "=", "expired").executeTakeFirstOrThrow();
     expect(history.note).toContain("gateway_unavailable");
+  });
+
+  it("leaves an order the cashier cancelled cancelled when Snap settles late, and flags the payment for a refund (R7)", async () => {
+    const order = (await place()).result.order;
+    const [payment] = await paymentsOf(order.id);
+    const later = await pastGrace(order.id);
+    // Midtrans has no transaction yet, so the command's check changes nothing and the cashier cancels.
+    await checkOverduePayment(db, MERCHANT, order.id, deps(), later);
+    expect(await atCounter(later, (ctx) => cancelOrder(ctx, { orderId: order.id, reason: "Tamu pergi" }))).not.toBeInstanceOf(Error);
+    expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid", cancel_reason: "Tamu pergi" });
+    const stockBefore = await stockOnHand();
+
+    // The guest finishes paying on the Snap page they still had open.
+    midtrans.set(payment.id, order.grandTotal, "settlement");
+    const telemetry = recordTelemetry();
+    try {
+      expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toEqual({ status: 200, outcome: "needs_refund" });
+      expect(telemetry.filter((e) => e.event === "order.payment_needs_refund").map((e) => e.properties)).toEqual([
+        expect.objectContaining({ order_id: order.id, payment_id: payment.id, reason: "needs_refund" }),
+      ]);
+    } finally {
+      stopRecordingTelemetry();
+    }
+
+    // The order stays as the cashier left it; the money is on the payment, with a refund waiting for staff.
+    const row = await orderRow(order.id);
+    expect(row).toMatchObject({ status: "cancelled", payment_status: "unpaid", cancel_reason: "Tamu pergi", paid_at: null });
+    expect(await paymentsOf(order.id)).toEqual([expect.objectContaining({ id: payment.id, status: "paid", provider_transaction_id: `tx-${payment.id}`, verified_via: "notification" })]);
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal), status: "pending" })]);
+    expect(await stockOnHand()).toBe(stockBefore);
+    expect(await jobsOf(order.id)).toEqual([]);
+    expect(kitchen.calls).toEqual([]);
+
+    // Midtrans resending it changes nothing more, and the guest's page says the order was cancelled after they paid.
+    expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await refundsOf(order.id)).toHaveLength(1);
+    const guest = await getGuestOrder(db, MERCHANT, order.id);
+    expect(guest).toMatchObject({ status: "cancelled", paymentStatus: "unpaid", payment: { status: "paid" } });
+    expect(guestStatusView(guest!)).toBe("paid_after_cancel");
+  });
+
+  it("makes a gateway status wait while the counter holds the order, instead of deadlocking (R5)", async () => {
+    const order = (await place()).result.order;
+    const [payment] = await paymentsOf(order.id);
+    const later = await pastGrace(order.id);
+    const counter = await counterFor();
+    const locked = gate();
+    const proceed = gate();
+
+    // The counter is mid-command: it holds the order's lock and row, as lockOrder and takePayment do.
+    const cash = db
+      .transaction()
+      .execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`order:${order.id}`}, 0))`.execute(trx);
+        await trx.selectFrom("orders").select("id").where("id", "=", order.id).forUpdate().execute();
+        locked.open();
+        await proceed.opened;
+        return takePayment(counter(trx, later), { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: order.grandTotal });
+      })
+      .catch((e: Error) => e);
+    await locked.opened;
+    // Midtrans settles the payment at the same moment. Its status waits for the order's lock.
+    const online = applyProviderStatus(db, MERCHANT, payment.id, settled(payment.id, order.grandTotal), "notification", later).catch((e: Error) => e);
+    expect(await blockedOn()).toContain("advisory");
+    proceed.open();
+
+    const [cashResult, onlineResult] = await Promise.all([cash, online]);
+    expect(cashResult).not.toBeInstanceOf(Error);
+    expect(onlineResult).toMatchObject({ outcome: "duplicate_payment" });
+    // One consistent end: paid in cash, and the online payment recorded as a second payment to refund.
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    const payments = await paymentsOf(order.id);
+    expect(payments.map((p) => [p.integration_id === null ? "cash" : "online", p.status]).sort()).toEqual([
+      ["cash", "paid"],
+      ["online", "paid"],
+    ]);
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, status: "pending" })]);
+  });
+
+  it("makes the counter wait on the order's lock while a gateway status is applied, then refuses a second payment (R9)", async () => {
+    const order = (await place()).result.order;
+    const [payment] = await paymentsOf(order.id);
+    const later = await pastGrace(order.id);
+    await counterFor();
+    const applied = gate();
+    const commit = gate();
+
+    // The gateway's status is applied first; its transaction has not committed yet.
+    const online = db.transaction().execute(async (trx) => {
+      const result = await applyProviderStatus(trx, MERCHANT, payment.id, settled(payment.id, order.grandTotal), "notification", later);
+      applied.open();
+      await commit.opened;
+      return result;
+    });
+    await applied.opened;
+    const cash = atCounter(later, (ctx) => takePayment(ctx, { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: order.grandTotal }));
+    // The cashier's command queues on the order's lock before it touches the order or its payments.
+    expect(await blockedOn()).toEqual(["advisory"]);
+    commit.open();
+
+    expect(await online).toMatchObject({ outcome: "paid" });
+    expect(await cash).toMatchObject({ code: "invalid_state", details: { reason: "online_payment_paid" } });
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    expect((await paymentsOf(order.id)).map((p) => [p.status, p.integration_id !== null])).toEqual([["paid", true]]);
+  });
+
+  it("shows the guest what happened after the counter ends an abandoned payment to void an item (R6)", async () => {
+    // Two lines, so voiding one leaves an order to pay.
+    const order = (await place({ items: [...cart(1), { dishId: kopi, qty: 1, note: "Tanpa gula", options: [] }] })).result.order;
+    const [payment] = await paymentsOf(order.id);
+    const later = await pastGrace(order.id);
+    const [item] = await db.selectFrom("order_items").select("id").where("order_id", "=", order.id).where("depth", "=", 0).execute();
+    expect(await atCounter(later, (ctx) => voidItems(ctx, { orderId: order.id, itemIds: [item.id], reason: "Salah input" }))).not.toBeInstanceOf(Error);
+
+    // The order now waits for the cashier, not for a payment page that can no longer be paid.
+    const handedOver = await getGuestOrder(db, MERCHANT, order.id);
+    expect(handedOver).toMatchObject({ status: "pending_payment", paymentStatus: "pay_at_counter", payment: { status: "expired", token: null, redirectUrl: null } });
+    expect(guestStatusView(handedOver!)).toBe("order");
+
+    // Snap settling the old total now cannot pay the changed order: it is recorded for a refund, and the order is left for the cashier.
+    midtrans.set(payment.id, order.grandTotal, "settlement");
+    expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toEqual({ status: 200, outcome: "needs_refund" });
+    const row = await orderRow(order.id);
+    expect(row).toMatchObject({ status: "pending_payment", payment_status: "pay_at_counter" });
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal) })]);
+
+    // The cashier takes the new total in cash; the guest's page then shows the order paid.
+    expect(await atCounter(later, (ctx) => takePayment(ctx, { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: Number(row.grand_total) }))).not.toBeInstanceOf(Error);
+    const paid = await getGuestOrder(db, MERCHANT, order.id);
+    expect(paid).toMatchObject({ status: "placed", paymentStatus: "paid" });
+    expect(guestStatusView(paid!)).toBe("order");
+  });
+
+  it("counts a payment's notification limit only for signed notifications, so forged ones cannot block the real one", async () => {
+    const order = (await place()).result.order;
+    const paymentId = order.payment!.paymentId;
+    midtrans.set(paymentId, order.grandTotal, "settlement");
+    const forged = notification(paymentId, order.grandTotal, "settlement", {}, "SB-Mid-server-SOMEONEELSE00000");
+    for (let i = 0; i < 30; i++) expect(await handleMidtransNotification(db, forged, deps(), NOON)).toEqual({ status: 401, outcome: "bad_signature" });
+
+    const genuine = notification(paymentId, order.grandTotal, "settlement");
+    expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
+    // Signed notifications are still limited: 30 a minute for one payment.
+    for (let i = 0; i < 29; i++) expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 429, outcome: "rate_limited" });
+  });
+
+  it("lets only staff with integration.manage change the Midtrans account", async () => {
+    const before = await getGatewayAccount(db, MERCHANT);
+    const secret = await db.selectFrom("integration_secrets").select("ciphertext").executeTakeFirstOrThrow();
+    const staff = { merchantId: MERCHANT, membershipId: null, permissions: new Set(["payment.config"]) };
+    const error = await saveMidtransAccount(db, staff, { enabled: false, environment: "sandbox", clientKey: CLIENT_KEY, serverKey: "SB-Mid-server-TESTONLYotherQRST", merchantCode: "" }).catch((e) => e);
+    expect(error).toBeInstanceOf(PaymentConfigError);
+    expect(error.message).toContain("izin mengatur koneksi payment gateway");
+    expect(await getGatewayAccount(db, MERCHANT)).toEqual(before);
+    expect((await db.selectFrom("integration_secrets").select("ciphertext").executeTakeFirstOrThrow()).ciphertext).toBe(secret.ciphertext);
+    // Payment methods stay under payment.config alone.
+    const method = { code: "qris", isEnabled: true, feePercent: "0", feeFixed: 0, feeChargedToCustomer: false };
+    await expect(saveMerchantMethods(db, staff, [method])).resolves.not.toThrow();
   });
 });
