@@ -31,6 +31,7 @@ const { getGatewayAccount, saveMidtransAccount } = await import("@/server/paymen
 const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/adapter");
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
+const { listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
 const { applyProviderStatus, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
@@ -937,21 +938,53 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(handedOver).toMatchObject({ status: "pending_payment", paymentStatus: "pay_at_counter", payment: { status: "expired", token: null, redirectUrl: null } });
     expect(guestStatusView(handedOver!)).toBe("order");
 
-    // Snap settling the old total now cannot pay the changed order: it is recorded for a refund, and the order is left for the cashier.
+    // Snap then settles the old, larger total: it pays what the order now owes, and the rest is flagged for a refund.
+    const newTotal = Number((await orderRow(order.id)).grand_total);
+    expect(newTotal).toBe(order.grandTotal / 2);
     midtrans.set(payment.id, order.grandTotal, "settlement");
-    expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toEqual({ status: 200, outcome: "needs_refund" });
-    const row = await orderRow(order.id);
-    expect(row).toMatchObject({ status: "pending_payment", payment_status: "pay_at_counter" });
-    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal) })]);
+    expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toEqual({ status: 200, outcome: "paid" });
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal - newTotal), status: "pending" })]);
 
-    // The cashier takes the new total in cash; the guest's page then shows the order paid.
-    expect(await atCounter(later, (ctx) => takePayment(ctx, { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: Number(row.grand_total) }))).not.toBeInstanceOf(Error);
+    // The guest's page shows the order paid, and the counter cannot take it again.
     const paid = await getGuestOrder(db, MERCHANT, order.id);
     expect(paid).toMatchObject({ status: "placed", paymentStatus: "paid" });
     expect(guestStatusView(paid!)).toBe("order");
+    expect(await atCounter(later, (ctx) => takePayment(ctx, { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: newTotal }))).toMatchObject({
+      details: { reason: "online_payment_paid" },
+    });
   });
 
-  it("counts a payment's notification limit only for signed notifications, so forged ones cannot block the real one", async () => {
+  it("keeps only what an order still owed when Snap settles after partial cash at the counter, and flags the rest (R4B)", async () => {
+    const order = (await place()).result.order;
+    const [payment] = await paymentsOf(order.id);
+    const later = await pastGrace(order.id);
+    // Past its time the cashier takes part of the bill in cash; the order still waits for the rest.
+    await checkOverduePayment(db, MERCHANT, order.id, deps(), later);
+    expect(await atCounter(later, (ctx) => takePayment(ctx, { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: 5_000 }))).not.toBeInstanceOf(Error);
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pay_at_counter" });
+
+    // The guest's Snap payment for the full total settles late.
+    midtrans.set(payment.id, order.grandTotal, "settlement");
+    const telemetry = recordTelemetry();
+    try {
+      expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toEqual({ status: 200, outcome: "paid" });
+      expect(telemetry.filter((e) => e.event === "order.payment_needs_refund").map((e) => e.properties)).toEqual([
+        expect.objectContaining({ order_id: order.id, payment_id: payment.id, reason: "overpaid", refund_rupiah: 5_000 }),
+      ]);
+    } finally {
+      stopRecordingTelemetry();
+    }
+    // Paid once: the cash plus what Snap keeps is the order's total, and the 5.000 over it waits for a refund.
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: "5000", status: "pending" })]);
+    const taken = (await paymentsOf(order.id)).filter((p) => p.status === "paid").reduce((sum, p) => sum + Number(p.amount), 0);
+    const refunded = (await refundsOf(order.id)).reduce((sum, r) => sum + Number(r.amount), 0);
+    expect(taken - refunded).toBe(order.grandTotal);
+    expect(await jobsOf(order.id)).toHaveLength(1);
+  });
+
+  it("counts a payment's notification limit only for new signed notifications, so forged ones and resends cannot block the real one", async () => {
     const order = (await place()).result.order;
     const paymentId = order.payment!.paymentId;
     midtrans.set(paymentId, order.grandTotal, "settlement");
@@ -960,9 +993,24 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
     const genuine = notification(paymentId, order.grandTotal, "settlement");
     expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
-    // Signed notifications are still limited: 30 a minute for one payment.
-    for (let i = 0; i < 29; i++) expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 200, outcome: "duplicate" });
-    expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 429, outcome: "rate_limited" });
+    // Resends of one stored notification are not counted.
+    for (let i = 0; i < 40; i++) expect(await handleMidtransNotification(db, genuine, deps(), NOON)).toEqual({ status: 200, outcome: "duplicate" });
+    // New signed notifications are: 30 a minute for one payment.
+    const fresh = (i: number) => notification(paymentId, order.grandTotal, "settlement", { transaction_id: `tx-${paymentId}-${i}` });
+    for (let i = 0; i < 29; i++) expect(await handleMidtransNotification(db, fresh(i), deps(), NOON)).toMatchObject({ status: 200 });
+    expect(await handleMidtransNotification(db, fresh(29), deps(), NOON)).toEqual({ status: 429, outcome: "rate_limited" });
+  });
+
+  it("lets Midtrans resend a mismatched notification as often as it likes without spending the payment's limit", async () => {
+    const order = (await place()).result.order;
+    const paymentId = order.payment!.paymentId;
+    // Midtrans's status API disagrees with the notification, so it is answered 500 and left for Midtrans to resend.
+    midtrans.set(paymentId, order.grandTotal + 5_000, "settlement");
+    const mismatched = notification(paymentId, order.grandTotal, "settlement");
+    for (let i = 0; i < 35; i++) expect(await handleMidtransNotification(db, mismatched, deps(), NOON)).toEqual({ status: 500, outcome: "rejected_mismatch" });
+    // Once Midtrans answers right, the next resend settles it.
+    midtrans.set(paymentId, order.grandTotal, "settlement");
+    expect(await handleMidtransNotification(db, mismatched, deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
   });
 
   it("lets only staff with integration.manage change the Midtrans account", async () => {
@@ -977,5 +1025,39 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     // Payment methods stay under payment.config alone.
     const method = { code: "qris", isEnabled: true, feePercent: "0", feeFixed: 0, feeChargedToCustomer: false };
     await expect(saveMerchantMethods(db, staff, [method])).resolves.not.toThrow();
+  });
+
+  it("lists pending refunds in Studio and records one staff returned in the Midtrans dashboard", async () => {
+    // Refunds flagged by the tests above: R7 (cancelled), R5 (paid twice), R6 and R4B (paid over what was owed).
+    const pending = await listPendingRefunds(db, OWNER);
+    expect(pending.length).toBeGreaterThanOrEqual(4);
+    const rows = await db.selectFrom("refunds").select(["id", "amount"]).where("status", "=", "pending").execute();
+    expect(pending.map((r) => r.id).sort()).toEqual(rows.map((r) => r.id).sort());
+    const first = pending[0];
+    expect(first).toMatchObject({ storeId: STORE, storeName: expect.any(String), reason: expect.any(String), paymentRef: expect.any(String) });
+    expect(first.orderNo).toBeTruthy();
+    expect(first.amount).toBeGreaterThan(0);
+
+    // Another merchant sees none of them, and cannot mark one.
+    const other = { merchantId: randomUUID(), membershipId: null, permissions: new Set(["payment.config"]) };
+    expect(await listPendingRefunds(db, other)).toEqual([]);
+    await expect(markRefunded(db, other, { refundId: first.id, storeId: STORE, providerRef: "" })).rejects.toThrow("Refund tidak ditemukan");
+    // Nor can staff without payment.config, or the wrong store.
+    const noConfig = { merchantId: MERCHANT, membershipId: null, permissions: new Set(["payment.take"]) };
+    await expect(listPendingRefunds(db, noConfig)).rejects.toBeInstanceOf(PaymentConfigError);
+    await expect(markRefunded(db, noConfig, { refundId: first.id, storeId: STORE, providerRef: "" })).rejects.toThrow("izin mengurus refund");
+    await expect(markRefunded(db, OWNER, { refundId: first.id, storeId: randomUUID(), providerRef: "" })).rejects.toThrow("Refund tidak ditemukan");
+    expect((await db.selectFrom("refunds").select("status").where("id", "=", first.id).executeTakeFirstOrThrow()).status).toBe("pending");
+
+    // Staff returned it in Midtrans and mark it: done, with when, the reference and an audit entry.
+    const at = new Date(NOON.getTime() + 60 * 60_000);
+    await markRefunded(db, OWNER, { refundId: first.id, storeId: STORE, providerRef: " RF-1234 " }, at);
+    expect(await db.selectFrom("refunds").selectAll().where("id", "=", first.id).executeTakeFirstOrThrow()).toMatchObject({ status: "succeeded", provider_ref: "RF-1234", completed_at: at });
+    const logged = await db.selectFrom("settings_audit_log").selectAll().where("table_name", "=", "refunds").where("record_id", "=", first.id).execute();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ merchant_id: MERCHANT, old_value: expect.objectContaining({ status: "pending" }), new_value: expect.objectContaining({ status: "succeeded", provider_ref: "RF-1234" }) });
+    expect((await listPendingRefunds(db, OWNER)).map((r) => r.id)).not.toContain(first.id);
+    // Marking it twice is refused.
+    await expect(markRefunded(db, OWNER, { refundId: first.id, storeId: STORE, providerRef: "" })).rejects.toThrow("sudah ditandai");
   });
 });
