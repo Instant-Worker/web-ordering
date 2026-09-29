@@ -137,6 +137,8 @@ export const STUDIO_ACTIONS = [
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated",
+  // POS
+  "pos_menu_push_requested",
   // devices and printers
   "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
   "printer_saved", "printer_removed", "printer_routes_saved",
@@ -240,6 +242,19 @@ type SystemEvents = {
   "crm.tick_skipped": { reason: "flag_off" };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
   "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };
+  "pos.menu_pushed": { provider: string; attempt: number; item_count: number; warning_count: number };
+  "pos.menu_push_failed": { provider: string; attempt: number; retryable: boolean; gave_up: boolean };
+  "pos.tick_completed": {
+    orders_succeeded: number;
+    orders_retry: number;
+    orders_dead: number;
+    menus_succeeded: number;
+    menus_retry: number;
+    menus_dead: number;
+    held: number;
+    errors: number;
+  };
+  "pos.tick_skipped": { reason: "flag_off" };
 };
 
 export type TelemetryEvent = keyof EventCatalog;
