@@ -8,6 +8,7 @@ import type { DB } from "@/server/db/types";
 import { brandCssVars, brandPalette, contrast, normalizeHex, readableOn, textOn } from "@/lib/brand/palette";
 import type { ReceiptDocument } from "@/lib/printing/documents";
 import { layoutDocument, renderText } from "@/lib/printing/layout";
+import { isMediaKey } from "@/server/storage/media";
 
 vi.mock("server-only", () => ({}));
 
@@ -284,6 +285,7 @@ describe.skipIf(!testDatabaseUrl)("brand against PostgreSQL", () => {
     const store = await db.selectFrom("stores").select(["cover_url", "cover_key"]).where("id", "=", tebet).executeTakeFirstOrThrow();
     expect(store.cover_url).toBe(`https://files.test/${store.cover_key}`);
     expect(files.has(store.cover_key!)).toBe(true);
+    expect(isMediaKey(store.cover_key!)).toBe(true);
     const meta = await sharp(files.get(store.cover_key!)!).metadata();
     expect([meta.width, meta.height]).toEqual([1600, 900]);
 
@@ -303,6 +305,7 @@ describe.skipIf(!testDatabaseUrl)("brand against PostgreSQL", () => {
     expect(second.logo_key).not.toBe(first.logo_key);
     expect(deleted).toContain(first.logo_key);
     expect(files.has(second.logo_key!)).toBe(true);
+    expect(isMediaKey(second.logo_key!)).toBe(true);
 
     await brandModule.setBrandImage(db, storage, owner, "logo", null);
     expect((await brandModule.getBrand(db, owner.merchantId))?.logoUrl).toBeNull();

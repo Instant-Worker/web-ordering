@@ -21,10 +21,12 @@ class EscPosJob(
      * data, within tens of milliseconds, so the short timeouts only cost time on silent printers.
      */
     fun readStatus(firstReplyTimeoutMs: Int = 800, replyTimeoutMs: Int = 500): PrinterStatus? {
+        drainInput()
+        val filter = StatusFilter()
         val problems = mutableListOf<String>()
         for (n in 1..4) {
             transport.write(EscPosProtocol.statusQuery(n))
-            val reply = readStatusByte(if (n == 1) firstReplyTimeoutMs else replyTimeoutMs)
+            val reply = readStatusByte(if (n == 1) firstReplyTimeoutMs else replyTimeoutMs, filter)
             if (reply == null) {
                 if (n == 1) return null
                 continue
@@ -34,15 +36,31 @@ class EscPosJob(
         return PrinterStatus.of(EscPosProtocol.combine(problems))
     }
 
-    private fun readStatusByte(timeoutMs: Int): Int? {
+    /**
+     * Throws away whatever the printer sent before the status queries: a late GS ( H answer to an earlier
+     * job, whose ASCII id digits '2' (0x32) and '6' (0x36) have the shape of a status byte, or ASB blocks.
+     * Only bytes that arrive after DLE EOT is sent are read as its answer.
+     */
+    private fun drainInput() {
+        repeat(DRAIN_MAX_READS) {
+            if (transport.read(DRAIN_READ_MS).isEmpty()) return
+        }
+    }
+
+    private fun readStatusByte(timeoutMs: Int, filter: StatusFilter): Int? {
         val deadline = clock() + timeoutMs
         while (true) {
             val left = (deadline - clock()).toInt()
             if (left <= 0) return null
-            val bytes = transport.read(left)
-            // Skip anything that is not a status reply, such as automatic status (ASB) blocks.
-            bytes.map { it.toInt() and 0xff }.lastOrNull(EscPosProtocol::isStatusByte)?.let { return it }
+            // Skip anything that is not a status reply: ASB blocks, and a GS ( H answer arriving late.
+            filter.lastStatus(transport.read(left))?.let { return it }
         }
+    }
+
+    private companion object {
+        const val DRAIN_READ_MS = 30
+        /** Enough for a stale answer and a few ASB blocks; a printer that never stops talking is not waited on. */
+        const val DRAIN_MAX_READS = 10
     }
 
     /**

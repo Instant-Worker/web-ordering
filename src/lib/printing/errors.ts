@@ -136,6 +136,15 @@ export const PRINTER_ERRORS = {
     action: "Laporkan ke tim Servana; cetakan ini tidak bisa dikirim ke printer.",
     retry: "manual",
   },
+  /*
+   * The printer's saved address cannot be read. Shells before this code report such an address as
+   * `invalid_job` or `printer_offline`; web apps before it show this code as `unknown`.
+   */
+  invalid_address: {
+    title: "Alamat printer salah",
+    action: "Perbaiki alamat printer di Servana Studio, halaman Perangkat & printer toko ini, lalu tekan Coba sekarang.",
+    retry: "manual",
+  },
   unknown: {
     title: "Printer gagal mencetak",
     action: "Periksa printer lalu coba lagi.",

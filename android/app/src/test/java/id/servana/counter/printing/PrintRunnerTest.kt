@@ -3,6 +3,7 @@ package id.servana.counter.printing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -98,6 +99,24 @@ class PrintRunnerTest {
         val driver = ScriptedDriver(connectError = PrinterException(ErrorCodes.PRINTER_OFFLINE, "off"))
         assertTrue(PrintRunner(driver).print(request) is PrintOutcome.Failed)
         assertEquals(3, driver.steps.count { it == "connect" })
+    }
+
+    @Test
+    fun `a bad address reaches the status and the print with its detail, and is not retried`() = runTest {
+        val detail = "Alamat printer LAN \"10.0.0.300\" tidak valid. Contoh: 192.168.1.50 atau 192.168.1.50:9100."
+        val driver = ScriptedDriver(connectError = PrinterException(ErrorCodes.INVALID_ADDRESS, detail))
+        val status = PrintRunner(driver).status(target)
+        assertEquals(PrinterStatus(false, listOf(ErrorCodes.INVALID_ADDRESS), detail), status)
+        assertEquals(detail, status.toJson().getString("detail"))
+        assertEquals(PrintOutcome.Failed(ErrorCodes.INVALID_ADDRESS, detail), PrintRunner(driver).print(request))
+        assertEquals(2, driver.steps.count { it == "connect" })
+    }
+
+    @Test
+    fun `a status without detail sends none, as older web apps expect`() {
+        val json = PrinterStatus.notReady(ErrorCodes.COVER_OPEN).toJson()
+        assertFalse(json.has("detail"))
+        assertEquals(ErrorCodes.COVER_OPEN, json.getJSONArray("problems").getString(0))
     }
 
     @Test

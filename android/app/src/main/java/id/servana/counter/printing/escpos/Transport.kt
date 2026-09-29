@@ -83,16 +83,34 @@ class TcpTransport(private val host: String, private val port: Int) : Transport 
         /** LAN printers answer in milliseconds; a slow connect is an offline printer, and PrintRunner retries. */
         const val CONNECT_TIMEOUT_MS = 1_500
 
-        /** "192.168.1.20" or "192.168.1.20:9100". */
-        fun parse(address: String): Pair<String, Int> {
+        // The same rules as checkPrinter in src/server/printing/rules.ts (HOST_PORT, IPV4, LABEL, isHost),
+        // which every saved address passed. Keep the two in step: EscPosProtocolTest and
+        // tests/printing-rules.test.ts share the same list of good and bad addresses.
+        private val HOST_PORT = Regex("([^:]+)(?::([0-9]{1,5}))?")
+        private val IPV4 = Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")
+        private val LABEL = Regex("[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+        /**
+         * "192.168.1.50", "192.168.1.50:9100" or "printer-dapur.local:9100": an IPv4 address with every part
+         * 0–255 or a host name of proper labels, and a port 1–65535 (9100 when left out). Null for anything
+         * else, so a typo is reported as a bad address instead of a printer that does not answer.
+         */
+        fun parse(address: String): Pair<String, Int>? {
             val trimmed = address.trim()
-            val colon = trimmed.lastIndexOf(':')
-            if (colon > 0 && trimmed.indexOf(':') == colon) {
-                val port = trimmed.substring(colon + 1).toIntOrNull()
-                if (port != null && port in 1..65535) return trimmed.substring(0, colon) to port
-            }
-            return trimmed to DEFAULT_PORT
+            if (trimmed.isEmpty() || trimmed.length > 100) return null
+            val match = HOST_PORT.matchEntire(trimmed) ?: return null
+            val host = match.groupValues[1]
+            if (!isHost(host)) return null
+            val port = match.groups[2]?.value?.toInt() ?: DEFAULT_PORT
+            return if (port in 1..65535) host to port else null
         }
+
+        private fun isHost(host: String): Boolean =
+            if (host.all { it in '0'..'9' || it == '.' }) {
+                IPV4.matches(host) && host.split('.').all { it.toInt() <= 255 }
+            } else {
+                host.length <= 253 && host.split('.').all { LABEL.matches(it) }
+            }
     }
 }
 

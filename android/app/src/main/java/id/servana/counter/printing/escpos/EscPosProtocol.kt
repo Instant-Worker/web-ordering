@@ -10,7 +10,12 @@ import id.servana.counter.printing.ErrorCodes
 object EscPosProtocol {
     fun statusQuery(n: Int): ByteArray = byteArrayOf(0x10, 0x04, n.toByte())
 
-    /** A DLE EOT reply has bit 1 set and bits 0, 4 and 7 clear. */
+    /**
+     * Every DLE EOT n reply has the fixed bits 1 and 4 set and bits 0 and 7 clear (mask 0x93 = bits
+     * 0, 1, 4, 7; expected 0x12 = bits 1 and 4). The shape alone is not proof: the ASCII digits '2' and
+     * '6' in a GS ( H answer match it too, so EscPosJob drains old input first and [StatusFilter] skips
+     * GS ( H answers. [A] Per the ESC/POS reference; not yet checked against a real printer's replies.
+     */
     fun isStatusByte(b: Int): Boolean = (b and 0x93) == 0x12
 
     /** Problems in one DLE EOT n reply. */
@@ -58,6 +63,36 @@ object EscPosProtocol {
 
     /** ESC p 0: pulse drawer pin 2 for 50 ms on, 500 ms off. */
     val DRAWER_PULSE: ByteArray = byteArrayOf(0x1b, 0x70, 0x00, 0x19, 0xfa.toByte())
+}
+
+/**
+ * Picks DLE EOT replies out of input that arrives in pieces. A GS ( H answer (`37 22 id id id id 00`) is
+ * skipped whole, because its ASCII id digits '2' (0x32) and '6' (0x36) pass [EscPosProtocol.isStatusByte];
+ * the same values sent on their own are real status (e.g. 0x32 is "paper out" for n=2) and are kept.
+ */
+class StatusFilter {
+    private var afterMarker = false
+    private var skip = 0
+
+    /** The last status byte in [bytes], or null. */
+    fun lastStatus(bytes: ByteArray): Int? {
+        var found: Int? = null
+        for (raw in bytes) {
+            val b = raw.toInt() and 0xff
+            when {
+                skip > 0 -> skip--
+                afterMarker && b == 0x22 -> {
+                    afterMarker = false
+                    skip = 5 // four id bytes and the NUL
+                }
+                else -> {
+                    afterMarker = b == 0x37
+                    if (EscPosProtocol.isStatusByte(b)) found = b
+                }
+            }
+        }
+        return found
+    }
 }
 
 /** Finds a byte pattern in a stream that arrives in pieces. */

@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { isMediaKey } from "@/server/storage/media";
 import type { ObjectStorage } from "@/server/storage/object-storage";
 
 vi.mock("server-only", () => ({}));
@@ -158,6 +159,8 @@ describe.skipIf(!testDatabaseUrl)("dish photos against PostgreSQL", () => {
     expect(row.is_animated).toBe(true);
     expect(row.still_url).toBe(row.url.replace(/\.webp$/, ".still.webp"));
     expect(storage.files.size).toBe(2);
+    // Both files must be servable through /media, or the guest menu shows a broken still (#64).
+    for (const key of storage.files.keys()) expect(isMediaKey(key), key).toBe(true);
 
     await deleteDishPhoto(db, storage, actor, photoId);
     expect(storage.files.size).toBe(0);

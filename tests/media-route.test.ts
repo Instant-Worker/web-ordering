@@ -6,6 +6,8 @@ describe("media keys", () => {
     expect(isMediaKey("merchants/4e0d0000-0000-4000-8000-000000000001/dishes/9a1b/2f3c-44.webp")).toBe(true);
     expect(isMediaKey("merchants/4e0d/brand/abc-123.png")).toBe(true);
     expect(isMediaKey("merchants/4e0d/stores/5f6a/cover-1.jpg")).toBe(true);
+    // The still frame of an animated dish photo (src/server/menu/photos.ts), issue #64.
+    expect(isMediaKey("merchants/4e0d0000-0000-4000-8000-000000000001/dishes/9a1b/2f3c-44.still.webp")).toBe(true);
   });
 
   it("refuses anything else", () => {
@@ -14,6 +16,11 @@ describe("media keys", () => {
     expect(isMediaKey("merchants/4e0d/dishes/photo.html")).toBe(false);
     expect(isMediaKey("merchants/4e0d/dishes/photo")).toBe(false);
     expect(isMediaKey("merchants//photo.webp")).toBe(false);
+    expect(isMediaKey("merchants/4e0d/.hidden.webp")).toBe(false);
+    expect(isMediaKey("merchants/4e0d/..webp")).toBe(false);
+    expect(isMediaKey("merchants/4e0d/dishes/photo.other.webp")).toBe(false);
+    expect(isMediaKey("merchants/4e0d/dishes/photo.still.still.webp")).toBe(false);
+    expect(isMediaKey("merchants/4e0d/dishes/photo.WEBP")).toBe(false);
   });
 });
 
@@ -25,5 +32,9 @@ describe("media headers", () => {
     expect(headers.get("x-amz-meta")).toBeNull();
     expect(headers.get("content-security-policy")).toContain("sandbox");
     expect(headers.get("cache-control")).toContain("immutable");
+  });
+
+  it("gives the still frame of an animation its image type", () => {
+    expect(mediaHeaders("merchants/a/dishes/b/c.still.webp", new Headers()).get("content-type")).toBe("image/webp");
   });
 });
