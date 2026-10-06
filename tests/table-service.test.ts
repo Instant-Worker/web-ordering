@@ -303,6 +303,8 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     expect(bill.subtotal).toBe(first.subtotal + second.subtotal);
     expect(bill.grandTotal).toBe(first.grandTotal + second.grandTotal);
     expect(bill.charges.reduce((sum, c) => sum + c.amount, 0)).toBe(bill.chargeTotal);
+    expect(bill.includedCharges).toEqual([]);
+    expect(bill.subtotal - bill.discountTotal + bill.chargeTotal + bill.roundingAmount).toBe(bill.grandTotal);
     expect(bill).toMatchObject({ paidTotal: 0, outstanding: bill.grandTotal });
     expect(JSON.stringify(bill)).not.toMatch(/Sari|Rudi/);
 
@@ -361,5 +363,49 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
       for (const live of lives) live.stop();
       await server.close();
     }
+  });
+
+  it("lists a charge already inside the prices apart, so the bill's lines add up to its total", async () => {
+    const pb1 = () => db.updateTable("charge_rules").where("merchant_id", "=", MERCHANT).where("code", "=", "pb1");
+    await pb1().set({ is_inclusive: true }).execute();
+    try {
+      const input = parseGuestOrderInput({
+        idempotencyKey: randomUUID(),
+        channel: "dine_in",
+        items: [{ dishId: dish["Almond Chocolate Croissant"], qty: 2, note: null, options: [] }],
+        customerName: "Tari",
+        expectedGrandTotal: 0,
+      });
+      input.expectedGrandTotal = (await quoteGuestOrder(db, SLUG, TABLE_2, input, NOON)).grandTotal;
+      const order = (await placeGuestOrder(db, SLUG, TABLE_2, input, NOON)).order;
+
+      const bill = (await getTableService(db, SLUG, TABLE_2)).bill!;
+      // PB1 sits inside the prices: listed on its own, outside the sum. Service is added on top.
+      expect(bill.charges.map((c) => c.name)).toEqual(["Service 5%"]);
+      expect(bill.includedCharges.map((c) => c.name)).toEqual(["PB1 10%"]);
+      expect(bill.includedCharges[0].amount).toBeGreaterThan(0);
+      const shown = bill.charges.reduce((sum, c) => sum + c.amount, 0);
+      expect(shown).toBe(bill.chargeTotal);
+      expect(bill.subtotal - bill.discountTotal + shown + bill.roundingAmount).toBe(bill.grandTotal);
+      expect(bill.grandTotal).toBe(order.grandTotal);
+      // Before the fix the inclusive amount was in the added list and the lines overshot the total.
+      expect(bill.subtotal - bill.discountTotal + shown + bill.includedCharges[0].amount + bill.roundingAmount).not.toBe(bill.grandTotal);
+    } finally {
+      await pb1().set({ is_inclusive: false }).execute();
+    }
+  });
+
+  it("limits how often one table's page can read its requests and bill", async () => {
+    const at = new Date("2026-09-27T09:00:00+07:00");
+    const table = await db.selectFrom("dining_tables").select("id").where("qr_token", "=", TABLE_1.qrToken).executeTakeFirstOrThrow();
+    // A full window of reads already made from table 1.
+    await db
+      .insertInto("rate_events")
+      .values(Array.from({ length: 360 }, (_, i) => ({ kind: "table_service_read_table", subject: table.id, occurred_at: new Date(at.getTime() - i * 1000) })))
+      .execute();
+    expect(await errorOf(getTableService(db, SLUG, TABLE_1, at))).toMatchObject({ code: "rate_limited", status: 429 });
+    // Table 2 reads as usual, and table 1 again once the window has passed.
+    expect((await getTableService(db, SLUG, TABLE_2, at)).table.code).toBe("2");
+    expect((await getTableService(db, SLUG, TABLE_1, new Date(at.getTime() + 11 * 60_000))).table.code).toBe("1");
   });
 });

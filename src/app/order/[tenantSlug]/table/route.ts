@@ -25,11 +25,25 @@ async function entry() {
   return decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
 }
 
-export async function GET(_request: NextRequest, ctx: { params: Promise<{ tenantSlug: string }> }) {
+/**
+ * A flood stop per address. Without a known address (no trusted proxy header) it is skipped rather than
+ * putting every guest of every merchant into one shared "unknown" bucket; the per-table limits, keyed on
+ * the table the QR resolves to, still hold.
+ */
+async function addressAllowed(db: ReturnType<typeof getDb>, kind: "table_service_ip" | "table_service_read_ip", request: NextRequest) {
+  const ip = clientIp((name) => request.headers.get(name));
+  return ip === null ? true : consumeRate(db, kind, ip);
+}
+
+export async function GET(request: NextRequest, ctx: { params: Promise<{ tenantSlug: string }> }) {
   if (!process.env.DATABASE_URL) return problem(503, "no_database", "Layanan meja belum aktif di server ini.");
   const { tenantSlug } = await ctx.params;
+  const db = getDb();
+  if (!(await addressAllowed(db, "table_service_read_ip", request))) {
+    return problem(429, "rate_limited", "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
+  }
   try {
-    const service = await getTableService(getDb(), tenantSlug, await entry());
+    const service = await getTableService(db, tenantSlug, await entry());
     return NextResponse.json({ service }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     return failed(error, tenantSlug, "table_service_read");
@@ -42,8 +56,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!request.headers.get("content-type")?.startsWith("application/json")) return problem(415, "invalid_input", "Kirim permintaan sebagai JSON.");
   const { tenantSlug } = await ctx.params;
   const db = getDb();
-  const ip = clientIp((name) => request.headers.get(name)) ?? "unknown";
-  if (!(await consumeRate(db, "table_service_ip", ip))) {
+  if (!(await addressAllowed(db, "table_service_ip", request))) {
     return problem(429, "rate_limited", "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
   }
   let body: unknown;

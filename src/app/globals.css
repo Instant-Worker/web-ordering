@@ -2830,6 +2830,25 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   font-size: 1.05rem;
 }
 
+.bill-totals > .bill-totals__included {
+  display: grid;
+  gap: 4px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.85rem;
+}
+
+.bill-totals__included ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bill-totals__included li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .bill-loading {
   padding: 72px 0;
   display: grid;

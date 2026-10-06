@@ -31,13 +31,22 @@ function useTableService({ poll }: { poll: "pending" | "always" }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<TableServiceType | null>(null);
 
+  const inFlight = useRef(false);
   const load = useCallback(async () => {
-    const result = await readTableService(tenant.slug);
-    if (result.ok) {
-      setService(result.value);
-      setFailure(null);
-    } else if (result.code !== "network") {
-      setFailure(result.code);
+    // One read at a time: on a slow link the next tick would otherwise start a second read.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const result = await readTableService(tenant.slug);
+      if (result.ok) {
+        setService(result.value);
+        setFailure(null);
+      } else if (result.code !== "network" && result.code !== "rate_limited") {
+        // A dropped connection or a busy limit is passing; keep showing the last read.
+        setFailure(result.code);
+      }
+    } finally {
+      inFlight.current = false;
     }
   }, [tenant.slug]);
 
@@ -50,7 +59,10 @@ function useTableService({ poll }: { poll: "pending" | "always" }) {
   const pending = (service?.pending.length ?? 0) > 0;
   useEffect(() => {
     if (!enabled || (poll === "pending" && !pending)) return;
-    const timer = window.setInterval(() => void load(), poll === "always" ? BILL_POLL_MS : PENDING_POLL_MS);
+    // A hidden tab skips its ticks and reads once when the guest comes back to it.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void load();
+    }, poll === "always" ? BILL_POLL_MS : PENDING_POLL_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") void load();
     };
@@ -331,11 +343,20 @@ export function TableBillExperience() {
                 </div>
               ) : null}
               {bill.charges.map((charge) => (
-                <div key={`${charge.name}-${charge.isInclusive}`}>
-                  <span>{charge.isInclusive ? copy.tableService.includedCharge(charge.name) : charge.name}</span>
+                <div key={charge.name}>
+                  <span>{charge.name}</span>
                   <span className="bill-amount">{formatIdr(charge.amount)}</span>
                 </div>
               ))}
+              {bill.roundingAmount ? (
+                <div>
+                  <span>{copy.tableService.rounding}</span>
+                  <span className="bill-amount">
+                    {bill.roundingAmount < 0 ? "−" : ""}
+                    {formatIdr(Math.abs(bill.roundingAmount))}
+                  </span>
+                </div>
+              ) : null}
               <div className="bill-totals__grand">
                 <strong>{copy.tableService.total}</strong>
                 <strong className="bill-amount">{formatIdr(bill.grandTotal)}</strong>
@@ -351,6 +372,20 @@ export function TableBillExperience() {
                     <strong className="bill-amount">{formatIdr(bill.outstanding)}</strong>
                   </div>
                 </>
+              ) : null}
+              {bill.includedCharges.length ? (
+                // Already inside the prices above, so outside the sum: the lines above add up to the total.
+                <div className="bill-totals__included">
+                  <span>{copy.tableService.includedHeading}</span>
+                  <ul>
+                    {bill.includedCharges.map((charge) => (
+                      <li key={charge.name}>
+                        <span>{charge.name}</span>
+                        <span className="bill-amount">{formatIdr(charge.amount)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : null}
               {bill.outstanding > 0 ? <p>{copy.tableService.payAtCounter}</p> : null}
             </section>

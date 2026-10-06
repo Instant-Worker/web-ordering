@@ -14,7 +14,9 @@ export type RateKind =
   | "payment_notification_ip"
   | "payment_notification_order"
   | "table_service_ip"
-  | "table_service_table";
+  | "table_service_table"
+  | "table_service_read_ip"
+  | "table_service_read_table";
 
 export interface RateRule {
   limit: number;
@@ -58,6 +60,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "table_service_table") return { limit: 6, windowMs: 10 * 60 * 1000 };
   // The whole cafe shares one Wi-Fi address, so this only stops a flood across many tables.
   if (kind === "table_service_ip") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // Reading the table's requests and bill: each phone at a table polls every 10 or 20 seconds while it
+  // waits, so a table of eight on the bill page stays under this; a script hammering one QR does not.
+  if (kind === "table_service_read_table") return { limit: 360, windowMs: 10 * 60 * 1000 };
+  // Reads from one address across all its tables: a flood stop, sized for a full cafe on one Wi-Fi.
+  if (kind === "table_service_read_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 

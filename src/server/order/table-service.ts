@@ -140,6 +140,8 @@ export async function requestTableService(
         .where("store_id", "=", table.storeId)
         .where("table_id", "=", table.tableId)
         .where("status", "in", ["open", "bill_requested"])
+        // The same pick as currentSessionId, so the request points at the bill the guest is shown.
+        .orderBy("opened_at", "desc")
         .forUpdate()
         .executeTakeFirst();
       if (session) {
@@ -168,6 +170,8 @@ export async function requestTableService(
             table_session_id: eb.fn.coalesce("table_service_requests.table_session_id", eb.val(sessionId)),
           })),
       )
+      // xmax = 0 marks a freshly inserted row. It is a PostgreSQL implementation detail, not a contract:
+      // it only picks 201 or 200 and the guest page reads neither, so nothing else may rely on it.
       .returning(["id", "requested_at", sql<boolean>`(xmax = 0)`.as("created")])
       .executeTakeFirstOrThrow();
     return { id: row.id, type, requestedAt: row.requested_at.toISOString(), created: row.created };
@@ -175,8 +179,12 @@ export async function requestTableService(
 }
 
 /** What the table's page shows: switches, the guest's requests staff have not finished, and the open bill. */
-export async function getTableService(db: Kysely<DB>, merchantSlug: string, entry: EntryRequest): Promise<GuestTableService> {
+export async function getTableService(db: Kysely<DB>, merchantSlug: string, entry: EntryRequest, now: Date = new Date()): Promise<GuestTableService> {
   const table = await findGuestTable(db, merchantSlug, entry);
+  // Keyed on the table the QR resolves to, which a caller cannot vary, unlike its address.
+  if (!(await consumeRate(db, "table_service_read_table", table.tableId, undefined, now))) {
+    throw new TableServiceError("rate_limited", "Meja ini membuka bill terlalu sering. Coba lagi sebentar lagi.");
+  }
   const [pending, bill] = await Promise.all([
     db
       .selectFrom("table_service_requests")
@@ -217,13 +225,16 @@ async function guestBill(db: Kysely<DB>, storeId: string, tableId: string): Prom
   if (!current) return null;
   const session = await getTableSession(db, storeId, current.id);
   const rounds = session.orders.filter((order) => order.status !== "cancelled");
-  const charges = new Map<string, { name: string; amount: number; isInclusive: boolean }>();
+  // Added charges make up chargeTotal; inclusive ones are already inside the prices (and subtotal), so
+  // they are listed apart and the visible lines still add up to the total, as pricing computes it.
+  const added = new Map<string, { name: string; amount: number }>();
+  const included = new Map<string, { name: string; amount: number }>();
   for (const order of rounds) {
     for (const charge of order.charges) {
-      const key = `${charge.name}:${charge.isInclusive}`;
-      const entry = charges.get(key) ?? { name: charge.name, amount: 0, isInclusive: charge.isInclusive };
+      const into = charge.isInclusive ? included : added;
+      const entry = into.get(charge.name) ?? { name: charge.name, amount: 0 };
       entry.amount += charge.amount;
-      charges.set(key, entry);
+      into.set(charge.name, entry);
     }
   }
   return {
@@ -236,7 +247,9 @@ async function guestBill(db: Kysely<DB>, storeId: string, tableId: string): Prom
         .filter((item) => !item.voided)
         .map((item) => ({ name: item.name, qty: item.qty, options: optionNames(item.options, item.qty), lineTotal: item.lineTotal })),
     })),
-    charges: [...charges.values()],
+    charges: [...added.values()],
+    includedCharges: [...included.values()],
+    roundingAmount: session.grandTotal - (session.subtotal - session.discountTotal + session.chargeTotal),
     subtotal: session.subtotal,
     discountTotal: session.discountTotal,
     chargeTotal: session.chargeTotal,

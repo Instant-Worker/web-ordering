@@ -97,7 +97,12 @@ export interface GuestTableBill {
     placedAt: string;
     items: { name: string; qty: number; options: string[]; lineTotal: number }[];
   }[];
-  charges: { name: string; amount: number; isInclusive: boolean }[];
+  /** Charges added on top of the prices; together they make chargeTotal. */
+  charges: { name: string; amount: number }[];
+  /** Charges already inside the prices (and so inside subtotal), shown for information only. */
+  includedCharges: { name: string; amount: number }[];
+  /** grandTotal minus (subtotal - discountTotal + chargeTotal): the store's rounding, often 0. */
+  roundingAmount: number;
   subtotal: number;
   discountTotal: number;
   chargeTotal: number;
