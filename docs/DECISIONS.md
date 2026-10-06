@@ -228,6 +228,17 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-046: Table reservations are their own domain, booked under a store lock with a hashed cancel link
+
+**Status:** accepted (2026-10-06, issue #123). Guests book a table from Servana Order, and Counter sees the bookings, without touching orders or payments. Reservations live in `src/server/reservations/` and three tables (migration `0037`): `store_reservation_settings` (switch, slot interval, duration, capacity per slot or per table, largest party, days ahead, cancellation deadline), `store_reservation_hours` (when a booking may start, separate from opening hours because `store_hours.channel` names an ordering channel) and `reservations`.
+
+- **One rule for "available" and "booked".** The guest page lists times with `slotAvailability`, and booking calls the same function inside its transaction and accepts only a time it marks free. Times sit on the interval grid from local midnight in the store's time zone, inside the reservation hours, not on a closure date (`store_closures`), not in the past and not beyond the days ahead. Per slot, the busiest moment of the booking's duration (bookings `booked` or `arrived` that overlap it) plus the party must fit; per table, the smallest active table with enough seats and no overlapping booking is assigned.
+- **Concurrency.** A booking locks its store's settings row (`FOR UPDATE`) before reading capacity, so parallel bookings at one store run one after another and never exceed it. Bookings at different stores do not wait for each other. No exclusion constraint is needed, which also keeps `btree_gist` out of the schema.
+- **Cancel link.** The link carries 32 random bytes (base64url); only their SHA-256 is stored, as with staff invites (ADR-024). Lookups are scoped to the merchant in the URL. The deadline is frozen on the booking when it is made. A repeated submit with the same idempotency key returns the same booking with a new token, since the first token cannot be read back; the earlier link stops working.
+- **Phone.** Stored normalised (`normalizePhone`). Guest pages and Counter only ever receive it masked (`maskPhone`); it is not in telemetry or logs.
+- **Counter.** `GET reservations` (today and the next seven days) and the command `reservation.mark` (`arrived` or `no_show`, permission `table.manage`; no-show only after the start time). The trigger `notify_counter_event('reservations')` sends a live topic, as print jobs and orders do (ADR-027).
+- **Messages.** WhatsApp and email providers are not connected. After a booking commits, a WhatsApp confirmation with the cancel link goes through CRM's `MessageSender` only when one is configured (`CRM_MESSAGE_SENDER=fake` outside production); otherwise nothing is sent and the guest keeps the link from the confirmation page. The CRM queue is not used because it needs a CRM member and an approved template.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

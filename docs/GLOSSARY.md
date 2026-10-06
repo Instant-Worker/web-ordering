@@ -27,6 +27,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | payment timing | waktu bayar | Per store and channel: `pay_per_order`, `pay_at_counter`, `open_bill` (dine-in only) or `partner`. | `store_channels.payment_timing` | |
 | e-menu | e-menu | View-only web ordering, set by `web_ordering_mode = view_only`. | settings | |
 | dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
+| reservation | reservasi | A guest's booking of a time at a store for a party, with a cancel link; `booked`, `arrived`, `no_show` or `cancelled`. | `reservations`, `store_reservation_settings` | booking |
 | ordering device | perangkat | A kiosk or Servana Counter device registered to a store. | `ordering_devices` | |
 
 ## Menu

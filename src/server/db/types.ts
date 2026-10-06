@@ -1307,6 +1307,29 @@ export interface Refunds {
   table_session_id: string | null;
 }
 
+export interface Reservations {
+  cancel_token_hash: string;
+  cancel_until: Timestamp;
+  cancelled_at: Timestamp | null;
+  cancelled_by: string | null;
+  created_at: Generated<Timestamp>;
+  ends_at: Timestamp;
+  guest_name: string;
+  guest_phone: string;
+  id: Generated<string>;
+  idempotency_key: string;
+  local_date: Timestamp;
+  marked_at: Timestamp | null;
+  marked_by: string | null;
+  marked_device_id: string | null;
+  merchant_id: string;
+  party_size: number;
+  starts_at: Timestamp;
+  status: Generated<string>;
+  store_id: string;
+  table_id: string | null;
+}
+
 export interface RolePermissions {
   permission_code: string;
   role_id: string;
@@ -1419,6 +1442,28 @@ export interface StoreQueueCounters {
   business_date: Timestamp;
   last_number: Generated<number>;
   store_id: string;
+}
+
+export interface StoreReservationHours {
+  close_time: string;
+  day_of_week: number;
+  id: Generated<string>;
+  open_time: string;
+  store_id: string;
+}
+
+export interface StoreReservationSettings {
+  cancel_before_minutes: Generated<number>;
+  capacity_mode: Generated<string>;
+  duration_minutes: Generated<number>;
+  enabled: Generated<boolean>;
+  guests_per_slot: number | null;
+  max_days_ahead: Generated<number>;
+  max_party_size: Generated<number>;
+  merchant_id: string;
+  slot_minutes: Generated<number>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Stores {
@@ -1642,6 +1687,7 @@ export interface DB {
   receipt_templates: ReceiptTemplates;
   refund_items: RefundItems;
   refunds: Refunds;
+  reservations: Reservations;
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;
@@ -1653,6 +1699,8 @@ export interface DB {
   store_hours: StoreHours;
   store_payment_methods: StorePaymentMethods;
   store_queue_counters: StoreQueueCounters;
+  store_reservation_hours: StoreReservationHours;
+  store_reservation_settings: StoreReservationSettings;
   store_settings: StoreSettings;
   store_stock: StoreStock;
   stores: Stores;
