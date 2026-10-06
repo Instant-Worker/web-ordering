@@ -11,7 +11,7 @@ import {
 } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { lockKey, requirePermission } from "./auth";
-import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
+import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
 import { notFullyRefunded } from "@/server/payments/settlement";
@@ -42,6 +42,7 @@ export interface ItemInput {
   dishId: string;
   qty: number;
   note?: string;
+  /** The price the device charged for one unit, sent offline; and for an open-price dish, the price the cashier typed. */
   unitPrice?: number;
   options?: OptionInput[];
 }
@@ -109,20 +110,26 @@ export interface OrderLine {
   note: string | null;
   sortOrder: number;
   taxCategoryId: string | null;
+  /** The unit price is the one the cashier typed for an open-price dish. */
+  isOpenPrice: boolean;
 }
 
 export const COUNTER_CHANNELS = ["dine_in", "takeaway"] as const;
+
+const idr = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;
 
 /**
  * Checks the items against the menu (customization eligibility, min/max per group, max qty per
  * option, depth) and returns one line per order item row, parents first. Online, every dish and
  * option must be sellable now; offline, the sale already happened, so only the structure is checked.
+ * An open-price dish takes the price the cashier typed, checked against its range online; where open
+ * prices are not allowed (Servana Order), the dish is refused.
  */
 export function buildOrderLines(
   catalog: Catalog,
   channel: string,
   items: readonly ItemInput[],
-  opts: { offline: boolean; maxDepth: number; allowNotes: boolean },
+  opts: { offline: boolean; maxDepth: number; allowNotes: boolean; allowOpenPrice: boolean },
 ): OrderLine[] {
   const lines: OrderLine[] = [];
   const seenIds = new Set<string>();
@@ -140,6 +147,17 @@ export function buildOrderLines(
     if (!opts.offline) return serverPrice;
     if (devicePrice === undefined) throw problem("Pesanan offline wajib menyertakan harga dari perangkat.", { lineId });
     return devicePrice;
+  };
+  const typedPrice = (dish: CatalogDish, range: { min: number; max: number }, item: ItemInput) => {
+    const details = { lineId: item.id, dishId: dish.id };
+    const price = item.unitPrice;
+    if (price === undefined) throw problem(`Isi harga ${dish.name}.`, details);
+    if (!Number.isSafeInteger(price) || price < 0) throw problem(`Harga ${dish.name} harus rupiah bulat.`, details);
+    // Offline the sale already happened at this price, as with every other dish's price.
+    if (!opts.offline && (price < range.min || price > range.max)) {
+      throw problem(`Harga ${dish.name} antara ${idr(range.min)} dan ${idr(range.max)}.`, { ...details, ...range, unitPrice: price });
+    }
+    return price;
   };
 
   const addOptions = (parent: OrderLine, parentUnits: number, selections: readonly OptionInput[], depth: number) => {
@@ -188,6 +206,7 @@ export function buildOrderLines(
         note: note(selection.note),
         sortOrder: index,
         taxCategoryId: child.taxCategoryId,
+        isOpenPrice: false,
       };
       lines.push(line);
       addOptions(line, qty, selection.options ?? [], depth + 1);
@@ -208,12 +227,15 @@ export function buildOrderLines(
   for (const [index, item] of items.entries()) {
     const dish = catalog.dishes.get(item.dishId);
     if (!dish || dish.kind !== "item") throw problem("Menu ini tidak ditemukan.", { lineId: item.id, dishId: item.dishId });
+    if (dish.openPrice && !opts.allowOpenPrice) {
+      throw new CounterError("unavailable", `${dish.name} hanya dijual di kasir.`, { lineId: item.id, dishId: dish.id });
+    }
     if (!opts.offline && !isDishAvailable(dish, channel)) {
       throw new CounterError("unavailable", `${dish.name} sedang tidak tersedia.`, { lineId: item.id, dishId: dish.id });
     }
     claimLineId(item.id);
-    const serverUnitPrice = dishPrice(dish, channel);
-    const unitPrice = unitPriceOf(serverUnitPrice, item.unitPrice, item.id);
+    const serverUnitPrice = dish.openPrice ? typedPrice(dish, dish.openPrice, item) : dishPrice(dish, channel);
+    const unitPrice = dish.openPrice ? serverUnitPrice : unitPriceOf(serverUnitPrice, item.unitPrice, item.id);
     const line: OrderLine = {
       id: item.id,
       parentId: null,
@@ -231,6 +253,7 @@ export function buildOrderLines(
       note: note(item.note),
       sortOrder: index,
       taxCategoryId: dish.taxCategoryId,
+      isOpenPrice: dish.openPrice !== null,
     };
     lines.push(line);
     addOptions(line, item.qty, item.options ?? [], 1);
@@ -346,7 +369,9 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     offline: ctx.offline,
     maxDepth: runtime.maxModifierDepth,
     allowNotes: runtime.allowItemNotes,
+    allowOpenPrice: true,
   });
+  if (lines.some((line) => line.isOpenPrice)) requirePermission(ctx.actor, "order.open_price");
 
   const pricing = await loadStorePricing(db, device.merchantId, device.storeId, input.channel);
   const serverSubtotal = lines.reduce((sum, line) => sum + line.serverUnitPrice * line.qty, 0);

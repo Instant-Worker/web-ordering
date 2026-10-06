@@ -325,6 +325,8 @@ export async function loadMenuSnapshot(
     .where("d.deleted_at", "is", null)
     .where("d.is_active", "=", true)
     .where("d.kind", "=", "item")
+    // Sold only at the till, where a cashier types its price; placement refuses it too (place.ts).
+    .where("d.is_open_price", "=", false)
     .orderBy("c.sort_order")
     .orderBy("c.name")
     .orderBy("c.id")
