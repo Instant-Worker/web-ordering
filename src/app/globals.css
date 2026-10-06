@@ -2137,7 +2137,8 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .feedback-contact__choices label { min-height: 44px; padding: 0 8px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 12px; font-size: .82rem; font-weight: 700; text-align: center; cursor: pointer; transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard); }
 .feedback-contact__choices label[data-on] { border-color: var(--tenant-primary); color: var(--tenant-primary-strong); background: color-mix(in srgb, var(--tenant-primary) 9%, white); }
 .feedback-card__submit, .feedback-card__review { width: 100%; margin-top: 16px; text-decoration: none; }
-.feedback-card--thanks { text-align: center; }
+.feedback-card--thanks, .feedback-card__closed { text-align: center; }
+.feedback-card__closed { color: var(--tenant-muted-ink); font-size: .88rem; line-height: 1.5; }
 
 @keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in-soft { from { opacity: 0; } to { opacity: 1; } }

@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 
 const {
   FeedbackError,
-  feedbackCsv,
+  feedbackCsvLines,
   feedbackSummary,
   getFeedbackSettings,
   guestFeedbackState,
@@ -170,6 +170,10 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
       submitGuestFeedback(db, "nostro-cafe", order, { rating: 1, comment: null, contact: null }),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    // The loser is refused as a duplicate, not by a raw unique violation.
+    const lost = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(lost?.reason).toBeInstanceOf(FeedbackError);
+    expect((lost?.reason as InstanceType<typeof FeedbackError>).code).toBe("already_submitted");
     expect(await codeOf(submitGuestFeedback(db, "nostro-cafe", order, { rating: 4, comment: null, contact: null }))).toBe("already_submitted");
     const rows = await db.selectFrom("order_feedback").selectAll().where("order_id", "=", order).execute();
     expect(rows).toHaveLength(1);
@@ -218,6 +222,23 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
     expect(await codeOf(submitGuestFeedback(db, "nostro-cafe", later, { rating: 5, comment: null, contact: null }))).toBe("disabled");
     // What a guest already sent still shows as sent.
     expect((await guestFeedbackState(db, "nostro-cafe", high))?.submitted).toBe(true);
+  });
+
+  it("stops offering the public review link once feedback is switched off, even for an order rated before", async () => {
+    const link = "https://g.page/r/nostro-cafe/review";
+    await saveFeedbackSettings(db, ids.nostro, { enabled: true, reviewUrl: link });
+    const order = await addOrder(ids.nostro, ids.tebet);
+    expect((await submitGuestFeedback(db, "nostro-cafe", order, { rating: 5, comment: null, contact: null })).reviewUrl).toBe(link);
+    await saveFeedbackSettings(db, ids.nostro, { enabled: false, reviewUrl: link });
+    expect(await guestFeedbackState(db, "nostro-cafe", order)).toEqual({ canSubmit: false, submitted: true, rating: 5, reviewUrl: null });
+  });
+
+  it("refuses a contact with a high rating as bad input, whoever the caller is", async () => {
+    const order = await addOrder(ids.nostro, ids.tebet);
+    const contact = { channel: "whatsapp" as const, value: "+6281234567890" };
+    expect(await codeOf(submitGuestFeedback(db, "nostro-cafe", order, { rating: 4, comment: null, contact }))).toBe("invalid");
+    expect(await db.selectFrom("order_feedback").select("id").where("order_id", "=", order).execute()).toEqual([]);
+    expect((await submitGuestFeedback(db, "nostro-cafe", order, { rating: 3, comment: null, contact })).submitted).toBe(true);
   });
 
   it("keeps the database rules even if a caller skips the parser", async () => {
@@ -275,15 +296,14 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
     expect((await listFeedback(db, ids.nostro, { storeId: ids.kemang }, [ids.tebet], { page: 1, pageSize: 25 })).total).toBe(0);
     expect((await feedbackSummary(db, ids.nostro, {}, [])).count).toBe(0);
 
-    const csv = await feedbackCsv(db, ids.nostro, {}, null);
-    const lines = csv.slice(1).trimEnd().split("\r\n");
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    const csv = (await feedbackCsvLines(db, ids.nostro, {}, null)).join("");
+    const lines = csv.trimEnd().split("\r\n");
     expect(lines[0]).toBe("Waktu (WIB),Toko,No. pesanan,Channel,Nilai,Komentar,Kontak lewat,Kontak");
     expect(lines).toHaveLength(4);
     expect(lines[1]).toContain("2026-10-03 10:00,Nostro Cafe Kemang,");
     expect(lines[1]).toContain(`,Bawa pulang,2,"'=HYPERLINK(""http://x"")",,`);
     expect(csv).not.toContain("Punya merchant lain");
-    expect(await feedbackCsv(db, ids.nostro, {}, [ids.tebet])).not.toContain("Kemang");
+    expect((await feedbackCsvLines(db, ids.nostro, {}, [ids.tebet])).join("")).not.toContain("Kemang");
   });
 
   describe("the guest route", () => {

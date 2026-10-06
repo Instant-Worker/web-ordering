@@ -9,6 +9,9 @@ const COMMENT_MAX = 500;
 /** From this rating up the guest is offered the public review link; below it, asked what went wrong (ADR-041). */
 const HIGH_RATING = 4;
 type ContactChoice = "none" | FeedbackContact["channel"];
+/** Refusals no retry can fix: the form gives way to the server's state and says why. */
+const SETTLED = new Set(["already_submitted", "not_completed", "disabled", "not_found"]);
+const CLOSED: GuestFeedback = { canSubmit: false, submitted: false, rating: null, reviewUrl: null };
 
 /**
  * A completed order's rating, on its status page. The server decides whether the form shows (feedback
@@ -24,6 +27,7 @@ export function OrderFeedback({ orderId }: { orderId: string }) {
   const [contactValue, setContactValue] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [closedReason, setClosedReason] = useState<string | null>(null);
   const thanksRef = useRef<HTMLHeadingElement>(null);
   const sentHere = useRef(false);
   const id = useId();
@@ -43,7 +47,15 @@ export function OrderFeedback({ orderId }: { orderId: string }) {
     if (state?.submitted && sentHere.current) thanksRef.current?.focus();
   }, [state?.submitted]);
 
-  if (!state || (!state.canSubmit && !state.submitted)) return null;
+  if (!state) return null;
+  if (!state.canSubmit && !state.submitted) {
+    // Said only when this page's own send was refused; otherwise there is simply nothing to rate.
+    return closedReason ? (
+      <p className="feedback-card feedback-card__closed" role="status">
+        {closedReason}
+      </p>
+    ) : null;
+  }
 
   if (state.submitted) {
     const high = (state.rating ?? 0) >= HIGH_RATING;
@@ -79,8 +91,15 @@ export function OrderFeedback({ orderId }: { orderId: string }) {
       return;
     }
     const failure = result.error as { code: string; field?: string };
-    if (failure.code === "already_submitted") {
-      setState((await fetchFeedback(tenant.slug, orderId)) ?? state);
+    if (SETTLED.has(failure.code)) {
+      const fresh = await fetchFeedback(tenant.slug, orderId);
+      if (fresh?.canSubmit) {
+        // The state changed back in between (switched on again): keep the form and let the guest resend.
+        setError(text.error.other);
+        return;
+      }
+      setClosedReason(text.error[failure.code] ?? text.error.other);
+      setState(fresh ?? CLOSED);
       return;
     }
     setError((failure.code === "invalid" && failure.field ? text.error[failure.field] : text.error[failure.code]) ?? text.error.other);

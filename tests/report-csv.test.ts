@@ -23,6 +23,9 @@ describe("CSV fields", () => {
     expect(csvField("+62812")).toBe("'+62812");
     expect(csvField("@sum")).toBe("'@sum");
     expect(csvField("-2")).toBe("'-2");
+    // A leading tab or carriage return can also start a formula in some spreadsheets.
+    expect(csvField("\tcmd")).toBe("'\tcmd");
+    expect(csvField("\rcmd")).toBe("\"'\rcmd\"");
     // Numbers are written as numbers, a refund or rounding can be negative.
     expect(csvField(-500)).toBe("-500");
   });

@@ -16,12 +16,12 @@ ESB has Guest Comment: after an order the guest rates it and leaves a comment, a
 - Studio has no order detail page (no `orders` route under `src/app/admin`). The only page that shows one order is the guest status page, so the order number links there (new tab).
 - No CSV helper exists in `src/` (grep for `text/csv`, `uFEFF`). A small one goes in `src/lib/csv.ts`.
 - Telemetry: `src/lib/telemetry/events.ts` (`CRM_ACTIONS`, server events) and `docs/TELEMETRY.md` must list every event (`tests/telemetry.test.ts:123`).
-- No feedback table exists in any migration. Migration number 0031 and ADR-041 were assigned by the coordinator.
+- No feedback table exists in any migration. ADR-041 and the migration number were assigned by the coordinator (first 0031; review moved it to 0025, the next free number on main, to close the gap after 0024).
 - Existing tests to follow: `tests/guest-orders.test.ts` (database suite on the Nostro seed), `tests/rate-limits.test.ts`.
 
 ## Principles that apply
 
-- `data-security.md` D1 (scope every query by `merchant_id`, `store_id` for limited staff; two-merchant test), D2 (forward-only, additive migration 0031), D6 (no contact details in logs or events).
+- `data-security.md` D1 (scope every query by `merchant_id`, `store_id` for limited staff; two-merchant test), D2 (forward-only, additive migration 0025), D6 (no contact details in logs or events).
 - `code.md` C1 (validate the request body as `unknown`), C3, C4 (thin route handlers and actions; rules in `src/server/feedback`), C5 (reuse limits, contact helpers, CRM access).
 - `testing.md` T1, T3 (wrong token, wrong state, duplicates, bounds), T5, T6.
 - `frontend.md` F2 (brand vars), F3 (radio group for stars, labels, focus), F4 (motion tokens, reduced motion), F5 (screenshots), F6.
@@ -29,7 +29,7 @@ ESB has Guest Comment: after an order the guest rates it and leaves a comment, a
 
 ## Units
 
-1. **Schema and rules** (`db/migrations/0031_guest_feedback.sql`, `src/server/feedback/*`, `src/server/limits.ts`, `src/lib/csv.ts`): tables `order_feedback` (one row per order, unique `order_id`, rating 1–5, comment ≤ 500, optional contact only with rating ≤ 3) and `merchant_feedback_settings` (on/off, https review URL). Functions: parse guest input, parse review URL, guest feedback state, submit (once per order, completed only, enabled only), list and summarize with filters and store scope, CSV rows. Tests: `tests/guest-feedback.test.ts` (database: once per order, unknown order and other merchant's order rejected, not completed rejected, disabled rejected, rating bounds, comment length, contact only when given, two-merchant scoping of list and summary, store scope) and `tests/csv.test.ts` (BOM, quoting, formula guard).
+1. **Schema and rules** (`db/migrations/0025_guest_feedback.sql`, `src/server/feedback/*`, `src/server/limits.ts`, `src/lib/csv.ts`): tables `order_feedback` (one row per order, unique `order_id`, rating 1–5, comment ≤ 500, optional contact only with rating ≤ 3) and `merchant_feedback_settings` (on/off, https review URL). Functions: parse guest input, parse review URL, guest feedback state, submit (once per order, completed only, enabled only), list and summarize with filters and store scope, CSV rows. Tests: `tests/guest-feedback.test.ts` (database: once per order, unknown order and other merchant's order rejected, not completed rejected, disabled rejected, rating bounds, comment length, contact only when given, two-merchant scoping of list and summary, store scope) and `tests/csv.test.ts` (BOM, quoting, formula guard).
 2. **Guest API and status page** (`src/app/order/[tenantSlug]/orders/[orderId]/feedback/route.ts`, `src/lib/ordering/guest-order.ts`, `src/components/ordering/OrderFeedback.tsx`, `OrderSuccessExperience.tsx`, `copy.ts`, CSS): GET returns `{ enabled, submitted, rating, reviewUrl }`; POST validates, rate limits per IP, and stores. The form appears on a completed order; after sending, a rating ≥ 4 shows "Tulis ulasan publik" when a link is set, a rating ≤ 3 thanks the guest for the details.
 3. **Studio Feedback tab** (`src/app/admin/(app)/m/[merchant]/crm/feedback/{page.tsx,actions.ts,export/route.ts}`, CRM layout tab, CSS, telemetry): summary (average, count, bars per star), filters (store, rating, from–to dates), list with order number linking to the order, CSV export of the same filter, settings form (on/off, review URL) for `crm.write` staff over all stores.
 4. **Docs**: ADR-041 in `docs/DECISIONS.md`, events in `docs/TELEMETRY.md`, glossary term.
@@ -49,7 +49,7 @@ ESB has Guest Comment: after an order the guest rates it and leaves a comment, a
 
 ## Rollout
 
-Migration 0031 is additive (two new tables), safe while the previous version serves. No env vars. Feedback is on by default for every merchant with no review link; a merchant adds the link in Studio. Roll back by reverting the PR; the tables stay and are unused.
+Migration 0025 is additive (two new tables), safe while the previous version serves. No env vars. Feedback is on by default for every merchant with no review link; a merchant adds the link in Studio. Roll back by reverting the PR; the tables stay and are unused.
 
 ## Plan review
 

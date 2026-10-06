@@ -42,6 +42,8 @@ export default async function FeedbackPage({
   ]);
   // The switch and the review link apply to every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
+  // Staff who can read reports open the order in Studio; others get the guest's view of it.
+  const canOpenOrder = hasPermission(access, "report.read");
   const base = `/admin/m/${slug}/crm/feedback`;
   const withQuery = (path: string, extra: Partial<FeedbackQuery & { page: string }> = {}) => {
     const next = new URLSearchParams();
@@ -188,10 +190,14 @@ export default async function FeedbackPage({
                     )}
                   </td>
                   <td>
-                    <a href={`/order/${encodeURIComponent(slug)}/status/${row.orderId}`} target="_blank" rel="noopener noreferrer">
-                      {row.orderNo}
-                      <span className="sr-only"> (buka di tab baru)</span>
-                    </a>
+                    {canOpenOrder ? (
+                      <Link href={`/admin/m/${slug}/orders/${row.orderId}`}>{row.orderNo}</Link>
+                    ) : (
+                      <a href={`/order/${encodeURIComponent(slug)}/status/${row.orderId}`} target="_blank" rel="noopener noreferrer">
+                        {row.orderNo}
+                        <span className="sr-only"> (buka di tab baru)</span>
+                      </a>
+                    )}
                     <small className="feedback-meta">{row.storeName}</small>
                     <small className="feedback-meta feedback-show-sm">{formatDateTime(row.createdAt)}</small>
                   </td>

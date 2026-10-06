@@ -1,10 +1,10 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
-import { toCsv } from "@/lib/csv";
 import { normalizePhone } from "@/lib/contact";
 import { normalizeEmail } from "@/server/crm/contact";
 import type { StoreScope } from "@/server/crm/scope";
 import type { DB } from "@/server/db/types";
+import { csvLine } from "@/server/reports/csv";
 
 /*
  * Guest feedback after an order (ADR-041). The guest's status link (the order id) is the only key,
@@ -145,7 +145,9 @@ function stateOf(settings: FeedbackSettings, status: string, rating: number | nu
     canSubmit: rating === null && settings.enabled && status === "completed",
     submitted: rating !== null,
     rating,
-    reviewUrl: rating !== null && rating >= HIGH_RATING ? settings.reviewUrl : null,
+    // Switching feedback off also stops sending guests to the public review page, even for an order
+    // rated while it was on.
+    reviewUrl: settings.enabled && rating !== null && rating >= HIGH_RATING ? settings.reviewUrl : null,
   };
 }
 
@@ -173,6 +175,9 @@ export async function submitGuestFeedback(
   const settings = await getFeedbackSettings(db, order.merchant_id);
   if (!settings.enabled) throw new FeedbackError("Penilaian tidak dibuka untuk pesanan ini.", "disabled");
   if (order.status !== "completed") throw new FeedbackError("Penilaian bisa dikirim setelah pesanan selesai.", "not_completed");
+  // The parser already drops a contact with a high rating; this keeps HIGH_RATING the one rule for
+  // any caller, so the database check (rating <= 3) never surfaces as a raw constraint error.
+  if (input.contact && input.rating >= HIGH_RATING) throw new FeedbackError("Kontak hanya untuk nilai rendah.", "invalid", "contact");
   const saved = await db
     .insertInto("order_feedback")
     .values({
@@ -356,19 +361,22 @@ const CONTACT_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "E
 
 const wib = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export async function feedbackCsv(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope): Promise<string> {
+/** The export as CSV lines (header first), for `csvResponse`, which adds the byte order mark. */
+export async function feedbackCsvLines(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope): Promise<string[]> {
   const found = (await rows(db, merchantId, filter, scope).limit(FEEDBACK_EXPORT_MAX).execute()).map(toRow);
-  return toCsv(
-    ["Waktu (WIB)", "Toko", "No. pesanan", "Channel", "Nilai", "Komentar", "Kontak lewat", "Kontak"],
-    found.map((row) => [
-      wib.format(row.createdAt),
-      row.storeName,
-      row.orderNo,
-      CHANNEL_LABELS[row.channel] ?? row.channel,
-      row.rating,
-      row.comment,
-      row.contactChannel ? (CONTACT_LABELS[row.contactChannel] ?? row.contactChannel) : null,
-      row.contactValue,
-    ]),
-  );
+  return [
+    csvLine(["Waktu (WIB)", "Toko", "No. pesanan", "Channel", "Nilai", "Komentar", "Kontak lewat", "Kontak"]),
+    ...found.map((row) =>
+      csvLine([
+        wib.format(row.createdAt),
+        row.storeName,
+        row.orderNo,
+        CHANNEL_LABELS[row.channel] ?? row.channel,
+        row.rating,
+        row.comment,
+        row.contactChannel ? (CONTACT_LABELS[row.contactChannel] ?? row.contactChannel) : null,
+        row.contactValue,
+      ]),
+    ),
+  ];
 }
