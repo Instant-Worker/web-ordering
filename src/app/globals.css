@@ -728,7 +728,7 @@ button.service-chip:active .service-chip__swap {
   -webkit-line-clamp: 2;
 }
 
-.featured-card__copy span {
+.featured-card__copy > span {
   font-size: 0.86rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -883,6 +883,30 @@ button.service-chip:active .service-chip__swap {
   background: var(--brand-primary-soft, #fbeedb);
   font-size: 0.68rem;
   font-weight: 800;
+}
+
+/* A running promo (ADR-044): the special price first, the menu price struck through after it. */
+.dish-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.dish-price__was {
+  color: var(--tenant-muted-ink);
+  font-size: 0.78em;
+  font-weight: 600;
+}
+
+.dish-tag--promo {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--brand-primary-strong, #7c4410);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dish-tag--sold-out {
@@ -1697,6 +1721,11 @@ button.service-chip:active .service-chip__swap {
 }
 
 
+.cart-summary > .cart-summary__discount {
+  color: var(--success);
+  font-weight: 700;
+}
+
 .cart-summary > p {
   color: var(--tenant-muted-ink);
   font-size: 0.76rem;
@@ -1917,6 +1946,28 @@ button.service-chip:active .service-chip__swap {
 
 .checkout-bill__rows dd {
   margin: 0;
+}
+
+.checkout-bill__rows .checkout-bill__discount {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.promo-savings,
+.cart-summary > .promo-savings {
+  margin-top: 10px;
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--success);
+  background: #e6f6ed;
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cart-summary > .promo-savings {
+  margin-top: 0;
 }
 
 .checkout-bill__rows .checkout-bill__total {

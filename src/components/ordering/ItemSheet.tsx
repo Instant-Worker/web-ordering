@@ -11,6 +11,7 @@ import { guestRuleHint } from "@/lib/menu/selection-rule";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import type { MenuItem, MenuSnapshot } from "@/types/ordering";
+import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
@@ -133,7 +134,9 @@ export function ItemSheet({
               <span className="dish-tag">{copy.limitedStock}</span>
             ) : null}
             <h2 id="item-sheet-title">{item.name}</h2>
-            <p>{formatIdr(item.priceRupiah)}</p>
+            <p>
+              <DishPrice menuItem={item} className="item-sheet__price" />
+            </p>
           </header>
 
           {item.description ? <p className="item-sheet__description">{item.description}</p> : null}

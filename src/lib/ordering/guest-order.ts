@@ -48,10 +48,11 @@ async function post<T>(url: string, body: unknown, pick: (json: Record<string, u
   return { ok: true, value: pick(json) };
 }
 
-export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[]) {
+/** The server's price for the cart. With the guest's phone, member and per-guest promos are priced too (ADR-044). */
+export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[], customerPhone: string | null = null) {
   return post<OrderQuote>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
-    { channel: channelOf[serviceMode], items: cartItems(lines) },
+    { channel: channelOf[serviceMode], items: cartItems(lines), ...(customerPhone ? { customerPhone } : {}) },
     (json) => json.quote as OrderQuote,
   );
 }

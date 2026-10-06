@@ -8,6 +8,7 @@ import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import { track } from "@/lib/telemetry/browser";
 import type { DishOpenSource } from "@/lib/telemetry/events";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
+import { DishPrice } from "./DishPrice";
 import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, useExit } from "./motion";
 import { BrandFooter, MenuHeader } from "./BrandHeader";
@@ -180,7 +181,7 @@ export function MenuExperience() {
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
-                        <span>{formatIdr(menuItem.priceRupiah)}</span>
+                        <DishPrice menuItem={menuItem} className="featured-card__price" />
                       </span>
                     </button>
                     <div className="featured-card__action">
@@ -305,7 +306,7 @@ function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuIt
           <strong>{menuItem.name}</strong>
           {menuItem.description ? <small>{menuItem.description}</small> : null}
           <span className="dish-row__meta">
-            <span className="dish-row__price">{formatIdr(menuItem.priceRupiah)}</span>
+            <DishPrice menuItem={menuItem} className="dish-row__price" />
             {!menuItem.available ? (
               <span className="dish-tag dish-tag--sold-out">{copy.soldOut}</span>
             ) : menuItem.stockLabel ? (

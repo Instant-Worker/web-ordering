@@ -144,6 +144,18 @@ export function promotionLines(lines: readonly OrderLine[], catalog: Catalog): P
     }));
 }
 
+/** The merchant's switched-on promos and their total uses, for the guest menu's badges. */
+export interface LivePromotions {
+  rules: PromotionRule[];
+  usage: Map<string, { total: number; guest: number }>;
+}
+
+export async function loadLivePromotions(db: Db, merchantId: string): Promise<LivePromotions> {
+  const rules = await loadPromotionRules(db, merchantId, { activeOnly: true });
+  const limited = rules.filter((rule) => rule.usageLimit !== null).map((rule) => rule.id);
+  return { rules, usage: await loadPromotionUsage(db, merchantId, limited, null) };
+}
+
 export interface CartPromotions extends PromotionResult {
   setting: PromotionSetting;
 }

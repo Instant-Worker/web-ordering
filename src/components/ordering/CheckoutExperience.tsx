@@ -103,6 +103,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
+  // The phone the quote was priced with: member-only and per-guest promos depend on it.
+  const [quotedPhone, setQuotedPhone] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<OrderFailure | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
@@ -121,7 +123,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
-    const result = await requestQuote(tenant.slug, serviceMode, cart.lines);
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, quotedPhone);
     if (result.ok) {
       setQuote(result.value);
       setQuoteState("ready");
@@ -131,7 +133,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [tenant.slug, serviceMode, signature]);
+  }, [tenant.slug, serviceMode, signature, quotedPhone]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => void loadQuote());
@@ -237,6 +239,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
               setCustomerPhone(event.target.value);
               setPhoneError(false);
             }}
+            onBlur={() => {
+              const phone = normalizePhone(customerPhone);
+              if (phone !== quotedPhone && (phone || !customerPhone.trim())) setQuotedPhone(phone);
+            }}
             maxLength={20}
             autoComplete="tel"
             placeholder={copy.phonePlaceholder}
@@ -254,11 +260,13 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
         {quote ? (
           <dl className={quoteState === "loading" ? "checkout-bill__rows checkout-bill__rows--stale" : "checkout-bill__rows"}>
             <div><dt>{copy.subtotal}</dt><dd>{formatIdr(quote.subtotal)}</dd></div>
+            {quote.discounts.map((discount, index) => <div className="checkout-bill__discount" key={`${index}-${discount.name}`}><dt>{discount.name}</dt><dd>−{formatIdr(discount.amount)}</dd></div>)}
             {quote.charges.map((charge) => <div key={charge.name}><dt>{charge.isInclusive ? copy.includedCharge(charge.name) : charge.name}</dt><dd>{formatIdr(charge.amount)}</dd></div>)}
             {quote.roundingAmount ? <div><dt>{copy.rounding}</dt><dd>{formatIdr(quote.roundingAmount)}</dd></div> : null}
             <div className="checkout-bill__total"><dt>{copy.total}</dt><dd><AnimatedRupiah value={quote.grandTotal} /></dd></div>
           </dl>
         ) : null}
+        {quote?.discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(quote.discountTotal))}</p> : null}
         {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
         {failure ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p> : null}
       </section>

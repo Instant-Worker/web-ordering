@@ -112,6 +112,11 @@ export interface MenuItem {
   available: boolean;
   stockLabel?: string;
   modifierGroups: ModifierGroup[];
+  /**
+   * The promo running on this dish now, from Studio. `priceRupiah` is set only when the server will
+   * sell one portion at that price to any guest (no minimum, membership or per-guest limit).
+   */
+  promo?: { name: string; priceRupiah: number | null };
 }
 
 export interface MenuCategory {
@@ -189,6 +194,8 @@ export interface PlacedOrder {
   status: string;
   paymentStatus: string;
   subtotal: number;
+  discountTotal: number;
+  discounts: { name: string; amount: number }[];
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
@@ -212,6 +219,9 @@ export interface OrderPayment {
 /** The server's price for the cart, shown at checkout before the order is sent. */
 export interface OrderQuote {
   subtotal: number;
+  /** Promos the server applies to this cart now. */
+  discounts: { name: string; amount: number }[];
+  discountTotal: number;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;

@@ -11,7 +11,8 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
-const { loadPromotionRules, loadPromotionUsage } = await import("@/server/promotions/runtime");
+const { loadLivePromotions, loadPromotionRules, loadPromotionUsage } = await import("@/server/promotions/runtime");
+const { loadMenuSnapshot } = await import("@/server/order/menu");
 type GuestItemInput = import("@/server/order/place").GuestItemInput;
 
 /*
@@ -175,6 +176,31 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     expect(rows[0].promotion_snapshot).toMatchObject({ kind: "special_price", value: 15_000, name: "Kopi Susu 15rb" });
     const billRow = await db.selectFrom("order_discounts").selectAll().where("order_id", "=", order.id).where("promotion_id", "=", bill).executeTakeFirstOrThrow();
     expect(billRow).toMatchObject({ order_item_id: null, amount: "5000" });
+  });
+
+  it("badges on the menu only what checkout charges: a special price, a named promo, nothing for a used-up quota", async () => {
+    await promo({ name: "Kopi Susu 15rb", kind: "special_price", type: "fixed_price", value: 15_000 }, { dishes: [dish["Kopi Susu Gula Aren"]] });
+    // A dish discount behind a minimum spend has no fixed price per portion: named, without a price.
+    await promo({ name: "Croissant 20%", kind: "dish_discount", value: 20, min_spend: 100_000 }, { dishes: [dish["Almond Chocolate Croissant"]] });
+    const used = await promo({ name: "Habis", kind: "special_price", type: "fixed_price", value: 1_000, usage_limit: 1 }, { dishes: [dish["Hot Americano"]] });
+    await promo({ name: "Mati", kind: "special_price", type: "fixed_price", value: 1_000, is_active: false }, { dishes: [dish["Hot Americano"]] });
+    // A bill discount is not a dish's promo.
+    await promo({ name: "Hemat 10%", value: 10 });
+    const americano = [item("Hot Americano")];
+    const { order } = await place(americano, (await quote(americano)).grandTotal);
+    expect(await db.selectFrom("order_discounts").select("promotion_id").where("order_id", "=", order.id).where("promotion_id", "=", used).execute()).toHaveLength(1);
+
+    const menu = await loadMenuSnapshot(db, MERCHANT, STORE, "takeaway", NOON, await loadLivePromotions(db, MERCHANT));
+    const promoOf = (name: string) => menu.menuItems.find((menuItem) => menuItem.id === dish[name])?.promo;
+    expect(promoOf("Kopi Susu Gula Aren")).toEqual({ name: "Kopi Susu 15rb", priceRupiah: 15_000 });
+    expect(promoOf("Almond Chocolate Croissant")).toEqual({ name: "Croissant 20%", priceRupiah: null });
+    expect(promoOf("Hot Americano")).toBeUndefined();
+    // The badge's price is what a guest pays for one portion, before the bill discount.
+    const kopi = await quote([item("Kopi Susu Gula Aren")]);
+    expect(kopi.discounts[0]).toEqual({ name: "Kopi Susu 15rb", amount: kopi.subtotal - 15_000 });
+    // Another merchant's menu never sees them.
+    const other = await loadMenuSnapshot(db, OTHER_MERCHANT, OTHER_STORE, "takeaway", NOON, await loadLivePromotions(db, OTHER_MERCHANT));
+    expect(other.menuItems.map((menuItem) => menuItem.promo)).toEqual([undefined]);
   });
 
   it("refuses the order with the new total when the promo ended between quote and placement", async () => {
