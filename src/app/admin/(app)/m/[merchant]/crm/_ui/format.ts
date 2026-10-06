@@ -39,14 +39,7 @@ export function avatarColor(id: string): string {
   return `hsl(${Math.abs(hash) % 360} 55% 88%)`;
 }
 
-export const SOURCE_LABELS: Record<string, string> = {
-  web: "Web",
-  qr_table: "QR meja",
-  kiosk: "Kiosk",
-  console: "Kasir",
-  aggregator: "Ojol",
-  pos: "POS",
-};
+export { SOURCE_LABELS } from "@/lib/reports/labels";
 
 export { LEDGER_LABELS } from "@/server/crm/labels";
 
