@@ -1,5 +1,6 @@
 import { sql, type ExpressionBuilder, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { readFormAnswers } from "@/lib/ordering/forms";
 import { flattenOrderItems, type OrderItemNode } from "./flatten";
 import { redact } from "./redact";
 import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type PosOrderReceipt, type SendAs } from "./types";
@@ -237,6 +238,8 @@ async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMapp
     tableCode: order.table_code,
     customerName: order.customer_name,
     note: order.notes,
+    orderMode: order.order_mode_name,
+    formAnswers: readFormAnswers(order.form_answers).map(({ label, value }) => ({ label, value })),
     lines,
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discount_total),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EsbPosAdapter } from "@/server/pos/esb/adapter";
+import { EsbPosAdapter, esbOrderNote, toEsbOrder } from "@/server/pos/esb/adapter";
 import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
 import { PosError, type PosOrderSubmission } from "@/server/pos/types";
 
@@ -12,6 +12,8 @@ const order: PosOrderSubmission = {
   tableCode: "T05",
   customerName: "Rina",
   note: null,
+  orderMode: null,
+  formAnswers: [],
   lines: [
     {
       ref: "i1",
@@ -73,6 +75,28 @@ describe("ESB adapter (fixture transport)", () => {
     await expect(adapter.getOrderStatus(posOrderId)).resolves.toBe("ready");
     transport.setStatus(posOrderId, "SOMETHING_NEW");
     await expect(adapter.getOrderStatus(posOrderId)).resolves.toBe("unknown");
+  });
+
+  it("folds the order mode and the guest's form answers into the note, before the guest's own note", () => {
+    const roomService = {
+      ...order,
+      channel: "takeaway",
+      tableCode: null,
+      orderMode: "Room Service",
+      formAnswers: [
+        { label: "Nomor kamar", value: "1205" },
+        { label: "Nomor bed", value: "B" },
+      ],
+      note: "Tanpa sedotan",
+    };
+    expect(toEsbOrder(roomService)).toMatchObject({
+      visitPurpose: "takeaway",
+      notes: "Room Service | Nomor kamar: 1205 | Nomor bed: B | Tanpa sedotan",
+    });
+    expect(esbOrderNote({ orderMode: null, formAnswers: [{ label: "Nomor kamar", value: "7" }], note: null })).toBe("Nomor kamar: 7");
+    // An order without a mode or form sends its note as it was.
+    expect(toEsbOrder(order).notes).toBeNull();
+    expect(esbOrderNote({ orderMode: null, formAnswers: [], note: "Pedas" })).toBe("Pedas");
   });
 
   it("reports one level of customization", () => {

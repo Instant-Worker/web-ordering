@@ -102,6 +102,10 @@ export interface PosOrderSubmission {
   tableCode: string | null;
   customerName: string | null;
   note: string | null;
+  /** The store's order mode the guest used, such as "Room Service" (ADR-038); `channel` is its base channel. */
+  orderMode: string | null;
+  /** The guest's answers to the order form, as saved on the order: where to bring it, for room service. */
+  formAnswers: { label: string; value: string }[];
   lines: PosOrderLine[];
   subtotal: number;
   discountTotal: number;

@@ -53,6 +53,22 @@ const statusMap: Record<string, PosOrderStatus> = {
   CANCELLED: "cancelled",
 };
 
+/**
+ * The order note as ESB gets it: the order mode and the guest's form answers first, then the guest's
+ * own note. ASSUMPTION: ESB's OMS order has no field for a custom mode or its form (ESB's own "Custom
+ * Mode" and "Form Template" live in ESB's web ordering, not in a documented OMS field), so they are
+ * folded into the note the cashier and kitchen already read. Move them to their own fields once the OMS
+ * documentation names some. The note's length limit is unknown too, so nothing is cut here.
+ */
+export function esbOrderNote(order: Pick<PosOrderSubmission, "orderMode" | "formAnswers" | "note">): string | null {
+  const parts = [
+    order.orderMode,
+    ...order.formAnswers.map((answer) => `${answer.label}: ${answer.value}`),
+    order.note,
+  ].filter((part): part is string => Boolean(part?.trim()));
+  return parts.length ? parts.join(" | ") : null;
+}
+
 export function toEsbOrder(order: PosOrderSubmission) {
   return {
     externalOrderId: order.orderId,
@@ -63,7 +79,7 @@ export function toEsbOrder(order: PosOrderSubmission) {
     tableNo: order.tableCode,
     // Only the name, to call the order out. The phone a guest gives for points stays in Servana.
     customer: { name: order.customerName },
-    notes: order.note,
+    notes: esbOrderNote(order),
     items: order.lines.map((line) => ({
       menuCode: line.code,
       qty: line.qty,

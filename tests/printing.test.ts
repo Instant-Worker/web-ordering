@@ -227,6 +227,55 @@ describe("layout", () => {
     expect(blocks.find((b) => b.type === "text" && b.text === "2 x Kopi Susu Nostro")).toMatchObject({ size: "tall", bold: true });
   });
 
+  it("names the order mode and prints the guest's answers in bold on a kitchen ticket", () => {
+    const ticket: KitchenTicketDocument = {
+      kind: "kitchen_ticket",
+      station: "Dapur",
+      reprint: false,
+      orderNo: "RSP-014",
+      queueNumber: null,
+      channel: "takeaway",
+      tableCode: null,
+      customerName: "Bu Rina",
+      modeName: "Room Service",
+      formAnswers: [
+        { label: "Nomor kamar", value: "1205" },
+        { label: "Nomor bed", value: "B" },
+      ],
+      placedAt: "2026-09-26T06:05:00.000Z",
+      orderNote: null,
+      items: [{ qty: 1, name: "Nasi Goreng Nostro", note: null, options: [] }],
+    };
+    const blocks = layoutDocument(ticket, { paperWidthMm: 58, timeZone: "Asia/Jakarta" });
+    expect(renderText(blocks, 58)).toMatchInlineSnapshot(`
+      "             DAPUR
+               R S P - 0 1 4
+                ROOM SERVICE
+                  Bu Rina
+             Nomor kamar: 1205
+                Nomor bed: B
+              26/09/2026 13:05
+      ================================
+      1 x Nasi Goreng Nostro
+      ================================
+
+
+
+      ~~ potong ~~"
+    `);
+    expect(blocks.find((b) => b.type === "text" && b.text === "Nomor kamar: 1205")).toMatchObject({ bold: true });
+    // A ticket queued before forms existed prints as before.
+    const older: KitchenTicketDocument = { ...ticket, modeName: undefined, formAnswers: undefined };
+    expect(renderText(layoutDocument(older, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toContain("BAWA PULANG");
+  });
+
+  it("prints the order mode and the guest's answers with the order details on a receipt", () => {
+    const doc: ReceiptDocument = { ...receipt, modeName: "Room Service", formAnswers: [{ label: "Nomor kamar", value: "1205" }] };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toContain("Room Service\nNama: Sari\nKasir: Rina\nNomor kamar: 1205\n------");
+    expect(renderText(layoutDocument(receipt, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).not.toContain("Nomor kamar");
+  });
+
   it("puts the Servana Order link in a QR code on a table card", () => {
     const doc: TableQrDocument = { kind: "table_qr", ...header, tableCode: "T1", area: "Teras", url: "https://order.servana.id/nostro/t/abc123" };
     const blocks = layoutDocument(doc, { paperWidthMm: 80, timeZone: "Asia/Jakarta" });

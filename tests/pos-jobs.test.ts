@@ -124,6 +124,25 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(transport.requests[0].body).toMatchObject({ branchCode: "NOSTRO-TEBET", items: [{ menuCode: "P01", extras: [{ menuCode: "C01" }] }] });
   });
 
+  it("sends the order mode and form answers saved on the order in the note", async () => {
+    const orderId = await paidOrder();
+    await db
+      .updateTable("orders")
+      .set({
+        order_mode_name: "Room Service",
+        form_answers: JSON.stringify([{ fieldId: "room", label: "Nomor kamar", value: "1205" }, { fieldId: "bed", label: "Nomor bed", value: "B" }]),
+        notes: "Antar ke nurse station",
+      })
+      .where("id", "=", orderId)
+      .execute();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport))).toBe("succeeded");
+    expect(transport.requests[0].body).toMatchObject({ notes: "Room Service | Nomor kamar: 1205 | Nomor bed: B | Antar ke nurse station" });
+    // Kept on the job row for audit, as sent.
+    expect(JSON.stringify((await job(jobId)).request)).toContain("Nomor kamar: 1205");
+  });
+
   it("does not queue an unpaid order", async () => {
     await expect(enqueueOrderPush(db, await paidOrder("pending"))).rejects.toThrow("after payment");
   });

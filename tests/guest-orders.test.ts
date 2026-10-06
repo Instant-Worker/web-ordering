@@ -486,6 +486,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
         .execute();
       const after = await db.selectFrom("orders").select(["form_answers"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
       expect(after.form_answers).toEqual(row.form_answers);
+
+      // The kitchen ticket names the mode and carries the answers; Counter's order detail shows them.
+      const answers = [{ label: "Nomor kamar", value: "1205" }, { label: "Nomor bed", value: "B" }, { label: "Gedung", value: "Gedung B" }];
+      const ticket = await db.selectFrom("print_jobs").select("document").where("order_id", "=", placed.id).executeTakeFirstOrThrow();
+      expect(ticket.document).toMatchObject({ modeName: "Room Service", formAnswers: answers });
+      const { getOrder } = await import("@/server/counter/orders");
+      expect(await getOrder(db, STORE, placed.id)).toMatchObject({ channel: "takeaway", modeName: "Room Service", formAnswers: answers });
     });
 
     it("refuses missing, wrongly typed, unknown-choice and too-long answers, and saves nothing", async () => {
