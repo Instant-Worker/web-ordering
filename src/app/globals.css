@@ -2850,6 +2850,10 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   font-weight: 750;
 }
 
+.reservation-again:first-child {
+  margin-top: 0;
+}
+
 /* The shared reduced-motion rule lives in motion.css. */
 @media (prefers-reduced-motion: reduce) {
   .route-curtain {

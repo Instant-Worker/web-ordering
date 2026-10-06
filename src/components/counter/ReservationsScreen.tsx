@@ -64,7 +64,7 @@ export function ReservationsScreen() {
       )}
       {view === "today" && reservations.today.length ? (
         <p className="c-reservation-summary">
-          {dayLabel(reservations.date)} · {booked.length} belum datang · {guests} orang
+          {dayLabel(reservations.date)} · {booked.length} reservasi ({guests} orang) belum datang
         </p>
       ) : null}
       {rows.length === 0 ? (
