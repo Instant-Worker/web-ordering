@@ -5,10 +5,12 @@ import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
+import { filterByTag, tagName } from "@/lib/ordering/tags";
 import { track } from "@/lib/telemetry/browser";
 import type { DishOpenSource } from "@/lib/telemetry/events";
 import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
+import { DishTagList, TagFilter } from "./DishTags";
 import { AnimatedRupiah, useExit } from "./motion";
 import { BrandFooter, MenuHeader } from "./BrandHeader";
 import { DishAddControl, StoreNotice } from "./OrderControls";
@@ -37,8 +39,11 @@ function sectionId(category: MenuCategory) {
 
 export function MenuExperience({ reservationHref = null }: { reservationHref?: string | null } = {}) {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, lastAddedMenuItemId, orderingBlock } = useOrder();
+  const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
+  const [chosenTagId, setChosenTagId] = useState<string | null>(null);
+  // A label the current menu no longer carries (another service mode, say) filters nothing.
+  const activeTag = useMemo(() => menu?.tags?.find((tag) => tag.id === chosenTagId) ?? null, [menu, chosenTagId]);
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const motionAllowed = useMotionAllowed();
   const [motionPaused, setMotionPaused] = useState(false);
@@ -51,12 +56,12 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
       .map((category) => ({
         category,
         // Sold-out dishes stay visible but move to the end of their category.
-        items: menu.menuItems
+        items: filterByTag(menu.menuItems, activeTag?.id ?? null)
           .filter((menuItem) => menuItem.categoryId === category.id)
           .sort((a, b) => Number(b.available) - Number(a.available)),
       }))
       .filter((section) => section.items.length);
-  }, [menu]);
+  }, [menu, activeTag]);
 
   const featured = useMemo(
     () => (menu ? menu.featuredMenuItemIds.map((id) => menu.menuItems.find((menuItem) => menuItem.id === id)).filter((menuItem): menuItem is MenuItem => Boolean(menuItem?.available)) : []),
@@ -66,10 +71,10 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const searchResults = useMemo(() => {
     if (!menu || !normalizedSearch) return [];
-    return menu.menuItems
+    return filterByTag(menu.menuItems, activeTag?.id ?? null)
       .filter((menuItem) => `${menuItem.name} ${menuItem.description ?? ""}`.toLocaleLowerCase().includes(normalizedSearch))
       .sort((a, b) => Number(b.available) - Number(a.available));
-  }, [menu, normalizedSearch]);
+  }, [menu, normalizedSearch, activeTag]);
 
   const openItem = useCallback((menuItem: MenuItem, source: DishOpenSource = "menu") => {
     track("order.dish_viewed", {
@@ -133,7 +138,8 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
             </button>
           ) : null}
         </label>
-        {normalizedSearch ? null : <CategoryRail sections={sections} />}
+        <TagFilter tags={menu.tags ?? []} selected={activeTag?.id ?? null} onSelect={setChosenTagId} />
+        {normalizedSearch ? null : <CategoryRail key={activeTag?.id ?? "all"} sections={sections} />}
       </div>
 
       {normalizedSearch ? (
@@ -155,7 +161,13 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
         </section>
       ) : (
         <>
-          {featured.length ? (
+          {menu.tags?.length ? (
+            // Always present so the count is announced when a label is chosen.
+            <p className="menu-results__count menu-results__count--tag" role="status">
+              {activeTag ? copy.tags.results(sections.reduce((count, section) => count + section.items.length, 0), tagName(activeTag, locale)) : ""}
+            </p>
+          ) : null}
+          {featured.length && !activeTag ? (
             <section className="featured-section" aria-labelledby="featured-heading">
               <div className="featured-section__heading">
                 <h2 id="featured-heading">{copy.recommended}</h2>
@@ -303,6 +315,7 @@ function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuIt
       <button className="dish-row__open" type="button" onClick={() => onOpen(menuItem)} aria-label={copy.openDish(menuItem.name)}>
         <span className="dish-row__copy">
           <strong>{menuItem.name}</strong>
+          <DishTagList menu={menu} menuItem={menuItem} />
           {menuItem.description ? <small>{menuItem.description}</small> : null}
           <span className="dish-row__meta">
             <span className="dish-row__price">{formatIdr(menuItem.priceRupiah)}</span>

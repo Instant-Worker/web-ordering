@@ -23,7 +23,7 @@ export default async function ReservationPage({
   const query = await searchParams;
   const page = await getOrderPage(tenantSlug);
   if (!page || !process.env.DATABASE_URL) notFound();
-  const storeCode = one(query.store) ?? (page.needsStoreChoice ? null : page.entry.storeCode);
+  const storeCode = one(query.store) ?? (page.needsStoreChoice || page.staleChoice ? null : page.entry.storeCode);
   if (!storeCode) redirect(`/order/${encodeURIComponent(tenantSlug)}/stores`);
   const data = await reservationPage(getDb(), tenantSlug, storeCode, { date: one(query.date), party: one(query.party) });
   if (!data) notFound();
