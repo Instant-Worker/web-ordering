@@ -1,0 +1,251 @@
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { hasPermission } from "@/server/auth/policy";
+import { loadStoreNames } from "@/server/crm-bridge";
+import { storesInScope } from "@/server/crm/scope";
+import { getDb } from "@/server/db/client";
+import { feedbackSummary, getFeedbackSettings, listFeedback, parseFeedbackQuery, type FeedbackQuery } from "@/server/feedback/feedback";
+import { saveFeedbackSettingsAction } from "../actions";
+import { Meters } from "../_ui/Charts";
+import { CountUp } from "../_ui/CountUp";
+import { formatDateTime, formatNumber, formatPercent } from "../_ui/format";
+
+export const metadata = { title: "Feedback tamu · Servana Studio" };
+
+const PAGE_SIZE = 25;
+const RATING_COLORS: Record<number, string> = { 5: "var(--crm-good)", 4: "var(--crm-good)", 3: "var(--crm-warm)", 2: "var(--crm-bad)", 1: "var(--crm-bad)" };
+const CONTACT_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "Email" };
+
+const stars = (rating: number) => "★".repeat(rating) + "☆".repeat(5 - rating);
+
+export default async function FeedbackPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { merchant: slug } = await params;
+  const { access, storeScope } = await requireCrmAccess(slug);
+  const db = getDb();
+  const storeNames = await loadStoreNames(db, access.merchantId);
+  const allowed = storesInScope(storeNames.keys(), storeScope);
+  const query = await searchParams;
+  const { filter, values } = parseFeedbackQuery(query, allowed);
+  const page = Math.max(1, Math.min(10_000, Math.trunc(Number(query.page)) || 1));
+  const [summary, list, settings] = await Promise.all([
+    feedbackSummary(db, access.merchantId, filter, storeScope),
+    listFeedback(db, access.merchantId, filter, storeScope, { page, pageSize: PAGE_SIZE }),
+    getFeedbackSettings(db, access.merchantId),
+  ]);
+  // The switch and the review link apply to every store, so staff limited to some stores only view them.
+  const canWrite = hasPermission(access, "crm.write") && !storeScope;
+  // Staff who can read reports open the order in Studio; others get the guest's view of it.
+  const canOpenOrder = hasPermission(access, "report.read");
+  const base = `/admin/m/${slug}/crm/feedback`;
+  const withQuery = (path: string, extra: Partial<FeedbackQuery & { page: string }> = {}) => {
+    const next = new URLSearchParams();
+    for (const [key, value] of Object.entries({ ...values, ...extra })) if (value) next.set(key, value);
+    const qs = next.toString();
+    return qs ? `${path}?${qs}` : path;
+  };
+  const pages = Math.max(1, Math.ceil(list.total / PAGE_SIZE));
+  const filtered = Boolean(values.store || values.rating || values.from || values.to);
+  const low = summary.perRating.filter((row) => row.rating <= 3).reduce((sum, row) => sum + row.count, 0);
+  const stores = [...allowed].map((id) => ({ id, name: storeNames.get(id) ?? "" })).sort((a, b) => a.name.localeCompare(b.name, "id"));
+
+  return (
+    <>
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Feedback tamu</h1>
+          <p className="admin-muted">
+            Nilai 1–5 dan komentar dari tamu setelah pesanan web atau QR selesai, satu kali per pesanan.
+            {storeScope && " Hanya toko yang Anda kelola."}
+          </p>
+        </div>
+        <a href={withQuery(`${base}/export`)} className="admin-button admin-button-link" download>
+          Unduh CSV
+        </a>
+      </header>
+
+      <div className="crm-grid crm-kpis">
+        <article className="crm-card crm-kpi crm-rise" style={{ "--i": 1, "--kpi-color": "var(--crm-accent)" } as CSSProperties}>
+          <span className="crm-kpi-label">Rata-rata nilai</span>
+          <span className="crm-kpi-value">{summary.average === null ? "–" : summary.average.toLocaleString("id-ID", { minimumFractionDigits: 1 })}</span>
+          <span className="crm-kpi-note">dari 5</span>
+        </article>
+        <article className="crm-card crm-kpi crm-rise" style={{ "--i": 2, "--kpi-color": "var(--crm-good)" } as CSSProperties}>
+          <span className="crm-kpi-label">Penilaian</span>
+          <span className="crm-kpi-value">
+            <CountUp value={summary.count} />
+          </span>
+          <span className="crm-kpi-note">{filtered ? "sesuai toko dan tanggal yang dipilih" : "sejak fitur ini aktif"}</span>
+        </article>
+        <article className="crm-card crm-kpi crm-rise" style={{ "--i": 3, "--kpi-color": "var(--crm-warm)" } as CSSProperties}>
+          <span className="crm-kpi-label">Nilai 1–3</span>
+          <span className="crm-kpi-value">
+            <CountUp value={low} />
+          </span>
+          <span className="crm-kpi-note">{summary.count ? `${formatPercent(low / summary.count)} dari semua penilaian` : "belum ada penilaian"}</span>
+        </article>
+      </div>
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
+        <header>
+          <h2>Sebaran nilai</h2>
+          <span className="admin-muted">{formatNumber(summary.count)} penilaian</span>
+        </header>
+        <Meters
+          rows={summary.perRating.map((row) => ({
+            label: `${row.rating} bintang`,
+            value: row.count,
+            display: formatNumber(row.count),
+            color: RATING_COLORS[row.rating],
+          }))}
+        />
+      </section>
+
+      <form className="crm-toolbar crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} action={base} aria-label="Saring feedback">
+        <label>
+          Toko
+          <select name="store" defaultValue={values.store}>
+            <option value="">{storeScope ? "Semua toko saya" : "Semua toko"}</option>
+            {stores.map((store) => (
+              <option key={store.id} value={store.id}>
+                {store.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Nilai
+          <select name="rating" defaultValue={values.rating}>
+            <option value="">Semua nilai</option>
+            {[5, 4, 3, 2, 1].map((rating) => (
+              <option key={rating} value={rating}>
+                {rating} bintang
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Dari
+          <input type="date" name="from" defaultValue={values.from} />
+        </label>
+        <label>
+          Sampai
+          <input type="date" name="to" defaultValue={values.to} />
+        </label>
+        <button type="submit" className="admin-button">
+          Terapkan
+        </button>
+        {filtered && (
+          <Link href={base} className="admin-button admin-button-quiet admin-button-link">
+            Hapus filter
+          </Link>
+        )}
+      </form>
+
+      <section className="crm-card crm-rise" style={{ "--i": 6, padding: "6px 8px" } as CSSProperties} aria-label="Daftar feedback">
+        {list.items.length === 0 ? (
+          <div className="crm-empty">
+            <strong>{filtered ? "Tidak ada feedback yang cocok" : "Belum ada feedback"}</strong>
+            <span>
+              {filtered
+                ? "Coba rentang tanggal lain, atau hapus filter."
+                : settings.enabled
+                  ? "Tamu bisa memberi nilai dari halaman status setelah pesanannya selesai."
+                  : "Form penilaian sedang dimatikan. Nyalakan di pengaturan di bawah."}
+            </span>
+          </div>
+        ) : (
+          <table className="crm-table feedback-table">
+            <thead>
+              <tr>
+                <th scope="col">Nilai</th>
+                <th scope="col">Komentar</th>
+                <th scope="col">Pesanan</th>
+                <th scope="col" className="crm-hide-sm">
+                  Waktu
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.items.map((row, i) => (
+                <tr key={row.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
+                  <td>
+                    <span className="feedback-stars-text" data-tone={row.rating >= 4 ? "good" : row.rating === 3 ? "warn" : "bad"} aria-label={`${row.rating} dari 5`}>
+                      {stars(row.rating)}
+                    </span>
+                  </td>
+                  <td className="feedback-comment">
+                    {row.comment ? <p>{row.comment}</p> : <span className="admin-muted">Tanpa komentar</span>}
+                    {row.contactChannel && row.contactValue && (
+                      <small>
+                        Minta dihubungi lewat {CONTACT_LABELS[row.contactChannel] ?? row.contactChannel}: {row.contactValue}
+                      </small>
+                    )}
+                  </td>
+                  <td>
+                    {canOpenOrder ? (
+                      <Link href={`/admin/m/${slug}/orders/${row.orderId}`}>{row.orderNo}</Link>
+                    ) : (
+                      <a href={`/order/${encodeURIComponent(slug)}/status/${row.orderId}`} target="_blank" rel="noopener noreferrer">
+                        {row.orderNo}
+                        <span className="sr-only"> (buka di tab baru)</span>
+                      </a>
+                    )}
+                    <small className="feedback-meta">{row.storeName}</small>
+                    <small className="feedback-meta feedback-show-sm">{formatDateTime(row.createdAt)}</small>
+                  </td>
+                  <td className="crm-hide-sm">{formatDateTime(row.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {pages > 1 && (
+        <nav className="crm-pager" aria-label="Halaman">
+          {page > 1 ? <Link href={withQuery(base, { page: String(page - 1) })}>← Sebelumnya</Link> : <span />}
+          <span className="admin-muted">
+            Halaman {page} dari {pages}
+          </span>
+          {page < pages ? <Link href={withQuery(base, { page: String(page + 1) })}>Berikutnya →</Link> : <span />}
+        </nav>
+      )}
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
+        <header>
+          <h2>Pengaturan feedback</h2>
+          <span className="crm-status" data-tone={settings.enabled ? "good" : "warn"}>
+            {settings.enabled ? "Form aktif" : "Form mati"}
+          </span>
+        </header>
+        {storeScope && <p className="admin-muted">Pengaturan ini berlaku untuk semua toko, jadi akun Anda hanya bisa melihatnya.</p>}
+        <ActionForm action={saveFeedbackSettingsAction.bind(null, slug)} className="admin-form">
+          <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }}>
+            <label className="admin-check">
+              <input type="checkbox" name="isEnabled" defaultChecked={settings.enabled} /> Tampilkan form penilaian di halaman status pesanan yang sudah selesai
+            </label>
+            <div className="crm-fields">
+              <label>
+                <span>Tautan ulasan publik</span>
+                <input name="reviewUrl" type="url" inputMode="url" defaultValue={settings.reviewUrl ?? ""} placeholder="https://g.page/r/…/review" maxLength={500} aria-describedby="review-url-hint" />
+              </label>
+            </div>
+            <p id="review-url-hint" className="admin-muted">
+              Harus diawali https://, misalnya tautan ulasan Google Maps toko. Tamu yang memberi nilai 4 atau 5 melihat tombol &ldquo;Tulis ulasan publik&rdquo; setelah
+              mengirim. Kosongkan bila tidak dipakai.
+            </p>
+            {canWrite && <SubmitButton>Simpan pengaturan</SubmitButton>}
+          </fieldset>
+        </ActionForm>
+      </section>
+    </>
+  );
+}

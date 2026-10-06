@@ -12,7 +12,7 @@ const noticeIcon = { view_only: Store, paused: PauseCircle, closed_day: Store, o
 
 /** Tells guests why they cannot order right now (e-menu, paused, closed); nothing when they can. */
 export function StoreNotice({ compact = false }: { compact?: boolean }) {
-  const { orderingBlock, copy } = useOrder();
+  const { orderingBlock, storeMessage, copy } = useOrder();
   if (!orderingBlock) return null;
   const Icon = noticeIcon[orderingBlock];
   const notice = copy.storeNotice[orderingBlock];
@@ -21,6 +21,8 @@ export function StoreNotice({ compact = false }: { compact?: boolean }) {
       <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
       <div>
         <strong>{notice.title}</strong>
+        {/* The merchant's own words, shown as written whatever the guest's language. */}
+        {storeMessage ? <q className="store-notice__message">{storeMessage}</q> : null}
         <p>{notice.body}</p>
       </div>
     </section>

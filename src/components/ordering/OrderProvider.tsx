@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
+import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
@@ -29,6 +29,8 @@ interface OrderContextValue {
   entry: OrderEntry;
   /** Why guests cannot order right now (e-menu, paused, closed), or null when they can. */
   orderingBlock: OrderingBlock | null;
+  /** The merchant's own note with a pause or closed day, shown as written in both languages. */
+  storeMessage: string | null;
   locale: Locale;
   copy: OrderingCopy;
   setLocale: (locale: Locale) => void;
@@ -304,15 +306,16 @@ export function OrderProvider({
 
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
+  const storeMessage = orderingMessage(ordering);
 
   const value = useMemo(
     () => ({
-      tenant, menu, entry, orderingBlock: block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
     }),
-    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
+    [tenant, menu, entry, block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -353,6 +356,7 @@ export function OrderPreviewProvider({
       menu,
       entry,
       orderingBlock: orderingBlock(ordering),
+      storeMessage: orderingMessage(ordering),
       locale,
       copy: getOrderingCopy(locale),
       setLocale: onLocaleChange,

@@ -7,6 +7,7 @@ import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import type { PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
+import { OrderFeedback } from "./OrderFeedback";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -54,6 +55,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         </ul>
         <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
       </section>
+      {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
       <button className="primary-button" type="button" onClick={() => { clearPlacedOrder(); router.push(`/order/${tenant.slug}/menu`); }}>
         {copy.newOrder} <ChevronRight size={19} aria-hidden="true" />
       </button>
