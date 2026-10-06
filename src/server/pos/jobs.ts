@@ -197,6 +197,17 @@ async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMapp
     .orderBy("depth")
     .orderBy("sort_order")
     .execute();
+  const discountRows = await db
+    .selectFrom("order_discounts")
+    .select(["promotion_id", "name", "amount", "order_item_id"])
+    .where("order_id", "=", orderId)
+    .orderBy("id")
+    .execute();
+  // A discount on a voided line went with it when the order was priced again.
+  const live = new Set(rows.map((row) => row.id));
+  const discounts = discountRows
+    .filter((row) => row.order_item_id === null || live.has(row.order_item_id))
+    .map((row) => ({ promotionId: row.promotion_id, name: row.name, amount: Number(row.amount), lineRef: row.order_item_id }));
 
   const nodes = new Map<string, OrderItemNode>();
   const roots: OrderItemNode[] = [];
@@ -240,6 +251,7 @@ async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMapp
     lines,
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discount_total),
+    discounts,
     chargeTotal: Number(order.charge_total),
     roundingAmount: Number(order.rounding_amount),
     grandTotal: Number(order.grand_total),

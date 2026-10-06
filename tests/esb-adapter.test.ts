@@ -26,6 +26,7 @@ const order: PosOrderSubmission = {
   ],
   subtotal: 125000,
   discountTotal: 0,
+  discounts: [],
   chargeTotal: 13750,
   roundingAmount: 0,
   grandTotal: 138750,
@@ -49,6 +50,31 @@ describe("ESB adapter (fixture transport)", () => {
       grandTotal: 138750,
       items: [{ menuCode: "P01", extras: [{ menuCode: "C01", qty: 1, price: 5000 }] }],
     });
+  });
+
+  it("sends each line's promo discount on its item and one entry per promo, totals unchanged", async () => {
+    const transport = new FixtureEsbTransport();
+    const discounted: PosOrderSubmission = {
+      ...order,
+      lines: [order.lines[0], { ...order.lines[0], ref: "i3", code: "P02", modifiers: [] }],
+      discountTotal: 27_000,
+      discounts: [
+        // A dish promo has one row per line; a bill discount has none; a cashier's discount has no promo id.
+        { promotionId: "p1", name: "Pizza 10%", amount: 12_000, lineRef: "i1" },
+        { promotionId: "p1", name: "Pizza 10%", amount: 10_000, lineRef: "i3" },
+        { promotionId: "p2", name: "Hemat 3rb", amount: 3_000, lineRef: null },
+        { promotionId: null, name: "Diskon kasir", amount: 2_000, lineRef: null },
+      ],
+    };
+    await new EsbPosAdapter(transport).submitOrder(discounted);
+    const body = transport.requests[0].body as { items: { menuCode: string; discount: number }[]; promotions: unknown; discount: number };
+    expect(body.items.map((i) => [i.menuCode, i.discount])).toEqual([["P01", 12_000], ["P02", 10_000]]);
+    expect(body.promotions).toEqual([
+      { name: "Pizza 10%", amount: 22_000 },
+      { name: "Hemat 3rb", amount: 3_000 },
+      { name: "Diskon kasir", amount: 2_000 },
+    ]);
+    expect(body.discount).toBe(27_000);
   });
 
   it("retries on a network error or 5xx and not on a 4xx", async () => {

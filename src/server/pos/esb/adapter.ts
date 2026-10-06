@@ -54,6 +54,18 @@ const statusMap: Record<string, PosOrderStatus> = {
 };
 
 export function toEsbOrder(order: PosOrderSubmission) {
+  // ASSUMPTION: ESB takes a discount per item (`discount`) and a list of the order's promotions
+  // (`promotions`, name and amount, ours flattened to one entry per promo). Field names are placeholders
+  // until the OMS contract arrives; the totals (`discount`, `grandTotal`) already include every discount.
+  const lineDiscount = new Map<string, number>();
+  const promotions = new Map<string, { name: string; amount: number }>();
+  for (const d of order.discounts) {
+    if (d.lineRef) lineDiscount.set(d.lineRef, (lineDiscount.get(d.lineRef) ?? 0) + d.amount);
+    const key = d.promotionId ?? `manual:${d.name}`;
+    const entry = promotions.get(key) ?? { name: d.name, amount: 0 };
+    entry.amount += d.amount;
+    promotions.set(key, entry);
+  }
   return {
     externalOrderId: order.orderId,
     orderNo: order.orderNo,
@@ -68,11 +80,13 @@ export function toEsbOrder(order: PosOrderSubmission) {
       menuCode: line.code,
       qty: line.qty,
       price: line.unitPrice,
+      discount: lineDiscount.get(line.ref) ?? 0,
       notes: line.note,
       extras: line.modifiers.map((m) => ({ menuCode: m.code, qty: m.qty, price: m.unitPrice })),
     })),
     subtotal: order.subtotal,
     discount: order.discountTotal,
+    promotions: [...promotions.values()],
     otherCharges: order.chargeTotal,
     rounding: order.roundingAmount,
     grandTotal: order.grandTotal,

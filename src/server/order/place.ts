@@ -17,6 +17,7 @@ import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { enqueueOrderPush } from "@/server/pos/jobs";
+import { claimPromotions, PromotionUnavailableError, promotionsForCart, type CartPromotions } from "@/server/promotions/runtime";
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
@@ -170,13 +171,16 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
   });
 }
 
-/** The cart as the checkout page sends it to see the server's total before placing the order. */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items">;
+/**
+ * The cart as the checkout page sends it to see the server's total before placing the order. The
+ * phone, when given, decides member-only promos and per-guest promo limits.
+ */
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items"> & { customerPhone?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
-  const { channel, items } = parseCart(body);
-  return { channel, items };
+  const { raw, channel, items } = parseCart(body);
+  return { channel, items, customerPhone: optionalPhone(raw.customerPhone) };
 }
 
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
@@ -353,6 +357,9 @@ export interface PlacedGuestOrder {
   status: string;
   paymentStatus: string;
   subtotal: number;
+  discountTotal: number;
+  /** Each promo or cashier discount on the order, summed over its lines. */
+  discounts: { name: string; amount: number }[];
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
@@ -377,6 +384,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.status",
       "o.payment_status",
       "o.subtotal",
+      "o.discount_total",
       "o.charge_total",
       "o.rounding_amount",
       "o.grand_total",
@@ -387,7 +395,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     .where("o.source", "in", ["web", "qr_table"])
     .executeTakeFirst();
   if (!order) return null;
-  const [items, charges, payment] = await Promise.all([
+  const [items, charges, discounts, payment] = await Promise.all([
     db
       .selectFrom("order_items")
       .select(["id", "parent_order_item_id", "depth", "name_snapshot", "qty", "line_total", "note", "voided_at"])
@@ -396,6 +404,14 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("sort_order")
       .execute(),
     db.selectFrom("order_charges").select(["name", "amount", "is_inclusive", "sequence"]).where("order_id", "=", orderId).orderBy("sequence").execute(),
+    // A dish promo has one row per discounted line; the guest sees one amount per promo.
+    db
+      .selectFrom("order_discounts")
+      .select((eb) => ["name", eb.fn.sum<string>("amount").as("amount")])
+      .where("order_id", "=", orderId)
+      .groupBy(["promotion_id", "applied_by", "name"])
+      .orderBy("name")
+      .execute(),
     latestPaymentSession(db, merchantId, orderId),
   ]);
   const live = items.filter((item) => !item.voided_at);
@@ -411,6 +427,8 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     status: order.status,
     paymentStatus: order.payment_status,
     subtotal: Number(order.subtotal),
+    discountTotal: Number(order.discount_total),
+    discounts: discounts.map((d) => ({ name: d.name, amount: Number(d.amount) })),
     chargeTotal: Number(order.charge_total),
     roundingAmount: Number(order.rounding_amount),
     grandTotal: Number(order.grand_total),
@@ -445,6 +463,9 @@ export interface PlaceGuestOrderResult {
 /** The server's price for a cart: what checkout shows before the guest sends the order. */
 export interface GuestQuote {
   subtotal: number;
+  /** The promos the server applies to this cart right now, and what they take off together. */
+  discounts: { name: string; amount: number }[];
+  discountTotal: number;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;
@@ -480,7 +501,15 @@ async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: Entry
  * paid at the counter or on the bill, every dish and customization is valid and on the menu, and the
  * total is priced with the store's own rules.
  */
-async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: ResolvedEntry, cart: GuestQuoteInput, now: Date) {
+async function prepareGuestOrder(
+  db: Kysely<DB>,
+  merchantId: string,
+  entry: ResolvedEntry,
+  cart: GuestQuoteInput,
+  now: Date,
+  /** An order priced again before a new payment; its own promo use does not count against it. */
+  repricedOrderId: string | null = null,
+) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
     throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });
@@ -530,15 +559,31 @@ async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: Reso
     catalog,
   );
 
-  const pricing = await loadStorePricing(db, merchantId, storeId, cart.channel);
+  const [pricing, promotions] = await Promise.all([
+    loadStorePricing(db, merchantId, storeId, cart.channel),
+    // From the database every time the cart is priced, never from the browser (ADR-044).
+    promotionsForCart(db, {
+      merchantId,
+      storeId,
+      channel: cart.channel,
+      timezone: store.timezone,
+      lines,
+      catalog,
+      phone: cart.customerPhone ?? null,
+      now,
+      excludeOrderId: repricedOrderId,
+    }),
+  ]);
   const totals: OrderTotals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId })),
-    discount: 0,
+    lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId, discount: promotions.lineDiscounts.get(line.id) ?? 0 })),
+    discount: promotions.billDiscount,
     rules: pricing.rules,
     rounding: pricing.rounding,
   });
   const quote: GuestQuote = {
     subtotal: totals.subtotal,
+    discounts: promotions.applied.map((a) => ({ name: a.rule.name, amount: a.amount })),
+    discountTotal: totals.discountTotal,
     charges: totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
     roundingAmount: totals.roundingAmount,
     grandTotal: totals.grandTotal,
@@ -548,7 +593,7 @@ async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: Reso
   if (totals.subtotal < channel.minOrderAmount) {
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
   }
-  return { catalog, runtime, lines, totals, quote, onBill, online };
+  return { catalog, runtime, lines, totals, quote, onBill, online, promotions };
 }
 
 /** The Servana methods behind the payment channel the guest picked, that this store offers for this total and the gateway can take. */
@@ -585,7 +630,7 @@ async function paymentMethodsFor(
  * What the gateway shows the guest: each dish with its customizations, the charges added on top, and
  * the rounding. The adapter falls back to one line when these do not add up to the total.
  */
-function paymentItems(lines: readonly OrderLine[], totals: OrderTotals): PaymentLineItem[] {
+function paymentItems(lines: readonly OrderLine[], totals: OrderTotals, promotions: CartPromotions): PaymentLineItem[] {
   const topOf = new Map<string, string>();
   const totalOf = new Map<string, number>();
   for (const line of lines) {
@@ -601,6 +646,9 @@ function paymentItems(lines: readonly OrderLine[], totals: OrderTotals): Payment
         ? { id: line.dishId, name: line.name, unitPriceRupiah: total / line.qty, qty: line.qty }
         : { id: line.dishId, name: line.name, unitPriceRupiah: total, qty: 1 };
     });
+  for (const [index, promo] of promotions.applied.entries()) {
+    items.push({ id: `promo-${index + 1}`, name: promo.rule.name, unitPriceRupiah: -promo.amount, qty: 1 });
+  }
   for (const charge of totals.charges) {
     if (!charge.isInclusive && charge.amount) items.push({ id: `charge-${charge.sequence}`, name: charge.name, unitPriceRupiah: charge.amount, qty: 1 });
   }
@@ -675,7 +723,7 @@ async function resumeOnlineOrder(
 ): Promise<PlacedGuestOrder> {
   const order = (await getGuestOrder(db, merchantId, orderId))!;
   if (order.status !== "pending_payment" || (order.payment?.status === "pending" && order.payment.token)) return order;
-  const { lines, totals, quote, online } = await prepareGuestOrder(db, merchantId, entry, input, now);
+  const { lines, totals, quote, online, promotions } = await prepareGuestOrder(db, merchantId, entry, input, now, orderId);
   if (!online) return order;
   if (totals.grandTotal !== order.grandTotal || totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
@@ -694,7 +742,7 @@ async function resumeOnlineOrder(
       orderId,
       amount: totals.grandTotal,
       methods,
-      items: paymentItems(lines, totals),
+      items: paymentItems(lines, totals, promotions),
       expiryMinutes: await paymentTimeout(db, entry.storeId),
       finishUrl: options.finishUrl?.(orderId) ?? null,
       customerName: input.customerName,
@@ -725,7 +773,7 @@ export async function placeGuestOrder(
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
-  const { catalog, runtime, lines, totals, quote, onBill, online } = await prepareGuestOrder(db, merchant.id, entry, input, now);
+  const { catalog, runtime, lines, totals, quote, onBill, online, promotions } = await prepareGuestOrder(db, merchant.id, entry, input, now);
   if (totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -801,6 +849,8 @@ export async function placeGuestOrder(
         )
         .execute();
       await insertCharges(trx, orderId, totals.charges);
+      // Locks and recounts the promos' uses, so guests checking out together cannot overrun a quota.
+      await claimPromotions(trx, { merchantId: merchant.id, orderId, phone: input.customerPhone, result: promotions });
       await trx
         .insertInto("order_status_history")
         .values({ order_id: orderId, to_status: online ? "pending_payment" : "placed", actor_type: "customer", note: "Servana Order", created_at: now })
@@ -813,6 +863,15 @@ export async function placeGuestOrder(
       await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {
+    // A promo ran out or was switched off while the order was being saved: nothing was saved, and the
+    // guest gets the total without it.
+    if (error instanceof PromotionUnavailableError) {
+      const fresh = await prepareGuestOrder(db, merchant.id, entry, input, now);
+      throw new GuestOrderError("price_changed", "Promo sudah habis atau berakhir. Periksa total baru sebelum memesan.", {
+        expectedGrandTotal: input.expectedGrandTotal,
+        ...fresh.quote,
+      });
+    }
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     const code = (error as { code?: string; constraint?: string }).code;
     const constraint = (error as { constraint?: string }).constraint;
@@ -833,7 +892,7 @@ export async function placeGuestOrder(
         orderId,
         amount: totals.grandTotal,
         methods,
-        items: paymentItems(lines, totals),
+        items: paymentItems(lines, totals, promotions),
         expiryMinutes,
         finishUrl: options.finishUrl?.(orderId) ?? null,
         customerName: input.customerName,
