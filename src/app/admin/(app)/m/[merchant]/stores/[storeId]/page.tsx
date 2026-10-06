@@ -19,6 +19,7 @@ import {
   isPausedNow,
   type ChannelConfig,
 } from "@/server/stores/config";
+import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
 import { countStoreHardware } from "@/server/stores/devices";
 import { listStoreQr } from "@/server/stores/tables";
@@ -76,6 +77,48 @@ const CLOSED_REASON: Record<string, string> = {
   outside_hours: "Di luar jam buka",
   paused: "Pesanan dijeda",
 };
+
+/** Scheduled pickup on the takeaway card (ADR-043). A checkbox, not a switch: the card's switch dims the whole card. */
+function PreorderFields({ preorder, canWrite }: { preorder: NonNullable<ChannelConfig["preorder"]>; canWrite: boolean }) {
+  return (
+    <fieldset className="studio-preorder">
+      <legend>Pesan untuk nanti</legend>
+      <label className="admin-check">
+        <input type="checkbox" name="preorderEnabled" defaultChecked={preorder.enabled} disabled={!canWrite} aria-describedby="preorder-help" />
+        <span>Tamu bisa memilih jam ambil</span>
+      </label>
+      <small id="preorder-help" className="admin-muted">
+        Slot mengikuti jam buka dan tanggal tutup toko. Tiket dapur dan POS dikirim menjelang jam ambil.
+      </small>
+      <div className="studio-preorder-grid">
+        <label>
+          Maksimal hari ke depan
+          <input name="preorderMaxDays" type="number" inputMode="numeric" min={0} max={PREORDER_MAX_DAYS} defaultValue={preorder.maxDaysAhead} disabled={!canWrite} />
+          <small className="admin-muted">0 = hari ini saja</small>
+        </label>
+        <label>
+          Waktu siap minimal (menit)
+          <input name="preorderLead" type="number" inputMode="numeric" min={0} max={PREORDER_LEAD_MAX} defaultValue={preorder.leadMinutes} disabled={!canWrite} />
+        </label>
+        <label>
+          Kirim ke dapur (menit sebelum ambil)
+          <input name="preorderKitchen" type="number" inputMode="numeric" min={0} max={PREORDER_KITCHEN_MAX} defaultValue={preorder.kitchenMinutes} disabled={!canWrite} />
+        </label>
+      </div>
+      <div className="studio-preorder-slot" role="radiogroup" aria-label="Jarak slot">
+        <span aria-hidden="true">Jarak slot</span>
+        <div className="studio-segments">
+          {PREORDER_SLOT_MINUTES.map((minutes) => (
+            <label key={minutes}>
+              <input type="radio" name="preorderSlot" value={minutes} defaultChecked={preorder.slotMinutes === minutes} disabled={!canWrite} />
+              <span>{minutes} menit</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
 
 function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeId: string; config: ChannelConfig; canWrite: boolean }) {
   const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
@@ -137,6 +180,7 @@ function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeI
           />
           {config.minOrderAmount > 0 && <small className="admin-muted">Sekarang {formatIdr(config.minOrderAmount)}</small>}
         </label>
+        {config.preorder && <PreorderFields preorder={config.preorder} canWrite={canWrite} />}
       </div>
       {canWrite && (
         <div className="studio-form-actions">

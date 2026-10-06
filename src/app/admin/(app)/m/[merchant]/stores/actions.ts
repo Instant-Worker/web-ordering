@@ -106,6 +106,23 @@ export async function updateStoreAction(slug: string, _prev: ActionState, formDa
 
 // ---------------------------------------------------------------- channels
 
+/** Whole minutes or days from the pre-order fields; saveStoreChannel checks the ranges. */
+function wholeField(formData: FormData, name: string, label: string): number {
+  const text = field(formData, name).trim();
+  if (!/^\d{1,4}$/.test(text)) throw new InputError(`${label} diisi angka bulat.`);
+  return Number(text);
+}
+
+function readPreorder(formData: FormData) {
+  return {
+    enabled: formData.get("preorderEnabled") === "on",
+    maxDaysAhead: wholeField(formData, "preorderMaxDays", "Maksimal hari ke depan"),
+    slotMinutes: wholeField(formData, "preorderSlot", "Jarak slot"),
+    leadMinutes: wholeField(formData, "preorderLead", "Waktu siap minimal"),
+    kitchenMinutes: wholeField(formData, "preorderKitchen", "Kirim ke dapur"),
+  };
+}
+
 export async function saveChannelAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("channel_saved", slug, "store.write", async (actor) => {
     const channel = field(formData, "channel") as OwnChannel;
@@ -118,6 +135,7 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
       paymentTiming: field(formData, "paymentTiming") as PaymentTiming,
       dineInMode: channel === "dine_in" ? (field(formData, "dineInMode") as DineInMode) : null,
       minOrderAmount: Number(minText),
+      preorder: channel === "takeaway" ? readPreorder(formData) : null,
     });
   });
 }

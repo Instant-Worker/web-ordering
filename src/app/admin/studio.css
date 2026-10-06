@@ -789,6 +789,36 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   transition: opacity var(--studio-medium) var(--ease-standard);
 }
 
+/* Pre-order on the takeaway card: the numbers only matter once the guest may pick a pickup time. */
+.studio-preorder {
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.studio-preorder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
+}
+
+.studio-preorder-grid label {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.studio-preorder-slot {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.studio-preorder:has(input[name="preorderEnabled"]:not(:checked)) :is(.studio-preorder-grid, .studio-preorder-slot) {
+  opacity: 0.55;
+}
+
 /* ---------------------------------------------------------------- week hours */
 
 .studio-week {
