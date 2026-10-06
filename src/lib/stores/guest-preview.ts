@@ -1,0 +1,164 @@
+import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
+import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/ordering";
+
+/**
+ * What a guest would see in Servana Order for a store, worked out from the Studio store page's forms
+ * before they are saved. Pure, so each rule is tested without a browser. The rules follow the server:
+ * `resolveEntry` and `loadOrderPage` in `src/server/order/menu.ts` (which channels a link offers and
+ * how each is paid) and `orderingBlock` (the e-menu wins over a pause or closing time).
+ */
+
+export type PreviewChannel = "dine_in" | "takeaway";
+export type PaymentTiming = "pay_per_order" | "pay_at_counter" | "open_bill";
+export type DineInMode = "table_qr" | "counter";
+
+export interface ChannelDraft {
+  isEnabled: boolean;
+  paymentTiming: PaymentTiming;
+  dineInMode: DineInMode | null;
+  /** Integer rupiah, 0 for no minimum; null while the field holds something the server would refuse. */
+  minOrderAmount: number | null;
+}
+
+export interface StoreDraft {
+  storeName: string;
+  /** An inactive store is not offered to guests at all. */
+  storeActive: boolean;
+  webOrderingMode: "order" | "view_only";
+  channels: Record<PreviewChannel, ChannelDraft>;
+}
+
+/** The link a guest came in through: the store's own link, a table QR, or the takeaway link. */
+export type PreviewEntry = "link" | "table" | "takeaway";
+export type PreviewStatus = "open" | "paused" | "closed_day" | "outside_hours";
+
+export interface PreviewView {
+  entry: PreviewEntry;
+  status: PreviewStatus;
+  /** The service mode picked on the guest's chip; ignored when the link does not offer it. */
+  serviceMode?: ServiceMode | null;
+}
+
+export interface GuestPreviewModel {
+  storeName: string;
+  storeActive: boolean;
+  entry: PreviewEntry;
+  /** Where the guest lands: a table QR or takeaway link for a channel that is off opens the store link. */
+  resolvedEntry: PreviewEntry;
+  serviceModes: ServiceMode[];
+  serviceMode: ServiceMode | null;
+  ordering: OrderingAvailability;
+  block: OrderingBlock | null;
+  /** How the shown service mode is paid; null when guests cannot order on this link. */
+  payment: GuestPayment | null;
+  minOrderAmount: number | null;
+}
+
+/** A form's submitted values by field name; a checkbox appears only when checked. */
+export type FormValues = ReadonlyMap<string, string>;
+
+const TIMINGS: readonly PaymentTiming[] = ["pay_per_order", "pay_at_counter", "open_bill"];
+const SERVICE_MODE: Record<PreviewChannel, ServiceMode> = { dine_in: "DINE_IN", takeaway: "TAKEAWAY" };
+const CHANNEL_OF: Record<ServiceMode, PreviewChannel> = { DINE_IN: "dine_in", TAKEAWAY: "takeaway" };
+
+const isChannel = (value: string | undefined): value is PreviewChannel => value === "dine_in" || value === "takeaway";
+
+/** The same reading as `saveChannelAction`: dots and spaces dropped, then whole rupiah. */
+function readMinOrder(raw: string | undefined): number | null {
+  const text = (raw ?? "").replace(/[.\s]/g, "") || "0";
+  return /^\d{1,12}$/.test(text) ? Number(text) : null;
+}
+
+/**
+ * Folds one form of the store page into the draft. Which form it is follows from its fields: a
+ * channel card has `channel`, the settings form has `mode:<setting>`, the details form has `name`
+ * and `code`. Any other form returns the draft unchanged.
+ */
+export function applyFormToDraft(draft: StoreDraft, values: FormValues, merchant: { web_ordering_mode: unknown }): StoreDraft {
+  const channel = values.get("channel");
+  if (channel !== undefined) {
+    if (!isChannel(channel)) return draft;
+    const before = draft.channels[channel];
+    const timing = values.get("paymentTiming") as PaymentTiming | undefined;
+    const mode = values.get("dineInMode");
+    const next: ChannelDraft = {
+      isEnabled: values.get("isEnabled") === "on",
+      paymentTiming: timing && TIMINGS.includes(timing) ? timing : before.paymentTiming,
+      dineInMode: channel === "dine_in" ? (mode === "table_qr" || mode === "counter" ? mode : before.dineInMode) : null,
+      minOrderAmount: readMinOrder(values.get("minOrderAmount")),
+    };
+    return { ...draft, channels: { ...draft.channels, [channel]: next } };
+  }
+
+  if (values.has("mode:web_ordering_mode")) {
+    const own = values.get("mode:web_ordering_mode") === "own";
+    const value = own ? values.get("web_ordering_mode") : merchant.web_ordering_mode;
+    return { ...draft, webOrderingMode: value === "view_only" ? "view_only" : value === "order" ? "order" : draft.webOrderingMode };
+  }
+
+  if (values.has("name") && values.has("code")) {
+    const name = (values.get("name") ?? "").trim();
+    return { ...draft, storeName: name || draft.storeName, storeActive: values.get("isActive") === "on" };
+  }
+  return draft;
+}
+
+/** The channels a link offers, dine in first, as `resolveEntry` does. */
+function linkChannels(draft: StoreDraft, entry: PreviewEntry): PreviewChannel[] {
+  const { dine_in: dineIn, takeaway } = draft.channels;
+  if (entry === "table") return dineIn.isEnabled ? ["dine_in"] : [];
+  if (entry === "takeaway") return takeaway.isEnabled ? ["takeaway"] : [];
+  const channels: PreviewChannel[] = [];
+  // Dine in at a table-QR store needs the table's QR, so the store link offers it only for counter dine in.
+  if (dineIn.isEnabled && dineIn.dineInMode === "counter") channels.push("dine_in");
+  if (takeaway.isEnabled) channels.push("takeaway");
+  return channels;
+}
+
+export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreviewModel {
+  // A table QR or takeaway link whose channel is off opens the store link instead.
+  const direct = linkChannels(draft, view.entry);
+  const resolvedEntry: PreviewEntry = view.entry !== "link" && direct.length === 0 ? "link" : view.entry;
+  const channels = resolvedEntry === view.entry ? direct : linkChannels(draft, "link");
+  const serviceModes = channels.map((channel) => SERVICE_MODE[channel]);
+  const serviceMode = view.serviceMode && serviceModes.includes(view.serviceMode) ? view.serviceMode : (serviceModes[0] ?? null);
+
+  const ordering: OrderingAvailability = {
+    mode: channels.length ? draft.webOrderingMode : "view_only",
+    open: view.status === "open",
+    ...(view.status === "open" ? {} : { reason: view.status }),
+  };
+  const block = orderingBlock(ordering);
+
+  const config = serviceMode ? draft.channels[CHANNEL_OF[serviceMode]] : null;
+  let payment: GuestPayment | null = null;
+  if (config && ordering.mode === "order") {
+    payment =
+      config.paymentTiming === "pay_at_counter"
+        ? "counter"
+        : config.paymentTiming === "open_bill"
+          ? resolvedEntry === "table"
+            ? "bill"
+            : "counter"
+          : "online";
+  }
+
+  return {
+    storeName: draft.storeName,
+    storeActive: draft.storeActive,
+    entry: view.entry,
+    resolvedEntry,
+    serviceModes,
+    serviceMode,
+    ordering,
+    block,
+    payment,
+    minOrderAmount: config ? config.minOrderAmount : null,
+  };
+}
+
+/** The status the preview starts on: the store's state as the page computed it. */
+export function initialStatus(state: { open: boolean; reason?: string | null }): PreviewStatus {
+  if (state.open) return "open";
+  return state.reason === "paused" || state.reason === "closed_day" ? state.reason : "outside_hours";
+}
