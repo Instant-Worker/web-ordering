@@ -99,6 +99,25 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
   },
 };
 
+/** What a copy leaves behind, as staff read it in the dialog. */
+export const NEVER_COPIED =
+  "Tidak ikut disalin: nama, kode, alamat dan lokasi toko, meja dan QR, perangkat dan printer, stok, koneksi POS dan payment gateway, nomor antrian, tanggal tutup yang sudah lewat, dan jeda pesanan.";
+
+const PERMISSION_NAMES: Record<string, string> = {
+  "store.write": "mengubah konfigurasi toko",
+  "charge.config": "mengatur pajak dan biaya",
+  "payment.config": "mengatur metode pembayaran",
+  "menu.price": "mengubah harga",
+  "menu.availability": "mengubah ketersediaan",
+  "menu.write": "mengubah menu",
+};
+
+/** Why a staff member cannot copy a group, or null when they can. */
+export function copyGroupBlocked(group: CopyGroup, can: Can): string | null {
+  const missing = COPY_GROUP_INFO[group].permissions.filter((code) => !can(code));
+  return missing.length ? `Butuh izin ${missing.map((code) => PERMISSION_NAMES[code] ?? code).join(" dan ")}.` : null;
+}
+
 /** Reads the submitted groups: known ones, each once, at least one. */
 export function parseCopyGroups(values: readonly string[]): CopyGroup[] {
   if (!values.length) throw new StoreCopyError("Pilih minimal satu bagian yang disalin.");

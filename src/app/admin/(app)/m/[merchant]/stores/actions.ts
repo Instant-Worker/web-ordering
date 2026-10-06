@@ -11,6 +11,7 @@ import { isUuid } from "@/server/menu/validation";
 import { MenuPushError, enqueueMenuPush } from "@/server/pos/menu-jobs";
 import { FIELD_BY_KEY, STORE_FIELDS, SETTING_FIELDS, parseSetting, type SettingKey, type SettingValue } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
+import { StoreCopyError, copyStoreConfig, parseCopyGroups, previewStoreCopy, type Can, type CopyPreview, type CopyRequest } from "@/server/stores/duplicate";
 import {
   OWN_CHANNELS,
   StoreConfigError,
@@ -51,7 +52,7 @@ async function run(
   action: StudioAction,
   slug: string,
   permission: string,
-  change: (actor: Actor) => Promise<string | void>,
+  change: (actor: Actor, can: Can) => Promise<string | void>,
 ): Promise<ActionState> {
   const context = await requireMerchant(slug);
   const { access } = context;
@@ -62,9 +63,9 @@ async function run(
   const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
   let destination: string | void;
   try {
-    destination = await change(actor);
+    destination = await change(actor, (code) => hasPermission(access, code));
   } catch (error) {
-    if (error instanceof InputError || error instanceof StoreConfigError || error instanceof StoreError || error instanceof MenuPushError) {
+    if (error instanceof InputError || error instanceof StoreConfigError || error instanceof StoreError || error instanceof MenuPushError || error instanceof StoreCopyError) {
       trackStaffActionRejected(action, context, error instanceof InputError ? "input" : "rule");
       return { error: error.message };
     }
@@ -240,5 +241,40 @@ export async function updateTableAction(slug: string, _prev: ActionState, formDa
       isActive: formData.get("isActive") === "on",
     });
     await updateTable(getDb(), actor, tableId, input);
+  });
+}
+
+// ---------------------------------------------------------------- copy from another store
+
+/** The source, the target (`storeId`) and the groups a copy form sends. */
+function readCopyRequest(formData: FormData): CopyRequest {
+  const sourceStoreId = field(formData, "sourceStoreId");
+  if (!isUuid(sourceStoreId)) throw new InputError("Pilih toko sumber.");
+  return { sourceStoreId, targetStoreId: storeId(formData), groups: parseCopyGroups(formData.getAll("groups").map(String)) };
+}
+
+export interface CopyPreviewState {
+  error?: string;
+  preview?: CopyPreview;
+}
+
+/** Shows what a copy would change. Writes nothing, so it is not a tracked Studio action. */
+export async function previewStoreCopyAction(slug: string, _prev: CopyPreviewState, formData: FormData): Promise<CopyPreviewState> {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "store.write")) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
+  try {
+    return { preview: await previewStoreCopy(getDb(), actor, (code) => hasPermission(access, code), readCopyRequest(formData)) };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof StoreCopyError) return { error: error.message };
+    throw error;
+  }
+}
+
+export async function copyStoreAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_setup_copied", slug, "store.write", async (actor, can) => {
+    const fingerprint = field(formData, "fingerprint");
+    if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new InputError("Lihat perubahan dulu sebelum menyalin.");
+    await copyStoreConfig(getDb(), actor, can, { ...readCopyRequest(formData), fingerprint });
   });
 }

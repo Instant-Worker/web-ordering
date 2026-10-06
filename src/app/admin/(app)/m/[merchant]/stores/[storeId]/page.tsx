@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
+import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -21,10 +22,13 @@ import {
 } from "@/server/stores/config";
 import { localClock, openState } from "@/server/stores/hours";
 import { countStoreHardware } from "@/server/stores/devices";
+import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
 import { listStoreQr } from "@/server/stores/tables";
 import {
   addClosureAction,
+  copyStoreAction,
   pauseAction,
+  previewStoreCopyAction,
   pushMenuToPosAction,
   removeClosureAction,
   saveChannelAction,
@@ -162,7 +166,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, qr, devices, pos] = await Promise.all([
+  const [settings, channels, hours, closures, qr, devices, pos, copySources] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
@@ -170,7 +174,10 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
     listStoreQr(db, access.merchantId, access.membershipId),
     countStoreHardware(db, storeId),
     storePosPanel(db, access.merchantId, storeId),
+    canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
   ]);
+  const can = (code: string) => hasPermission(access, code);
+  const copyGroups = COPY_GROUPS.map((id) => ({ id, ...COPY_GROUP_INFO[id], blocked: copyGroupBlocked(id, can) }));
   const tables = qr.find((entry) => entry.id === storeId)?.tables ?? [];
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
   const state = paused
@@ -205,6 +212,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
       </header>
 
       <ul className="studio-anchor-nav" aria-label="Bagian halaman">
+        {copySources.length > 0 && <li><a href="#salin"><CopyPlus size={16} aria-hidden="true" /> Salin</a></li>}
         <li><a href="#jeda"><PauseCircle size={16} aria-hidden="true" /> Jeda</a></li>
         <li><a href="#channel"><ShoppingBag size={16} aria-hidden="true" /> Channel</a></li>
         <li><a href="#jam"><Clock size={16} aria-hidden="true" /> Jam buka</a></li>
@@ -215,6 +223,27 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         {pos && <li><a href="#pos"><Send size={16} aria-hidden="true" /> POS</a></li>}
         <li><a href="#detail"><Store size={16} aria-hidden="true" /> Detail</a></li>
       </ul>
+
+      {copySources.length > 0 && (
+        <section id="salin" className="studio-section studio-copy-section" aria-labelledby="judul-salin">
+          <header>
+            <span className="studio-icon-tile" aria-hidden="true"><CopyPlus size={20} /></span>
+            <div>
+              <h2 id="judul-salin">Salin dari toko lain</h2>
+              <p>Pakai jam buka, channel, biaya, metode bayar dan harga toko lain sebagai awal, lalu ubah yang perlu berbeda.</p>
+            </div>
+          </header>
+          <StoreCopyDialog
+            storeId={storeId}
+            storeName={store.name}
+            sources={copySources}
+            groups={copyGroups.map(({ id, label, help, money, blocked }) => ({ id, label, help, money, blocked }))}
+            neverCopied={NEVER_COPIED}
+            previewAction={previewStoreCopyAction.bind(null, slug)}
+            copyAction={copyStoreAction.bind(null, slug)}
+          />
+        </section>
+      )}
 
       <section id="jeda" className="studio-section" aria-labelledby="judul-jeda" data-tone={paused ? "warning" : undefined}>
         <header>
