@@ -244,6 +244,12 @@ const id = {
     change: "Ganti store",
     changeLabel: (store: string) => `Store: ${store}. Ganti store`,
   },
+  /** Dish labels the merchant wrote in Studio (#121); the label names themselves are never translated here. */
+  tags: {
+    filterLabel: "Saring menu dengan label",
+    all: "Semua",
+    results: (count: number, tag: string) => `${count} menu ${tag}`,
+  },
 };
 
 export type OrderingCopy = typeof id;
@@ -474,6 +480,11 @@ const en: OrderingCopy = {
     choose: (store) => `Order from ${store}`,
     change: "Change store",
     changeLabel: (store) => `Store: ${store}. Change store`,
+  },
+  tags: {
+    filterLabel: "Filter the menu by label",
+    all: "All",
+    results: (count, tag) => `${count} ${count === 1 ? "dish" : "dishes"}: ${tag}`,
   },
 };
 
