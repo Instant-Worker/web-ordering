@@ -381,7 +381,30 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
       ["BTR", null],
       ["TBT", bakery],
     ]);
-    const { brands, baseTheme } = await loadGuestBrands(db, NOSTRO);
+    // The store picker reuses what the layout read: only the other brands are queried, once.
+    const queries: string[] = [];
+    const counted = new Kysely<DB>({
+      dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }),
+      log: (event) => {
+        if (event.level === "query") queries.push(event.query.sql);
+      },
+    });
+    const { brands, baseTheme } = await loadGuestBrands(counted, NOSTRO, link!.look);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatch(/from "brands"/);
+    expect(queries.join()).not.toMatch(/merchant_brand|merchant_settings/);
+    expect(baseTheme).toBe(link!.look.baseTheme);
+    // A look of another merchant is never taken for this one's main brand.
+    queries.length = 0;
+    const otherMain = (await brandModule.getBrand(db, other))!;
+    expect((await loadGuestBrands(counted, NOSTRO, { brand: otherMain, baseTheme })).brands[0].name).toBe("Nostro Cafe");
+    expect(queries.some((q) => /merchant_brand/.test(q))).toBe(true);
+    // A page that wears another brand still lists the main brand, read once.
+    queries.length = 0;
+    const tebetPage = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: "TBT" });
+    expect((await loadGuestBrands(counted, NOSTRO, tebetPage!.look)).brands.map((b) => b.name)).toEqual(["Nostro Cafe", "Nostro Bakery"]);
+    expect(queries.filter((q) => /merchant_brand/.test(q))).toHaveLength(1);
+    await counted.destroy();
     const choice = guestBrandChoice(brands, stores, baseTheme);
     expect(choice.map((option) => [option.key, option.name, option.storeCount])).toEqual([
       ["main", "Nostro Cafe", 1],
@@ -393,7 +416,7 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
     expect(choice[1].style["--brand-primary"]).toBe(tebet.order[0].brand.cssVars?.["--brand-primary"]);
     expect(choice[1].style["--tenant-primary"]).toBe(tebet.order[0].theme.primary);
     // Another merchant's brands never appear.
-    expect(guestBrandChoice((await loadGuestBrands(db, other)).brands, await listGuestStores(db, other, NOON), baseTheme)).toEqual([]);
+    expect(guestBrandChoice((await loadGuestBrands(db, other, { brand: null, baseTheme })).brands, await listGuestStores(db, other, NOON), baseTheme)).toEqual([]);
   });
 
   it("keeps every brand's receipt logo raster", async () => {

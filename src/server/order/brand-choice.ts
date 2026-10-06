@@ -4,7 +4,7 @@ import { brandCssVars, displayFontVar } from "@/lib/brand/palette";
 import { listBrands, type Brand } from "@/server/brand/read";
 import type { DB } from "@/server/db/types";
 import type { TenantTheme } from "@/types/ordering";
-import { guestColors, readTheme } from "./menu";
+import { guestColors } from "./menu";
 import type { GuestStore } from "./stores";
 
 /** One brand on the merchant link's brand picker (ADR-049). */
@@ -23,13 +23,17 @@ export interface GuestBrandOption {
 
 export const brandKey = (brandId: string | null) => brandId ?? "main";
 
-/** The merchant's brands and the theme from settings their guest colours sit on. */
-export async function loadGuestBrands(db: Kysely<DB>, merchantId: string): Promise<{ brands: Brand[]; baseTheme: TenantTheme }> {
-  const [brands, settings] = await Promise.all([
-    listBrands(db, merchantId),
-    db.selectFrom("merchant_settings").select("extra").where("merchant_id", "=", merchantId).executeTakeFirst(),
-  ]);
-  return { brands, baseTheme: readTheme(settings?.extra) };
+/**
+ * The merchant's brands and the theme from settings their guest colours sit on. `look` is what the guest
+ * page already read (`OrderPage.look`): its theme is reused and, when it wears the main brand, so is that
+ * brand, so the page reads neither twice. Only the other brands are read here then.
+ */
+export async function loadGuestBrands(
+  db: Kysely<DB>,
+  merchantId: string,
+  look: { brand: Brand | null; baseTheme: TenantTheme },
+): Promise<{ brands: Brand[]; baseTheme: TenantTheme }> {
+  return { brands: await listBrands(db, merchantId, look.brand), baseTheme: look.baseTheme };
 }
 
 /** The guest look of one brand, as `loadOrderPage` sets it for that brand's stores. */

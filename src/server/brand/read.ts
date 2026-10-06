@@ -150,10 +150,14 @@ export async function getStoreBrand(db: Db, merchantId: string, storeId: string 
   return getBrand(db, merchantId, store?.brand_id ?? null);
 }
 
-/** Every brand of the merchant: the main brand first, then the others by name. Empty for an unknown merchant. */
-export async function listBrands(db: Db, merchantId: string): Promise<Brand[]> {
+/**
+ * Every brand of the merchant: the main brand first, then the others by name. Empty for an unknown
+ * merchant. A caller that already read the main brand passes it as `known`, so it is not read again.
+ */
+export async function listBrands(db: Db, merchantId: string, known: Brand | null = null): Promise<Brand[]> {
+  const reuse = known !== null && known.merchantId === merchantId && known.brandId === null;
   const [main, rows] = await Promise.all([
-    getBrand(db, merchantId),
+    reuse ? known : getBrand(db, merchantId),
     db
       .selectFrom("brands as b")
       .select(["b.id", ...brandColumns])

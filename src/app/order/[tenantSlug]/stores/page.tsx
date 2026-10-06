@@ -19,7 +19,7 @@ export default async function StoresPage({
   // The demo menu without a database has one made-up store and nothing to pick.
   if (!page || !process.env.DATABASE_URL) notFound();
   const db = getDb();
-  const [stores, { brands, baseTheme }] = await Promise.all([listGuestStores(db, page.tenant.id), loadGuestBrands(db, page.tenant.id)]);
+  const [stores, { brands, baseTheme }] = await Promise.all([listGuestStores(db, page.tenant.id), loadGuestBrands(db, page.tenant.id, page.look)]);
   const currentCode = page.needsStoreChoice ? null : page.entry.storeCode;
   const choice = guestBrandChoice(brands, stores, baseTheme);
   // One brand taking orders, as every merchant before ADR-049: the store picker as it always was.

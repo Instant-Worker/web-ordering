@@ -41,6 +41,8 @@ export interface OrderPage {
   ordering: OrderingState;
   /** The merchant's own link with several stores: the guest picks one before the menu. */
   needsStoreChoice: boolean;
+  /** Server only: the brand this page wears and the theme from settings under it, so a page reads neither twice (ADR-049). */
+  look: { brand: Brand | null; baseTheme: TenantTheme };
 }
 
 export type GuestChannel = "dine_in" | "takeaway";
@@ -525,7 +527,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
-  const { palette, theme } = guestColors(brand, readTheme(merchant.extra));
+  const baseTheme = readTheme(merchant.extra);
+  const { palette, theme } = guestColors(brand, baseTheme);
   const name = brand?.name ?? merchant.name;
 
   return {
@@ -567,5 +570,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table, canSwitchStore: entry.canSwitchStore },
     ordering,
     needsStoreChoice: request.kind === "none" && entry.canSwitchStore,
+    look: { brand, baseTheme },
   };
 }
