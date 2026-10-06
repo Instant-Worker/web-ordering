@@ -319,7 +319,9 @@ export interface WinDrawView extends WinOfferView {
 async function prizeView(db: CrmConn, merchantId: string, campaign: Pick<WinCampaign, "prizeType" | "prizePoints" | "voucherProgramId">): Promise<WinPrizeView> {
   if (campaign.prizeType === "points") return { type: "points", points: campaign.prizePoints! };
   const program = await getVoucherProgram(db, merchantId, campaign.voucherProgramId!);
-  return { type: "voucher", name: program?.name ?? "" };
+  // The foreign key keeps the programme; a missing one is a broken invariant, not a blank prize.
+  if (!program) throw new Error(`Voucher programme ${campaign.voucherProgramId} of a prize campaign is missing.`);
+  return { type: "voucher", name: program.name };
 }
 
 export async function offerView(db: CrmConn, merchantId: string, campaign: WinCampaign): Promise<WinOfferView> {
