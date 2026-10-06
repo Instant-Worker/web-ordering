@@ -26,6 +26,8 @@ import type {
 export type EntryRequest =
   | { kind: "table"; qrToken: string }
   | { kind: "store"; storeCode: string; channel: "takeaway" }
+  /** A store the guest picked on the merchant's own link; it orders like the plain link, at that store. */
+  | { kind: "chosen"; storeCode: string }
   | { kind: "none" };
 
 export interface OrderPage {
@@ -37,6 +39,8 @@ export interface OrderPage {
   entry: OrderEntry;
   /** Whether guests can order now; the menu is shown either way. */
   ordering: OrderingState;
+  /** The merchant's own link with several stores: the guest picks one before the menu. */
+  needsStoreChoice: boolean;
 }
 
 export type GuestChannel = "dine_in" | "takeaway";
@@ -71,14 +75,18 @@ export const defaultTheme: TenantTheme = {
 const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
 const STORE_CODE = /^[A-Za-z0-9_-]{1,32}$/;
 
-/** Reads `?t=<qr token>` or `?store=<code>&channel=takeaway`; anything else is the plain menu link. */
+/**
+ * Reads `?t=<qr token>`, `?store=<code>&channel=takeaway` or `?store=<code>` (a store picked on the
+ * merchant's link); anything else is the plain menu link.
+ */
 export function parseEntryRequest(params: URLSearchParams): EntryRequest {
   const token = params.get("t");
   if (token !== null) return QR_TOKEN.test(token) ? { kind: "table", qrToken: token } : { kind: "none" };
   const storeCode = params.get("store");
-  if (storeCode !== null && STORE_CODE.test(storeCode) && params.get("channel") === "takeaway") {
-    return { kind: "store", storeCode, channel: "takeaway" };
-  }
+  if (storeCode === null || !STORE_CODE.test(storeCode)) return { kind: "none" };
+  const channel = params.get("channel");
+  if (channel === "takeaway") return { kind: "store", storeCode, channel: "takeaway" };
+  if (channel === null) return { kind: "chosen", storeCode };
   return { kind: "none" };
 }
 
@@ -86,6 +94,7 @@ export function parseEntryRequest(params: URLSearchParams): EntryRequest {
 export function encodeEntryRequest(request: EntryRequest): string | null {
   if (request.kind === "table") return `t:${request.qrToken}`;
   if (request.kind === "store") return `s:${request.storeCode}:${request.channel}`;
+  if (request.kind === "chosen") return `c:${request.storeCode}`;
   return null;
 }
 
@@ -94,6 +103,7 @@ export function decodeEntryRequest(value: string | undefined): EntryRequest {
   const [kind, first, second] = value.split(":");
   if (kind === "t" && first) return parseEntryRequest(new URLSearchParams({ t: first }));
   if (kind === "s" && first && second) return parseEntryRequest(new URLSearchParams({ store: first, channel: second }));
+  if (kind === "c" && first && second === undefined) return parseEntryRequest(new URLSearchParams({ store: first }));
   return { kind: "none" };
 }
 
@@ -114,12 +124,14 @@ export function readTheme(extra: unknown): TenantTheme {
 export interface ResolvedEntry extends OrderEntry {
   storeName: string;
   channels: GuestChannel[];
+  canSwitchStore: boolean;
 }
 
 /**
  * Turns the link into a store and the channels a guest may order on. A table QR always means dine in
- * at that table. A takeaway link means takeaway at that store. The plain link (or a QR that was
- * rotated or switched off) opens the merchant's first store with the channels that need no table.
+ * at that table. A takeaway link means takeaway at that store. A store picked on the merchant's link
+ * opens that store with the channels that need no table. The plain link (or a QR that was rotated or
+ * switched off, or a picked store that closed) opens the merchant's first store the same way.
  */
 export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: EntryRequest): Promise<ResolvedEntry | null> {
   const stores = db
@@ -144,6 +156,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
         storeName: table.storeName,
         table: { id: table.tableId, code: table.tableCode, area: table.area },
         channels: ["dine_in"],
+        canSwitchStore: false,
       };
     }
     return resolveEntry(db, merchantId, { kind: "none" });
@@ -157,7 +170,9 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
       .where("c.channel", "=", request.channel)
       .where("c.is_enabled", "=", true)
       .executeTakeFirst();
-    if (store) return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel] };
+    if (store) {
+      return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false };
+    }
     return resolveEntry(db, merchantId, { kind: "none" });
   }
 
@@ -176,9 +191,14 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     }
     return channels.sort((a, b) => (a === "dine_in" ? -1 : b === "dine_in" ? 1 : 0));
   };
-  // The first store a guest can order from on this link; without one, the first store as a menu to read.
-  const first = rows.find((row) => linkChannels(row.id).length > 0) ?? rows[0];
-  return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels: linkChannels(first.id) };
+  // The picked store; else the first store a guest can order from on this link; without one, the first
+  // store as a menu to read.
+  const first =
+    (request.kind === "chosen" ? rows.find((row) => row.code === request.storeCode) : undefined) ??
+    rows.find((row) => linkChannels(row.id).length > 0) ??
+    rows[0];
+  const canSwitchStore = new Set(rows.map((row) => row.id)).size > 1;
+  return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels: linkChannels(first.id), canSwitchStore };
 }
 
 /** One payment method a store offers on a channel, with the order totals it accepts. */
@@ -538,7 +558,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     },
     menu,
     menus,
-    entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table },
+    entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table, canSwitchStore: entry.canSwitchStore },
     ordering,
+    needsStoreChoice: request.kind === "none" && entry.canSwitchStore,
   };
 }

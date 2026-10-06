@@ -65,6 +65,8 @@ export interface OrderEntry {
   storeId: string;
   storeCode: string;
   table: { id: string; code: string; area: string | null } | null;
+  /** The merchant's own link at a merchant with several stores, so the guest may pick another store. */
+  canSwitchStore?: boolean;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */

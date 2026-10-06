@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentType, CSSProperties } from "react";
-import { ArrowUpRight, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
 import { LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -13,7 +13,7 @@ import { TenantMark } from "./TenantMark";
  * Without a cover it stays a compact row on a soft wash of the brand colour.
  */
 export function MenuHeader() {
-  const { tenant, copy } = useOrder();
+  const { tenant, copy, entry } = useOrder();
   const brand = tenant.brand;
   const coverUrl = brand?.coverUrl ?? null;
   const markUrl = brand?.markUrl ?? brand?.logoUrl ?? null;
@@ -37,7 +37,20 @@ export function MenuHeader() {
           <h1>{tenant.name}</h1>
           {brand?.tagline ? <p className="menu-header__tagline">{brand.tagline}</p> : null}
           <span className="menu-header__meta">
-            <span>{tenant.locationName}</span>
+            {entry.canSwitchStore ? (
+              // A full page load: the picked store decides the menu, prices and cart.
+              <a
+                className="store-switch"
+                href={`/order/${encodeURIComponent(tenant.slug)}/stores`}
+                aria-label={copy.storePicker.changeLabel(tenant.locationName)}
+              >
+                <MapPin size={14} aria-hidden />
+                <span>{tenant.locationName}</span>
+                <ChevronDown size={14} aria-hidden />
+              </a>
+            ) : (
+              <span>{tenant.locationName}</span>
+            )}
             <ServiceModeChip />
           </span>
         </div>
