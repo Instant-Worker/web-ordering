@@ -29,8 +29,8 @@ export interface TagInput {
 
 export interface Tag extends TagInput {
   id: string;
-  /** Dishes on the menu that carry this label, by name. */
-  dishes: { id: string; name: string }[];
+  /** Dishes that carry this label, by name; `shown` is false for a dish switched off or used only as a choice. */
+  dishes: { id: string; name: string; shown: boolean }[];
 }
 
 function parseTagName(input: string, label: string, required: boolean): Parsed<string | null> {
@@ -75,7 +75,7 @@ export async function listTags(db: Db, merchantId: string): Promise<Tag[]> {
     db
       .selectFrom("dish_tags as dt")
       .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "dt.dish_id").onRef("d.merchant_id", "=", "dt.merchant_id"))
-      .select(["dt.tag_id", "d.id", "d.name"])
+      .select(["dt.tag_id", "d.id", "d.name", "d.is_active", "d.kind"])
       .where("dt.merchant_id", "=", merchantId)
       .where("d.deleted_at", "is", null)
       .orderBy("d.name")
@@ -86,7 +86,7 @@ export async function listTags(db: Db, merchantId: string): Promise<Tag[]> {
     name: tag.name,
     nameEn: tag.name_en,
     color: colorOf(tag.color),
-    dishes: links.filter((link) => link.tag_id === tag.id).map((link) => ({ id: link.id, name: link.name })),
+    dishes: links.filter((link) => link.tag_id === tag.id).map((link) => ({ id: link.id, name: link.name, shown: link.is_active && link.kind === "item" })),
   }));
 }
 
@@ -204,7 +204,7 @@ export async function setDishTags(db: Kysely<DB>, actor: Actor, dishId: string, 
     if (tagIds.length) {
       await trx
         .insertInto("dish_tags")
-        .values(tagIds.map((tagId, index) => ({ merchant_id: actor.merchantId, dish_id: dishId, tag_id: tagId, sort_order: index })))
+        .values(tagIds.map((tagId) => ({ merchant_id: actor.merchantId, dish_id: dishId, tag_id: tagId })))
         .execute();
     }
     await audit(trx, actor, "dish_tags", dishId, before, tagIds);

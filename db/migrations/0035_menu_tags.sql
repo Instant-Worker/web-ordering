@@ -17,11 +17,11 @@ CREATE TABLE menu_tags (
 CREATE UNIQUE INDEX menu_tags_name_uq ON menu_tags (merchant_id, lower(name));
 
 -- The composite keys keep a label and its dish in the same merchant, whatever the application sends.
+-- A dish shows its labels in the merchant's label order (menu_tags.sort_order), so links carry no order.
 CREATE TABLE dish_tags (
   merchant_id uuid NOT NULL,
   dish_id     uuid NOT NULL,
   tag_id      uuid NOT NULL,
-  sort_order  int NOT NULL DEFAULT 0,
   PRIMARY KEY (dish_id, tag_id),
   FOREIGN KEY (merchant_id, dish_id) REFERENCES dishes (merchant_id, id) ON DELETE CASCADE,
   FOREIGN KEY (merchant_id, tag_id) REFERENCES menu_tags (merchant_id, id) ON DELETE CASCADE

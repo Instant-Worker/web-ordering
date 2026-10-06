@@ -7,13 +7,13 @@ import type { MenuItem, MenuSnapshot, MenuTag } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
 
 /** A dish's labels as the merchant wrote them, in the guest's language. Nothing when it has none. */
-export function DishTagList({ menu, menuItem, className = "dish-tags" }: { menu: MenuSnapshot; menuItem: MenuItem; className?: string }) {
+export function DishTagList({ menu, menuItem }: { menu: MenuSnapshot; menuItem: MenuItem }) {
   const { locale } = useOrder();
   const tags = tagsOf(menu, menuItem);
   if (!tags.length) return null;
   // Plain text: on a card it sits inside the dish button, where list roles are not allowed.
   return (
-    <span className={className}>
+    <span className="dish-tags">
       {tags.map((tag) => (
         <TagChip key={tag.id} name={tagName(tag, locale)} color={tag.color} />
       ))}

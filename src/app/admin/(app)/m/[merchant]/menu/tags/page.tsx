@@ -84,6 +84,7 @@ export default async function TagsPage({ params }: { params: Promise<{ merchant:
                         <span key={dish.id}>
                           {i > 0 && ", "}
                           <Link href={`/admin/m/${slug}/menu/${dish.id}`}>{dish.name}</Link>
+                          {!dish.shown && <span className="admin-muted"> (tidak tampil di menu)</span>}
                         </span>
                       ))}
                     </>

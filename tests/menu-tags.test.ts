@@ -200,7 +200,11 @@ describe.skipIf(!testDatabaseUrl)("dish labels against PostgreSQL", () => {
     await tags.setDishTags(db, owner, dish["Mie Nyemek"], [id("Pedas"), id("Baru"), best]);
     await tags.setDishTags(db, owner, dish["Kopi Susu Nostro"], [best]);
     const listed = await tags.listTags(db, owner.merchantId);
-    expect(listed.find((t) => t.id === best)!.dishes.map((d) => d.name)).toEqual(["Kopi Susu Nostro", "Mie Nyemek", "Nasi Goreng Kampung"]);
+    expect(listed.find((t) => t.id === best)!.dishes.map((d) => [d.name, d.shown])).toEqual([
+      ["Kopi Susu Nostro", true],
+      ["Mie Nyemek", true],
+      ["Nasi Goreng Kampung", true],
+    ]);
     expect(listed.find((t) => t.id === vegan)!.dishes).toEqual([]);
 
     // Clearing works, and deleting a label takes it off its dishes.
@@ -262,6 +266,11 @@ describe.skipIf(!testDatabaseUrl)("dish labels against PostgreSQL", () => {
     );
     const after = await loadMenuSnapshot(db, owner.merchantId, tebet, "takeaway");
     expect(after.tags).toEqual([]);
+    // Studio still lists the dishes, marked as not on the menu.
+    expect((await tags.listTags(db, owner.merchantId)).find((t) => t.name === "Pedas")!.dishes).toEqual([
+      { id: dish["Mie Nyemek"], name: "Mie Nyemek", shown: false },
+      { id: dish["Nasi Goreng Kampung"], name: "Nasi Goreng Kampung", shown: false },
+    ]);
 
     // The other merchant's menu never carries this merchant's labels.
     const otherStore = await config.createStore(db, other, config.parseStoreInput({ code: "LN1", name: "Lain", address: "", phone: "", timezone: "", isActive: true }));

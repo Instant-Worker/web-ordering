@@ -7,11 +7,10 @@ import { TAG_COLORS, TAG_PALETTE, type TagColor } from "@/lib/menu/tag-palette";
 interface Props {
   initial?: { name: string; nameEn: string | null; color: TagColor };
   maxLength: number;
-  disabled?: boolean;
 }
 
 /** Name, English name and colour of a dish label, with the chip guests will see in both languages. */
-export function TagFields({ initial, maxLength, disabled }: Props) {
+export function TagFields({ initial, maxLength }: Props) {
   const id = useId();
   const ref = useRef<HTMLFieldSetElement>(null);
   const start = { name: initial?.name ?? "", nameEn: initial?.nameEn ?? "", color: initial?.color ?? ("red" as TagColor) };
@@ -31,7 +30,7 @@ export function TagFields({ initial, maxLength, disabled }: Props) {
   const nameEn = draft.nameEn.trim().replace(/\s+/g, " ");
 
   return (
-    <fieldset ref={ref} className="admin-fieldset studio-tag-fields" disabled={disabled}>
+    <fieldset ref={ref} className="admin-fieldset studio-tag-fields">
       <label htmlFor={`${id}-name`}>Nama label</label>
       <input
         id={`${id}-name`}

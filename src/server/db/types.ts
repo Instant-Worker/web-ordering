@@ -691,7 +691,6 @@ export interface DishImages {
 export interface DishTags {
   dish_id: string;
   merchant_id: string;
-  sort_order: Generated<number>;
   tag_id: string;
 }
 
