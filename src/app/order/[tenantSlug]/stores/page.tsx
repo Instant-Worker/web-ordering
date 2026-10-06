@@ -1,6 +1,5 @@
-import type { CSSProperties } from "react";
 import { notFound } from "next/navigation";
-import { BrandBackLink, BrandPicker } from "@/components/ordering/BrandPicker";
+import { BrandBackLink, BrandPicker, BrandScope } from "@/components/ordering/BrandPicker";
 import { StorePicker } from "@/components/ordering/StorePicker";
 import { getDb } from "@/server/db/client";
 import { brandKey, guestBrandChoice, guestBrandStyle, loadGuestBrands } from "@/server/order/brand-choice";
@@ -31,24 +30,24 @@ export default async function StoresPage({
     const main = brands[0];
     const current = stores.find((store) => store.code === currentCode);
     return (
-      <div style={guestBrandStyle(main, baseTheme) as CSSProperties}>
+      <BrandScope look={{ name: main.name, markUrl: main.markUrl ?? main.logoUrl, style: guestBrandStyle(main, baseTheme) }}>
         <BrandPicker
           brands={choice}
           merchant={{ name: main.name, markUrl: main.markUrl ?? main.logoUrl }}
           currentKey={current ? brandKey(current.brandId) : null}
           unknownBrand={requested !== undefined}
         />
-      </div>
+      </BrandScope>
     );
   }
   return (
-    <div style={picked.style as CSSProperties}>
+    <BrandScope look={picked}>
       <BrandBackLink />
       <StorePicker
         stores={stores.filter((store) => store.brandId === picked.brandId)}
         currentCode={currentCode}
         look={{ name: picked.name, markUrl: picked.markUrl }}
       />
-    </div>
+    </BrandScope>
   );
 }

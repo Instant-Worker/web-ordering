@@ -2094,6 +2094,9 @@ html[data-route-transition="leaving"] .route-curtain { animation: route-cover va
 html[data-route-transition="leaving"] .route-curtain__mark { animation: route-mark-in var(--motion-fast) var(--motion-stagger) var(--ease-enter) forwards; }
 html[data-route-transition="entering"] .route-curtain { transform: translateY(0); animation: route-reveal var(--motion-slow) var(--ease-travel) forwards; }
 html[data-route-transition="entering"] .route-curtain__mark { opacity: 1; transform: translateY(0) scale(1); animation: route-mark-out var(--motion-base) var(--motion-stagger) var(--ease-exit) forwards; }
+/* A page in another brand than the layout's draws its own curtain (ADR-049); the layout's steps aside, and its wrapper is never transformed, which would pin the fixed curtain to it. */
+.app-shell:has(.route-curtain[data-scope="page"]) > .route-curtain:not([data-scope="page"]) { display: none; }
+html[data-route-transition="leaving"] .app-shell > :has(.route-curtain[data-scope="page"]) { opacity: 1; transform: none; }
 html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacity: .94; transform: scale(.997); transition: opacity var(--motion-press) var(--ease-exit), transform var(--motion-press) var(--ease-exit); }
 
 .success-screen { min-height: 100dvh; padding: max(80px, env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle at top, var(--brand-primary-soft, #f9e4d6), transparent 42%), #fffdfb; }

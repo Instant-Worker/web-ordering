@@ -1,10 +1,11 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { GuestBrandOption } from "@/server/order/brand-choice";
 import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
+import { RouteCurtain } from "./RouteTransition";
 import { TenantMark } from "./TenantMark";
 
 const storesHref = (slug: string, key?: string) =>
@@ -76,6 +77,19 @@ export function BrandPicker({
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * A part of the page in one brand's look: its variables, and its own route curtain so the page
+ * transition shows that brand's mark rather than the layout's.
+ */
+export function BrandScope({ look, children }: { look: { name: string; markUrl: string | null; style: Record<string, string> }; children: ReactNode }) {
+  return (
+    <div style={look.style as CSSProperties}>
+      <RouteCurtain name={look.name} markUrl={look.markUrl} scope="page" />
+      {children}
+    </div>
   );
 }
 
