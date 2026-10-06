@@ -109,6 +109,32 @@ export interface VoidTicketDocument {
   items: KitchenItem[];
 }
 
+/** The lines of a table order without prices, for runners to check what reached the table (#122). */
+export interface TableCheckerDocument {
+  kind: "table_checker";
+  reprint: boolean;
+  orderNo: string;
+  queueNumber: string | null;
+  tableCode: string;
+  customerName: string | null;
+  placedAt: string | null;
+  orderNote: string | null;
+  items: KitchenItem[];
+}
+
+/** A dish marked sold out, or available again, at one store (#122). */
+export interface AvailabilityNoticeDocument {
+  kind: "availability_notice";
+  available: boolean;
+  dishName: string;
+  storeName: string;
+  /** Channel names when the change covers only some of the store's channels; null for all of them. */
+  channels: string[] | null;
+  changedAt: string;
+  changedBy: string | null;
+  via: "counter" | "studio";
+}
+
 export interface BillDocument extends StoreHeader {
   kind: "bill";
   reprint: boolean;
@@ -164,7 +190,9 @@ export type PrintDocument =
   | VoidTicketDocument
   | BillDocument
   | TableQrDocument
-  | ShiftReportDocument;
+  | ShiftReportDocument
+  | TableCheckerDocument
+  | AvailabilityNoticeDocument;
 
 export const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
   "receipt",
@@ -173,6 +201,8 @@ export const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
   "bill",
   "table_qr",
   "shift_report",
+  "table_checker",
+  "availability_notice",
 ];
 
 export function isPrintDocument(value: unknown): value is PrintDocument {

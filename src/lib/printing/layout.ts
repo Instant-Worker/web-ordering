@@ -1,4 +1,5 @@
 import type {
+  AvailabilityNoticeDocument,
   BillDocument,
   DocumentCharge,
   DocumentPayment,
@@ -10,6 +11,7 @@ import type {
   ReceiptItem,
   ShiftReportDocument,
   StoreHeader,
+  TableCheckerDocument,
   TableQrDocument,
   VoidTicketDocument,
 } from "./documents";
@@ -361,6 +363,34 @@ function voidTicket(sheet: Sheet, doc: VoidTicketDocument) {
   sheet.cut();
 }
 
+function tableChecker(sheet: Sheet, doc: TableCheckerDocument, opts: LayoutOptions) {
+  sheet.text("TABLE CHECKER", { align: "center", bold: true });
+  reprintMark(sheet, doc.reprint);
+  sheet.text(`MEJA ${doc.tableCode}`, { align: "center", bold: true, size: "large" });
+  sheet.text(doc.queueNumber ? `${doc.queueNumber} · ${doc.orderNo}` : doc.orderNo, { align: "center" });
+  if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
+  sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });
+  sheet.rule("=");
+  kitchenItems(sheet, doc.items, 0, "normal");
+  if (doc.orderNote) {
+    sheet.rule();
+    sheet.text(`Catatan: ${doc.orderNote}`);
+  }
+  sheet.rule("=");
+  sheet.cut();
+}
+
+function availabilityNotice(sheet: Sheet, doc: AvailabilityNoticeDocument, opts: LayoutOptions) {
+  sheet.text(doc.available ? "TERSEDIA LAGI" : "HABIS", { align: "center", bold: true, size: "large" });
+  sheet.rule("=");
+  sheet.text(doc.dishName, { bold: true, size: "tall" });
+  if (doc.channels) sheet.text(`Channel: ${doc.channels.map((c) => CHANNELS[c] ?? c).join(", ")}`);
+  sheet.text(doc.storeName);
+  sheet.text(formatDateTime(doc.changedAt, opts.timeZone));
+  sheet.text(`Oleh: ${doc.changedBy ?? "staf"} (${doc.via === "counter" ? "Counter" : "Studio"})`);
+  sheet.cut();
+}
+
 function bill(sheet: Sheet, doc: BillDocument, opts: LayoutOptions) {
   storeHeader(sheet, doc);
   reprintMark(sheet, doc.reprint);
@@ -455,6 +485,12 @@ export function layoutDocument(doc: PrintDocument, opts: LayoutOptions): Block[]
       break;
     case "shift_report":
       shiftReport(sheet, doc, opts);
+      break;
+    case "table_checker":
+      tableChecker(sheet, doc, opts);
+      break;
+    case "availability_notice":
+      availabilityNotice(sheet, doc, opts);
       break;
   }
   return sheet.blocks;

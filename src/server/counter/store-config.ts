@@ -9,6 +9,7 @@ import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutab
 import { isPausedNow } from "@/lib/stores/pause";
 import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 import { resolvePrintSettings } from "@/server/printing/settings";
+import { queueAvailabilityNotices } from "./printing";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -61,7 +62,7 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
       .executeTakeFirstOrThrow(),
     ctx.db
       .selectFrom("store_settings as ss")
-      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at", "ss.print_takeaway_receipt", "ss.print_shift_sales"])
+      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at", "ss.print_takeaway_receipt", "ss.print_shift_sales", "ss.print_table_checker", "ss.print_sold_out"])
       .where("ss.store_id", "=", ctx.device.storeId)
       .executeTakeFirst(),
     ctx.db
@@ -73,7 +74,7 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
   ]);
   const merchant = await ctx.db
     .selectFrom("merchant_settings")
-    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item", "print_takeaway_receipt", "print_shift_sales"])
+    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item", "print_takeaway_receipt", "print_shift_sales", "print_table_checker", "print_sold_out"])
     .where("merchant_id", "=", ctx.device.merchantId)
     .executeTakeFirstOrThrow();
   return {
@@ -146,6 +147,10 @@ export async function setDishAvailability(ctx: CounterContext, input: { dishId: 
     .where("store_id", "=", ctx.device.storeId)
     .where("dish_id", "=", dish.id)
     .execute();
+  // A channel without a row is available; only real changes print a notice.
+  const changes = channels
+    .filter((channel) => (before.find((row) => row.channel === channel)?.is_available ?? true) !== input.isAvailable)
+    .map((channel) => ({ channel, isAvailable: input.isAvailable }));
   for (const channel of channels) {
     await ctx.db
       .insertInto("store_dish_prices")
@@ -155,7 +160,20 @@ export async function setDishAvailability(ctx: CounterContext, input: { dishId: 
   }
   await bumpStoreVersion(ctx);
   await audit(ctx, "store_dish_prices", dish.id, before, { channels, isAvailable: input.isAvailable });
-  return { dishId: dish.id, name: dish.name, isAvailable: input.isAvailable, channels };
+  const printJobs = ctx.offline
+    ? []
+    : await queueAvailabilityNotices(ctx.db, {
+        merchantId: ctx.device.merchantId,
+        storeId: ctx.device.storeId,
+        dishName: dish.name,
+        changes,
+        storeChannels,
+        membershipId: ctx.actor.membershipId,
+        deviceId: ctx.device.id,
+        via: "counter",
+        at: ctx.at,
+      });
+  return { dishId: dish.id, name: dish.name, isAvailable: input.isAvailable, channels, printJobs };
 }
 
 export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {

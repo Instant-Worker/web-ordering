@@ -1,11 +1,15 @@
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { MenuError, createDish, type Actor } from "@/server/menu/service";
 import { getDishStorePrices, saveDishStorePrices } from "@/server/menu/store-prices";
+import { queueAvailabilityNotices } from "@/server/counter/printing";
+
+// Saving availability can queue a Counter print job; that module is marked server-only.
+vi.mock("server-only", () => ({}));
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -35,6 +39,7 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
       ])
       .returning("id")
       .execute();
+    await db.insertInto("merchant_settings").values([{ merchant_id: a.id }, { merchant_id: b.id }]).execute();
     actor = { merchantId: a.id, membershipId: null };
     other = { merchantId: b.id, membershipId: null };
     const stores = await db
@@ -159,5 +164,63 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
     const kemangRow = [{ storeId: kemang.id, channel: "dine_in", price: 1000, isAvailable: true }];
     await expect(saveDishStorePrices(db, manager, dishId, kemangRow, all)).rejects.toThrow(MenuError);
     await saveDishStorePrices(db, actor, dishId, kemangRow, all);
+  });
+
+  it("queues a notice at the kitchen printer when Studio really changes availability and the store asks for it (#122)", async () => {
+    const [dapur] = await db
+      .insertInto("printers")
+      .values([
+        { store_id: tebet, name: "Dapur", role: "kitchen", connection: "lan", address: "10.0.0.2" },
+        { store_id: otherStore, name: "Struk B", role: "receipt", connection: "lan", address: "10.0.0.3" },
+      ])
+      .returning("id")
+      .execute();
+    const jobs = (storeId: string) =>
+      db.selectFrom("print_jobs").select(["type", "printer_id", "document"]).where("store_id", "=", storeId).orderBy("created_at").execute();
+    const both = (isAvailable: boolean) => [
+      { storeId: tebet, channel: "dine_in", price: null, isAvailable },
+      { storeId: tebet, channel: "takeaway", price: null, isAvailable },
+    ];
+
+    // Off by default: the earlier tests changed availability and printed nothing.
+    expect(await jobs(tebet)).toEqual([]);
+    await saveDishStorePrices(db, actor, dishId, both(false), all);
+    await db.updateTable("merchant_settings").set({ print_sold_out: true }).where("merchant_id", "=", actor.merchantId).execute();
+
+    await saveDishStorePrices(db, actor, dishId, both(true), all);
+    let queued = await jobs(tebet);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ type: "availability_notice", printer_id: dapur.id });
+    expect(queued[0].document).toMatchObject({
+      kind: "availability_notice",
+      available: true,
+      dishName: "Kopi",
+      storeName: "Tebet",
+      channels: null,
+      changedBy: null,
+      via: "studio",
+    });
+
+    // Saving what is already there prints nothing.
+    await saveDishStorePrices(db, actor, dishId, both(true), all);
+    expect(await jobs(tebet)).toHaveLength(1);
+
+    // One channel sold out names that channel.
+    await saveDishStorePrices(db, actor, dishId, [{ storeId: tebet, channel: "dine_in", price: null, isAvailable: false }], all);
+    queued = await jobs(tebet);
+    expect(queued).toHaveLength(2);
+    expect(queued[1].document).toMatchObject({ available: false, channels: ["dine_in"], storeName: "Tebet" });
+
+    // Nothing reaches the other merchant's printer, and this merchant cannot queue at a store it does not own.
+    expect(await jobs(otherStore)).toEqual([]);
+    const change = { dishName: "Kopi", changes: [{ channel: "dine_in", isAvailable: false }], storeChannels: ["dine_in"], membershipId: null, deviceId: null, via: "studio" as const, at: new Date() };
+    await expect(queueAvailabilityNotices(db, { ...change, merchantId: other.merchantId, storeId: tebet })).rejects.toThrow();
+    expect(await queueAvailabilityNotices(db, { ...change, merchantId: other.merchantId, storeId: otherStore })).toEqual([]);
+    expect(await queueAvailabilityNotices(db, { ...change, changes: [], merchantId: actor.merchantId, storeId: tebet })).toEqual([]);
+
+    // Turned off again: a real change prints nothing.
+    await db.updateTable("merchant_settings").set({ print_sold_out: false }).where("merchant_id", "=", actor.merchantId).execute();
+    await saveDishStorePrices(db, actor, dishId, both(true), all);
+    expect(await jobs(tebet)).toHaveLength(2);
   });
 });

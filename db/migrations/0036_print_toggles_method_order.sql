@@ -6,13 +6,24 @@
 -- not through effective_store_settings. The defaults keep what Counter did before.
 --   print_takeaway_receipt  the receipt Counter prints with the payment that clears a takeaway order
 --   print_shift_sales       the sales section (orders, sales, discounts, per method) of the shift report
+--   print_table_checker     a Table Checker (lines without prices) with a table order's kitchen tickets
+--   print_sold_out          a short notice when staff mark a dish sold out or available again
 ALTER TABLE merchant_settings
   ADD COLUMN print_takeaway_receipt boolean NOT NULL DEFAULT true,
-  ADD COLUMN print_shift_sales      boolean NOT NULL DEFAULT true;
+  ADD COLUMN print_shift_sales      boolean NOT NULL DEFAULT true,
+  ADD COLUMN print_table_checker    boolean NOT NULL DEFAULT false,
+  ADD COLUMN print_sold_out         boolean NOT NULL DEFAULT false;
 
 ALTER TABLE store_settings
   ADD COLUMN print_takeaway_receipt boolean,
-  ADD COLUMN print_shift_sales      boolean;
+  ADD COLUMN print_shift_sales      boolean,
+  ADD COLUMN print_table_checker    boolean,
+  ADD COLUMN print_sold_out         boolean;
+
+-- The two new papers. The list only grows, so the previous app version's jobs still fit.
+ALTER TABLE print_jobs DROP CONSTRAINT print_jobs_type_check;
+ALTER TABLE print_jobs ADD CONSTRAINT print_jobs_type_check
+  CHECK (type IN ('receipt', 'kitchen_ticket', 'bill', 'table_qr', 'shift_report', 'void_ticket', 'table_checker', 'availability_notice'));
 
 ---------------------------------------------------------------- 2. Payment-method order per channel
 -- Method codes in the order Servana Order shows them on this channel. Null keeps the default order

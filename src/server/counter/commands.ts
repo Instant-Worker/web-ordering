@@ -296,7 +296,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     run: printKitchenTickets,
   }),
   "print.document": define(object({
-      kind: oneOf(["receipt", "bill", "table_qr", "shift_report"] as const),
+      kind: oneOf(["receipt", "bill", "table_qr", "shift_report", "table_checker"] as const),
       orderId: optional(uuid),
       tableSessionId: optional(uuid),
       tableId: optional(uuid),

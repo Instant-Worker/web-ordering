@@ -1204,10 +1204,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const receiptJobs = (orderId: string) => db.selectFrom("print_jobs").select("id").where("order_id", "=", orderId).where("type", "=", "receipt").execute();
 
       // The merchant default (on) reaches Counter until the store sets its own value.
-      expect(data(await as("GET", "store-config")).printing).toEqual({ takeawayReceipt: true, shiftSalesInfo: true });
+      expect(data(await as("GET", "store-config")).printing).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
       await setPrinting({ print_takeaway_receipt: false, print_shift_sales: false });
       try {
-        expect(data(await as("GET", "store-config")).printing).toEqual({ takeawayReceipt: false, shiftSalesInfo: false });
+        expect(data(await as("GET", "store-config")).printing).toEqual({ takeawayReceipt: false, shiftSalesInfo: false, tableChecker: false, soldOutNotice: false });
 
         const takeaway = randomUUID();
         const order = data(await as("POST", "orders", { body: { id: takeaway, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } })).order;
@@ -1233,6 +1233,85 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         expect(data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document.salesInfo).toBe(true);
       } finally {
         await setPrinting({ print_takeaway_receipt: null, print_shift_sales: null });
+      }
+    });
+
+    it("prints one Table Checker per table order and a notice when a dish sells out, only when Studio says so (#122)", async () => {
+      const setPrinting = (values: { print_table_checker: boolean | null; print_sold_out: boolean | null }) =>
+        db.insertInto("store_settings").values({ store_id: STORE, ...values }).onConflict((oc) => oc.column("store_id").doUpdateSet(values)).execute();
+      const checkers = (orderId: string) =>
+        db.selectFrom("print_jobs").select(["is_reprint"]).where("order_id", "=", orderId).where("type", "=", "table_checker").orderBy("created_at").execute();
+      const notices = () => db.selectFrom("print_jobs").select("id").where("store_id", "=", STORE).where("type", "=", "availability_notice").execute();
+      const types = (jobs: { type: string }[]) => jobs.map((j) => j.type);
+      const session = randomUUID();
+      data(await as("POST", "table-sessions", { body: { id: session, tableId: table["3"] } }));
+      const orders: string[] = [];
+      const order = async (body: Record<string, unknown>) => {
+        const id = randomUUID();
+        orders.push(id);
+        return { id, ...data(await as("POST", "orders", { body: { id, ...body } })) };
+      };
+
+      // Off by default: existing stores print what they printed before.
+      expect(data(await as("GET", "store-config")).printing).toMatchObject({ tableChecker: false, soldOutNotice: false });
+      const before = await order({ channel: "dine_in", tableSessionId: session, items: [plain("Rice", 1)] });
+      expect(types(before.printJobs)).toEqual(["kitchen_ticket"]);
+      expect(await checkers(before.id)).toHaveLength(0);
+      expect(data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false } })).printJobs).toEqual([]);
+      data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: true } }));
+      expect(await notices()).toHaveLength(0);
+
+      await setPrinting({ print_table_checker: true, print_sold_out: true });
+      try {
+        const round = await order({ channel: "dine_in", tableSessionId: session, items: [plain("Rice", 2)], notes: "Tanpa sambal" });
+        const checker = round.printJobs.find((j: { type: string }) => j.type === "table_checker");
+        expect(checker.printer.name).toBe("Struk");
+        expect(checker.document).toEqual({
+          kind: "table_checker",
+          reprint: false,
+          orderNo: round.order.orderNo,
+          queueNumber: round.order.queueNumber,
+          tableCode: "3",
+          customerName: null,
+          placedAt: expect.any(String),
+          orderNote: "Tanpa sambal",
+          items: [{ qty: 2, name: "Rice", note: null, options: [] }],
+        });
+        // Sent to the kitchen again: nothing new prints, and the order keeps its one checker.
+        expect(data(await as("POST", `orders/${round.id}/print-kitchen`, { body: {} })).jobs).toEqual([]);
+        expect(await checkers(round.id)).toEqual([{ is_reprint: false }]);
+        // A person can print it again from the Orders screen.
+        const reprint = data(await as("POST", "print-jobs", { body: { kind: "table_checker", orderId: round.id, reprint: true } }));
+        expect(reprint.document).toMatchObject({ kind: "table_checker", reprint: true, tableCode: "3" });
+        expect(await checkers(round.id)).toEqual([{ is_reprint: false }, { is_reprint: true }]);
+        // A takeaway order has no table.
+        const takeaway = await order({ channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false });
+        expect((await as("POST", "print-jobs", { body: { kind: "table_checker", orderId: takeaway.id } })).body.error?.details).toMatchObject({ reason: "no_table" });
+
+        // Sold out: a notice for each kitchen printer, then nothing while it stays sold out.
+        const soldOut = data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false } }));
+        expect(soldOut.printJobs.map((j: { printer: { name: string } }) => j.printer.name).sort()).toEqual(["Bar", "Dapur"]);
+        expect(soldOut.printJobs[0].document).toEqual({
+          kind: "availability_notice",
+          available: false,
+          dishName: "Rice",
+          storeName: "Nostro Cafe Tebet",
+          channels: null,
+          changedAt: late.toISOString(),
+          changedBy: "Budi Supervisor",
+          via: "counter",
+        });
+        expect(data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false } })).printJobs).toEqual([]);
+        // Back on one channel only: the notice names it.
+        const takeawayBack = data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: true, channels: ["takeaway"] } }));
+        expect(takeawayBack.printJobs[0].document).toMatchObject({ available: true, channels: ["takeaway"] });
+        const allBack = data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: true } }));
+        expect(allBack.printJobs.map((j: { document: { channels: string[] | null } }) => j.document.channels)).toEqual([["dine_in"], ["dine_in"]]);
+        expect(await notices()).toHaveLength(6);
+      } finally {
+        await setPrinting({ print_table_checker: null, print_sold_out: null });
+        for (const id of orders) await as("POST", `orders/${id}/cancel`, { body: { reason: "Tes cetak" } });
+        data(await as("POST", `table-sessions/${session}/close`, { body: {} }));
       }
     });
 

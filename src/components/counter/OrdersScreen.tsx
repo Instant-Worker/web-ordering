@@ -194,6 +194,16 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
               <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={() => run("Tiket dapur dikirim ulang.", () => client.send("POST", `orders/${order.id}/print-kitchen`, { reprint: true }))}>
                 Cetak ulang dapur
               </button>
+              {order.table && snapshot?.config?.printing?.tableChecker ? (
+                <button
+                  type="button"
+                  className="c-btn c-btn-ghost"
+                  disabled={busy}
+                  onClick={() => run("Table Checker dikirim ke printer.", () => client.send("POST", "print-jobs", { kind: "table_checker", orderId: order.id, reprint: true }))}
+                >
+                  Cetak ulang Table Checker
+                </button>
+              ) : null}
               {order.paidTotal > 0 && !order.tableSessionId ? (
                 <button
                   type="button"
