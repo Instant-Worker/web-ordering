@@ -228,6 +228,10 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-041: Guest feedback after an order, keyed by the status link
+
+**Status:** accepted (2026-10-06, issue #105). Once an order is `completed`, its status page asks the guest for a rating from 1 to 5 and an optional comment of up to 500 characters, once per order (`order_feedback`, migration `0031`, unique `order_id`). The order id in the status link is the only key, the same as for the status page: the server accepts a rating only for a web or table QR order of an active merchant whose address the link carries, and only once the order is completed. Submissions are limited per address (`guest_feedback_ip` in `rate_events`). A rating of 4 or 5 shows the merchant's public review link after sending, when one is set; a rating of 1 to 3 asks what went wrong and, if the guest wants, a WhatsApp number or email for the store to follow up, stored only when given and only with such a rating (a check constraint holds this too). The switch and the link are merchant-wide (`merchant_feedback_settings`; no row means on, no link), and the link must be `https://`. Feedback is an ordering table, not a CRM one, because it belongs to an order and must not depend on the guest being a member; Studio shows it as a tab of the customer pages under `crm.read`, scoped to a limited staff member's stores like the rest of CRM (ADR-019), and changing the settings needs `crm.write` over all stores. Studio has no order page yet, so an order number opens the guest's status page for that order. Sending review requests by WhatsApp or email is not part of this.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
