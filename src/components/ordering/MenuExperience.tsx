@@ -15,6 +15,7 @@ import { DishAddControl, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { useMotionRouter } from "./RouteTransition";
+import { TableServicePanel } from "./TableService";
 
 function useMotionAllowed() {
   const [allowed, setAllowed] = useState(false);
@@ -99,6 +100,7 @@ export function MenuExperience() {
       <div className="menu-screen">
         <MenuHeader />
         <StoreNotice />
+        <TableServicePanel />
         <div className="empty-state" role="status">
           <Search size={24} aria-hidden="true" />
           <h2>{copy.emptyMenuTitle}</h2>
@@ -116,6 +118,7 @@ export function MenuExperience() {
     <div className="menu-screen">
       <MenuHeader />
       <StoreNotice />
+      <TableServicePanel />
 
       <div className="menu-sticky">
         <label className="search-field">
