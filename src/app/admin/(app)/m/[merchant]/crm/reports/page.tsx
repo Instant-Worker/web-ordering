@@ -1,0 +1,261 @@
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { canSeeFullContact, fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
+import { loadStoreNames } from "@/server/crm-bridge";
+import { reportContact } from "@/server/crm/contact";
+import { crmDb } from "@/server/crm/db";
+import {
+  listMemberReport,
+  memberFilterParams,
+  parseMemberFilters,
+  parsePage,
+  wantsFullContact,
+  type MemberFilters,
+  type MemberSort,
+} from "@/server/crm/member-report";
+import { listTiers } from "@/server/crm/program";
+import { storesInScope } from "@/server/crm/scope";
+import { getDb } from "@/server/db/client";
+import { ExportLink, ReportPager, ReportSwitch } from "../_ui/ReportParts";
+import { avatarColor, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
+
+export const metadata = { title: "Laporan member · Servana Studio" };
+
+const PAGE_SIZE = 25;
+
+const SORT_LABELS: Record<MemberSort, string> = {
+  last_visit: "Terakhir order",
+  name: "Nama",
+  tier: "Tier",
+  points: "Poin",
+  spend: "Total belanja",
+  visits: "Kunjungan",
+  joined: "Bergabung",
+};
+
+export default async function MemberReportPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { merchant: slug } = await params;
+  const query = await searchParams;
+  const { access, storeScope } = await requireCrmAccess(slug);
+  const crm = crmDb(getDb());
+  const filters = parseMemberFilters(query);
+  const page = parsePage(query);
+  const mayShowContact = canSeeFullContact(access);
+  const fullContact = fullContactAllowed(access, wantsFullContact(query));
+  const [tiers, storeNames, result] = await Promise.all([
+    listTiers(crm, access.merchantId),
+    loadStoreNames(getDb(), access.merchantId),
+    listMemberReport(crm, access.merchantId, filters, { scope: storeScope, page, pageSize: PAGE_SIZE }),
+  ]);
+  const stores = [...storesInScope(storeNames.keys(), storeScope)].map((id) => ({ id, name: storeNames.get(id) ?? "" }));
+
+  const crmBase = `/admin/m/${slug}/crm`;
+  const base = `${crmBase}/reports`;
+  const href = (next: MemberFilters, nextPage = 1) => {
+    const p = memberFilterParams(next);
+    if (fullContact) p.set("contact", "full");
+    if (nextPage > 1) p.set("page", String(nextPage));
+    const qs = p.toString();
+    return qs ? `${base}?${qs}` : base;
+  };
+  const exportParams = memberFilterParams(filters);
+  exportParams.set("report", "members");
+  if (fullContact) exportParams.set("contact", "full");
+  const moreOpen = Boolean(filters.joinedFrom || filters.joinedTo || filters.pointsMin !== undefined || filters.pointsMax !== undefined || filters.spendMin !== undefined || filters.spendMax !== undefined);
+  const filtered = Boolean(filters.search || filters.tierId || filters.storeId || moreOpen);
+  const now = new Date();
+
+  /** A column header that sorts by its column; a second click flips the direction. */
+  const sortHeader = (key: MemberSort, className?: string) => {
+    const active = filters.sort === key;
+    const dir = active ? (filters.dir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc";
+    return (
+      <th scope="col" className={className} aria-sort={active ? (filters.dir === "asc" ? "ascending" : "descending") : undefined}>
+        <Link href={href({ ...filters, sort: key, dir })} className="crm-sort" data-active={active || undefined}>
+          {SORT_LABELS[key]}
+          <span aria-hidden="true">{active ? (filters.dir === "asc" ? "↑" : "↓") : "↕"}</span>
+        </Link>
+      </th>
+    );
+  };
+
+  return (
+    <>
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Laporan member</h1>
+          <p className="admin-muted">
+            {formatNumber(result.total)} member{filtered ? " cocok dengan filter" : ""}. {fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
+            {storeScope && " Hanya member yang pernah order di toko yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua toko."}
+          </p>
+        </div>
+        <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />
+      </header>
+
+      <ReportSwitch base={crmBase} current="members" />
+
+      {/* Keyed by the filters: a sort header or pager link re-renders this page without remounting it,
+          and the fields would otherwise keep the values they had before. */}
+      <form key={href(filters)} className="crm-card crm-report-filters crm-rise" style={{ "--i": 1 } as CSSProperties} action={base} aria-label="Filter laporan member">
+        <div className="crm-toolbar">
+          <label className="crm-search">
+            Cari
+            <input type="search" name="q" defaultValue={filters.search ?? ""} placeholder="Nama, nomor HP, atau email" maxLength={80} />
+          </label>
+          <label>
+            Tier
+            <select name="tier" defaultValue={filters.tierId ?? ""}>
+              <option value="">Semua tier</option>
+              {tiers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {stores.length > 1 && (
+            <label>
+              Toko pertama order
+              <select name="store" defaultValue={filters.storeId ?? ""}>
+                <option value="">Semua toko</option>
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            Urutkan
+            <select name="sort" defaultValue={filters.sort}>
+              {(Object.keys(SORT_LABELS) as MemberSort[]).map((key) => (
+                <option key={key} value={key}>
+                  {SORT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Arah
+            <select name="dir" defaultValue={filters.dir}>
+              <option value="desc">Terbesar / terbaru dulu</option>
+              <option value="asc">Terkecil / terlama dulu</option>
+            </select>
+          </label>
+        </div>
+
+        <details className="crm-details" open={moreOpen}>
+          <summary>Filter lainnya: tanggal bergabung, poin, belanja</summary>
+          <div className="crm-details-body crm-range-fields">
+            <fieldset>
+              <legend>Tanggal bergabung</legend>
+              <div className="crm-range">
+                <input type="date" name="joined_from" defaultValue={filters.joinedFrom ?? ""} aria-label="Bergabung dari tanggal" />
+                <span aria-hidden="true">–</span>
+                <input type="date" name="joined_to" defaultValue={filters.joinedTo ?? ""} aria-label="Bergabung sampai tanggal" />
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Saldo poin</legend>
+              <div className="crm-range">
+                <input type="number" name="points_min" min={0} step={1} inputMode="numeric" defaultValue={filters.pointsMin ?? ""} placeholder="Min" aria-label="Poin paling sedikit" />
+                <span aria-hidden="true">–</span>
+                <input type="number" name="points_max" min={0} step={1} inputMode="numeric" defaultValue={filters.pointsMax ?? ""} placeholder="Maks" aria-label="Poin paling banyak" />
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Total belanja (Rp)</legend>
+              <div className="crm-range">
+                <input type="number" name="spend_min" min={0} step={1000} inputMode="numeric" defaultValue={filters.spendMin ?? ""} placeholder="Min" aria-label="Total belanja paling sedikit, rupiah" />
+                <span aria-hidden="true">–</span>
+                <input type="number" name="spend_max" min={0} step={1000} inputMode="numeric" defaultValue={filters.spendMax ?? ""} placeholder="Maks" aria-label="Total belanja paling banyak, rupiah" />
+              </div>
+            </fieldset>
+          </div>
+        </details>
+
+        <div className="crm-report-actions">
+          <button type="submit" className="admin-button">
+            Terapkan
+          </button>
+          {/* Back to the default view: no filters, default order, contact masked again. */}
+          {(filtered || fullContact) && <Link href={base}>Hapus filter</Link>}
+          {mayShowContact && (
+            <label className="crm-check">
+              <input type="checkbox" name="contact" value="full" defaultChecked={fullContact} />
+              Tampilkan kontak lengkap
+            </label>
+          )}
+        </div>
+      </form>
+
+      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar member">
+        {result.items.length === 0 ? (
+          <div className="crm-empty">
+            <strong>{filtered ? "Tidak ada member yang cocok" : "Belum ada member"}</strong>
+            <span>{filtered ? "Longgarkan filter, atau hapus filter untuk melihat semua member." : "Member muncul di sini setelah order pertama dengan nomor HP atau email."}</span>
+          </div>
+        ) : (
+          <div className="crm-table-scroll">
+            <table className="crm-table">
+              <thead>
+                <tr>
+                  {sortHeader("name")}
+                  {sortHeader("tier", "crm-hide-sm")}
+                  {sortHeader("points", "crm-num")}
+                  {sortHeader("spend", "crm-num")}
+                  {sortHeader("visits", "crm-num crm-hide-sm")}
+                  {sortHeader("last_visit", "crm-hide-sm")}
+                </tr>
+              </thead>
+              <tbody>
+                {result.items.map((m, i) => (
+                  <tr key={m.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
+                    <td>
+                      <Link href={`${crmBase}/customers/${m.id}`} className="crm-person">
+                        <span className="crm-avatar" style={{ "--avatar": avatarColor(m.id) } as CSSProperties} aria-hidden="true">
+                          {initials(m.name)}
+                        </span>
+                        <span>
+                          <strong>{m.name ?? "Tanpa nama"}</strong>
+                          <small className="crm-nowrap">{reportContact(m.phone, m.email, fullContact)}</small>
+                        </span>
+                      </Link>
+                    </td>
+                    <td className="crm-hide-sm">
+                      {m.tierName && (
+                        <span className="crm-chip" style={{ "--chip": m.tierColor ?? undefined } as CSSProperties}>
+                          {m.tierName}
+                        </span>
+                      )}
+                    </td>
+                    <td className="crm-num">
+                      <Link href={`${crmBase}/reports/points?member=${m.id}${fullContact ? "&contact=full" : ""}`} aria-label={`${formatNumber(m.pointsBalance)} poin, lihat transaksi poin ${m.name ?? "member ini"}`}>
+                        {formatNumber(m.pointsBalance)}
+                      </Link>
+                    </td>
+                    <td className="crm-num">{formatIdr(m.totalSpent)}</td>
+                    <td className="crm-num crm-hide-sm">{formatNumber(m.visits)}</td>
+                    <td className="crm-hide-sm">
+                      <span title={formatAgo(m.lastVisitAt, now)}>{formatDate(m.lastVisitAt)}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <ReportPager page={result.page} total={result.total} pageSize={result.pageSize} link={(p) => href(filters, p)} />
+    </>
+  );
+}
