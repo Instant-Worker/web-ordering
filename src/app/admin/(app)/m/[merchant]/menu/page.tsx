@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarClock, ImageUp, Plus } from "lucide-react";
+import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
@@ -97,6 +97,12 @@ export default async function MenuPage({
           className="admin-button admin-button-quiet"
         >
           <CalendarClock size={16} aria-hidden="true" /> Unggulan &amp; jadwal
+        </Link>
+        <Link
+          href={`/admin/m/${slug}/menu/tags`}
+          className="admin-button admin-button-quiet"
+        >
+          <Tags size={16} aria-hidden="true" /> Label dish
         </Link>
         {canWrite && (
           <Link

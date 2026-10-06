@@ -35,6 +35,7 @@ import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { saveScheduleAction } from "../highlights/actions";
+import { DishTagsPanel } from "../tags/DishTagsPanel";
 import {
   addOptionAction,
   addSuggestedGroupAction,
@@ -925,6 +926,16 @@ export default async function DishPage({
           </fieldset>
         </ActionForm>
       </section>
+
+      {dish.kind === "item" && (
+        <DishTagsPanel
+          slug={slug}
+          merchantId={access.merchantId}
+          dishId={dish.id}
+          dishName={dish.name}
+          canWrite={permissions.canWrite}
+        />
+      )}
 
       <Photos
         slug={slug}

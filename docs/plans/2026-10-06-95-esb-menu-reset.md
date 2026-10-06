@@ -19,14 +19,14 @@ The owner asked to empty production and recreate it with a platform admin, a Nos
 ## Units
 
 1. **Seed data**: `db/seeds/nostro-esb.json`, one dish per line.
-2. **Job**: `src/server/seed/esb-menu.ts` (check, dump, reset and seed, copy photos) and `scripts/esb-menu-reset.mts`. The script backs up every table to object storage and reads it back before deleting anything; it refuses to run without `ESB_RESET_CONFIRM=reset-servana` and `ESB_RESET_PASSWORD`. Test: `tests/esb-menu-seed.test.ts`.
+2. **Job**: `src/server/seed/esb-menu.ts` (check, dump, reset and seed, copy photos) and `scripts/esb-menu-reset.mts`. The script backs up every table to object storage in one repeatable-read snapshot (`bytea` kept as hex), reads it back and checks every table and row count before deleting anything, and the wipe refuses a table the backup does not hold; it refuses to run without `ESB_RESET_CONFIRM=reset-servana` and `ESB_RESET_PASSWORD`. Test: `tests/esb-menu-seed.test.ts`.
 3. **Image**: `npm run jobs:build` bundles the script with esbuild to `jobs/esb-menu-reset.mjs`; the Dockerfile copies it into the runner.
 
 ## Definition of Done
 
 - [ ] The seed check rejects fractional prices, unknown stores and dangling category entries.
 - [ ] After the reset only Nostro exists, reference rows are unchanged, the five logins work with the given password and each store login is limited to its store.
-- [ ] Each store sells only its own ESB dishes at its own prices.
+- [ ] Each store sells only its own ESB dishes at its own prices; a dish ESB shows sold out at a store is unavailable there.
 - [ ] Photos and store banners are copied to storage; a failed photo is reported.
 
 ## Verification
@@ -41,3 +41,7 @@ After merge and deploy, a temporary Coolify scheduled task on the app runs
 ## Plan review
 
 Checked that the wipe keeps the migrations' reference rows (test), that a missing backup stops the job before any delete, and that the password never enters the repo.
+
+## Review follow-up (2026-10-06)
+
+Hermes' review of #96 found that ESB's sold-out flags were dropped (26 of 28 pairs sat at the base price and got no row), that `bytea` did not survive the JSON backup, and that the dump and the wipe listed tables separately with no snapshot. All three are fixed and pinned in `tests/esb-menu-seed.test.ts`.

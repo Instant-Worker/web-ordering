@@ -57,6 +57,24 @@ function toProgram(row: ProgramRow): Program {
   };
 }
 
+/** The programme the table's column defaults create (db/migrations/0020_crm.sql); a test keeps the two equal. */
+export const DEFAULT_PROGRAM: Readonly<Omit<Program, "merchantId">> = {
+  isActive: true,
+  spendPerPoint: 10_000,
+  pointValue: 100,
+  pointsExpiryMonths: 12,
+  minRedeemPoints: 100,
+  maxRedeemPercent: 50,
+  redeemRequiresVerified: true,
+  tierWindowMonths: 12,
+};
+
+/** The merchant's programme, or null before CRM first needed one. Never writes, so pages can read it. */
+export async function readProgram(db: CrmConn, merchantId: string): Promise<Program | null> {
+  const row = await db.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).executeTakeFirst();
+  return row ? toProgram(row) : null;
+}
+
 /**
  * The merchant's programme, created with defaults and three tiers the first time CRM needs it, so a
  * new merchant's first order already earns points.

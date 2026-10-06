@@ -320,6 +320,70 @@ export function OrderProvider({
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
 }
 
+const noop = () => {};
+const PREVIEW_ORDER_REFUSED: OrderResult<PlacedOrder> = { ok: false, error: { code: "other", message: "Pratinjau tidak mengirim pesanan." } };
+
+/**
+ * Serves the guest components to Servana Studio's previews without a guest session: no cart in
+ * storage, no telemetry, nothing sent. The preview owns the language and service mode, so the real
+ * language toggle and service chip still work inside it.
+ */
+export function OrderPreviewProvider({
+  tenant,
+  menu,
+  entry,
+  ordering,
+  locale,
+  onLocaleChange,
+  serviceMode,
+  onServiceModeChange,
+  children,
+}: {
+  tenant: TenantConfig;
+  menu: MenuSnapshot;
+  entry: OrderEntry;
+  ordering: OrderingAvailability;
+  locale: Locale;
+  onLocaleChange: (locale: Locale) => void;
+  serviceMode: ServiceMode | null;
+  onServiceModeChange: (serviceMode: ServiceMode) => void;
+  children: ReactNode;
+}) {
+  const value = useMemo<OrderContextValue>(
+    () => ({
+      tenant,
+      menu,
+      entry,
+      orderingBlock: orderingBlock(ordering),
+      locale,
+      copy: getOrderingCopy(locale),
+      setLocale: onLocaleChange,
+      cart: { tenantId: tenant.id, serviceMode, lines: [] },
+      setServiceMode: onServiceModeChange,
+      addCartLine: noop,
+      quickAdd: noop,
+      quickRemove: noop,
+      lastAddedMenuItemId: null,
+      clearLastAdded: noop,
+      updateLineQuantity: noop,
+      removeLine: noop,
+      toastMessage: null,
+      showToast: noop,
+      dismissToast: noop,
+      demoOrder: null,
+      completeDemoPayment: () => null,
+      clearDemoOrder: noop,
+      placedOrder: null,
+      placeOrder: async () => PREVIEW_ORDER_REFUSED,
+      clearPlacedOrder: noop,
+      clearCart: noop,
+      restartCheckout: noop,
+    }),
+    [tenant, menu, entry, ordering, locale, onLocaleChange, serviceMode, onServiceModeChange],
+  );
+  return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
+}
+
 export function useOrder() {
   const value = useContext(OrderContext);
 

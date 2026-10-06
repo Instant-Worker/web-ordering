@@ -1,6 +1,6 @@
 import { sql, type SqlBool } from "kysely";
 import { toInt, type CrmConn } from "./db";
-import { ensureProgram, listTiers } from "./program";
+import { listTiers, readProgram } from "./program";
 import type { StoreScope } from "./scope";
 
 export interface CrmOverview {
@@ -14,7 +14,7 @@ export interface CrmOverview {
   memberRevenueShare: number;
   memberRevenue: number;
   averageMemberOrder: number;
-  points: { earned: number; redeemed: number; expired: number; outstanding: number; outstandingValue: number };
+  points: { earned: number; redeemed: number; expired: number; outstanding: number; outstandingValue: number | null };
   tiers: { id: string; name: string; color: string; members: number }[];
   /** Orders identified to a member, per ordering source. */
   identification: { source: string; orders: number; identified: number }[];
@@ -28,7 +28,8 @@ export interface CrmOverview {
  * are those members' points.
  */
 export async function crmOverview(db: CrmConn, merchantId: string, from: Date, to: Date, scope: StoreScope = null): Promise<CrmOverview> {
-  const program = await ensureProgram(db, merchantId);
+  // Read-only: a merchant whose CRM has not started yet has no programme row, and this page does not create one.
+  const program = await readProgram(db, merchantId);
   const stores = scope ? [...scope] : null;
   /** The customer in `column` ordered at a store in scope. */
   const memberInScope = (column: string) =>
@@ -147,7 +148,7 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       redeemed: Math.max(0, toInt(points.redeemed)),
       expired: toInt(points.expired),
       outstanding: outstandingPoints,
-      outstandingValue: outstandingPoints * program.pointValue,
+      outstandingValue: program ? outstandingPoints * program.pointValue : null,
     },
     tiers: tiers.map((t) => ({
       id: t.id,

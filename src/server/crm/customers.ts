@@ -3,7 +3,7 @@ import { normalizeEmail, normalizePhone } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { ensureProgram, reevaluateTiers, windowStart } from "./program";
-import { customerInScope, type StoreScope } from "./scope";
+import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
 export interface ContactInput {
   phone?: string | null;
@@ -247,6 +247,35 @@ export interface CustomerListQuery {
   scope?: StoreScope;
 }
 
+/**
+ * Customer `c` matches what staff typed: part of the name, phone or email, or the phone number in
+ * any form (0812…, +62 812…, digits without the leading 0). Null for an empty search.
+ */
+export function customerSearch(raw: string | null | undefined) {
+  const search = raw?.trim();
+  if (!search) return null;
+  const phone = normalizePhone(search);
+  const like = `%${search.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  return (eb: CustomerEb) =>
+    eb.or([
+      eb(sql`lower(c.full_name)`, "like", like),
+      eb.exists(
+        eb
+          .selectFrom("crm_identities as i")
+          .select("i.id")
+          .whereRef("i.customer_id", "=", "c.id")
+          .where((inner) =>
+            inner.or([
+              inner("i.value", "like", like),
+              ...(phone ? [inner("i.value", "=", phone)] : []),
+              // Digits typed without the country code still find the number.
+              ...(/^\d{4,}$/.test(search) ? [inner("i.value", "like", `%${search.replace(/^0/, "")}%`)] : []),
+            ]),
+          ),
+      ),
+    ]);
+}
+
 export async function listCustomers(
   db: CrmConn,
   merchantId: string,
@@ -261,30 +290,8 @@ export async function listCustomers(
     .where("c.status", "=", "active")
     .where(customerInScope(query.scope ?? null));
   if (query.tierId) base = base.where("c.tier_id", "=", query.tierId);
-  const search = query.search?.trim();
-  if (search) {
-    const phone = normalizePhone(search);
-    const like = `%${search.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-    base = base.where((eb) =>
-      eb.or([
-        eb(sql`lower(c.full_name)`, "like", like),
-        eb.exists(
-          eb
-            .selectFrom("crm_identities as i")
-            .select("i.id")
-            .whereRef("i.customer_id", "=", "c.id")
-            .where((inner) =>
-              inner.or([
-                inner("i.value", "like", like),
-                ...(phone ? [inner("i.value", "=", phone)] : []),
-                // Digits typed without the country code still find the number.
-                ...(/^\d{4,}$/.test(search) ? [inner("i.value", "like", `%${search.replace(/^0/, "")}%`)] : []),
-              ]),
-            ),
-        ),
-      ]),
-    );
-  }
+  const search = customerSearch(query.search);
+  if (search) base = base.where(search);
   const totalRow = await base.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow();
   const order =
     query.sort === "spend"
