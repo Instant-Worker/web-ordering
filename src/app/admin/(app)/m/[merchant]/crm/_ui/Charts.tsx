@@ -71,6 +71,60 @@ export function DailyChart({ data }: { data: DailyPoint[] }) {
   );
 }
 
+/**
+ * One bar per point, growing from the baseline left to right like `DailyChart`. Each bar names its
+ * point and value on hover; `axis` labels every n-th point so the axis stays readable at phone width.
+ */
+export function BarChart({
+  data,
+  label,
+  axisEvery = Math.max(1, Math.ceil(data.length / 7)),
+}: {
+  data: { key: string; axis: string; value: number; title: string }[];
+  label: string;
+  axisEvery?: number;
+}) {
+  const width = 640;
+  const height = 180;
+  const pad = { top: 12, right: 8, bottom: 22, left: 8 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const max = Math.max(1, ...data.map((d) => d.value));
+  const step = innerW / Math.max(1, data.length);
+  const barW = Math.max(2, Math.min(56, step * 0.62));
+  return (
+    <svg className="crm-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
+      {[0.25, 0.5, 0.75].map((f) => (
+        <line key={f} className="grid" x1={pad.left} x2={width - pad.right} y1={pad.top + innerH * f} y2={pad.top + innerH * f} />
+      ))}
+      {data.map((d, i) => {
+        const h = (d.value / max) * innerH;
+        return (
+          <rect
+            key={d.key}
+            className="bar"
+            style={{ "--i": i } as CSSProperties}
+            x={pad.left + i * step + (step - barW) / 2}
+            y={pad.top + innerH - h}
+            width={barW}
+            height={Math.max(h, d.value ? 1 : 0)}
+            rx={Math.min(3, barW / 2)}
+          >
+            <title>{d.title}</title>
+          </rect>
+        );
+      })}
+      {data.map((d, i) =>
+        i % axisEvery === 0 ? (
+          <text key={d.key} className="axis" x={pad.left + i * step + step / 2} y={height - 6} textAnchor="middle">
+            {d.axis}
+          </text>
+        ) : null,
+      )}
+    </svg>
+  );
+}
+
 /** One horizontal bar per row, filled to its share of the largest. */
 export function Meters({ rows }: { rows: { label: string; value: number; display: string; color?: string }[] }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
