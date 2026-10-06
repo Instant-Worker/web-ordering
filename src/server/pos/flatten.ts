@@ -25,6 +25,8 @@ export interface MenuDishNode {
   id: string;
   name: string;
   basePrice: number;
+  /** An open-price dish's range; null or absent for a fixed price. */
+  openPrice?: { min: number; max: number } | null;
   groups: MenuGroupNode[];
 }
 
@@ -111,7 +113,14 @@ export function flattenMenu(dishes: MenuDishNode[], mappings: PosMappings): Flat
       for (const option of group.options) addDeeperGroups(option.dish, option.dish.name);
     }
 
-    return { ref: dish.id, code: codeOf("dish", dish.id, dish.name), name: dish.name, price: dish.basePrice, groups };
+    return {
+      ref: dish.id,
+      code: codeOf("dish", dish.id, dish.name),
+      name: dish.name,
+      price: dish.basePrice,
+      openPrice: dish.openPrice ?? null,
+      groups,
+    };
   });
 
   if (missing.size > 0) throw new PosMappingError([...missing]);

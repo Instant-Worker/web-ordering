@@ -88,6 +88,8 @@ export function toEsbMenu(menu: PosMenuPush) {
       menuCode: item.code,
       name: item.name,
       price: item.price,
+      // ASSUMPTION: field names for an open-price menu, where the cashier types the price at the till.
+      ...(item.openPrice ? { openPrice: true, minPrice: item.openPrice.min, maxPrice: item.openPrice.max } : {}),
       extraGroups: item.groups.map((group) => ({
         name: group.name,
         min: group.minSelect,
