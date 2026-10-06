@@ -96,10 +96,17 @@ export async function isFlagEnabled(flag: FeatureFlag, actor: Actor): Promise<bo
   const key = JSON.stringify([flag, actor.distinctId, groups]);
   const cached = flagCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+  // The DOM typing (which CI's typecheck has picked) returns a number; Node's handle has unref().
+  let timer: (ReturnType<typeof setTimeout> & { unref?: () => void }) | undefined;
   try {
     const value = await Promise.race([
       ph.getFeatureFlag(flag, actor.distinctId, { groups, disableGeoip: true }),
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), FLAG_TIMEOUT_MS).unref?.()),
+      new Promise<undefined>((resolve) => {
+        const handle = setTimeout(() => resolve(undefined), FLAG_TIMEOUT_MS) as NonNullable<typeof timer>;
+        // A slow flag call must not hold the process open.
+        handle.unref?.();
+        timer = handle;
+      }),
     ]);
     const enabled = resolveFlag(flag, value);
     // A timeout is not an answer; ask again next time rather than keeping the default for a minute.
@@ -111,6 +118,8 @@ export async function isFlagEnabled(flag: FeatureFlag, actor: Actor): Promise<bo
   } catch (error) {
     Sentry.captureException(error, { level: "warning", tags: { telemetry: "posthog_flag", flag } });
     return flagDefault(flag);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
