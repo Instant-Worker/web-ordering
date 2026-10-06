@@ -48,7 +48,7 @@ A custom mode is a store-level **order mode** on top of a base channel (`dine_in
 
 ## Rollout
 
-Migration 0026 is additive (new tables, nullable columns); the previous app version ignores them. No env var. No template exists after deploy, so nothing changes for guests until a merchant builds one. Manual step after merge: Nostro's owner creates the "Room Service" form (Nomor kamar, Nomor bed) and mode for RSPI Bintaro in Studio and prints its link. Roll back by reverting the PR; the columns stay unused.
+Migration 0026 is additive (new tables, nullable columns); the previous app version ignores them. No env var. No template exists after deploy, so nothing changes for guests until a merchant builds one. Manual step after merge: Nostro's owner creates the "Room Service" form (Nomor kamar, Nomor bed) and mode for RSPI Bintaro in Studio and prints its link. Roll back as ADR-031 says: migration 0026 stays applied and its file stays in the tree (never deploy a tree without it), and a new commit on `main` reverts the code that uses it; the new tables and columns then sit unused.
 
 ## Plan review
 
