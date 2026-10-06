@@ -203,6 +203,49 @@ export interface FeedbackFilter {
   to?: Date | null;
 }
 
+/** The filter as the page's query string carries it, already checked: what the form shows back. */
+export interface FeedbackQuery {
+  store: string;
+  rating: string;
+  from: string;
+  to: string;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The start of a Jakarta calendar day; Indonesia's western time is UTC+7 all year. */
+function wibDay(value: string | undefined): Date | null {
+  if (!value || !DAY.test(value)) return null;
+  const date = new Date(`${value}T00:00:00+07:00`);
+  // Refuses days that do not exist, such as 2026-02-31.
+  if (Number.isNaN(date.getTime()) || new Date(date.getTime() + 7 * 3_600_000).toISOString().slice(0, 10) !== value) return null;
+  return date;
+}
+
+/**
+ * Reads the Studio filter from a query string. A store outside `storeIds` (another merchant's, or
+ * one a limited staff member does not manage), a rating outside 1–5 and a malformed date are dropped.
+ * Dates are whole Jakarta days, both ends included.
+ */
+export function parseFeedbackQuery(query: Record<string, string | string[] | undefined>, storeIds: ReadonlySet<string>): { filter: FeedbackFilter; values: FeedbackQuery } {
+  const one = (name: string) => {
+    const value = query[name];
+    return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+  };
+  const store = storeIds.has(one("store")) ? one("store") : "";
+  const rating = /^[1-5]$/.test(one("rating")) ? one("rating") : "";
+  const from = wibDay(one("from"));
+  const to = wibDay(one("to"));
+  return {
+    filter: {
+      storeId: store || null,
+      rating: rating ? Number(rating) : null,
+      from,
+      to: to ? new Date(to.getTime() + 86_400_000) : null,
+    },
+    values: { store, rating, from: from ? one("from") : "", to: to ? one("to") : "" },
+  };
+}
+
 function scoped(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope, withRating: boolean) {
   let query = db.selectFrom("order_feedback as f").where("f.merchant_id", "=", merchantId);
   // Staff limited to some stores read only those stores' feedback (ADR-019).

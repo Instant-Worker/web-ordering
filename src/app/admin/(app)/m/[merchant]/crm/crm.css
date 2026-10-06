@@ -474,6 +474,65 @@
   .crm-table .crm-hide-sm {
     display: none;
   }
+
+  .feedback-table .feedback-show-sm {
+    display: block;
+  }
+
+  .feedback-table td {
+    padding: 12px 6px;
+  }
+}
+
+/* ---------------------------------------------------------------- Guest feedback (ADR-041) */
+
+.feedback-stars-text {
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.feedback-stars-text[data-tone="good"] {
+  color: var(--crm-good);
+}
+
+.feedback-stars-text[data-tone="warn"] {
+  color: var(--crm-warn);
+}
+
+.feedback-stars-text[data-tone="bad"] {
+  color: var(--crm-bad);
+}
+
+.feedback-table td {
+  vertical-align: top;
+}
+
+.feedback-comment {
+  max-width: 44ch;
+}
+
+.feedback-comment p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.feedback-comment small,
+.feedback-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+}
+
+.feedback-comment small {
+  color: var(--crm-warn);
+  font-weight: 600;
+}
+
+.feedback-show-sm {
+  display: none;
 }
 
 .crm-ring {
