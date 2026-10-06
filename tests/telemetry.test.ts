@@ -199,17 +199,25 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
     expect({ ...injected, ...releaseOption(" v2 ".trim()) }.release).toBe("v2");
   });
 
+  // The `sentry` SDK's error shapes, as its dist builds them (pinned below against the installed SDK).
+  const sentryError = (message: string) => Object.assign(new Error(message), { name: "SentryError", exitCode: 30 });
+  const apiError = (message: string, status: number, detail = "") => Object.assign(new Error(message), { name: "ApiError", status, detail });
+
   it("fails the build when Sentry refuses the upload but only warns when Sentry is unreachable", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const refused of [
-      new Error("Failed to create release: 401 Unauthorized"),
-      Object.assign(new Error("forbidden"), { status: 403 }),
+      // What a bogus token got back from sentry.io through the SDK's release call.
+      sentryError("Failed to create release: 401 Unauthorized"),
+      apiError("Chunk upload failed: 403 Forbidden", 403),
       // A status given as a string, as some fetch wrappers do.
       Object.assign(new Error("forbidden"), { status: "403" }),
-      // A token that authenticates but may not create the release, or is refused on the upload only.
-      new Error("Failed to create release: 400 Bad Request"),
+      // A token that authenticates but may not create the release.
+      sentryError("Failed to create release: 400 Bad Request"),
       Object.assign(new Error("Unprocessable"), { statusCode: 422 }),
-      new Error("Failed to upload source maps: 403 Forbidden"),
+      // Sentry answered and refused the bundle; the SDK reports it as a 500 it never received.
+      apiError("Artifact bundle assembly failed", 500, "Unknown error"),
+      // An answer the SDK could not read is not an outage, even with status 0.
+      apiError("Failed to list organizations: unexpected response format", 0),
       // Not an outage either: the SDK's own fail-hard cases stay fatal with a handler installed.
       new Error("Options were not set correctly. See output above for more details."),
       new Error("Failed to delete source maps: EACCES"),
@@ -218,15 +226,21 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
       expect(() => handleSourceMapUploadError(refused)).toThrow(refused);
     }
     const outages = [
-      new Error("Failed to create release: Network error"),
+      sentryError("Failed to create release: Network error"),
+      // The transport's no-answer errors carry status 0.
+      apiError("Failed to upload chunks: Network error", 0, "Unable to reach Sentry API. Cause: ECONNRESET"),
+      apiError("Cannot connect to Sentry at https://sentry.io", 0, "Check your network connection and SENTRY_URL configuration"),
+      apiError("TLS certificate error connecting to https://sentry.io", 0),
       new Error("fetch failed"),
       // A port after a colon is not a status.
       new Error("connect ECONNREFUSED o1.ingest.de.sentry.io:443"),
       new Error("getaddrinfo EAI_AGAIN sentry.io:443"),
-      Object.assign(new Error("Bad Gateway"), { status: 502 }),
+      apiError("Bad Gateway", 502),
       Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
-      new Error("Failed to upload source maps: 408 Request Timeout"),
-      new Error("Failed to create release: 503 Service Unavailable"),
+      apiError("Artifact bundle assembly timed out", 408),
+      sentryError("Failed to create release: 503 Service Unavailable"),
+      // A 5xx with an empty reason phrase.
+      new Error("Chunk upload failed: 503 "),
     ];
     for (const outage of outages) {
       expect(isTransientSentryError(outage)).toBe(true);
@@ -234,6 +248,22 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
     }
     expect(warn).toHaveBeenCalledTimes(outages.length);
     warn.mockRestore();
+  });
+
+  it("matches the error shapes the installed sentry SDK actually throws", async () => {
+    // If an SDK upgrade rewords these, the shapes above no longer prove anything: re-pin them.
+    const dist = await readFile(path.join(root, "node_modules/sentry/dist/index.cjs"), "utf8");
+    for (const thrown of [
+      'new be("Artifact bundle assembly failed",500,',
+      "new be(`${n}: Network error`,0,",
+      "new be(`Cannot connect to Sentry at ${df()}`,0,",
+      "new be(`TLS certificate error connecting to ${df()}`,0,",
+      'new be("Failed to list organizations: unexpected response format",0,',
+      'Mn(r,"Failed to create release")',
+      'this.name="ApiError",this.status=n,this.detail=r',
+    ]) {
+      expect(dist, thrown).toContain(thrown);
+    }
   });
 
   it("answers flags with their defaults when PostHog is off, and honours overrides in tests", async () => {

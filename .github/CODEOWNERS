@@ -27,4 +27,5 @@
 /.github/workflows/    @jamalbaharun-umk
 /Dockerfile            @jamalbaharun-umk
 /scripts/deploy-coolify.sh @jamalbaharun-umk
+/scripts/build-args.sh @jamalbaharun-umk
 /.github/CODEOWNERS    @jamalbaharun-umk

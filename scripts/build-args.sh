@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Build-argument helpers for scripts/deploy-coolify.sh, kept apart so tests/deploy-build-args.test.ts can
+# run them against a stubbed `docker`. Expects CONTAINER_FILTER to be set by the caller.
+
+running_container() { docker ps -q --filter "name=${CONTAINER_FILTER}-" | head -1; }
+
+BUILD_ARGS=() # an array, so a value with a space or a glob stays one argument (the token is a secret)
+resolve_build_args() { # resolve_build_args <required keys> [optional keys]; appends to BUILD_ARGS
+  local keys=$1 optional=${2:-} container
+  container=$(running_container)
+  if [ -z "$container" ]; then
+    echo "!! no running container for ${CONTAINER_FILTER}: cannot read the build arguments" >&2
+    echo "!! (bootstrapping a brand new app? pass them as --build-arg through BUILD_ARG_KEYS + docker build)" >&2
+    return 1
+  fi
+  local env_dump
+  env_dump=$(docker inspect "$container" --format '{{range .Config.Env}}{{println .}}{{end}}')
+  local missing=""
+  local key value
+  IFS=',' read -r -a list <<< "$keys"
+  for key in "${list[@]}"; do
+    value=$(printf '%s\n' "$env_dump" | sed -n "s|^${key}=||p" | head -1)
+    if [ -z "$value" ]; then missing="${missing} ${key}"; else BUILD_ARGS+=(--build-arg "${key}=${value}"); fi
+  done
+  if [ -n "$optional" ]; then
+    IFS=',' read -r -a list <<< "$optional"
+    for key in "${list[@]}"; do
+      value=$(printf '%s\n' "$env_dump" | sed -n "s|^${key}=||p" | head -1)
+      if [ -n "$value" ]; then BUILD_ARGS+=(--build-arg "${key}=${value}"); fi
+    done
+  fi
+  if [ -n "$missing" ]; then
+    echo "!! the running container has no value for:${missing}" >&2
+    echo "!! set them on the Coolify app and redeploy before trusting an image built from here" >&2
+    return 1
+  fi
+}
+
+build_arg_names() { # the keys in BUILD_ARGS, never their values (they include the Sentry token)
+  printf '%s\n' "${BUILD_ARGS[@]}" | sed -n 's|^\([A-Z0-9_]*\)=.*|\1|p' | tr '\n' ' '
+}

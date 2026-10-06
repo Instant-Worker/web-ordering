@@ -6,18 +6,30 @@
  * fail the build. A network error, a 5xx, a timeout or a rate limit is Sentry's outage, not ours: failing
  * on it would stop the deploy of an unrelated change, so the build warns and ships without maps for that
  * one release. Anything else fails, as it would without a handler (invalid options, a failed map delete).
+ *
+ * The build plugin talks to Sentry through the `sentry` SDK (node_modules/sentry), which fails in three
+ * shapes, each pinned against the installed SDK in tests/telemetry.test.ts:
+ * - a release call throws a SentryError whose text carries the status, "Failed to create release: 401
+ *   Unauthorized", or "...: Network error" when no answer came back;
+ * - the transport throws an ApiError with a numeric `status`, which is 0 when there was no HTTP answer
+ *   at all ("Cannot connect to Sentry at ...", "TLS certificate error"), so 0 is not a status;
+ * - a refused artifact bundle throws "Artifact bundle assembly failed" with a made-up 500: Sentry did
+ *   answer, and said no.
  */
 
-const NETWORK_FAILURE = /network error|fetch failed|socket hang up|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EHOSTUNREACH/i;
+const NETWORK_FAILURE =
+  /network error|cannot connect to sentry|tls certificate error|fetch failed|socket hang up|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EHOSTUNREACH/i;
+const REFUSED_ASSEMBLY = /assembly failed/i;
 
 function statusOf(err: { status?: unknown; statusCode?: unknown; message?: unknown }): number | undefined {
   for (const value of [err.status, err.statusCode]) {
     const code = typeof value === "string" ? Number(value) : value;
-    if (typeof code === "number" && Number.isInteger(code)) return code;
+    // 0 means no HTTP answer came back; the message says why.
+    if (typeof code === "number" && Number.isInteger(code) && code > 0) return code;
   }
-  // sentry-cli reports only text, e.g. "Failed to create release: 401 Unauthorized". The status must be
-  // followed by its reason phrase, so a port in "sentry.io:443" is never read as one.
-  const match = typeof err.message === "string" ? /:\s*([1-5]\d\d) [A-Z]/.exec(err.message) : null;
+  // A SentryError carries the status only in its text: "Failed to create release: 401 Unauthorized".
+  // A space must follow the colon, so the port in "sentry.io:443" is never read as one.
+  const match = typeof err.message === "string" ? /:\s+([1-5]\d\d)\b/.exec(err.message) : null;
   return match ? Number(match[1]) : undefined;
 }
 
@@ -25,9 +37,11 @@ function statusOf(err: { status?: unknown; statusCode?: unknown; message?: unkno
 export function isTransientSentryError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
   const fields = err as { status?: unknown; statusCode?: unknown; message?: unknown };
+  const message = typeof fields.message === "string" ? fields.message : "";
+  if (REFUSED_ASSEMBLY.test(message)) return false;
   const code = statusOf(fields);
   if (code !== undefined) return code === 408 || code === 429 || code >= 500;
-  return typeof fields.message === "string" && NETWORK_FAILURE.test(fields.message);
+  return NETWORK_FAILURE.test(message);
 }
 
 /** The build plugin's errorHandler: warn on a Sentry outage, throw on anything else. */
