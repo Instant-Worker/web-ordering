@@ -504,9 +504,9 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     await db.updateTable("dishes").set({ name_en: "Oat milk (EN)" }).where("id", "=", ids["Oat Milk"]).execute();
     await db.updateTable("categories").set({ name_en: "Food" }).where("id", "=", ids.food).execute();
     await db.updateTable("customization_groups").set({ name_en: "Milk" }).where("parent_dish_id", "=", ids["Es Kopi"]).execute();
-    // Another merchant's dish with English must never reach this merchant's menu.
-    const theirCategory = await db.insertInto("categories").values({ merchant_id: warung.id, name: "Minuman B", name_en: "Their drinks" }).returning("id").executeTakeFirstOrThrow();
-    const theirDish = await db.insertInto("dishes").values({ merchant_id: warung.id, name: "Teh B", name_en: "Their tea", base_price: 5000 }).returning("id").executeTakeFirstOrThrow();
+    // Another merchant's dish and category, named exactly like this merchant's, must never reach this menu.
+    const theirCategory = await db.insertInto("categories").values({ merchant_id: warung.id, name: "Makanan", name_en: "Food" }).returning("id").executeTakeFirstOrThrow();
+    const theirDish = await db.insertInto("dishes").values({ merchant_id: warung.id, name: "Es Kopi", name_en: "Iced Coffee", base_price: 5000 }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("category_dishes").values({ category_id: theirCategory.id, dish_id: theirDish.id }).execute();
     try {
       const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
@@ -515,7 +515,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(kopi).toMatchObject({ name: "Es Kopi", nameEn: "Iced Coffee", descriptionEn: "Cold brew." });
       expect(kopi.modifierGroups[0]).toMatchObject({ name: "Susu", nameEn: "Milk" });
       expect(menu.menuItems.find((item) => item.name === "Mie Ayam")?.nameEn).toBeUndefined();
-      expect(JSON.stringify(menu)).not.toContain("Their");
+      expect(menu.menuItems.map((item) => item.id)).not.toContain(theirDish.id);
+      expect(menu.categories.map((category) => category.id)).not.toContain(theirCategory.id);
 
       const en = localizeMenu(menu, "en");
       expect(en.categories.map((c) => c.name)).toEqual(["All", "Food"]);
@@ -527,7 +528,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(localizeMenu(menu, "id").menuItems.map((item) => item.name)).toEqual(["Croissant", "Mie Ayam", "Nasi Goreng", "Es Kopi"]);
 
       const theirs = await loadOrderPage(db, "warung-b", { kind: "table", qrToken: "other-merchant" });
-      expect(localizeMenu(theirs!.menu, "en").menuItems.map((item) => item.name)).toEqual(["Their tea"]);
+      expect(localizeMenu(theirs!.menu, "en").menuItems.map((item) => [item.id, item.name])).toEqual([[theirDish.id, "Iced Coffee"]]);
     } finally {
       await db.deleteFrom("category_dishes").where("dish_id", "=", theirDish.id).execute();
       await db.deleteFrom("dishes").where("id", "=", theirDish.id).execute();
