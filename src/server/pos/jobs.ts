@@ -201,6 +201,9 @@ async function loadSubmission(db: Kysely<DB>, orderId: string, mappings: PosMapp
     .selectFrom("order_discounts")
     .select(["promotion_id", "name", "amount", "order_item_id"])
     .where("order_id", "=", orderId)
+    // Dish promos before the bill discount, so ESB gets the same order on every retry.
+    .orderBy(sql`order_item_id is null`)
+    .orderBy("name")
     .orderBy("id")
     .execute();
   // A discount on a voided line went with it when the order was priced again.

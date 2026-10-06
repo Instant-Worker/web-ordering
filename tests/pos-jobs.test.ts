@@ -127,17 +127,20 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
   it("sends the order's promo discounts with the line each belongs to", async () => {
     const orderId = await paidOrder();
     await db.updateTable("orders").set({ discount_total: 15_000, grand_total: 110_000 }).where("id", "=", orderId).execute();
-    const promo = await db
+    const [promo, bill] = await db
       .insertInto("promotions")
-      .values({ merchant_id: ids.merchant, name: "Pizza 10rb", kind: "dish_discount", type: "amount", value: 10_000 })
+      .values([
+        { merchant_id: ids.merchant, name: "Pizza 10rb", kind: "dish_discount", type: "amount", value: 10_000 },
+        { merchant_id: ids.merchant, name: "Hemat 5rb", kind: "bill_discount", type: "amount", value: 5_000 },
+      ])
       .returning("id")
-      .executeTakeFirstOrThrow();
+      .execute();
     const pizzaLine = await db.selectFrom("order_items").select("id").where("order_id", "=", orderId).where("depth", "=", 0).executeTakeFirstOrThrow();
     await db
       .insertInto("order_discounts")
       .values([
+        { order_id: orderId, promotion_id: bill.id, name: "Hemat 5rb", amount: 5_000, order_item_id: null },
         { order_id: orderId, promotion_id: promo.id, name: "Pizza 10rb", amount: 10_000, order_item_id: pizzaLine.id },
-        { order_id: orderId, promotion_id: promo.id, name: "Hemat 5rb", amount: 5_000, order_item_id: null },
       ])
       .execute();
     const jobId = (await enqueueOrderPush(db, orderId))!;
@@ -147,7 +150,11 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
       discount: 15_000,
       grandTotal: 110_000,
       items: [{ menuCode: "P01", discount: 10_000 }],
-      promotions: [{ name: "Pizza 10rb", amount: 15_000 }],
+      // Dish promos first, then the bill discount, however the rows were stored.
+      promotions: [
+        { name: "Pizza 10rb", amount: 10_000 },
+        { name: "Hemat 5rb", amount: 5_000 },
+      ],
     });
   });
 
