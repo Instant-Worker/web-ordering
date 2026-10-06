@@ -241,7 +241,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "back_url",
     label: "Link kembali (Back URL)",
-    help: "Misalnya situs merchant. Tamu melihat tombol \"Kembali ke …\" di bagian atas halaman. Harus https://.",
+    help: "Misalnya situs merchant. Tamu melihat tombol “Kembali ke …” di bagian atas halaman. Harus https://.",
     group: "guest_page",
     kind: { type: "url", max: BACK_URL_MAX },
   },

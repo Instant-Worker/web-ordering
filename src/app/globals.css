@@ -2672,6 +2672,12 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   animation: rise-in var(--motion-slow) var(--ease-enter) both;
 }
 
+/* Without a photo the brand sits in the middle of the first screen rather than under an empty top. */
+.welcome:not(.welcome--cover) .welcome__body {
+  margin-block: auto;
+  padding-top: 24px;
+}
+
 .welcome--cover .welcome__body {
   margin-top: -52px;
   padding-top: 0;
