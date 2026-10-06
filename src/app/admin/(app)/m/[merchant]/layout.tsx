@@ -21,7 +21,7 @@ export default async function MerchantLayout({
   const base = `/admin/m/${slug}`;
   const items: StudioNavItem[] = [];
   // The home page shows the performance card to staff who may read sales; everyone else is sent on.
-  if (hasPermission(access, "report.read")) items.push({ href: base, label: "Beranda", icon: "home" });
+  if (hasPermission(access, "report.read")) items.push({ href: base, label: "Ringkasan", icon: "home" });
   items.push({ href: `${base}/setup`, label: "Mulai", icon: "setup" });
   if (hasPermission(access, "menu.read")) items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
   if (hasPermission(access, "stock.manage")) items.push({ href: `${base}/stock`, label: "Stok", icon: "stock" });

@@ -8,7 +8,7 @@ import { PerformanceCard } from "./_home/PerformanceCard";
 import "./crm/crm.css";
 import "./_home/home.css";
 
-export const metadata = { title: "Beranda · Servana Studio" };
+export const metadata = { title: "Ringkasan · Servana Studio" };
 
 /**
  * The merchant's address. Staff who may read sales (`report.read`) see how the last week went; for
@@ -31,7 +31,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     <div className="crm home">
       <header className="crm-head crm-rise">
         <div>
-          <h1>Beranda</h1>
+          <h1>Ringkasan</h1>
           <p className="admin-muted">
             Ringkasan penjualan {access.merchantName}
             {where}, dihitung sama seperti laporan penjualan dan tutup hari di Counter.

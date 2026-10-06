@@ -16,7 +16,7 @@ ESB's back office opens on "Check My Performance": how this week went against la
 
 - **Which days.** The current period is the 7 business days ending *yesterday* at the viewer's first store, the previous one the 7 before. Today is still running, so including it would show a drop every morning. The card names the range ("29 Sep - 5 Okt") and says today is not counted; "Lihat laporan" opens exactly that range.
 - **Change.** Percent change rounded half away from zero to a whole number. Previous 0 and current above 0 is "baru", both 0 is "-", never infinity. Average order value change compares exact averages (net / orders), not rounded rupiah.
-- **Who sees it.** Staff with `report.read` land on the home page (new nav entry "Beranda"). Everyone else keeps today's redirect, before any report query runs.
+- **Who sees it.** Staff with `report.read` land on the home page (new nav entry "Ringkasan"; the breadcrumbs already use "Beranda" for /admin). Everyone else keeps today's redirect, before any report query runs.
 
 ## Principles that apply
 
@@ -25,7 +25,7 @@ ESB's back office opens on "Check My Performance": how this week went against la
 ## Units
 
 1. **Performance module** (`src/server/reports/performance.ts`): `performancePeriods(today)`, `percentChange(current, previous)`, `weeklyPerformance(db, scope, stores, today)`. Exports the counted-status condition from `sales.ts` instead of copying it. `reportScopeFor()` moves scope building out of `_reports/access.ts` so the home page and the report pages share it, and a request-cached store reach removes the layout's duplicate query. Tests: `tests/report-performance.test.ts` (pure math: zero previous, both zero, negative change, half rounding, periods) and a database suite (two merchants, store-limited staff, excluded statuses, top dish by qty with a voided line, empty state, equality with `salesReport` for the same range).
-2. **Home page and card**: `page.tsx` renders the card for `report.read`, redirects otherwise; `_home/PerformanceCard.tsx` (KPIs with change chips, sparkline, top dish and channel, per-store rows each linking to the report for that store, empty state); nav entry "Beranda"; styles in `_home/home.css` with motion tokens only.
+2. **Home page and card**: `page.tsx` renders the card for `report.read`, redirects otherwise; `_home/PerformanceCard.tsx` (KPIs with change chips, sparkline, top dish and channel, per-store rows each linking to the report for that store, empty state); nav entry "Ringkasan"; styles in `_home/home.css` with motion tokens only.
 3. **Manual test**: realistic orders over 14 days in the dev database, screenshots at desktop and 390px, staff without `report.read` checked.
 
 ## Definition of Done
