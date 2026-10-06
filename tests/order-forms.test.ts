@@ -1,4 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { GuestAnswers } from "@/components/counter/GuestAnswers";
+import { formErrors } from "@/components/ordering/OrderFormFields";
+import { getOrderingCopy } from "@/lib/ordering/copy";
 import {
   FORM_LIMITS,
   FormRuleError,
@@ -138,5 +143,25 @@ describe("readFormAnswers", () => {
       { fieldId: "room", label: "Nomor kamar", value: "1205" },
     ]);
     expect(readFormAnswers(null)).toEqual([]);
+  });
+});
+
+describe("where the answers are shown", () => {
+  it("lists the answers in Counter's order detail, label then value, and nothing without answers", () => {
+    const html = renderToStaticMarkup(
+      createElement(GuestAnswers, { answers: [{ label: "Nomor kamar", value: "1205" }, { label: "Nomor bed", value: "B" }] }),
+    );
+    expect(html).toContain('aria-label="Jawaban tamu"');
+    expect(html).toContain("<dt>Nomor kamar</dt><dd>1205</dd>");
+    expect(html).toContain("<dt>Nomor bed</dt><dd>B</dd>");
+    expect(renderToStaticMarkup(createElement(GuestAnswers, { answers: [] }))).toBe("");
+    expect(renderToStaticMarkup(createElement(GuestAnswers, { answers: undefined }))).toBe("");
+  });
+
+  it("tells the guest which questions to fix before sending, in their language", () => {
+    const en = getOrderingCopy("en").formProblem;
+    expect(formErrors(fields(), { room: "12A", wing: "c" }, en)).toEqual({ room: en.number, wing: en.choice });
+    expect(formErrors(fields(), {}, getOrderingCopy("id").formProblem)).toEqual({ room: "Wajib diisi.", wing: "Wajib diisi." });
+    expect(formErrors(fields(), { room: "1205", wing: "a" }, en)).toEqual({});
   });
 });

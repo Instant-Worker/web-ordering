@@ -67,6 +67,8 @@ export function sendOrder(
     expectedGrandTotal: number;
     /** Only for an order paid online first. */
     paymentChannel?: PaymentChannel;
+    /** Answers to the channel's or order mode's form, by field id (ADR-038); the server checks them. */
+    formAnswers?: Record<string, string>;
   },
 ) {
   return post<PlacedOrder>(
@@ -79,6 +81,7 @@ export function sendOrder(
       customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
       paymentChannel: input.paymentChannel,
+      formAnswers: input.formAnswers,
     },
     (json) => json.order as PlacedOrder,
   );

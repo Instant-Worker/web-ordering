@@ -146,6 +146,8 @@ export const STUDIO_ACTIONS = [
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated",
+  // order forms and order modes (ADR-038)
+  "form_template_saved", "form_template_deleted", "order_mode_saved", "order_mode_deleted",
   // POS
   "pos_menu_push_requested",
   // devices and printers

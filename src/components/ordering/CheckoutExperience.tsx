@@ -12,6 +12,7 @@ import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
 import { LanguageToggle, StoreNotice } from "./OrderControls";
+import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -106,6 +107,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<OrderFailure | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
+  // The merchant's questions for this service mode (ADR-038); the server checks the answers again.
+  const formFields = (serviceMode && tenant.forms?.[serviceMode]) || [];
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answerErrors, setAnswerErrors] = useState<FormErrors>({});
   const signature = cartSignature(serviceMode ?? null, cart.lines);
   // Channels whose methods accept the server's total (Studio can limit a method to a range).
   const total = quote?.grandTotal ?? getCartTotal(cart.lines);
@@ -145,8 +150,24 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     return specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
   };
 
+  function answer(fieldId: string, value: string) {
+    setAnswers((current) => ({ ...current, [fieldId]: value }));
+    setAnswerErrors((current) => {
+      if (!current[fieldId]) return current;
+      const next = { ...current };
+      delete next[fieldId];
+      return next;
+    });
+  }
+
   async function submit() {
     if (!quote || sending) return;
+    const missing = formErrors(formFields, answers, copy.formProblem);
+    if (Object.keys(missing).length) {
+      setAnswerErrors(missing);
+      document.getElementById(`order-form-${Object.keys(missing)[0]}`)?.focus();
+      return;
+    }
     // The same check the server makes, so a typo is fixed here instead of coming back as a failed order.
     if (customerPhone.trim() && !normalizePhone(customerPhone)) {
       setPhoneError(true);
@@ -155,7 +176,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     if (online && !selectedChannel) return;
     setSending(true);
     setFailure(null);
-    const result = await placeOrder({ customerName, customerPhone, expectedGrandTotal: quote.grandTotal, paymentChannel: online ? selectedChannel : undefined });
+    const formAnswers = Object.fromEntries(formFields.map((field) => [field.id, answers[field.id] ?? ""]));
+    const result = await placeOrder({ customerName, customerPhone, expectedGrandTotal: quote.grandTotal, paymentChannel: online ? selectedChannel : undefined, formAnswers });
     if (result.ok && result.value.status === "pending_payment") {
       const order = result.value;
       const statusHref = `/order/${tenant.slug}/status/${order.id}`;
@@ -186,6 +208,13 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     }
     setSending(false);
     track("order.order_failed", { error_code: result.error.code });
+    // The server named the question it refused (the form changed since the page loaded, say).
+    const refusedField = result.error.code === "invalid_form" ? result.error.details?.fieldId : undefined;
+    if (typeof refusedField === "string" && formFields.some((field) => field.id === refusedField)) {
+      setAnswerErrors({ [refusedField]: locale === "id" && result.error.message ? result.error.message : copy.orderError.invalid_form });
+      document.getElementById(`order-form-${refusedField}`)?.focus();
+      return;
+    }
     if (result.error.code === "price_changed" && result.error.details) {
       setQuote(result.error.details as unknown as OrderQuote);
       setPriceChanged(true);
@@ -199,6 +228,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
 
   return (
     <>
+      {formFields.length ? <OrderFormFields fields={formFields} answers={answers} errors={answerErrors} onChange={answer} /> : null}
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         {online ? (
           <>

@@ -29,6 +29,7 @@ import {
   type PaymentTiming,
 } from "@/server/stores/config";
 import { localClock, type HoursRange } from "@/server/stores/hours";
+import { deleteFormTemplate, deleteOrderMode, saveFormTemplate, saveOrderMode } from "@/server/stores/forms";
 import { StoreError, parseTableInput, updateTable } from "@/server/stores/tables";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { StudioAction } from "@/lib/telemetry/events";
@@ -249,5 +250,55 @@ export async function updateTableAction(slug: string, _prev: ActionState, formDa
       isActive: formData.get("isActive") === "on",
     });
     await updateTable(getDb(), actor, tableId, input);
+  });
+}
+
+// ---------------------------------------------------------------- order forms and order modes (ADR-038)
+
+/** Reads the editor's `fields` JSON; its rules are checked by the service. */
+function readFormFields(formData: FormData): unknown {
+  try {
+    return JSON.parse(field(formData, "fields") || "[]");
+  } catch {
+    throw new InputError("Isian form tidak terbaca. Muat ulang halaman.");
+  }
+}
+
+export async function saveFormTemplateAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("form_template_saved", slug, "store.write", async (actor) => {
+    const id = optionalId(formData, "templateId", "Form tidak ditemukan. Muat ulang halaman.");
+    const saved = await saveFormTemplate(getDb(), actor, { id, name: field(formData, "name"), fields: readFormFields(formData) });
+    // A new form opens where it now sits in the list, so the empty editor below starts fresh.
+    if (!id) return `/admin/m/${slug}/forms#form-${saved}`;
+  });
+}
+
+export async function deleteFormTemplateAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("form_template_deleted", slug, "store.write", async (actor) => {
+    const id = optionalId(formData, "templateId", "Form tidak ditemukan. Muat ulang halaman.");
+    if (!id) throw new InputError("Form tidak ditemukan. Muat ulang halaman.");
+    await deleteFormTemplate(getDb(), actor, id);
+  });
+}
+
+export async function saveOrderModeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("order_mode_saved", slug, "store.write", async (actor) => {
+    const formTemplateId = optionalId(formData, "formTemplateId", "Form tidak ditemukan. Muat ulang halaman.");
+    if (!formTemplateId) throw new InputError("Pilih form yang diisi tamu di mode ini.");
+    await saveOrderMode(getDb(), actor, storeId(formData), {
+      id: optionalId(formData, "modeId", "Mode tidak ditemukan. Muat ulang halaman."),
+      name: field(formData, "name"),
+      baseChannel: field(formData, "baseChannel"),
+      formTemplateId,
+      isEnabled: formData.get("isEnabled") === "on",
+    });
+  });
+}
+
+export async function deleteOrderModeAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("order_mode_deleted", slug, "store.write", async (actor) => {
+    const modeId = optionalId(formData, "modeId", "Mode tidak ditemukan. Muat ulang halaman.");
+    if (!modeId) throw new InputError("Mode tidak ditemukan. Muat ulang halaman.");
+    await deleteOrderMode(getDb(), actor, storeId(formData), modeId);
   });
 }

@@ -69,6 +69,7 @@ interface PlaceOrderInput {
   customerPhone: string;
   expectedGrandTotal: number;
   paymentChannel?: PaymentChannel;
+  formAnswers?: Record<string, string>;
 }
 
 const OrderContext = createContext<OrderContextValue | null>(null);
@@ -274,6 +275,7 @@ export function OrderProvider({
       customerPhone: input.customerPhone,
       expectedGrandTotal: input.expectedGrandTotal,
       paymentChannel: input.paymentChannel,
+      formAnswers: input.formAnswers,
     });
     if (result.ok) {
       setPlacedOrder(result.value);

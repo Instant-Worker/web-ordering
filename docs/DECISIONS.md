@@ -228,6 +228,18 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-038: A custom mode is an order mode on a base channel, and its questions are an order form
+
+**Status:** accepted (2026-10-06, issue #97). ESB lets a merchant add a "Custom Mode" with a "Form Template"; Nostro's room service at RSPI Bintaro asks the guest for a room and a bed number. Servana keeps the channel list as global reference codes (`channels`), because prices (`store_dish_prices`, `option_price_overrides`), payment methods per channel, charge rules, daily closing and the ESB `visitPurpose` all key on them; a merchant-made channel code would need its own prices and mapping in each of those places.
+
+A custom mode is therefore a store's **order mode** (`store_order_modes`): a name, a base channel (`dine_in` or `takeaway`), an order form, and an on/off switch. It has its own link (`/order/<merchant>?store=<code>&mode=<id>`, kept in the entry cookie as `m:<code>:<id>`) and QR code. It shares its base channel's prices, availability, payment timing and minimum, needs that channel switched on at the store, and its orders keep `orders.channel` = the base channel, so pricing, reports, Counter and the POS push need no new channel. A mode link that no longer works (switched off, deleted, base channel off, or another merchant's id) is refused at placement with `mode_unavailable`, as a rotated table QR is, rather than falling back to the plain link and losing the room number.
+
+An **order form** (`form_templates`) belongs to the merchant: up to 10 questions, each text (up to 80 characters), number (digits only, up to 9) or one choice from 2–20 options, required or optional, in a set order, with an optional English label, help text and placeholder. Its fields are a JSON array checked by one rule in `src/lib/ordering/forms.ts`, which Studio, the server and the guest page share. A form is attached to a store's built-in channel (`store_channels.form_template_id`, checked against the store's merchant in the service because `store_channels` has no `merchant_id`) or to an order mode (composite foreign key on `merchant_id`). Staff limited to some stores cannot change forms, since every store shares them; a form still attached cannot be deleted.
+
+The guest page shows the questions and checks them first, but placement checks the answers again against the form read from the database in the same request (required, type, choice membership, length) and refuses with `invalid_form` naming the field. The answers are saved on the order as a snapshot (`orders.form_answers`: field id, label and value, with a choice saved as its label), together with `orders.order_mode_name`, so editing or deleting the form or the mode later never rewrites an order. Like the guest's name and phone, the answers are payload and not part of the checkout's idempotency signature: a retry after a lost reply returns the order already placed. Counter's order view, kitchen tickets and receipts print the mode name and answers. Assumption until ESB's OMS documentation names fields for them: the ESB push folds the mode name and answers into the order note (`esbOrderNote` in `src/server/pos/esb/adapter.ts`).
+
+Not in this decision: a mode's own payment timing or prices, delivery fees, and answers on the guest's own status page.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
