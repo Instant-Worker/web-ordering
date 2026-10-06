@@ -24,6 +24,7 @@ import {
   moveGroup,
   moveOption,
   removeOption,
+  saveDishCounterSettings,
   renameCategory,
   updateDish,
   updateGroup,
@@ -39,7 +40,9 @@ import {
   isUuid,
   parseCode,
   parseMaxQty,
+  parseCounterColor,
   parseName,
+  parseOpenPriceRange,
   parseOptionalText,
   parseRupiah,
   parseSelectionRange,
@@ -168,6 +171,18 @@ export async function updateDishAction(slug: string, dishId: string, _prev: Acti
     if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
     const { input, categoryIds } = readDishInput(formData);
     await updateDish(getDb(), actor, dishId, input, categoryIds, {
+      canChangePrice: hasPermission(access, "menu.price"),
+    });
+  });
+}
+
+export async function saveDishCounterSettingsAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run("dish_counter_settings_saved", slug, "menu.write", async ({ actor, access }) => {
+    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    const openPrice =
+      formData.get("isOpenPrice") === "on" ? take(parseOpenPriceRange(field(formData, "openPriceMin"), field(formData, "openPriceMax"))) : null;
+    const counterColor = take(parseCounterColor(field(formData, "counterColor")));
+    await saveDishCounterSettings(getDb(), actor, dishId, { openPrice, counterColor }, {
       canChangePrice: hasPermission(access, "menu.price"),
     });
   });

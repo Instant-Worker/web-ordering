@@ -27,6 +27,7 @@ import { PHOTOS_PER_DISH } from "@/server/menu/photo";
 import { listDishPhotos, type DishPhoto } from "@/server/menu/photos";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { HoursEditor } from "@/components/admin/HoursEditor";
+import { DishCounterFields } from "@/components/admin/DishCounterFields";
 import { OptionRowsField } from "@/components/admin/OptionRowsField";
 import { SelectionRuleFields } from "@/components/admin/SelectionRuleFields";
 import { describeRange, priceRange } from "@/lib/menu/selection-rule";
@@ -47,6 +48,7 @@ import {
   moveGroupAction,
   moveOptionAction,
   removeOptionAction,
+  saveDishCounterSettingsAction,
   saveStorePricesAction,
   setPrimaryPhotoAction,
   updateDishAction,
@@ -708,6 +710,7 @@ export default async function DishPage({
           <a href="#groups-title">3. Pilihan tamu</a>
           <a href="#store-prices-title">4. Harga per toko</a>
           <a href="#stock-title">5. Stok</a>
+          <a href="#counter-title">6. Servana Counter</a>
         </nav>
       )}
 
@@ -969,6 +972,36 @@ export default async function DishPage({
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {dish.kind === "item" && (
+        <section aria-labelledby="counter-title" className="admin-panel">
+          <h2 id="counter-title">Servana Counter</h2>
+          <p className="admin-muted">
+            Cara {dish.name} tampil dan dijual di kasir. Tidak mengubah menu tamu, kecuali harga terbuka
+            yang membuat dish ini hanya dijual di kasir.
+          </p>
+          <ActionForm
+            action={saveDishCounterSettingsAction.bind(null, slug, dish.id)}
+            className="admin-form admin-form-grid"
+          >
+            <fieldset disabled={disabled} className="admin-fieldset">
+              <DishCounterFields
+                dishName={dish.name}
+                basePrice={dish.basePrice}
+                openPrice={dish.openPrice}
+                counterColor={dish.counterColor}
+                canPrice={permissions.canPrice}
+                disabled={disabled}
+              />
+              {permissions.canWrite && (
+                <div className="admin-span">
+                  <SubmitButton>Simpan untuk kasir</SubmitButton>
+                </div>
+              )}
+            </fieldset>
+          </ActionForm>
         </section>
       )}
 
