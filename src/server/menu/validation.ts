@@ -35,6 +35,12 @@ export function parseName(input: string, label = "Nama"): Parsed<string> {
   return ok(value);
 }
 
+/** An optional name, such as a dish's English name: the same rules as a name, and empty means none. */
+export function parseOptionalName(input: string, label: string): Parsed<string | null> {
+  if (!input.trim()) return ok(null);
+  return parseName(input, label);
+}
+
 export function parseOptionalText(input: string, max: number, label: string): Parsed<string | null> {
   const value = input.trim();
   if (!value) return ok(null);

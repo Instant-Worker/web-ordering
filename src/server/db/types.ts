@@ -63,6 +63,7 @@ export interface Categories {
   id: Generated<string>;
   merchant_id: string;
   name: string;
+  name_en: string | null;
   sort_order: Generated<number>;
 }
 
@@ -536,6 +537,7 @@ export interface CustomizationGroups {
   merchant_id: string;
   min_select: Generated<number>;
   name: string;
+  name_en: string | null;
   parent_dish_id: string;
   sort_order: Generated<number>;
 }
@@ -665,11 +667,13 @@ export interface Dishes {
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   description: string | null;
+  description_en: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
   kind: Generated<string>;
   merchant_id: string;
   name: string;
+  name_en: string | null;
   plu: string | null;
   sku: string | null;
   tax_category_id: string | null;

@@ -5,6 +5,8 @@ import {
   parseCode,
   parseMaxQty,
   parseName,
+  parseOptionalName,
+  parseOptionalText,
   parseRupiah,
   parseSelectionRange,
 } from "@/server/menu/validation";
@@ -95,5 +97,26 @@ describe("moveInOrder", () => {
     expect(moveInOrder(["a", "b"], "a", "up")).toEqual(["a", "b"]);
     expect(moveInOrder(["a", "b"], "b", "down")).toEqual(["a", "b"]);
     expect(moveInOrder(["a", "b"], "z", "up")).toEqual(["a", "b"]);
+  });
+});
+
+describe("English menu fields", () => {
+  it("reads an optional English name like the Indonesian one, empty as none", () => {
+    expect(parseOptionalName("  Iced   palm sugar latte ", "Nama (English)")).toEqual({ ok: true, value: "Iced palm sugar latte" });
+    expect(parseOptionalName("   ", "Nama (English)")).toEqual({ ok: true, value: null });
+    expect(parseOptionalName("", "Nama (English)")).toEqual({ ok: true, value: null });
+  });
+
+  it("refuses an English name over the Indonesian limit", () => {
+    expect(parseOptionalName("a".repeat(120), "Nama (English)").ok).toBe(true);
+    expect(parseOptionalName("a".repeat(121), "Nama (English)")).toEqual({
+      ok: false,
+      error: "Nama (English) maksimal 120 karakter.",
+    });
+  });
+
+  it("holds an English description to the Indonesian description limit", () => {
+    expect(parseOptionalText("b".repeat(1000), 1000, "Deskripsi (English)").ok).toBe(true);
+    expect(parseOptionalText("b".repeat(1001), 1000, "Deskripsi (English)").ok).toBe(false);
   });
 });
