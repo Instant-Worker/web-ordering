@@ -52,7 +52,7 @@ export default async function SalesReportPage({
       note: s.rounding ? `termasuk pembulatan ${formatIdr(s.rounding)}` : `rata-rata ${formatIdr(s.averageOrder)} per order`,
       color: "var(--crm-good)",
     },
-    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "tidak dikurangkan dari penjualan", color: "var(--crm-bad)" },
+    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "sudah termasuk di penjualan bersih, tidak dikurangkan", color: "var(--crm-bad)" },
   ];
   const busiest = report.hours.reduce((top, h) => (h.orders > top.orders ? h : top), report.hours[0]);
 
@@ -63,7 +63,7 @@ export default async function SalesReportPage({
           <h1>Laporan penjualan</h1>
           <p className="admin-muted">
             Order dihitung sama seperti tutup hari di Counter: semua order di tanggal usaha ini, kecuali yang masih menunggu bayar, kedaluwarsa,
-            atau batal. Refund dicatat terpisah.
+            atau batal. Order yang di-refund tetap masuk penjualan bersih, seperti di tutup hari; jumlah refund-nya ditampilkan terpisah.
             {scope.storeIds && " Hanya toko yang Anda kelola."}
           </p>
         </div>
@@ -109,13 +109,13 @@ export default async function SalesReportPage({
 
           <section className="crm-card crm-section crm-rise" style={{ "--i": 8 } as CSSProperties}>
             <header>
-              <h2>Order per jam</h2>
+              <h2>Order per jam (jam lokal tiap toko)</h2>
               <span className="admin-muted">
-                jam toko · paling ramai {String(busiest.hour).padStart(2, "0")}.00-{String(busiest.hour).padStart(2, "0")}.59
+                paling ramai {String(busiest.hour).padStart(2, "0")}.00-{String(busiest.hour).padStart(2, "0")}.59
               </span>
             </header>
             <BarChart
-              label={`Order per jam, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} order`}
+              label={`Order per jam menurut jam lokal tiap toko, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} order`}
               axisEvery={3}
               data={report.hours.map((h) => ({
                 key: String(h.hour),

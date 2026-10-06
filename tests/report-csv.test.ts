@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CSV_BOM, csvField, csvLine, csvResponse } from "@/server/reports/csv";
 import { orderCsvLines, salesCsvLines } from "@/server/reports/export";
-import { addDays, filterQuery, parseOrderFilter, parsePage, parseReportFilter } from "@/server/reports/filters";
+import type { OrderRow } from "@/server/reports/orders";
+import { addDays, containsPattern, filterQuery, parseOrderFilter, parsePage, parseReportFilter } from "@/server/reports/filters";
 
 const STORE = "6f1c2b0e-8a43-4c55-9d7e-2b6f0f7a9d10";
 
@@ -35,12 +36,42 @@ describe("CSV fields", () => {
       yield csvLine(["Dish", "Qty"]);
       yield csvLine(["Es Kopi Susu Gula Aren", 3]);
     }
-    const response = csvResponse("order-nostro-2026-10-01.csv", lines());
+    const response = await csvResponse("order-nostro-2026-10-01.csv", lines());
     expect(response.headers.get("content-type")).toBe("text/csv; charset=utf-8");
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="order-nostro-2026-10-01.csv"');
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)).toBe(`${CSV_BOM}Dish,Qty\r\nEs Kopi Susu Gula Aren,3\r\n`);
+  });
+});
+
+describe("CSV failures", () => {
+  it("fails before the response when the first rows cannot be read", async () => {
+    async function* failing(): AsyncGenerator<string> {
+      throw new Error("database gone");
+    }
+    await expect(csvResponse("x.csv", failing())).rejects.toThrow("database gone");
+    async function* rows(): AsyncGenerator<OrderRow> {
+      throw new Error("database gone");
+    }
+    await expect(csvResponse("x.csv", orderCsvLines(rows()))).rejects.toThrow("database gone");
+  });
+
+  it("aborts the download instead of ending a truncated file normally", async () => {
+    async function* halfway() {
+      yield csvLine(["No. order"]);
+      yield csvLine(["TBT-0001"]);
+      throw new Error("connection reset");
+    }
+    const response = await csvResponse("x.csv", halfway());
+    await expect(response.text()).rejects.toThrow("connection reset");
+  });
+});
+
+describe("order number search", () => {
+  it("matches the typed text anywhere, with LIKE characters taken literally", () => {
+    expect(containsPattern("0012")).toBe("%0012%");
+    expect(containsPattern("50%_a\\b")).toBe("%50\\%\\_a\\\\b%");
   });
 });
 
