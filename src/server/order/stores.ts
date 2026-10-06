@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { guestLinkChannels } from "@/server/order/menu";
 import { storeOrderingState } from "@/server/stores/availability";
 
 /** A store as the guest sees it on the merchant's store picker. */
@@ -11,7 +12,10 @@ export interface GuestStore {
   lat: number | null;
   lng: number | null;
   coverUrl: string | null;
-  /** "order" when guests can order there now, "closed" when it takes orders but not now, "menu" for an e-menu. */
+  /**
+   * "order" when guests can order there now, "closed" when it takes orders but not now, "menu" when the
+   * link only shows the menu (an e-menu, or a store whose only channel is table QR dine in).
+   */
   state: "order" | "closed" | "menu";
 }
 
@@ -26,9 +30,19 @@ export async function listGuestStores(db: Kysely<DB>, merchantId: string, now: D
     .orderBy("name")
     .orderBy("code")
     .execute();
+  const channels = rows.length
+    ? await db
+        .selectFrom("store_channels")
+        .select(["store_id", "channel", "dine_in_mode"])
+        .where("store_id", "in", rows.map((row) => row.id))
+        .where("is_enabled", "=", true)
+        .execute()
+    : [];
   return Promise.all(
     rows.map(async (row) => {
       const ordering = await storeOrderingState(db, row.id, now);
+      // The same rule the store's link uses: no channel without a table means the guest can only read the menu.
+      const canOrder = ordering.mode !== "view_only" && guestLinkChannels(channels.filter((c) => c.store_id === row.id)).length > 0;
       return {
         code: row.code,
         name: row.name,
@@ -36,7 +50,7 @@ export async function listGuestStores(db: Kysely<DB>, merchantId: string, now: D
         lat: row.lat === null ? null : Number(row.lat),
         lng: row.lng === null ? null : Number(row.lng),
         coverUrl: row.cover_url,
-        state: ordering.mode === "view_only" ? "menu" : ordering.open ? "order" : "closed",
+        state: !canOrder ? "menu" : ordering.open ? "order" : "closed",
       } satisfies GuestStore;
     }),
   );

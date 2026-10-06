@@ -32,7 +32,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
     { label: "Kembali order lagi", value: overview.repeatRate, format: "percent" as const, note: "dari member yang pernah order", color: "var(--crm-warm)" },
     { label: "Omzet dari member", value: overview.memberRevenue, format: "rupiah" as const, note: `${formatPercent(overview.memberRevenueShare)} dari semua omzet`, color: "var(--crm-accent)" },
     { label: "Rata-rata order member", value: overview.averageMemberOrder, format: "rupiah" as const, note: "per order selesai", color: "var(--crm-good)" },
-    { label: "Poin beredar", value: overview.points.outstanding, format: "number" as const, note: `senilai ${formatIdr(overview.points.outstandingValue)}`, color: "var(--crm-warm)" },
+    { label: "Poin beredar", value: overview.points.outstanding, format: "number" as const, note: overview.points.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(overview.points.outstandingValue)}`, color: "var(--crm-warm)" },
   ];
 
   if (overview.members === 0) {
