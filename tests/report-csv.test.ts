@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { CSV_BOM, csvField, csvLine, csvResponse } from "@/server/reports/csv";
+import { addDays, filterQuery, parseOrderFilter, parsePage, parseReportFilter } from "@/server/reports/filters";
+
+const STORE = "6f1c2b0e-8a43-4c55-9d7e-2b6f0f7a9d10";
+
+describe("CSV fields", () => {
+  it("leaves plain values and integer rupiah alone", () => {
+    expect(csvLine(["NOSTRO-0012", 58000, null, undefined, "Bawa pulang"])).toBe("NOSTRO-0012,58000,,,Bawa pulang\r\n");
+  });
+
+  it("quotes commas, quotes and line breaks", () => {
+    expect(csvField('Kopi Susu, "Large"')).toBe('"Kopi Susu, ""Large"""');
+    expect(csvField("Meja 4\nsamping jendela")).toBe('"Meja 4\nsamping jendela"');
+    expect(csvField("a\rb")).toBe('"a\rb"');
+    expect(csvField(" Rani ")).toBe('" Rani "');
+  });
+
+  it("keeps a spreadsheet from running a typed formula", () => {
+    expect(csvField("=HYPERLINK(\"x\")")).toBe("\"'=HYPERLINK(\"\"x\"\")\"");
+    expect(csvField("+62812")).toBe("'+62812");
+    expect(csvField("@sum")).toBe("'@sum");
+    expect(csvField("-2")).toBe("'-2");
+    // Numbers are written as numbers, a refund or rounding can be negative.
+    expect(csvField(-500)).toBe("-500");
+  });
+
+  it("refuses fractional rupiah", () => {
+    expect(() => csvField(1.5)).toThrow();
+  });
+
+  it("streams UTF-8 with a byte order mark and a download name", async () => {
+    async function* lines() {
+      yield csvLine(["Dish", "Qty"]);
+      yield csvLine(["Es Kopi Susu Gula Aren", 3]);
+    }
+    const response = csvResponse("order-nostro-2026-10-01.csv", lines());
+    expect(response.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="order-nostro-2026-10-01.csv"');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)).toBe(`${CSV_BOM}Dish,Qty\r\nEs Kopi Susu Gula Aren,3\r\n`);
+  });
+});
+
+describe("report filters", () => {
+  const today = "2026-10-06";
+
+  it("defaults to the last seven business days", () => {
+    expect(parseReportFilter({}, today)).toEqual({ storeId: null, from: "2026-09-30", to: today, channel: null });
+  });
+
+  it("keeps valid values and drops unknown ones", () => {
+    const filter = parseOrderFilter(
+      {
+        store: STORE,
+        from: "2026-10-01",
+        to: "2026-10-03",
+        channel: "takeaway",
+        status: "completed",
+        payment: "paid",
+        method: "qris",
+        q: "  NOS-0012 ",
+      },
+      today,
+    );
+    expect(filter).toEqual({
+      storeId: STORE,
+      from: "2026-10-01",
+      to: "2026-10-03",
+      channel: "takeaway",
+      status: "completed",
+      paymentStatus: "paid",
+      paymentMethod: "qris",
+      q: "NOS-0012",
+    });
+    const bad = parseOrderFilter(
+      { store: "1; drop table", from: "2026-02-30", to: "kemarin", channel: "teleport", status: "lost", payment: "maybe", method: "Q R", q: "" },
+      today,
+    );
+    expect(bad).toEqual({
+      storeId: null,
+      from: "2026-09-30",
+      to: today,
+      channel: null,
+      status: null,
+      paymentStatus: null,
+      paymentMethod: null,
+      q: null,
+    });
+  });
+
+  it("swaps a reversed range and caps it at 366 days", () => {
+    expect(parseReportFilter({ from: "2026-10-05", to: "2026-10-01" }, today)).toMatchObject({ from: "2026-10-01", to: "2026-10-05" });
+    expect(parseReportFilter({ from: "2024-01-01", to: "2026-10-01" }, today)).toMatchObject({ from: addDays("2026-10-01", -365), to: "2026-10-01" });
+  });
+
+  it("takes the first value of a repeated parameter and reads URLSearchParams", () => {
+    expect(parseReportFilter({ channel: ["dine_in", "takeaway"] }, today).channel).toBe("dine_in");
+    expect(parseReportFilter(new URLSearchParams("channel=gofood&from=2026-10-02"), today)).toMatchObject({ channel: "gofood", from: "2026-10-02" });
+  });
+
+  it("writes back only what differs from the default", () => {
+    const filter = parseOrderFilter({ channel: "takeaway", q: "12" }, today);
+    expect(filterQuery(filter).toString()).toBe("from=2026-09-30&to=2026-10-06&channel=takeaway&q=12");
+  });
+
+  it("reads a page number", () => {
+    expect(parsePage({ page: "3" })).toBe(3);
+    expect(parsePage({ page: "-1" })).toBe(1);
+    expect(parsePage({ page: "abc" })).toBe(1);
+    expect(parsePage({ page: "999999" })).toBe(1000);
+  });
+});
