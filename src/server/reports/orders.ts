@@ -1,0 +1,211 @@
+import { sql, type Kysely, type RawBuilder, type SqlBool } from "kysely";
+import { getOrder } from "@/server/counter/orders";
+import type { DB } from "@/server/db/types";
+import { isUuid } from "@/server/menu/validation";
+import { containsPattern, type OrderFilter } from "./filters";
+import { ordersWhere, storesFor, type ReportScope } from "./scope";
+
+/** Studio's order list: every order of the viewer's stores, filtered, newest first. Read-only. */
+
+export const ORDER_PAGE_SIZE = 25;
+const EXPORT_BATCH = 500;
+
+export interface OrderRow {
+  id: string;
+  orderNo: string;
+  queueNumber: string | null;
+  storeName: string;
+  businessDate: string;
+  /** Store-local time the order was placed, "YYYY-MM-DD HH:MM". */
+  placedLocal: string;
+  placedAt: Date;
+  channel: string;
+  source: string;
+  status: string;
+  paymentStatus: string;
+  /** Methods of the paid payments, e.g. "QRIS" or "Bayar di kasir, QRIS"; null when nothing is paid. */
+  paymentMethods: string | null;
+  tableCode: string | null;
+  customerName: string | null;
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  roundingAmount: number;
+  grandTotal: number;
+}
+
+/** Paid payments of an order: its own, or its table session's when the guests paid one bill. */
+const PAID_PAYMENTS = sql`
+  FROM payments p
+  JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
+  JOIN payment_methods pm ON pm.code = mpm.payment_method_code
+  WHERE p.status = 'paid'
+    AND (p.order_id = o.id OR (o.table_session_id IS NOT NULL AND p.table_session_id = o.table_session_id))`;
+
+function orderListWhere(scope: ReportScope, filter: OrderFilter): RawBuilder<SqlBool> {
+  const parts: RawBuilder<unknown>[] = [ordersWhere(scope, filter)];
+  if (filter.status) parts.push(sql`o.status = ${filter.status}`);
+  if (filter.paymentStatus) parts.push(sql`o.payment_status = ${filter.paymentStatus}`);
+  if (filter.paymentMethod) parts.push(sql`EXISTS (SELECT 1 ${PAID_PAYMENTS} AND pm.code = ${filter.paymentMethod})`);
+  if (filter.q) parts.push(sql`o.order_no ILIKE ${containsPattern(filter.q)} ESCAPE '\\'`);
+  return sql<SqlBool>`(${sql.join(parts, sql` AND `)})`;
+}
+
+function orderRows(db: Kysely<DB>, scope: ReportScope, filter: OrderFilter) {
+  return db
+    .selectFrom("orders as o")
+    .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "o.store_id").onRef("s.merchant_id", "=", "o.merchant_id"))
+    .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    .select([
+      "o.id",
+      "o.order_no",
+      "o.queue_number",
+      "s.name as store_name",
+      sql<string>`o.business_date::text`.as("business_date"),
+      sql<string>`to_char(o.placed_at AT TIME ZONE s.timezone, 'YYYY-MM-DD HH24:MI')`.as("placed_local"),
+      "o.placed_at",
+      "o.channel",
+      "o.source",
+      "o.status",
+      "o.payment_status",
+      sql<string | null>`(SELECT string_agg(DISTINCT pm.display_name, ', ') ${PAID_PAYMENTS})`.as("payment_methods"),
+      "t.code as table_code",
+      "o.customer_name",
+      "o.subtotal",
+      "o.discount_total",
+      "o.charge_total",
+      "o.rounding_amount",
+      "o.grand_total",
+    ])
+    .where(orderListWhere(scope, filter));
+}
+
+type RawRow = Awaited<ReturnType<ReturnType<typeof orderRows>["execute"]>>[number];
+
+function toOrderRow(row: RawRow): OrderRow {
+  return {
+    id: row.id,
+    orderNo: row.order_no,
+    queueNumber: row.queue_number,
+    storeName: row.store_name,
+    businessDate: row.business_date,
+    placedLocal: row.placed_local,
+    placedAt: new Date(row.placed_at),
+    channel: row.channel,
+    source: row.source,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    paymentMethods: row.payment_methods,
+    tableCode: row.table_code,
+    customerName: row.customer_name,
+    subtotal: Number(row.subtotal),
+    discountTotal: Number(row.discount_total),
+    chargeTotal: Number(row.charge_total),
+    roundingAmount: Number(row.rounding_amount),
+    grandTotal: Number(row.grand_total),
+  };
+}
+
+export async function listStudioOrders(
+  db: Kysely<DB>,
+  scope: ReportScope,
+  filter: OrderFilter,
+  page = 1,
+  pageSize = ORDER_PAGE_SIZE,
+): Promise<{ items: OrderRow[]; total: number; totalAmount: number; page: number; pageSize: number }> {
+  const [rows, count] = await Promise.all([
+    orderRows(db, scope, filter)
+      .orderBy("o.placed_at", "desc")
+      .orderBy("o.id", "desc")
+      .limit(pageSize)
+      .offset((page - 1) * pageSize)
+      .execute(),
+    db
+      .selectFrom("orders as o")
+      .select([sql<number>`count(*)::int`.as("n"), sql<string>`coalesce(sum(o.grand_total), 0)`.as("amount")])
+      .where(orderListWhere(scope, filter))
+      .executeTakeFirstOrThrow(),
+  ]);
+  return { items: rows.map(toOrderRow), total: count.n, totalAmount: Number(count.amount), page, pageSize };
+}
+
+/** Every matching order for the CSV export, read in batches so a long range is never loaded at once. */
+export async function* exportStudioOrders(db: Kysely<DB>, scope: ReportScope, filter: OrderFilter): AsyncGenerator<OrderRow> {
+  let after: { placedAt: Date; id: string } | null = null;
+  for (;;) {
+    let query = orderRows(db, scope, filter);
+    if (after) {
+      const { placedAt, id } = after;
+      query = query.where(sql<SqlBool>`(o.placed_at, o.id) < (${placedAt}::timestamptz, ${id}::uuid)`);
+    }
+    const rows = await query.orderBy("o.placed_at", "desc").orderBy("o.id", "desc").limit(EXPORT_BATCH).execute();
+    for (const row of rows) yield toOrderRow(row);
+    if (rows.length < EXPORT_BATCH) return;
+    const last = rows[rows.length - 1];
+    after = { placedAt: new Date(last.placed_at), id: last.id };
+  }
+}
+
+/**
+ * One order with its items and customizations, charges, discounts, payments and status history, or
+ * null when it is not an order of the merchant at one of the viewer's stores.
+ */
+export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId: string) {
+  if (!isUuid(orderId)) return null;
+  const stores = storesFor(scope, null);
+  if (stores && stores.length === 0) return null;
+  let query = db
+    .selectFrom("orders as o")
+    .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "o.store_id").onRef("s.merchant_id", "=", "o.merchant_id"))
+    .select(["o.store_id", "s.name as store_name", "s.timezone"])
+    .where("o.id", "=", orderId)
+    .where("o.merchant_id", "=", scope.merchantId);
+  if (stores) query = query.where("o.store_id", "in", [...stores]);
+  const found = await query.executeTakeFirst();
+  if (!found) return null;
+
+  const [order, history, methods] = await Promise.all([
+    getOrder(db, found.store_id, orderId),
+    db
+      .selectFrom("order_status_history as h")
+      .leftJoin("memberships as m", (join) =>
+        join.on("h.actor_type", "=", "staff").on(sql`m.id::text`, "=", sql.ref("h.actor_id")).on("m.merchant_id", "=", scope.merchantId),
+      )
+      .leftJoin("users as u", "u.id", "m.user_id")
+      .select(["h.id", "h.from_status", "h.to_status", "h.actor_type", "h.note", "h.created_at", "u.full_name as actor_name"])
+      .where("h.order_id", "=", orderId)
+      .orderBy("h.created_at")
+      .orderBy("h.id")
+      .execute(),
+    db.selectFrom("payment_methods").select(["code", "display_name"]).execute(),
+  ]);
+  const methodName = new Map(methods.map((m) => [m.code, m.display_name]));
+  return {
+    ...order,
+    storeName: found.store_name,
+    timezone: found.timezone,
+    payments: order.payments.map((p) => ({ ...p, methodName: methodName.get(p.method) ?? p.method })),
+    history: history.map((h) => ({
+      id: String(h.id),
+      fromStatus: h.from_status,
+      toStatus: h.to_status,
+      actorType: h.actor_type,
+      actorName: h.actor_name,
+      note: h.note,
+      at: new Date(h.created_at),
+    })),
+  };
+}
+
+export type StudioOrder = NonNullable<Awaited<ReturnType<typeof getStudioOrder>>>;
+
+/** Payment methods the merchant has set up, for the filter. */
+export async function listMerchantPaymentMethods(db: Kysely<DB>, merchantId: string) {
+  return db
+    .selectFrom("merchant_payment_methods as mpm")
+    .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
+    .select(["pm.code", "pm.display_name as name"])
+    .where("mpm.merchant_id", "=", merchantId)
+    .orderBy("pm.display_name")
+    .execute();
+}
