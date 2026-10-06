@@ -228,6 +228,22 @@ const id = {
     paid: "Lunas",
   } as Record<string, string>,
   yourItems: "Pesananmu",
+  storePicker: {
+    title: "Pilih store",
+    lead: "Pesan dari store yang paling dekat denganmu.",
+    listLabel: "Daftar store",
+    useLocation: "Urutkan dari yang terdekat",
+    locating: "Mencari lokasimu…",
+    sortedByDistance: "Diurutkan dari yang terdekat.",
+    locationDenied: "Lokasimu tidak bisa dibaca. Pilih store dari daftar.",
+    away: (km: string) => `${km} km`,
+    open: "Buka",
+    closed: "Tutup",
+    menuOnly: "Lihat menu",
+    choose: (store: string) => `Pesan dari ${store}`,
+    change: "Ganti store",
+    changeLabel: (store: string) => `Store: ${store}. Ganti store`,
+  },
 };
 
 export type OrderingCopy = typeof id;
@@ -443,6 +459,22 @@ const en: OrderingCopy = {
     paid: "Paid",
   },
   yourItems: "Your order",
+  storePicker: {
+    title: "Choose a store",
+    lead: "Order from the store nearest to you.",
+    listLabel: "Stores",
+    useLocation: "Sort by nearest",
+    locating: "Finding your location…",
+    sortedByDistance: "Sorted from nearest.",
+    locationDenied: "We couldn't read your location. Choose a store from the list.",
+    away: (km) => `${km} km`,
+    open: "Open",
+    closed: "Closed",
+    menuOnly: "Menu only",
+    choose: (store) => `Order from ${store}`,
+    change: "Change store",
+    changeLabel: (store) => `Store: ${store}. Change store`,
+  },
 };
 
 const copyByLocale: Record<Locale, OrderingCopy> = { id, en };
