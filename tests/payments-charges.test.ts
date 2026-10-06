@@ -4,6 +4,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { applyMethodOrder, offeredMethodCodes } from "@/lib/stores/method-order";
 
 vi.mock("server-only", () => ({}));
 
@@ -12,6 +13,8 @@ const charges = await import("@/server/charges/rules");
 const config = await import("@/server/stores/config");
 const { loadStorePricing } = await import("@/server/pricing/store-pricing");
 const { computeOrderTotals } = await import("@/server/pricing/order-pricing");
+const methodOrder = await import("@/server/stores/payment-order");
+const { loadMethodOffers } = await import("@/server/order/menu");
 
 const rule = (over: Partial<Parameters<typeof charges.checkChargeInput>[0]> = {}) => ({
   type: "tax" as const,
@@ -65,6 +68,31 @@ describe("payment and charge parsing", () => {
     expect(() => charges.checkChargeInput(rule({ code: "PB 1" }))).toThrow(/Kode/);
     expect(() => charges.checkChargeInput(rule({ channels: [] }))).toThrow(/channel/);
     expect(() => charges.checkChargeInput(rule({ type: "delivery" as never }))).toThrow(/Jenis/);
+  });
+
+  it("sorts payment methods by a channel's order, skipping codes not offered (#122)", () => {
+    const codes = ["cash_at_counter", "gopay", "qris", "va_bca", "va_bni"];
+    expect(applyMethodOrder(codes, null)).toEqual(codes);
+    expect(applyMethodOrder(codes, [])).toEqual(codes);
+    expect(applyMethodOrder(codes, ["va_bni", "ovo", "qris", "va_bni"])).toEqual(["va_bni", "qris", "cash_at_counter", "gopay", "va_bca"]);
+
+    const storeRows = [
+      { code: "qris", isEnabled: true, channels: null },
+      { code: "va_bca", isEnabled: true, channels: ["takeaway"] },
+      { code: "gopay", isEnabled: false, channels: null },
+      { code: "ovo", isEnabled: true, channels: null },
+    ];
+    // The store's own list, its channel limits, and only what the merchant still offers (ovo is off).
+    expect(offeredMethodCodes({ storeRows, merchantCodes: codes, channel: "takeaway", order: ["va_bca"] })).toEqual(["va_bca", "qris"]);
+    expect(offeredMethodCodes({ storeRows, merchantCodes: codes, channel: "dine_in", order: ["va_bca"] })).toEqual(["qris"]);
+    // No list of its own: every method the merchant has on.
+    expect(offeredMethodCodes({ storeRows: [], merchantCodes: codes, channel: "dine_in", order: ["qris"] })).toEqual([
+      "qris",
+      "cash_at_counter",
+      "gopay",
+      "va_bca",
+      "va_bni",
+    ]);
   });
 
   it("merges store versions into the merchant order", () => {
@@ -220,6 +248,48 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
   it("a merchant switch-off counts against stores with their own list", async () => {
     // Kemang offers only QRIS; switching QRIS off everywhere would leave it with nothing online.
     await expect(payments.saveMerchantMethods(db, owner, [method("qris", { isEnabled: false })])).rejects.toThrow(/Kemang/);
+  });
+
+  it("orders checkout methods per store and channel, as Servana Order reads them (#122)", async () => {
+    const offers = async (store: string, channel: "dine_in" | "takeaway") => (await loadMethodOffers(db, owner.merchantId, store, channel)).map((o) => o.code);
+    const byCode = ["cash_at_counter", "gopay", "qris", "va_bca"];
+    expect(await offers(tebet, "takeaway")).toEqual(byCode);
+
+    // ovo is a known method the merchant has off: kept in the list, skipped when read.
+    await methodOrder.saveChannelMethodOrder(db, owner, tebet, "takeaway", ["va_bca", "ovo", "qris"]);
+    expect(await offers(tebet, "takeaway")).toEqual(["va_bca", "qris", "cash_at_counter", "gopay"]);
+    expect(await offers(tebet, "dine_in")).toEqual(byCode);
+    const stored = await db.selectFrom("store_channels").select("payment_method_order").where("store_id", "=", tebet).where("channel", "=", "takeaway").executeTakeFirstOrThrow();
+    expect(stored.payment_method_order).toEqual(["va_bca", "ovo", "qris"]);
+
+    // Studio lists what checkout shows, with the same rule.
+    const listed = await methodOrder.listCheckoutOrders(db, owner.merchantId, [tebet, kemang]);
+    expect(listed.get(tebet)).toEqual([
+      { channel: "dine_in", codes: byCode, custom: false },
+      { channel: "takeaway", codes: ["va_bca", "qris", "cash_at_counter", "gopay"], custom: true },
+    ]);
+    expect(listed.get(kemang)).toEqual([
+      { channel: "dine_in", codes: ["qris"], custom: false },
+      { channel: "takeaway", codes: ["qris"], custom: false },
+    ]);
+    // Another merchant sees nothing of this merchant's store.
+    expect((await methodOrder.listCheckoutOrders(db, other.merchantId, [tebet])).get(tebet)).toEqual([]);
+
+    const save = (actor: typeof owner, channel: string, codes: string[] | null) => methodOrder.saveChannelMethodOrder(db, actor, tebet, channel, codes);
+    await expect(save(owner, "delivery", ["qris"])).rejects.toThrow(/Channel tidak dikenal/);
+    await expect(save(owner, "takeaway", ["qris", "qris"])).rejects.toThrow(/sekali/);
+    await expect(save(owner, "takeaway", ["bitcoin"])).rejects.toThrow(/tidak dikenal/);
+    await expect(save(owner, "takeaway", [])).rejects.toThrow(/tidak terbaca/);
+    await expect(save(other, "takeaway", ["qris"])).rejects.toThrow(/Toko tidak ditemukan/);
+    await expect(save(limited, "takeaway", ["qris"])).rejects.toThrow(/Toko tidak ditemukan/);
+    expect(await offers(tebet, "takeaway")).toEqual(["va_bca", "qris", "cash_at_counter", "gopay"]);
+
+    const audits = await db.selectFrom("settings_audit_log").select(["new_value"]).where("table_name", "=", "store_channels").where("record_id", "=", tebet).execute();
+    expect(audits.map((a) => a.new_value)).toContainEqual({ channel: "takeaway", paymentMethodOrder: ["va_bca", "ovo", "qris"] });
+
+    await save(owner, "takeaway", null);
+    expect(await offers(tebet, "takeaway")).toEqual(byCode);
+    expect((await methodOrder.listCheckoutOrders(db, owner.merchantId, [tebet])).get(tebet)?.[1]).toMatchObject({ channel: "takeaway", custom: false });
   });
 
   it("adds, orders, overrides per store and removes charge rules", async () => {
