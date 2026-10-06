@@ -20,10 +20,12 @@ export interface DishSummary {
   basePrice: number;
   isActive: boolean;
   groupCount: number;
+  /** Has an English name for guests who read the menu in English. */
+  hasEnglish: boolean;
 }
 
 export interface MenuOverview {
-  categories: { id: string; name: string; dishes: DishSummary[] }[];
+  categories: { id: string; name: string; nameEn: string | null; dishes: DishSummary[] }[];
   /** Menu dishes (kind item) that are in no category, so guests cannot find them. */
   uncategorized: DishSummary[];
   /** Dishes that only exist as customization choices (kind modifier). */
@@ -33,6 +35,9 @@ export interface MenuOverview {
 export interface DishInput {
   name: string;
   description: string | null;
+  /** English for guests on EN; null clears it, and leaving it out keeps what is saved. */
+  nameEn?: string | null;
+  descriptionEn?: string | null;
   kind: DishKind;
   basePrice: number;
   sku: string | null;
@@ -44,6 +49,7 @@ export interface CustomizationOption {
   id: string;
   childDishId: string;
   childName: string;
+  childNameEn: string | null;
   childKind: DishKind;
   childBasePrice: number;
   childIsActive: boolean;
@@ -57,6 +63,7 @@ export interface CustomizationOption {
 export interface CustomizationGroup {
   id: string;
   name: string;
+  nameEn: string | null;
   minSelect: number;
   maxSelect: number;
   options: CustomizationOption[];
@@ -64,6 +71,8 @@ export interface CustomizationGroup {
 
 export interface DishDetail extends DishInput {
   id: string;
+  nameEn: string | null;
+  descriptionEn: string | null;
   categoryIds: string[];
   /** Sold per piece and counted per store (finished goods only). */
   trackStock: boolean;
@@ -122,7 +131,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
   const [categories, dishes, links] = await Promise.all([
     db
       .selectFrom("categories")
-      .select(["id", "name"])
+      .select(["id", "name", "name_en"])
       .where("merchant_id", "=", merchantId)
       .orderBy("sort_order")
       .orderBy("name")
@@ -132,7 +141,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
       .leftJoin("customization_groups as g", (join) =>
         join.onRef("g.parent_dish_id", "=", "d.id").onRef("g.merchant_id", "=", "d.merchant_id"),
       )
-      .select(["d.id", "d.name", "d.kind", "d.base_price", "d.is_active", (eb) => eb.fn.count<string>("g.id").as("groups")])
+      .select(["d.id", "d.name", "d.name_en", "d.kind", "d.base_price", "d.is_active", (eb) => eb.fn.count<string>("g.id").as("groups")])
       .where("d.merchant_id", "=", merchantId)
       .where("d.deleted_at", "is", null)
       .groupBy("d.id")
@@ -157,6 +166,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
         basePrice: toNumber(d.base_price),
         isActive: d.is_active,
         groupCount: toNumber(d.groups),
+        hasEnglish: d.name_en !== null,
       },
     ]),
   );
@@ -170,7 +180,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
   }
   const all = [...summaries.values()];
   return {
-    categories: categories.map((c) => ({ id: c.id, name: c.name, dishes: byCategory.get(c.id) ?? [] })),
+    categories: categories.map((c) => ({ id: c.id, name: c.name, nameEn: c.name_en, dishes: byCategory.get(c.id) ?? [] })),
     uncategorized: all.filter((d) => d.kind === "item" && !placed.has(d.id)),
     modifiers: all.filter((d) => d.kind === "modifier"),
   };
@@ -179,7 +189,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
 export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: string): Promise<DishDetail | null> {
   const dish = await db
     .selectFrom("dishes")
-    .select(["id", "name", "description", "kind", "base_price", "sku", "plu", "is_active", "track_stock"])
+    .select(["id", "name", "description", "name_en", "description_en", "kind", "base_price", "sku", "plu", "is_active", "track_stock"])
     .where("merchant_id", "=", merchantId)
     .where("id", "=", dishId)
     .where("deleted_at", "is", null)
@@ -196,7 +206,7 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
       .execute(),
     db
       .selectFrom("customization_groups")
-      .select(["id", "name", "min_select", "max_select"])
+      .select(["id", "name", "name_en", "min_select", "max_select"])
       .where("merchant_id", "=", merchantId)
       .where("parent_dish_id", "=", dishId)
       .orderBy("sort_order")
@@ -218,6 +228,7 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
         "o.is_default",
         "o.max_qty",
         "child.name as child_name",
+        "child.name_en as child_name_en",
         "child.kind as child_kind",
         "child.base_price as child_base_price",
         "child.is_active as child_is_active",
@@ -247,6 +258,7 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
   const groups: CustomizationGroup[] = groupRows.map((g) => ({
     id: g.id,
     name: g.name,
+    nameEn: g.name_en,
     minSelect: g.min_select,
     maxSelect: g.max_select,
     options: [],
@@ -257,6 +269,7 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
       id: o.id,
       childDishId: o.child_dish_id,
       childName: o.child_name,
+      childNameEn: o.child_name_en,
       childKind: o.child_kind as DishKind,
       childBasePrice: toNumber(o.child_base_price),
       childIsActive: o.child_is_active,
@@ -271,6 +284,8 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
     id: dish.id,
     name: dish.name,
     description: dish.description,
+    nameEn: dish.name_en,
+    descriptionEn: dish.description_en,
     kind: dish.kind as DishKind,
     basePrice: toNumber(dish.base_price),
     sku: dish.sku,
@@ -316,22 +331,29 @@ export async function createCategory(db: Kysely<DB>, actor: Actor, name: string)
   });
 }
 
-export async function renameCategory(db: Kysely<DB>, actor: Actor, categoryId: string, name: string): Promise<void> {
+/** Renames a category. Its English name is kept when `nameEn` is left out, and cleared by null. */
+export async function renameCategory(
+  db: Kysely<DB>,
+  actor: Actor,
+  categoryId: string,
+  name: string,
+  nameEn?: string | null,
+): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const before = await trx
       .selectFrom("categories")
-      .select("name")
+      .select(["name", "name_en"])
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", categoryId)
       .executeTakeFirst();
     if (!before) throw new MenuError("Kategori tidak ditemukan.");
     await trx
       .updateTable("categories")
-      .set({ name })
+      .set({ name, name_en: nameEn })
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", categoryId)
       .execute();
-    await audit(trx, actor, "categories", categoryId, before, { name });
+    await audit(trx, actor, "categories", categoryId, before, { name, nameEn });
   });
 }
 
@@ -441,6 +463,8 @@ export async function createDish(
           merchant_id: actor.merchantId,
           name: input.name,
           description: input.description,
+          name_en: input.nameEn ?? null,
+          description_en: input.descriptionEn ?? null,
           kind: input.kind,
           base_price: input.basePrice,
           sku: input.sku,
@@ -470,7 +494,7 @@ export async function updateDish(
     await db.transaction().execute(async (trx) => {
       const before = await trx
         .selectFrom("dishes")
-        .select(["name", "description", "kind", "base_price", "sku", "plu", "is_active"])
+        .select(["name", "description", "name_en", "description_en", "kind", "base_price", "sku", "plu", "is_active"])
         .where("merchant_id", "=", actor.merchantId)
         .where("id", "=", dishId)
         .where("deleted_at", "is", null)
@@ -485,6 +509,9 @@ export async function updateDish(
         .set({
           name: input.name,
           description: input.description,
+          // Undefined leaves the column alone, so a save without the English fields keeps them.
+          name_en: input.nameEn,
+          description_en: input.descriptionEn,
           kind: input.kind,
           base_price: input.basePrice,
           sku: input.sku,
@@ -580,7 +607,7 @@ async function assertDishOwned(trx: Transaction<DB>, merchantId: string, dishId:
 async function getOwnedGroup(trx: Transaction<DB>, merchantId: string, groupId: string) {
   const group = await trx
     .selectFrom("customization_groups")
-    .select(["id", "parent_dish_id", "name", "min_select", "max_select"])
+    .select(["id", "parent_dish_id", "name", "name_en", "min_select", "max_select"])
     .where("merchant_id", "=", merchantId)
     .where("id", "=", groupId)
     .executeTakeFirst();
@@ -590,6 +617,8 @@ async function getOwnedGroup(trx: Transaction<DB>, merchantId: string, groupId: 
 
 export interface GroupInput {
   name: string;
+  /** English for guests on EN; null clears it, and leaving it out keeps what is saved. */
+  nameEn?: string | null;
   minSelect: number;
   maxSelect: number;
 }
@@ -609,6 +638,7 @@ export async function createGroup(db: Kysely<DB>, actor: Actor, dishId: string, 
         merchant_id: actor.merchantId,
         parent_dish_id: dishId,
         name: input.name,
+        name_en: input.nameEn ?? null,
         min_select: input.minSelect,
         max_select: input.maxSelect,
         sort_order: (last?.max ?? -1) + 1,
@@ -625,7 +655,7 @@ export async function updateGroup(db: Kysely<DB>, actor: Actor, groupId: string,
     const before = await getOwnedGroup(trx, actor.merchantId, groupId);
     await trx
       .updateTable("customization_groups")
-      .set({ name: input.name, min_select: input.minSelect, max_select: input.maxSelect })
+      .set({ name: input.name, name_en: input.nameEn, min_select: input.minSelect, max_select: input.maxSelect })
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", groupId)
       .execute();
@@ -675,12 +705,19 @@ export async function moveGroup(db: Kysely<DB>, actor: Actor, groupId: string, d
 
 // ---------------------------------------------------------------- customization options
 
-export type OptionChild = { existingDishId: string } | { newModifier: { name: string; basePrice: number } };
+export type OptionChild =
+  | { existingDishId: string }
+  | { newModifier: { name: string; nameEn?: string | null; basePrice: number } };
 
 export interface OptionInput {
   priceDelta: number;
   isDefault: boolean;
   maxQty: number;
+  /**
+   * The English name of the option's dish. It is that dish's own field, so it changes wherever the
+   * dish is offered. Left out keeps what is saved.
+   */
+  childNameEn?: string | null;
 }
 
 /** Keeps defaults within max_select: in a pick-one group a new default replaces the old one. */
@@ -733,6 +770,7 @@ export async function addOption(
           .values({
             merchant_id: actor.merchantId,
             name: child.newModifier.name,
+            name_en: child.newModifier.nameEn ?? null,
             kind: "modifier",
             base_price: child.newModifier.basePrice,
           })
@@ -798,6 +836,15 @@ export async function updateOption(
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", optionId)
       .execute();
+    if (input.childNameEn !== undefined) {
+      await trx
+        .updateTable("dishes")
+        .set({ name_en: input.childNameEn, updated_at: new Date() })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", before.child_dish_id)
+        .execute();
+      await audit(trx, actor, "dishes", before.child_dish_id, undefined, { nameEn: input.childNameEn });
+    }
     if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
     await audit(trx, actor, "customization_options", optionId, before, input);
   });
@@ -878,6 +925,7 @@ export async function addGroupWithOptions(
           merchant_id: actor.merchantId,
           parent_dish_id: dishId,
           name: group.name,
+          name_en: group.nameEn ?? null,
           min_select: group.minSelect,
           max_select: group.maxSelect,
           sort_order: (last?.max ?? -1) + 1,

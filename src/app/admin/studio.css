@@ -4035,9 +4035,23 @@ details[open] > :not(summary) {
   }
 }
 
-.studio-pos-codes .admin-form-grid {
+.studio-pos-codes .admin-form-grid,
+.studio-english .admin-form-grid {
   display: grid;
   gap: 8px 16px;
+}
+
+/* English menu text (ADR-042): optional, so a missing translation is a to-do, not an error. */
+.studio-english > p {
+  margin: 4px 0 12px;
+}
+
+.admin-badge.studio-badge-todo {
+  border: 1px dashed var(--studio-warning);
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- merchant and store switcher, platform admin (ADR-033) */

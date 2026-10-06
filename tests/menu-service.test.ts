@@ -17,7 +17,9 @@ import {
   getMenuOverview,
   moveCategory,
   removeOption,
+  renameCategory,
   updateDish,
+  updateGroup,
   updateOption,
   type Actor,
   type DishInput,
@@ -213,5 +215,75 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     await expect(
       addGroupWithOptions(db, actor, soda, { name: "x", minSelect: 0, maxSelect: 1, options: [{ name: "a", priceDelta: 0 }] }),
     ).rejects.toThrow(MenuError);
+  });
+
+  it("saves English names and descriptions beside the Indonesian ones, and reports dishes without English", async () => {
+    const category = await createCategory(db, actor, "Kopi Susu");
+    await renameCategory(db, actor, category, "Kopi Susu", "Milk Coffee");
+    const latte = await createDish(
+      db,
+      actor,
+      dish("Es Kopi Susu Gula Aren", { nameEn: "Iced Palm Sugar Latte", descriptionEn: "Espresso, fresh milk, palm sugar." }),
+      [category],
+    );
+    const plain = await createDish(db, actor, dish("Kopi Tubruk"), [category]);
+    const group = await createGroup(db, actor, latte, { name: "Ukuran", nameEn: "Size", minSelect: 1, maxSelect: 1 });
+    await addOption(db, actor, group, { newModifier: { name: "Besar", nameEn: "Large", basePrice: 0 } }, option);
+    await addOption(db, actor, group, { newModifier: { name: "Sedang", basePrice: 0 } }, option);
+
+    const detail = (await getDishDetail(db, actor.merchantId, latte))!;
+    expect(detail).toMatchObject({ name: "Es Kopi Susu Gula Aren", nameEn: "Iced Palm Sugar Latte", descriptionEn: "Espresso, fresh milk, palm sugar." });
+    expect(detail.groups[0]).toMatchObject({ name: "Ukuran", nameEn: "Size" });
+    expect(detail.groups[0].options.map((o) => [o.childName, o.childNameEn])).toEqual([
+      ["Besar", "Large"],
+      ["Sedang", null],
+    ]);
+
+    const overview = await getMenuOverview(db, actor.merchantId);
+    const listed = overview.categories.find((c) => c.id === category)!;
+    expect(listed.nameEn).toBe("Milk Coffee");
+    expect(listed.dishes.map((d) => [d.name, d.hasEnglish])).toEqual([
+      ["Es Kopi Susu Gula Aren", true],
+      ["Kopi Tubruk", false],
+    ]);
+    expect(plain).toBeTruthy();
+  });
+
+  it("keeps English fields that a save does not send, and clears them when sent empty", async () => {
+    const tea = await createDish(db, actor, dish("Teh Tarik", { nameEn: "Pulled Tea", descriptionEn: "Black tea, condensed milk." }), []);
+    await updateDish(db, actor, tea, dish("Teh Tarik Panas"), [], noPrice);
+    expect(await getDishDetail(db, actor.merchantId, tea)).toMatchObject({ name: "Teh Tarik Panas", nameEn: "Pulled Tea" });
+    await updateDish(db, actor, tea, dish("Teh Tarik Panas", { nameEn: null, descriptionEn: "Hot black tea." }), [], noPrice);
+    expect(await getDishDetail(db, actor.merchantId, tea)).toMatchObject({ nameEn: null, descriptionEn: "Hot black tea." });
+
+    const group = await createGroup(db, actor, tea, { name: "Gula", nameEn: "Sugar", minSelect: 0, maxSelect: 1 });
+    await updateGroup(db, actor, group, { name: "Level gula", minSelect: 0, maxSelect: 1 });
+    expect((await getDishDetail(db, actor.merchantId, tea))!.groups[0]).toMatchObject({ name: "Level gula", nameEn: "Sugar" });
+    await updateGroup(db, actor, group, { name: "Level gula", nameEn: "Sugar level", minSelect: 0, maxSelect: 1 });
+
+    const optionId = await addOption(db, actor, group, { newModifier: { name: "Sedikit", basePrice: 0 } }, option);
+    await updateOption(db, actor, optionId, { ...option, childNameEn: "Less sugar" }, noPrice);
+    const options = (await getDishDetail(db, actor.merchantId, tea))!.groups[0].options;
+    expect(options[0]).toMatchObject({ childName: "Sedikit", childNameEn: "Less sugar" });
+    // The option's English name lives on its dish, so it shows on that dish's own page too.
+    expect(await getDishDetail(db, actor.merchantId, options[0].childDishId)).toMatchObject({ nameEn: "Less sugar" });
+  });
+
+  it("keeps another merchant away from English fields", async () => {
+    const mine = await createDish(db, actor, dish("Pisang Goreng", { nameEn: "Banana Fritters" }), []);
+    const category = await createCategory(db, actor, "Camilan");
+    const group = await createGroup(db, actor, mine, { name: "Saus", nameEn: "Sauce", minSelect: 0, maxSelect: 1 });
+    const optionId = await addOption(db, actor, group, { newModifier: { name: "Keju", nameEn: "Cheese", basePrice: 0 } }, option);
+
+    await expect(updateDish(db, other, mine, dish("Pisang Goreng", { nameEn: "Hijacked" }), [], noPrice)).rejects.toThrow(MenuError);
+    await expect(renameCategory(db, other, category, "Camilan", "Hijacked")).rejects.toThrow(MenuError);
+    await expect(updateGroup(db, other, group, { name: "Saus", nameEn: "Hijacked", minSelect: 0, maxSelect: 1 })).rejects.toThrow(MenuError);
+    await expect(updateOption(db, other, optionId, { ...option, childNameEn: "Hijacked" }, noPrice)).rejects.toThrow(MenuError);
+
+    const detail = (await getDishDetail(db, actor.merchantId, mine))!;
+    expect(detail.nameEn).toBe("Banana Fritters");
+    expect(detail.groups[0].nameEn).toBe("Sauce");
+    expect(detail.groups[0].options[0].childNameEn).toBe("Cheese");
+    expect((await getMenuOverview(db, actor.merchantId)).categories.find((c) => c.id === category)?.nameEn).toBeNull();
   });
 });
