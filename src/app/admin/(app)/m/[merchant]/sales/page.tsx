@@ -1,0 +1,207 @@
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { channelLabel } from "@/lib/reports/labels";
+import { filterQuery, parseReportFilter } from "@/server/reports/filters";
+import { salesReport } from "@/server/reports/sales";
+import { todayFor } from "@/server/reports/scope";
+import { requireReportAccess } from "../_reports/access";
+import { ReportFilters } from "../_reports/ReportFilters";
+import { BarChart, Meters } from "../crm/_ui/Charts";
+import { CountUp } from "../crm/_ui/CountUp";
+import { formatIdr, formatNumber } from "../crm/_ui/format";
+import "../crm/crm.css";
+import "../_reports/reports.css";
+
+export const metadata = { title: "Laporan penjualan · Servana Studio" };
+
+const DISHES_SHOWN = 15;
+
+/** "2026-10-01" as "1/10". */
+const dayLabel = (date: string) => {
+  const [, month, day] = date.split("-");
+  return `${Number(day)}/${Number(month)}`;
+};
+
+export default async function SalesReportPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { merchant: slug } = await params;
+  const query = await searchParams;
+  const { db, scope, stores } = await requireReportAccess(slug);
+  const store = typeof query.store === "string" ? query.store : null;
+  const filter = parseReportFilter(query, todayFor(stores, store));
+  const report = await salesReport(db, scope, filter);
+  const s = report.summary;
+  const base = `/admin/m/${slug}/sales`;
+  const qs = filterQuery(filter);
+  const ordersLink = `/admin/m/${slug}/orders?${qs}`;
+
+  const kpis = [
+    { label: "Order", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `${formatNumber(s.cancelledOrders)} order batal tidak dihitung` : "tanpa order batal", color: "var(--crm-accent)" },
+    { label: "Penjualan kotor", value: s.gross, format: "rupiah" as const, note: "jumlah subtotal", color: "var(--crm-accent)" },
+    { label: "Diskon", value: s.discounts, format: "rupiah" as const, note: "promo dan diskon kasir", color: "var(--crm-warm)" },
+    { label: "Pajak & biaya", value: s.charges, format: "rupiah" as const, note: "pajak, servis, biaya lain", color: "var(--crm-warm)" },
+    {
+      label: "Penjualan bersih",
+      value: s.net,
+      format: "rupiah" as const,
+      note: s.rounding ? `termasuk pembulatan ${formatIdr(s.rounding)}` : `rata-rata ${formatIdr(s.averageOrder)} per order`,
+      color: "var(--crm-good)",
+    },
+    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "sudah termasuk di penjualan bersih, tidak dikurangkan", color: "var(--crm-bad)" },
+  ];
+  const busiest = report.hours.reduce((top, h) => (h.orders > top.orders ? h : top), report.hours[0]);
+
+  return (
+    <div className="crm reports">
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Laporan penjualan</h1>
+          <p className="admin-muted">
+            Order dihitung sama seperti tutup hari di Counter: semua order di tanggal usaha ini, kecuali yang masih menunggu bayar, kedaluwarsa,
+            atau batal. Order yang di-refund tetap masuk penjualan bersih, seperti di tutup hari; jumlah refund-nya ditampilkan terpisah.
+            {scope.storeIds && " Hanya toko yang Anda kelola."}
+          </p>
+        </div>
+      </header>
+
+      <ReportFilters action={base} filter={filter} stores={stores} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan laporan" />
+
+      <div className="crm-grid crm-kpis">
+        {kpis.map((kpi, i) => (
+          <article key={kpi.label} className="crm-card crm-kpi crm-rise" style={{ "--i": i + 1, "--kpi-color": kpi.color } as CSSProperties}>
+            <span className="crm-kpi-label">{kpi.label}</span>
+            <span className="crm-kpi-value">
+              <CountUp value={kpi.value} format={kpi.format} />
+            </span>
+            <span className="crm-kpi-note">{kpi.note}</span>
+          </article>
+        ))}
+      </div>
+
+      {s.orders === 0 ? (
+        <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
+          <strong>Belum ada penjualan di periode ini</strong>
+          <span>Pilih rentang tanggal lain, atau lihat semua order termasuk yang batal di halaman Order.</span>
+          <Link href={ordersLink}>Buka daftar order</Link>
+        </section>
+      ) : (
+        <>
+          <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
+            <header>
+              <h2>Penjualan bersih per hari</h2>
+              <Link href={ordersLink}>Lihat order</Link>
+            </header>
+            <BarChart
+              label={`Penjualan bersih ${formatIdr(s.net)} dari ${formatNumber(s.orders)} order dalam ${report.daily.length} hari`}
+              data={report.daily.map((d) => ({
+                key: d.date,
+                axis: dayLabel(d.date),
+                value: d.net,
+                title: `${dayLabel(d.date)}: ${formatNumber(d.orders)} order, ${formatIdr(d.net)}`,
+              }))}
+            />
+          </section>
+
+          <section className="crm-card crm-section crm-rise" style={{ "--i": 8 } as CSSProperties}>
+            <header>
+              <h2>Order per jam (jam lokal tiap toko)</h2>
+              <span className="admin-muted">
+                paling ramai {String(busiest.hour).padStart(2, "0")}.00-{String(busiest.hour).padStart(2, "0")}.59
+              </span>
+            </header>
+            <BarChart
+              label={`Order per jam menurut jam lokal tiap toko, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} order`}
+              axisEvery={3}
+              data={report.hours.map((h) => ({
+                key: String(h.hour),
+                axis: `${String(h.hour).padStart(2, "0")}`,
+                value: h.orders,
+                title: `${String(h.hour).padStart(2, "0")}.00: ${formatNumber(h.orders)} order, ${formatIdr(h.net)}`,
+              }))}
+            />
+          </section>
+
+          <div className="crm-grid crm-two crm-section">
+            {report.stores.length > 1 && (
+              <section className="crm-card crm-rise" style={{ "--i": 9 } as CSSProperties}>
+                <header>
+                  <h2>Per toko</h2>
+                  <span className="admin-muted">penjualan bersih</span>
+                </header>
+                <Meters rows={report.stores.map((r) => ({ label: r.name, value: r.net, display: `${formatIdr(r.net)} · ${formatNumber(r.orders)} order` }))} />
+              </section>
+            )}
+            <section className="crm-card crm-rise" style={{ "--i": 10 } as CSSProperties}>
+              <header>
+                <h2>Per channel</h2>
+                <span className="admin-muted">penjualan bersih</span>
+              </header>
+              <Meters
+                rows={report.channels.map((c) => ({
+                  label: channelLabel(c.channel),
+                  value: c.net,
+                  display: `${formatIdr(c.net)} · ${formatNumber(c.orders)} order`,
+                  color: "var(--crm-warm)",
+                }))}
+              />
+            </section>
+            <section className="crm-card crm-rise" style={{ "--i": 11 } as CSSProperties}>
+              <header>
+                <h2>Per metode bayar</h2>
+                <span className="admin-muted">{formatIdr(s.paid)} diterima</span>
+              </header>
+              {report.payments.length ? (
+                <Meters
+                  rows={report.payments.map((p) => ({
+                    label: p.name,
+                    value: p.amount,
+                    display: `${formatIdr(p.amount)} · ${formatNumber(p.count)}×`,
+                    color: "var(--crm-good)",
+                  }))}
+                />
+              ) : (
+                <p className="admin-muted">Belum ada pembayaran lunas di periode ini.</p>
+              )}
+            </section>
+          </div>
+
+          <section className="crm-card crm-section crm-rise" style={{ "--i": 12, padding: "6px 8px" } as CSSProperties}>
+            <header style={{ padding: "12px 10px 0" }}>
+              <h2>Per dish</h2>
+              <span className="admin-muted">
+                {report.dishes.length > DISHES_SHOWN ? `${DISHES_SHOWN} teratas dari ${formatNumber(report.dishes.length)}, semua ada di CSV` : "harga dish termasuk kustomisasinya"}
+              </span>
+            </header>
+            <table className="crm-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dish</th>
+                  <th scope="col" className="crm-num">
+                    Qty
+                  </th>
+                  <th scope="col" className="crm-num">
+                    Penjualan
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.dishes.slice(0, DISHES_SHOWN).map((d) => (
+                  <tr key={d.dishId}>
+                    <td>{d.name}</td>
+                    <td className="crm-num">{formatNumber(d.qty)}</td>
+                    <td className="crm-num">{formatIdr(d.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
