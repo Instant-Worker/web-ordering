@@ -101,7 +101,8 @@ export default async function PointsReportPage({
         ))}
       </div>
 
-      <form className="crm-card crm-report-filters crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} action={base} aria-label="Filter laporan poin">
+      {/* Keyed by the filters, so the fields follow a member link instead of keeping old values. */}
+      <form key={href(filters)} className="crm-card crm-report-filters crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} action={base} aria-label="Filter laporan poin">
         <div className="crm-toolbar">
           <label>
             Dari
@@ -134,7 +135,7 @@ export default async function PointsReportPage({
           </button>
           {filters.customerId && <span className="admin-muted">Hanya {pickedMember?.name ?? "satu member"}.</span>}
           {filters.customerId && (
-            <Link href={href({ ...filters, customerId: undefined })} className="admin-button admin-button-quiet admin-button-link">
+            <Link href={href({ ...filters, customerId: undefined })}>
               Tampilkan semua member
             </Link>
           )}
@@ -184,7 +185,7 @@ export default async function PointsReportPage({
                       <Link href={href({ ...filters, customerId: r.customerId })} className="crm-person" title="Hanya transaksi member ini">
                         <span>
                           <strong>{r.name ?? "Tanpa nama"}</strong>
-                          <small>{reportContact(r.phone, r.email, fullContact)}</small>
+                          <small className="crm-nowrap">{reportContact(r.phone, r.email, fullContact)}</small>
                         </span>
                       </Link>
                     </td>

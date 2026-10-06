@@ -1012,6 +1012,11 @@
   .crm-head .crm-report-actions {
     width: 100%;
   }
+
+  /* The name and masked number need the width more than the avatar does. */
+  .crm-table-scroll .crm-avatar {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- Motion

@@ -106,7 +106,9 @@ export default async function MemberReportPage({
 
       <ReportSwitch base={crmBase} current="members" />
 
-      <form className="crm-card crm-report-filters crm-rise" style={{ "--i": 1 } as CSSProperties} action={base} aria-label="Filter laporan member">
+      {/* Keyed by the filters: a sort header or pager link re-renders this page without remounting it,
+          and the fields would otherwise keep the values they had before. */}
+      <form key={href(filters)} className="crm-card crm-report-filters crm-rise" style={{ "--i": 1 } as CSSProperties} action={base} aria-label="Filter laporan member">
         <div className="crm-toolbar">
           <label className="crm-search">
             Cari
@@ -190,7 +192,7 @@ export default async function MemberReportPage({
             Terapkan
           </button>
           {filtered && (
-            <Link href={fullContact ? `${base}?contact=full` : base} className="admin-button admin-button-quiet admin-button-link">
+            <Link href={fullContact ? `${base}?contact=full` : base}>
               Hapus filter
             </Link>
           )}
@@ -232,7 +234,7 @@ export default async function MemberReportPage({
                         </span>
                         <span>
                           <strong>{m.name ?? "Tanpa nama"}</strong>
-                          <small>{reportContact(m.phone, m.email, fullContact)}</small>
+                          <small className="crm-nowrap">{reportContact(m.phone, m.email, fullContact)}</small>
                         </span>
                       </Link>
                     </td>
