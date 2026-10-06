@@ -28,18 +28,22 @@ export function storeToday(timeZone: string, now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-/** A local date as "Rab, 7 Okt" / "Wed, 7 Oct". The date is already the store's, so it is read as UTC. */
+/** The store's local dates are read as UTC, so the guest's own zone cannot shift them. */
+const dateFormat = (date: string, locale: Locale, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(intlLocale(locale), { ...options, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+
+/** A local date as "7 Okt" / "7 Oct", under the day's name on its chip. */
 export function shortDate(date: string, locale: Locale): string {
-  return new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+  return dateFormat(date, locale, { day: "numeric", month: "short" });
 }
 
-/** "Hari ini", "Besok", or the short date. */
+/** "Hari ini", "Besok", or the weekday ("Sabtu" / "Saturday"). */
 export function dayName(date: string, today: string, locale: Locale, words: { today: string; tomorrow: string }): string {
   if (date === today) return words.today;
   const next = new Date(`${today}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   if (date === next.toISOString().slice(0, 10)) return words.tomorrow;
-  return shortDate(date, locale);
+  return dateFormat(date, locale, { weekday: "long" });
 }
 
 /** A pickup time as the guest reads it, in the store's zone: "09.00, Rabu 7 Okt" / "09:00, Wednesday 7 Oct". */

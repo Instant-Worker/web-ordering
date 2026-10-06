@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREORDER, kitchenReleaseAt, preorderSlots, zonedInstant, type PreorderSettings } from "@/server/order/preorder";
 import type { HoursRange } from "@/server/stores/hours";
-import { dayName, formatPickup, groupSlotsByDay, storeToday } from "@/lib/ordering/pickup";
+import { dayName, formatPickup, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
 
 // Nostro's hours: 07:00 to 22:00 every day.
 const DAILY: HoursRange[] = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, open: "07:00", close: "22:00" }));
@@ -105,7 +105,9 @@ describe("pickup labels on the guest page", () => {
     const words = { today: "Hari ini", tomorrow: "Besok" };
     expect(dayName("2026-10-06", "2026-10-06", "id", words)).toBe("Hari ini");
     expect(dayName("2026-10-07", "2026-10-06", "id", words)).toBe("Besok");
-    expect(dayName("2026-10-08", "2026-10-06", "en", words)).toBe("Thu 8 Oct");
+    expect(dayName("2026-10-08", "2026-10-06", "en", words)).toBe("Thursday");
+    expect(dayName("2026-10-10", "2026-10-06", "id", words)).toBe("Sabtu");
+    expect(shortDate("2026-10-10", "id")).toBe("10 Okt");
     expect(storeToday("Asia/Jakarta", new Date("2026-10-06T18:30:00Z"))).toBe("2026-10-07");
   });
 
