@@ -1370,6 +1370,7 @@ export interface StockMovements {
 
 export interface StoreChannels {
   allow_scheduled: Generated<boolean>;
+  call_waiter_enabled: Generated<boolean>;
   channel: string;
   delivery_fee_rule: Json | null;
   delivery_radius_km: Numeric | null;
@@ -1378,6 +1379,7 @@ export interface StoreChannels {
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
   payment_timing: string | null;
+  request_bill_enabled: Generated<boolean>;
   store_id: string;
 }
 
@@ -1482,6 +1484,22 @@ export interface StoreStock {
   qty_on_hand: Generated<Numeric>;
   store_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface TableServiceRequests {
+  id: Generated<string>;
+  last_requested_at: Generated<Timestamp>;
+  merchant_id: string;
+  request_count: Generated<number>;
+  requested_at: Generated<Timestamp>;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
+  resolved_device_id: string | null;
+  status: Generated<string>;
+  store_id: string;
+  table_id: string;
+  table_session_id: string | null;
+  type: string;
 }
 
 export interface TableSessions {
@@ -1656,6 +1674,7 @@ export interface DB {
   store_settings: StoreSettings;
   store_stock: StoreStock;
   stores: Stores;
+  table_service_requests: TableServiceRequests;
   table_sessions: TableSessions;
   tax_categories: TaxCategories;
   user_sessions: UserSessions;

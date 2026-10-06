@@ -413,12 +413,16 @@ export interface ChannelConfig {
   paymentTiming: PaymentTiming;
   dineInMode: DineInMode | null;
   minOrderAmount: number;
+  /** Table-QR guests may call a waiter (dine in only). */
+  callWaiter: boolean;
+  /** Table-QR guests may ask for the bill (dine in only). */
+  requestBill: boolean;
 }
 
 export async function getStoreChannels(db: Db, storeId: string): Promise<ChannelConfig[]> {
   const rows = await db
     .selectFrom("store_channels")
-    .select(["channel", "is_enabled", "payment_timing", "dine_in_mode", "min_order_amount"])
+    .select(["channel", "is_enabled", "payment_timing", "dine_in_mode", "min_order_amount", "call_waiter_enabled", "request_bill_enabled"])
     .where("store_id", "=", storeId)
     .where("channel", "in", [...OWN_CHANNELS])
     .execute();
@@ -430,6 +434,8 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
       dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
       minOrderAmount: Number(row?.min_order_amount ?? 0),
+      callWaiter: row?.call_waiter_enabled ?? false,
+      requestBill: row?.request_bill_enabled ?? false,
     };
   });
 }
@@ -453,6 +459,9 @@ export function checkChannel(config: ChannelConfig): void {
   if (!Number.isInteger(config.minOrderAmount) || config.minOrderAmount < 0 || config.minOrderAmount > PRICE_MAX_RUPIAH) {
     throw new StoreConfigError("Minimal pesanan tidak valid.");
   }
+  if ((config.callWaiter || config.requestBill) && config.dineInMode !== "table_qr") {
+    throw new StoreConfigError("Panggil pelayan dan minta bill butuh QR di meja, supaya staf tahu meja mana yang memanggil.");
+  }
 }
 
 export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: string, config: ChannelConfig): Promise<void> {
@@ -465,6 +474,8 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
       payment_timing: config.paymentTiming,
       dine_in_mode: config.dineInMode,
       min_order_amount: config.minOrderAmount,
+      call_waiter_enabled: config.callWaiter,
+      request_bill_enabled: config.requestBill,
     };
     await trx
       .insertInto("store_channels")

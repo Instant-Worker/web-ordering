@@ -179,7 +179,15 @@ describe("store details", () => {
   });
 
   it("checks channel combinations", () => {
-    const ok = { channel: "dine_in" as const, isEnabled: true, paymentTiming: "open_bill" as const, dineInMode: "table_qr" as const, minOrderAmount: 0 };
+    const ok = {
+      channel: "dine_in" as const,
+      isEnabled: true,
+      paymentTiming: "open_bill" as const,
+      dineInMode: "table_qr" as const,
+      minOrderAmount: 0,
+      callWaiter: true,
+      requestBill: true,
+    };
     expect(() => config.checkChannel(ok)).not.toThrow();
     expect(() => config.checkChannel({ ...ok, dineInMode: "counter" })).toThrow(/QR meja/);
     expect(() => config.checkChannel({ ...ok, channel: "takeaway", dineInMode: null })).toThrow(/Open bill/);
@@ -187,6 +195,13 @@ describe("store details", () => {
     expect(() => config.checkChannel({ ...ok, channel: "takeaway", paymentTiming: "pay_at_counter", dineInMode: "counter" })).toThrow(/Mode meja/);
     expect(() => config.checkChannel({ ...ok, minOrderAmount: -1 })).toThrow(/Minimal/);
     expect(() => config.checkChannel({ ...ok, channel: "delivery" as never, dineInMode: null })).toThrow(/Channel/);
+    // Calling a waiter or asking for the bill needs the table, so only dine in at a table QR.
+    const counter = { ...ok, paymentTiming: "pay_at_counter" as const, dineInMode: "counter" as const };
+    expect(() => config.checkChannel({ ...counter, requestBill: false })).toThrow(/QR di meja/);
+    expect(() => config.checkChannel({ ...counter, callWaiter: false })).toThrow(/QR di meja/);
+    expect(() => config.checkChannel({ ...counter, callWaiter: false, requestBill: false })).not.toThrow();
+    const takeaway = { ...ok, channel: "takeaway" as const, paymentTiming: "pay_per_order" as const, dineInMode: null, requestBill: false };
+    expect(() => config.checkChannel(takeaway)).toThrow(/QR di meja/);
   });
 });
 
@@ -356,8 +371,8 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
 
   it("saves channels", async () => {
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0 },
-      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 },
+      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: false, requestBill: false },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false },
     ]);
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "dine_in",
@@ -365,6 +380,8 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       paymentTiming: "open_bill",
       dineInMode: "table_qr",
       minOrderAmount: 0,
+      callWaiter: true,
+      requestBill: false,
     });
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "takeaway",
@@ -372,13 +389,27 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       paymentTiming: "pay_at_counter",
       dineInMode: null,
       minOrderAmount: 25000,
+      callWaiter: false,
+      requestBill: false,
     });
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
-      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000 },
+      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: true, requestBill: false },
+      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000, callWaiter: false, requestBill: false },
     ]);
+    // The database refuses the switches outside dine in even if a caller skips the check.
     await expect(
-      config.saveStoreChannel(db, limited, mainStore, { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 }),
+      db.updateTable("store_channels").set({ call_waiter_enabled: true }).where("store_id", "=", mainStore).where("channel", "=", "takeaway").execute(),
+    ).rejects.toThrow(/store_channels_table_service_dine_in/);
+    await expect(
+      config.saveStoreChannel(db, limited, mainStore, {
+        channel: "takeaway",
+        isEnabled: true,
+        paymentTiming: "pay_per_order",
+        dineInMode: null,
+        minOrderAmount: 0,
+        callWaiter: false,
+        requestBill: false,
+      }),
     ).rejects.toThrow(StoreAccessError);
   });
 

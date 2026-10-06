@@ -118,6 +118,8 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
       paymentTiming: field(formData, "paymentTiming") as PaymentTiming,
       dineInMode: channel === "dine_in" ? (field(formData, "dineInMode") as DineInMode) : null,
       minOrderAmount: Number(minText),
+      callWaiter: channel === "dine_in" && formData.get("callWaiter") === "on",
+      requestBill: channel === "dine_in" && formData.get("requestBill") === "on",
     });
   });
 }

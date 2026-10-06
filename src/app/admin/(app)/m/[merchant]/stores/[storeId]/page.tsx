@@ -125,6 +125,29 @@ function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeI
             ))}
           </div>
         </fieldset>
+        {config.channel === "dine_in" && (
+          <fieldset>
+            <legend>Dari QR di meja, tamu bisa</legend>
+            <div className="studio-choice-list">
+              <label className="studio-switch studio-switch-row">
+                <input type="checkbox" name="callWaiter" defaultChecked={config.callWaiter} disabled={!canWrite} />
+                <span className="studio-switch-track" aria-hidden="true" />
+                <span>
+                  Panggil pelayan
+                  <span className="studio-switch-help">Panggilan muncul dan berbunyi di Servana Counter.</span>
+                </span>
+              </label>
+              <label className="studio-switch studio-switch-row">
+                <input type="checkbox" name="requestBill" defaultChecked={config.requestBill} disabled={!canWrite} />
+                <span className="studio-switch-track" aria-hidden="true" />
+                <span>
+                  Minta bill
+                  <span className="studio-switch-help">Staf membawa bill ke meja. Dengan open bill, tamu juga bisa melihat tagihan mejanya.</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+        )}
         <label>
           Minimal pesanan (Rp)
           <input
