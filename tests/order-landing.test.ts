@@ -103,6 +103,8 @@ describe.skipIf(!testDatabaseUrl)("guest page layout against PostgreSQL", () => 
     await db.insertInto("dining_tables").values({ store_id: tebet, code: "7", qr_token: "nostro-meja-7" }).execute();
     // Bintaro opens on the menu and links back to its own page.
     await db.insertInto("store_settings").values({ store_id: bintaro, guest_landing: "menu", back_url: "https://nostro.co.id/bintaro" }).execute();
+    // The other merchant's store has its own values, so reading it for Nostro would show.
+    await db.insertInto("store_settings").values({ store_id: lainStore, guest_landing: "menu", back_url: "https://warunglain.id/toko" }).execute();
   });
 
   afterAll(async () => {
@@ -110,16 +112,16 @@ describe.skipIf(!testDatabaseUrl)("guest page layout against PostgreSQL", () => 
   });
 
   it("reads the store's own value over the merchant's, and the merchant's before a store is picked", async () => {
-    expect(await loadGuestLayout(db, nostro, tebet)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id" });
+    expect(await loadGuestLayout(db, nostro, tebet)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/" });
     expect(await loadGuestLayout(db, nostro, bintaro)).toEqual({ landing: "menu", backUrl: "https://nostro.co.id/bintaro" });
-    expect(await loadGuestLayout(db, nostro, null)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id" });
+    expect(await loadGuestLayout(db, nostro, null)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/" });
   });
 
   it("never reads another merchant's store or settings", async () => {
-    // Nostro asking for the other merchant's store gets its own defaults, not that store's.
-    expect(await loadGuestLayout(db, nostro, lainStore)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id" });
-    expect(await loadGuestLayout(db, lain, tebet)).toEqual({ landing: "menu", backUrl: "https://warunglain.id" });
-    expect(await loadGuestLayout(db, lain, lainStore)).toEqual({ landing: "menu", backUrl: "https://warunglain.id" });
+    // Nostro asking for the other merchant's store gets its own defaults, not that store's "menu" and link.
+    expect(await loadGuestLayout(db, nostro, lainStore)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/" });
+    expect(await loadGuestLayout(db, lain, bintaro)).toEqual({ landing: "menu", backUrl: "https://warunglain.id/" });
+    expect(await loadGuestLayout(db, lain, lainStore)).toEqual({ landing: "menu", backUrl: "https://warunglain.id/toko" });
   });
 
   it("decides each link of a merchant from the store it opens", async () => {
@@ -138,12 +140,12 @@ describe.skipIf(!testDatabaseUrl)("guest page layout against PostgreSQL", () => 
     expect(page?.landing).toBe("menu");
     expect(page?.tenant.backUrl).toBe("https://nostro.co.id/bintaro");
     const brandLink = await loadOrderPage(db, "nostro", { kind: "none" });
-    expect(brandLink).toMatchObject({ needsStoreChoice: true, landing: "welcome", tenant: { backUrl: "https://nostro.co.id" } });
+    expect(brandLink).toMatchObject({ needsStoreChoice: true, landing: "welcome", tenant: { backUrl: "https://nostro.co.id/" } });
     const tableLink = await loadOrderPage(db, "nostro", { kind: "table", qrToken: "nostro-meja-7" });
     expect(tableLink?.landing).toBe("menu");
     // A row written before the check existed, or by hand, still never reaches a guest as a link.
     // The constraint only checks the scheme and length, so a host-less address can still be written by hand.
-    await db.updateTable("merchant_settings").set({ back_url: "https://localhost" }).where("merchant_id", "=", lain).execute();
+    await db.updateTable("store_settings").set({ back_url: "https://localhost" }).where("store_id", "=", lainStore).execute();
     expect((await loadOrderPage(db, "warung-lain", { kind: "none" }))?.tenant.backUrl).toBeNull();
   });
 });
