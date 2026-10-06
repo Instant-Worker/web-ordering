@@ -228,6 +228,10 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-039: Promo banners are merchant content with store-local schedules
+
+**Status:** accepted (2026-10-06, issue #100). Merchants moving from ESB's Marketing Tools need the banner screen they had: a name, the stores it runs at, a start and end, an image of at least 500×500. Servana keeps banners in its own tables (`menu_banners`, `menu_banner_stores`, migration 0027), edited in Studio and shown at the top of the guest menu; they are not pushed to ESB, which has no use for them once guests order through Servana. Start and end are wall-clock times (`timestamp without time zone`) read in each targeted store's own zone, so "from 00:00 on the 10th" starts at local midnight in a WIB store and in a WITA store alike; the rule is `src/lib/banners/schedule.ts`, evaluated on the server for each guest page, and banners that are off, not yet started or ended are never sent to the browser. Images go through the brand image checks and object storage (ADR-013, ADR-023) and are stored uncropped; the guest slide crops at display time and Studio previews that crop. Banners use the menu permissions (`menu.read`, `menu.write`); staff limited to some stores manage only banners aimed at their stores. A banner links to a dish or category of the same merchant, or nowhere; external links are left out until a merchant needs them.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
