@@ -1,0 +1,298 @@
+/* Servana Studio · home page performance card. Built on the CRM surfaces (crm.css), scoped to .home. */
+
+.home .perf {
+  max-width: 960px;
+}
+
+.home .perf > header p {
+  margin-top: 4px;
+  font-size: 0.88rem;
+}
+
+.admin .home .perf-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--crm-line);
+  border-radius: 10px;
+  color: var(--crm-accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.admin .home .perf-link:hover {
+  background: var(--crm-accent-soft);
+}
+
+.home a:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* KPIs: three figures, each with its change and the previous period's value. */
+
+.home .perf-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.home .perf-kpi {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--crm-soft);
+}
+
+.home .perf-kpi-value {
+  font-size: 1.5rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.home .perf-kpi-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.home .perf-previous {
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.home .perf-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.home .perf-change[data-trend="up"] {
+  background: var(--crm-good-soft);
+  color: var(--crm-good);
+}
+
+.home .perf-change[data-trend="down"] {
+  background: var(--crm-bad-soft);
+  color: var(--crm-bad);
+}
+
+.home .perf-change[data-trend="new"] {
+  background: var(--crm-accent-soft);
+  color: var(--crm-accent);
+}
+
+.home .perf-change[data-trend="flat"] {
+  background: var(--crm-surface);
+  color: var(--crm-muted);
+  box-shadow: inset 0 0 0 1px var(--crm-line);
+}
+
+/* Sparkline and highlights side by side; stacked on a phone. */
+
+.home .perf-middle {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: center;
+  margin: 18px 0 8px;
+}
+
+.home .perf-spark {
+  margin: 0;
+}
+
+.home .perf-spark svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 120px;
+  overflow: visible;
+}
+
+.home .perf-spark-area {
+  fill: color-mix(in srgb, var(--crm-accent) 12%, transparent);
+}
+
+.home .perf-spark-line {
+  fill: none;
+  stroke: var(--crm-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.home .perf-spark-dot {
+  fill: var(--crm-surface);
+  stroke: var(--crm-accent);
+  stroke-width: 2;
+}
+
+.home .perf-spark figcaption {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--crm-muted);
+  font-size: 0.72rem;
+}
+
+.home .perf-highlights {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.home .perf-highlights > div {
+  padding: 10px 12px;
+  border: 1px solid var(--crm-line);
+  border-radius: 10px;
+}
+
+.home .perf-highlights dt {
+  color: var(--crm-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.home .perf-highlights dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+
+.home .perf-highlights small {
+  display: block;
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+/* Per store */
+
+.home .perf-stores {
+  margin-top: 12px;
+}
+
+.home .perf-stores tbody th {
+  padding: 12px 10px;
+  border-top: 1px solid var(--crm-line);
+  color: var(--crm-ink);
+  font-size: 0.92rem;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.home .perf-stores tbody th a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--crm-accent);
+  text-decoration: none;
+}
+
+.home .perf-stores tbody th a:hover {
+  text-decoration: underline;
+}
+
+.home .perf-stores th.crm-num {
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home .perf-spark-line {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: crm-draw var(--motion-travel) var(--ease-enter) var(--motion-emphasis) forwards;
+  }
+
+  .home .perf-spark-dot {
+    animation: motion-pop-in var(--motion-base) var(--ease-pop) both;
+    animation-delay: calc(var(--motion-emphasis) + var(--i, 0) * var(--motion-stagger) * 2);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .home .perf-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Net sales takes the full row: it is the figure the card is about. */
+  .home .perf-kpi:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .home .perf-kpi-value {
+    font-size: 1.2rem;
+  }
+
+  .home .perf-kpi:first-child .perf-kpi-value {
+    font-size: 1.6rem;
+  }
+
+  .home .perf-middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Each store becomes a small block: its name, then the three figures labelled, so nothing scrolls sideways. */
+  .home .perf-stores thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .home .perf-stores,
+  .home .perf-stores tbody {
+    display: block;
+  }
+
+  .home .perf-stores tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 8px;
+    padding: 10px 0;
+    border-top: 1px solid var(--crm-line);
+  }
+
+  .home .perf-stores tbody th {
+    grid-column: 1 / -1;
+    padding: 0;
+    border-top: 0;
+  }
+
+  .home .perf-stores tbody td {
+    display: grid;
+    gap: 2px;
+    padding: 0;
+    border-top: 0;
+    text-align: left;
+  }
+
+  .home .perf-stores tbody td::before {
+    content: attr(data-label);
+    color: var(--crm-muted);
+    font-size: 0.72rem;
+    font-weight: 650;
+  }
+
+  .home .perf-stores tbody td .perf-change {
+    justify-self: start;
+  }
+}

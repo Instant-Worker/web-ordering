@@ -1,13 +1,44 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { homePerformance } from "@/server/reports/performance";
+import { storeReach } from "@/server/stores/reach";
+import { PerformanceCard } from "./_home/PerformanceCard";
+import "./crm/crm.css";
+import "./_home/home.css";
 
-/** The merchant's address opens the first page this member may use. */
+export const metadata = { title: "Beranda · Servana Studio" };
+
+/**
+ * The merchant's address. Staff who may read sales (`report.read`) see how the last week went; for
+ * everyone else no report query runs and the address opens the first page they may use.
+ */
 export default async function MerchantHome({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
   const { access } = await requireMerchant(slug);
-  const base = `/admin/m/${slug}`;
-  if (hasPermission(access, "menu.read")) redirect(`${base}/menu`);
-  if (hasPermission(access, "store.read")) redirect(`${base}/stores`);
-  redirect(`${base}/setup`);
+  const performance = await homePerformance(getDb(), access, () => storeReach(access.merchantId, access.membershipId));
+  if (!performance) {
+    const base = `/admin/m/${slug}`;
+    if (hasPermission(access, "menu.read")) redirect(`${base}/menu`);
+    if (hasPermission(access, "store.read")) redirect(`${base}/stores`);
+    redirect(`${base}/setup`);
+  }
+  const stores = performance.stores;
+  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
+
+  return (
+    <div className="crm home">
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Beranda</h1>
+          <p className="admin-muted">
+            Ringkasan penjualan {access.merchantName}
+            {where}, dihitung sama seperti laporan penjualan dan tutup hari di Counter.
+          </p>
+        </div>
+      </header>
+      <PerformanceCard slug={slug} performance={performance} />
+    </div>
+  );
 }
