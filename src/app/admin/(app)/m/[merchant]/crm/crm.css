@@ -926,6 +926,158 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------------------------------------------------------------- Reports */
+
+.crm-report-switch {
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--crm-line);
+  border-radius: 999px;
+  background: var(--crm-surface);
+}
+
+.crm-report-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: var(--crm-muted);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color var(--motion-fast) var(--crm-ease),
+    color var(--motion-fast) var(--crm-ease);
+}
+
+.crm-report-switch a:hover {
+  color: var(--crm-ink);
+}
+
+.crm-report-switch a[aria-current="page"] {
+  background: var(--crm-accent-soft);
+  color: var(--crm-accent);
+}
+
+.crm-report-filters {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px;
+}
+
+.crm-report-filters .crm-toolbar {
+  margin: 0;
+}
+
+.crm-report-filters fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.crm-report-filters legend {
+  margin-bottom: 4px;
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.crm-range-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.crm-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  color: var(--crm-muted);
+}
+
+.crm-range input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #b9c0c9;
+  border-radius: 8px;
+  background: var(--crm-surface);
+}
+
+.crm-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.crm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-weight: 600;
+}
+
+.crm-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--crm-accent);
+}
+
+.crm-table-scroll {
+  overflow-x: auto;
+}
+
+.crm-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.crm-sort:hover,
+.crm-sort[data-active] {
+  color: var(--crm-accent);
+}
+
+.crm-num .crm-sort {
+  justify-content: flex-end;
+}
+
+.crm-nowrap {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .crm-report-filters .crm-toolbar > label {
+    flex: 1 1 140px;
+  }
+
+  .crm-report-filters .crm-toolbar select,
+  .crm-report-filters .crm-toolbar input {
+    width: 100%;
+  }
+
+  .crm-head .crm-report-actions {
+    width: 100%;
+  }
+
+  /* The name and masked number need the width more than the avatar does. */
+  .crm-table-scroll .crm-avatar {
+    display: none;
+  }
+}
+
 /* ---------------------------------------------------------------- Motion
    Everything moves only when the viewer has not asked for less motion. Movement explains what
    changed: numbers count up to their value, bars grow from zero, new cards rise into place. */

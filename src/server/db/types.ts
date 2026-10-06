@@ -688,6 +688,12 @@ export interface DishImages {
   url: string;
 }
 
+export interface DishTags {
+  dish_id: string;
+  merchant_id: string;
+  tag_id: string;
+}
+
 export interface EffectiveStoreSettings {
   accept_mode: string | null;
   accept_timeout_min: number | null;
@@ -862,6 +868,16 @@ export interface MenuSchedules {
   id: Generated<string>;
   start_time: string;
   store_id: string | null;
+}
+
+export interface MenuTags {
+  color: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  name_en: string | null;
+  sort_order: Generated<number>;
 }
 
 export interface MerchantBrand {
@@ -1618,6 +1634,7 @@ export interface DB {
   device_sync_runs: DeviceSyncRuns;
   dining_tables: DiningTables;
   dish_images: DishImages;
+  dish_tags: DishTags;
   dishes: Dishes;
   effective_store_settings: EffectiveStoreSettings;
   event_outbox: EventOutbox;
@@ -1632,6 +1649,7 @@ export interface DB {
   membership_stores: MembershipStores;
   memberships: Memberships;
   menu_schedules: MenuSchedules;
+  menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
   merchant_feedback_settings: MerchantFeedbackSettings;
   merchant_payment_methods: MerchantPaymentMethods;
