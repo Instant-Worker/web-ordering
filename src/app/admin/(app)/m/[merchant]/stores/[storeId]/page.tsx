@@ -2,10 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { formatIdr } from "@/lib/ordering/cart";
-import { GUEST_MESSAGE_MAX } from "@/lib/stores/guest-message";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -270,10 +270,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
                     </label>
                   ))}
                 </div>
-                <label className="studio-pause-message">
-                  Pesan untuk tamu (opsional)
-                  <input name="message" maxLength={GUEST_MESSAGE_MAX} placeholder="Dapur sedang penuh, coba lagi 30 menit lagi" />
-                </label>
+                <GuestMessageInput className="studio-pause-message" placeholder="Dapur sedang penuh, coba lagi 30 menit lagi" />
                 <SubmitButton variant="quiet">Jeda sekarang</SubmitButton>
               </>
             )}
@@ -351,10 +348,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
               Alasan (opsional, hanya untuk staf)
               <input name="reason" maxLength={120} placeholder="Idul Fitri" />
             </label>
-            <label>
-              Pesan untuk tamu (opsional)
-              <input name="message" maxLength={GUEST_MESSAGE_MAX} placeholder="Selamat Idul Fitri, kami buka lagi besok" />
-            </label>
+            <GuestMessageInput placeholder="Selamat Idul Fitri, kami buka lagi besok" />
             <div className="studio-form-actions">
               <SubmitButton>Tandai tutup</SubmitButton>
             </div>

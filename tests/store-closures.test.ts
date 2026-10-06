@@ -24,6 +24,12 @@ describe("guest message on a pause or closure", () => {
     // Counted in characters, as PostgreSQL does, so an emoji is one.
     expect(normalizeGuestMessage("☕".repeat(GUEST_MESSAGE_MAX))).toMatchObject({ ok: true });
     expect(normalizeGuestMessage("Tutup\u0007")).toMatchObject({ ok: false });
+    // C1 controls and the Unicode line/paragraph separators are refused too, not turned into spaces.
+    for (const bad of ["\u0080", "\u0085", "\u009f", " ", " "]) {
+      expect(normalizeGuestMessage(`Tutup${bad}sebentar`)).toMatchObject({ ok: false, error: expect.stringMatching(/karakter/) });
+    }
+    // The characters right next to those ranges are ordinary text.
+    expect(normalizeGuestMessage("Café buka")).toEqual({ ok: true, value: "Café buka" });
   });
 
   it("reaches guests only with the pause or closed day it belongs to", () => {
