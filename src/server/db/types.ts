@@ -865,6 +865,7 @@ export interface MenuBanners {
   is_active: Generated<boolean>;
   link_category_id: string | null;
   link_dish_id: string | null;
+  link_kind: string | null;
   merchant_id: string;
   name: string;
   sort_order: Generated<number>;
