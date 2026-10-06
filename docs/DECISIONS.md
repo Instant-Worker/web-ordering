@@ -228,6 +228,18 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-048: Self-order prize campaigns draw on the server, once per paid order
+
+**Status:** accepted (2026-10-06, issue #125, the ESB gap report's "self order campaign"). A merchant sets up a prize campaign in Servana Studio under CRM ("Hadiah order"): Direct Win shows the result at once, Scratch & Win lets the guest scratch a card. A campaign has a period, its stores (all by default), one condition (a minimum order subtotal in rupiah, or a dish ordered as a top-level item), a prize (a CRM voucher programme or a number of bonus points), a total quota of prizes and a chance of winning in basis points. Tables `crm_win_campaigns` and `crm_win_draws` (migration `0039`) belong to the CRM module (ADR-019); only `src/server/crm-bridge/win-campaign.ts` reads the order.
+
+Who plays: a self order (`web` or `qr_table`) whose `payment_status` the server has as `paid`, placed inside the period at one of the campaign's stores, within 24 hours, that meets the condition, while prizes are left and the prize can be paid out (the voucher programme is active and not ended, or the loyalty programme is on for points). A `pay_at_counter` order plays once the cashier has taken its payment. The status page's card and the draw use the same predicate, so a card is never offered for an order the draw would refuse. When several campaigns match, the one ending first plays.
+
+The draw: the status page asks the server to draw (Direct Win at once, Scratch & Win when the guest starts scratching or presses Reveal); before that the page receives the offer only, never a result. The draw takes an advisory lock per order and returns an existing draw, and `crm_win_draws.source_order_id` is unique, so an order draws once whatever the number of taps or tabs. The chance uses `crypto.randomInt`; a win takes a prize with one conditional `UPDATE … prizes_won = prizes_won + 1 WHERE prizes_won < quota_total`, so parallel winners cannot pass the quota, and a roll that wins after the last prize went is recorded as lost. The order id is the guest's key, as on the status route.
+
+Prizes go to members only, through the existing paths: `issueVoucher` (reason `campaign`) or `creditPoints` (kind `bonus`, idempotency key `win:<order id>`, expiry from the loyalty programme). A guest whose order carries a phone or email is a member (`identifyCustomer`, as the relay does). A guest who won without one is asked on the status page to give a phone number; that makes them a member the same way and pays the prize. Until then the win stays `unclaimed`, counts in the quota, and Studio shows it, so a won prize is never dropped. If the prize cannot be paid at claim time (voucher switched off since), the claim is refused and the win stays unclaimed.
+
+Not in this decision: showing the campaign before checkout, a per-member limit across orders, and Counter or kiosk orders.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
