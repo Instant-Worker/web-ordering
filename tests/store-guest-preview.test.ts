@@ -3,6 +3,7 @@ import {
   applyFormToDraft,
   guestPreview,
   initialStatus,
+  savedDraft,
   type PreviewView,
   type StoreDraft,
 } from "@/lib/stores/guest-preview";
@@ -172,6 +173,34 @@ describe("guestPreview", () => {
   it("carries the store name and whether guests can open the store at all", () => {
     const draft = { ...nostroKemang(), storeName: "Nostro Senopati", storeActive: false };
     expect(guestPreview(draft, atTable)).toMatchObject({ storeName: "Nostro Senopati", storeActive: false });
+  });
+});
+
+describe("savedDraft", () => {
+  it("starts from the saved store, its channel rows and its e-menu setting", () => {
+    const draft = savedDraft(
+      { name: "Nostro Kemang", is_active: true },
+      [
+        { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
+        { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25_000 },
+      ],
+      "view_only",
+    );
+    expect(draft).toEqual({
+      storeName: "Nostro Kemang",
+      storeActive: true,
+      webOrderingMode: "view_only",
+      channels: {
+        dine_in: { isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
+        takeaway: { isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25_000 },
+      },
+    });
+  });
+
+  it("treats a channel without a row as off", () => {
+    const draft = savedDraft({ name: "Nostro Kemang", is_active: true }, [], "order");
+    expect(draft.channels.takeaway).toEqual({ isEnabled: false, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
+    expect(draft.channels.dine_in.dineInMode).toBe("table_qr");
   });
 });
 

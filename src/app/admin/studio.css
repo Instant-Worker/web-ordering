@@ -4232,3 +4232,260 @@ details[open] > :not(summary) {
 .studio-invite-next {
   margin: 10px 0 0;
 }
+
+/* ---------------------------------------------------------------- store page: live guest preview */
+
+/* The store page gets room for the preview column; other pages keep their width. */
+.admin-main:has(.studio-preview-layout) {
+  max-width: 1480px;
+}
+
+.studio-preview-layout {
+  display: grid;
+  gap: 24px;
+}
+
+.studio-preview-main {
+  min-width: 0;
+}
+
+.studio-preview-open {
+  width: 100%;
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.studio-preview {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.studio-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.studio-preview-head h2 {
+  margin: 2px 0 0;
+  font-size: 1.1rem;
+}
+
+.studio-preview-lead {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.studio-preview-controls {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-preview-control {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-preview-control legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--studio-muted);
+}
+
+.studio-preview-control .studio-segments span {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.82rem;
+}
+
+.studio-preview-control input:disabled + span {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.studio-preview-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 14px 12px 30px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-sunken);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+/* The phone: guest classes render as on Servana Order, read from --tenant-* and --brand-* set inline. */
+.studio-guest-phone {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 360px);
+  border: 8px solid #1d1c1a;
+  border-radius: 32px;
+  overflow: hidden;
+  background: var(--tenant-surface);
+  color: var(--tenant-ink);
+  box-shadow: var(--studio-shadow-lg);
+  font-family: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
+}
+
+.studio-guest-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: min(640px, 70vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--tenant-surface);
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.studio-guest-phone[data-inactive] .studio-guest-screen {
+  opacity: 0.4;
+}
+
+.studio-guest-inactive {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #1d1c1a;
+  color: #fff;
+  font-weight: 700;
+  transform: translate(-50%, -50%);
+}
+
+.studio-guest-screen .menu-header__cover {
+  height: 150px;
+}
+
+.studio-guest-dishes {
+  display: grid;
+  gap: 18px;
+  padding: 18px 16px 24px;
+}
+
+.studio-guest-dish {
+  display: grid;
+  grid-template-columns: 1fr 76px;
+  grid-template-rows: 14px 10px 12px;
+  gap: 8px 14px;
+}
+
+.studio-guest-dish span {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tenant-ink) 8%, var(--tenant-surface));
+}
+
+.studio-guest-dish span:nth-child(1) { width: 70%; }
+.studio-guest-dish span:nth-child(2) { width: 90%; }
+.studio-guest-dish span:nth-child(3) {
+  grid-column: 2;
+  grid-row: 1 / 4;
+  border-radius: 14px;
+}
+
+.studio-guest-checkout {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 100%;
+  background: #f3f1ee;
+}
+
+.studio-guest-checkout .page-header {
+  grid-template-columns: 60px 1fr auto;
+}
+
+/* On Order the dock is fixed to the viewport; inside the phone it sits at the bottom of the screen. */
+.studio-guest-screen .payment-dock {
+  position: sticky;
+  left: auto;
+  width: auto;
+  margin-top: auto;
+  transform: none;
+}
+
+.studio-guest-screen .payment-dock .primary-button {
+  width: 100%;
+  margin-top: 10px;
+  cursor: default;
+}
+
+.studio-guest-screen .primary-button[data-disabled] {
+  opacity: 0.48;
+  box-shadow: none;
+}
+
+@media (max-width: 1279px) {
+  /* On a phone or tablet the preview is a sheet, opened from "Lihat preview". */
+  .studio-preview {
+    display: none;
+  }
+
+  .studio-preview[data-state="open"],
+  .studio-preview[data-state="closing"] {
+    position: fixed;
+    z-index: 60;
+    inset: auto 0 0;
+    display: grid;
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background: var(--studio-surface);
+    box-shadow: var(--studio-shadow-lg);
+    animation: motion-rise-in var(--motion-emphasis) var(--ease-enter) both;
+  }
+
+  .studio-preview[data-state="closing"] {
+    animation: motion-rise-in var(--motion-base) var(--ease-exit) reverse both;
+  }
+
+  .studio-preview-scrim {
+    position: fixed;
+    z-index: 59;
+    inset: 0;
+    background: rgb(29 28 26 / 45%);
+    animation: motion-fade-in var(--motion-emphasis) var(--ease-enter) both;
+  }
+
+  .studio-preview-scrim[data-state="closing"] {
+    animation: motion-fade-in var(--motion-base) var(--ease-exit) reverse both;
+  }
+
+  .studio-guest-screen {
+    height: min(600px, 62dvh);
+  }
+}
+
+@media (min-width: 1280px) {
+  .studio-preview-layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    align-items: start;
+    gap: 28px;
+  }
+
+  .studio-preview-open,
+  .studio-preview-close,
+  .studio-preview-scrim {
+    display: none;
+  }
+
+  .studio-preview {
+    position: sticky;
+    top: 24px;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    padding: 4px;
+  }
+}

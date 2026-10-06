@@ -157,6 +157,30 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
   };
 }
 
+/** The draft as saved: the store row, its channel rows and its effective e-menu setting. */
+export function savedDraft(
+  store: { name: string; is_active: boolean },
+  channels: readonly { channel: string; isEnabled: boolean; paymentTiming: string; dineInMode: string | null; minOrderAmount: number }[],
+  webOrderingMode: unknown,
+): StoreDraft {
+  const channel = (name: PreviewChannel): ChannelDraft => {
+    const row = channels.find((entry) => entry.channel === name);
+    const timing = row?.paymentTiming as PaymentTiming | undefined;
+    return {
+      isEnabled: row?.isEnabled ?? false,
+      paymentTiming: timing && TIMINGS.includes(timing) ? timing : "pay_per_order",
+      dineInMode: name === "dine_in" ? (row?.dineInMode === "counter" ? "counter" : "table_qr") : null,
+      minOrderAmount: row?.minOrderAmount ?? 0,
+    };
+  };
+  return {
+    storeName: store.name,
+    storeActive: store.is_active,
+    webOrderingMode: webOrderingMode === "view_only" ? "view_only" : "order",
+    channels: { dine_in: channel("dine_in"), takeaway: channel("takeaway") },
+  };
+}
+
 /** The status the preview starts on: the store's state as the page computed it. */
 export function initialStatus(state: { open: boolean; reason?: string | null }): PreviewStatus {
   if (state.open) return "open";
