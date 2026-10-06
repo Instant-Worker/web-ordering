@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { canSeeFullContact, fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
 import { maskEmail, reportContact } from "@/server/crm/contact";
 import { CSV_BOM, csvCell, csvLine, toCsv } from "@/server/crm/csv";
 import { crmDb, type CrmDb } from "@/server/crm/db";
@@ -109,6 +110,17 @@ describe("contact in reports", () => {
     expect(reportContact(null, null, true)).toBe("");
     expect(maskEmail("ab@example.com")).toBe("a***@example.com");
     expect(maskEmail("broken")).toBe("***");
+  });
+
+  it("shows full contact only to staff who may edit profiles, and only when they ask", () => {
+    const reader = { permissions: new Set(["crm.read"]) };
+    const editor = { permissions: new Set(["crm.read", "crm.write"]) };
+    const platform = { isPlatformAdmin: true, permissions: new Set<string>() };
+    expect(canSeeFullContact(reader)).toBe(false);
+    expect(fullContactAllowed(reader, true)).toBe(false);
+    expect(fullContactAllowed(editor, false)).toBe(false);
+    expect(fullContactAllowed(editor, true)).toBe(true);
+    expect(fullContactAllowed(platform, true)).toBe(true);
   });
 });
 

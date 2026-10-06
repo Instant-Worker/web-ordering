@@ -167,6 +167,12 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 
+Downloads from the CRM "Laporan" tab:
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `crm.report_exported` | `merchant_id`, `role`, `report` (`members`, `points`), `rows`, `full_contact` | A staff member downloaded the member report or the point ledger as CSV. The rows themselves are not sent. |
+
 Background work:
 
 | Event | Properties | When |
