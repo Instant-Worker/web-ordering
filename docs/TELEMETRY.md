@@ -166,6 +166,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `campaign_saved`, `campaign_scheduled`, `campaign_cancelled`
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
+- `win_campaign_saved` (a self-order prize campaign, ADR-048)
 
 Background work:
 

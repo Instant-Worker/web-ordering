@@ -15,9 +15,11 @@ import {
   findWinOffer,
   getWinDraw,
   listWinCampaigns,
+  prizeBlocker,
   rollWins,
   saveWinCampaign,
   validateWinCampaign,
+  winCampaignState,
   type KnownWinIds,
   type WinCampaignInput,
 } from "@/server/crm/win-campaigns";
@@ -91,6 +93,27 @@ describe("campaign rules", () => {
     refuse({ quotaTotal: 0 }, /Kuota hadiah/);
     refuse({ winChanceBp: 0 }, /Peluang menang/);
     refuse({ winChanceBp: 10_001 }, /Peluang menang/);
+  });
+});
+
+describe("the Studio label follows the rule the guest side applies", () => {
+  const live = { isActive: true, startsAt: new Date(T0.getTime() - 1), endsAt: new Date(T0.getTime() + 1), prizesWon: 0, quotaTotal: 5 };
+  it("names why a campaign is not running", () => {
+    expect(winCampaignState(live, null, T0)).toBe("live");
+    expect(winCampaignState({ ...live, isActive: false }, null, T0)).toBe("inactive");
+    expect(winCampaignState({ ...live, startsAt: new Date(T0.getTime() + 1) }, null, T0)).toBe("scheduled");
+    expect(winCampaignState({ ...live, endsAt: T0 }, null, T0)).toBe("ended");
+    expect(winCampaignState({ ...live, prizesWon: 5 }, null, T0)).toBe("quota_full");
+    expect(winCampaignState(live, "Voucher hadiah sedang tidak aktif.", T0)).toBe("prize_blocked");
+  });
+
+  it("blocks a prize that cannot be paid out", () => {
+    expect(prizeBlocker({ prizeType: "points" }, null, true, T0)).toBeNull();
+    expect(prizeBlocker({ prizeType: "points" }, null, false, T0)).toMatch(/Program poin/);
+    expect(prizeBlocker({ prizeType: "voucher" }, { isActive: true, endsAt: null }, false, T0)).toBeNull();
+    expect(prizeBlocker({ prizeType: "voucher" }, { isActive: false, endsAt: null }, true, T0)).toMatch(/tidak aktif/);
+    expect(prizeBlocker({ prizeType: "voucher" }, { isActive: true, endsAt: T0 }, true, T0)).toMatch(/berakhir/);
+    expect(prizeBlocker({ prizeType: "voucher" }, null, true, T0)).toMatch(/tidak ditemukan/);
   });
 });
 

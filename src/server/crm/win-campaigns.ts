@@ -7,7 +7,7 @@ import { CrmError } from "./errors";
 import { addMonths, creditPoints } from "./points";
 import { ensureProgram } from "./program";
 import { checkKnownIds, programInScope, type StoreScope } from "./scope";
-import { getVoucherProgram, issueVoucher } from "./vouchers";
+import { getVoucherProgram, issueVoucher, type VoucherProgram } from "./vouchers";
 
 /**
  * Self-order prize campaigns (ADR-048): after a paid self order that meets the condition, the guest
@@ -231,11 +231,46 @@ export function meetsCondition(campaign: Pick<WinCampaign, "conditionType" | "mi
   return snapshot.items.some((item) => item.depth === 0 && item.dishId === campaign.conditionDishId && item.qty > 0);
 }
 
-/** Whether a win could be paid out now. A campaign whose prize cannot be given is not offered at all. */
+/**
+ * Why a win could not be paid out now, or null when it can. Studio shows the reason; the guest side
+ * does not offer such a campaign at all (`findWinOffer`), so both read this one rule.
+ */
+export function prizeBlocker(
+  campaign: Pick<WinCampaign, "prizeType">,
+  voucher: Pick<VoucherProgram, "isActive" | "endsAt"> | null,
+  loyaltyActive: boolean,
+  now: Date,
+): string | null {
+  if (campaign.prizeType === "points") return loyaltyActive ? null : "Program poin sedang tidak aktif.";
+  if (!voucher) return "Voucher hadiah tidak ditemukan.";
+  if (!voucher.isActive) return "Voucher hadiah sedang tidak aktif.";
+  if (voucher.endsAt && voucher.endsAt <= now) return "Voucher hadiah sudah berakhir.";
+  return null;
+}
+
+export type WinCampaignState = "inactive" | "scheduled" | "ended" | "quota_full" | "prize_blocked" | "live";
+
+/**
+ * Whether an order placed now could play, as Studio labels it: the same checks `findWinOffer` makes
+ * (switched on, inside the period, prizes left, prize payable), before the order's own condition.
+ */
+export function winCampaignState(
+  campaign: Pick<WinCampaign, "isActive" | "startsAt" | "endsAt" | "prizesWon" | "quotaTotal">,
+  blocker: string | null,
+  now: Date,
+): WinCampaignState {
+  if (!campaign.isActive) return "inactive";
+  if (campaign.startsAt > now) return "scheduled";
+  if (campaign.endsAt <= now) return "ended";
+  if (campaign.prizesWon >= campaign.quotaTotal) return "quota_full";
+  if (blocker) return "prize_blocked";
+  return "live";
+}
+
 async function prizeDeliverable(db: CrmConn, merchantId: string, campaign: WinCampaign, now: Date): Promise<boolean> {
-  if (campaign.prizeType === "points") return (await ensureProgram(db, merchantId)).isActive;
-  const program = await getVoucherProgram(db, merchantId, campaign.voucherProgramId!);
-  return Boolean(program && program.isActive && (!program.endsAt || program.endsAt > now));
+  const voucher = campaign.prizeType === "voucher" ? await getVoucherProgram(db, merchantId, campaign.voucherProgramId!) : null;
+  const loyaltyActive = campaign.prizeType === "points" ? (await ensureProgram(db, merchantId)).isActive : false;
+  return prizeBlocker(campaign, voucher, loyaltyActive, now) === null;
 }
 
 /**
