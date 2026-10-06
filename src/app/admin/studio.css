@@ -4235,6 +4235,14 @@ details[open] > :not(summary) {
 
 /* ---------------------------------------------------------------- promo banners (#100) */
 
+.studio-banner-head > div {
+  flex: 1 1 420px;
+}
+
+.studio-banner-dates label {
+  align-content: start;
+}
+
 .studio-banner-toolbar {
   display: flex;
   flex-wrap: wrap;

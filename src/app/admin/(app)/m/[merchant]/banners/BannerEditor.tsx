@@ -1,13 +1,14 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { BannerForm, type BannerFormValues } from "@/components/admin/BannerForm";
-import { DISPLAY_FONTS, brandCssVars } from "@/lib/brand/palette";
+import { DEFAULT_BRAND_COLORS, DISPLAY_FONTS, brandCssVars, brandPalette } from "@/lib/brand/palette";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getBanner } from "@/server/banners/service";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
 import { getMenuOverview } from "@/server/menu/service";
+import { readTheme } from "@/server/order/menu";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
@@ -21,12 +22,13 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
   }
   const db = getDb();
   const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
-  const [banner, stores, reach, menu, brand] = await Promise.all([
+  const [banner, stores, reach, menu, brand, settings] = await Promise.all([
     bannerId ? getBanner(db, actor, bannerId) : Promise.resolve(null),
     listStores(db, access.merchantId, access.membershipId),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
     getMenuOverview(db, access.merchantId),
     getBrand(db, access.merchantId),
+    db.selectFrom("merchant_settings").select("extra").where("merchant_id", "=", access.merchantId).executeTakeFirst(),
   ]);
   const base = `/admin/m/${slug}/banners`;
   if (bannerId && !banner) {
@@ -71,9 +73,13 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
         isActive: true,
         imageUrl: null,
       };
-  const previewStyle = brand
-    ? ({ ...brandCssVars(brand.palette), "--preview-font": `var(${DISPLAY_FONTS[brand.displayFont].cssVar})` } as CSSProperties)
-    : undefined;
+  // The same colours as the guest menu: a merchant that never saved a brand keeps its older theme colours.
+  const theme = readTheme(settings?.extra);
+  const palette = brand?.stored ? brand.palette : brandPalette({ primary: theme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: theme.accent });
+  const previewStyle = {
+    ...brandCssVars(palette),
+    "--preview-font": `var(${DISPLAY_FONTS[brand?.displayFont ?? "classic"].cssVar})`,
+  } as CSSProperties;
 
   return (
     <>

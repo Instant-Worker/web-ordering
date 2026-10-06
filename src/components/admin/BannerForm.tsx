@@ -187,8 +187,9 @@ export function BannerForm({ action, cancelHref, initial, stores, categories, re
               <input type="datetime-local" name="startsAt" value={values.startsAt} required onChange={(event) => set("startsAt", event.target.value)} />
             </label>
             <label>
-              Selesai <small className="admin-muted">kosongkan bila tanpa batas</small>
+              Selesai
               <input type="datetime-local" name="endsAt" value={values.endsAt} min={values.startsAt || undefined} onChange={(event) => set("endsAt", event.target.value)} />
+              <small className="admin-muted">Kosongkan bila tanpa batas.</small>
             </label>
           </div>
           <small className="admin-muted">
