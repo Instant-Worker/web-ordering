@@ -137,7 +137,7 @@ export function ItemSheet({
             ) : null}
             <h2 id="item-sheet-title">{item.name}</h2>
             <p>
-              <DishPrice menuItem={item} className="item-sheet__price" />
+              <DishPrice menuItem={item} />
             </p>
           </header>
 

@@ -181,7 +181,7 @@ export function MenuExperience() {
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
-                        <DishPrice menuItem={menuItem} className="featured-card__price" />
+                        <DishPrice menuItem={menuItem} />
                       </span>
                     </button>
                     <div className="featured-card__action">
