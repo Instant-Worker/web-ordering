@@ -2550,8 +2550,13 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 }
 
 .order-form__label .status-chip {
-  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
   font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .order-form__choices {
