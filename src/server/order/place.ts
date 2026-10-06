@@ -536,9 +536,11 @@ async function prepareGuestOrder(
   ]);
   if (ordering.mode === "view_only") throw new GuestOrderError("view_only", "Menu ini hanya untuk dilihat. Pesan langsung ke kasir.");
   if (!ordering.open) {
+    // The merchant's note for guests rides along, so checkout can show it with the refusal.
+    const note = ordering.message ? { message: ordering.message } : {};
     throw ordering.reason === "paused"
-      ? new GuestOrderError("paused", "Toko sedang tidak menerima pesanan online.")
-      : new GuestOrderError("closed", "Toko sedang tutup.", { reason: ordering.reason });
+      ? new GuestOrderError("paused", "Toko sedang tidak menerima pesanan online.", ordering.message ? note : undefined)
+      : new GuestOrderError("closed", "Toko sedang tutup.", { reason: ordering.reason, ...note });
   }
   const channel = channels.find((c) => c.channel === cart.channel);
   if (!channel?.isEnabled) throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });
