@@ -228,6 +228,18 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-044: Promotions are applied by the server from Studio's rules, one per dish line and one on the bill
+
+**Status:** accepted (2026-10-06, issue #110). The owner asked for promotions in the first release although `docs/PRODUCT.md` lists them as a non-goal; this records how they work.
+
+A merchant sets up promos in Servana Studio (`promotions`, `promotion_targets`, `promotion_stores`; permission `promotion.manage`). Five kinds: a bill discount (Rp or %, % capped by a maximum), a dish discount (Rp or % off each unit of chosen dishes or categories), a special price (chosen dishes sell at a fixed price), buy X get Y (the cheapest qualifying units, or units of one reward dish, at a % off, 100 = free) and a free dish when the rest of the order reaches a minimum. A dish promo discounts the dish's own price; customizations are charged in full. Conditions: active, a period of store-local dates, days of week, a store-local time window that does not cross midnight, stores, channels, a minimum on the cart before discounts, member only, a limit per guest and a total quota. Store-local means `stores.timezone`, so the same promo starts at 00:00 WIB in Jakarta and 00:00 WITA in Bali.
+
+Guests never pick a promo: the server applies every eligible one, each time it prices a cart (quote, placement, a resumed online payment), from the database, never from the browser (`src/server/promotions`). Each dish line takes at most one dish promo, chosen greedily by the biggest saving (ties by name, then id); then at most one bill discount, the biggest, on what is left. Percent discounts round down to whole rupiah. The discounts reach `computeOrderTotals` as discounts, so tax and service charge follow each charge rule's base as they do for Counter discounts; a dish promo stays on its line for tax-exempt categories. Each applied promo is an `order_discounts` row with its line and a snapshot of the rule, and the ESB order carries the per-line and per-promo amounts (field names are assumptions, as the rest of the ESB contract).
+
+A promo counts as used by every order holding its row that is not `cancelled` or `expired`, so an unpaid online order holds its use until its payment ends. Placement locks the applied promo rows and recounts inside the order's transaction: when the quota or the guest's own limit is gone, nothing is saved and the guest gets the new total (`price_changed`). A late settlement that revives an expired order keeps the discount it was priced with, even if its use was taken by someone else meanwhile.
+
+Known limits: a member is recognised by the phone typed at checkout, without OTP, and the per-guest limit counts that phone, so both are as strong as that phone; Counter does not apply promos (cashier discounts stay manual); CRM vouchers are not redeemable in Servana Order yet, and when they are a voucher takes the bill discount's place rather than adding to it.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

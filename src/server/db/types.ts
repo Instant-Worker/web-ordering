@@ -983,7 +983,9 @@ export interface OrderDiscounts {
   id: Generated<string>;
   name: string;
   order_id: string | null;
+  order_item_id: string | null;
   promotion_id: string | null;
+  promotion_snapshot: Json | null;
   reason: string | null;
   table_session_id: string | null;
 }
@@ -1237,18 +1239,36 @@ export interface PrintRoutes {
 }
 
 export interface Promotions {
+  buy_qty: number | null;
   channels: string[] | null;
   code: string | null;
-  ends_at: Timestamp;
+  created_at: Generated<Timestamp>;
+  days_of_week: number[] | null;
+  /**
+   * Unused since 0034: the period is starts_on/ends_on in each store's timezone.
+   */
+  ends_at: Timestamp | null;
+  ends_on: Timestamp | null;
+  get_qty: number | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  kind: Generated<string>;
   max_discount: Int8 | null;
+  member_only: Generated<boolean>;
   merchant_id: string;
   min_spend: Generated<Int8>;
   name: string;
   per_customer_limit: number | null;
-  starts_at: Timestamp;
+  reward_dish_id: string | null;
+  /**
+   * Unused since 0034: the period is starts_on/ends_on in each store's timezone.
+   */
+  starts_at: Timestamp | null;
+  starts_on: Timestamp | null;
+  time_end: string | null;
+  time_start: string | null;
   type: string;
+  updated_at: Generated<Timestamp>;
   usage_limit: number | null;
   value: Int8;
 }
@@ -1256,6 +1276,14 @@ export interface Promotions {
 export interface PromotionStores {
   promotion_id: string;
   store_id: string;
+}
+
+export interface PromotionTargets {
+  category_id: string | null;
+  dish_id: string | null;
+  id: Generated<string>;
+  merchant_id: string;
+  promotion_id: string;
 }
 
 export interface RateEvents {
@@ -1636,6 +1664,7 @@ export interface DB {
   print_routes: PrintRoutes;
   printers: Printers;
   promotion_stores: PromotionStores;
+  promotion_targets: PromotionTargets;
   promotions: Promotions;
   rate_events: RateEvents;
   receipt_images: ReceiptImages;
