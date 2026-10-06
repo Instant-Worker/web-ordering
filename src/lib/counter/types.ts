@@ -172,3 +172,15 @@ export interface TableSessionView {
   orders: OrderView[];
   payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null }[];
 }
+
+/** A guest's request from the table (GET service-requests): call a waiter or bring the bill. */
+export interface ServiceRequestView {
+  id: string;
+  type: "call_waiter" | "request_bill";
+  status: "open" | "done";
+  table: { id: string; code: string; area: string | null };
+  requestCount: number;
+  requestedAt: string;
+  lastRequestedAt: string;
+  resolvedAt: string | null;
+}
