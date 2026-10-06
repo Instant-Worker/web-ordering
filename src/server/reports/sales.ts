@@ -1,0 +1,152 @@
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { addDays, type ReportFilter } from "./filters";
+import { ordersWhere, type ReportScope } from "./scope";
+
+/**
+ * Studio's sales report. It counts exactly what Counter's day close counts (`close_business_day`,
+ * migration 0004, ADR-014), so one store and one day here match the closed report:
+ * - orders of the business dates in range whose status is not `pending_payment`, `expired` or
+ *   `cancelled` (an unpaid online order never became a sale; a refunded order did, and its refund is
+ *   shown next to it, not subtracted);
+ * - gross sales = sum of subtotals, then discounts, tax and charges, rounding, and net sales = sum of
+ *   grand totals;
+ * - payments with status `paid` of those orders, plus a table session's payments on the business date
+ *   of the session's first order at each store, counted per store;
+ * - dish sales from items that were not voided, each with its customization lines.
+ */
+
+export const NOT_COUNTED = ["pending_payment", "expired", "cancelled"] as const;
+const COUNTED = sql`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
+
+export interface SalesReport {
+  summary: {
+    orders: number;
+    cancelledOrders: number;
+    guests: number;
+    gross: number;
+    discounts: number;
+    charges: number;
+    rounding: number;
+    net: number;
+    averageOrder: number;
+    paid: number;
+    refunds: number;
+  };
+  daily: { date: string; orders: number; net: number }[];
+  /** Hour of day at the store, 0-23, every hour present. */
+  hours: { hour: number; orders: number; net: number }[];
+  stores: { storeId: string; name: string; orders: number; gross: number; net: number }[];
+  channels: { channel: string; orders: number; net: number }[];
+  payments: { method: string; name: string; count: number; amount: number; refunded: number }[];
+  dishes: { dishId: string; name: string; qty: number; amount: number }[];
+}
+
+const n = (value: unknown) => Number(value ?? 0);
+
+export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<SalesReport> {
+  const where = ordersWhere(scope, filter);
+  const [summary, daily, hours, stores, channels, payments, dishes] = await Promise.all([
+    sql<{ orders: number; cancelled: number; guests: string; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
+      SELECT count(*) FILTER (WHERE ${COUNTED})::int AS orders,
+             count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
+             coalesce(sum(o.guest_count) FILTER (WHERE ${COUNTED}), 0) AS guests,
+             coalesce(sum(o.subtotal) FILTER (WHERE ${COUNTED}), 0) AS gross,
+             coalesce(sum(o.discount_total) FILTER (WHERE ${COUNTED}), 0) AS discounts,
+             coalesce(sum(o.charge_total) FILTER (WHERE ${COUNTED}), 0) AS charges,
+             coalesce(sum(o.rounding_amount) FILTER (WHERE ${COUNTED}), 0) AS rounding,
+             coalesce(sum(o.grand_total) FILTER (WHERE ${COUNTED}), 0) AS net
+        FROM orders o WHERE ${where}`.execute(db),
+    sql<{ date: string; orders: number; net: string }>`
+      SELECT o.business_date::text AS date, count(*)::int AS orders, sum(o.grand_total) AS net
+        FROM orders o WHERE ${where} AND ${COUNTED}
+       GROUP BY o.business_date`.execute(db),
+    sql<{ hour: number; orders: number; net: string }>`
+      SELECT extract(hour FROM o.placed_at AT TIME ZONE s.timezone)::int AS hour, count(*)::int AS orders, sum(o.grand_total) AS net
+        FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
+       WHERE ${where} AND ${COUNTED}
+       GROUP BY 1`.execute(db),
+    sql<{ store_id: string; name: string; orders: number; gross: string; net: string }>`
+      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.grand_total) AS net
+        FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
+       WHERE ${where} AND ${COUNTED}
+       GROUP BY s.id, s.name
+       ORDER BY net DESC, s.name`.execute(db),
+    sql<{ channel: string; orders: number; net: string }>`
+      SELECT o.channel, count(*)::int AS orders, sum(o.grand_total) AS net
+        FROM orders o WHERE ${where} AND ${COUNTED}
+       GROUP BY o.channel
+       ORDER BY net DESC, o.channel`.execute(db),
+    sql<{ method: string; name: string; count: number; amount: string; refunded: string }>`
+      WITH counted AS (SELECT o.id, o.store_id FROM orders o WHERE ${where} AND ${COUNTED}),
+      -- Per store, as the day close does: a table session's payments belong to the business date of
+      -- the session's first order at that store.
+      sessions AS (
+        SELECT o.store_id, o.table_session_id AS id FROM orders o
+         WHERE ${ordersWhere(scope, filter, { dates: false })} AND o.table_session_id IS NOT NULL
+         GROUP BY o.store_id, o.table_session_id
+        HAVING min(o.business_date) BETWEEN ${filter.from}::date AND ${filter.to}::date),
+      -- One row per store and payment, so all stores together add up to the stores one by one.
+      paid AS (
+        SELECT x.store_id, p.id, p.amount, p.merchant_payment_method_id
+          FROM (SELECT c.store_id, pp.id AS payment_id FROM counted c JOIN payments pp ON pp.order_id = c.id
+                UNION
+                SELECT s.store_id, pp.id FROM sessions s JOIN payments pp ON pp.table_session_id = s.id) x
+          JOIN payments p ON p.id = x.payment_id
+         WHERE p.status = 'paid')
+      SELECT pm.code AS method, pm.display_name AS name, count(*)::int AS count, sum(p.amount) AS amount,
+             coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0) AS refunded
+        FROM paid p
+        -- The payment is the merchant's through its order, as in the day close; the method row is not re-checked.
+        JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
+        JOIN payment_methods pm ON pm.code = mpm.payment_method_code
+       GROUP BY pm.code, pm.display_name
+       ORDER BY amount DESC, pm.display_name`.execute(db),
+    sql<{ dish_id: string; name: string; qty: string; amount: string }>`
+      WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${where} AND ${COUNTED}),
+      tree AS (
+        SELECT oi.id, oi.id AS root_id, oi.voided_at, oi.line_total
+          FROM order_items oi WHERE oi.order_id IN (SELECT id FROM counted) AND oi.depth = 0
+        UNION ALL
+        SELECT c.id, t.root_id, coalesce(c.voided_at, t.voided_at), c.line_total
+          FROM order_items c JOIN tree t ON c.parent_order_item_id = t.id),
+      lines AS (SELECT root_id, sum(line_total) FILTER (WHERE voided_at IS NULL) AS amount FROM tree GROUP BY root_id)
+      SELECT oi.dish_id, min(oi.name_snapshot) AS name, sum(oi.qty) AS qty, sum(l.amount) AS amount
+        FROM order_items oi JOIN lines l ON l.root_id = oi.id
+       WHERE oi.voided_at IS NULL
+       GROUP BY oi.dish_id
+       ORDER BY amount DESC, name`.execute(db),
+  ]);
+
+  const total = summary.rows[0];
+  const byDate = new Map(daily.rows.map((r) => [r.date, r]));
+  const days: SalesReport["daily"] = [];
+  for (let date = filter.from; date <= filter.to; date = addDays(date, 1)) {
+    const row = byDate.get(date);
+    days.push({ date, orders: row?.orders ?? 0, net: n(row?.net) });
+  }
+  const byHour = new Map(hours.rows.map((r) => [r.hour, r]));
+  const paid = payments.rows.reduce((sum, p) => sum + n(p.amount), 0);
+
+  return {
+    summary: {
+      orders: total.orders,
+      cancelledOrders: total.cancelled,
+      guests: n(total.guests),
+      gross: n(total.gross),
+      discounts: n(total.discounts),
+      charges: n(total.charges),
+      rounding: n(total.rounding),
+      net: n(total.net),
+      averageOrder: total.orders ? Math.round(n(total.net) / total.orders) : 0,
+      paid,
+      refunds: payments.rows.reduce((sum, p) => sum + n(p.refunded), 0),
+    },
+    daily: days,
+    hours: Array.from({ length: 24 }, (_, hour) => ({ hour, orders: byHour.get(hour)?.orders ?? 0, net: n(byHour.get(hour)?.net) })),
+    stores: stores.rows.map((r) => ({ storeId: r.store_id, name: r.name, orders: r.orders, gross: n(r.gross), net: n(r.net) })),
+    channels: channels.rows.map((r) => ({ channel: r.channel, orders: r.orders, net: n(r.net) })),
+    payments: payments.rows.map((r) => ({ method: r.method, name: r.name, count: r.count, amount: n(r.amount), refunded: n(r.refunded) })),
+    dishes: dishes.rows.map((r) => ({ dishId: r.dish_id, name: r.name, qty: n(r.qty), amount: n(r.amount) })),
+  };
+}
