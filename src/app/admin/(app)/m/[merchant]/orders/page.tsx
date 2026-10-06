@@ -1,0 +1,139 @@
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { channelLabel, ORDER_STATUS, PAYMENT_STATUS, statusTone } from "@/lib/reports/labels";
+import { filterQuery, parseOrderFilter, parsePage } from "@/server/reports/filters";
+import { listMerchantPaymentMethods, listStudioOrders } from "@/server/reports/orders";
+import { todayFor } from "@/server/reports/scope";
+import { requireReportAccess } from "../_reports/access";
+import { ReportFilters } from "../_reports/ReportFilters";
+import { formatIdr, formatNumber } from "../crm/_ui/format";
+import "../crm/crm.css";
+import "../_reports/reports.css";
+
+export const metadata = { title: "Order · Servana Studio" };
+
+/** "2026-10-01 23:30" (store time) as "1 Okt, 23.30". */
+function shortLocal(local: string): string {
+  const [date, time] = local.split(" ");
+  const [y, m, d] = date.split("-").map(Number);
+  const month = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+  return `${d} ${month}, ${time.replace(":", ".")}`;
+}
+
+export default async function OrdersPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { merchant: slug } = await params;
+  const query = await searchParams;
+  const { db, scope, stores, access } = await requireReportAccess(slug);
+  const store = typeof query.store === "string" ? query.store : null;
+  const filter = parseOrderFilter(query, todayFor(stores, store));
+  const page = parsePage(query);
+  const [result, methods] = await Promise.all([
+    listStudioOrders(db, scope, filter, page),
+    listMerchantPaymentMethods(db, access.merchantId),
+  ]);
+  const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
+  const base = `/admin/m/${slug}/orders`;
+  const qs = filterQuery(filter);
+  const pageLink = (p: number) => {
+    const next = new URLSearchParams(qs);
+    if (p > 1) next.set("page", String(p));
+    return `${base}?${next}`;
+  };
+  const showStore = stores.length > 1;
+
+  return (
+    <div className="crm reports">
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Order</h1>
+          <p className="admin-muted">
+            Order dari Servana Order dan Counter. Tanggal mengikuti hari usaha toko dan jam toko, sama seperti tutup hari di Counter.
+            {scope.storeIds && " Hanya toko yang Anda kelola."}
+          </p>
+        </div>
+      </header>
+
+      <ReportFilters action={base} filter={filter} stores={stores} methods={methods} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan" />
+
+      <p className="reports-note" aria-live="polite">
+        {formatNumber(result.total)} order · {formatIdr(result.totalAmount)} total tagihan (semua status)
+      </p>
+
+      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar order">
+        {result.items.length === 0 ? (
+          <div className="crm-empty">
+            <strong>Tidak ada order</strong>
+            <span>Tidak ada order yang cocok dengan filter ini. Coba rentang tanggal lain atau kosongkan filter.</span>
+          </div>
+        ) : (
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col" className="crm-hide-sm">
+                  Channel
+                </th>
+                <th scope="col">Status</th>
+                <th scope="col" className="crm-hide-sm">
+                  Dibayar dengan
+                </th>
+                <th scope="col" className="crm-num">
+                  Total
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.items.map((o, i) => {
+                const status = ORDER_STATUS[o.status];
+                const payment = PAYMENT_STATUS[o.paymentStatus];
+                return (
+                  <tr key={o.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
+                    <td>
+                      <Link href={`${base}/${o.id}?${qs}`} className="reports-order">
+                        <strong>{o.orderNo}</strong>
+                        <small>
+                          {shortLocal(o.placedLocal)}
+                          {showStore && ` · ${o.storeName}`}
+                          {o.tableCode && ` · Meja ${o.tableCode}`}
+                        </small>
+                      </Link>
+                    </td>
+                    <td className="crm-hide-sm">{channelLabel(o.channel)}</td>
+                    <td>
+                      <span className="reports-badges">
+                        <span className="crm-status" data-tone={statusTone(status?.tone)}>
+                          {status?.label ?? o.status}
+                        </span>
+                        <span className="crm-status" data-tone={statusTone(payment?.tone)}>
+                          {payment?.label ?? o.paymentStatus}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="crm-hide-sm">{o.paymentMethods ?? "-"}</td>
+                    <td className="crm-num">{formatIdr(o.grandTotal)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {pages > 1 && (
+        <nav className="crm-pager" aria-label="Halaman">
+          {page > 1 ? <Link href={pageLink(page - 1)}>← Sebelumnya</Link> : <span />}
+          <span className="admin-muted">
+            Halaman {page} dari {formatNumber(pages)}
+          </span>
+          {page < pages ? <Link href={pageLink(page + 1)}>Berikutnya →</Link> : <span />}
+        </nav>
+      )}
+    </div>
+  );
+}

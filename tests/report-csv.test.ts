@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CSV_BOM, csvField, csvLine, csvResponse } from "@/server/reports/csv";
+import { orderCsvLines, salesCsvLines } from "@/server/reports/export";
 import { addDays, filterQuery, parseOrderFilter, parsePage, parseReportFilter } from "@/server/reports/filters";
 
 const STORE = "6f1c2b0e-8a43-4c55-9d7e-2b6f0f7a9d10";
@@ -110,5 +111,48 @@ describe("report filters", () => {
     expect(parsePage({ page: "-1" })).toBe(1);
     expect(parsePage({ page: "abc" })).toBe(1);
     expect(parsePage({ page: "999999" })).toBe(1000);
+  });
+});
+
+describe("export rows", () => {
+  it("writes an order row with labels and integer rupiah", async () => {
+    async function* rows() {
+      yield {
+        id: "x", orderNo: "TBT-0012", queueNumber: "A12", storeName: "Nostro Tebet", businessDate: "2026-10-01", placedLocal: "2026-10-01 23:30",
+        placedAt: new Date(), channel: "takeaway", source: "qr_table", status: "completed", paymentStatus: "paid", paymentMethods: "QRIS",
+        tableCode: null, customerName: "Rani, \"Meja depan\"", subtotal: 95000, discountTotal: 5000, chargeTotal: 9000, roundingAmount: 0, grandTotal: 99000,
+      };
+    }
+    const lines = [];
+    for await (const line of orderCsvLines(rows())) lines.push(line);
+    expect(lines[0]).toMatch(/^Tanggal usaha,Waktu pesan \(waktu toko\),Toko,No. order/);
+    expect(lines[1]).toBe(
+      '2026-10-01,2026-10-01 23:30,Nostro Tebet,TBT-0012,A12,Bawa pulang,QR meja,Selesai,Lunas,QRIS,,"Rani, ""Meja depan""",95000,5000,9000,0,99000\r\n',
+    );
+  });
+
+  it("writes the report as one long table", () => {
+    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, orders: hour === 9 ? 2 : 0, net: hour === 9 ? 50000 : 0 }));
+    const lines = [
+      ...salesCsvLines(
+        {
+          summary: { orders: 2, cancelledOrders: 1, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0 },
+          daily: [{ date: "2026-10-01", orders: 2, net: 50000 }],
+          hours,
+          stores: [{ storeId: "s", name: "Nostro Tebet", orders: 2, gross: 52000, net: 50000 }],
+          channels: [{ channel: "dine_in", orders: 2, net: 50000 }],
+          payments: [{ method: "qris", name: "QRIS", count: 2, amount: 50000, refunded: 0 }],
+          dishes: [{ dishId: "d", name: "Es Kopi Susu", qty: 2, amount: 56000 }],
+        },
+        parseReportFilter({ from: "2026-10-01", to: "2026-10-01" }, "2026-10-01"),
+        "Semua toko",
+      ),
+    ];
+    expect(lines).toContain("Ringkasan,Penjualan bersih,,,50000\r\n");
+    expect(lines).toContain("Per channel,Makan di tempat,2,,50000\r\n");
+    expect(lines).toContain("Per metode bayar,QRIS,2,,50000,0\r\n");
+    expect(lines).toContain("Per dish,Es Kopi Susu,,2,56000\r\n");
+    expect(lines).toContain("Per jam,09:00-09:59,2,,50000\r\n");
+    expect(lines.filter((l) => l.startsWith("Per jam"))).toHaveLength(24);
   });
 });

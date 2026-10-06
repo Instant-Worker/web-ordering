@@ -1,0 +1,229 @@
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Fragment, type CSSProperties } from "react";
+import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
+import { filterQuery, parseOrderFilter } from "@/server/reports/filters";
+import { getStudioOrder } from "@/server/reports/orders";
+import { todayFor } from "@/server/reports/scope";
+import { requireReportAccess } from "../../_reports/access";
+import { formatIdr } from "../../crm/_ui/format";
+import "../../crm/crm.css";
+import "../../_reports/reports.css";
+
+export const metadata = { title: "Detail order · Servana Studio" };
+
+const ACTORS: Record<string, string> = { customer: "Tamu", staff: "Staf", system: "Sistem", pos: "POS", partner: "Mitra" };
+const PAYMENT_ROW_STATUS: Record<string, string> = {
+  paid: "Lunas",
+  pending: "Menunggu",
+  failed: "Gagal",
+  expired: "Kedaluwarsa",
+  cancelled: "Batal",
+};
+
+export default async function OrderDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string; orderId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { merchant: slug, orderId } = await params;
+  const query = await searchParams;
+  const { db, scope, stores } = await requireReportAccess(slug);
+  const order = await getStudioOrder(db, scope, orderId);
+  if (!order) notFound();
+
+  // Back to the list with the filters the viewer came from.
+  const store = typeof query.store === "string" ? query.store : null;
+  const back = `/admin/m/${slug}/orders?${filterQuery(parseOrderFilter(query, todayFor(stores, store)))}`;
+  const time = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: order.timezone });
+  const at = (value: Date | string | null) => (value ? time.format(new Date(value)) : "-");
+  const status = ORDER_STATUS[order.status];
+  const payment = PAYMENT_STATUS[order.paymentStatus];
+  const [y, m, d] = order.businessDate.split("-").map(Number);
+  const businessDate = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+
+  return (
+    <div className="crm reports">
+      <Link href={back} className="reports-back">
+        <ArrowLeft size={18} aria-hidden="true" />
+        Semua order
+      </Link>
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Order {order.orderNo}</h1>
+          <p className="admin-muted">
+            {order.storeName} · {channelLabel(order.channel)} · {SOURCE_LABELS[order.source] ?? order.source} · tanggal usaha {businessDate}
+          </p>
+        </div>
+        <span className="reports-badges">
+          <span className="crm-status" data-tone={statusTone(status?.tone)}>
+            {status?.label ?? order.status}
+          </span>
+          <span className="crm-status" data-tone={statusTone(payment?.tone)}>
+            {payment?.label ?? order.paymentStatus}
+          </span>
+        </span>
+      </header>
+
+      <dl className="crm-facts crm-rise" style={{ "--i": 1, marginBottom: 16 } as CSSProperties}>
+        <div>
+          <dt>Dipesan</dt>
+          <dd>{at(order.placedAt)}</dd>
+        </div>
+        {order.queueNumber && (
+          <div>
+            <dt>No. antrean</dt>
+            <dd>{order.queueNumber}</dd>
+          </div>
+        )}
+        {order.table && (
+          <div>
+            <dt>Meja</dt>
+            <dd>{order.table.code}</dd>
+          </div>
+        )}
+        {order.customerName && (
+          <div>
+            <dt>Nama tamu</dt>
+            <dd>{order.customerName}</dd>
+          </div>
+        )}
+        {order.guestCount !== null && (
+          <div>
+            <dt>Jumlah tamu</dt>
+            <dd>{order.guestCount}</dd>
+          </div>
+        )}
+      </dl>
+
+      <div className="crm-grid crm-two">
+        <section className="crm-card crm-rise" style={{ "--i": 2 } as CSSProperties}>
+          <header>
+            <h2>Item</h2>
+          </header>
+          <ul className="reports-items">
+            {order.items.map((item) => (
+              <li key={item.id} data-voided={item.voided}>
+                <span>
+                  {item.qty} × {item.name}
+                </span>
+                <span className="crm-num">{formatIdr(item.lineTotal)}</span>
+                {(item.options.length > 0 || item.note || item.voided) && (
+                  <ul>
+                    {item.options.map((option) => (
+                      <li key={option.id}>
+                        {option.groupName ? `${option.groupName}: ` : ""}
+                        {option.name}
+                        {option.lineTotal > 0 && ` (+${formatIdr(option.lineTotal)})`}
+                      </li>
+                    ))}
+                    {item.note && <li>Catatan: {item.note}</li>}
+                    {item.voided && <li>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</li>}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+          <dl className="reports-totals">
+            <dt>Subtotal</dt>
+            <dd>{formatIdr(order.subtotal)}</dd>
+            {order.discounts.map((discount) => (
+              <Fragment key={discount.id}>
+                <dt>Diskon · {discount.name}</dt>
+                <dd>−{formatIdr(discount.amount)}</dd>
+              </Fragment>
+            ))}
+            {order.charges.map((charge, i) => (
+              <Fragment key={`${charge.name}-${i}`}>
+                <dt>
+                  {charge.name}
+                  {charge.isInclusive && " (sudah termasuk)"}
+                </dt>
+                <dd>{formatIdr(charge.amount)}</dd>
+              </Fragment>
+            ))}
+            {order.roundingAmount !== 0 && (
+              <>
+                <dt>Pembulatan</dt>
+                <dd>{formatIdr(order.roundingAmount)}</dd>
+              </>
+            )}
+            <dt className="reports-grand">Total</dt>
+            <dd className="reports-grand">{formatIdr(order.grandTotal)}</dd>
+          </dl>
+          {order.notes && <p className="admin-muted">Catatan order: {order.notes}</p>}
+          {order.cancelReason && <p className="admin-muted">Alasan batal: {order.cancelReason}</p>}
+        </section>
+
+        <div className="crm-grid">
+          <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties}>
+            <header>
+              <h2>Pembayaran</h2>
+              {order.tableSessionId && <span className="admin-muted">dibayar lewat bill meja</span>}
+            </header>
+            {order.payments.length === 0 ? (
+              <p className="admin-muted">Belum ada pembayaran untuk order ini.</p>
+            ) : (
+              <table className="crm-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Metode</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="crm-num">
+                      Jumlah
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {order.payments.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        {p.methodName}
+                        {p.paidAt && <small className="admin-muted"> · {at(p.paidAt)}</small>}
+                      </td>
+                      <td>
+                        <span className="crm-status" data-tone={p.status === "paid" ? "good" : p.status === "pending" ? "warn" : ""}>
+                          {PAYMENT_ROW_STATUS[p.status] ?? p.status}
+                        </span>
+                      </td>
+                      <td className="crm-num">{formatIdr(p.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties}>
+            <header>
+              <h2>Riwayat status</h2>
+            </header>
+            {order.history.length === 0 ? (
+              <p className="admin-muted">Belum ada perubahan status yang tercatat.</p>
+            ) : (
+              <ol className="crm-timeline">
+                {order.history.map((h) => (
+                  <li key={h.id}>
+                    <span className="crm-timeline-dot" aria-hidden="true" />
+                    <span>
+                      <strong>{orderStatusLabel(h.toStatus)}</strong>
+                      <br />
+                      <small className="admin-muted">
+                        {h.actorName ?? ACTORS[h.actorType] ?? h.actorType}
+                        {h.note && ` · ${h.note}`}
+                      </small>
+                    </span>
+                    <small className="admin-muted">{at(h.at)}</small>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

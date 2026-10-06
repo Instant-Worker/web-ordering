@@ -1,0 +1,81 @@
+import { channelLabel, orderStatusLabel, paymentStatusLabel, SOURCE_LABELS } from "@/lib/reports/labels";
+import { csvLine } from "./csv";
+import type { ReportFilter } from "./filters";
+import type { OrderRow } from "./orders";
+import type { SalesReport } from "./sales";
+
+/** The rows of Studio's CSV downloads. Amounts stay integer rupiah; dates are store business dates. */
+
+const ORDER_HEADER = [
+  "Tanggal usaha",
+  "Waktu pesan (waktu toko)",
+  "Toko",
+  "No. order",
+  "No. antrean",
+  "Channel",
+  "Sumber",
+  "Status order",
+  "Status bayar",
+  "Metode bayar",
+  "Meja",
+  "Nama tamu",
+  "Subtotal",
+  "Diskon",
+  "Pajak & biaya",
+  "Pembulatan",
+  "Total",
+];
+
+export async function* orderCsvLines(rows: AsyncIterable<OrderRow>): AsyncGenerator<string> {
+  yield csvLine(ORDER_HEADER);
+  for await (const o of rows) {
+    yield csvLine([
+      o.businessDate,
+      o.placedLocal,
+      o.storeName,
+      o.orderNo,
+      o.queueNumber,
+      channelLabel(o.channel),
+      SOURCE_LABELS[o.source] ?? o.source,
+      orderStatusLabel(o.status),
+      paymentStatusLabel(o.paymentStatus),
+      o.paymentMethods,
+      o.tableCode,
+      o.customerName,
+      o.subtotal,
+      o.discountTotal,
+      o.chargeTotal,
+      o.roundingAmount,
+      o.grandTotal,
+    ]);
+  }
+}
+
+/**
+ * The report as one long table: a section column, a name, then a count, a quantity, an amount and
+ * refunds where they apply, so it sorts and pivots in a spreadsheet without merged cells.
+ */
+export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeName: string): Generator<string> {
+  const s = report.summary;
+  yield csvLine(["Bagian", "Nama", "Jumlah", "Qty", "Nilai (Rp)", "Refund (Rp)"]);
+  yield csvLine(["Filter", `Periode ${filter.from} s/d ${filter.to}`]);
+  yield csvLine(["Filter", `Toko: ${storeName}`]);
+  yield csvLine(["Filter", `Channel: ${filter.channel ? channelLabel(filter.channel) : "Semua"}`]);
+  yield csvLine(["Ringkasan", "Order dihitung", s.orders]);
+  yield csvLine(["Ringkasan", "Order batal", s.cancelledOrders]);
+  yield csvLine(["Ringkasan", "Penjualan kotor", null, null, s.gross]);
+  yield csvLine(["Ringkasan", "Diskon", null, null, s.discounts]);
+  yield csvLine(["Ringkasan", "Pajak & biaya", null, null, s.charges]);
+  yield csvLine(["Ringkasan", "Pembulatan", null, null, s.rounding]);
+  yield csvLine(["Ringkasan", "Penjualan bersih", null, null, s.net]);
+  yield csvLine(["Ringkasan", "Pembayaran diterima", null, null, s.paid, s.refunds]);
+  for (const d of report.daily) yield csvLine(["Per hari", d.date, d.orders, null, d.net]);
+  for (const r of report.stores) yield csvLine(["Per toko", r.name, r.orders, null, r.net]);
+  for (const c of report.channels) yield csvLine(["Per channel", channelLabel(c.channel), c.orders, null, c.net]);
+  for (const p of report.payments) yield csvLine(["Per metode bayar", p.name, p.count, null, p.amount, p.refunded]);
+  for (const d of report.dishes) yield csvLine(["Per dish", d.name, null, d.qty, d.amount]);
+  for (const h of report.hours) {
+    const hour = String(h.hour).padStart(2, "0");
+    yield csvLine(["Per jam", `${hour}:00-${hour}:59`, h.orders, null, h.net]);
+  }
+}
