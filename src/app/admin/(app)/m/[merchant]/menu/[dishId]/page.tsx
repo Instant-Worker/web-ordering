@@ -132,8 +132,8 @@ function OptionRow({
               aria-describedby={`name-en-hint-${option.id}`}
             />
             <p id={`name-en-hint-${option.id}`} className="admin-muted admin-span">
-              Untuk tamu yang memilih EN. Berlaku di semua menu yang memakai{" "}
-              {label}.
+              Untuk tamu yang memilih EN. Ini nama English dish {label} sendiri,
+              jadi berlaku di semua tempat {label} tampil.
             </p>
             <label htmlFor={`delta-${option.id}`}>Tambahan harga (Rp)</label>
             <input
@@ -796,7 +796,7 @@ export default async function DishPage({
                 Bahasa Inggris (opsional)
                 {!dish.nameEn && (
                   <span className="admin-badge studio-badge-todo">
-                    Belum ada English
+                    Belum ada nama English
                   </span>
                 )}
               </summary>

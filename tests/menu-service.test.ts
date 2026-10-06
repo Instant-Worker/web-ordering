@@ -267,6 +267,12 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     expect(options[0]).toMatchObject({ childName: "Sedikit", childNameEn: "Less sugar" });
     // The option's English name lives on its dish, so it shows on that dish's own page too.
     expect(await getDishDetail(db, actor.merchantId, options[0].childDishId)).toMatchObject({ nameEn: "Less sugar" });
+    const dishAudit = () =>
+      db.selectFrom("settings_audit_log").select(["old_value", "new_value"]).where("record_id", "=", options[0].childDishId).orderBy("id").execute();
+    const logged = await dishAudit();
+    await updateOption(db, actor, optionId, { ...option, childNameEn: "Less sugar" }, noPrice);
+    expect(await dishAudit()).toHaveLength(logged.length);
+    expect(logged.at(-1)).toMatchObject({ old_value: { nameEn: null }, new_value: { nameEn: "Less sugar" } });
   });
 
   it("keeps another merchant away from English fields", async () => {

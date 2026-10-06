@@ -837,13 +837,22 @@ export async function updateOption(
       .where("id", "=", optionId)
       .execute();
     if (input.childNameEn !== undefined) {
-      await trx
-        .updateTable("dishes")
-        .set({ name_en: input.childNameEn, updated_at: new Date() })
+      const child = await trx
+        .selectFrom("dishes")
+        .select("name_en")
         .where("merchant_id", "=", actor.merchantId)
         .where("id", "=", before.child_dish_id)
-        .execute();
-      await audit(trx, actor, "dishes", before.child_dish_id, undefined, { nameEn: input.childNameEn });
+        .executeTakeFirst();
+      // Saving the option form unchanged must not rewrite the dish or its audit trail.
+      if (child && child.name_en !== input.childNameEn) {
+        await trx
+          .updateTable("dishes")
+          .set({ name_en: input.childNameEn, updated_at: new Date() })
+          .where("merchant_id", "=", actor.merchantId)
+          .where("id", "=", before.child_dish_id)
+          .execute();
+        await audit(trx, actor, "dishes", before.child_dish_id, { nameEn: child.name_en }, { nameEn: input.childNameEn });
+      }
     }
     if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
     await audit(trx, actor, "customization_options", optionId, before, input);

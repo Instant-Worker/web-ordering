@@ -28,7 +28,7 @@ function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
           {!dish.isActive && <span className="admin-badge">Nonaktif</span>}
           {!dish.hasEnglish && (
             <span className="admin-badge studio-badge-todo">
-              Belum ada English
+              Belum ada nama English
             </span>
           )}
         </span>
