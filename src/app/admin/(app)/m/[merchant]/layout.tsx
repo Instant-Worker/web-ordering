@@ -47,19 +47,26 @@ export default async function MerchantLayout({
     hasPermission(access, "store.read") ? listStores(db, access.merchantId, access.membershipId) : Promise.resolve([]),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
   ]);
-  // Staff limited to some stores see which ones under their role, so a store login names its store.
-  const reachNames = reach?.size
-    ? (
-        await db
-          .selectFrom("stores")
-          .select("name")
-          .where("merchant_id", "=", access.merchantId)
-          .where("id", "in", [...reach])
-          .where("deleted_at", "is", null)
-          .orderBy("name")
-          .execute()
-      ).map((store) => store.name)
-    : [];
+  // Staff limited to some stores see which ones under their role, so a store login names its store. The
+  // store list already holds those stores when the login may read them; only without it ask for the names.
+  const reachNames =
+    reach === null || reach.size === 0
+      ? []
+      : stores.length
+        ? stores
+            .filter((store) => reach.has(store.id))
+            .map((store) => store.name)
+            .sort((a, b) => a.localeCompare(b, "id"))
+        : (
+            await db
+              .selectFrom("stores")
+              .select("name")
+              .where("merchant_id", "=", access.merchantId)
+              .where("id", "in", [...reach])
+              .where("deleted_at", "is", null)
+              .orderBy("name")
+              .execute()
+          ).map((store) => store.name);
   const roleName = access.roleName ?? "Admin platform";
   // The merchant's pages wear its brand colour; Studio's own header keeps Servana's (ADR-023).
   const style = brand

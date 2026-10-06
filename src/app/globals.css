@@ -2508,6 +2508,11 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   background: #fbe9e1;
 }
 
+.store-card__state--menu {
+  color: #4a4038;
+  background: #efe9e2;
+}
+
 .store-card__chevron {
   color: var(--tenant-muted-ink);
   transition: transform var(--motion-fast) var(--ease-standard);
