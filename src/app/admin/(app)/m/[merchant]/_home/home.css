@@ -208,6 +208,11 @@
   text-decoration: underline;
 }
 
+.home .perf-store-previous {
+  display: block;
+  margin-top: 2px;
+}
+
 .home .perf-stores th.crm-num {
   text-align: right;
 }
@@ -265,7 +270,7 @@
 
   .home .perf-stores tbody tr {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 5fr) minmax(0, 2fr) minmax(0, 5fr);
     gap: 2px 8px;
     padding: 10px 0;
     border-top: 1px solid var(--crm-line);
@@ -279,7 +284,9 @@
 
   .home .perf-stores tbody td {
     display: grid;
+    align-content: start;
     gap: 2px;
+    white-space: normal;
     padding: 0;
     border-top: 0;
     text-align: left;

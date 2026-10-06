@@ -24,11 +24,11 @@ function changeWords(change: Change): string {
 }
 
 /** The change as a chip: an icon and the visible figure, the direction in words for screen readers. */
-function ChangeChip({ change, previous }: { change: Change; previous: string }) {
+function ChangeChip({ change }: { change: Change }) {
   const trend = trendOf(change);
   const Icon = trend === "up" ? TrendingUp : trend === "down" ? TrendingDown : trend === "new" ? Sparkles : Minus;
   return (
-    <span className="perf-change" data-trend={trend} title={`7 hari sebelumnya: ${previous}`}>
+    <span className="perf-change" data-trend={trend}>
       <Icon size={14} aria-hidden="true" />
       <span aria-hidden="true">{formatChange(change)}</span>
       <span className="sr-only">{changeWords(change)}</span>
@@ -128,7 +128,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
               <CountUp value={kpi.value} format={kpi.format} />
             </span>
             <span className="perf-kpi-foot">
-              <ChangeChip change={kpi.change} previous={kpi.previous} />
+              <ChangeChip change={kpi.change} />
               <span className="perf-previous">sebelumnya {kpi.previous}</span>
             </span>
           </div>
@@ -140,7 +140,17 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
         <dl className="perf-highlights">
           <div>
             <dt>Dish terlaris</dt>
-            <dd>{p.topDish ? <>{p.topDish.name} <small>{formatNumber(p.topDish.qty)} terjual</small></> : "Tidak ada penjualan"}</dd>
+            <dd>
+              {p.topDish ? (
+                <>
+                  {p.topDish.name} <small>{formatNumber(p.topDish.qty)} terjual</small>
+                </>
+              ) : current.orders ? (
+                "Ada order, tanpa dish tercatat"
+              ) : (
+                "Tidak ada penjualan"
+              )}
+            </dd>
           </div>
           <div>
             <dt>Channel teratas</dt>
@@ -186,7 +196,8 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
                 <td className="crm-num" data-label="Penjualan bersih">{formatIdr(store.current.net)}</td>
                 <td className="crm-num" data-label="Order">{formatNumber(store.current.orders)}</td>
                 <td className="crm-num" data-label="Perubahan">
-                  <ChangeChip change={store.change} previous={formatIdr(store.previous.net)} />
+                  <ChangeChip change={store.change} />
+                  <small className="perf-previous perf-store-previous">sebelumnya {formatIdr(store.previous.net)}</small>
                 </td>
               </tr>
             ))}
