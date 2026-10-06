@@ -37,13 +37,22 @@ export function shortDate(date: string, locale: Locale): string {
   return dateFormat(date, locale, { day: "numeric", month: "short" });
 }
 
-/** "Hari ini", "Besok", or the weekday ("Sabtu" / "Saturday"). */
-export function dayName(date: string, today: string, locale: Locale, words: { today: string; tomorrow: string }): string {
+/**
+ * The heading of a day chip: "Hari ini", "Besok", or the weekday ("Sabtu" / "Saturday"). Chip use
+ * only: a weekday alone is ambiguous once pre-order reaches a week ahead, so it is always shown with
+ * `shortDate` under it. Anywhere else, use `dayLabel`.
+ */
+export function dayChipName(date: string, today: string, locale: Locale, words: { today: string; tomorrow: string }): string {
   if (date === today) return words.today;
   const next = new Date(`${today}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   if (date === next.toISOString().slice(0, 10)) return words.tomorrow;
   return dateFormat(date, locale, { weekday: "long" });
+}
+
+/** A day on its own, with its date: "Hari ini, 6 Okt", "Besok, 7 Okt", "Sabtu, 10 Okt". */
+export function dayLabel(date: string, today: string, locale: Locale, words: { today: string; tomorrow: string }): string {
+  return `${dayChipName(date, today, locale, words)}, ${shortDate(date, locale)}`;
 }
 
 /** A pickup time as the guest reads it, in the store's zone: "09.00, Rabu 7 Okt" / "09:00, Wednesday 7 Oct". */

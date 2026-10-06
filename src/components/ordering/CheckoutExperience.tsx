@@ -7,7 +7,7 @@ import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
-import { dayName, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
+import { dayChipName, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
 import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
@@ -138,7 +138,7 @@ function PickupPicker({
                 {days.map((d) => (
                   <label className="pickup-chip pickup-chip--day" key={d.date}>
                     <input type="radio" name="pickup-day" checked={shown.date === d.date} onChange={() => onDay(d.date)} />
-                    <span><strong>{dayName(d.date, today, locale, copy.pickup)}</strong><small>{shortDate(d.date, locale)}</small></span>
+                    <span><strong>{dayChipName(d.date, today, locale, copy.pickup)}</strong><small>{shortDate(d.date, locale)}</small></span>
                   </label>
                 ))}
               </div>

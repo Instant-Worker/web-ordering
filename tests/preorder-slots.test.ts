@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREORDER, checkPickup, kitchenReleaseAt, preorderSlots, zonedInstant, type PreorderSettings } from "@/server/order/preorder";
 import type { HoursRange } from "@/server/stores/hours";
-import { dayName, formatPickup, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
+import { dayChipName, dayLabel, formatPickup, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
 
 // Nostro's hours: 07:00 to 22:00 every day.
 const DAILY: HoursRange[] = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, open: "07:00", close: "22:00" }));
@@ -103,10 +103,16 @@ describe("pickup labels on the guest page", () => {
     ]);
     expect(days.map((d) => [d.date, d.slots.length])).toEqual([["2026-10-06", 1], ["2026-10-07", 2]]);
     const words = { today: "Hari ini", tomorrow: "Besok" };
-    expect(dayName("2026-10-06", "2026-10-06", "id", words)).toBe("Hari ini");
-    expect(dayName("2026-10-07", "2026-10-06", "id", words)).toBe("Besok");
-    expect(dayName("2026-10-08", "2026-10-06", "en", words)).toBe("Thursday");
-    expect(dayName("2026-10-10", "2026-10-06", "id", words)).toBe("Sabtu");
+    expect(dayChipName("2026-10-06", "2026-10-06", "id", words)).toBe("Hari ini");
+    expect(dayChipName("2026-10-07", "2026-10-06", "id", words)).toBe("Besok");
+    expect(dayChipName("2026-10-08", "2026-10-06", "en", words)).toBe("Thursday");
+    expect(dayChipName("2026-10-10", "2026-10-06", "id", words)).toBe("Sabtu");
+    // Two Saturdays fourteen days ahead share a chip name; the label on its own keeps them apart.
+    expect(dayChipName("2026-10-17", "2026-10-06", "id", words)).toBe("Sabtu");
+    expect(dayLabel("2026-10-10", "2026-10-06", "id", words)).toBe("Sabtu, 10 Okt");
+    expect(dayLabel("2026-10-17", "2026-10-06", "id", words)).toBe("Sabtu, 17 Okt");
+    expect(dayLabel("2026-10-06", "2026-10-06", "id", words)).toBe("Hari ini, 6 Okt");
+    expect(dayLabel("2026-10-07", "2026-10-06", "en", { today: "Today", tomorrow: "Tomorrow" })).toBe("Tomorrow, 7 Oct");
     expect(shortDate("2026-10-10", "id")).toBe("10 Okt");
     expect(storeToday("Asia/Jakarta", new Date("2026-10-06T18:30:00Z"))).toBe("2026-10-07");
   });
