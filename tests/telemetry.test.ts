@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { releaseOption, serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
 import { COUNTER_COMMAND_EVENTS, CRM_ACTIONS, STUDIO_ACTIONS, counterCommandEvent, serviceOf } from "@/lib/telemetry/events";
 import { FEATURE_FLAGS, resolveFlag } from "@/lib/telemetry/flags";
-import { handleSourceMapUploadError, isRejectedSentryToken } from "@/lib/telemetry/source-map-upload";
+import { handleSourceMapUploadError, isRefusedBySentry } from "@/lib/telemetry/source-map-upload";
 import { REDACTED, scrubProperties, scrubSentryEvent, scrubText, scrubUrl } from "@/lib/telemetry/scrub";
 import { COMMANDS } from "@/server/counter/commands";
 import { commandDetails } from "@/server/telemetry/counter";
@@ -202,20 +202,26 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
   it("fails the build on a rejected Sentry token but only warns when Sentry is unreachable", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const rejected = new Error("Failed to create release: 401 Unauthorized");
-    expect(isRejectedSentryToken(rejected)).toBe(true);
+    expect(isRefusedBySentry(rejected)).toBe(true);
     expect(() => handleSourceMapUploadError(rejected)).toThrow(rejected);
-    expect(isRejectedSentryToken(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(true);
+    expect(isRefusedBySentry(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(true);
+    // A token that authenticates but may not create the release, or is rejected on the upload call only.
+    expect(isRefusedBySentry(new Error("Failed to create release: 400 Bad Request"))).toBe(true);
+    expect(isRefusedBySentry(Object.assign(new Error("Unprocessable"), { statusCode: 422 }))).toBe(true);
+    expect(isRefusedBySentry(new Error("Failed to upload source maps: 403 Forbidden"))).toBe(true);
     for (const outage of [
       new Error("Failed to create release: Network error"),
       Object.assign(new Error("Bad Gateway"), { status: 502 }),
       Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
+      new Error("Failed to upload source maps: 408 Request Timeout"),
+      new Error("Failed to create release: 503 Service Unavailable"),
       // A status wins over digits in the text.
       Object.assign(new Error("upload 4010 chunks"), { status: 500 }),
     ]) {
-      expect(isRejectedSentryToken(outage)).toBe(false);
+      expect(isRefusedBySentry(outage)).toBe(false);
       expect(() => handleSourceMapUploadError(outage)).not.toThrow();
     }
-    expect(warn).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(6);
     warn.mockRestore();
   });
 
