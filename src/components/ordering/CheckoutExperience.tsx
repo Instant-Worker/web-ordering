@@ -267,6 +267,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
           </dl>
         ) : null}
         {quote?.discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(quote.discountTotal))}</p> : null}
+        {quote?.memberPromotions?.length ? <p className="checkout-bill__member-note">{copy.memberPromoNote(quote.memberPromotions.join(", "))}</p> : null}
         {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
         {failure ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p> : null}
       </section>

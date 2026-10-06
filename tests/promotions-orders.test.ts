@@ -272,13 +272,38 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     const member = await db.insertInto("crm_customers").values({ merchant_id: MERCHANT, full_name: "Rina" }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("crm_identities").values({ merchant_id: MERCHANT, customer_id: member.id, kind: "phone", value: "+6281234567890" }).execute();
     const items = [item("Chicken Sambal Matah")];
-    expect((await quote(items, NOON, "+6281234567890")).discountTotal).toBe(6_000);
-    expect((await quote(items, NOON, "+6281234567891")).discountTotal).toBe(0);
-    expect((await quote(items)).discountTotal).toBe(0);
+    // A quote is the same for a member, a stranger and no phone: it names the member promo and leaves it
+    // out of the total, so asking for prices never tells whether a phone is a member's.
+    const asMember = await quote(items, NOON, "+6281234567890");
+    const asStranger = await quote(items, NOON, "+6281234567891");
+    expect(asMember).toEqual(asStranger);
+    expect(asMember).toEqual(await quote(items));
+    expect(asMember).toMatchObject({ discountTotal: 0, memberPromotions: ["Member 20%"] });
+
+    // Placement checks the phone: the member pays 6.000 less than the total they were shown.
+    const { order: memberOrder } = await place(items, asMember.grandTotal, NOON, "+6281234567890");
+    expect(memberOrder).toMatchObject({ discountTotal: 6_000, grandTotal: asMember.grandTotal - 6_600, discounts: [{ name: "Member 20%", amount: 6_000 }] });
+    const { order: strangerOrder } = await place(items, asStranger.grandTotal, NOON, "+6281234567891");
+    expect(strangerOrder).toMatchObject({ discountTotal: 0, grandTotal: asStranger.grandTotal });
+
+    // A wrong total is refused with the total any guest sees, not the member's.
+    const refused = await errorOf(place(items, 1, NOON, "+6281234567890"));
+    expect(refused).toMatchObject({ code: "price_changed", details: { grandTotal: asMember.grandTotal, discountTotal: 0 } });
+
     // A member of another merchant is not this merchant's member.
     const elsewhere = await db.insertInto("crm_customers").values({ merchant_id: OTHER_MERCHANT, full_name: "Dewi" }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("crm_identities").values({ merchant_id: OTHER_MERCHANT, customer_id: elsewhere.id, kind: "phone", value: "+6281234567892" }).execute();
-    expect((await quote(items, NOON, "+6281234567892")).discountTotal).toBe(0);
+    const { order: foreign } = await place(items, asMember.grandTotal, NOON, "+6281234567892");
+    expect(foreign.discountTotal).toBe(0);
+  });
+
+  it("prices one phone only so often", async () => {
+    const items = [item("Chicken Sambal Matah")];
+    for (let i = 0; i < 20; i += 1) await quote(items, NOON, "+6281299990000");
+    expect(await errorOf(quote(items, NOON, "+6281299990000"))).toMatchObject({ code: "rate_limited" });
+    // Another phone, and no phone at all, are not held up by it.
+    await expect(quote(items, NOON, "+6281299990001")).resolves.toMatchObject({ discountTotal: 0 });
+    await expect(quote(items, NOON)).resolves.toMatchObject({ discountTotal: 0 });
   });
 
   it("applies buy X get Y and a free dish on Nostro's menu, at the minimum exactly", async () => {

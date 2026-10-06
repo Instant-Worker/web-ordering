@@ -1970,6 +1970,13 @@ button.service-chip:active .service-chip__swap {
   margin-top: 0;
 }
 
+.checkout-bill__member-note {
+  margin-top: 10px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
 .checkout-bill__rows .checkout-bill__total {
   margin-top: 4px;
   padding-top: 13px;

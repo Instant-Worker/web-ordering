@@ -159,9 +159,19 @@ export async function loadLivePromotions(db: Db, merchantId: string): Promise<Li
 
 export interface CartPromotions extends PromotionResult {
   setting: PromotionSetting;
+  /**
+   * The promos as any guest gets them, never member-only ones. A quote shows only this, so asking for
+   * a price never tells whether a phone belongs to a member (ADR-044).
+   */
+  unverified: PromotionResult;
+  /** Member-only promos this cart would get from a member: named on the quote, applied at placement. */
+  memberPromotions: string[];
 }
 
-/** The promos a guest's cart gets right now at this store, from the database. */
+/**
+ * The promos a guest's cart gets right now at this store, from the database. Membership is looked up
+ * only with `verifyMember` (placing the order); a quote prices every phone as a non-member.
+ */
 export async function promotionsForCart(
   db: Db,
   input: {
@@ -174,17 +184,24 @@ export async function promotionsForCart(
     phone: string | null;
     now: Date;
     excludeOrderId?: string | null;
+    verifyMember: boolean;
   },
 ): Promise<CartPromotions> {
   const setting: PromotionSetting = { storeId: input.storeId, channel: input.channel, clock: localClock(input.now, input.timezone) };
   const rules = await loadPromotionRules(db, input.merchantId, { activeOnly: true });
   const ids = rules.map((rule) => rule.id);
+  const hasMemberOnly = rules.some((rule) => rule.memberOnly);
   const [usage, isMember] = await Promise.all([
     loadPromotionUsage(db, input.merchantId, ids, input.phone, input.excludeOrderId ?? null),
-    rules.some((rule) => rule.memberOnly) ? isMemberPhone(db, input.merchantId, input.phone) : Promise.resolve(false),
+    input.verifyMember && hasMemberOnly ? isMemberPhone(db, input.merchantId, input.phone) : Promise.resolve(false),
   ]);
-  const guest: GuestStanding = { isMember, identified: input.phone !== null, usage };
-  return { ...applyPromotions(rules, promotionLines(input.lines, input.catalog), setting, guest), setting };
+  const lines = promotionLines(input.lines, input.catalog);
+  const standing = (member: boolean): GuestStanding => ({ isMember: member, identified: input.phone !== null, usage });
+  const unverified = applyPromotions(rules, lines, setting, standing(false));
+  // What a member would get, whoever this is: the same for every phone, so naming it reveals nothing.
+  const asMember = hasMemberOnly ? applyPromotions(rules, lines, setting, standing(true)) : unverified;
+  const memberPromotions = asMember.applied.filter((a) => a.rule.memberOnly).map((a) => a.rule.name);
+  return { ...(isMember ? asMember : unverified), setting, unverified, memberPromotions };
 }
 
 /** A promo the order was priced with can no longer be used: its quota or the guest's limit ran out, or it was switched off. */

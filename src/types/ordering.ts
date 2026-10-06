@@ -222,6 +222,8 @@ export interface OrderQuote {
   /** Promos the server applies to this cart now. */
   discounts: { name: string; amount: number }[];
   discountTotal: number;
+  /** Member-only promos this cart would get: checked against the phone when the order is sent, not in the total. */
+  memberPromotions: string[];
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;

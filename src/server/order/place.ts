@@ -17,6 +17,7 @@ import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { enqueueOrderPush } from "@/server/pos/jobs";
+import type { PromotionResult } from "@/server/promotions/engine";
 import { claimPromotions, PromotionUnavailableError, promotionsForCart, type CartPromotions } from "@/server/promotions/runtime";
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
@@ -466,6 +467,11 @@ export interface GuestQuote {
   /** The promos the server applies to this cart right now, and what they take off together. */
   discounts: { name: string; amount: number }[];
   discountTotal: number;
+  /**
+   * Member-only promos this cart would get from a member. Not in the total: the phone is checked when
+   * the order is sent, so a quote never tells whether a phone belongs to a member.
+   */
+  memberPromotions: string[];
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;
@@ -509,6 +515,8 @@ async function prepareGuestOrder(
   now: Date,
   /** An order priced again before a new payment; its own promo use does not count against it. */
   repricedOrderId: string | null = null,
+  /** Look the phone up for member-only promos: only when the order is being placed (ADR-044). */
+  verifyMember = false,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -572,21 +580,28 @@ async function prepareGuestOrder(
       phone: cart.customerPhone ?? null,
       now,
       excludeOrderId: repricedOrderId,
+      verifyMember,
     }),
   ]);
-  const totals: OrderTotals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId, discount: promotions.lineDiscounts.get(line.id) ?? 0 })),
-    discount: promotions.billDiscount,
-    rules: pricing.rules,
-    rounding: pricing.rounding,
-  });
+  const totalsWith = (result: PromotionResult): OrderTotals =>
+    computeOrderTotals({
+      lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId, discount: result.lineDiscounts.get(line.id) ?? 0 })),
+      discount: result.billDiscount,
+      rules: pricing.rules,
+      rounding: pricing.rounding,
+    });
+  // What the order is saved and charged at: with member promos once membership was checked.
+  const totals = totalsWith(promotions);
+  // What the guest is shown before sending: never member promos, so a quote reveals no membership.
+  const shown = promotions.unverified === promotions ? totals : totalsWith(promotions.unverified);
   const quote: GuestQuote = {
-    subtotal: totals.subtotal,
-    discounts: promotions.applied.map((a) => ({ name: a.rule.name, amount: a.amount })),
-    discountTotal: totals.discountTotal,
-    charges: totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
-    roundingAmount: totals.roundingAmount,
-    grandTotal: totals.grandTotal,
+    subtotal: shown.subtotal,
+    discounts: promotions.unverified.applied.map((a) => ({ name: a.rule.name, amount: a.amount })),
+    discountTotal: shown.discountTotal,
+    memberPromotions: promotions.memberPromotions,
+    charges: shown.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
+    roundingAmount: shown.roundingAmount,
+    grandTotal: shown.grandTotal,
     payment: online ? "online" : onBill ? "bill" : "counter",
     minOrderAmount: channel.minOrderAmount,
   };
@@ -594,6 +609,14 @@ async function prepareGuestOrder(
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
   }
   return { catalog, runtime, lines, totals, quote, onBill, online, promotions };
+}
+
+/**
+ * The guest sent the total they were shown. It holds when the order costs exactly that, or less only
+ * because member promos applied once their phone was checked at placement (ADR-044).
+ */
+function totalHolds(totals: OrderTotals, quote: GuestQuote, expected: number): boolean {
+  return totals.grandTotal === expected || (quote.grandTotal === expected && totals.grandTotal < expected);
 }
 
 /** The Servana methods behind the payment channel the guest picked, that this store offers for this total and the gateway can take. */
@@ -704,6 +727,11 @@ export async function quoteGuestOrder(
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
+  // A quote never reveals membership, but per-guest promo limits still count this phone's orders, so
+  // one phone may be priced only so often (on top of the route's per-network limit).
+  if (cart.customerPhone && !(await consumeRate(db, "guest_quote_phone", `${merchant.id}:${cart.customerPhone}`, undefined, now))) {
+    throw new GuestOrderError("rate_limited", "Terlalu banyak permintaan untuk nomor ini. Coba lagi sebentar lagi.");
+  }
   return (await prepareGuestOrder(db, merchant.id, entry, cart, now)).quote;
 }
 
@@ -723,9 +751,9 @@ async function resumeOnlineOrder(
 ): Promise<PlacedGuestOrder> {
   const order = (await getGuestOrder(db, merchantId, orderId))!;
   if (order.status !== "pending_payment" || (order.payment?.status === "pending" && order.payment.token)) return order;
-  const { lines, totals, quote, online, promotions } = await prepareGuestOrder(db, merchantId, entry, input, now, orderId);
+  const { lines, totals, quote, online, promotions } = await prepareGuestOrder(db, merchantId, entry, input, now, orderId, true);
   if (!online) return order;
-  if (totals.grandTotal !== order.grandTotal || totals.grandTotal !== input.expectedGrandTotal) {
+  if (totals.grandTotal !== order.grandTotal || !totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
       ...quote,
@@ -773,8 +801,8 @@ export async function placeGuestOrder(
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
-  const { catalog, runtime, lines, totals, quote, onBill, online, promotions } = await prepareGuestOrder(db, merchant.id, entry, input, now);
-  if (totals.grandTotal !== input.expectedGrandTotal) {
+  const { catalog, runtime, lines, totals, quote, onBill, online, promotions } = await prepareGuestOrder(db, merchant.id, entry, input, now, null, true);
+  if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
       ...quote,
