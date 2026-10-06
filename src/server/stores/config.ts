@@ -11,6 +11,7 @@ import {
   crossCheck,
   fromDb,
   mergeSettings,
+  parseSetting,
   type SettingKey,
   type SettingValue,
   type SettingValues,
@@ -273,6 +274,14 @@ export async function getStoreSettings(db: Db, merchantId: string, storeId: stri
   };
 }
 
+/** A link reaches guests as a clickable address, so it is checked here too, not only in the form action. */
+function refuseBadLink(key: SettingKey, value: SettingValue) {
+  const field = FIELD_BY_KEY.get(key);
+  if (field?.kind.type !== "url" || value === null) return;
+  const parsed = parseSetting(field, String(value));
+  if (!parsed.ok) throw new StoreConfigError(parsed.error);
+}
+
 /** Validates and applies merchant defaults. A change that breaks a store's own combination is refused by name. */
 export async function saveMerchantSettings(
   db: Kysely<DB>,
@@ -285,8 +294,9 @@ export async function saveMerchantSettings(
   for (const [key, value] of Object.entries(changes)) {
     const field = FIELD_BY_KEY.get(key as SettingKey);
     if (!field) throw new StoreConfigError("Pengaturan tidak dikenal.");
-    const optional = (field.kind.type === "int" || field.kind.type === "text") && field.kind.optional;
+    const optional = ((field.kind.type === "int" || field.kind.type === "text") && field.kind.optional) || field.kind.type === "url";
     if (value === null && !optional) throw new StoreConfigError(`${field.label} wajib diisi.`);
+    refuseBadLink(key as SettingKey, value);
   }
   await db.transaction().execute(async (trx) => {
     await trx.selectFrom("merchant_settings").select("merchant_id").where("merchant_id", "=", actor.merchantId).forUpdate().execute();
@@ -333,6 +343,7 @@ export async function saveStoreSettings(
   for (const key of Object.keys(overrides)) {
     const field = FIELD_BY_KEY.get(key as SettingKey);
     if (!field || field.merchantOnly) throw new StoreConfigError("Pengaturan ini hanya bisa diubah untuk semua toko.");
+    refuseBadLink(key as SettingKey, overrides[key as SettingKey] ?? null);
   }
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
