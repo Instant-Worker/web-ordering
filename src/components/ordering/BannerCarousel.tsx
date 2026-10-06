@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CirclePause, CirclePlay } from "lucide-react";
+import { resolveBannerTarget } from "@/lib/banners/link";
 import { prefersReducedMotion } from "@/lib/motion";
 import type { GuestBanner, MenuItem, MenuSnapshot } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
@@ -87,9 +88,9 @@ export function BannerCarousel({ banners, menu, categoryIds, onOpenDish, onOpenC
         }}
       >
         {banners.map((banner, position) => {
-          const dish = banner.link?.kind === "dish" ? menu.menuItems.find((item) => item.id === banner.link?.id) : undefined;
-          const category =
-            banner.link?.kind === "category" && categoryIds.has(banner.link.id) ? menu.categories.find((c) => c.id === banner.link?.id) : undefined;
+          const target = resolveBannerTarget(banner, menu, categoryIds);
+          const dish = target?.kind === "dish" ? target.menuItem : undefined;
+          const category = target?.kind === "category" ? target.category : undefined;
           const image = (
             // eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image.
             <img

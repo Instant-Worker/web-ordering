@@ -4316,7 +4316,7 @@ details[open] > :not(summary) {
   object-fit: cover;
 }
 
-.studio-banner-row:is([data-status="ended"], [data-status="off"]) .studio-banner-thumb {
+.studio-banner-row:is([data-phase="ended"], [data-active="false"]) .studio-banner-thumb {
   filter: grayscale(0.7);
   opacity: 0.7;
 }
@@ -4354,6 +4354,15 @@ details[open] > :not(summary) {
   display: flex;
   align-items: start;
   gap: 6px;
+}
+
+.studio-banner-facts li[data-problem="true"] {
+  color: var(--studio-warning);
+}
+
+.studio-banner-problem {
+  display: block;
+  font-weight: 600;
 }
 
 .studio-banner-facts svg {

@@ -2,7 +2,17 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
-import { bannerPhase, localMinute, parseLocalDateTime, type BannerPhase } from "@/lib/banners/schedule";
+import {
+  DEFAULT_TIME_ZONE,
+  bannerFilters,
+  bannerPhase,
+  combinedPhase,
+  localMinute,
+  parseLocalDateTime,
+  resolveTimeZone,
+  type BannerFilter,
+  type BannerPhase,
+} from "@/lib/banners/schedule";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import type { ObjectStorage } from "@/server/storage/object-storage";
@@ -16,7 +26,6 @@ import { processBannerImage } from "./images";
 export class BannerError extends Error {}
 
 export const BANNER_NAME_MAX = 80;
-const DEFAULT_ZONE = "Asia/Jakarta";
 
 export type BannerLink = { kind: "dish" | "category"; id: string } | null;
 
@@ -31,17 +40,26 @@ export interface BannerInput {
   isActive: boolean;
 }
 
-/** What Studio lists: the stored phase, or "off" for a banner turned off before it ended. */
-export type BannerStatus = BannerPhase | "off";
-
-export interface BannerSummary extends BannerInput {
+export interface BannerSummary extends Omit<BannerInput, "link"> {
   id: string;
   imageUrl: string;
   imageWidth: number;
   imageHeight: number;
-  /** The targeted stores' zone, or null when they span several (each store reads the times in its own). */
+  /** The link as saved. `id` is null when the dish or category was deleted from the database since. */
+  link: { kind: "dish" | "category"; id: string | null } | null;
+  /** The zone of the stores the viewer is shown, or null when they span several (each reads its own). */
   timeZone: string | null;
-  status: BannerStatus;
+  /** The schedule over the targeted stores the viewer manages, whatever the switch says. */
+  phase: BannerPhase;
+  /** The list filters it matches, from `bannerFilters`; Studio's chips and row labels both use these. */
+  filters: BannerFilter[];
+}
+
+/** A store whose saved time zone is not a real IANA zone, so its banners run on Asia/Jakarta time. */
+export interface ZoneProblem {
+  storeId: string;
+  storeName: string;
+  timezone: string;
 }
 
 // ---------------------------------------------------------------- input
@@ -105,6 +123,7 @@ function bannerQuery(db: Kysely<DB> | Transaction<DB>, merchantId: string) {
       minuteOf("b.starts_at").as("starts_at"),
       minuteOf("b.ends_at").as("ends_at"),
       "b.all_stores",
+      "b.link_kind",
       "b.link_dish_id",
       "b.link_category_id",
       "b.sort_order",
@@ -123,26 +142,56 @@ function bannerQuery(db: Kysely<DB> | Transaction<DB>, merchantId: string) {
 
 type BannerRow = Awaited<ReturnType<ReturnType<typeof bannerQuery>["execute"]>>[number];
 
+/** Logs a store whose time zone fell back, so the bad row gets fixed, not only worked around. */
+function reportZoneFallback(merchantId: string, store: { id: string; timezone: string }, where: "guest" | "studio") {
+  console.warn("store time zone invalid, banners use Asia/Jakarta", { merchantId, storeId: store.id, timezone: store.timezone, where });
+  captureServerMessage("store time zone invalid, banners use Asia/Jakarta", {
+    service: where === "guest" ? "order" : "studio",
+    tags: { store_id: store.id },
+    extra: { merchant_id: merchantId, timezone: store.timezone },
+  });
+}
+
+/** The merchant's stores with the zone each one's banners are read in; invalid zones are reported. */
 async function storeZones(db: Kysely<DB> | Transaction<DB>, merchantId: string) {
   const rows = await db
     .selectFrom("stores")
-    .select(["id", "timezone", "is_active"])
+    .select(["id", "name", "timezone", "is_active"])
     .where("merchant_id", "=", merchantId)
     .where("deleted_at", "is", null)
     .orderBy("is_active", "desc")
     .orderBy("name")
     .execute();
-  return rows;
+  return rows.map((row) => {
+    const resolved = resolveTimeZone(row.timezone);
+    if (resolved.fallback) reportZoneFallback(merchantId, row, "studio");
+    return { id: row.id, name: row.name, savedZone: row.timezone, timezone: resolved.timeZone, fallback: resolved.fallback };
+  });
 }
 
-function summarize(row: BannerRow, zones: { id: string; timezone: string }[], now: Date): BannerSummary {
+type StoreZone = Awaited<ReturnType<typeof storeZones>>[number];
+
+/** Stores the viewer manages whose time zone is invalid, for the warning on Studio's banner screens. */
+export async function listZoneProblems(db: Kysely<DB>, actor: Actor): Promise<ZoneProblem[]> {
+  const [zones, reach] = await Promise.all([storeZones(db, actor.merchantId), accessibleStoreIds(db, actor.merchantId, actor.membershipId)]);
+  return zones
+    .filter((zone) => zone.fallback && (!reach || reach.has(zone.id)))
+    .map((zone) => ({ storeId: zone.id, storeName: zone.name, timezone: zone.savedZone }));
+}
+
+function linkOf(row: { link_kind: string | null; link_dish_id: string | null; link_category_id: string | null }): BannerSummary["link"] {
+  if (row.link_kind === "dish") return { kind: "dish", id: row.link_dish_id };
+  if (row.link_kind === "category") return { kind: "category", id: row.link_category_id };
+  return null;
+}
+
+function summarize(row: BannerRow, zones: StoreZone[], reach: Set<string> | null, now: Date): BannerSummary {
   const storeIds = row.all_stores ? [] : [...(row.store_ids ?? [])];
-  const targeted = row.all_stores ? zones : zones.filter((zone) => storeIds.includes(zone.id));
+  const targeted = (row.all_stores ? zones : zones.filter((zone) => storeIds.includes(zone.id))).filter((zone) => !reach || reach.has(zone.id));
+  // Read over the stores this viewer manages, so a manager of one store sees what that store's guests see.
   const zoneNames = [...new Set(targeted.map((zone) => zone.timezone))];
   const startsAt = row.starts_at ?? "";
-  // Stores in different zones reach the start at different instants: running anywhere counts as running.
-  const phases = (zoneNames.length ? zoneNames : [DEFAULT_ZONE]).map((zone) => bannerPhase({ startsAt, endsAt: row.ends_at }, localMinute(now, zone)));
-  const phase: BannerPhase = phases.includes("active") ? "active" : phases.includes("scheduled") ? "scheduled" : "ended";
+  const phase = combinedPhase({ startsAt, endsAt: row.ends_at }, now, zoneNames);
   return {
     id: row.id,
     name: row.name,
@@ -153,11 +202,12 @@ function summarize(row: BannerRow, zones: { id: string; timezone: string }[], no
     endsAt: row.ends_at,
     allStores: row.all_stores,
     storeIds,
-    link: row.link_dish_id ? { kind: "dish", id: row.link_dish_id } : row.link_category_id ? { kind: "category", id: row.link_category_id } : null,
+    link: linkOf(row),
     sortOrder: row.sort_order,
     isActive: row.is_active,
-    timeZone: zoneNames.length === 1 ? zoneNames[0] : zoneNames.length ? null : DEFAULT_ZONE,
-    status: phase === "ended" || row.is_active ? phase : "off",
+    timeZone: zoneNames.length === 1 ? zoneNames[0] : zoneNames.length ? null : DEFAULT_TIME_ZONE,
+    phase,
+    filters: bannerFilters(phase, row.is_active),
   };
 }
 
@@ -169,7 +219,10 @@ const touches = (banner: { allStores: boolean; storeIds: string[] }, reach: Set<
 const within = (banner: { allStores: boolean; storeIds: string[] }, reach: Set<string> | null) =>
   !reach || (!banner.allStores && banner.storeIds.every((id) => reach.has(id)));
 
-/** The merchant's banners for Studio, in guest order; staff limited to some stores see those running there. */
+/**
+ * The merchant's banners for Studio, in guest order. Staff limited to some stores see the banners aimed at
+ * one of them, with the schedule read only over their own stores.
+ */
 export async function listBanners(db: Kysely<DB>, actor: Actor, now: Date = new Date()): Promise<(BannerSummary & { editable: boolean })[]> {
   const [rows, zones, reach] = await Promise.all([
     bannerQuery(db, actor.merchantId).execute(),
@@ -177,7 +230,7 @@ export async function listBanners(db: Kysely<DB>, actor: Actor, now: Date = new 
     accessibleStoreIds(db, actor.merchantId, actor.membershipId),
   ]);
   return rows
-    .map((row) => summarize(row, zones, now))
+    .map((row) => summarize(row, zones, reach, now))
     .filter((banner) => touches(banner, reach))
     .map((banner) => ({ ...banner, editable: within(banner, reach) }));
 }
@@ -196,7 +249,7 @@ export async function loadGuestBanners(db: Kysely<DB>, merchantId: string, store
   if (!isUuid(storeId)) return [];
   const store = await db
     .selectFrom("stores")
-    .select("timezone")
+    .select(["id", "timezone"])
     .where("id", "=", storeId)
     .where("merchant_id", "=", merchantId)
     .where("deleted_at", "is", null)
@@ -218,7 +271,9 @@ export async function loadGuestBanners(db: Kysely<DB>, merchantId: string, store
       ]),
     )
     .execute();
-  const nowLocal = localMinute(now, store.timezone);
+  const zone = resolveTimeZone(store.timezone);
+  if (zone.fallback) reportZoneFallback(merchantId, store, "guest");
+  const nowLocal = localMinute(now, zone.timeZone);
   return rows
     .filter((row) => row.starts_at && bannerPhase({ startsAt: row.starts_at, endsAt: row.ends_at }, nowLocal) === "active")
     .map((row) => ({
@@ -320,6 +375,7 @@ export async function saveBanner(
         starts_at: input.startsAt,
         ends_at: input.endsAt,
         all_stores: input.allStores,
+        link_kind: input.link?.kind ?? null,
         link_dish_id: input.link?.kind === "dish" ? input.link.id : null,
         link_category_id: input.link?.kind === "category" ? input.link.id : null,
         sort_order: input.sortOrder,

@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { CalendarRange, ImageUp, Link2, Search, Store, ToggleRight } from "lucide-react";
-import { bannerPhase, formatLocalMinute, localMinute, parseLocalDateTime, zoneLabel } from "@/lib/banners/schedule";
+import { BANNER_MIN_SIDE, bannerSizeProblem, describeSchedule, zoneLabel } from "@/lib/banners/schedule";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -37,7 +37,6 @@ interface Props {
 }
 
 // The server checks the same rules (src/server/banners/images.ts); this only answers sooner.
-const MIN_SIDE = 500;
 const MAX_BYTES = 5 * 1024 * 1024;
 
 /** The banner form with a phone preview of the guest menu header as guests will see it. */
@@ -62,16 +61,7 @@ export function BannerForm({ action, cancelHref, initial, stores, categories, re
   const imageUrl = file?.url ?? values.imageUrl;
   const chips = categories.filter((c) => c.dishes.length).slice(0, 3);
 
-  const status = (() => {
-    if (!values.isActive) return "Nonaktif: tamu tidak melihat banner ini.";
-    const startsAt = parseLocalDateTime(values.startsAt);
-    const endsAt = values.endsAt ? parseLocalDateTime(values.endsAt) : null;
-    if (!startsAt || !now) return "Isi jadwal untuk melihat kapan banner tampil.";
-    const phases = (zones.length ? zones : ["Asia/Jakarta"]).map((zone) => bannerPhase({ startsAt, endsAt }, localMinute(now, zone)));
-    if (phases.includes("active")) return endsAt ? `Tampil sekarang, sampai ${formatLocalMinute(endsAt)}.` : "Tampil sekarang, tanpa tanggal selesai.";
-    if (phases.includes("scheduled")) return `Mulai tampil ${formatLocalMinute(startsAt)}.`;
-    return "Jadwalnya sudah lewat, jadi tamu tidak melihat banner ini.";
-  })();
+  const status = describeSchedule(values, now, zones);
 
   function pickFile(chosen: File | undefined) {
     if (file) URL.revokeObjectURL(file.url);
@@ -87,10 +77,8 @@ export function BannerForm({ action, cancelHref, initial, stores, categories, re
     setFile({ url, problem: null });
     const probe = new Image();
     probe.onload = () => {
-      const { naturalWidth: w, naturalHeight: h } = probe;
-      if (w < MIN_SIDE || h < MIN_SIDE) {
-        setFile({ url, problem: `Gambar ini ${w}×${h} px. Banner minimal ${MIN_SIDE}×${MIN_SIDE} px.` });
-      }
+      const problem = bannerSizeProblem(probe.naturalWidth, probe.naturalHeight);
+      if (problem) setFile({ url, problem });
     };
     probe.src = url;
   }
@@ -127,7 +115,8 @@ export function BannerForm({ action, cancelHref, initial, stores, categories, re
               />
             </label>
             <small id="banner-image-hint" className="admin-muted">
-              PNG, WebP atau JPG, paling besar 5 MB, minimal {MIN_SIDE}×{MIN_SIDE} px. Menu tamu memotongnya jadi 2:1 dari bagian tengah; cek di pratinjau.
+              PNG, WebP atau JPG, paling besar 5 MB, minimal {BANNER_MIN_SIDE}×{BANNER_MIN_SIDE} px, lebar 1 sampai 3 kali tingginya. Menu tamu memotongnya
+              jadi 2:1 dari bagian tengah; cek di pratinjau.
             </small>
             {file?.problem && (
               <p className="admin-error" role="alert">

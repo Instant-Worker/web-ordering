@@ -4,7 +4,8 @@ import { BannerForm, type BannerFormValues } from "@/components/admin/BannerForm
 import { DEFAULT_BRAND_COLORS, DISPLAY_FONTS, brandCssVars, brandPalette } from "@/lib/brand/palette";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
-import { getBanner } from "@/server/banners/service";
+import { getBanner, listZoneProblems } from "@/server/banners/service";
+import { resolveTimeZone } from "@/lib/banners/schedule";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
 import { getMenuOverview } from "@/server/menu/service";
@@ -22,8 +23,9 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
   }
   const db = getDb();
   const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
-  const [banner, stores, reach, menu, brand, settings] = await Promise.all([
+  const [banner, zoneProblems, stores, reach, menu, brand, settings] = await Promise.all([
     bannerId ? getBanner(db, actor, bannerId) : Promise.resolve(null),
+    listZoneProblems(db, actor),
     listStores(db, access.merchantId, access.membershipId),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
     getMenuOverview(db, access.merchantId),
@@ -55,7 +57,8 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
         endsAt: banner.endsAt ?? "",
         storeScope: banner.allStores ? "all" : "selected",
         storeIds: banner.storeIds,
-        link: banner.link ? `${banner.link.kind}:${banner.link.id}` : "none",
+        // A link whose target was deleted opens as "none", with the notice below saying so.
+        link: banner.link?.id ? `${banner.link.kind}:${banner.link.id}` : "none",
         sortOrder: String(banner.sortOrder),
         isActive: banner.isActive,
         imageUrl: banner.imageUrl,
@@ -91,6 +94,18 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
         <h1>{banner ? `Ubah ${banner.name}` : "Buat banner"}</h1>
         <p>Banner tampil bergantian di atas menu tamu selama jadwalnya, hanya di toko yang dipilih.</p>
       </header>
+      {banner?.link && !banner.link.id && (
+        <p className="studio-notice" data-tone="warning">
+          {banner.link.kind === "dish" ? "Dish" : "Kategori"} tujuan banner ini sudah dihapus, jadi tamu melihat gambarnya tanpa tautan. Pilih
+          tujuan baru di bawah, atau simpan dengan &ldquo;Tidak membuka apa pun&rdquo;.
+        </p>
+      )}
+      {zoneProblems.map((problem) => (
+        <p key={problem.storeId} className="studio-notice" data-tone="warning" role="alert">
+          Zona waktu {problem.storeName} tersimpan sebagai &ldquo;{problem.timezone}&rdquo;, yang tidak dikenal. Jadwal banner di toko ini memakai
+          Asia/Jakarta (WIB) sampai zona waktunya diperbaiki di <Link href={`/admin/m/${slug}/stores/${problem.storeId}`}>pengaturan toko</Link>.
+        </p>
+      ))}
       {banner && !banner.editable && (
         <p className="studio-notice" data-tone="warning">
           Banner ini juga tampil di toko lain, jadi hanya bisa diubah oleh akun yang mengelola semua toko.
@@ -100,7 +115,7 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
         action={saveBannerAction.bind(null, slug)}
         cancelHref={base}
         initial={initial}
-        stores={activeStores.map((s) => ({ id: s.id, name: s.name, timeZone: s.timezone, coverUrl: s.coverUrl }))}
+        stores={activeStores.map((s) => ({ id: s.id, name: s.name, timeZone: resolveTimeZone(s.timezone).timeZone, coverUrl: s.coverUrl }))}
         categories={categories}
         restricted={restricted}
         uploads={getObjectStorage() !== null}

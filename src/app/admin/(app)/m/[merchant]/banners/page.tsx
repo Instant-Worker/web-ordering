@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { CalendarRange, GalleryHorizontal, Link2, Pencil, Plus, Search, Store, Trash2 } from "lucide-react";
+import { CalendarRange, Clock, GalleryHorizontal, Link2, Pencil, Plus, Search, Store, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { formatLocalMinute, zoneLabel } from "@/lib/banners/schedule";
+import { describeBannerLink } from "@/lib/banners/link";
+import { formatLocalMinute, zoneLabel, type BannerFilter } from "@/lib/banners/schedule";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
-import { listBanners, type BannerStatus, type BannerSummary } from "@/server/banners/service";
+import { listBanners, listZoneProblems, type BannerSummary } from "@/server/banners/service";
 import { getDb } from "@/server/db/client";
 import { getMenuOverview } from "@/server/menu/service";
 import { listStores } from "@/server/stores/config";
@@ -17,16 +18,19 @@ const FILTERS = [
   { value: "aktif", label: "Aktif" },
   { value: "terjadwal", label: "Terjadwal" },
   { value: "selesai", label: "Selesai" },
+  { value: "nonaktif", label: "Nonaktif" },
 ] as const;
 type Filter = (typeof FILTERS)[number]["value"];
-const FILTER_STATUS: Record<Exclude<Filter, "semua">, BannerStatus> = { aktif: "active", terjadwal: "scheduled", selesai: "ended" };
 
-const STATUS_LABEL: Record<BannerStatus, { label: string; tone: string }> = {
-  active: { label: "Aktif", tone: "success" },
-  scheduled: { label: "Terjadwal", tone: "primary" },
-  ended: { label: "Selesai", tone: "neutral" },
-  off: { label: "Nonaktif", tone: "warning" },
+/** Each row shows a chip for every filter it matches, so the chips and the counts never disagree. */
+const FILTER_CHIP: Record<BannerFilter, { label: string; tone?: string }> = {
+  aktif: { label: "Aktif", tone: "success" },
+  terjadwal: { label: "Terjadwal", tone: "primary" },
+  selesai: { label: "Selesai" },
+  nonaktif: { label: "Nonaktif", tone: "warning" },
 };
+
+const matches = (banner: BannerSummary, filter: Filter) => filter === "semua" || banner.filters.includes(filter);
 
 function scheduleText(banner: BannerSummary) {
   const zone = banner.timeZone ? ` ${zoneLabel(banner.timeZone)}` : " (waktu tiap toko)";
@@ -49,22 +53,25 @@ export default async function BannersPage({
   const canWrite = hasPermission(access, "menu.write");
   const db = getDb();
   const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
-  const [banners, stores, menu] = await Promise.all([
+  const [banners, zoneProblems, stores, menu] = await Promise.all([
     listBanners(db, actor),
+    listZoneProblems(db, actor),
     listStores(db, access.merchantId, access.membershipId),
     getMenuOverview(db, access.merchantId),
   ]);
   const storeName = new Map(stores.map((s) => [s.id, s.name]));
-  const categoryName = new Map(menu.categories.map((c) => [c.id, c.name]));
-  const dishName = new Map(menu.categories.flatMap((c) => c.dishes).map((d) => [d.id, d.name]));
+  const linkIndex = {
+    categories: new Map(menu.categories.map((c) => [c.id, c.name])),
+    dishes: new Map([...menu.categories.flatMap((c) => c.dishes), ...menu.uncategorized].map((d) => [d.id, { name: d.name, isActive: d.isActive }])),
+  };
 
   const filter: Filter = FILTERS.some((f) => f.value === query.status) ? (query.status as Filter) : "semua";
   const q = (query.q ?? "").trim().slice(0, 80);
   const counts = Object.fromEntries(
-    FILTERS.map((f) => [f.value, f.value === "semua" ? banners.length : banners.filter((b) => b.status === FILTER_STATUS[f.value]).length]),
+    FILTERS.map((f) => [f.value, banners.filter((b) => matches(b, f.value)).length]),
   ) as Record<Filter, number>;
   const shown = banners
-    .filter((b) => filter === "semua" || b.status === FILTER_STATUS[filter])
+    .filter((b) => matches(b, filter))
     .filter((b) => !q || b.name.toLocaleLowerCase("id").includes(q.toLocaleLowerCase("id")));
   const base = `/admin/m/${slug}/banners`;
   const href = (status: Filter) => {
@@ -89,6 +96,16 @@ export default async function BannersPage({
           </Link>
         )}
       </header>
+
+      {zoneProblems.map((problem) => (
+        <p key={problem.storeId} className="studio-notice" data-tone="warning" role="alert">
+          <Clock size={18} aria-hidden="true" />
+          <span>
+            Zona waktu {problem.storeName} tersimpan sebagai &ldquo;{problem.timezone}&rdquo;, yang tidak dikenal. Jadwal banner di toko ini
+            memakai Asia/Jakarta (WIB) sampai zona waktunya diperbaiki di <Link href={`/admin/m/${slug}/stores/${problem.storeId}`}>pengaturan toko</Link>.
+          </span>
+        </p>
+      ))}
 
       <div className="studio-banner-toolbar">
         <nav className="studio-segments studio-scope" aria-label="Saring status banner">
@@ -132,22 +149,19 @@ export default async function BannersPage({
       ) : (
         <ul className="studio-banner-list" aria-label={`${shown.length} banner`}>
           {shown.map((banner) => {
-            const status = STATUS_LABEL[banner.status];
-            const target = banner.link
-              ? banner.link.kind === "dish"
-                ? `Dish: ${dishName.get(banner.link.id) ?? "dish yang dihapus"}`
-                : `Kategori: ${categoryName.get(banner.link.id) ?? "kategori yang dihapus"}`
-              : null;
+            const target = describeBannerLink(banner.link, linkIndex);
             return (
-              <li key={banner.id} className="studio-card studio-banner-row" data-status={banner.status}>
+              <li key={banner.id} className="studio-card studio-banner-row" data-phase={banner.phase} data-active={banner.isActive}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}
                 <img src={banner.imageUrl} alt="" className="studio-banner-thumb" loading="lazy" />
                 <div className="studio-banner-body">
                   <div className="studio-banner-title">
                     <h2>{banner.name}</h2>
-                    <span className="studio-chip" data-tone={status.tone}>
-                      {status.label}
-                    </span>
+                    {banner.filters.map((f) => (
+                      <span key={f} className="studio-chip" data-tone={FILTER_CHIP[f].tone}>
+                        {FILTER_CHIP[f].label}
+                      </span>
+                    ))}
                   </div>
                   <ul className="studio-banner-facts">
                     <li>
@@ -159,9 +173,12 @@ export default async function BannersPage({
                       {banner.allStores ? "Semua toko" : banner.storeIds.map((id) => storeName.get(id) ?? "Toko lain").join(", ")}
                     </li>
                     {target && (
-                      <li>
+                      <li data-problem={Boolean(target.problem)}>
                         <Link2 size={15} aria-hidden="true" />
-                        {target}
+                        <span>
+                          {target.text}
+                          {target.problem && <strong className="studio-banner-problem">{target.problem}</strong>}
+                        </span>
                       </li>
                     )}
                   </ul>
