@@ -49,3 +49,9 @@ No migration, env var or ADR. After merge nothing to do. Owner decision: whether
 - Feasibility: "home store" is not a column, so the first-order store stands in for it; checked that the profile is created on the first identified order, so the two match except after a profile merge (the older profile keeps its first order).
 - Rules: no money path, no ordering or payment change; CSV writes rupiah as integers. The export is bulk personal data, so masking is the default and the export is recorded in telemetry without names or numbers.
 - Risk: not a risky path (no payment, auth, migration or POS code). Failure paths tested: invalid filters dropped, out-of-scope member ids, other merchant's tier id, full-contact request without `crm.write`.
+
+## Review changes (Hermes on PR #113)
+
+- The points summary now counts exactly what the ledger lists: same period, members, member id and type. With a type chosen the cards show that type only, so "Diberikan" is `earn` alone under the `earn` filter. A test compares summary and ledger for every kind.
+- The summary reads `crm_programs` without creating it; a merchant without a programme gets no rupiah value instead of a new row.
+- "Hapus filter" returns to the masked default, and both reports share one export-cap check and one sentence about it.

@@ -4,7 +4,6 @@ import { toCsv, type CsvValue } from "./csv";
 import { customerSearch } from "./customers";
 import { toInt, type CrmConn } from "./db";
 import { LEDGER_LABELS } from "./labels";
-import { ensureProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
 /*
@@ -15,6 +14,9 @@ import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
 /** Exports stop here; the page tells staff to narrow the filters when there are more rows. */
 export const REPORT_EXPORT_LIMIT = 50_000;
+
+/** True when the filters match more rows than one CSV holds. Both reports and both exports use this. */
+export const exportIsCapped = (total: number) => total > REPORT_EXPORT_LIMIT;
 
 const WIB_OFFSET_MS = 7 * 3_600_000;
 const DAY_MS = 86_400_000;
@@ -306,6 +308,7 @@ export async function memberReportCsv(db: CrmConn, merchantId: string, filters: 
 
 export const LEDGER_KINDS = ["earn", "bonus", "restore", "redeem", "expire", "adjust", "reverse"] as const;
 export type LedgerKind = (typeof LEDGER_KINDS)[number];
+const isLedgerKind = (kind: string): kind is LedgerKind => (LEDGER_KINDS as readonly string[]).includes(kind);
 
 export interface PointsFilters {
   /** First and last day of the period on the Jakarta calendar, both included. */
@@ -353,12 +356,23 @@ function pointsMemberMatches(filters: PointsFilters, scope: StoreScope) {
   };
 }
 
+export interface KindTotal {
+  /** Signed sum, as the ledger shows it: redeem, expire and reverse are negative. */
+  points: number;
+  transactions: number;
+}
+
 export interface PointsSummary {
-  /** Points members hold now, not at the end of the period. */
+  /** Points the matching members hold now, not at the end of the period. */
   outstanding: number;
-  outstandingValue: number;
+  /** What those points are worth in rupiah; null while the merchant has no points programme yet. */
+  outstandingValue: number | null;
   membersWithPoints: number;
+  /** Posted transactions in the period per kind, with the ledger's filters, kind included. */
+  byKind: Record<LedgerKind, KindTotal>;
+  /** earn + bonus. */
   earned: number;
+  /** Points redeemed, net of points given back (restore); negative when more came back than went out. */
   redeemed: number;
   expired: number;
   /** Staff adjustments, net: positive when staff added more than they took. */
@@ -368,14 +382,27 @@ export interface PointsSummary {
 }
 
 /**
- * Point totals for the period, counted the way the CRM overview counts them (posted transactions by
- * creation time; redeemed is net of points given back), for the members matching the filters. The
- * type filter does not apply: the summary always shows every kind.
+ * Point totals for exactly the transactions the ledger lists with the same filters: posted, by
+ * creation time, the matching members (search and member id included), and only `filters.kind` when
+ * one is chosen, the other kinds then being 0. Outstanding points are the matching members' balances
+ * now, whatever the kind. Read-only: a merchant without a programme row gets no rupiah value instead
+ * of a new row.
  */
 export async function pointsSummary(db: CrmConn, merchantId: string, filters: PointsFilters, scope: StoreScope): Promise<PointsSummary> {
-  const program = await ensureProgram(db, merchantId);
   const members = pointsMemberMatches(filters, scope);
-  const [held, flows] = await Promise.all([
+  let flowsQuery = db
+    .selectFrom("crm_point_transactions as t")
+    .innerJoin("crm_customers as c", (join) => join.onRef("c.id", "=", "t.customer_id").onRef("c.merchant_id", "=", "t.merchant_id"))
+    .select(["t.kind", sql<string>`sum(t.points)`.as("points"), sql<string>`count(*)`.as("n")])
+    .where("t.merchant_id", "=", merchantId)
+    .where("t.status", "=", "posted")
+    .where("t.created_at", ">=", wibDayStart(filters.from))
+    .where("t.created_at", "<", wibDayEnd(filters.to))
+    .where(members)
+    .groupBy("t.kind");
+  if (filters.kind) flowsQuery = flowsQuery.where("t.kind", "=", filters.kind);
+  const [program, held, flows] = await Promise.all([
+    db.selectFrom("crm_programs").select("point_value").where("merchant_id", "=", merchantId).executeTakeFirst(),
     db
       .selectFrom("crm_customers as c")
       .select([
@@ -386,33 +413,26 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
       .where("c.status", "=", "active")
       .where(members)
       .executeTakeFirstOrThrow(),
-    db
-      .selectFrom("crm_point_transactions as t")
-      .innerJoin("crm_customers as c", (join) => join.onRef("c.id", "=", "t.customer_id").onRef("c.merchant_id", "=", "t.merchant_id"))
-      .select([
-        sql<string>`coalesce(sum(t.points) filter (where t.kind in ('earn','bonus')), 0)`.as("earned"),
-        sql<string>`coalesce(-sum(t.points) filter (where t.kind = 'redeem'), 0) - coalesce(sum(t.points) filter (where t.kind = 'restore'), 0)`.as("redeemed"),
-        sql<string>`coalesce(-sum(t.points) filter (where t.kind = 'expire'), 0)`.as("expired"),
-        sql<string>`coalesce(sum(t.points) filter (where t.kind = 'adjust'), 0)`.as("adjusted"),
-        sql<string>`coalesce(-sum(t.points) filter (where t.kind = 'reverse'), 0)`.as("reversed"),
-      ])
-      .where("t.merchant_id", "=", merchantId)
-      .where("t.status", "=", "posted")
-      .where("t.created_at", ">=", wibDayStart(filters.from))
-      .where("t.created_at", "<", wibDayEnd(filters.to))
-      .where(members)
-      .executeTakeFirstOrThrow(),
+    flowsQuery.execute(),
   ]);
+  const byKind = Object.fromEntries(LEDGER_KINDS.map((kind) => [kind, { points: 0, transactions: 0 }])) as Record<LedgerKind, KindTotal>;
+  for (const row of flows) {
+    // The table's CHECK allows only these kinds; a new one is a schema change this report must learn.
+    if (!isLedgerKind(row.kind)) throw new Error(`Unknown point transaction kind: ${row.kind}`);
+    byKind[row.kind] = { points: toInt(row.points), transactions: toInt(row.n) };
+  }
   const outstanding = toInt(held.points);
   return {
     outstanding,
-    outstandingValue: outstanding * program.pointValue,
+    outstandingValue: program ? outstanding * toInt(program.point_value) : null,
     membersWithPoints: toInt(held.members),
-    earned: toInt(flows.earned),
-    redeemed: Math.max(0, toInt(flows.redeemed)),
-    expired: toInt(flows.expired),
-    adjusted: toInt(flows.adjusted),
-    reversed: toInt(flows.reversed),
+    byKind,
+    earned: byKind.earn.points + byKind.bonus.points,
+    // 0 - x, not -x: a period with no debits must show 0, never -0.
+    redeemed: 0 - byKind.redeem.points - byKind.restore.points,
+    expired: 0 - byKind.expire.points,
+    adjusted: byKind.adjust.points,
+    reversed: 0 - byKind.reverse.points,
   };
 }
 

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
+import { formatNumber } from "./format";
 
 /** Member and points reports, as two pages under one CRM tab. */
 export function ReportSwitch({ base, current }: { base: string; current: "members" | "points" }) {
@@ -30,13 +32,17 @@ export function ReportPager({ page, total, pageSize, link }: { page: number; tot
 }
 
 /** "Unduh CSV": a plain link, so it works without JavaScript and the browser shows its own download. */
-export function ExportLink({ href, overLimit, limit }: { href: string; overLimit: boolean; limit: string }) {
+export function ExportLink({ href, total }: { href: string; total: number }) {
   return (
     <div className="crm-report-actions">
       <a href={href} className="admin-button admin-button-link" download>
         Unduh CSV
       </a>
-      {overLimit && <small className="admin-muted">CSV memuat {limit} baris pertama. Persempit filter untuk sisanya.</small>}
+      {exportIsCapped(total) && (
+        <small className="admin-muted">
+          File CSV hanya berisi {formatNumber(REPORT_EXPORT_LIMIT)} baris pertama dari {formatNumber(total)}. Persempit filter untuk sisanya.
+        </small>
+      )}
     </div>
   );
 }

@@ -6,7 +6,6 @@ import { loadStoreNames } from "@/server/crm-bridge";
 import { reportContact } from "@/server/crm/contact";
 import { crmDb } from "@/server/crm/db";
 import {
-  REPORT_EXPORT_LIMIT,
   listMemberReport,
   memberFilterParams,
   parseMemberFilters,
@@ -97,11 +96,7 @@ export default async function MemberReportPage({
             {storeScope && " Hanya member yang pernah order di toko yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua toko."}
           </p>
         </div>
-        <ExportLink
-          href={`${base}/export?${exportParams.toString()}`}
-          overLimit={result.total > REPORT_EXPORT_LIMIT}
-          limit={formatNumber(REPORT_EXPORT_LIMIT)}
-        />
+        <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />
       </header>
 
       <ReportSwitch base={crmBase} current="members" />
@@ -191,11 +186,8 @@ export default async function MemberReportPage({
           <button type="submit" className="admin-button">
             Terapkan
           </button>
-          {filtered && (
-            <Link href={fullContact ? `${base}?contact=full` : base}>
-              Hapus filter
-            </Link>
-          )}
+          {/* Back to the default view: no filters, default order, contact masked again. */}
+          {(filtered || fullContact) && <Link href={base}>Hapus filter</Link>}
           {mayShowContact && (
             <label className="crm-check">
               <input type="checkbox" name="contact" value="full" defaultChecked={fullContact} />

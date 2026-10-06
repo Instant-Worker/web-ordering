@@ -7,7 +7,6 @@ import { reportContact } from "@/server/crm/contact";
 import { crmDb } from "@/server/crm/db";
 import {
   LEDGER_KINDS,
-  REPORT_EXPORT_LIMIT,
   listPointLedger,
   parsePage,
   parsePointsFilters,
@@ -15,6 +14,7 @@ import {
   pointsSummary,
   wantsFullContact,
   wibDayStart,
+  type LedgerKind,
   type PointsFilters,
 } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
@@ -28,6 +28,16 @@ const PAGE_SIZE = 25;
 
 /** Colour of each kind in the ledger: points in are green, points out are amber or red. */
 const KIND_TONES: Record<string, string> = { earn: "good", bonus: "good", restore: "accent", redeem: "warn", expire: "bad", adjust: "", reverse: "bad" };
+
+const KIND_COLORS: Record<LedgerKind, string> = {
+  earn: "var(--crm-good)",
+  bonus: "var(--crm-good)",
+  restore: "var(--crm-accent)",
+  redeem: "var(--crm-warm)",
+  expire: "var(--crm-bad)",
+  adjust: "var(--crm-accent)",
+  reverse: "var(--crm-bad)",
+};
 
 const signed = (points: number) => (points > 0 ? `+${formatNumber(points)}` : formatNumber(points));
 
@@ -67,12 +77,32 @@ export default async function PointsReportPage({
   const pickedMember = filters.customerId ? ledger.items.find((r) => r.customerId === filters.customerId) : undefined;
   const period = `${formatDate(wibDayStart(filters.from))} – ${formatDate(wibDayStart(filters.to))}`;
 
-  const kpis = [
-    { label: "Poin beredar", value: summary.outstanding, note: `saat ini, senilai ${formatIdr(summary.outstandingValue)} · ${formatNumber(summary.membersWithPoints)} member`, color: "var(--crm-accent)" },
-    { label: "Diberikan", value: summary.earned, note: "dari order dan bonus", color: "var(--crm-good)" },
-    { label: "Ditukar", value: summary.redeemed, note: "setelah dikurangi yang dikembalikan", color: "var(--crm-warm)" },
-    { label: "Hangus", value: summary.expired, note: "lewat masa berlaku", color: "var(--crm-bad)" },
-  ];
+  const outstandingValue = summary.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(summary.outstandingValue)}`;
+  const transactions = (kind: LedgerKind) => `${formatNumber(summary.byKind[kind].transactions)} transaksi`;
+  const outstandingCard = {
+    label: "Poin beredar",
+    value: summary.outstanding,
+    note: `saat ini, ${outstandingValue} · ${formatNumber(summary.membersWithPoints)} member`,
+    color: "var(--crm-accent)",
+  };
+  // The cards count the same transactions as the list below: with a type chosen, only that type.
+  const kpis = filters.kind
+    ? [
+        outstandingCard,
+        {
+          label: LEDGER_LABELS[filters.kind],
+          // Redeem, expire and reverse are always debits; a staff adjustment can go either way, so it keeps its sign.
+          value: filters.kind === "adjust" ? summary.byKind.adjust.points : Math.abs(summary.byKind[filters.kind].points),
+          note: `${transactions(filters.kind)} dalam periode`,
+          color: KIND_COLORS[filters.kind],
+        },
+      ]
+    : [
+        outstandingCard,
+        { label: "Diberikan", value: summary.earned, note: "dari order dan bonus", color: "var(--crm-good)" },
+        { label: "Ditukar", value: summary.redeemed, note: "setelah dikurangi yang dikembalikan", color: "var(--crm-warm)" },
+        { label: "Hangus", value: summary.expired, note: `lewat masa berlaku · ${transactions("expire")}`, color: "var(--crm-bad)" },
+      ];
 
   return (
     <>
@@ -80,11 +110,14 @@ export default async function PointsReportPage({
         <div>
           <h1>Laporan poin</h1>
           <p className="admin-muted">
-            {period}. Penyesuaian staf {signed(summary.adjusted)} poin, ditarik karena batal atau refund {formatNumber(summary.reversed)} poin.
+            {period}.{" "}
+            {filters.kind
+              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": angka dan daftar di bawah memakai filter yang sama.`
+              : `Penyesuaian staf ${signed(summary.adjusted)} poin, ditarik karena batal atau refund ${formatNumber(summary.reversed)} poin.`}
             {storeScope && " Hanya member yang pernah order di toko yang Anda kelola."}
           </p>
         </div>
-        <ExportLink href={`${crmBase}/reports/export?${exportParams.toString()}`} overLimit={ledger.total > REPORT_EXPORT_LIMIT} limit={formatNumber(REPORT_EXPORT_LIMIT)} />
+        <ExportLink href={`${crmBase}/reports/export?${exportParams.toString()}`} total={ledger.total} />
       </header>
 
       <ReportSwitch base={crmBase} current="points" />

@@ -7,6 +7,9 @@ import { maskEmail, reportContact } from "@/server/crm/contact";
 import { CSV_BOM, csvCell, csvLine, toCsv } from "@/server/crm/csv";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import {
+  LEDGER_KINDS,
+  exportIsCapped,
+  REPORT_EXPORT_LIMIT,
   listMemberReport,
   listPointLedger,
   memberFilterParams,
@@ -22,7 +25,7 @@ import {
   type PointsFilters,
 } from "@/server/crm/member-report";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { adjustPoints, debitPoints, expirePoints } from "@/server/crm/points";
+import { adjustPoints, creditPoints, debitPoints, expirePoints } from "@/server/crm/points";
 import { listTiers } from "@/server/crm/program";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
 
@@ -198,6 +201,13 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     // Dimas's points run out on day 25; nobody else's lots are due.
     await crm.updateTable("crm_point_lots").set({ expires_at: at(25) }).where("customer_id", "=", dimas).execute();
     await expirePoints(crm, at(26));
+    // Sari gets every other kind: a bonus, points given back from a cancelled redemption, and points
+    // taken back after a refund.
+    await crm.transaction().execute(async (trx) => {
+      await creditPoints(trx, { merchantId: menu.merchantId, customerId: sari, kind: "bonus", points: 15, idempotencyKey: "bonus:test:1", now: at(21), expiresAt: at(400) });
+      await creditPoints(trx, { merchantId: menu.merchantId, customerId: sari, kind: "restore", points: 5, idempotencyKey: "restore:test:1", now: at(22), expiresAt: at(400) });
+      await debitPoints(trx, { merchantId: menu.merchantId, customerId: sari, kind: "reverse", points: 3, idempotencyKey: "reverse:test:1", now: at(23) });
+    });
   });
 
   afterAll(async () => {
@@ -261,7 +271,7 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
       .selectFrom("crm_point_transactions")
       .select((eb) => eb.fn.sum<string>("points").as("s"))
       .where("merchant_id", "=", menu.merchantId)
-      .where("kind", "=", "earn")
+      .where("kind", "in", ["earn", "bonus"])
       .executeTakeFirstOrThrow();
     const dimasEarned = await crm
       .selectFrom("crm_point_lots")
@@ -277,10 +287,10 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(Number(dimasEarned.s)).toBeGreaterThan(0);
     expect(summary).toMatchObject({
       earned: Number(earned.s),
-      redeemed: 30,
+      redeemed: 25,
       expired: Number(dimasEarned.s),
       adjusted: 50,
-      reversed: 0,
+      reversed: 3,
       outstanding: Number(balances.s),
       outstandingValue: Number(balances.s) * 100,
       membersWithPoints: 2,
@@ -294,10 +304,63 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     });
     // One member, and staff of Blok M (Rani and Dimas, not Sari).
     const raniOnly = await pointsSummary(crm, menu.merchantId, march({ customerId: rani }), null);
-    expect(raniOnly).toMatchObject({ redeemed: 30, adjusted: 50, expired: 0, membersWithPoints: 1 });
+    const raniPoints = (await listMemberReport(crm, menu.merchantId, filters({ search: "0812-1111-0001" }), { scope: null })).items[0].pointsBalance;
+    expect(raniOnly).toMatchObject({ redeemed: 30, adjusted: 50, expired: 0, reversed: 0, outstanding: raniPoints, outstandingValue: raniPoints * 100, membersWithPoints: 1 });
+    // The member filter holds inside a store scope too: Rani ordered at Blok M, Sari did not.
+    expect(await pointsSummary(crm, menu.merchantId, march({ customerId: rani }), [menu.storeIds[1]])).toMatchObject({ outstanding: raniPoints, adjusted: 50 });
+    expect(await pointsSummary(crm, menu.merchantId, march({ customerId: sari }), [menu.storeIds[1]])).toMatchObject({
+      outstanding: 0,
+      membersWithPoints: 0,
+      earned: 0,
+      redeemed: 0,
+      reversed: 0,
+    });
     const blokM = await pointsSummary(crm, menu.merchantId, march(), [menu.storeIds[1]]);
     const sariPoints = (await listMemberReport(crm, menu.merchantId, filters({ search: "lestari" }), { scope: null })).items[0].pointsBalance;
     expect(blokM.outstanding).toBe(Number(balances.s) - sariPoints);
+  });
+
+  it("counts in the summary exactly what the ledger lists, for every kind", async () => {
+    const expected = {
+      earn: { points: 22 + 9 + 8 + 10, transactions: 4 },
+      bonus: { points: 15, transactions: 1 },
+      restore: { points: 5, transactions: 1 },
+      redeem: { points: -30, transactions: 1 },
+      expire: { points: -8, transactions: 1 },
+      adjust: { points: 50, transactions: 1 },
+      reverse: { points: -3, transactions: 1 },
+    };
+    const all = await pointsSummary(crm, menu.merchantId, march(), null);
+    expect(all.byKind).toEqual(expected);
+    expect(all).toMatchObject({ earned: 64, redeemed: 25, expired: 8, adjusted: 50, reversed: 3 });
+    for (const kind of LEDGER_KINDS) {
+      const summary = await pointsSummary(crm, menu.merchantId, march({ kind }), null);
+      const ledger = await listPointLedger(crm, menu.merchantId, march({ kind }), { scope: null, pageSize: 100 });
+      expect(summary.byKind[kind], kind).toEqual(expected[kind]);
+      expect({ points: ledger.items.reduce((sum, r) => sum + r.points, 0), transactions: ledger.total }, kind).toEqual(expected[kind]);
+      for (const other of LEDGER_KINDS.filter((k) => k !== kind)) expect(summary.byKind[other], `${kind} hides ${other}`).toEqual({ points: 0, transactions: 0 });
+    }
+    // "Diberikan" follows the type filter: earn alone, or bonus alone.
+    expect((await pointsSummary(crm, menu.merchantId, march({ kind: "earn" }), null)).earned).toBe(49);
+    expect((await pointsSummary(crm, menu.merchantId, march({ kind: "bonus" }), null)).earned).toBe(15);
+    expect((await pointsSummary(crm, menu.merchantId, march({ kind: "expire" }), null))).toMatchObject({ expired: 8, earned: 0, redeemed: 0 });
+    // Type and member together.
+    const sariReverse = await pointsSummary(crm, menu.merchantId, march({ kind: "reverse", customerId: sari }), null);
+    expect(sariReverse.byKind.reverse).toEqual({ points: -3, transactions: 1 });
+    expect((await pointsSummary(crm, menu.merchantId, march({ kind: "reverse", customerId: rani }), null)).byKind.reverse).toEqual({ points: 0, transactions: 0 });
+  });
+
+  it("reads the summary without writing a programme row for a merchant that has none", async () => {
+    const fresh = await seedMerchant(db, "tanpa-program");
+    const summary = await pointsSummary(crm, fresh.merchantId, march(), null);
+    expect(summary).toMatchObject({ outstanding: 0, outstandingValue: null, membersWithPoints: 0, earned: 0 });
+    expect(await listMemberReport(crm, fresh.merchantId, filters(), { scope: null })).toMatchObject({ total: 0, items: [] });
+    expect(await crm.selectFrom("crm_programs").select("merchant_id").where("merchant_id", "=", fresh.merchantId).execute()).toEqual([]);
+  });
+
+  it("caps both exports at the same row count", () => {
+    expect(exportIsCapped(REPORT_EXPORT_LIMIT)).toBe(false);
+    expect(exportIsCapped(REPORT_EXPORT_LIMIT + 1)).toBe(true);
   });
 
   it("lists the ledger by period, type and member, newest first", async () => {
@@ -315,12 +378,13 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(earn.items.map((r) => r.storeId)).toEqual([menu.storeIds[1], menu.storeIds[0]]);
     expect(earn.items.every((r) => r.orderNo?.startsWith("T-"))).toBe(true);
 
-    expect((await listPointLedger(crm, menu.merchantId, march({ customerId: sari }), { scope: null })).total).toBe(1);
+    expect((await listPointLedger(crm, menu.merchantId, march({ customerId: sari }), { scope: null })).total).toBe(4);
     // Another merchant's member id, or a member outside the staff member's stores, shows nothing.
     expect((await listPointLedger(crm, menu.merchantId, march({ customerId: otherRani }), { scope: null })).total).toBe(0);
     expect((await listPointLedger(crm, menu.merchantId, march({ customerId: sari }), { scope: [menu.storeIds[1]] })).total).toBe(0);
     expect((await listPointLedger(crm, menu.merchantId, march({ from: "2026-03-25", to: "2026-03-31" }), { scope: null })).items.map((r) => r.kind)).toEqual([
       "expire",
+      "reverse",
     ]);
   });
 
