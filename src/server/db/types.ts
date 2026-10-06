@@ -1425,6 +1425,7 @@ export interface StoreChannels {
 
 export interface StoreClosures {
   closed_on: Timestamp;
+  guest_message: string | null;
   reason: string | null;
   store_id: string;
 }
@@ -1496,6 +1497,7 @@ export interface StoreSettings {
   max_qty_per_item: number | null;
   notify_sound: boolean | null;
   order_number_mode: string | null;
+  pause_message: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
   queue_prefix: string | null;

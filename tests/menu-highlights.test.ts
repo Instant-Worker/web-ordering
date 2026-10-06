@@ -200,12 +200,12 @@ describe.skipIf(!testDatabaseUrl)("featured dishes, pairings and menu schedules 
     await config.saveStoreSettings(db, owner, kemang, { last_order_before_close_min: 30 }, (await config.getStoreSettings(db, owner.merchantId, kemang)).version);
     expect((await storeOrderingState(db, kemang, at("21:45"))).open).toBe(false);
     expect((await storeOrderingState(db, kemang, at("21:15"))).open).toBe(true);
-    await config.addStoreClosure(db, owner, kemang, "2026-09-28", "Renovasi", "2026-09-26");
+    await config.addStoreClosure(db, owner, kemang, "2026-09-28", "Renovasi", null, "2026-09-26");
     expect(await storeOrderingState(db, kemang, at("12:00"))).toEqual({ mode: "order", open: false, reason: "closed_day" });
     await config.removeStoreClosure(db, owner, kemang, "2026-09-28");
-    await config.setStorePause(db, owner, kemang, true, null);
+    await config.setStorePause(db, owner, kemang, true, null, null);
     expect((await storeOrderingState(db, kemang, at("12:00"))).reason).toBe("paused");
-    await config.setStorePause(db, owner, kemang, false, null);
+    await config.setStorePause(db, owner, kemang, false, null, null);
     await config.saveStoreSettings(db, owner, kemang, { web_ordering_mode: "view_only" }, (await config.getStoreSettings(db, owner.merchantId, kemang)).version);
     expect(await storeOrderingState(db, kemang, at("12:00"))).toEqual({ mode: "view_only", open: true });
     expect(localClock(at("12:00"), "Asia/Jakarta").day).toBe(1);

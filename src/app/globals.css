@@ -2457,6 +2457,16 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   line-height: 1.4;
 }
 
+/* The merchant's note: its own line, a touch stronger than the standard body text. */
+.store-notice__message {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .store-notice--compact {
   margin: 12px 16px 0;
 }
