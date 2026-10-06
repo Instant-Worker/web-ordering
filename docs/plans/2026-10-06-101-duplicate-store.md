@@ -41,11 +41,11 @@ Existing tests: `tests/store-config.test.ts`, `tests/payments-charges.test.ts`, 
 
 ## Definition of Done
 
-- [ ] Store page has "Salin dari toko lain" for staff with `store.write`; only other stores of the same merchant the staff member manages are offered.
-- [ ] Groups: Jam buka & tanggal tutup; Channel & cara bayar; Pengaturan pesanan; Pajak, biaya & pembulatan; Metode bayar; Harga & ketersediaan menu; Jadwal & dish unggulan. A group whose permission is missing is shown disabled with the reason, and refused by the server.
-- [ ] Never copied: devices, printers and print routes, tables and QR, stock, integrations and keys, name/code/address/phone/location/time zone/cover, queue counters, past closures, pause.
-- [ ] Preview shows before → after per group and marks groups already equal; copy applies in one transaction, audits each changed group, and a rerun changes nothing.
-- [ ] Tests in unit 1 fail without the service.
+- [x] Store page has "Salin dari toko lain" for staff with `store.write`; only other stores of the same merchant the staff member manages are offered.
+- [x] Groups: Jam buka & tanggal tutup; Channel & cara bayar; Pengaturan pesanan; Pajak, biaya & pembulatan; Metode bayar; Harga & ketersediaan menu; Jadwal & dish unggulan. A group whose permission is missing is shown disabled with the reason, and refused by the server.
+- [x] Never copied: devices, printers and print routes, tables and QR, stock, integrations and keys, name/code/address/phone/location/time zone/cover, queue counters, past closures, pause.
+- [x] Preview shows before → after per group and marks groups already equal; copy applies in one transaction, audits each changed row, and a rerun changes nothing.
+- [x] Tests in unit 1 fail without the service.
 
 ## Verification
 
@@ -63,4 +63,6 @@ No migration, env var or manual step. Roll back by reverting the PR; copied rows
 - Built differently from the plan: the payment coverage check runs when the copy changes channels or payment methods (copied channels can also leave a paid-first channel without an online method), and only for groups that changed, so a rerun cannot fail. The manual test found that the store page's uncontrolled forms kept the pre-copy values; closing the dialog after a copy adds `?disalin=<time>` and the page keys the copied sections on it so they render again from the database.
 - Copying a group replaces the target's rows with the source's. For order settings this means a setting only the target overrides goes back to the merchant's value; for charges, payment methods, store prices and menu schedules, a row only the target has is deleted. The preview names each of these rows ("… (dihapus dari toko ini)") with the value the store falls back to.
 - Review of PR #112 (Hermes): the preview lists every differing row with its values (prices per dish and channel, option prices, availability; charges with base, channels, rounding, order and tax-exempt categories; payment methods with sources), never a bare count; settings are checked with `crossCheck` in the preview and the confirm is disabled while a problem stands; menu or price rows that point at another merchant's menu are refused instead of skipped; the copy needs the preview's fingerprint; only the copied sections of the store page render again after a copy.
+- Second review of PR #112 (Hermes): a store's own charge rule can be pointed at by `order_charges.charge_rule_id` (no cascade), so the copy never deletes such a rule. Rules of a code the source has are updated in place by `(merchant_id, code, store_id)`, keeping their id. A rule only the target has is deleted when no order points at it; otherwise it is kept and set to what the source charges: the merchant rule's values, or off when the merchant has no rule of that code. The preview says "tetap tersimpan karena sudah dipakai pesanan". A database constraint that still fails (another table pointing at a copied row, a row added meanwhile) is reported with the group's name, never as a raw error. The audit log gets one row per row the copy added, changed or removed, with its real table and key. The menu preview shows the merchant's featured list a store follows. `?disalin=` keeps a revision per copied group, so a second copy does not reset sections an earlier copy wrote.
+- Follow-up outside #101: `deleteChargeRule` and `saveStoreChargeOverride(…, null)` in `src/server/charges/rules.ts` delete rules the same way and fail with the same foreign key once an order used the rule.
 - Risk: touches `src/server/payments` and reads `src/server/charges` rules; failure paths (refused coverage rolls back the whole copy, stale preview, missing permission) are tested. Owner sign-off needed on the payments change.

@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useId, useRef, useState, ty
 import { ArrowRight, CopyPlus, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
+import { copyableGroups, nextCopyRevisions } from "@/lib/stores/store-copy";
 import type { CopyPreview } from "@/server/stores/duplicate";
 import type { ActionState } from "./action-state";
 
@@ -66,6 +67,8 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
   const shown = previewState.preview;
   const changed = shown?.groups.filter((g) => g.changed) ?? [];
   const blocked = shown?.groups.some((g) => g.problem) ?? false;
+  // What the confirm would copy: a group with a problem is never written.
+  const copyable = copyableGroups(changed);
 
   useEffect(() => {
     if (dialogRef.current?.open) headingRef.current?.focus();
@@ -73,13 +76,14 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
 
   const router = useRouter();
   const pathname = usePathname();
-  // The store page's forms keep what they were first given; `disalin` and `grup` make the page render
-  // the copied sections again with the copied data, so a later save cannot send the old values back.
-  // Sections that were not copied keep whatever staff were typing.
+  // The store page's forms keep what they were first given; `disalin` makes the page render the copied
+  // sections again with the copied data, so a later save cannot send the old values back. Sections this
+  // copy did not touch, including ones an earlier copy did, keep whatever staff were typing.
   const onClose = () => {
     if (step !== "done") return;
-    const groups = changed.map((g) => g.group).join(",");
-    router.replace(`${pathname}?disalin=${copyState.saved ?? 0}&grup=${groups}`, { scroll: false });
+    const current = new URLSearchParams(window.location.search).get("disalin");
+    const revisions = nextCopyRevisions(current, changed.map((g) => g.group), String(copyState.saved ?? 0));
+    router.replace(`${pathname}?disalin=${encodeURIComponent(revisions)}`, { scroll: false });
   };
 
   const open = () => {
@@ -208,8 +212,8 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
             <p className="admin-error" role="status" aria-live="polite">{copyState.fingerprint === shown.fingerprint ? (copyState.error ?? "") : ""}</p>
             <div className="studio-copy-actions">
               <button type="button" className="admin-button admin-button-quiet" onClick={() => setStep("choose")}>Kembali</button>
-              <button type="submit" className="admin-button" disabled={copyPending || changed.length === 0 || blocked}>
-                {copyPending && <ServingSpinner />} Salin {changed.length} bagian
+              <button type="submit" className="admin-button" disabled={copyPending || copyable.length === 0 || blocked}>
+                {copyPending && <ServingSpinner />} Salin {copyable.length} bagian
               </button>
             </div>
           </form>

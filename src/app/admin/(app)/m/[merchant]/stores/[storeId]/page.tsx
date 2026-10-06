@@ -6,6 +6,7 @@ import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
 import { formatIdr } from "@/lib/ordering/cart";
+import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -156,14 +157,13 @@ export default async function StorePage({
   searchParams,
 }: {
   params: Promise<{ merchant: string; storeId: string }>;
-  searchParams: Promise<{ disalin?: string | string[]; grup?: string | string[] }>;
+  searchParams: Promise<{ disalin?: string | string[] }>;
 }) {
   const { merchant: slug, storeId } = await params;
   // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
   // the others keep what staff were typing.
-  const { disalin, grup } = await searchParams;
-  const copied = new Set(typeof grup === "string" ? grup.split(",") : []);
-  const copyRevision = (group: string) => (typeof disalin === "string" && copied.has(group) ? disalin.slice(0, 20) : "");
+  const revisions = parseCopyRevisions((await searchParams).disalin);
+  const copyRevision = (group: string) => revisions.get(group) ?? "";
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
