@@ -44,12 +44,11 @@ export function StorePicker({ stores, currentCode }: { stores: GuestStore[]; cur
     <section className="store-picker" aria-labelledby="store-picker-title">
       <header className="store-picker__header">
         <TenantMark name={tenant.name} imageUrl={markUrl} fixture={!tenant.brand} compact />
-        <div>
-          <p className="store-picker__brand">{tenant.name}</p>
-          <h1 id="store-picker-title">{text.title}</h1>
-        </div>
         <LanguageToggle />
       </header>
+      <h1 id="store-picker-title" className="store-picker__title">
+        {text.title}
+      </h1>
       <p className="store-picker__lead">{text.lead}</p>
 
       {canLocate ? (

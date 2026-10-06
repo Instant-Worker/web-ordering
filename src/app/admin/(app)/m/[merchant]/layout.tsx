@@ -9,6 +9,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
+import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 
 export default async function MerchantLayout({
@@ -36,11 +37,26 @@ export default async function MerchantLayout({
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
 
   const db = getDb();
-  const [brand, merchants, stores] = await Promise.all([
+  const [brand, merchants, stores, reach] = await Promise.all([
     getBrand(db, access.merchantId),
     getMerchantAccess(user),
     hasPermission(access, "store.read") ? listStores(db, access.merchantId, access.membershipId) : Promise.resolve([]),
+    accessibleStoreIds(db, access.merchantId, access.membershipId),
   ]);
+  // Staff limited to some stores see which ones under their role, so a store login names its store.
+  const reachNames = reach?.size
+    ? (
+        await db
+          .selectFrom("stores")
+          .select("name")
+          .where("merchant_id", "=", access.merchantId)
+          .where("id", "in", [...reach])
+          .where("deleted_at", "is", null)
+          .orderBy("name")
+          .execute()
+      ).map((store) => store.name)
+    : [];
+  const roleName = access.roleName ?? "Admin platform";
   // The merchant's pages wear its brand colour; Studio's own header keeps Servana's (ADR-023).
   const style = brand
     ? ({
@@ -57,7 +73,7 @@ export default async function MerchantLayout({
       <StudioNav
         merchantName={brand?.name ?? access.merchantName}
         logoUrl={brand?.markUrl ?? null}
-        roleName={access.roleName ?? "Admin platform"}
+        roleName={reachNames.length ? `${roleName} · ${reachNames.join(", ")}` : roleName}
         items={items}
         switcher={
           <MerchantSwitcher

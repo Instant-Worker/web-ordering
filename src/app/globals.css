@@ -2346,27 +2346,21 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 }
 
 .store-picker__header {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
+  display: flex;
+  justify-content: space-between;
   gap: 12px;
   align-items: center;
 }
 
-.store-picker__brand {
-  margin: 0;
-  color: var(--tenant-muted-ink);
-  font-size: 0.8rem;
-}
-
-.store-picker__header h1 {
-  margin: 0;
+.store-picker__title {
+  margin: 22px 0 0;
   font-family: var(--font-display), Georgia, serif;
   font-size: 1.45rem;
   letter-spacing: -0.02em;
 }
 
 .store-picker__lead {
-  margin: 14px 0 12px;
+  margin: 4px 0 16px;
   color: var(--tenant-muted-ink);
   font-size: 0.92rem;
 }
@@ -2400,10 +2394,6 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .store-picker__locate:disabled {
   cursor: progress;
   opacity: 0.75;
-}
-
-.store-picker__locate:disabled svg {
-  animation: store-locate-pulse 1.1s var(--ease-standard) infinite;
 }
 
 .store-picker__status {
@@ -2543,8 +2533,6 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .store-switch:hover {
   text-decoration-color: currentColor;
 }
-
-@keyframes store-locate-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 /* The shared reduced-motion rule lives in motion.css. */
 @media (prefers-reduced-motion: reduce) {
