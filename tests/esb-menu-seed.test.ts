@@ -1,5 +1,4 @@
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,7 +9,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { checkEsbMenuSeed, copyEsbPhotos, dumpDatabase, resetAndSeedEsbMenu } = await import("@/server/seed/esb-menu");
+const { checkEsbMenuSeed, copyEsbPhotos, dumpDatabase, readDump, resetAndSeedEsbMenu, verifyDump } = await import("@/server/seed/esb-menu");
 type Seed = import("@/server/seed/esb-menu").EsbMenuSeed;
 const seed = seedFile as Seed;
 
@@ -22,6 +21,9 @@ describe("ESB menu seed file", () => {
     // Every dish is on some category, once per category.
     const listed = new Set(seed.categories.flatMap((category) => category.dishes));
     expect(listed.size).toBe(seed.dishes.length);
+    // ESB showed 28 store/dish pairs sold out, 26 of them at the base price.
+    const soldOut = seed.dishes.flatMap((dish) => Object.values(dish.prices).filter((p) => p.soldOut).map((p) => p.price === dish.basePrice));
+    expect([soldOut.length, soldOut.filter(Boolean).length]).toEqual([28, 26]);
   });
 
   it("refuses a seed that would sell something for a fraction of a rupiah or for an unknown store", () => {
@@ -61,7 +63,9 @@ describe.skipIf(!testDatabaseUrl)("ESB menu reset against PostgreSQL", () => {
       await Promise.all((["permissions", "channels", "payment_methods", "integration_providers"] as const).map(async (t) => [t, await count(t)])),
     );
 
-    seeded = await resetAndSeedEsbMenu(db, seed, "serv4n42026-test");
+    // The same order as the job: a backup first, then a reset that may empty only what the backup holds.
+    const { counts } = await dumpDatabase(db);
+    seeded = await resetAndSeedEsbMenu(db, seed, "serv4n42026-test", Object.keys(counts));
   });
 
   afterAll(async () => {
@@ -72,6 +76,12 @@ describe.skipIf(!testDatabaseUrl)("ESB menu reset against PostgreSQL", () => {
     expect(await db.selectFrom("merchants").select("slug").execute()).toEqual([{ slug: "nostro-cafe" }]);
     expect(await db.selectFrom("dishes").select("id").where("name", "=", "Kopi lama").execute()).toEqual([]);
     for (const [table, n] of Object.entries(referenceBefore)) expect(await count(table as ReferenceTable)).toBe(n);
+  });
+
+  it("deletes nothing when a table to empty is not in the backup", async () => {
+    await expect(resetAndSeedEsbMenu(db, seed, "serv4n42026-test", ["merchants"])).rejects.toThrow(/Not in the backup: .*nothing was deleted/);
+    expect(await db.selectFrom("merchants").select("id").execute()).toEqual([{ id: seeded.merchantId }]);
+    expect(await db.selectFrom("users").select("id").execute()).toHaveLength(5);
   });
 
   it("creates the three stores with their address, location and hours", async () => {
@@ -135,8 +145,46 @@ describe.skipIf(!testDatabaseUrl)("ESB menu reset against PostgreSQL", () => {
     expect(indy).toEqual({ price: String(differing.prices.BTR.price), is_available: true });
 
     expect(await db.selectFrom("merchant_settings").select("sold_out_display").executeTakeFirstOrThrow()).toEqual({ sold_out_display: "hide" });
-    const categories = await db.selectFrom("categories").select("name").orderBy("sort_order").execute();
-    expect(categories.map((c) => c.name)).toEqual(seed.categories.map((c) => c.name));
+  });
+
+  it("marks a dish ESB shows sold out unavailable at that store, also at the base price", async () => {
+    const pricesAt = async (esbId: number, code: string) =>
+      db
+        .selectFrom("store_dish_prices")
+        .select(["channel", "price", "is_available"])
+        .where("dish_id", "=", seeded.dishIds[String(esbId)])
+        .where("store_id", "=", seeded.storeIds[code])
+        .orderBy("channel")
+        .execute();
+    const soldOut = seed.dishes.find((d) => d.prices.TBT?.soldOut && d.prices.TBT.price === d.basePrice)!;
+    expect(await pricesAt(soldOut.esbId, "TBT")).toEqual([
+      { channel: "dine_in", price: null, is_available: false },
+      { channel: "takeaway", price: null, is_available: false },
+    ]);
+    // On sale at the base price: no row, so the menu shows the dish at its base price.
+    const onSale = seed.dishes.find((d) => d.prices.TBT && !d.prices.TBT.soldOut && d.prices.TBT.price === d.basePrice)!;
+    expect(await pricesAt(onSale.esbId, "TBT")).toEqual([]);
+    // Every pair ESB shows sold out is unavailable on both channels.
+    const unavailable = await db.selectFrom("store_dish_prices").select(["store_id", "dish_id"]).where("is_available", "=", false).execute();
+    for (const dish of seed.dishes) {
+      for (const [code, price] of Object.entries(dish.prices)) {
+        if (!price.soldOut) continue;
+        const rows = unavailable.filter((row) => row.store_id === seeded.storeIds[code] && row.dish_id === seeded.dishIds[String(dish.esbId)]);
+        expect(rows, `${dish.name} at ${code}`).toHaveLength(2);
+      }
+    }
+  });
+
+  it("files every dish under its ESB categories, in ESB's order", async () => {
+    const rows = await db
+      .selectFrom("categories as c")
+      .innerJoin("category_dishes as cd", "cd.category_id", "c.id")
+      .innerJoin("dishes as d", "d.id", "cd.dish_id")
+      .select(["c.name", "d.plu"])
+      .orderBy("c.sort_order")
+      .orderBy("cd.sort_order")
+      .execute();
+    expect(rows.map((row) => [row.name, row.plu])).toEqual(seed.categories.flatMap((c) => c.dishes.map((id) => [c.name, id])));
   });
 
   it("copies dish photos and store banners into storage and reports any that fail", async () => {
@@ -157,10 +205,22 @@ describe.skipIf(!testDatabaseUrl)("ESB menu reset against PostgreSQL", () => {
     expect(covers).toHaveLength(seed.stores.filter((s) => s.banner).length);
   });
 
-  it("backs up every table as gzipped JSON", async () => {
-    const { body, rows } = await dumpDatabase(db);
-    const dump = JSON.parse(gunzipSync(body).toString()) as { tables: Record<string, unknown[]> };
-    expect(dump.tables.dishes).toHaveLength(165);
-    expect(rows.users).toBe(5);
+  it("backs up every table as gzipped JSON that reads back whole, bytea included", async () => {
+    const raster = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await db.insertInto("receipt_images").values({ merchant_id: seeded.merchantId, source: "upload", width: 64, height: 1, raster }).execute();
+    try {
+      const { body, counts } = await dumpDatabase(db);
+      expect(counts.dishes).toBe(165);
+      expect(counts.users).toBe(5);
+      expect(() => verifyDump(body, counts)).not.toThrow();
+      const { tables } = readDump(body);
+      expect(Buffer.isBuffer(tables.receipt_images[0].raster)).toBe(true);
+      expect((tables.receipt_images[0].raster as Buffer).equals(raster)).toBe(true);
+      // A copy with a table or a row missing is not a backup.
+      expect(() => verifyDump(body, { ...counts, users: 6 })).toThrow(/users/);
+      expect(() => verifyDump(body, { ...counts, extra_table: 0 })).toThrow(/same tables/);
+    } finally {
+      await db.deleteFrom("receipt_images").execute();
+    }
   });
 });

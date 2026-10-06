@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { type Kysely, sql } from "kysely";
 import { hashPassword, passwordProblem } from "@/server/auth/password";
 import { normalizeEmail } from "@/server/auth/policy";
@@ -31,7 +31,15 @@ export interface EsbMenuSeed {
     banner: string | null;
   }[];
   categories: { name: string; dishes: string[] }[];
-  dishes: { esbId: number; name: string; description: string | null; image: string | null; basePrice: number; prices: Record<string, { price: number }> }[];
+  dishes: {
+    esbId: number;
+    name: string;
+    description: string | null;
+    image: string | null;
+    basePrice: number;
+    /** Store code → that store's price, and whether ESB showed the dish sold out there. */
+    prices: Record<string, { price: number; soldOut?: boolean }>;
+  }[];
 }
 
 export interface SeededEsbMenu {
@@ -63,21 +71,73 @@ export function checkEsbMenuSeed(seed: EsbMenuSeed): void {
   }
 }
 
-async function publicTables(db: Kysely<DB>): Promise<string[]> {
+/** The app's tables: every base table in the public schema. */
+export async function listTables(db: Kysely<DB>): Promise<string[]> {
   const { rows } = await sql<{ tablename: string }>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`.execute(db);
   return rows.map((row) => row.tablename);
 }
 
-/** Every row of every table, as gzipped JSON: the copy kept before a reset. */
-export async function dumpDatabase(db: Kysely<DB>, now = new Date()): Promise<{ body: Buffer; rows: Record<string, number> }> {
-  const tables: Record<string, unknown[]> = {};
-  const rows: Record<string, number> = {};
-  for (const name of await publicTables(db)) {
-    const result = await sql<Record<string, unknown>>`SELECT * FROM ${sql.table(name)}`.execute(db);
-    tables[name] = result.rows;
-    if (result.rows.length) rows[name] = result.rows.length;
+/** A database copy: every row of every table, as gzipped JSON, with each table's row count. */
+export interface DatabaseDump {
+  body: Buffer;
+  /** Table → row count, for every table in the copy (empty ones included). */
+  counts: Record<string, number>;
+}
+
+/** `bytea` comes back from pg as a Buffer; it is kept as hex so a restore can turn it back into bytes. */
+const BYTEA = "$bytea";
+
+function encodeValue(value: unknown): unknown {
+  return Buffer.isBuffer(value) ? { [BYTEA]: value.toString("hex") } : value;
+}
+
+function decodeValue(value: unknown): unknown {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const hex = (value as Record<string, unknown>)[BYTEA];
+    if (typeof hex === "string" && Object.keys(value).length === 1) return Buffer.from(hex, "hex");
   }
-  return { body: gzipSync(Buffer.from(JSON.stringify({ takenAt: now.toISOString(), tables }))), rows };
+  return value;
+}
+
+/**
+ * Every row of every table, read in one repeatable-read snapshot so the copy is consistent (no order
+ * without its items), as gzipped JSON: the copy kept before a reset.
+ */
+export async function dumpDatabase(db: Kysely<DB>, now = new Date()): Promise<DatabaseDump> {
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .execute(async (trx) => {
+      await sql`SET TRANSACTION READ ONLY`.execute(trx);
+      const tables: Record<string, Record<string, unknown>[]> = {};
+      const counts: Record<string, number> = {};
+      for (const name of await listTables(trx)) {
+        const result = await sql<Record<string, unknown>>`SELECT * FROM ${sql.table(name)}`.execute(trx);
+        tables[name] = result.rows.map((row) => Object.fromEntries(Object.entries(row).map(([column, value]) => [column, encodeValue(value)])));
+        counts[name] = result.rows.length;
+      }
+      return { body: gzipSync(Buffer.from(JSON.stringify({ takenAt: now.toISOString(), tables }))), counts };
+    });
+}
+
+/** Reads a copy made by `dumpDatabase` back into rows, with `bytea` values as Buffers again. */
+export function readDump(body: Uint8Array): { takenAt: string; tables: Record<string, Record<string, unknown>[]> } {
+  const parsed = JSON.parse(gunzipSync(body).toString("utf8")) as { takenAt: string; tables: Record<string, Record<string, unknown>[]> };
+  for (const rows of Object.values(parsed.tables)) {
+    for (const row of rows) for (const column of Object.keys(row)) row[column] = decodeValue(row[column]);
+  }
+  return parsed;
+}
+
+/** Throws unless `stored` parses as a copy with exactly the tables and row counts that were dumped. */
+export function verifyDump(stored: Uint8Array, counts: Record<string, number>): void {
+  const { tables } = readDump(stored);
+  const expected = Object.keys(counts).sort();
+  const actual = Object.keys(tables).sort();
+  if (expected.join() !== actual.join()) throw new Error("The stored backup does not hold the same tables as the dump.");
+  for (const name of expected) {
+    if (tables[name].length !== counts[name]) throw new Error(`The stored backup has ${tables[name].length} rows in ${name}, expected ${counts[name]}.`);
+  }
 }
 
 /**
@@ -86,14 +146,23 @@ export async function dumpDatabase(db: Kysely<DB>, now = new Date()): Promise<{ 
  * "Manajer toko" role limited to its store; the brand login is the Owner; the platform admin has no
  * membership (ADR-033).
  */
-export async function resetAndSeedEsbMenu(db: Kysely<DB>, seed: EsbMenuSeed, password: string): Promise<SeededEsbMenu> {
+export async function resetAndSeedEsbMenu(
+  db: Kysely<DB>,
+  seed: EsbMenuSeed,
+  password: string,
+  /** The tables in the backup taken just before; null only when the caller chose to run without one. */
+  backedUp: string[] | null,
+): Promise<SeededEsbMenu> {
   checkEsbMenuSeed(seed);
   const problem = passwordProblem(password);
   if (problem) throw new Error(problem);
   const passwordHash = await hashPassword(password);
-  const wipe = (await publicTables(db)).filter((name) => !REFERENCE_TABLES.has(name));
 
   return db.transaction().execute(async (trx) => {
+    const wipe = (await listTables(trx)).filter((name) => !REFERENCE_TABLES.has(name));
+    // Nothing is emptied that the backup does not hold, such as a table created after it was taken.
+    const missing = backedUp ? wipe.filter((name) => !backedUp.includes(name)) : [];
+    if (missing.length) throw new Error(`Not in the backup: ${missing.join(", ")}; nothing was deleted.`);
     await sql`TRUNCATE ${sql.join(wipe.map((name) => sql.table(name)))} RESTART IDENTITY CASCADE`.execute(trx);
 
     const [first, ...others] = seed.stores;
@@ -164,8 +233,8 @@ export async function resetAndSeedEsbMenu(db: Kysely<DB>, seed: EsbMenuSeed, pas
       await trx.insertInto("membership_stores").values({ membership_id: membership.id, merchant_id: merchantId, store_id: storeIds[store.code] }).execute();
     }
 
-    // Menu: the first store's price is the base price; another store's own price, or a store that does not
-    // sell the dish, is a per-store row for both channels.
+    // Menu: the first store's price is the base price; another store's own price, a store that does not
+    // sell the dish, or one where ESB shows it sold out, is a per-store row for both channels.
     const dishIds: Record<string, string> = {};
     for (const dish of seed.dishes) {
       const { id } = await trx
@@ -176,13 +245,13 @@ export async function resetAndSeedEsbMenu(db: Kysely<DB>, seed: EsbMenuSeed, pas
       dishIds[String(dish.esbId)] = id;
       const rows = seed.stores.flatMap((store) => {
         const own = dish.prices[store.code];
-        if (own && own.price === dish.basePrice) return [];
+        if (own && own.price === dish.basePrice && !own.soldOut) return [];
         return CHANNELS.map((channel) => ({
           store_id: storeIds[store.code],
           dish_id: id,
           channel,
-          price: own ? own.price : null,
-          is_available: Boolean(own),
+          price: own && own.price !== dish.basePrice ? own.price : null,
+          is_available: Boolean(own) && !own?.soldOut,
         }));
       });
       if (rows.length) await trx.insertInto("store_dish_prices").values(rows).execute();
