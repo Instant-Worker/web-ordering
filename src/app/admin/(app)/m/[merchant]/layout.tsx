@@ -32,6 +32,10 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/brand`, label: "Brand", icon: "brand" });
     items.push({ href: `${base}/receipt`, label: "Struk", icon: "receipt" });
   }
+  if (hasPermission(access, "report.read")) {
+    items.push({ href: `${base}/orders`, label: "Order", icon: "orders" });
+    items.push({ href: `${base}/sales`, label: "Laporan", icon: "reports" });
+  }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
   if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
