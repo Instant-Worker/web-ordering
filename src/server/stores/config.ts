@@ -274,6 +274,17 @@ export async function getStoreSettings(db: Db, merchantId: string, storeId: stri
   };
 }
 
+/**
+ * A value the code accepted but a database check refused (a rule the two disagree on) becomes a message
+ * on the form, naming the setting when the constraint says which, instead of a failed server action.
+ */
+function friendlySettingsError(error: unknown): never {
+  const pg = error as { code?: string; constraint?: string };
+  if (pg.code !== "23514") throw error;
+  const field = SETTING_FIELDS.find((f) => pg.constraint?.includes(f.key));
+  throw new StoreConfigError(field ? `${field.label}: nilai ini tidak bisa disimpan. Periksa lagi isinya.` : "Ada pengaturan yang tidak bisa disimpan. Periksa lagi isinya.");
+}
+
 /** A link reaches guests as a clickable address, so it is checked here too, not only in the form action. */
 function refuseBadLink(key: SettingKey, value: SettingValue) {
   const field = FIELD_BY_KEY.get(key);
@@ -317,7 +328,7 @@ export async function saveMerchantSettings(
     }
     const changed = Object.fromEntries(Object.entries(changes).filter(([key, value]) => before[key as SettingKey] !== value));
     if (Object.keys(changed).length === 0) return;
-    await trx.updateTable("merchant_settings").set(changed).where("merchant_id", "=", actor.merchantId).execute();
+    await trx.updateTable("merchant_settings").set(changed).where("merchant_id", "=", actor.merchantId).execute().catch(friendlySettingsError);
     await audit(
       trx,
       actor,
@@ -359,7 +370,7 @@ export async function saveStoreSettings(
     const problem = crossCheck(mergeSettings(current.merchant, next));
     if (problem) throw new StoreConfigError(problem);
     const columns = Object.fromEntries(STORE_COLUMNS.map((key) => [key, next[key] ?? null]));
-    await writeStoreSettings(trx, actor, storeId, columns, current.version);
+    await writeStoreSettings(trx, actor, storeId, columns, current.version).catch(friendlySettingsError);
     await audit(trx, actor, "store_settings", storeId, current.overrides, next);
   });
 }

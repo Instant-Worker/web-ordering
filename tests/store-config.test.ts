@@ -49,6 +49,9 @@ describe("setting fields", () => {
     expect(parseSetting(field("guest_landing"), "landing").ok).toBe(false);
     const back = field("back_url");
     expect(parseSetting(back, " https://nostro.co.id/menu ")).toEqual({ ok: true, value: "https://nostro.co.id/menu" });
+    // Stored the way the database check and the guest page expect: lower-case scheme and host.
+    expect(parseSetting(back, "HTTPS://Example.COM/x")).toEqual({ ok: true, value: "https://example.com/x" });
+    expect(parseSetting(back, "Https://nostro.co.id")).toEqual({ ok: true, value: "https://nostro.co.id/" });
     expect(parseSetting(back, "")).toEqual({ ok: true, value: null });
     expect(parseSetting(back, "http://nostro.co.id")).toEqual({ ok: false, error: expect.stringMatching(/https/) });
     expect(parseSetting(back, "javascript:alert(1)").ok).toBe(false);
@@ -361,10 +364,18 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
 
   it("saves the guest page layout and refuses an unsafe Back URL even past the form", async () => {
     expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ guest_landing: "menu", back_url: null });
-    await config.saveMerchantSettings(db, owner, { guest_landing: "welcome", back_url: "https://nostro.co.id" });
+    // An upper-case scheme from the form is saved in the form the database check accepts.
+    const typed = parseSetting(field("back_url"), "HTTPS://Example.COM/x");
+    if (!typed.ok) throw new Error(typed.error);
+    await config.saveMerchantSettings(db, owner, { back_url: typed.value });
+    expect((await config.getMerchantSettings(db, owner.merchantId)).back_url).toBe("https://example.com/x");
+    await config.saveMerchantSettings(db, owner, { guest_landing: "welcome", back_url: "https://nostro.co.id/" });
     await expect(config.saveMerchantSettings(db, owner, { back_url: "javascript:alert(1)" })).rejects.toThrow(/https/);
+    // A value only the database refuses becomes a message on the form, not a failed save.
+    await expect(config.saveMerchantSettings(db, owner, { guest_landing: "landing" })).rejects.toThrow(config.StoreConfigError);
+    await expect(config.saveMerchantSettings(db, owner, { guest_landing: "landing" })).rejects.toThrow(/Link merchant dan toko membuka/);
     const store = await config.getStoreSettings(db, owner.merchantId, kemang);
-    expect(store.effective).toMatchObject({ guest_landing: "welcome", back_url: "https://nostro.co.id" });
+    expect(store.effective).toMatchObject({ guest_landing: "welcome", back_url: "https://nostro.co.id/" });
     await expect(config.saveStoreSettings(db, owner, kemang, { back_url: "http://nostro.co.id" }, store.version)).rejects.toThrow(/https/);
     await config.saveStoreSettings(db, owner, kemang, { guest_landing: "menu", back_url: "https://kemang.nostro.co.id" }, store.version);
     expect((await config.getStoreSettings(db, owner.merchantId, kemang)).effective).toMatchObject({

@@ -22,7 +22,12 @@ export function checkBackUrl(raw: string): BackUrlCheck {
   if (url.protocol !== "https:" || !url.hostname.includes(".") || url.username || url.password || /\s/.test(value)) {
     return { ok: false, problem: "invalid" };
   }
-  return { ok: true, url: value };
+  // The parser's form: "HTTPS://Example.COM" becomes "https://example.com/", which is what the database
+  // constraint (a case-sensitive 'https://%') and the guest page expect. It can grow by a slash or an
+  // escape, so the length is checked again.
+  const normalised = url.href;
+  if (normalised.length > BACK_URL_MAX) return { ok: false, problem: "length" };
+  return { ok: true, url: normalised };
 }
 
 /** What the guest page shows for a stored Back URL: the address and its host without "www.", or nothing. */
