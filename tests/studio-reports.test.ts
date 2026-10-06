@@ -40,14 +40,15 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
     charge?: number;
     rounding?: number;
     customer?: string;
+    tableSession?: string;
   }) {
     const grand = input.subtotal - (input.discount ?? 0) + (input.charge ?? 0) + (input.rounding ?? 0);
     const row = await insert(sql<{ id: string }>`
       INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status,
-                          subtotal, discount_total, charge_total, rounding_amount, grand_total, customer_name, guest_count)
+                          subtotal, discount_total, charge_total, rounding_amount, grand_total, customer_name, guest_count, table_session_id)
       VALUES (${input.merchant}, ${input.store}, ${input.channel ?? "dine_in"}, ${input.date}::date, ${input.no}, ${input.placedAt}::timestamptz,
               ${input.status}, ${input.paymentStatus}, ${input.subtotal}, ${input.discount ?? 0}, ${input.charge ?? 0},
-              ${input.rounding ?? 0}, ${grand}, ${input.customer ?? null}, 2)
+              ${input.rounding ?? 0}, ${grand}, ${input.customer ?? null}, 2, ${input.tableSession ?? null})
       RETURNING id`);
     orders[input.key] = row.id;
     return row.id;
@@ -307,6 +308,10 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(await numbers({ channel: "takeaway" })).toEqual(["TBT-0001"]);
       expect(await numbers({ q: "cgu" })).toEqual(["CGU-0001"]);
       expect(await numbers({ q: "%" })).toEqual([]);
+      // "_" and "\\" are characters to find, not LIKE wildcards or escapes.
+      expect(await numbers({ q: "TBT_0001" })).toEqual([]);
+      expect(await numbers({ q: "\\" })).toEqual([]);
+      expect(await numbers({ q: "BT-000" })).toHaveLength(6);
     });
 
     it("pages through the results", async () => {
@@ -349,6 +354,63 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(order!.history.map((h) => [h.fromStatus, h.toStatus, h.actorType, h.actorName])).toEqual([
         [null, "placed", "customer", null],
         ["placed", "completed", "staff", "Rina Kasir"],
+      ]);
+    });
+  });
+
+  describe("payments counted like the day close, store by store", () => {
+    const c = { merchant: "", x: "", y: "", qris: "" };
+
+    beforeAll(async () => {
+      c.merchant = (await insert(sql<{ id: string }>`INSERT INTO merchants (name, slug) VALUES ('Kopi Dua', 'kopi-dua') RETURNING id`)).id;
+      await sql`INSERT INTO merchant_settings (merchant_id) VALUES (${c.merchant})`.execute(db);
+      c.x = (await insert(sql<{ id: string }>`INSERT INTO stores (merchant_id, code, name) VALUES (${c.merchant}, 'X', 'Kopi Dua Senopati') RETURNING id`)).id;
+      c.y = (await insert(sql<{ id: string }>`INSERT INTO stores (merchant_id, code, name) VALUES (${c.merchant}, 'Y', 'Kopi Dua Kemang') RETURNING id`)).id;
+      c.qris = (await insert(sql<{ id: string }>`INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) VALUES (${c.merchant}, 'qris') RETURNING id`)).id;
+      const table = await insert(sql<{ id: string }>`INSERT INTO dining_tables (store_id, code, qr_token) VALUES (${c.x}, 'T1', ${randomUUID()}) RETURNING id`);
+      const session = (await insert(sql<{ id: string }>`INSERT INTO table_sessions (store_id, table_id, status) VALUES (${c.x}, ${table.id}, 'paid') RETURNING id`)).id;
+
+      // One table session with an order at X on DAY and one at Y on NEXT, paid once for the session.
+      await order({ key: "c-x", merchant: c.merchant, store: c.x, no: "X-0001", date: DAY, placedAt: "2026-10-01T05:00:00Z", status: "completed", paymentStatus: "on_bill", subtotal: 50000, tableSession: session });
+      await order({ key: "c-y", merchant: c.merchant, store: c.y, no: "Y-0001", date: NEXT, placedAt: "2026-10-02T05:00:00Z", status: "completed", paymentStatus: "on_bill", subtotal: 30000, tableSession: session });
+      await sql`INSERT INTO payments (table_session_id, merchant_payment_method_id, amount, status, idempotency_key, paid_at)
+                VALUES (${session}, ${c.qris}, 80000, 'paid', ${randomUUID()}, now())`.execute(db);
+      // An order paid through a method row that belongs to another merchant: the day close still counts it.
+      const own = await order({ key: "c-own", merchant: c.merchant, store: c.y, no: "Y-0002", date: NEXT, placedAt: "2026-10-02T06:00:00Z", status: "completed", paymentStatus: "paid", subtotal: 10000 });
+      await payment(own, a.qris, 10000);
+    });
+
+    const scopeC = () => ({ merchantId: c.merchant, storeIds: null });
+    const paidFor = async (extra: Record<string, string>, from = DAY, to = NEXT) =>
+      (await salesReport(db, scopeC(), parseReportFilter({ from, to, ...extra }, to))).summary.paid;
+    const closedPaid = async (store: string, date: string) => {
+      const closing = await insert(sql<{ id: string }>`SELECT close_business_day(${store}::uuid, ${date}::date, NULL, 'system') AS id`);
+      return Number((await db.selectFrom("daily_closings").select("paid_total").where("id", "=", closing.id).executeTakeFirstOrThrow()).paid_total);
+    };
+
+    it("adds up all stores to the stores one by one and to their day closes", async () => {
+      const closes = (await closedPaid(c.x, DAY)) + (await closedPaid(c.x, NEXT)) + (await closedPaid(c.y, DAY)) + (await closedPaid(c.y, NEXT));
+      expect(closes).toBe(80000 + 80000 + 10000);
+      const x = await paidFor({ store: c.x });
+      const y = await paidFor({ store: c.y });
+      expect([x, y]).toEqual([80000, 90000]);
+      expect(await paidFor({})).toBe(x + y);
+      expect(await paidFor({})).toBe(closes);
+    });
+
+    it("dates a session's payment by its first order at each store", async () => {
+      expect(await paidFor({}, NEXT, NEXT)).toBe((await closedPaid(c.x, NEXT)) + (await closedPaid(c.y, NEXT)));
+      expect(await paidFor({}, NEXT, NEXT)).toBe(90000);
+      expect(await paidFor({}, DAY, DAY)).toBe(80000);
+    });
+
+    it("keeps a payment whose method row belongs to another merchant, as the day close does", async () => {
+      const report = await salesReport(db, scopeC(), parseReportFilter({ from: NEXT, to: NEXT, store: c.y }, NEXT));
+      expect(report.payments).toEqual([{ method: "qris", name: "QRIS", count: 2, amount: 90000, refunded: 0 }]);
+      const listed = await listStudioOrders(db, scopeC(), parseOrderFilter({ from: NEXT, to: NEXT, method: "qris" }, NEXT));
+      expect(listed.items.map((o) => [o.orderNo, o.paymentMethods])).toEqual([
+        ["Y-0002", "QRIS"],
+        ["Y-0001", "QRIS"],
       ]);
     });
   });

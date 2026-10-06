@@ -96,6 +96,14 @@ export function parseOrderFilter(params: Params, today: string): OrderFilter {
   };
 }
 
+/**
+ * The order-number search as a LIKE pattern used with `ESCAPE '\'`: the typed text matches anywhere,
+ * and `%`, `_` and `\` in it are literal characters, not wildcards.
+ */
+export function containsPattern(q: string): string {
+  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
 export function parsePage(params: Params): number {
   const page = Number(read(params, "page"));
   if (!Number.isInteger(page) || page < 1) return 1;

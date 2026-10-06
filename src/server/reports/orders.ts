@@ -2,7 +2,7 @@ import { sql, type Kysely, type RawBuilder, type SqlBool } from "kysely";
 import { getOrder } from "@/server/counter/orders";
 import type { DB } from "@/server/db/types";
 import { isUuid } from "@/server/menu/validation";
-import type { OrderFilter } from "./filters";
+import { containsPattern, type OrderFilter } from "./filters";
 import { ordersWhere, storesFor, type ReportScope } from "./scope";
 
 /** Studio's order list: every order of the viewer's stores, filtered, newest first. Read-only. */
@@ -37,7 +37,7 @@ export interface OrderRow {
 /** Paid payments of an order: its own, or its table session's when the guests paid one bill. */
 const PAID_PAYMENTS = sql`
   FROM payments p
-  JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id AND mpm.merchant_id = o.merchant_id
+  JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
   JOIN payment_methods pm ON pm.code = mpm.payment_method_code
   WHERE p.status = 'paid'
     AND (p.order_id = o.id OR (o.table_session_id IS NOT NULL AND p.table_session_id = o.table_session_id))`;
@@ -47,7 +47,7 @@ function orderListWhere(scope: ReportScope, filter: OrderFilter): RawBuilder<Sql
   if (filter.status) parts.push(sql`o.status = ${filter.status}`);
   if (filter.paymentStatus) parts.push(sql`o.payment_status = ${filter.paymentStatus}`);
   if (filter.paymentMethod) parts.push(sql`EXISTS (SELECT 1 ${PAID_PAYMENTS} AND pm.code = ${filter.paymentMethod})`);
-  if (filter.q) parts.push(sql`o.order_no ILIKE ${`%${filter.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`);
+  if (filter.q) parts.push(sql`o.order_no ILIKE ${containsPattern(filter.q)} ESCAPE '\\'`);
   return sql<SqlBool>`(${sql.join(parts, sql` AND `)})`;
 }
 

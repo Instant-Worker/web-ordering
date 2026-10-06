@@ -12,7 +12,7 @@ import { ordersWhere, type ReportScope } from "./scope";
  * - gross sales = sum of subtotals, then discounts, tax and charges, rounding, and net sales = sum of
  *   grand totals;
  * - payments with status `paid` of those orders, plus a table session's payments on the business date
- *   of the session's first order;
+ *   of the session's first order at each store, counted per store;
  * - dish sales from items that were not voided, each with its customization lines.
  */
 
@@ -78,20 +78,27 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
        GROUP BY o.channel
        ORDER BY net DESC, o.channel`.execute(db),
     sql<{ method: string; name: string; count: number; amount: string; refunded: string }>`
-      WITH counted AS (SELECT o.id FROM orders o WHERE ${where} AND ${COUNTED}),
+      WITH counted AS (SELECT o.id, o.store_id FROM orders o WHERE ${where} AND ${COUNTED}),
+      -- Per store, as the day close does: a table session's payments belong to the business date of
+      -- the session's first order at that store.
       sessions AS (
-        SELECT o.table_session_id AS id FROM orders o
+        SELECT o.store_id, o.table_session_id AS id FROM orders o
          WHERE ${ordersWhere(scope, filter, { dates: false })} AND o.table_session_id IS NOT NULL
-         GROUP BY o.table_session_id
+         GROUP BY o.store_id, o.table_session_id
         HAVING min(o.business_date) BETWEEN ${filter.from}::date AND ${filter.to}::date),
+      -- One row per store and payment, so all stores together add up to the stores one by one.
       paid AS (
-        SELECT p.* FROM payments p
-         WHERE p.status = 'paid'
-           AND (p.order_id IN (SELECT id FROM counted) OR p.table_session_id IN (SELECT id FROM sessions)))
+        SELECT x.store_id, p.id, p.amount, p.merchant_payment_method_id
+          FROM (SELECT c.store_id, pp.id AS payment_id FROM counted c JOIN payments pp ON pp.order_id = c.id
+                UNION
+                SELECT s.store_id, pp.id FROM sessions s JOIN payments pp ON pp.table_session_id = s.id) x
+          JOIN payments p ON p.id = x.payment_id
+         WHERE p.status = 'paid')
       SELECT pm.code AS method, pm.display_name AS name, count(*)::int AS count, sum(p.amount) AS amount,
              coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0) AS refunded
         FROM paid p
-        JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id AND mpm.merchant_id = ${scope.merchantId}::uuid
+        -- The payment is the merchant's through its order, as in the day close; the method row is not re-checked.
+        JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
         JOIN payment_methods pm ON pm.code = mpm.payment_method_code
        GROUP BY pm.code, pm.display_name
        ORDER BY amount DESC, pm.display_name`.execute(db),

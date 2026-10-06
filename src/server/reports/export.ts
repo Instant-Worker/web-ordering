@@ -27,8 +27,12 @@ const ORDER_HEADER = [
 ];
 
 export async function* orderCsvLines(rows: AsyncIterable<OrderRow>): AsyncGenerator<string> {
+  // The first batch is read before the header goes out, so a failing query fails the response.
+  const iterator = rows[Symbol.asyncIterator]();
+  let next = await iterator.next();
   yield csvLine(ORDER_HEADER);
-  for await (const o of rows) {
+  for (; !next.done; next = await iterator.next()) {
+    const o = next.value;
     yield csvLine([
       o.businessDate,
       o.placedLocal,
@@ -61,6 +65,9 @@ export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeN
   yield csvLine(["Filter", `Periode ${filter.from} s/d ${filter.to}`]);
   yield csvLine(["Filter", `Toko: ${storeName}`]);
   yield csvLine(["Filter", `Channel: ${filter.channel ? channelLabel(filter.channel) : "Semua"}`]);
+  yield csvLine(["Catatan", "Order dihitung seperti tutup hari di Counter: tanpa order menunggu bayar, kedaluwarsa atau batal"]);
+  yield csvLine(["Catatan", "Order yang di-refund tetap masuk penjualan bersih; refund ditampilkan terpisah dan tidak dikurangkan"]);
+  yield csvLine(["Catatan", "Per jam memakai jam lokal tiap toko"]);
   yield csvLine(["Ringkasan", "Order dihitung", s.orders]);
   yield csvLine(["Ringkasan", "Order batal", s.cancelledOrders]);
   yield csvLine(["Ringkasan", "Penjualan kotor", null, null, s.gross]);
