@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, Building2, CalendarClock, CheckCircle2, Clock, Copy, QrCode, ReceiptText, ShoppingBag, Smartphone, Store, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Building2, CalendarClock, CheckCircle2, Clock, Copy, QrCode, ShoppingBag, Smartphone, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
@@ -12,7 +12,7 @@ import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
-import { LanguageToggle, StoreNotice } from "./OrderControls";
+import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -291,7 +291,6 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     setFailure(result.error);
   }
 
-  const Icon = payment === "bill" ? ReceiptText : Store;
   const ready = quoteState === "ready" && quote !== null && (!online || Boolean(selectedChannel)) && (!scheduled || Boolean(slotAt));
 
   return (
@@ -313,7 +312,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         {online ? (
           <>
-            <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>
+            <PaymentIntro payment="online" />
             {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
             <div className="payment-options" role="radiogroup" aria-labelledby="payment-method-heading">
               {paymentChannels.map((channel) => {
@@ -329,10 +328,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
             </div>
           </>
         ) : (
-          <>
-            <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
-            <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : scheduled ? copy.pickup.payAtCounterBody : copy.payAtCounterBody}</p></div>
-          </>
+          <PaymentIntro payment={payment} scheduled={scheduled} />
         )}
         <label className="text-field">
           <span>{copy.nameLabel}</span>

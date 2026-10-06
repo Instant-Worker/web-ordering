@@ -1,4 +1,5 @@
 import "server-only";
+import { channelComboProblem } from "@/lib/stores/channel-rules";
 import { isPausedNow } from "@/lib/stores/pause";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -484,19 +485,9 @@ export function checkPreorder(channel: OwnChannel, preorder: PreorderSettings | 
 /** Checks a channel's settings; throws StoreConfigError with the first problem. */
 export function checkChannel(config: ChannelConfig): void {
   if (!OWN_CHANNELS.includes(config.channel)) throw new StoreConfigError("Channel tidak dikenal.");
-  if (!["pay_per_order", "pay_at_counter", "open_bill"].includes(config.paymentTiming)) {
-    throw new StoreConfigError("Cara bayar tidak dikenal.");
-  }
-  if (config.paymentTiming === "open_bill" && config.channel !== "dine_in") {
-    throw new StoreConfigError("Open bill hanya untuk makan di tempat.");
-  }
-  if (config.channel === "dine_in" && config.dineInMode !== "table_qr" && config.dineInMode !== "counter") {
-    throw new StoreConfigError("Pilih cara tamu makan di tempat memesan.");
-  }
-  if (config.channel !== "dine_in" && config.dineInMode !== null) throw new StoreConfigError("Mode meja hanya untuk makan di tempat.");
-  if (config.paymentTiming === "open_bill" && config.dineInMode !== "table_qr") {
-    throw new StoreConfigError("Open bill butuh QR meja, supaya pesanan tercatat per meja.");
-  }
+  // The pay-mode and dine-in-mode rules are shared with the Studio store preview.
+  const combo = channelComboProblem(config);
+  if (combo) throw new StoreConfigError(combo);
   if (!Number.isInteger(config.minOrderAmount) || config.minOrderAmount < 0 || config.minOrderAmount > PRICE_MAX_RUPIAH) {
     throw new StoreConfigError("Minimal pesanan tidak valid.");
   }

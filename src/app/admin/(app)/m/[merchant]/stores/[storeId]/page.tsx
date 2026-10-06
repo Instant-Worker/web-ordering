@@ -35,6 +35,9 @@ import {
   updateTableAction,
 } from "../actions";
 import { CHANNEL_NAMES, PAYMENT_TIMING_NAMES } from "../labels";
+import { StorePreviewLayout } from "@/components/admin/StorePreview";
+import { initialStatus, savedDraft } from "@/lib/stores/guest-preview";
+import { getGuestLook } from "@/server/brand/guest-look";
 
 export const metadata = { title: "Toko · Servana Studio" };
 
@@ -223,9 +226,23 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
   const base = `/admin/m/${slug}/stores`;
   const menuPush = pos ? menuPushSummary(pos.latestMenuPush, store.timezone) : null;
   const priceChannelName = pos ? (CHANNEL_NAMES[pos.priceChannel] ?? pos.priceChannel).toLowerCase() : "";
+  // The phone preview of Servana Order beside the forms; it follows the forms as staff edit them.
+  const look = await getGuestLook(db, access.merchantId);
+  const preview = look && {
+    merchantId: access.merchantId,
+    merchantSlug: slug,
+    look,
+    storeId,
+    storeCode: store.code,
+    coverUrl: store.cover_url,
+    draft: savedDraft(store, channels, settings.effective.web_ordering_mode),
+    inherited: { web_ordering_mode: settings.merchant.web_ordering_mode },
+    status: initialStatus(state),
+  };
 
   return (
     <>
+      <StorePreviewLayout setup={preview}>
       <nav aria-label="Lokasi" className="admin-breadcrumb">
         <Link href={base}>Toko</Link> / <span>{store.name}</span>
       </nav>
@@ -569,6 +586,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
           )}
         </ActionForm>
       </section>
+      </StorePreviewLayout>
     </>
   );
 }
