@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { ChevronRight, LocateFixed, MapPin } from "lucide-react";
 import { byDistance, formatKm } from "@/lib/ordering/distance";
 import type { GuestStore } from "@/server/order/stores";
+import { BackLink } from "./BrandHeader";
 import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { TenantMark } from "./TenantMark";
@@ -42,6 +43,7 @@ export function StorePicker({ stores, currentCode }: { stores: GuestStore[]; cur
 
   return (
     <section className="store-picker" aria-labelledby="store-picker-title">
+      <BackLink />
       <header className="store-picker__header">
         <TenantMark name={tenant.name} imageUrl={markUrl} fixture={!tenant.brand} compact />
         <LanguageToggle />
