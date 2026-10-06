@@ -105,6 +105,48 @@ export function kitchenReleaseAt(scheduledAt: Date, kitchenMinutes: number): Dat
   return new Date(scheduledAt.getTime() - kitchenMinutes * 60_000);
 }
 
+/** The number fields of Studio's pre-order form, with the range each one takes. */
+export const PREORDER_FORM_FIELDS = [
+  { name: "preorderMaxDays", key: "maxDaysAhead", label: "Maksimal hari ke depan", min: 0, max: PREORDER_MAX_DAYS, unit: "hari" },
+  { name: "preorderLead", key: "leadMinutes", label: "Waktu siap minimal", min: 0, max: PREORDER_LEAD_MAX, unit: "menit" },
+  { name: "preorderKitchen", key: "kitchenMinutes", label: "Kirim ke dapur", min: 0, max: PREORDER_KITCHEN_MAX, unit: "menit" },
+] as const;
+
+export type PreorderFormField = (typeof PREORDER_FORM_FIELDS)[number]["name"] | "preorderSlot";
+
+/**
+ * Reads Studio's pre-order form. Each field is checked against its own range, and a refusal names the
+ * field, so the form shows the message on it rather than only at the top. saveStoreChannel checks the
+ * same ranges again (checkPreorder).
+ */
+export function parsePreorderForm(
+  get: (name: string) => string | null,
+): { ok: true; settings: PreorderSettings } | { ok: false; field: PreorderFormField; message: string } {
+  const numbers: Partial<Record<(typeof PREORDER_FORM_FIELDS)[number]["key"], number>> = {};
+  for (const field of PREORDER_FORM_FIELDS) {
+    const text = (get(field.name) ?? "").trim();
+    const value = /^\d{1,5}$/.test(text) ? Number(text) : NaN;
+    if (!(value >= field.min && value <= field.max)) {
+      return { ok: false, field: field.name, message: `${field.label} diisi angka bulat ${field.min} sampai ${field.max} ${field.unit}.` };
+    }
+    numbers[field.key] = value;
+  }
+  const slotMinutes = Number((get("preorderSlot") ?? "").trim());
+  if (!PREORDER_SLOT_MINUTES.includes(slotMinutes as 15)) {
+    return { ok: false, field: "preorderSlot", message: `Jarak slot pilih ${PREORDER_SLOT_MINUTES.join(", ").replace(/, (\d+)$/, " atau $1")} menit.` };
+  }
+  return {
+    ok: true,
+    settings: {
+      enabled: get("preorderEnabled") === "on",
+      maxDaysAhead: numbers.maxDaysAhead!,
+      slotMinutes,
+      leadMinutes: numbers.leadMinutes!,
+      kitchenMinutes: numbers.kitchenMinutes!,
+    },
+  };
+}
+
 /** A pickup time the server accepted, and when the kitchen and POS get the order. */
 export interface PickupSchedule {
   at: Date;

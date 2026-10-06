@@ -809,6 +809,12 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   font-size: 0.9rem;
 }
 
+/* An action's error about one field, under that field. */
+.admin-field-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .studio-preorder-slot {
   display: grid;
   gap: 6px;

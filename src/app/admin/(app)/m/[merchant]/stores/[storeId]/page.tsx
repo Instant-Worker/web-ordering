@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { formatIdr } from "@/lib/ordering/cart";
@@ -94,19 +94,39 @@ function PreorderFields({ preorder, canWrite }: { preorder: NonNullable<ChannelC
         Slot mengikuti jam buka dan tanggal tutup toko. Tiket dapur dan POS dikirim menjelang jam ambil.
       </small>
       <div className="studio-preorder-grid">
-        <label>
-          Maksimal hari ke depan
-          <input name="preorderMaxDays" type="number" inputMode="numeric" min={0} max={PREORDER_MAX_DAYS} defaultValue={preorder.maxDaysAhead} disabled={!canWrite} />
-          <small className="admin-muted">0 = hari ini saja</small>
-        </label>
-        <label>
-          Waktu siap minimal (menit)
-          <input name="preorderLead" type="number" inputMode="numeric" min={0} max={PREORDER_LEAD_MAX} defaultValue={preorder.leadMinutes} disabled={!canWrite} />
-        </label>
-        <label>
-          Kirim ke dapur (menit sebelum ambil)
-          <input name="preorderKitchen" type="number" inputMode="numeric" min={0} max={PREORDER_KITCHEN_MAX} defaultValue={preorder.kitchenMinutes} disabled={!canWrite} />
-        </label>
+        <ActionField
+          name="preorderMaxDays"
+          label="Maksimal hari ke depan"
+          hint={`0 sampai ${PREORDER_MAX_DAYS} hari; 0 = hari ini saja`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_MAX_DAYS}
+          defaultValue={preorder.maxDaysAhead}
+          disabled={!canWrite}
+        />
+        <ActionField
+          name="preorderLead"
+          label="Waktu siap minimal (menit)"
+          hint={`0 sampai ${PREORDER_LEAD_MAX} menit`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_LEAD_MAX}
+          defaultValue={preorder.leadMinutes}
+          disabled={!canWrite}
+        />
+        <ActionField
+          name="preorderKitchen"
+          label="Kirim ke dapur (menit sebelum ambil)"
+          hint={`0 sampai ${PREORDER_KITCHEN_MAX} menit`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_KITCHEN_MAX}
+          defaultValue={preorder.kitchenMinutes}
+          disabled={!canWrite}
+        />
       </div>
       <div className="studio-preorder-slot" role="radiogroup" aria-label="Jarak slot">
         <span aria-hidden="true">Jarak slot</span>
