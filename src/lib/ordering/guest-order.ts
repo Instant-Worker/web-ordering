@@ -102,3 +102,34 @@ export async function fetchOrder(merchantSlug: string, orderId: string): Promise
     return null;
   }
 }
+
+/** The feedback part of the status page, as the server decides it (ADR-041). */
+export interface GuestFeedback {
+  canSubmit: boolean;
+  submitted: boolean;
+  rating: number | null;
+  reviewUrl: string | null;
+}
+
+export type FeedbackContact = { channel: "whatsapp" | "email"; value: string };
+
+const feedbackUrl = (merchantSlug: string, orderId: string) =>
+  `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/feedback`;
+
+export async function fetchFeedback(merchantSlug: string, orderId: string): Promise<GuestFeedback | null> {
+  try {
+    const response = await fetch(feedbackUrl(merchantSlug, orderId), { cache: "no-store" });
+    if (!response.ok) return null;
+    return ((await response.json()) as { feedback: GuestFeedback }).feedback;
+  } catch {
+    return null;
+  }
+}
+
+export function sendFeedback(merchantSlug: string, orderId: string, input: { rating: number; comment: string; contact: FeedbackContact | null }) {
+  return post<GuestFeedback>(
+    feedbackUrl(merchantSlug, orderId),
+    { rating: input.rating, comment: input.comment.trim() || undefined, contact: input.contact ?? undefined },
+    (json) => json.feedback as GuestFeedback,
+  );
+}
