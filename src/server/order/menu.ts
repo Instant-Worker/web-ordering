@@ -4,6 +4,7 @@ import { getBrand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
+import { loadMenuTags } from "@/server/menu/tags";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
@@ -43,6 +44,8 @@ export interface OrderPage {
   ordering: OrderingState;
   /** The merchant's own link with several stores: the guest picks one before the menu. */
   needsStoreChoice: boolean;
+  /** The store the guest picked is no longer open to guests; the page sends them to choose again. */
+  staleChoice: boolean;
 }
 
 export type GuestChannel = "dine_in" | "takeaway";
@@ -127,6 +130,8 @@ export interface ResolvedEntry extends OrderEntry {
   storeName: string;
   channels: GuestChannel[];
   canSwitchStore: boolean;
+  /** The guest picked a store that is no longer open to guests; `storeId` is a fallback, not their pick. */
+  staleChoice?: boolean;
 }
 
 /**
@@ -184,23 +189,36 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     .orderBy("s.code")
     .execute();
   if (!rows.length) return null;
-  const linkChannels = (storeId: string) => {
-    const channels: GuestChannel[] = [];
-    for (const row of rows.filter((r) => r.id === storeId)) {
-      // Dine in at a table-QR store needs the table's QR, so the plain link offers it only for counter dine in.
-      if (row.channel === "dine_in" && row.dine_in_mode === "counter") channels.push("dine_in");
-      if (row.channel === "takeaway") channels.push("takeaway");
-    }
-    return channels.sort((a, b) => (a === "dine_in" ? -1 : b === "dine_in" ? 1 : 0));
-  };
+  const linkChannels = (storeId: string) => guestLinkChannels(rows.filter((row) => row.id === storeId));
   // The picked store; else the first store a guest can order from on this link; without one, the first
-  // store as a menu to read.
-  const first =
-    (request.kind === "chosen" ? rows.find((row) => row.code === request.storeCode) : undefined) ??
-    rows.find((row) => linkChannels(row.id).length > 0) ??
-    rows[0];
+  // store as a menu to read. A picked store that has since closed for good is not swapped for another
+  // one quietly: `staleChoice` sends the guest back to choose.
+  const picked = request.kind === "chosen" ? rows.find((row) => row.code === request.storeCode) : undefined;
+  const first = picked ?? rows.find((row) => linkChannels(row.id).length > 0) ?? rows[0];
   const canSwitchStore = new Set(rows.map((row) => row.id)).size > 1;
-  return { storeId: first.id, storeCode: first.code, storeName: first.name, table: null, channels: linkChannels(first.id), canSwitchStore };
+  return {
+    storeId: first.id,
+    storeCode: first.code,
+    storeName: first.name,
+    table: null,
+    channels: linkChannels(first.id),
+    canSwitchStore,
+    staleChoice: request.kind === "chosen" && !picked,
+  };
+}
+
+/**
+ * The channels a guest can order on from a store's link with no table, given the store's enabled
+ * channel rows. Dine in at a table-QR store needs the table's QR, so only counter dine in counts.
+ * The store picker uses the same rule, so a store it shows as open is one the guest can order from.
+ */
+export function guestLinkChannels(rows: { channel: string | null; dine_in_mode: string | null }[]): GuestChannel[] {
+  const channels: GuestChannel[] = [];
+  for (const row of rows) {
+    if (row.channel === "dine_in" && row.dine_in_mode === "counter") channels.push("dine_in");
+    if (row.channel === "takeaway") channels.push("takeaway");
+  }
+  return channels.sort((a, b) => (a === "dine_in" ? -1 : b === "dine_in" ? 1 : 0));
 }
 
 /** One payment method a store offers on a channel, with the order totals it accepts. */
@@ -344,7 +362,7 @@ export async function loadMenuSnapshot(
     .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
   const dishIds = dishes.map((row) => row.id);
 
-  const [groups, options, photos] = dishIds.length
+  const [groups, options, photos, labels] = dishIds.length
     ? await Promise.all([
         db
           .selectFrom("customization_groups")
@@ -375,8 +393,9 @@ export async function loadMenuSnapshot(
           .where("dish_id", "in", dishIds)
           .where("is_primary", "=", true)
           .execute(),
+        loadMenuTags(db, merchantId, dishIds),
       ])
-    : [[], [], []];
+    : [[], [], [], { tags: [], byDish: new Map<string, string[]>() }];
 
   const optionIds = options.map((option) => option.id);
   const overrides = optionIds.length
@@ -460,8 +479,11 @@ export async function loadMenuSnapshot(
       available,
       modifierGroups,
       promo: badges.has(row.id) ? { name: badges.get(row.id)!.name, priceRupiah: badges.get(row.id)!.price } : undefined,
+      tagIds: labels.byDish.get(row.id) ?? [],
     });
   }
+  // Only labels on a dish this menu shows, so a filter chip never leads to an empty list.
+  const shownTagIds = new Set(menuItems.flatMap((item) => item.tagIds ?? []));
 
   return {
     id: `db:${storeId}:${channel}`,
@@ -479,6 +501,7 @@ export async function loadMenuSnapshot(
         ? [{ whenSection, suggestSections, whenCategoryId: rule.whenCategoryId, suggestCategoryIds }]
         : [];
     }),
+    tags: labels.tags.filter((tag) => shownTagIds.has(tag.id)),
   };
 }
 
@@ -496,7 +519,21 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
 
   const entry = await resolveEntry(db, merchant.id, request);
   if (!entry) return null;
-  const priceChannel = entry.channels[0] ?? "takeaway";
+  // A store with no channel on this link (an e-menu, or table QR only) is priced on a channel it really
+  // has, dine in first, so the e-menu shows the prices its guests will pay at the table.
+  const priceChannel =
+    entry.channels[0] ??
+    (
+      await db
+        .selectFrom("store_channels")
+        .select("channel")
+        .where("store_id", "=", entry.storeId)
+        .where("is_enabled", "=", true)
+        .where("channel", "in", ["dine_in", "takeaway"])
+        .orderBy("channel")
+        .executeTakeFirst()
+    )?.channel ??
+    "takeaway";
   // Prices differ per channel, so each mode the guest can switch to gets its own priced menu.
   const menuChannels: GuestChannel[] = entry.channels.length ? entry.channels : [priceChannel];
 
@@ -581,5 +618,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table, canSwitchStore: entry.canSwitchStore },
     ordering,
     needsStoreChoice: request.kind === "none" && entry.canSwitchStore,
+    staleChoice: entry.staleChoice === true,
   };
 }

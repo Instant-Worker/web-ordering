@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeftRight, Clock, Minus, PauseCircle, Plus, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowLeftRight, Clock, Minus, PauseCircle, Plus, ReceiptText, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
-import type { MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
+import type { GuestPayment, MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import type { CSSProperties } from "react";
 import { flyToCart } from "./motion";
 import { useOrder } from "./OrderProvider";
@@ -24,6 +24,24 @@ export function StoreNotice({ compact = false }: { compact?: boolean }) {
         <p>{notice.body}</p>
       </div>
     </section>
+  );
+}
+
+/**
+ * The top of checkout's payment step: paid online first, at the counter, or on the table's bill.
+ * Servana Studio's store preview renders the same component.
+ */
+export function PaymentIntro({ payment }: { payment: GuestPayment }) {
+  const { copy } = useOrder();
+  if (payment === "online") {
+    return <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>;
+  }
+  const Icon = payment === "bill" ? ReceiptText : Store;
+  return (
+    <>
+      <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
+      <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : copy.payAtCounterBody}</p></div>
+    </>
   );
 }
 

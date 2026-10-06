@@ -198,6 +198,7 @@ const id = {
     view_only: "Menu ini hanya untuk dilihat. Pesan langsung ke kasir, ya.",
     channel_unavailable: "Cara pesan ini sedang tidak tersedia. Pilih cara pesan lain.",
     table_unavailable: "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.",
+    store_unavailable: "Toko ini sudah tidak aktif. Pilih toko lain.",
     online_payment_unavailable: "Pembayaran online belum tersedia di toko ini.",
     payment_method_unavailable: "Cara bayar ini tidak bisa dipakai untuk pesanan ini. Pilih cara lain.",
     payment_unavailable: "Pembayaran belum bisa dibuka. Belum ada uang yang ditarik. Coba lagi.",
@@ -250,6 +251,12 @@ const id = {
     choose: (store: string) => `Pesan dari ${store}`,
     change: "Ganti store",
     changeLabel: (store: string) => `Store: ${store}. Ganti store`,
+  },
+  /** Dish labels the merchant wrote in Studio (#121); the label names themselves are never translated here. */
+  tags: {
+    filterLabel: "Saring menu dengan label",
+    all: "Semua",
+    results: (count: number, tag: string) => `${count} menu ${tag}`,
   },
 };
 
@@ -436,6 +443,7 @@ const en: OrderingCopy = {
     view_only: "This menu is for viewing only. Please order at the cashier.",
     channel_unavailable: "This way of ordering isn't available right now. Pick another one.",
     table_unavailable: "This table's QR code is no longer active. Ask the cashier for a new one.",
+    store_unavailable: "This store is no longer open. Pick another store.",
     online_payment_unavailable: "Online payment isn't available at this store yet.",
     payment_method_unavailable: "This way to pay can't be used for this order. Pick another one.",
     payment_unavailable: "The payment couldn't be opened. No money was taken. Try again.",
@@ -488,6 +496,11 @@ const en: OrderingCopy = {
     choose: (store) => `Order from ${store}`,
     change: "Change store",
     changeLabel: (store) => `Store: ${store}. Change store`,
+  },
+  tags: {
+    filterLabel: "Filter the menu by label",
+    all: "All",
+    results: (count, tag) => `${count} ${count === 1 ? "dish" : "dishes"}: ${tag}`,
   },
 };
 

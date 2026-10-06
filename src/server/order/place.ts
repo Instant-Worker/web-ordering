@@ -47,6 +47,7 @@ export type GuestOrderErrorCode =
   | "paused"
   | "channel_unavailable"
   | "table_unavailable"
+  | "store_unavailable"
   | "online_payment_unavailable"
   | "payment_method_unavailable"
   | "payment_unavailable"
@@ -65,6 +66,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   paused: 409,
   channel_unavailable: 409,
   table_unavailable: 409,
+  store_unavailable: 409,
   online_payment_unavailable: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
@@ -498,6 +500,10 @@ async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: Entry
   // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently drop the table.
   if (entryRequest.kind === "table" && !entry.table) {
     throw new GuestOrderError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
+  }
+  // A picked store that has since closed for good falls back too; the order must not go to another branch.
+  if (entry.staleChoice) {
+    throw new GuestOrderError("store_unavailable", "Toko ini sudah tidak aktif. Pilih toko lain.");
   }
   return entry;
 }
