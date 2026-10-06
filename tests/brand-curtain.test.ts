@@ -20,7 +20,7 @@ describe("the page transition on one brand's store list (ADR-049)", () => {
 
   it("uses the brand's uploaded mark when it has one", () => {
     const html = renderToStaticMarkup(
-      createElement(BrandScope, { look: { name: "Roti Uji", markUrl: "https://files.test/mark.webp", style: {} } }, null),
+      createElement(BrandScope, { look: { name: "Roti Uji", markUrl: "https://files.test/mark.webp", style: {} } }),
     );
     expect(html).toContain('<img src="https://files.test/mark.webp" alt=""/>');
   });

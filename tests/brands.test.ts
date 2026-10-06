@@ -23,6 +23,7 @@ const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
 const { listGuestStores } = await import("@/server/order/stores");
 const { guestBrandChoice, loadGuestBrands } = await import("@/server/order/brand-choice");
+const { receiptPreviewTarget, receiptSample } = await import("@/server/receipts/sample");
 
 describe("the Studio store-to-brand form", () => {
   const store = "4e0d0000-0000-4000-8000-000000000101";
@@ -369,6 +370,22 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
     expect(tebet.counter).toEqual(brandForDevice(bakeryBrand));
     expect(tebet.printed).toMatchObject({ merchantName: "Nostro Bakery", instagram: "nostrobakery", tagline: "Roti pagi" });
     expect((await counter("me")).brand).toEqual(brandForDevice(bakeryBrand));
+
+    // Studio's receipt editor previews a store in the brand it wears.
+    const [nostroBrands, pairing] = await Promise.all([brandModule.listBrands(db, NOSTRO), brandModule.storeBrandIds(db, NOSTRO)]);
+    const storeRows = [
+      { id: bintaro, name: "Nostro Cafe Bintaro" },
+      { id: TEBET, name: "Nostro Cafe Tebet" },
+    ];
+    const target = receiptPreviewTarget(storeRows, nostroBrands, pairing, TEBET)!;
+    expect([target.store?.name, target.brand?.name]).toEqual(["Nostro Cafe Tebet", "Nostro Bakery"]);
+    const sample = await receiptSample(db, NOSTRO, target.brand, { name: "Nostro Cafe Tebet", address: null, phone: null, footer: null }, "Budi");
+    expect(sample).toMatchObject({ merchantName: "Nostro Bakery", instagram: "nostrobakery", tagline: "Roti pagi", storeName: "Nostro Cafe Tebet" });
+    expect(receiptPreviewTarget(storeRows, nostroBrands, pairing, undefined)?.brand?.name).toBe("Nostro Cafe");
+    // A store outside the list (another merchant's, or one a limited login does not manage) is refused.
+    expect(receiptPreviewTarget(storeRows, nostroBrands, pairing, otherStore)).toBeNull();
+    // Without a store the preview shows the main brand.
+    expect(receiptPreviewTarget([], nostroBrands, pairing, undefined)).toMatchObject({ store: null, brand: { brandId: null, name: "Nostro Cafe" } });
 
     const btr = await looks(bintaro, "BTR");
     expect(btr.order.map((page) => page.name)).toEqual(["Nostro Cafe", "Nostro Cafe"]);

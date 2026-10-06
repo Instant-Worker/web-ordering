@@ -84,7 +84,7 @@ export function BrandPicker({
  * A part of the page in one brand's look: its variables, and its own route curtain so the page
  * transition shows that brand's mark rather than the layout's.
  */
-export function BrandScope({ look, children }: { look: { name: string; markUrl: string | null; style: Record<string, string> }; children: ReactNode }) {
+export function BrandScope({ look, children }: { look: { name: string; markUrl: string | null; style: Record<string, string> }; children?: ReactNode }) {
   return (
     <div style={look.style as CSSProperties}>
       <RouteCurtain name={look.name} markUrl={look.markUrl} scope="page" />
