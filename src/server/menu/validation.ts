@@ -1,5 +1,8 @@
 /** Form input rules for the Servana Studio menu. Pure functions, so they are tested without a database. */
 
+import { AA_TEXT } from "@/lib/brand/palette";
+import { buttonColors, formatRatio } from "@/lib/counter/button-color";
+
 export const NAME_MAX_LENGTH = 120;
 export const DESCRIPTION_MAX_LENGTH = 1000;
 export const CODE_MAX_LENGTH = 64;
@@ -26,6 +29,32 @@ export function parseRupiah(input: string, { allowNegative = false } = {}): Pars
   }
   if (value < 0 && !allowNegative) return fail("Harga tidak boleh negatif.");
   return ok(value === 0 ? 0 : value);
+}
+
+/** The lowest and highest price a cashier may type for an open-price dish. */
+export function parseOpenPriceRange(minInput: string, maxInput: string): Parsed<{ min: number; max: number }> {
+  if (minInput.trim() === "") return fail("Isi harga terendah.");
+  if (maxInput.trim() === "") return fail("Isi harga tertinggi.");
+  const min = parseRupiah(minInput);
+  if (!min.ok) return fail(`Harga terendah: ${min.error}`);
+  const max = parseRupiah(maxInput);
+  if (!max.ok) return fail(`Harga tertinggi: ${max.error}`);
+  if (max.value === 0) return fail("Harga tertinggi harus lebih dari 0.");
+  if (min.value > max.value) return fail("Harga terendah tidak boleh lebih besar dari harga tertinggi.");
+  return ok({ min: min.value, max: max.value });
+}
+
+/** A dish's button colour on Counter: empty for the default, else a hex colour its text can be read on. */
+export function parseCounterColor(input: string): Parsed<string | null> {
+  if (input.trim() === "") return ok(null);
+  const colors = buttonColors(input);
+  if (!colors) return fail("Warna tombol harus kode warna, misalnya #b44e2b.");
+  if (!colors.readable) {
+    return fail(
+      `Tulisan di atas warna ${colors.background} sulit dibaca (kontras ${formatRatio(colors.ratio)}, minimal ${formatRatio(AA_TEXT)}). Pilih warna yang lebih terang atau lebih gelap.`,
+    );
+  }
+  return ok(colors.background);
 }
 
 export function parseName(input: string, label = "Nama"): Parsed<string> {
