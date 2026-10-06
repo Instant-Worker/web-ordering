@@ -147,14 +147,13 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     const transport = new FixtureEsbTransport();
     expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport))).toBe("succeeded");
     expect(transport.requests[0].body).toMatchObject({
-      discount: 15_000,
+      // The dish promo is in the pizza's price; only the bill discount stays on the order.
+      items: [{ menuCode: "P01", price: 110_000 }],
+      subtotal: 115_000,
+      discount: 5_000,
       grandTotal: 110_000,
-      items: [{ menuCode: "P01", discount: 10_000 }],
       // Dish promos first, then the bill discount, however the rows were stored.
-      promotions: [
-        { name: "Pizza 10rb", amount: 10_000 },
-        { name: "Hemat 5rb", amount: 5_000 },
-      ],
+      notes: "Diskon: Pizza 10rb -Rp10.000, Hemat 5rb -Rp5.000",
     });
   });
 

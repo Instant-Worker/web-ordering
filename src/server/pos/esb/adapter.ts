@@ -53,19 +53,46 @@ const statusMap: Record<string, PosOrderStatus> = {
   CANCELLED: "cancelled",
 };
 
+/**
+ * The order note sent to ESB: the guest's note, then each discount by name and amount (summed per
+ * promotion, in the order given), so the cashier sees why the order costs less than its menu prices.
+ */
+export function esbOrderNote(order: Pick<PosOrderSubmission, "note" | "discounts">): string | null {
+  const byPromotion = new Map<string, { name: string; amount: number }>();
+  for (const d of order.discounts) {
+    const key = d.promotionId ?? `manual:${d.name}`;
+    const entry = byPromotion.get(key) ?? { name: d.name, amount: 0 };
+    entry.amount += d.amount;
+    byPromotion.set(key, entry);
+  }
+  const discounts = [...byPromotion.values()].map((d) => `${d.name} -Rp${d.amount.toLocaleString("id-ID")}`).join(", ");
+  const parts = [order.note, discounts ? `Diskon: ${discounts}` : null].filter((part): part is string => Boolean(part));
+  return parts.length ? parts.join(" | ") : null;
+}
+
 export function toEsbOrder(order: PosOrderSubmission) {
-  // ASSUMPTION: ESB takes a discount per item (`discount`) and a list of the order's promotions
-  // (`promotions`, name and amount, ours flattened to one entry per promo). Field names are placeholders
-  // until the OMS contract arrives; the totals (`discount`, `grandTotal`) already include every discount.
+  // ASSUMPTION: we know of no per-item discount field in ESB, so discounts travel only in fields this
+  // adapter already sent before promos (ADR-044). A dish promo lowers that line's `price`: each unit
+  // costs the menu price minus floor(line discount / qty). What is left over (under Rp1 per unit) and
+  // every discount on the whole order go in the order-level `discount`. So `subtotal` is the sum of the
+  // items as sent, and `subtotal - discount + otherCharges + rounding` is still `grandTotal`.
+  // Customizations in `extras` keep their own price: a dish promo never discounts them.
   const lineDiscount = new Map<string, number>();
-  const promotions = new Map<string, { name: string; amount: number }>();
   for (const d of order.discounts) {
     if (d.lineRef) lineDiscount.set(d.lineRef, (lineDiscount.get(d.lineRef) ?? 0) + d.amount);
-    const key = d.promotionId ?? `manual:${d.name}`;
-    const entry = promotions.get(key) ?? { name: d.name, amount: 0 };
-    entry.amount += d.amount;
-    promotions.set(key, entry);
   }
+  let inPrices = 0;
+  const items = order.lines.map((line) => {
+    const perUnit = Math.min(line.unitPrice, Math.floor((lineDiscount.get(line.ref) ?? 0) / line.qty));
+    inPrices += perUnit * line.qty;
+    return {
+      menuCode: line.code,
+      qty: line.qty,
+      price: line.unitPrice - perUnit,
+      notes: line.note,
+      extras: line.modifiers.map((m) => ({ menuCode: m.code, qty: m.qty, price: m.unitPrice })),
+    };
+  });
   return {
     externalOrderId: order.orderId,
     orderNo: order.orderNo,
@@ -75,18 +102,10 @@ export function toEsbOrder(order: PosOrderSubmission) {
     tableNo: order.tableCode,
     // Only the name, to call the order out. The phone a guest gives for points stays in Servana.
     customer: { name: order.customerName },
-    notes: order.note,
-    items: order.lines.map((line) => ({
-      menuCode: line.code,
-      qty: line.qty,
-      price: line.unitPrice,
-      discount: lineDiscount.get(line.ref) ?? 0,
-      notes: line.note,
-      extras: line.modifiers.map((m) => ({ menuCode: m.code, qty: m.qty, price: m.unitPrice })),
-    })),
-    subtotal: order.subtotal,
-    discount: order.discountTotal,
-    promotions: [...promotions.values()],
+    notes: esbOrderNote(order),
+    items,
+    subtotal: order.subtotal - inPrices,
+    discount: order.discountTotal - inPrices,
     otherCharges: order.chargeTotal,
     rounding: order.roundingAmount,
     grandTotal: order.grandTotal,
