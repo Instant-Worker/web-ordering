@@ -143,6 +143,29 @@ describe("previewNotes", () => {
     expect(previewNotes(guestPreview(draft, atTable))[0]).toBe("QR meja tidak bisa dipakai karena channel-nya mati. Tamu dibawa ke link toko.");
   });
 
+  it("explains why a counter-mode store has no table QR", () => {
+    const draft = kemang();
+    draft.channels.dine_in.dineInMode = "counter";
+    expect(previewNotes(guestPreview(draft, atTable))[0]).toBe(
+      "Toko ini menerima makan di tempat lewat QR di kasir, jadi tidak ada QR meja. Tamu dibawa ke link toko.",
+    );
+  });
+
+  it("warns about a combination the save path refuses instead of drawing it", () => {
+    const draft = kemang();
+    draft.channels.takeaway.paymentTiming = "open_bill";
+    const model = guestPreview(draft, { entry: "takeaway", status: "open" });
+    expect(previewNotes(model)[0]).toBe("Bawa pulang tidak bisa disimpan seperti ini: Open bill hanya untuk makan di tempat. Preview tidak menampilkan cara bayarnya.");
+    expect(render(draft, { entry: "takeaway", status: "open" }, "checkout")).not.toContain("payment-dock");
+  });
+
+  it("keeps checkout's pay mode on the phone while ordering is paused", () => {
+    const html = render(kemang(), { ...atTable, status: "paused" }, "checkout");
+    expect(html).toContain("Pilih cara bayar");
+    expect(html).toContain("Pesanan online sedang dijeda");
+    expect(html).toContain('data-disabled="true"');
+  });
+
   it("says nothing extra for an ordinary table QR", () => {
     expect(previewNotes(guestPreview(kemang(), atTable))).toEqual([]);
   });

@@ -11,8 +11,10 @@ import { defaultLocale, type Locale } from "@/lib/ordering/copy";
 import {
   applyFormToDraft,
   guestPreview,
+  sameDraft,
   type FormValues,
   type GuestPreviewModel,
+  type PreviewChannel,
   type PreviewEntry,
   type PreviewStatus,
   type StoreDraft,
@@ -56,6 +58,7 @@ const SCREENS: { value: PreviewScreen; label: string }[] = [
 ];
 
 const ENTRY_NAMES: Record<PreviewEntry, string> = { link: "link toko", table: "QR meja", takeaway: "link bawa pulang" };
+const CHANNEL_LABELS: Record<PreviewChannel, string> = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" };
 const MODE_NAMES: Record<ServiceMode, string> = { DINE_IN: "makan di tempat", TAKEAWAY: "bawa pulang" };
 
 /** A form's values as it would submit them, disabled fields included so read-only staff still get a preview. */
@@ -75,13 +78,18 @@ function formValues(form: HTMLFormElement): FormValues {
 export function previewNotes(model: GuestPreviewModel): string[] {
   const notes: string[] = [];
   if (!model.storeActive) notes.push("Toko nonaktif: tamu tidak bisa membuka toko ini dari link mana pun.");
-  if (model.resolvedEntry !== model.entry) {
+  for (const problem of model.problems) {
+    notes.push(`${CHANNEL_LABELS[problem.channel]} tidak bisa disimpan seperti ini: ${problem.message} Preview tidak menampilkan cara bayarnya.`);
+  }
+  if (model.fallback === "no_table_qr") {
+    notes.push("Toko ini menerima makan di tempat lewat QR di kasir, jadi tidak ada QR meja. Tamu dibawa ke link toko.");
+  } else if (model.fallback === "channel_off") {
     notes.push(`${ENTRY_NAMES[model.entry][0].toUpperCase()}${ENTRY_NAMES[model.entry].slice(1)} tidak bisa dipakai karena channel-nya mati. Tamu dibawa ke link toko.`);
   }
   if (model.serviceModes.length === 0) notes.push("Tidak ada channel yang bisa dipesan lewat link ini, jadi tamu hanya melihat menu.");
   else if (model.serviceModes.length > 1) notes.push(`Tamu bisa memilih ${model.serviceModes.map((mode) => MODE_NAMES[mode]).join(" atau ")} lewat tombol di bawah nama toko.`);
   if (model.minOrderAmount === null) notes.push("Minimal pesanan belum terbaca. Isi angka rupiah tanpa koma.");
-  else if (model.minOrderAmount > 0 && model.payment) {
+  else if (model.minOrderAmount > 0 && model.payment && model.ordering.mode === "order") {
     notes.push(`Pesanan di bawah ${formatIdr(model.minOrderAmount)} ditolak saat dikirim dengan pesan “Belum mencapai minimal pesanan.”`);
   }
   return notes;
@@ -278,22 +286,30 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
   const [locale, setLocale] = useState<Locale>(defaultLocale);
   const [sheet, setSheet] = useState<"closed" | "open" | "closing">("closed");
 
+  // One read per frame however many input, change and click events arrive in it.
+  const frameRef = useRef<number | null>(null);
   const readForms = useCallback(() => {
+    frameRef.current = null;
     let next = setup.draft;
     for (const form of Array.from(mainRef.current?.querySelectorAll("form") ?? [])) {
       next = applyFormToDraft(next, formValues(form), setup.inherited);
     }
-    setDraft((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+    setDraft((current) => (sameDraft(current, next) ? current : next));
   }, [setup.draft, setup.inherited]);
+
+  // A click can change a form without an input event (a setting switched back to the default).
+  const scheduleRead = useCallback(() => {
+    if (frameRef.current === null) frameRef.current = requestAnimationFrame(readForms);
+  }, [readForms]);
 
   // After a save the server sends the saved store again; read the forms as they now stand.
   useEffect(() => {
-    const frame = requestAnimationFrame(readForms);
-    return () => cancelAnimationFrame(frame);
-  }, [readForms]);
-
-  // A click can change a form without an input event (a setting switched back to the default).
-  const scheduleRead = useCallback(() => requestAnimationFrame(readForms), [readForms]);
+    scheduleRead();
+    return () => {
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    };
+  }, [scheduleRead]);
 
   const model = guestPreview(draft, { entry, status, serviceMode });
   const notes = previewNotes(model);
@@ -307,7 +323,7 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
     window.setTimeout(() => setSheet("closed"), motionDuration.base);
   }, []);
 
-  // The sheet holds focus while open, closes on Escape, and gives focus back to the button.
+  // The sheet holds focus while open, closes on Escape wherever focus is, and gives focus back to the button.
   useEffect(() => {
     if (sheet !== "open") return;
     const node = sheetRef.current;
@@ -319,6 +335,10 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
     node?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // Focus that lands outside the sheet (a click on the page behind, a script) is brought back.
+    const onFocusIn = (event: FocusEvent) => {
+      if (node && event.target instanceof Node && !node.contains(event.target)) focusables()[0]?.focus();
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -337,9 +357,11 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
         }
       }
     };
-    node?.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
-      node?.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocusIn);
       document.body.style.overflow = previousOverflow;
       opener?.focus();
     };
@@ -358,7 +380,7 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
 
   return (
     <div className="studio-preview-layout">
-      <div ref={mainRef} className="studio-preview-main" onInput={readForms} onChange={readForms} onClick={scheduleRead}>
+      <div ref={mainRef} className="studio-preview-main" onInput={scheduleRead} onChange={scheduleRead} onClick={scheduleRead}>
         <button ref={openerRef} type="button" className="admin-button studio-preview-open" aria-haspopup="dialog" onClick={() => setSheet("open")}>
           <Eye size={18} aria-hidden="true" /> Lihat preview
         </button>
@@ -384,7 +406,14 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
         </header>
         <p className="admin-muted studio-preview-lead">Berubah saat Anda mengisi, sebelum disimpan. Kotak abu-abu menggantikan dish toko.</p>
         <div className="studio-preview-controls">
-          <Segments label="Tamu datang lewat" name="preview-entry" options={ENTRIES} value={entry} onChange={setEntry} />
+          <Segments
+            label="Tamu datang lewat"
+            name="preview-entry"
+            options={ENTRIES}
+            value={entry === "table" && !model.tableQrOffered ? "link" : entry}
+            onChange={setEntry}
+            disabled={(value) => value === "table" && !model.tableQrOffered}
+          />
           <Segments label="Status toko" name="preview-status" options={STATUSES} value={status} onChange={setStatus} />
           <Segments
             label="Layar"

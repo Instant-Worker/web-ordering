@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { channelComboProblem } from "@/lib/stores/channel-rules";
 import {
   applyFormToDraft,
   guestPreview,
   initialStatus,
+  sameDraft,
   savedDraft,
   type PreviewView,
   type StoreDraft,
@@ -115,7 +117,26 @@ describe("guestPreview", () => {
     draft.channels.dine_in.dineInMode = "counter";
     draft.channels.takeaway.paymentTiming = "pay_at_counter";
     expect(guestPreview(draft, { ...onLink, serviceMode: "TAKEAWAY" })).toMatchObject({ serviceMode: "TAKEAWAY", payment: "counter" });
-    expect(guestPreview(draft, { ...atTable, serviceMode: "TAKEAWAY" })).toMatchObject({ serviceMode: "DINE_IN", payment: "online" });
+    expect(guestPreview(nostroKemang(), { ...atTable, serviceMode: "TAKEAWAY" })).toMatchObject({ serviceMode: "DINE_IN", payment: "online" });
+  });
+
+  it("offers no table QR when dine in runs on the counter QR", () => {
+    const draft = nostroKemang();
+    draft.channels.dine_in.dineInMode = "counter";
+    const model = guestPreview(draft, atTable);
+    expect(model.tableQrOffered).toBe(false);
+    expect(model.resolvedEntry).toBe("link");
+    expect(model.fallback).toBe("no_table_qr");
+    // The store link's own offer, never a table's bill.
+    expect(model.serviceModes).toEqual(["DINE_IN", "TAKEAWAY"]);
+    expect(model.payment).toBe("online");
+    expect(guestPreview(nostroKemang(), atTable)).toMatchObject({ tableQrOffered: true, fallback: null });
+  });
+
+  it("names a channel that is off as the reason a link falls back", () => {
+    const draft = nostroKemang();
+    draft.channels.dine_in.isEnabled = false;
+    expect(guestPreview(draft, atTable).fallback).toBe("channel_off");
   });
 
   it("sends a table QR to the store link when dine in is off", () => {
@@ -157,9 +178,39 @@ describe("guestPreview", () => {
   it("puts open bill orders on the table's bill at a table QR only", () => {
     const draft = nostroKemang();
     draft.channels.dine_in.paymentTiming = "open_bill";
-    expect(guestPreview(draft, atTable).payment).toBe("bill");
+    expect(guestPreview(draft, atTable)).toMatchObject({ payment: "bill", problems: [] });
+  });
+
+  it("does not draw open bill with counter dine in, which the save path refuses, and says why", () => {
+    const draft = nostroKemang();
+    draft.channels.dine_in.paymentTiming = "open_bill";
     draft.channels.dine_in.dineInMode = "counter";
-    expect(guestPreview(draft, onLink).payment).toBe("counter");
+    const model = guestPreview(draft, onLink);
+    expect(model.serviceMode).toBe("DINE_IN");
+    expect(model.payment).toBeNull();
+    expect(model.problems).toEqual([{ channel: "dine_in", message: "Open bill butuh QR meja, supaya pesanan tercatat per meja." }]);
+    // The other channel still previews.
+    expect(guestPreview(draft, { ...onLink, serviceMode: "TAKEAWAY" }).payment).toBe("online");
+  });
+
+  it("does not draw open bill on takeaway", () => {
+    const draft = nostroKemang();
+    draft.channels.takeaway.paymentTiming = "open_bill";
+    const model = guestPreview(draft, onLink);
+    expect(model.payment).toBeNull();
+    expect(model.problems).toEqual([{ channel: "takeaway", message: "Open bill hanya untuk makan di tempat." }]);
+  });
+
+  it("ignores the settings of a channel that is off", () => {
+    const draft = nostroKemang();
+    draft.channels.takeaway = { ...draft.channels.takeaway, isEnabled: false, paymentTiming: "open_bill" };
+    expect(guestPreview(draft, atTable).problems).toEqual([]);
+  });
+
+  it("keeps the pay mode while ordering is paused or the menu is view only, as the guest page does", () => {
+    expect(guestPreview(nostroKemang(), { ...atTable, status: "paused" })).toMatchObject({ block: "paused", payment: "online" });
+    const viewOnly = { ...nostroKemang(), webOrderingMode: "view_only" as const };
+    expect(guestPreview(viewOnly, atTable)).toMatchObject({ block: "view_only", payment: "online" });
   });
 
   it("carries the chosen channel's minimum order", () => {
@@ -201,6 +252,36 @@ describe("savedDraft", () => {
     const draft = savedDraft({ name: "Nostro Kemang", is_active: true }, [], "order");
     expect(draft.channels.takeaway).toEqual({ isEnabled: false, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
     expect(draft.channels.dine_in.dineInMode).toBe("table_qr");
+  });
+});
+
+describe("channelComboProblem", () => {
+  const ok = { channel: "dine_in", paymentTiming: "open_bill", dineInMode: "table_qr" };
+
+  it("accepts the combinations the store page can save", () => {
+    expect(channelComboProblem(ok)).toBeNull();
+    expect(channelComboProblem({ ...ok, paymentTiming: "pay_at_counter", dineInMode: "counter" })).toBeNull();
+    expect(channelComboProblem({ channel: "takeaway", paymentTiming: "pay_per_order", dineInMode: null })).toBeNull();
+  });
+
+  it("refuses open bill without table QRs or off dine in, and unknown values", () => {
+    expect(channelComboProblem({ ...ok, dineInMode: "counter" })).toMatch(/QR meja/);
+    expect(channelComboProblem({ channel: "takeaway", paymentTiming: "open_bill", dineInMode: null })).toMatch(/Open bill hanya/);
+    expect(channelComboProblem({ ...ok, paymentTiming: "later" })).toMatch(/Cara bayar/);
+    expect(channelComboProblem({ ...ok, dineInMode: null })).toMatch(/makan di tempat memesan/);
+    expect(channelComboProblem({ channel: "takeaway", paymentTiming: "pay_per_order", dineInMode: "counter" })).toMatch(/Mode meja/);
+  });
+});
+
+describe("sameDraft", () => {
+  it("sees a change in any field the preview shows", () => {
+    const base = nostroKemang();
+    expect(sameDraft(base, nostroKemang())).toBe(true);
+    expect(sameDraft(base, { ...base, storeName: "Nostro Senopati" })).toBe(false);
+    expect(sameDraft(base, { ...base, webOrderingMode: "view_only" })).toBe(false);
+    const changed = nostroKemang();
+    changed.channels.takeaway.minOrderAmount = null;
+    expect(sameDraft(base, changed)).toBe(false);
   });
 });
 

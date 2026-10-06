@@ -1,16 +1,17 @@
 import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
+import { channelComboProblem, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
 import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/ordering";
 
 /**
  * What a guest would see in Servana Order for a store, worked out from the Studio store page's forms
  * before they are saved. Pure, so each rule is tested without a browser. The rules follow the server:
  * `resolveEntry` and `loadOrderPage` in `src/server/order/menu.ts` (which channels a link offers and
- * how each is paid) and `orderingBlock` (the e-menu wins over a pause or closing time).
+ * how each is paid) and `orderingBlock` (the e-menu wins over a pause or closing time). Which pay mode
+ * and dine-in mode go together comes from `channel-rules`, the module the save path uses.
  */
 
 export type PreviewChannel = "dine_in" | "takeaway";
-export type PaymentTiming = "pay_per_order" | "pay_at_counter" | "open_bill";
-export type DineInMode = "table_qr" | "counter";
+export type { DineInMode, PaymentTiming };
 
 export interface ChannelDraft {
   isEnabled: boolean;
@@ -43,21 +44,29 @@ export interface GuestPreviewModel {
   storeName: string;
   storeActive: boolean;
   entry: PreviewEntry;
-  /** Where the guest lands: a table QR or takeaway link for a channel that is off opens the store link. */
+  /** Where the guest lands: a table QR or takeaway link the store does not offer opens the store link. */
   resolvedEntry: PreviewEntry;
+  /** Why the link fell back to the store link, or null when it did not. */
+  fallback: "channel_off" | "no_table_qr" | null;
+  /** Whether the store takes dine in from table QRs, so a table-QR entry can be previewed at all. */
+  tableQrOffered: boolean;
   serviceModes: ServiceMode[];
   serviceMode: ServiceMode | null;
   ordering: OrderingAvailability;
   block: OrderingBlock | null;
-  /** How the shown service mode is paid; null when guests cannot order on this link. */
+  /**
+   * How the shown service mode is paid, as the guest page carries it whether or not ordering is open
+   * (`block` says that). Null when the link has no channel, or the channel's settings would be refused.
+   */
   payment: GuestPayment | null;
   minOrderAmount: number | null;
+  /** Enabled channels whose pay mode and dine-in mode the save path refuses, with its message. */
+  problems: { channel: PreviewChannel; message: string }[];
 }
 
 /** A form's submitted values by field name; a checkbox appears only when checked. */
 export type FormValues = ReadonlyMap<string, string>;
 
-const TIMINGS: readonly PaymentTiming[] = ["pay_per_order", "pay_at_counter", "open_bill"];
 const SERVICE_MODE: Record<PreviewChannel, ServiceMode> = { dine_in: "DINE_IN", takeaway: "TAKEAWAY" };
 const CHANNEL_OF: Record<ServiceMode, PreviewChannel> = { DINE_IN: "dine_in", TAKEAWAY: "takeaway" };
 
@@ -79,11 +88,11 @@ export function applyFormToDraft(draft: StoreDraft, values: FormValues, merchant
   if (channel !== undefined) {
     if (!isChannel(channel)) return draft;
     const before = draft.channels[channel];
-    const timing = values.get("paymentTiming") as PaymentTiming | undefined;
+    const timing: string | undefined = values.get("paymentTiming");
     const mode = values.get("dineInMode");
     const next: ChannelDraft = {
       isEnabled: values.get("isEnabled") === "on",
-      paymentTiming: timing && TIMINGS.includes(timing) ? timing : before.paymentTiming,
+      paymentTiming: isPaymentTiming(timing) ? timing : before.paymentTiming,
       dineInMode: channel === "dine_in" ? (mode === "table_qr" || mode === "counter" ? mode : before.dineInMode) : null,
       minOrderAmount: readMinOrder(values.get("minOrderAmount")),
     };
@@ -106,7 +115,8 @@ export function applyFormToDraft(draft: StoreDraft, values: FormValues, merchant
 /** The channels a link offers, dine in first, as `resolveEntry` does. */
 function linkChannels(draft: StoreDraft, entry: PreviewEntry): PreviewChannel[] {
   const { dine_in: dineIn, takeaway } = draft.channels;
-  if (entry === "table") return dineIn.isEnabled ? ["dine_in"] : [];
+  // Only a store that takes dine in from table QRs hands them out; in counter mode Studio offers none.
+  if (entry === "table") return dineIn.isEnabled && dineIn.dineInMode === "table_qr" ? ["dine_in"] : [];
   if (entry === "takeaway") return takeaway.isEnabled ? ["takeaway"] : [];
   const channels: PreviewChannel[] = [];
   // Dine in at a table-QR store needs the table's QR, so the store link offers it only for counter dine in.
@@ -119,6 +129,10 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
   // A table QR or takeaway link whose channel is off opens the store link instead.
   const direct = linkChannels(draft, view.entry);
   const resolvedEntry: PreviewEntry = view.entry !== "link" && direct.length === 0 ? "link" : view.entry;
+  const { dine_in: dineIn } = draft.channels;
+  const tableQrOffered = dineIn.isEnabled && dineIn.dineInMode === "table_qr";
+  const fallback =
+    resolvedEntry === view.entry ? null : view.entry === "table" && dineIn.isEnabled && !tableQrOffered ? "no_table_qr" : "channel_off";
   const channels = resolvedEntry === view.entry ? direct : linkChannels(draft, "link");
   const serviceModes = channels.map((channel) => SERVICE_MODE[channel]);
   const serviceMode = view.serviceMode && serviceModes.includes(view.serviceMode) ? view.serviceMode : (serviceModes[0] ?? null);
@@ -130,9 +144,17 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
   };
   const block = orderingBlock(ordering);
 
-  const config = serviceMode ? draft.channels[CHANNEL_OF[serviceMode]] : null;
+  const problems = (Object.keys(draft.channels) as PreviewChannel[]).flatMap((channel) => {
+    const config = draft.channels[channel];
+    const message = config.isEnabled ? channelComboProblem({ channel, ...config }) : null;
+    return message ? [{ channel, message }] : [];
+  });
+
+  const shown = serviceMode ? CHANNEL_OF[serviceMode] : null;
+  const config = shown ? draft.channels[shown] : null;
   let payment: GuestPayment | null = null;
-  if (config && ordering.mode === "order") {
+  // A combination the save path refuses is not drawn; the problem is shown to staff instead.
+  if (config && !problems.some((problem) => problem.channel === shown)) {
     payment =
       config.paymentTiming === "pay_at_counter"
         ? "counter"
@@ -148,12 +170,15 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
     storeActive: draft.storeActive,
     entry: view.entry,
     resolvedEntry,
+    fallback,
+    tableQrOffered,
     serviceModes,
     serviceMode,
     ordering,
     block,
     payment,
     minOrderAmount: config ? config.minOrderAmount : null,
+    problems,
   };
 }
 
@@ -165,10 +190,10 @@ export function savedDraft(
 ): StoreDraft {
   const channel = (name: PreviewChannel): ChannelDraft => {
     const row = channels.find((entry) => entry.channel === name);
-    const timing = row?.paymentTiming as PaymentTiming | undefined;
+    const timing = row?.paymentTiming;
     return {
       isEnabled: row?.isEnabled ?? false,
-      paymentTiming: timing && TIMINGS.includes(timing) ? timing : "pay_per_order",
+      paymentTiming: isPaymentTiming(timing) ? timing : "pay_per_order",
       dineInMode: name === "dine_in" ? (row?.dineInMode === "counter" ? "counter" : "table_qr") : null,
       minOrderAmount: row?.minOrderAmount ?? 0,
     };
@@ -179,6 +204,19 @@ export function savedDraft(
     webOrderingMode: webOrderingMode === "view_only" ? "view_only" : "order",
     channels: { dine_in: channel("dine_in"), takeaway: channel("takeaway") },
   };
+}
+
+/** Field by field, so the preview re-renders only when a form changed something it shows. */
+export function sameDraft(a: StoreDraft, b: StoreDraft): boolean {
+  const sameChannel = (x: ChannelDraft, y: ChannelDraft) =>
+    x.isEnabled === y.isEnabled && x.paymentTiming === y.paymentTiming && x.dineInMode === y.dineInMode && x.minOrderAmount === y.minOrderAmount;
+  return (
+    a.storeName === b.storeName &&
+    a.storeActive === b.storeActive &&
+    a.webOrderingMode === b.webOrderingMode &&
+    sameChannel(a.channels.dine_in, b.channels.dine_in) &&
+    sameChannel(a.channels.takeaway, b.channels.takeaway)
+  );
 }
 
 /** The status the preview starts on: the store's state as the page computed it. */
