@@ -14,6 +14,7 @@ import type { MenuItem, MenuSnapshot } from "@/types/ordering";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
+import { DishTagList } from "./DishTags";
 import { useOrder } from "./OrderProvider";
 
 export function ItemSheet({
@@ -133,6 +134,7 @@ export function ItemSheet({
               <span className="dish-tag">{copy.limitedStock}</span>
             ) : null}
             <h2 id="item-sheet-title">{item.name}</h2>
+            <DishTagList menu={menu} menuItem={item} />
             <p>{formatIdr(item.priceRupiah)}</p>
           </header>
 

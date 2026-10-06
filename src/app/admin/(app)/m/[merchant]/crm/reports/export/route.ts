@@ -1,0 +1,52 @@
+import type { NextRequest } from "next/server";
+import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
+import { loadStoreNames } from "@/server/crm-bridge";
+import { crmDb } from "@/server/crm/db";
+import { memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay, wantsFullContact } from "@/server/crm/member-report";
+import { getDb } from "@/server/db/client";
+import { staffActor } from "@/server/telemetry/staff";
+import { trackServer } from "@/server/telemetry/posthog";
+
+// CSV of the member report or the point ledger, with the filters on screen (#99). Needs crm.read, like
+// the reports; full contact needs the permission in _lib/contact.ts, and is masked otherwise.
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ merchant: string }> }) {
+  const { merchant: slug } = await params;
+  const context = await requireCrmAccess(slug);
+  const search = request.nextUrl.searchParams;
+  const report = search.get("report");
+  if (report !== "members" && report !== "points") return new Response("Laporan tidak dikenal.", { status: 400 });
+
+  const merchantId = context.access.merchantId;
+  const fullContact = fullContactAllowed(context.access, wantsFullContact(search));
+  const stores = await loadStoreNames(getDb(), merchantId);
+  const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : "") };
+  const crm = crmDb(getDb());
+  let result: { csv: string; rows: number };
+  let filename: string;
+  if (report === "members") {
+    result = await memberReportCsv(crm, merchantId, parseMemberFilters(search), options);
+    filename = `member-${slug}-${toWibDay(new Date())}.csv`;
+  } else {
+    const filters = parsePointsFilters(search);
+    result = await pointLedgerCsv(crm, merchantId, filters, options);
+    filename = `poin-${slug}-${filters.from}-${filters.to}.csv`;
+  }
+
+  // A bulk export of personal data: record who took it and how much, never what was in it.
+  trackServer(
+    "crm.report_exported",
+    { merchant_id: merchantId, role: context.access.roleName, report, rows: result.rows, full_contact: fullContact },
+    staffActor(context),
+  );
+  return new Response(result.csv, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${filename.replace(/[^a-z0-9._-]/gi, "-")}"`,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}

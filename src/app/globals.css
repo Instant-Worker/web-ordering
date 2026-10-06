@@ -2509,6 +2509,11 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   background: #fbe9e1;
 }
 
+.store-card__state--menu {
+  color: #4a4038;
+  background: #efe9e2;
+}
+
 .store-card__chevron {
   color: var(--tenant-muted-ink);
   transition: transform var(--motion-fast) var(--ease-standard);
@@ -2755,4 +2760,77 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   .route-curtain {
     display: none;
   }
+}
+
+/* Dish labels (#121). Colours come from the fixed palette in src/lib/menu/tag-palette.ts, set inline. */
+.menu-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dish-tags {
+  margin: 4px 0 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.item-sheet__header .dish-tags {
+  margin: 0;
+}
+
+.tag-filter {
+  margin: 0 -16px 8px;
+  padding: 0 16px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tag-filter::-webkit-scrollbar {
+  display: none;
+}
+
+.tag-filter__chip {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  color: var(--tenant-ink);
+  background: var(--tenant-surface);
+  font-size: 0.8rem;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+}
+
+.tag-filter__chip[aria-pressed="true"] {
+  border-color: var(--tenant-ink);
+}
+
+.tag-filter__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.menu-results__count--tag {
+  padding: 14px 16px 0;
+}
+
+.menu-results__count--tag:empty {
+  padding: 0;
 }

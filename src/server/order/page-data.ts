@@ -19,7 +19,7 @@ export const getOrderPage = cache(async (merchantSlug: string): Promise<OrderPag
   if (!process.env.DATABASE_URL && process.env.NODE_ENV !== "production") {
     const tenant = getTenantBySlug(merchantSlug);
     const menu = tenant ? getMenuForTenant(tenant.id) : null;
-    return tenant && menu ? { tenant, menu, menus: {}, entry: { storeId: "demo", storeCode: "demo", table: null }, ordering: { mode: "order", open: true }, needsStoreChoice: false, landing: "menu" } : null;
+    return tenant && menu ? { tenant, menu, menus: {}, entry: { storeId: "demo", storeCode: "demo", table: null }, ordering: { mode: "order", open: true }, needsStoreChoice: false, landing: "menu", staleChoice: false } : null;
   }
   const request = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
   return loadOrderPage(getDb(), merchantSlug, request);
