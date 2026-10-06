@@ -54,8 +54,9 @@ echo "== commit: $(git log -1 --format='%h %s')"
 # ---------------------------------------------------------------- build arguments
 running_container() { docker ps -q --filter "name=${CONTAINER_FILTER}-" | head -1; }
 
-resolve_build_args() { # resolve_build_args <required keys> [optional keys]
-  local keys=$1 optional=${2:-} container args=""
+BUILD_ARGS=() # an array, so a value with a space or a glob stays one argument (the token is a secret)
+resolve_build_args() { # resolve_build_args <required keys> [optional keys]; appends to BUILD_ARGS
+  local keys=$1 optional=${2:-} container
   container=$(running_container)
   if [ -z "$container" ]; then
     echo "!! no running container for ${CONTAINER_FILTER}: cannot read the build arguments" >&2
@@ -69,13 +70,13 @@ resolve_build_args() { # resolve_build_args <required keys> [optional keys]
   IFS=',' read -r -a list <<< "$keys"
   for key in "${list[@]}"; do
     value=$(printf '%s\n' "$env_dump" | sed -n "s|^${key}=||p" | head -1)
-    if [ -z "$value" ]; then missing="${missing} ${key}"; else args="${args} --build-arg ${key}=${value}"; fi
+    if [ -z "$value" ]; then missing="${missing} ${key}"; else BUILD_ARGS+=(--build-arg "${key}=${value}"); fi
   done
   if [ -n "$optional" ]; then
     IFS=',' read -r -a list <<< "$optional"
     for key in "${list[@]}"; do
       value=$(printf '%s\n' "$env_dump" | sed -n "s|^${key}=||p" | head -1)
-      if [ -n "$value" ]; then args="${args} --build-arg ${key}=${value}"; fi
+      if [ -n "$value" ]; then BUILD_ARGS+=(--build-arg "${key}=${value}"); fi
     done
   fi
   if [ -n "$missing" ]; then
@@ -83,15 +84,16 @@ resolve_build_args() { # resolve_build_args <required keys> [optional keys]
     echo "!! set them on the Coolify app and redeploy before trusting an image built from here" >&2
     return 1
   fi
-  printf '%s' "$args"
 }
 
-BUILD_ARGS=""
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  BUILD_ARGS=$(resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS")
-  echo "== build args from the running container: $(printf '%s' "$BUILD_ARGS" | grep -oE -- '--build-arg [A-Z0-9_]+' | tr '\n' ' ')"
-  # shellcheck disable=SC2086
-  docker build $BUILD_ARGS -t "$IMAGE" .
+  resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS"
+  # The Sentry release is the commit. The build plugin names the uploaded release with it and bakes it
+  # into the app, so events and source maps agree (.git is not in the build context to read it from).
+  BUILD_ARGS+=(--build-arg "SENTRY_RELEASE=$(git rev-parse HEAD)")
+  # Key names only: values include the Sentry token.
+  echo "== build args: $(printf '%s\n' "${BUILD_ARGS[@]}" | sed -n 's|^\([A-Z0-9_]*\)=.*|\1|p' | tr '\n' ' ')"
+  docker build "${BUILD_ARGS[@]}" -t "$IMAGE" .
   docker push "$IMAGE"
 fi
 BUILT_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')

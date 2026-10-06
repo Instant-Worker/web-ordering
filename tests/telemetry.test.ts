@@ -1,7 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
+import { releaseOption, serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
 import { COUNTER_COMMAND_EVENTS, CRM_ACTIONS, STUDIO_ACTIONS, counterCommandEvent, serviceOf } from "@/lib/telemetry/events";
 import { FEATURE_FLAGS, resolveFlag } from "@/lib/telemetry/flags";
 import { REDACTED, scrubProperties, scrubSentryEvent, scrubText, scrubUrl } from "@/lib/telemetry/scrub";
@@ -186,6 +186,16 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
       tracesSampleRate: 0.1,
     });
     expect(sampleRate("0.25", 0.1)).toBe(0.25);
+  });
+
+  it("leaves the build's injected release in place when no release is configured", () => {
+    // @sentry/nextjs builds its defaults with the injected release, then spreads our options over them.
+    const injected = { release: "4002cbd" };
+    const unset = serverSentrySettings({ NODE_ENV: "test", NEXT_PUBLIC_SENTRY_DSN: "https://k@o.ingest.sentry.io/1" });
+    expect(unset?.release).toBeUndefined();
+    expect(releaseOption(unset?.release)).not.toHaveProperty("release");
+    expect({ ...injected, ...releaseOption(unset?.release) }.release).toBe("4002cbd");
+    expect({ ...injected, ...releaseOption(" v2 ".trim()) }.release).toBe("v2");
   });
 
   it("answers flags with their defaults when PostHog is off, and honours overrides in tests", async () => {

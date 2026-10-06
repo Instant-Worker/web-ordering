@@ -6,7 +6,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { loadPostHog } from "@/lib/telemetry/browser";
-import { SENTRY_DATA_COLLECTION, browserSentrySettings } from "@/lib/telemetry/config";
+import { SENTRY_DATA_COLLECTION, browserSentrySettings, releaseOption } from "@/lib/telemetry/config";
 import { scrubSentryEvent, scrubUrl } from "@/lib/telemetry/scrub";
 import { TUNNEL_PATH } from "@/lib/telemetry/tunnel";
 
@@ -18,7 +18,7 @@ if (sentry) {
     // Our own domain first, so ad blockers on guests' phones do not drop reports (src/app/monitoring).
     tunnel: TUNNEL_PATH,
     environment: sentry.environment,
-    release: sentry.release,
+    ...releaseOption(sentry.release),
     tracesSampleRate: sentry.tracesSampleRate,
     // No cookies, bodies, query strings or user details; scrubSentryEvent removes what slips through.
     dataCollection: SENTRY_DATA_COLLECTION,
