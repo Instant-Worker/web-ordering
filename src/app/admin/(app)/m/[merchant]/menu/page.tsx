@@ -86,7 +86,7 @@ export default async function MenuPage({
         {withoutEnglish > 0 && (
           <p className="admin-muted">
             {withoutEnglish} dari {menuDishes.length} dish belum punya nama
-            English. Tamu yang memilih EN melihat nama Indonesianya.
+            English. Tamu yang memilih EN melihat nama utamanya.
           </p>
         )}
       </header>

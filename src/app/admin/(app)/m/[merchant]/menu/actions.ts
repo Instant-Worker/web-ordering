@@ -284,6 +284,9 @@ export async function addOptionAction(slug: string, _prev: ActionState, formData
     if (existingDishId && newName.trim()) {
       throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru, jangan keduanya.");
     } else if (existingDishId) {
+      if (field(formData, "newNameEn").trim()) {
+        throw new InputError("Nama English di sini untuk pilihan baru. Untuk dish yang sudah ada, isi nama English di halaman dish itu.");
+      }
       child = { existingDishId };
     } else if (newName.trim()) {
       child = {

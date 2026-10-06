@@ -801,9 +801,9 @@ export default async function DishPage({
                 )}
               </summary>
               <p className="admin-muted">
-                Tampil untuk tamu yang memilih EN di menu. Bagian yang kosong
-                memakai teks Indonesia. Struk, kasir, dan POS tetap memakai nama
-                Indonesia.
+                Tampil untuk tamu yang memilih EN di menu. Kolom yang kosong
+                memakai Nama atau Deskripsi di atas. Struk, kasir, dan POS tetap
+                memakai Nama di atas.
               </p>
               <div className="admin-form-grid">
                 <label htmlFor="dish-name-en">Nama (English)</label>
