@@ -413,12 +413,14 @@ export interface ChannelConfig {
   paymentTiming: PaymentTiming;
   dineInMode: DineInMode | null;
   minOrderAmount: number;
+  /** The order form guests fill in at checkout on this channel (ADR-038), or null for none. */
+  formTemplateId: string | null;
 }
 
 export async function getStoreChannels(db: Db, storeId: string): Promise<ChannelConfig[]> {
   const rows = await db
     .selectFrom("store_channels")
-    .select(["channel", "is_enabled", "payment_timing", "dine_in_mode", "min_order_amount"])
+    .select(["channel", "is_enabled", "payment_timing", "dine_in_mode", "min_order_amount", "form_template_id"])
     .where("store_id", "=", storeId)
     .where("channel", "in", [...OWN_CHANNELS])
     .execute();
@@ -430,6 +432,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
       dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
       minOrderAmount: Number(row?.min_order_amount ?? 0),
+      formTemplateId: row?.form_template_id ?? null,
     };
   });
 }
@@ -459,12 +462,23 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
   checkChannel(config);
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
+    // store_channels has no merchant_id, so the template is checked against the store's merchant here.
+    if (config.formTemplateId) {
+      const template = await trx
+        .selectFrom("form_templates")
+        .select("id")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", config.formTemplateId)
+        .executeTakeFirst();
+      if (!template) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
+    }
     const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
     const values = {
       is_enabled: config.isEnabled,
       payment_timing: config.paymentTiming,
       dine_in_mode: config.dineInMode,
       min_order_amount: config.minOrderAmount,
+      form_template_id: config.formTemplateId,
     };
     await trx
       .insertInto("store_channels")

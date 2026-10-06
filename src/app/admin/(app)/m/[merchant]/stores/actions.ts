@@ -43,6 +43,14 @@ function storeId(formData: FormData): string {
   return value;
 }
 
+/** An id picked from a list on the form; empty means none. */
+function optionalId(formData: FormData, name: string, message: string): string | null {
+  const value = field(formData, name);
+  if (!value) return null;
+  if (!isUuid(value)) throw new InputError(message);
+  return value;
+}
+
 /**
  * Runs one store or settings change for the merchant in the URL: checks the permission, turns
  * validation and access errors into a message on the form, and refreshes the Studio pages.
@@ -118,6 +126,7 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
       paymentTiming: field(formData, "paymentTiming") as PaymentTiming,
       dineInMode: channel === "dine_in" ? (field(formData, "dineInMode") as DineInMode) : null,
       minOrderAmount: Number(minText),
+      formTemplateId: optionalId(formData, "formTemplateId", "Form tidak ditemukan. Muat ulang halaman."),
     });
   });
 }

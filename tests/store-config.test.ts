@@ -18,6 +18,7 @@ vi.mock("server-only", () => ({}));
 
 const config = await import("@/server/stores/config");
 const tables = await import("@/server/stores/tables");
+const forms = await import("@/server/stores/forms");
 const { StoreAccessError } = await import("@/server/stores/access");
 const { StoreConfigError } = config;
 
@@ -179,7 +180,7 @@ describe("store details", () => {
   });
 
   it("checks channel combinations", () => {
-    const ok = { channel: "dine_in" as const, isEnabled: true, paymentTiming: "open_bill" as const, dineInMode: "table_qr" as const, minOrderAmount: 0 };
+    const ok = { channel: "dine_in" as const, isEnabled: true, paymentTiming: "open_bill" as const, dineInMode: "table_qr" as const, minOrderAmount: 0, formTemplateId: null };
     expect(() => config.checkChannel(ok)).not.toThrow();
     expect(() => config.checkChannel({ ...ok, dineInMode: "counter" })).toThrow(/QR meja/);
     expect(() => config.checkChannel({ ...ok, channel: "takeaway", dineInMode: null })).toThrow(/Open bill/);
@@ -356,8 +357,8 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
 
   it("saves channels", async () => {
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0 },
-      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 },
+      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0, formTemplateId: null },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0, formTemplateId: null },
     ]);
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "dine_in",
@@ -365,6 +366,7 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       paymentTiming: "open_bill",
       dineInMode: "table_qr",
       minOrderAmount: 0,
+      formTemplateId: null,
     });
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "takeaway",
@@ -372,13 +374,14 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       paymentTiming: "pay_at_counter",
       dineInMode: null,
       minOrderAmount: 25000,
+      formTemplateId: null,
     });
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
-      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000 },
+      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0, formTemplateId: null },
+      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000, formTemplateId: null },
     ]);
     await expect(
-      config.saveStoreChannel(db, limited, mainStore, { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 }),
+      config.saveStoreChannel(db, limited, mainStore, { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0, formTemplateId: null }),
     ).rejects.toThrow(StoreAccessError);
   });
 
@@ -432,5 +435,75 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     await expect(tables.rotateTableQr(db, other, first.id)).rejects.toThrow(/tidak ditemukan/);
     expect(() => tables.parseTableInput({ code: "", area: "", capacity: "", isActive: true })).toThrow();
     expect(() => tables.parseTableInput({ code: "1", area: "", capacity: "0", isActive: true })).toThrow(/Kapasitas/);
+  });
+
+  // Order forms and modes (ADR-038), with Nostro's room-service form for its hospital store.
+  const roomForm = [
+    { id: "room", label: "Nomor kamar", labelEn: "Room number", type: "number", required: true },
+    { id: "bed", label: "Nomor bed", labelEn: "Bed number", type: "text", required: false },
+  ];
+  const takeawayWith = (formTemplateId: string | null) => ({
+    channel: "takeaway" as const,
+    isEnabled: true,
+    paymentTiming: "pay_at_counter" as const,
+    dineInMode: null,
+    minOrderAmount: 0,
+    formTemplateId,
+  });
+
+  it("saves order form templates for the merchant and keeps them apart from another merchant's", async () => {
+    const id = await forms.saveFormTemplate(db, owner, { id: null, name: "Room Service", fields: roomForm });
+    expect(await auditCount("form_templates")).toBe(1);
+    await expect(forms.saveFormTemplate(db, owner, { id: null, name: "room service", fields: roomForm })).rejects.toThrow(/sudah dipakai/);
+    await expect(forms.saveFormTemplate(db, owner, { id: null, name: "Kosong", fields: [] })).rejects.toThrow(StoreConfigError);
+    // Staff limited to one store cannot change a form every store shares.
+    await expect(forms.saveFormTemplate(db, limited, { id: null, name: "Kamar", fields: roomForm })).rejects.toThrow(/toko tertentu/);
+
+    // The other merchant can use the same name, and cannot see, edit, delete or load Nostro's form.
+    const theirs = await forms.saveFormTemplate(db, other, { id: null, name: "Room Service", fields: roomForm.slice(0, 1) });
+    expect((await forms.listFormTemplates(db, other.merchantId)).map((t) => t.id)).toEqual([theirs]);
+    await expect(forms.saveFormTemplate(db, other, { id, name: "Diambil", fields: roomForm })).rejects.toThrow(/tidak ditemukan/);
+    await expect(forms.deleteFormTemplate(db, other, id)).rejects.toThrow(/tidak ditemukan/);
+    expect(await forms.loadFormFields(db, other.merchantId, id)).toBeNull();
+    expect((await forms.loadFormFields(db, owner.merchantId, id))?.map((f) => f.label)).toEqual(["Nomor kamar", "Nomor bed"]);
+
+    await forms.saveFormTemplate(db, owner, { id, name: "Room Service", fields: [...roomForm].reverse() });
+    expect((await forms.loadFormFields(db, owner.merchantId, id))?.map((f) => f.id)).toEqual(["bed", "room"]);
+  });
+
+  it("attaches a form to a store's channel, refusing another merchant's form, and keeps an attached form from being deleted", async () => {
+    const [mine] = await forms.listFormTemplates(db, owner.merchantId);
+    const [theirs] = await forms.listFormTemplates(db, other.merchantId);
+    await config.saveStoreChannel(db, owner, mainStore, takeawayWith(mine.id));
+    expect((await config.getStoreChannels(db, mainStore)).find((c) => c.channel === "takeaway")?.formTemplateId).toBe(mine.id);
+    await expect(config.saveStoreChannel(db, owner, mainStore, takeawayWith(theirs.id))).rejects.toThrow(/Form tidak ditemukan/);
+    expect((await forms.listFormTemplates(db, owner.merchantId))[0].usedBy).toEqual(["Tebet · Bawa pulang"]);
+    await expect(forms.deleteFormTemplate(db, owner, mine.id)).rejects.toThrow(/masih dipakai di Tebet · Bawa pulang/);
+    await config.saveStoreChannel(db, owner, mainStore, takeawayWith(null));
+  });
+
+  it("creates order modes on a base channel, scoped to the merchant and the staff's stores", async () => {
+    const [mine] = await forms.listFormTemplates(db, owner.merchantId);
+    const [theirs] = await forms.listFormTemplates(db, other.merchantId);
+    const input = { id: null, name: " Room  Service ", baseChannel: "takeaway", formTemplateId: mine.id, isEnabled: true };
+    const modeId = await forms.saveOrderMode(db, owner, mainStore, input);
+    expect(await forms.listOrderModes(db, owner.merchantId, mainStore)).toEqual([
+      { id: modeId, name: "Room Service", baseChannel: "takeaway", formTemplateId: mine.id, isEnabled: true },
+    ]);
+    await expect(forms.saveOrderMode(db, owner, mainStore, input)).rejects.toThrow(/sudah dipakai/);
+    await expect(forms.saveOrderMode(db, owner, mainStore, { ...input, name: "Antar", baseChannel: "delivery" })).rejects.toThrow(/dasar mode/);
+    await expect(forms.saveOrderMode(db, owner, mainStore, { ...input, name: "Antar", formTemplateId: theirs.id })).rejects.toThrow(/Form tidak ditemukan/);
+    await expect(forms.saveOrderMode(db, limited, mainStore, { ...input, name: "Antar" })).rejects.toThrow(StoreAccessError);
+    await expect(forms.saveOrderMode(db, other, mainStore, { ...input, name: "Antar", formTemplateId: theirs.id })).rejects.toThrow(StoreAccessError);
+    expect(await forms.listOrderModes(db, other.merchantId, mainStore)).toEqual([]);
+    await expect(forms.deleteFormTemplate(db, owner, mine.id)).rejects.toThrow(/Tebet · Room Service/);
+
+    await forms.saveOrderMode(db, owner, mainStore, { ...input, id: modeId, name: "Room Service", isEnabled: false });
+    expect((await forms.listOrderModes(db, owner.merchantId, mainStore))[0].isEnabled).toBe(false);
+    await expect(forms.deleteOrderMode(db, other, mainStore, modeId)).rejects.toThrow(StoreAccessError);
+    await forms.deleteOrderMode(db, owner, mainStore, modeId);
+    expect(await forms.listOrderModes(db, owner.merchantId, mainStore)).toEqual([]);
+    await forms.deleteFormTemplate(db, owner, mine.id);
+    expect(await forms.listFormTemplates(db, owner.merchantId)).toEqual([]);
   });
 });
