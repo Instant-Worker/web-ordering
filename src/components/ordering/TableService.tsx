@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, BellRing, ChevronRight, ReceiptText, X } from "lucide-react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { formatIdr } from "@/lib/ordering/cart";
@@ -211,7 +212,9 @@ function ConfirmSheet({
     };
   }, []);
 
-  return (
+  // Outside the panel, which animates in with a transform and would pin a fixed sheet to itself; still
+  // inside the merchant's canvas, which carries the brand colours.
+  return createPortal(
     <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onClick={(event) => event.target === event.currentTarget && close()}>
       <div
         className={closing ? "confirm-sheet confirm-sheet--closing" : "confirm-sheet"}
@@ -237,7 +240,8 @@ function ConfirmSheet({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.querySelector(".tenant-canvas") ?? document.body,
   );
 }
 
