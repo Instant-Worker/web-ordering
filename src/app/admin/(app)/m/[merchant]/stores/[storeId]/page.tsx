@@ -5,6 +5,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { formatIdr } from "@/lib/ordering/cart";
+import { GUEST_MESSAGE_MAX } from "@/lib/stores/guest-message";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -228,6 +229,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
                   : "Pesanan tamu dijeda sampai dibuka lagi."
                 : "Hentikan pesanan online sementara saat dapur penuh atau bahan habis. Menu tetap bisa dilihat."}
             </p>
+            {paused && settings.pauseMessage && <p className="admin-muted">Pesan untuk tamu: {settings.pauseMessage}</p>}
           </div>
         </header>
         {canWrite && (
@@ -251,6 +253,10 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
                     </label>
                   ))}
                 </div>
+                <label className="studio-pause-message">
+                  Pesan untuk tamu (opsional)
+                  <input name="message" maxLength={GUEST_MESSAGE_MAX} placeholder="Dapur sedang penuh, coba lagi 30 menit lagi" />
+                </label>
                 <SubmitButton variant="quiet">Jeda sekarang</SubmitButton>
               </>
             )}
@@ -300,7 +306,8 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
               <li key={closure.date}>
                 <span>
                   <strong>{formatDate(closure.date)}</strong>
-                  {closure.reason && <span className="admin-muted"> · {closure.reason}</span>}
+                  {closure.reason && <span className="admin-muted"> · Catatan staf: {closure.reason}</span>}
+                  {closure.guestMessage && <span className="admin-muted"> · Untuk tamu: {closure.guestMessage}</span>}
                 </span>
                 {canWrite && (
                   <ActionForm action={removeClosureAction.bind(null, slug)} className="studio-inline-form" announceSaved={false}>
@@ -324,8 +331,12 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
               <input type="date" name="date" min={today} required />
             </label>
             <label>
-              Alasan (opsional)
+              Alasan (opsional, hanya untuk staf)
               <input name="reason" maxLength={120} placeholder="Idul Fitri" />
+            </label>
+            <label>
+              Pesan untuk tamu (opsional)
+              <input name="message" maxLength={GUEST_MESSAGE_MAX} placeholder="Selamat Idul Fitri, kami buka lagi besok" />
             </label>
             <div className="studio-form-actions">
               <SubmitButton>Tandai tutup</SubmitButton>
