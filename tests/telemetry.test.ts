@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { releaseOption, serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
 import { COUNTER_COMMAND_EVENTS, CRM_ACTIONS, STUDIO_ACTIONS, counterCommandEvent, serviceOf } from "@/lib/telemetry/events";
 import { FEATURE_FLAGS, resolveFlag } from "@/lib/telemetry/flags";
-import { handleSourceMapUploadError, isRefusedBySentry } from "@/lib/telemetry/source-map-upload";
+import { handleSourceMapUploadError, isTransientSentryError } from "@/lib/telemetry/source-map-upload";
 import { REDACTED, scrubProperties, scrubSentryEvent, scrubText, scrubUrl } from "@/lib/telemetry/scrub";
 import { COMMANDS } from "@/server/counter/commands";
 import { commandDetails } from "@/server/telemetry/counter";
@@ -199,29 +199,40 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
     expect({ ...injected, ...releaseOption(" v2 ".trim()) }.release).toBe("v2");
   });
 
-  it("fails the build on a rejected Sentry token but only warns when Sentry is unreachable", () => {
+  it("fails the build when Sentry refuses the upload but only warns when Sentry is unreachable", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const rejected = new Error("Failed to create release: 401 Unauthorized");
-    expect(isRefusedBySentry(rejected)).toBe(true);
-    expect(() => handleSourceMapUploadError(rejected)).toThrow(rejected);
-    expect(isRefusedBySentry(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(true);
-    // A token that authenticates but may not create the release, or is rejected on the upload call only.
-    expect(isRefusedBySentry(new Error("Failed to create release: 400 Bad Request"))).toBe(true);
-    expect(isRefusedBySentry(Object.assign(new Error("Unprocessable"), { statusCode: 422 }))).toBe(true);
-    expect(isRefusedBySentry(new Error("Failed to upload source maps: 403 Forbidden"))).toBe(true);
-    for (const outage of [
+    for (const refused of [
+      new Error("Failed to create release: 401 Unauthorized"),
+      Object.assign(new Error("forbidden"), { status: 403 }),
+      // A status given as a string, as some fetch wrappers do.
+      Object.assign(new Error("forbidden"), { status: "403" }),
+      // A token that authenticates but may not create the release, or is refused on the upload only.
+      new Error("Failed to create release: 400 Bad Request"),
+      Object.assign(new Error("Unprocessable"), { statusCode: 422 }),
+      new Error("Failed to upload source maps: 403 Forbidden"),
+      // Not an outage either: the SDK's own fail-hard cases stay fatal with a handler installed.
+      new Error("Options were not set correctly. See output above for more details."),
+      new Error("Failed to delete source maps: EACCES"),
+    ]) {
+      expect(isTransientSentryError(refused)).toBe(false);
+      expect(() => handleSourceMapUploadError(refused)).toThrow(refused);
+    }
+    const outages = [
       new Error("Failed to create release: Network error"),
+      new Error("fetch failed"),
+      // A port after a colon is not a status.
+      new Error("connect ECONNREFUSED o1.ingest.de.sentry.io:443"),
+      new Error("getaddrinfo EAI_AGAIN sentry.io:443"),
       Object.assign(new Error("Bad Gateway"), { status: 502 }),
       Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
       new Error("Failed to upload source maps: 408 Request Timeout"),
       new Error("Failed to create release: 503 Service Unavailable"),
-      // A status wins over digits in the text.
-      Object.assign(new Error("upload 4010 chunks"), { status: 500 }),
-    ]) {
-      expect(isRefusedBySentry(outage)).toBe(false);
+    ];
+    for (const outage of outages) {
+      expect(isTransientSentryError(outage)).toBe(true);
       expect(() => handleSourceMapUploadError(outage)).not.toThrow();
     }
-    expect(warn).toHaveBeenCalledTimes(6);
+    expect(warn).toHaveBeenCalledTimes(outages.length);
     warn.mockRestore();
   });
 
