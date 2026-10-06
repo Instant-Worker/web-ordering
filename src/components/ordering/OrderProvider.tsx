@@ -14,6 +14,7 @@ import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
+import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
 import { setTelemetryContext, track } from "@/lib/telemetry/browser";
 import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
@@ -302,15 +303,18 @@ export function OrderProvider({
 
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
+  // Pages see the menu and the cart in the guest's language; ids and prices are the same in both.
+  const shownMenu = useMemo(() => localizeMenu(menu, locale), [menu, locale]);
+  const shownCart = useMemo(() => ({ ...cart, lines: localizeCartLines(cart.lines, shownMenu) }), [cart, shownMenu]);
 
   const value = useMemo(
     () => ({
-      tenant, menu, entry, orderingBlock: block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu: shownMenu, entry, orderingBlock: block, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
     }),
-    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
+    [tenant, shownMenu, entry, block, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;

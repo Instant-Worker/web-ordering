@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
+import { localizeOrderItems } from "@/lib/ordering/menu-locale";
 import type { PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
 import { useOrder } from "./OrderProvider";
@@ -17,7 +18,7 @@ const POLL_MS = 10_000;
 
 /** A real order: its number for the cashier, and its status, refreshed while the guest waits. */
 export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
-  const { clearPlacedOrder, tenant, copy } = useOrder();
+  const { clearPlacedOrder, tenant, copy, locale } = useOrder();
   const router = useMotionRouter();
   const [order, setOrder] = useState(initial);
 
@@ -48,7 +49,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
-          {order.items.map((item, index) => (
+          {localizeOrderItems(order.items, locale).map((item, index) => (
             <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>

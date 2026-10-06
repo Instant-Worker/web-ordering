@@ -77,15 +77,22 @@ export interface OrderingAvailability {
   reason?: "closed_day" | "outside_hours" | "paused";
 }
 
+/*
+ * Menu text comes in Indonesian (`name`, `description`), the canonical text that orders, receipts and
+ * the POS keep, and optionally in English (`nameEn`, `descriptionEn`, ADR-042). The guest page picks
+ * one per field with `localizeMenu` in `src/lib/ordering/menu-locale.ts`.
+ */
 export interface ModifierOption {
   id: string;
   name: string;
+  nameEn?: string;
   priceDeltaRupiah: number;
 }
 
 export interface ModifierGroup {
   id: string;
   name: string;
+  nameEn?: string;
   helperText: string;
   minSelections: number;
   maxSelections: number;
@@ -99,7 +106,9 @@ export interface MenuItem {
   /** Top-level menu section, such as "Foods" or "Cold Drinks". */
   section: string;
   name: string;
+  nameEn?: string;
   description?: string;
+  descriptionEn?: string;
   priceRupiah: number;
   artworkTone: "terracotta" | "gold" | "sage" | "plum";
   imageSrc: string;
@@ -117,6 +126,7 @@ export interface MenuItem {
 export interface MenuCategory {
   id: string;
   name: string;
+  nameEn?: string;
   section?: string;
 }
 
@@ -193,10 +203,24 @@ export interface PlacedOrder {
   roundingAmount: number;
   grandTotal: number;
   charges: { name: string; amount: number; isInclusive: boolean }[];
-  items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
+  items: PlacedOrderItem[];
   placedAt: string;
   /** The newest online payment of an order paid online first; null for counter and open-bill orders. */
   payment: OrderPayment | null;
+}
+
+/** One dish of a placed order, named as the order saved it (Indonesian). */
+export interface PlacedOrderItem {
+  name: string;
+  qty: number;
+  lineTotal: number;
+  options: string[];
+  note: string | null;
+  /**
+   * The same names in English, each falling back to the saved name, for a guest on EN; null when
+   * nothing in the line has English. Display only: the order keeps the saved names.
+   */
+  en?: { name: string; options: string[] } | null;
 }
 
 /** An online payment as the guest's browser sees it: enough to open the payment page, nothing secret. */
