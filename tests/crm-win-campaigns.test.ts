@@ -393,4 +393,65 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
       expect(await getWinDraw(crm, menu.merchantId, randomUUID())).toBeNull();
     });
   });
+
+  describe("the status page's bridge reads the order itself", () => {
+    let seq = 0;
+    // An order row as Servana Order saves it; "paid" here is what the payment code wrote, not a browser's word.
+    const placeOrder = async (m: Menu, patch: { status?: string; payment_status?: string; customer_phone?: string | null } = {}) => {
+      seq += 1;
+      const dish = m.dishes["Rice Bowl Beef Teriyaki"];
+      const order = await db
+        .insertInto("orders")
+        .values({
+          merchant_id: m.merchantId,
+          store_id: m.storeIds[0],
+          source: "web",
+          channel: "takeaway",
+          business_date: "2026-10-06",
+          order_no: `W-${String(seq).padStart(4, "0")}`,
+          status: patch.status ?? "placed",
+          payment_status: patch.payment_status ?? "paid",
+          customer_phone: patch.customer_phone === undefined ? "+6281270009999" : patch.customer_phone,
+          subtotal: dish.price,
+          grand_total: dish.price,
+          rounding_mode: "none",
+          placed_at: new Date(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto("order_items")
+        .values({ order_id: order.id, dish_id: dish.id, name_snapshot: "Rice Bowl Beef Teriyaki", unit_price: dish.price, qty: 1, line_total: dish.price })
+        .execute();
+      return order.id;
+    };
+
+    it("offers, draws and then shows the draw for a paid order, and nothing for an unpaid one or another merchant", async () => {
+      const { guestClaim, guestDraw, guestWinState } = await import("@/server/crm-bridge/win-campaign");
+      const now = Date.now();
+      await create({ name: "Gosok & Menang", kind: "scratch", startsAt: new Date(now - 3_600_000), endsAt: new Date(now + 86_400_000) });
+      const id = await placeOrder(menu);
+      const before = await guestWinState(db, menu.merchantId, id);
+      // Before playing, the page gets the offer and no result.
+      expect(before).toEqual({ offer: { campaignName: "Gosok & Menang", kind: "scratch", prize: { type: "points", points: 40 } }, draw: null });
+      expect(JSON.stringify(before)).not.toMatch(/outcome|won|lost/);
+      const drawn = await guestDraw(db, menu.merchantId, id);
+      expect(drawn).toMatchObject({ outcome: "won", prizeStatus: "awarded" });
+      expect(await guestWinState(db, menu.merchantId, id)).toEqual({ offer: null, draw: drawn });
+      expect(await guestDraw(db, menu.merchantId, id)).toEqual(drawn);
+
+      expect(await guestWinState(db, other.merchantId, id)).toBeNull();
+      expect(await guestDraw(db, other.merchantId, id)).toBeUndefined();
+      expect(await guestClaim(db, other.merchantId, id, "081270009998")).toBeUndefined();
+
+      const unpaid = await placeOrder(menu, { status: "pending_payment", payment_status: "pending" });
+      expect(await guestWinState(db, menu.merchantId, unpaid)).toEqual({ offer: null, draw: null });
+      expect(await guestDraw(db, menu.merchantId, unpaid)).toBeNull();
+      const atCounter = await placeOrder(menu, { payment_status: "pay_at_counter" });
+      expect(await guestDraw(db, menu.merchantId, atCounter)).toBeNull();
+      // The cashier takes the payment: the same order may now play.
+      await db.updateTable("orders").set({ payment_status: "paid" }).where("id", "=", atCounter).execute();
+      expect(await guestDraw(db, menu.merchantId, atCounter)).toMatchObject({ outcome: "won" });
+    });
+  });
 });

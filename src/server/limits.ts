@@ -12,7 +12,8 @@ export type RateKind =
   | "guest_quote_ip"
   | "payment_check_ip"
   | "payment_notification_ip"
-  | "payment_notification_order";
+  | "payment_notification_order"
+  | "win_campaign_ip";
 
 export interface RateRule {
   limit: number;
@@ -51,6 +52,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above
   // a busy lunch rush.
   if (kind === "guest_order_store") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // Draws and prize claims from status pages: each order plays once, so this only stops a flood from one address.
+  if (kind === "win_campaign_ip") return { limit: 600, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 
