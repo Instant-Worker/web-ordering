@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CirclePause, CirclePlay } from "lucide-react";
+import { autoAdvancing, carouselLive } from "@/lib/banners/carousel";
 import { resolveBannerTarget } from "@/lib/banners/link";
 import { prefersReducedMotion } from "@/lib/motion";
 import type { GuestBanner, MenuItem, MenuSnapshot } from "@/types/ordering";
@@ -36,8 +37,8 @@ interface Props {
 
 /**
  * The store's running promo banners at the top of the menu. Guests swipe the scroll-snapped track or
- * pick a dot; it moves on by itself only while nobody is pointing at it, focused in it or asking for
- * less motion, and the guest can pause it. A banner linked to a dish or category on this menu opens it.
+ * pick a dot; it moves on by itself only while nobody is pointing at it, touching it, focused in it or
+ * asking for less motion, and the guest can pause it. A banner linked to a dish or category on this menu opens it.
  */
 export function BannerCarousel({ banners, menu, categoryIds, onOpenDish, onOpenCategory }: Props) {
   const { copy } = useOrder();
@@ -46,9 +47,12 @@ export function BannerCarousel({ banners, menu, categoryIds, onOpenDish, onOpenC
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [touching, setTouching] = useState(false);
   const reducedMotion = useReducedMotion();
   const count = banners.length;
   const rotates = count > 1 && !reducedMotion;
+  // One value drives both the timer and the live region, so they cannot disagree.
+  const advancing = autoAdvancing(count, reducedMotion, { paused, hovered, focused, touching });
 
   const goTo = useCallback((next: number) => {
     const track = trackRef.current;
@@ -57,10 +61,10 @@ export function BannerCarousel({ banners, menu, categoryIds, onOpenDish, onOpenC
   }, []);
 
   useEffect(() => {
-    if (!rotates || paused || hovered || focused) return;
+    if (!advancing) return;
     const timer = window.setTimeout(() => goTo((index + 1) % count), DWELL_MS);
     return () => window.clearTimeout(timer);
-  }, [rotates, paused, hovered, focused, index, count, goTo]);
+  }, [advancing, index, count, goTo]);
 
   if (!count) return null;
 
@@ -71,6 +75,14 @@ export function BannerCarousel({ banners, menu, categoryIds, onOpenDish, onOpenC
       aria-label={copy.bannersLabel}
       onPointerEnter={(event) => event.pointerType === "mouse" && setHovered(true)}
       onPointerLeave={(event) => event.pointerType === "mouse" && setHovered(false)}
+      // A finger holds the slide for the whole swipe. Touch events keep firing once the browser takes the
+      // gesture over as a scroll (which cancels the pointer), so they set and clear the hold for touch.
+      onTouchStart={() => setTouching(true)}
+      onTouchEnd={() => setTouching(false)}
+      onTouchCancel={() => setTouching(false)}
+      onPointerDown={(event) => event.pointerType === "pen" && setTouching(true)}
+      onPointerUp={(event) => event.pointerType === "pen" && setTouching(false)}
+      onPointerCancel={(event) => event.pointerType === "pen" && setTouching(false)}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
@@ -80,7 +92,7 @@ export function BannerCarousel({ banners, menu, categoryIds, onOpenDish, onOpenC
         className="banner-carousel__track"
         ref={trackRef}
         // Announce a slide change only when the guest made it, not every few seconds.
-        aria-live={rotates && !paused ? "off" : "polite"}
+        aria-live={carouselLive(advancing)}
         onScroll={(event) => {
           const track = event.currentTarget;
           const next = Math.round(track.scrollLeft / Math.max(track.clientWidth, 1));

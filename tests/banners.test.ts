@@ -3,6 +3,7 @@ import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { autoAdvancing, carouselLive } from "@/lib/banners/carousel";
 import { describeBannerLink, resolveBannerTarget } from "@/lib/banners/link";
 import {
   bannerFilters,
@@ -95,6 +96,35 @@ describe("Studio list filters", () => {
     expect(describeSchedule(banner, now, ["Asia/Makassar"])).toBe("Tampil sekarang, tanpa tanggal selesai.");
     expect(describeSchedule(banner, now, ["Asia/Jakarta", "Asia/Makassar"])).toBe("Tampil sekarang di toko WITA, belum atau tidak lagi di toko WIB.");
     expect(describeSchedule({ ...banner, isActive: false }, now, ["Asia/Makassar"])).toBe("Nonaktif: tamu tidak melihat banner ini.");
+  });
+});
+
+describe("guest carousel auto-advance", () => {
+  const free = { paused: false, hovered: false, focused: false, touching: false };
+
+  it("moves on only with several slides, motion allowed and nothing holding it", () => {
+    expect(autoAdvancing(3, false, free)).toBe(true);
+    expect(autoAdvancing(1, false, free)).toBe(false);
+    expect(autoAdvancing(3, true, free)).toBe(false);
+    for (const hold of ["paused", "hovered", "focused", "touching"] as const) {
+      expect(autoAdvancing(3, false, { ...free, [hold]: true }), hold).toBe(false);
+    }
+  });
+
+  it("announces slides exactly when the timer is not turning them", () => {
+    expect(carouselLive(autoAdvancing(3, false, free))).toBe("off");
+    // A mouse over it stops the timer, so a change the guest makes is announced.
+    expect(carouselLive(autoAdvancing(3, false, { ...free, hovered: true }))).toBe("polite");
+    expect(carouselLive(autoAdvancing(3, false, { ...free, touching: true }))).toBe("polite");
+  });
+
+  it("drives the timer and aria-live from the one value, and holds on touch", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const source = await readFile(path.join(process.cwd(), "src/components/ordering/BannerCarousel.tsx"), "utf8");
+    expect(source).toContain("if (!advancing) return;");
+    expect(source).toContain("aria-live={carouselLive(advancing)}");
+    expect(source).toMatch(/onTouchStart=\{\(\) => setTouching\(true\)\}/);
+    expect(source).toMatch(/onTouchEnd=\{\(\) => setTouching\(false\)\}/);
   });
 });
 
