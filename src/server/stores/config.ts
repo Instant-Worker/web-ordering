@@ -353,7 +353,8 @@ export async function saveStoreSettings(
   });
 }
 
-async function writeStoreSettings(
+/** Writes a store's settings row and bumps its version, which Servana Counter reads to resync. */
+export async function writeStoreSettings(
   trx: Transaction<DB>,
   actor: Actor,
   storeId: string,
