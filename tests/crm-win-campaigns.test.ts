@@ -1,0 +1,373 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+import type { DB } from "@/server/db/types";
+import { crmDb, toInt, type CrmDb } from "@/server/crm/db";
+import { CrmError } from "@/server/crm/errors";
+import { saveProgram, ensureProgram } from "@/server/crm/program";
+import { saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
+import {
+  bpToPercentText,
+  chancePercentToBp,
+  claimWinPrize,
+  drawForOrder,
+  findWinOffer,
+  getWinDraw,
+  listWinCampaigns,
+  rollWins,
+  saveWinCampaign,
+  validateWinCampaign,
+  type KnownWinIds,
+  type WinCampaignInput,
+} from "@/server/crm/win-campaigns";
+import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
+
+vi.mock("server-only", () => ({}));
+
+const T0 = new Date("2026-10-06T04:00:00Z"); // 11:00 WIB
+const win = () => 0; // a roll of 0 wins at any chance
+const lose = () => 9_999; // loses below 100%
+
+describe("chance and its input", () => {
+  it("reads a percentage typed by staff as basis points, without floating point", () => {
+    expect(chancePercentToBp("25")).toBe(2_500);
+    expect(chancePercentToBp("12,5")).toBe(1_250);
+    expect(chancePercentToBp("0.01")).toBe(1);
+    expect(chancePercentToBp("100 %")).toBe(10_000);
+    expect(chancePercentToBp("0")).toBeNull();
+    expect(chancePercentToBp("100,01")).toBeNull();
+    expect(chancePercentToBp("1,234")).toBeNull();
+    expect(chancePercentToBp("lima")).toBeNull();
+    expect(bpToPercentText(1_250)).toBe("12,5");
+    expect(bpToPercentText(2_500)).toBe("25");
+    expect(bpToPercentText(1)).toBe("0,01");
+  });
+
+  it("wins when the roll lands under the chance, and refuses a roll outside the range", () => {
+    expect(rollWins(2_500, () => 2_499)).toBe(true);
+    expect(rollWins(2_500, () => 2_500)).toBe(false);
+    expect(rollWins(10_000, () => 9_999)).toBe(true);
+    expect(rollWins(1, () => 0)).toBe(true);
+    expect(() => rollWins(2_500, () => 10_000)).toThrow();
+    expect(() => rollWins(2_500, () => 0.5)).toThrow();
+  });
+
+  it("uses crypto randomness by default: a 50% chance wins some and loses some", () => {
+    const results = new Set(Array.from({ length: 200 }, () => rollWins(5_000)));
+    expect(results).toEqual(new Set([true, false]));
+  });
+});
+
+describe("campaign rules", () => {
+  const base: WinCampaignInput = {
+    name: "Gosok & Menang Oktober",
+    kind: "scratch",
+    startsAt: new Date("2026-10-01T00:00:00+07:00"),
+    endsAt: new Date("2026-10-31T23:59:59+07:00"),
+    storeIds: null,
+    conditionType: "min_spend",
+    minSpend: 75_000,
+    conditionDishId: null,
+    prizeType: "points",
+    voucherProgramId: null,
+    prizePoints: 50,
+    quotaTotal: 100,
+    winChanceBp: 2_500,
+    isActive: true,
+  };
+  const refuse = (patch: Partial<WinCampaignInput>, message: RegExp) => expect(() => validateWinCampaign({ ...base, ...patch })).toThrow(message);
+
+  it("accepts a complete campaign and refuses each missing or bad part", () => {
+    expect(() => validateWinCampaign(base)).not.toThrow();
+    refuse({ name: " " }, /Nama kampanye/);
+    refuse({ kind: "spin" as never }, /jenis kampanye/);
+    refuse({ endsAt: base.startsAt }, /setelah tanggal mulai/);
+    refuse({ minSpend: 0 }, /lebih dari Rp0/);
+    refuse({ conditionType: "dish", conditionDishId: null }, /menu yang harus dipesan/);
+    refuse({ prizeType: "voucher", voucherProgramId: null }, /voucher hadiah/);
+    refuse({ prizePoints: 0 }, /Poin hadiah/);
+    refuse({ prizePoints: 2.5 }, /Poin hadiah/);
+    refuse({ quotaTotal: 0 }, /Kuota hadiah/);
+    refuse({ winChanceBp: 0 }, /Peluang menang/);
+    refuse({ winChanceBp: 10_001 }, /Peluang menang/);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let wide: Kysely<DB>;
+  let crm: CrmDb;
+  let menu: Menu;
+  let other: Menu;
+  let voucherId: string;
+  let otherVoucherId: string;
+
+  const known = (m: Menu, voucherIds: string[]): KnownWinIds => ({
+    storeIds: new Set(m.storeIds),
+    dishIds: new Set(Object.values(m.dishes).map((d) => d.id)),
+    voucherProgramIds: new Set(voucherIds),
+  });
+  const campaign = (m: Menu, patch: Partial<WinCampaignInput> = {}): WinCampaignInput => ({
+    name: "Langsung Menang",
+    kind: "direct",
+    startsAt: new Date(T0.getTime() - 86_400_000),
+    endsAt: new Date(T0.getTime() + 7 * 86_400_000),
+    storeIds: null,
+    conditionType: "min_spend",
+    minSpend: 50_000,
+    conditionDishId: null,
+    prizeType: "points",
+    voucherProgramId: null,
+    prizePoints: 40,
+    quotaTotal: 10,
+    winChanceBp: 10_000,
+    isActive: true,
+    ...patch,
+  });
+  const create = (patch: Partial<WinCampaignInput> = {}, m: Menu = menu) =>
+    saveWinCampaign(crm, m.merchantId, null, campaign(m, patch), known(m, m === menu ? [voucherId] : [otherVoucherId]));
+  // Kopi Susu 28.000 + Croissant 27.000 = 55.000, over the 50.000 minimum.
+  const bigOrder: LineSpec[] = [{ dish: "Kopi Susu" }, { dish: "Croissant" }];
+  const paid = (patch: Partial<Parameters<typeof orderSnapshot>[1]> = {}, m: Menu = menu) =>
+    orderSnapshot(m, { lines: bigOrder, status: "placed", paymentStatus: "paid", source: "web", at: T0, ...patch });
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    // A wider pool, so the concurrent draws below really run at the same time.
+    wide = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 14 }) }) });
+    crm = crmDb(db);
+    menu = await seedMerchant(db, "nostro");
+    other = await seedMerchant(db, "kopi-lain");
+    const voucher: VoucherProgramInput = {
+      name: "Potongan Rp15.000",
+      discountType: "amount",
+      value: 15_000,
+      maxDiscount: null,
+      minSpend: 0,
+      freeDishId: null,
+      storeIds: null,
+      channels: null,
+      sharedCode: null,
+      validDays: 14,
+      startsAt: null,
+      endsAt: null,
+      usageLimit: null,
+      perCustomerLimit: 1,
+      pointsCost: null,
+      minTierRank: 0,
+      isActive: true,
+    };
+    voucherId = await saveVoucherProgram(crm, menu.merchantId, null, voucher);
+    otherVoucherId = await saveVoucherProgram(crm, other.merchantId, null, voucher);
+    await ensureProgram(crm, menu.merchantId);
+  });
+
+  beforeEach(async () => {
+    await db.deleteFrom("crm_win_draws").execute();
+    await db.deleteFrom("crm_win_campaigns").execute();
+  });
+
+  afterAll(async () => {
+    await wide?.destroy();
+    await db?.destroy();
+  });
+
+  describe("Studio", () => {
+    it("saves a campaign for the merchant and lists it with its numbers", async () => {
+      const id = await create({ name: "Gosok Oktober", kind: "scratch", winChanceBp: 2_500, storeIds: [menu.storeIds[1]] });
+      const [listed] = await listWinCampaigns(crm, menu.merchantId);
+      expect(listed).toMatchObject({ id, name: "Gosok Oktober", kind: "scratch", winChanceBp: 2_500, storeIds: [menu.storeIds[1]], prizePoints: 40, quotaTotal: 10, prizesWon: 0, draws: 0, awarded: 0, unclaimed: 0 });
+    });
+
+    it("keeps merchants apart: another merchant's campaign is not listed, edited or allowed to name this merchant's ids", async () => {
+      const mine = await create();
+      const theirs = await create({ name: "Kampanye lain" }, other);
+      expect((await listWinCampaigns(crm, menu.merchantId)).map((c) => c.id)).toEqual([mine]);
+      expect((await listWinCampaigns(crm, other.merchantId)).map((c) => c.id)).toEqual([theirs]);
+      await expect(saveWinCampaign(crm, menu.merchantId, theirs, campaign(menu), known(menu, [voucherId]))).rejects.toThrow(/tidak ditemukan/);
+      await expect(saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { storeIds: [other.storeIds[0]] }), known(menu, [voucherId]))).rejects.toThrow(/Toko/);
+      await expect(
+        saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { prizeType: "voucher", voucherProgramId: otherVoucherId }), known(menu, [voucherId])),
+      ).rejects.toThrow(/Voucher hadiah/);
+      await expect(
+        saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { conditionType: "dish", conditionDishId: other.dishes["Croissant"].id }), known(menu, [voucherId])),
+      ).rejects.toThrow(/Menu syarat/);
+    });
+
+    it("hides a campaign for other stores from staff limited to some stores", async () => {
+      await create({ name: "Hanya Blok M", storeIds: [menu.storeIds[1]] });
+      await create({ name: "Semua toko" });
+      expect((await listWinCampaigns(crm, menu.merchantId, [menu.storeIds[0]])).map((c) => c.name)).toEqual(["Semua toko"]);
+    });
+
+    it("refuses a quota smaller than the prizes already won", async () => {
+      const id = await create({ quotaTotal: 5 });
+      await drawForOrder(crm, paid(), { now: T0, roll: win });
+      await drawForOrder(crm, paid(), { now: T0, roll: win });
+      await expect(saveWinCampaign(crm, menu.merchantId, id, campaign(menu, { quotaTotal: 1 }), known(menu, [voucherId]))).rejects.toThrow(/Sudah 2 hadiah/);
+      await expect(saveWinCampaign(crm, menu.merchantId, id, campaign(menu, { quotaTotal: 2 }), known(menu, [voucherId]))).resolves.toBe(id);
+    });
+  });
+
+  describe("who may play", () => {
+    it("offers the campaign only to a paid self order in the period, at its stores, that meets the condition", async () => {
+      await create({ storeIds: [menu.storeIds[0]] });
+      expect(await findWinOffer(crm, paid(), T0)).not.toBeNull();
+      // Not paid: waiting for the gateway, pay at the cashier still open, or cancelled after paying.
+      expect(await findWinOffer(crm, paid({ status: "pending_payment", paymentStatus: "pending" }), T0)).toBeNull();
+      expect(await findWinOffer(crm, paid({ paymentStatus: "pay_at_counter" }), T0)).toBeNull();
+      expect(await findWinOffer(crm, paid({ status: "cancelled" }), T0)).toBeNull();
+      // Not a self order.
+      expect(await findWinOffer(crm, paid({ source: "console" }), T0)).toBeNull();
+      // Another store, under the minimum, outside the period, too long ago.
+      expect(await findWinOffer(crm, paid({ storeIndex: 1 }), T0)).toBeNull();
+      expect(await findWinOffer(crm, paid({ lines: [{ dish: "Kopi Susu" }] }), T0)).toBeNull();
+      expect(await findWinOffer(crm, paid({ at: new Date(T0.getTime() - 2 * 86_400_000) }), T0)).toBeNull();
+      expect(await findWinOffer(crm, paid(), new Date(T0.getTime() + 25 * 3_600_000))).toBeNull();
+      // Another merchant's order never sees it.
+      expect(await findWinOffer(crm, paid({}, other), T0)).toBeNull();
+    });
+
+    it("lets a pay-at-counter order play once the cashier has taken its payment", async () => {
+      await create();
+      expect(await findWinOffer(crm, paid({ source: "qr_table", paymentStatus: "pay_at_counter" }), T0)).toBeNull();
+      expect(await findWinOffer(crm, paid({ source: "qr_table", paymentStatus: "paid" }), T0)).not.toBeNull();
+    });
+
+    it("needs the dish itself, not the dish as a customization", async () => {
+      await create({ conditionType: "dish", conditionDishId: menu.dishes["Croissant"].id });
+      expect(await findWinOffer(crm, paid({ lines: [{ dish: "Croissant" }] }), T0)).not.toBeNull();
+      expect(await findWinOffer(crm, paid({ lines: [{ dish: "Kopi Susu" }, { dish: "Americano" }] }), T0)).toBeNull();
+    });
+
+    it("does not offer a campaign whose prize cannot be paid out: voucher switched off, or loyalty programme off", async () => {
+      await create({ prizeType: "voucher", voucherProgramId: voucherId });
+      const program = (await crm.selectFrom("crm_voucher_programs").selectAll().where("id", "=", voucherId).executeTakeFirstOrThrow());
+      await crm.updateTable("crm_voucher_programs").set({ is_active: false }).where("id", "=", voucherId).execute();
+      expect(await findWinOffer(crm, paid(), T0)).toBeNull();
+      await crm.updateTable("crm_voucher_programs").set({ is_active: program.is_active }).where("id", "=", voucherId).execute();
+      expect(await findWinOffer(crm, paid(), T0)).not.toBeNull();
+
+      await db.deleteFrom("crm_win_campaigns").execute();
+      await create();
+      const loyalty = await ensureProgram(crm, menu.merchantId);
+      await saveProgram(crm, menu.merchantId, { ...loyalty, isActive: false });
+      expect(await findWinOffer(crm, paid(), T0)).toBeNull();
+      await saveProgram(crm, menu.merchantId, { ...loyalty, isActive: true });
+    });
+  });
+
+  describe("the draw", () => {
+    it("pays a member's win in bonus points through the points ledger", async () => {
+      const id = await create({ prizePoints: 40 });
+      const order = paid({ phone: "0812-7000-0001", name: "Sari" });
+      const result = await drawForOrder(crm, order, { now: T0, roll: win });
+      expect(result).toMatchObject({ outcome: "won", prizeStatus: "awarded", campaignName: "Langsung Menang", prize: { type: "points", points: 40 } });
+      const draw = await crm.selectFrom("crm_win_draws").selectAll().where("source_order_id", "=", order.orderId).executeTakeFirstOrThrow();
+      const tx = await crm.selectFrom("crm_point_transactions").selectAll().where("id", "=", draw.point_transaction_id!).executeTakeFirstOrThrow();
+      expect(tx).toMatchObject({ kind: "bonus", points: 40, status: "posted", customer_id: draw.customer_id, idempotency_key: `win:${order.orderId}`, note: "Hadiah Langsung Menang" });
+      const customer = await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", draw.customer_id!).executeTakeFirstOrThrow();
+      expect(toInt(customer.points_balance)).toBe(40);
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 1, draws: 1, awarded: 1, unclaimed: 0 });
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("pays a voucher win with a personal campaign voucher", async () => {
+      await create({ prizeType: "voucher", voucherProgramId: voucherId });
+      const order = paid({ phone: "0812-7000-0002" });
+      const result = await drawForOrder(crm, order, { now: T0, roll: win });
+      expect(result).toMatchObject({ outcome: "won", prizeStatus: "awarded", prize: { type: "voucher", name: "Potongan Rp15.000" } });
+      expect(result!.voucherCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+      const voucher = await crm.selectFrom("crm_vouchers").selectAll().where("code", "=", result!.voucherCode!).executeTakeFirstOrThrow();
+      expect(voucher).toMatchObject({ merchant_id: menu.merchantId, program_id: voucherId, reason: "campaign", status: "active" });
+      expect(voucher.expires_at).toEqual(new Date(T0.getTime() + 14 * 86_400_000));
+    });
+
+    it("records a loss without touching the quota or giving anything", async () => {
+      const id = await create({ winChanceBp: 2_500 });
+      const order = paid({ phone: "0812-7000-0003" });
+      expect(await drawForOrder(crm, order, { now: T0, roll: () => 2_500 })).toMatchObject({ outcome: "lost", prizeStatus: null, voucherCode: null });
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 0, draws: 1, awarded: 0 });
+      expect(await crm.selectFrom("crm_point_transactions").select("id").where("idempotency_key", "=", `win:${order.orderId}`).executeTakeFirst()).toBeUndefined();
+    });
+
+    it("draws once per order: a second call gets the first result, even if the next roll would differ", async () => {
+      await create({ winChanceBp: 5_000 });
+      const order = paid({ phone: "0812-7000-0004" });
+      const first = await drawForOrder(crm, order, { now: T0, roll: lose });
+      const second = await drawForOrder(crm, order, { now: T0, roll: win });
+      expect(first).toMatchObject({ outcome: "lost" });
+      expect(second).toEqual(first);
+      expect(await crm.selectFrom("crm_win_draws").select("id").where("source_order_id", "=", order.orderId).execute()).toHaveLength(1);
+    });
+
+    it("draws once per order under concurrent calls, and pays the prize once", async () => {
+      const id = await create();
+      const order = paid({ phone: "0812-7000-0005" });
+      const results = await Promise.all(Array.from({ length: 8 }, () => drawForOrder(crmDb(wide), order, { now: T0, roll: win })));
+      expect(new Set(results.map((r) => JSON.stringify(r))).size).toBe(1);
+      expect(await crm.selectFrom("crm_win_draws").select("id").where("source_order_id", "=", order.orderId).execute()).toHaveLength(1);
+      expect(await crm.selectFrom("crm_point_transactions").select("id").where("reference", "=", order.orderId).execute()).toHaveLength(1);
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)!.prizesWon).toBe(1);
+    });
+
+    it("never gives more prizes than the quota when many orders draw at once", async () => {
+      const id = await create({ quotaTotal: 3 });
+      const orders = Array.from({ length: 12 }, (_, i) => paid({ phone: `0812-7100-00${String(i).padStart(2, "0")}` }));
+      const results = await Promise.all(orders.map((order) => drawForOrder(crmDb(wide), order, { now: T0, roll: win })));
+      const won = results.filter((r) => r?.outcome === "won");
+      expect(won).toHaveLength(3);
+      // Draws that came after the last prize either lost or found the campaign closed.
+      expect(results.filter((r) => r === null || r.outcome === "lost")).toHaveLength(9);
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 3, awarded: 3 });
+      expect(await findWinOffer(crm, paid(), T0)).toBeNull();
+    });
+
+    it("keeps a win for a guest without a phone as unclaimed, counted in the quota, and pays it when they give one", async () => {
+      const id = await create({ prizeType: "voucher", voucherProgramId: voucherId });
+      const order = paid({ phone: null });
+      expect(await drawForOrder(crm, order, { now: T0, roll: win })).toMatchObject({ outcome: "won", prizeStatus: "unclaimed", voucherCode: null });
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 1, unclaimed: 1, awarded: 0 });
+
+      await expect(claimWinPrize(crm, order, { phone: "12" }, T0)).rejects.toThrow(/Nomor HP belum benar/);
+      const claimed = await claimWinPrize(crm, order, { phone: "0812-7000-0006" }, T0);
+      expect(claimed).toMatchObject({ outcome: "won", prizeStatus: "awarded" });
+      expect(claimed.voucherCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+      // A second claim, even with another number, changes nothing.
+      expect(await claimWinPrize(crm, order, { phone: "0812-7000-0099" }, T0)).toEqual(claimed);
+      const draw = await crm.selectFrom("crm_win_draws").selectAll().where("source_order_id", "=", order.orderId).executeTakeFirstOrThrow();
+      expect(await crm.selectFrom("crm_vouchers").select("id").where("customer_id", "=", draw.customer_id!).execute()).toHaveLength(1);
+      const owner = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", draw.customer_id!).execute();
+      expect(owner.map((row) => row.value)).toEqual(["+6281270000006"]);
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 1, unclaimed: 0, awarded: 1 });
+    });
+
+    it("refuses a claim for an order that lost, never played, or was cancelled after winning", async () => {
+      await create({ winChanceBp: 5_000 });
+      const lost = paid();
+      await drawForOrder(crm, lost, { now: T0, roll: lose });
+      await expect(claimWinPrize(crm, lost, { phone: "0812-7000-0007" }, T0)).rejects.toThrow(CrmError);
+      await expect(claimWinPrize(crm, paid(), { phone: "0812-7000-0007" }, T0)).rejects.toThrow(/Tidak ada hadiah/);
+      const cancelled = paid();
+      await drawForOrder(crm, cancelled, { now: T0, roll: win });
+      await expect(claimWinPrize(crm, { ...cancelled, status: "cancelled" }, { phone: "0812-7000-0007" }, T0)).rejects.toThrow(/dibatalkan/);
+    });
+
+    it("does not draw for an order that may not play, and shows nothing for it", async () => {
+      await create();
+      const unpaid = paid({ status: "pending_payment", paymentStatus: "pending" });
+      expect(await drawForOrder(crm, unpaid, { now: T0, roll: win })).toBeNull();
+      expect(await getWinDraw(crm, menu.merchantId, unpaid.orderId)).toBeNull();
+    });
+
+    it("keeps draws per merchant: one merchant cannot read another's draw for the same order id", async () => {
+      await create();
+      const order = paid({ phone: "0812-7000-0008" });
+      await drawForOrder(crm, order, { now: T0, roll: win });
+      expect(await getWinDraw(crm, menu.merchantId, order.orderId)).not.toBeNull();
+      expect(await getWinDraw(crm, other.merchantId, order.orderId)).toBeNull();
+      expect(await getWinDraw(crm, menu.merchantId, randomUUID())).toBeNull();
+    });
+  });
+});
