@@ -935,6 +935,8 @@ export interface MerchantSettings {
   notify_sound: Generated<boolean>;
   order_number_mode: Generated<string>;
   payment_timeout_min: Generated<number>;
+  print_shift_sales: Generated<boolean>;
+  print_takeaway_receipt: Generated<boolean>;
   queue_prefix: Generated<string>;
   queue_reset: Generated<string>;
   queue_start: Generated<number>;
@@ -1377,6 +1379,7 @@ export interface StoreChannels {
   is_enabled: Generated<boolean>;
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
+  payment_method_order: string[] | null;
   payment_timing: string | null;
   store_id: string;
 }
@@ -1456,6 +1459,8 @@ export interface StoreSettings {
   order_number_mode: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
+  print_shift_sales: boolean | null;
+  print_takeaway_receipt: boolean | null;
   queue_prefix: string | null;
   queue_reset: string | null;
   queue_start: number | null;
