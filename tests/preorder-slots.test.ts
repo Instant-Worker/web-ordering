@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PREORDER, kitchenReleaseAt, preorderSlots, zonedInstant, type PreorderSettings } from "@/server/order/preorder";
+import { DEFAULT_PREORDER, checkPickup, kitchenReleaseAt, preorderSlots, zonedInstant, type PreorderSettings } from "@/server/order/preorder";
 import type { HoursRange } from "@/server/stores/hours";
 import { dayName, formatPickup, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
 
@@ -114,5 +114,32 @@ describe("pickup labels on the guest page", () => {
   it("shows the pickup time in the store's zone, whatever the guest's", () => {
     expect(formatPickup("2026-10-07T02:00:00.000Z", "Asia/Jakarta", "id")).toBe("09.00, Rabu 7 Okt");
     expect(formatPickup("2026-10-07T02:00:00.000Z", "Asia/Makassar", "en")).toBe("10:00, Wednesday 7 Oct");
+  });
+});
+
+describe("checkPickup", () => {
+  const offered = slots();
+  const slot = offered[3].at;
+
+  it("treats no pickup time as an order for now", () => {
+    expect(checkPickup(null, ON, offered)).toEqual({ ok: true, schedule: null });
+    expect(checkPickup(null, null, [])).toEqual({ ok: true, schedule: null });
+  });
+
+  it("accepts an offered slot and sets the kitchen release from the store's lead", () => {
+    expect(checkPickup(new Date(slot), { ...ON, kitchenMinutes: 45 }, offered)).toEqual({
+      ok: true,
+      schedule: { at: slot, releaseAt: new Date(slot.getTime() - 45 * 60_000) },
+    });
+  });
+
+  it("refuses a pickup time when pre-order is off or not offered for the channel, rather than printing it now", () => {
+    expect(checkPickup(slot, null, offered)).toEqual({ ok: false, reason: "not_offered" });
+    expect(checkPickup(slot, { ...ON, enabled: false }, offered)).toEqual({ ok: false, reason: "not_offered" });
+  });
+
+  it("refuses a time that is not one of the offered slots", () => {
+    expect(checkPickup(new Date(slot.getTime() + 60_000), ON, offered)).toEqual({ ok: false, reason: "slot_gone" });
+    expect(checkPickup(slot, ON, [])).toEqual({ ok: false, reason: "slot_gone" });
   });
 });

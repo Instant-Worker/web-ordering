@@ -104,3 +104,26 @@ export function preorderSlots(input: {
 export function kitchenReleaseAt(scheduledAt: Date, kitchenMinutes: number): Date {
   return new Date(scheduledAt.getTime() - kitchenMinutes * 60_000);
 }
+
+/** A pickup time the server accepted, and when the kitchen and POS get the order. */
+export interface PickupSchedule {
+  at: Date;
+  releaseAt: Date;
+}
+
+/**
+ * Decides a requested pickup time against what the store offers right now. No request means an order
+ * for now. A request when pre-order is off (or the channel is not takeaway, so `preorder` is null) is
+ * refused as `not_offered`, never treated as an order for now; one that is not an offered slot is
+ * `slot_gone`. Guest checkout and the Counter each map the refusal to their own error.
+ */
+export function checkPickup(
+  requested: Date | null,
+  preorder: PreorderSettings | null,
+  slots: readonly PickupSlot[],
+): { ok: true; schedule: PickupSchedule | null } | { ok: false; reason: "not_offered" | "slot_gone" } {
+  if (requested === null) return { ok: true, schedule: null };
+  if (preorder === null || !preorder.enabled) return { ok: false, reason: "not_offered" };
+  if (!slots.some((slot) => slot.at.getTime() === requested.getTime())) return { ok: false, reason: "slot_gone" };
+  return { ok: true, schedule: { at: requested, releaseAt: kitchenReleaseAt(requested, preorder.kitchenMinutes) } };
+}

@@ -24,7 +24,7 @@ import { getStoreChannels, getStoreClosures, getStoreHours, type PaymentTiming }
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
-import { kitchenReleaseAt, preorderSlots, type PreorderSettings } from "./preorder";
+import { checkPickup, preorderSlots, type PreorderSettings } from "./preorder";
 
 /*
  * Orders guests place from Servana Order (a table QR, a takeaway link or the plain menu link). The
@@ -548,11 +548,13 @@ async function prepareGuestOrder(
   // A scheduled pickup is valid only when it is one of the slots computed here, never because the browser sent it.
   const preorder = cart.channel === "takeaway" && channel.preorder?.enabled ? channel.preorder : null;
   const slots = preorder ? await pickupSlots(db, storeId, store.timezone, preorder, now) : [];
-  if (scheduledFor && !slots.some((slot) => slot.at.getTime() === scheduledFor.getTime())) {
+  // A pickup time when pre-order is off, or on dine in, is refused; it never falls back to an order for now.
+  const pickup = checkPickup(scheduledFor, preorder, slots);
+  if (!pickup.ok) {
     throw new GuestOrderError(
       "slot_unavailable",
-      preorder ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak tersedia untuk cara pesan ini.",
-      { scheduledFor: scheduledFor.toISOString() },
+      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak tersedia untuk cara pesan ini.",
+      { scheduledFor: scheduledFor?.toISOString(), reason: pickup.reason },
     );
   }
   const timing: PaymentTiming = channel.paymentTiming;
@@ -607,8 +609,7 @@ async function prepareGuestOrder(
   if (totals.subtotal < channel.minOrderAmount) {
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
   }
-  const release = scheduledFor && preorder ? kitchenReleaseAt(scheduledFor, preorder.kitchenMinutes) : null;
-  return { catalog, runtime, lines, totals, quote, onBill, online, release };
+  return { catalog, runtime, lines, totals, quote, onBill, online, schedule: pickup.schedule };
 }
 
 /** The Servana methods behind the payment channel the guest picked, that this store offers for this total and the gateway can take. */
@@ -787,7 +788,7 @@ export async function placeGuestOrder(
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
-  const { catalog, runtime, lines, totals, quote, onBill, online, release } = await prepareGuestOrder(db, merchant.id, entry, input, now, input.scheduledFor);
+  const { catalog, runtime, lines, totals, quote, onBill, online, schedule } = await prepareGuestOrder(db, merchant.id, entry, input, now, input.scheduledFor);
   if (totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -838,8 +839,8 @@ export async function placeGuestOrder(
           idempotency_key: input.idempotencyKey,
           placed_at: now,
           // Business date stays the day it was placed (ADR-043); the kitchen and POS wait until the release time.
-          scheduled_at: release ? input.scheduledFor : null,
-          kitchen_release_at: release,
+          scheduled_at: schedule?.at ?? null,
+          kitchen_release_at: schedule?.releaseAt ?? null,
         })
         .execute();
       await trx

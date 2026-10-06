@@ -141,6 +141,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     const refused = async (scheduledFor: string, options: Parameters<typeof place>[1] = {}) => (await errorOf(place(scheduledFor, options))).code;
     // Off the slot grid, as a tampered request would send it.
     expect(await refused("2026-10-07T02:10:00.000Z")).toBe("slot_unavailable");
+    expect((await errorOf(place("2026-10-07T02:10:00.000Z"))).details).toMatchObject({ reason: "slot_gone" });
     // In the past, and inside the 30-minute lead time.
     expect(await refused("2026-10-06T02:00:00.000Z")).toBe("slot_unavailable");
     expect(await refused("2026-10-06T03:30:00.000Z")).toBe("slot_unavailable");
@@ -152,10 +153,12 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     await db.insertInto("store_closures").values({ store_id: STORE, closed_on: "2026-10-07" as unknown as Date, reason: "Renovasi" }).execute();
     expect(await refused(TOMORROW_9)).toBe("slot_unavailable");
     await db.deleteFrom("store_closures").execute();
-    // Dine in never schedules; nor does takeaway once pre-order is off.
-    expect(await refused(TOMORROW_9, { channel: "dine_in" })).toBe("slot_unavailable");
+    // Dine in never schedules; nor does takeaway once pre-order is off. Both are refused, not printed now.
+    expect((await errorOf(place(TOMORROW_9, { channel: "dine_in" }))).details).toMatchObject({ reason: "not_offered" });
     await db.updateTable("store_channels").set({ allow_scheduled: false }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
-    expect(await refused(TOMORROW_9)).toBe("slot_unavailable");
+    const off = await errorOf(place(TOMORROW_9));
+    expect(off).toMatchObject({ code: "slot_unavailable", details: { reason: "not_offered", scheduledFor: TOMORROW_9 } });
+    expect((await errorOf(place("2026-10-07T02:10:00.000Z"))).details).toMatchObject({ reason: "not_offered" });
     expect(await orderCount()).toBe(before);
     // Not a time at all is bad input, before anything is looked up.
     expect(() => parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: items(), expectedGrandTotal: 1, scheduledFor: "besok pagi" })).toThrow(
