@@ -50,6 +50,7 @@ export type GuestOrderErrorCode =
   | "mode_unavailable"
   | "invalid_form"
   | "form_unavailable"
+  | "store_unavailable"
   | "online_payment_unavailable"
   | "payment_method_unavailable"
   | "payment_unavailable"
@@ -71,6 +72,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   mode_unavailable: 409,
   invalid_form: 422,
   form_unavailable: 503,
+  store_unavailable: 409,
   online_payment_unavailable: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
@@ -495,6 +497,10 @@ async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: Entry
   // The same for an order mode: ordering without it would drop the room number the kitchen needs.
   if (entryRequest.kind === "mode" && !entry.mode) {
     throw new GuestOrderError("mode_unavailable", "Link pesanan ini sudah tidak aktif. Minta link baru ke toko.");
+  }
+  // A picked store that has since closed for good falls back too; the order must not go to another branch.
+  if (entry.staleChoice) {
+    throw new GuestOrderError("store_unavailable", "Toko ini sudah tidak aktif. Pilih toko lain.");
   }
   return entry;
 }

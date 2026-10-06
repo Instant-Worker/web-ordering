@@ -17,7 +17,8 @@ import { ordersWhere, type ReportScope } from "./scope";
  */
 
 export const NOT_COUNTED = ["pending_payment", "expired", "cancelled"] as const;
-const COUNTED = sql`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
+/** The condition on `orders o` for an order that counts as a sale; the performance card uses it too. */
+export const COUNTED = sql<boolean>`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
 
 export interface SalesReport {
   summary: {
