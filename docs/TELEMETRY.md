@@ -222,7 +222,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
 | `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |
 | `counter.sync_pushed` | `merchant_id`, `store_id`, `device_id`, `commands`, `applied`, `rejected`, `app_version` | An offline queue was sent to the server. |
-| `counter.screen_viewed` | `screen` (`sell`, `orders`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
+| `counter.screen_viewed` | `screen` (`sell`, `orders`, `reservations`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
 | `counter.connection_changed` | `online` | The app went offline or came back (browser). |
 
 Command events are keyed by the cashier's user id. The Counter browser code tags its events with the merchant, store and device but does not identify the cashier, since the snapshot carries only a membership id.
