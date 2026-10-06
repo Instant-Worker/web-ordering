@@ -67,6 +67,43 @@ export interface OrderEntry {
   table: { id: string; code: string; area: string | null } | null;
   /** The merchant's own link at a merchant with several stores, so the guest may pick another store. */
   canSwitchStore?: boolean;
+  /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
+  tableService?: TableServiceOptions;
+}
+
+export interface TableServiceOptions {
+  callWaiter: boolean;
+  requestBill: boolean;
+  /** The store runs an open bill, so the guest can read the table's running bill. */
+  openBill: boolean;
+}
+
+export type TableServiceType = "call_waiter" | "request_bill";
+
+/** What the table's page shows: the switches, requests staff have not finished yet, and the open bill. */
+export interface GuestTableService extends TableServiceOptions {
+  table: { code: string; area: string | null };
+  pending: { type: TableServiceType; requestedAt: string }[];
+  /** Only at an open-bill store; null there when the table has no bill yet. */
+  bill: GuestTableBill | null;
+}
+
+/** The table's running bill as any guest at the table may see it: no names, phone numbers or payment references. */
+export interface GuestTableBill {
+  status: "open" | "bill_requested" | "paid";
+  rounds: {
+    id: string;
+    label: string;
+    placedAt: string;
+    items: { name: string; qty: number; options: string[]; lineTotal: number }[];
+  }[];
+  charges: { name: string; amount: number; isInclusive: boolean }[];
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  grandTotal: number;
+  paidTotal: number;
+  outstanding: number;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */

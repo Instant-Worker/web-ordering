@@ -228,7 +228,14 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
 
   it("opens a table QR as dine in at that table with the dine-in menu", async () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
-    expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: { id: expect.any(String), code: "7", area: "Teras" }, canSwitchStore: false });
+    expect(page?.entry).toEqual({
+      storeId,
+      storeCode: "A1",
+      table: { id: expect.any(String), code: "7", area: "Teras" },
+      canSwitchStore: false,
+      // Both switches start off for every store (migration 0028).
+      tableService: { callWaiter: false, requestBill: false, openBill: false },
+    });
     expect(page?.needsStoreChoice).toBe(false);
     expect(page?.tenant).toMatchObject({
       id: merchantId,

@@ -12,7 +12,9 @@ export type RateKind =
   | "guest_quote_ip"
   | "payment_check_ip"
   | "payment_notification_ip"
-  | "payment_notification_order";
+  | "payment_notification_order"
+  | "table_service_ip"
+  | "table_service_table";
 
 export interface RateRule {
   limit: number;
@@ -51,6 +53,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above
   // a busy lunch rush.
   if (kind === "guest_order_store") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // A guest calling a waiter or asking for the bill: a table asks a few times a meal, and a repeat while
+  // a request is still open only adds to it, so more than this in 10 minutes is someone pressing for fun.
+  if (kind === "table_service_table") return { limit: 6, windowMs: 10 * 60 * 1000 };
+  // The whole cafe shares one Wi-Fi address, so this only stops a flood across many tables.
+  if (kind === "table_service_ip") return { limit: 300, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 
