@@ -294,6 +294,11 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
     // A member limited to Tebet sees Tebet only, even when asking for Kemang.
     expect((await feedbackSummary(db, ids.nostro, {}, [ids.tebet])).count).toBe(2);
     expect((await listFeedback(db, ids.nostro, { storeId: ids.kemang }, [ids.tebet], { page: 1, pageSize: 25 })).total).toBe(0);
+    // ...and the store they do manage still returns its rows.
+    const tebetOnly = await listFeedback(db, ids.nostro, { storeId: ids.tebet }, [ids.tebet], { page: 1, pageSize: 25 });
+    expect(tebetOnly.total).toBe(2);
+    expect(tebetOnly.items.map((row) => row.storeName)).toEqual(["Nostro Cafe Tebet", "Nostro Cafe Tebet"]);
+    expect((await listFeedback(db, ids.nostro, {}, [ids.tebet], { page: 1, pageSize: 25 })).items.map((row) => row.rating)).toEqual([4, 5]);
     expect((await feedbackSummary(db, ids.nostro, {}, [])).count).toBe(0);
 
     const csv = (await feedbackCsvLines(db, ids.nostro, {}, null)).join("");

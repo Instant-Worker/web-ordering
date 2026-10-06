@@ -15,6 +15,8 @@ CREATE TABLE order_feedback (
   created_at      timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (merchant_id, store_id) REFERENCES stores(merchant_id, id),
   CHECK ((contact_channel IS NULL) = (contact_value IS NULL)),
+  -- HIGH_RATING in src/server/feedback/feedback.ts is the source of truth for this rule (contact only
+  -- below it). This check mirrors HIGH_RATING = 4; changing HIGH_RATING needs a new migration for it.
   CHECK (contact_channel IS NULL OR rating <= 3)
 );
 CREATE INDEX order_feedback_merchant_created ON order_feedback (merchant_id, created_at DESC);

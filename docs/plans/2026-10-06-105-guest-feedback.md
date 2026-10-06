@@ -16,7 +16,7 @@ ESB has Guest Comment: after an order the guest rates it and leaves a comment, a
 - Studio has no order detail page (no `orders` route under `src/app/admin`). The only page that shows one order is the guest status page, so the order number links there (new tab).
 - No CSV helper exists in `src/` (grep for `text/csv`, `uFEFF`). A small one goes in `src/lib/csv.ts`.
 - Telemetry: `src/lib/telemetry/events.ts` (`CRM_ACTIONS`, server events) and `docs/TELEMETRY.md` must list every event (`tests/telemetry.test.ts:123`).
-- No feedback table exists in any migration. ADR-041 and the migration number were assigned by the coordinator (0031; 0025 is reserved for the guest CRM PR #84, and the runner applies any unapplied file in name order, so gaps between merged numbers are fine).
+- No feedback table exists in any migration. ADR-041 and migration 0031 were assigned by the coordinator. The migration stays at 0031 because 0025 is reserved for PR #84.
 - Existing tests to follow: `tests/guest-orders.test.ts` (database suite on the Nostro seed), `tests/rate-limits.test.ts`.
 
 ## Principles that apply
