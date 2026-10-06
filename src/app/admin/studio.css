@@ -4232,3 +4232,128 @@ details[open] > :not(summary) {
 .studio-invite-next {
   margin: 10px 0 0;
 }
+
+/* Dish labels (#121): the label list, the label form and the picker in the dish editor. */
+.studio-tag-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-tag-list > li {
+  padding: 12px 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-tag-names {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.studio-tag-dishes {
+  margin: 6px 0 0;
+  font-size: 0.88rem;
+}
+
+fieldset.studio-tag-fields {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 8px 16px;
+}
+
+fieldset.studio-tag-colors,
+fieldset.studio-dish-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-tag-colors legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.studio-tag-color,
+.studio-dish-tag {
+  position: relative;
+  cursor: pointer;
+}
+
+.studio-tag-color input,
+.studio-dish-tag input {
+  position: absolute;
+  opacity: 0;
+}
+
+.studio-tag-color span,
+.studio-dish-tag .menu-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.studio-tag-color input:checked + span,
+.studio-dish-tag input:checked + .menu-tag {
+  border-color: currentColor;
+}
+
+.studio-tag-color input:checked + span::before,
+.studio-dish-tag input:checked + .menu-tag::before {
+  content: "✓";
+  margin-right: 6px;
+}
+
+.studio-tag-color input:focus-visible + span,
+.studio-dish-tag input:focus-visible + .menu-tag {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-dish-tag input:disabled + .menu-tag {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.studio-tag-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 32px;
+}
+
+.studio-tag-names .menu-tag {
+  padding: 3px 10px;
+  font-size: 0.8rem;
+}
+
+@media (min-width: 561px) {
+  fieldset.studio-tag-fields {
+    grid-template-columns: minmax(140px, 200px) 1fr;
+    align-items: center;
+  }
+}
