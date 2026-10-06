@@ -63,7 +63,7 @@ const statusMap: Record<string, PosOrderStatus> = {
 export function esbOrderNote(order: Pick<PosOrderSubmission, "orderMode" | "formAnswers" | "note">): string | null {
   const parts = [
     order.orderMode,
-    ...order.formAnswers.map((answer) => `${answer.label}: ${answer.value}`),
+    ...(order.formAnswers ?? []).map((answer) => `${answer.label}: ${answer.value}`),
     order.note,
   ].filter((part): part is string => Boolean(part?.trim()));
   return parts.length ? parts.join(" | ") : null;

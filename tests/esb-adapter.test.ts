@@ -97,6 +97,10 @@ describe("ESB adapter (fixture transport)", () => {
     // An order without a mode or form sends its note as it was.
     expect(toEsbOrder(order).notes).toBeNull();
     expect(esbOrderNote({ orderMode: null, formAnswers: [], note: "Pedas" })).toBe("Pedas");
+    // A submission built before order forms existed (an older queued job) has no answers at all.
+    const older = { orderMode: null, note: "Pedas" } as unknown as Parameters<typeof esbOrderNote>[0];
+    expect(esbOrderNote(older)).toBe("Pedas");
+    expect(esbOrderNote({ ...older, note: null })).toBeNull();
   });
 
   it("reports one level of customization", () => {
