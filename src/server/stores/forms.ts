@@ -24,7 +24,22 @@ export interface FormTemplateSummary {
 
 const CHANNEL_NAME: Record<OwnChannel, string> = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" };
 
-/** Fields as stored; a template that no longer passes the rules is treated as having none. */
+/**
+ * A form attached to a channel or mode whose stored fields are empty or no longer pass the rules. Checkout
+ * must not read that as "no questions": the guest would skip the room number the store relies on. Order
+ * placement refuses instead (fail closed) and logs it.
+ */
+export class BrokenFormError extends Error {
+  constructor(
+    readonly templateId: string,
+    readonly reason: string,
+  ) {
+    super(`order form ${templateId} cannot be read: ${reason}`);
+    this.name = "BrokenFormError";
+  }
+}
+
+/** Fields as stored, for Studio's list only: a broken template shows no questions there so it can be fixed. */
 export function storedFields(value: unknown): FormField[] {
   try {
     return parseFormFields(value);
@@ -65,7 +80,10 @@ export async function listFormTemplates(db: Db, merchantId: string): Promise<For
   }));
 }
 
-/** One template's fields, or null when it is not this merchant's. */
+/**
+ * One attached template's fields, or null when it is not this merchant's. Throws BrokenFormError when the
+ * stored fields are empty or unreadable, so callers never mistake a broken form for one with no questions.
+ */
 export async function loadFormFields(db: Db, merchantId: string, templateId: string): Promise<FormField[] | null> {
   const row = await db
     .selectFrom("form_templates")
@@ -73,7 +91,12 @@ export async function loadFormFields(db: Db, merchantId: string, templateId: str
     .where("merchant_id", "=", merchantId)
     .where("id", "=", templateId)
     .executeTakeFirst();
-  return row ? storedFields(row.fields) : null;
+  if (!row) return null;
+  try {
+    return parseFormFields(row.fields);
+  } catch (error) {
+    throw new BrokenFormError(templateId, error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** Templates are shared by every store, so staff limited to some stores cannot change them. */
@@ -156,14 +179,41 @@ export async function deleteFormTemplate(db: Kysely<DB>, actor: Actor, templateI
     if (!before) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
     const used = (await listFormTemplates(trx, actor.merchantId)).find((t) => t.id === templateId)?.usedBy ?? [];
     if (used.length) throw new StoreConfigError(`Form ini masih dipakai di ${used.join(", ")}. Lepas dulu dari sana.`);
+    // The list above leaves out deleted stores, whose channels and modes still hold the form. Count every
+    // reference, so a deleted store's attachment gets a message rather than a foreign-key error.
+    const [channelRefs, modeRefs] = await Promise.all([
+      trx
+        .selectFrom("store_channels as c")
+        .innerJoin("stores as s", "s.id", "c.store_id")
+        .select((eb) => eb.fn.countAll<string>().as("n"))
+        .where("s.merchant_id", "=", actor.merchantId)
+        .where("c.form_template_id", "=", templateId)
+        .executeTakeFirstOrThrow(),
+      trx
+        .selectFrom("store_order_modes")
+        .select((eb) => eb.fn.countAll<string>().as("n"))
+        .where("merchant_id", "=", actor.merchantId)
+        .where("form_template_id", "=", templateId)
+        .executeTakeFirstOrThrow(),
+    ]);
+    if (Number(channelRefs.n) + Number(modeRefs.n) > 0) {
+      throw new StoreConfigError("Form ini masih terpasang di toko yang sudah dihapus. Hubungi tim Servana untuk melepasnya.");
+    }
     await trx.deleteFrom("form_templates").where("merchant_id", "=", actor.merchantId).where("id", "=", templateId).execute();
     await audit(trx, actor, "form_templates", templateId, before, undefined);
   });
 }
 
-/** Throws unless the template is the merchant's. Used before attaching it to a channel or mode. */
+/** Throws unless the template is the merchant's and readable. Used before attaching it to a channel or mode. */
 export async function requireTemplate(db: Db, merchantId: string, templateId: string): Promise<void> {
-  if (!(await loadFormFields(db, merchantId, templateId))) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
+  let fields: FormField[] | null;
+  try {
+    fields = await loadFormFields(db, merchantId, templateId);
+  } catch (error) {
+    if (error instanceof BrokenFormError) throw new StoreConfigError("Form ini tidak terbaca. Buka Form pesanan dan simpan ulang.");
+    throw error;
+  }
+  if (!fields) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
 }
 
 // ---------------------------------------------------------------- order modes

@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
-import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer } from "@/lib/ordering/forms";
+import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -22,7 +22,7 @@ import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/serv
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
-import { loadFormFields } from "@/server/stores/forms";
+import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
@@ -49,6 +49,7 @@ export type GuestOrderErrorCode =
   | "table_unavailable"
   | "mode_unavailable"
   | "invalid_form"
+  | "form_unavailable"
   | "online_payment_unavailable"
   | "payment_method_unavailable"
   | "payment_unavailable"
@@ -69,6 +70,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   table_unavailable: 409,
   mode_unavailable: 409,
   invalid_form: 422,
+  form_unavailable: 503,
   online_payment_unavailable: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
@@ -575,12 +577,28 @@ async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: Reso
   return { catalog, runtime, lines, totals, quote, onBill, online, formTemplateId };
 }
 
+const FORM_UNAVAILABLE = "Form pesanan toko ini sedang bermasalah, jadi pesanan belum bisa dikirim. Minta bantuan staf.";
+
 /**
  * The guest's answers checked against the form as it is in the database now, as the snapshot saved on
  * the order. The guest page checks the same rules first; this is the one that counts.
  */
 async function checkGuestAnswers(db: Kysely<DB>, merchantId: string, templateId: string | null, answers: Record<string, string>): Promise<FormAnswer[]> {
-  const fields = templateId ? ((await loadFormFields(db, merchantId, templateId)) ?? []) : [];
+  if (!templateId) return [];
+  let fields: FormField[] | null;
+  try {
+    fields = await loadFormFields(db, merchantId, templateId);
+  } catch (error) {
+    if (!(error instanceof BrokenFormError)) throw error;
+    // Fail closed: an attached form that cannot be read must not let an order through without its answers.
+    console.error(`guest order refused: ${error.message}`);
+    throw new GuestOrderError("form_unavailable", FORM_UNAVAILABLE);
+  }
+  // The channel or mode points at this merchant's form by foreign key, so a missing one is a broken setup too.
+  if (!fields) {
+    console.error(`guest order refused: order form ${templateId} not found for merchant ${merchantId}`);
+    throw new GuestOrderError("form_unavailable", FORM_UNAVAILABLE);
+  }
   try {
     return checkFormAnswers(fields, answers);
   } catch (error) {

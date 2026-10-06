@@ -1,4 +1,5 @@
 import "server-only";
+import { parseFormFields } from "@/lib/ordering/forms";
 import { isPausedNow } from "@/lib/stores/pause";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -466,11 +467,17 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
     if (config.formTemplateId) {
       const template = await trx
         .selectFrom("form_templates")
-        .select("id")
+        .select("fields")
         .where("merchant_id", "=", actor.merchantId)
         .where("id", "=", config.formTemplateId)
         .executeTakeFirst();
       if (!template) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
+      // A form whose stored questions no longer pass the rules is not attached (checkout would refuse every order).
+      try {
+        parseFormFields(template.fields);
+      } catch {
+        throw new StoreConfigError("Form ini tidak terbaca. Buka Form pesanan dan simpan ulang.");
+      }
     }
     const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
     const values = {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nostroMenuGroups } from "@/lib/catalog/fixture";
@@ -493,6 +493,60 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       expect(ticket.document).toMatchObject({ modeName: "Room Service", formAnswers: answers });
       const { getOrder } = await import("@/server/counter/orders");
       expect(await getOrder(db, STORE, placed.id)).toMatchObject({ channel: "takeaway", modeName: "Room Service", formAnswers: answers });
+
+      // Deleting the mode clears the link to it, but the order keeps the mode's name.
+      await db.deleteFrom("store_order_modes").where("id", "=", modeId).execute();
+      expect(await db.selectFrom("orders").select(["order_mode_id", "order_mode_name"]).where("id", "=", placed.id).executeTakeFirstOrThrow()).toEqual({
+        order_mode_id: null,
+        order_mode_name: "Room Service",
+      });
+      // The tests after this one use the mode again.
+      modeId = (
+        await db
+          .insertInto("store_order_modes")
+          .values({ merchant_id: MERCHANT, store_id: STORE, name: "Room Service", base_channel: "takeaway", form_template_id: templateId })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    });
+
+    it("refuses the order when the attached form cannot be read, instead of skipping its questions (fail closed)", async () => {
+      const items = [plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", modeEntry(modeId), { channel: "takeaway", items }, NOON);
+      const before = await ordersCount();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        // An empty list of questions cannot be stored at all.
+        await expect(db.updateTable("form_templates").set({ fields: JSON.stringify([]) }).where("id", "=", templateId).execute()).rejects.toMatchObject({
+          code: "23514",
+        });
+        // Forced past the CHECK (as a hand edit or a bad restore could), an empty form still does not let the order through.
+        await sql`ALTER TABLE form_templates DROP CONSTRAINT form_templates_fields_check`.execute(db);
+        try {
+          await db.updateTable("form_templates").set({ fields: JSON.stringify([]) }).where("id", "=", templateId).execute();
+          const forced = await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, {}), NOON));
+          expect(forced).toMatchObject({ code: "form_unavailable", status: 503 });
+        } finally {
+          await db.updateTable("form_templates").set({ fields: JSON.stringify(roomFields) }).where("id", "=", templateId).execute();
+          await sql`ALTER TABLE form_templates ADD CONSTRAINT form_templates_fields_check CHECK (jsonb_typeof(fields) = 'array' AND jsonb_array_length(fields) > 0)`.execute(db);
+        }
+        // Stored fields that no longer pass the rules: refused the same way, even with the room filled in.
+        await db
+          .updateTable("form_templates")
+          .set({ fields: JSON.stringify([{ id: "room", label: "Nomor kamar", type: "phone", required: true }]) })
+          .where("id", "=", templateId)
+          .execute();
+        const error = await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, { room: "1205" }), NOON));
+        expect(error).toMatchObject({ code: "form_unavailable", status: 503 });
+        expect(await ordersCount()).toBe(before);
+        expect(logged).toHaveBeenCalledWith(expect.stringContaining(`order form ${templateId} cannot be read`));
+        // The guest page still opens; it shows no questions, and placing is what refuses.
+        const { loadOrderPage } = await import("@/server/order/menu");
+        const page = await loadOrderPage(db, "nostro-cafe", modeEntry(modeId));
+        expect(page?.tenant.forms).toEqual({});
+      } finally {
+        logged.mockRestore();
+      }
     });
 
     it("refuses missing, wrongly typed, unknown-choice and too-long answers, and saves nothing", async () => {

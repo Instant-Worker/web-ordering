@@ -8,7 +8,7 @@ import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
-import { loadFormFields } from "@/server/stores/forms";
+import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import type {
   AmountRange,
@@ -552,8 +552,15 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const forms: Partial<Record<ServiceMode, FormField[]>> = {};
   for (const channel of entry.channels) {
     const templateId = entry.mode?.formTemplateId ?? channelRows.find((row) => row.channel === channel)?.form_template_id;
-    const fields = templateId ? await loadFormFields(db, merchant.id, templateId) : null;
-    if (fields?.length) forms[serviceModeOf[channel]] = fields;
+    if (!templateId) continue;
+    try {
+      const fields = await loadFormFields(db, merchant.id, templateId);
+      if (fields?.length) forms[serviceModeOf[channel]] = fields;
+    } catch (error) {
+      if (!(error instanceof BrokenFormError)) throw error;
+      // The menu still opens; placing the order is refused with form_unavailable (fail closed).
+      console.error(`order page: ${error.message}`);
+    }
   }
   const baseTheme = readTheme(merchant.extra);
   // A merchant without a saved brand keeps the colours it set earlier in settings.

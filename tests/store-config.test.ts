@@ -506,4 +506,43 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     await forms.deleteFormTemplate(db, owner, mine.id);
     expect(await forms.listFormTemplates(db, owner.merchantId)).toEqual([]);
   });
+
+  it("keeps a form attached to a deleted store from being deleted, with a message instead of a foreign-key error", async () => {
+    const id = await forms.saveFormTemplate(db, owner, { id: null, name: "Kamar Lama", fields: roomForm });
+    const closed = await db.insertInto("stores").values({ merchant_id: owner.merchantId, code: "OLD", name: "Bintaro Lama" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("store_channels").values({ store_id: closed.id, channel: "takeaway", form_template_id: id }).execute();
+    await db.updateTable("stores").set({ deleted_at: new Date() }).where("id", "=", closed.id).execute();
+
+    // The deleted store is not listed as a user of the form, but the form is still attached there.
+    expect((await forms.listFormTemplates(db, owner.merchantId)).find((t) => t.id === id)?.usedBy).toEqual([]);
+    await expect(forms.deleteFormTemplate(db, owner, id)).rejects.toThrow(/toko yang sudah dihapus/);
+
+    // The same through an order mode of the deleted store.
+    await db.updateTable("store_channels").set({ form_template_id: null }).where("store_id", "=", closed.id).execute();
+    await db
+      .insertInto("store_order_modes")
+      .values({ merchant_id: owner.merchantId, store_id: closed.id, name: "Room Service", base_channel: "takeaway", form_template_id: id })
+      .execute();
+    await expect(forms.deleteFormTemplate(db, owner, id)).rejects.toThrow(/toko yang sudah dihapus/);
+    expect((await forms.listFormTemplates(db, owner.merchantId)).map((t) => t.id)).toContain(id);
+
+    // Once nothing holds it, it goes.
+    await db.deleteFrom("store_order_modes").where("store_id", "=", closed.id).execute();
+    await forms.deleteFormTemplate(db, owner, id);
+    expect((await forms.listFormTemplates(db, owner.merchantId)).map((t) => t.id)).not.toContain(id);
+  });
+
+  it("reads a stored form that no longer passes the rules as broken, not as a form with no questions", async () => {
+    const id = await forms.saveFormTemplate(db, owner, { id: null, name: "Rusak", fields: roomForm });
+    await db
+      .updateTable("form_templates")
+      .set({ fields: JSON.stringify([{ id: "room", label: "Nomor kamar", type: "phone", required: true }]) })
+      .where("id", "=", id)
+      .execute();
+    await expect(forms.loadFormFields(db, owner.merchantId, id)).rejects.toBeInstanceOf(forms.BrokenFormError);
+    // Studio still lists it, with no questions, so it can be opened and saved again; it cannot be attached meanwhile.
+    expect((await forms.listFormTemplates(db, owner.merchantId)).find((t) => t.id === id)?.fields).toEqual([]);
+    await expect(config.saveStoreChannel(db, owner, mainStore, takeawayWith(id))).rejects.toThrow(/tidak terbaca/);
+    await forms.deleteFormTemplate(db, owner, id);
+  });
 });

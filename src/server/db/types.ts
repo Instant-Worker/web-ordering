@@ -753,7 +753,7 @@ export interface FeaturedDishes {
 
 export interface FormTemplates {
   created_at: Generated<Timestamp>;
-  fields: Generated<Json>;
+  fields: Json;
   id: Generated<string>;
   merchant_id: string;
   name: string;
