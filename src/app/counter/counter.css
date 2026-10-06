@@ -759,6 +759,21 @@
   font-size: 14px;
 }
 
+/* A button colour set in Studio. The text colour comes with it (white or near-black, 4.5:1 or more). */
+.counter .c-dish[data-colored] {
+  background: var(--dish-bg);
+  color: var(--dish-ink);
+}
+
+.c-dish[data-colored] .c-dish-price {
+  color: inherit;
+}
+
+.c-dish[data-colored] .c-dish-initial {
+  color: var(--dish-ink);
+  background: var(--dish-bg);
+}
+
 .c-dish-flag {
   position: absolute;
   top: 8px;

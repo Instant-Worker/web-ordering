@@ -38,6 +38,10 @@ export interface SnapshotDish {
   price: Partial<Record<Channel, number | null>>;
   available: Partial<Record<Channel, boolean>>;
   groups: SnapshotGroup[];
+  /** The cashier types the price within this range when adding the dish; null for a fixed price. */
+  openPrice?: { min: number; max: number } | null;
+  /** Button colour in the menu grid (#rrggbb), or null for the default. */
+  buttonColor?: string | null;
 }
 
 export interface SnapshotTable {
