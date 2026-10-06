@@ -1637,6 +1637,15 @@ details[open] > :not(summary) {
   gap: 10px;
 }
 
+.studio-method-order-form {
+  gap: 10px;
+}
+
+.studio-method-order-form > p.admin-muted {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
 .studio-method-order-list {
   display: grid;
   gap: 6px;
