@@ -49,7 +49,10 @@ export default async function MerchantLayout({
     reach === null || reach.size === 0
       ? []
       : stores.length
-        ? stores.filter((store) => reach.has(store.id)).map((store) => store.name)
+        ? stores
+            .filter((store) => reach.has(store.id))
+            .map((store) => store.name)
+            .sort((a, b) => a.localeCompare(b, "id"))
         : (
             await db
               .selectFrom("stores")

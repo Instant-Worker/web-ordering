@@ -84,18 +84,25 @@ export interface DatabaseDump {
   counts: Record<string, number>;
 }
 
-/** `bytea` comes back from pg as a Buffer; it is kept as hex so a restore can turn it back into bytes. */
+/**
+ * Values that JSON would not give back as they were are tagged on the way out: `bytea` comes from pg as
+ * a Buffer and is kept as hex, and a json/jsonb object is wrapped so that whatever keys it holds are
+ * never read as a tag. Reading decodes only these tags, never a value's shape.
+ */
 const BYTEA = "$bytea";
+const JSON_VALUE = "$json";
 
 function encodeValue(value: unknown): unknown {
-  return Buffer.isBuffer(value) ? { [BYTEA]: value.toString("hex") } : value;
+  if (Buffer.isBuffer(value)) return { [BYTEA]: value.toString("hex") };
+  if (value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date)) return { [JSON_VALUE]: value };
+  return value;
 }
 
 function decodeValue(value: unknown): unknown {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const hex = (value as Record<string, unknown>)[BYTEA];
-    if (typeof hex === "string" && Object.keys(value).length === 1) return Buffer.from(hex, "hex");
-  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const tagged = value as Record<string, unknown>;
+  if (typeof tagged[BYTEA] === "string") return Buffer.from(tagged[BYTEA], "hex");
+  if (JSON_VALUE in tagged) return tagged[JSON_VALUE];
   return value;
 }
 

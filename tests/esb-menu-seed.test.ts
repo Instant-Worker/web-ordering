@@ -216,11 +216,17 @@ describe.skipIf(!testDatabaseUrl)("ESB menu reset against PostgreSQL", () => {
       const { tables } = readDump(body);
       expect(Buffer.isBuffer(tables.receipt_images[0].raster)).toBe(true);
       expect((tables.receipt_images[0].raster as Buffer).equals(raster)).toBe(true);
+      // A json value that happens to look like a tag comes back as it was, not as bytes.
+      const lookalike = { $bytea: "deadbeef" };
+      await db.insertInto("settings_audit_log").values({ merchant_id: seeded.merchantId, table_name: "test", record_id: "x", new_value: JSON.stringify(lookalike) }).execute();
+      const again = readDump((await dumpDatabase(db)).body).tables.settings_audit_log;
+      expect(again.find((row) => row.table_name === "test")?.new_value).toEqual(lookalike);
       // A copy with a table or a row missing is not a backup.
       expect(() => verifyDump(body, { ...counts, users: 6 })).toThrow(/users/);
       expect(() => verifyDump(body, { ...counts, extra_table: 0 })).toThrow(/same tables/);
     } finally {
       await db.deleteFrom("receipt_images").execute();
+      await db.deleteFrom("settings_audit_log").where("table_name", "=", "test").execute();
     }
   });
 });
