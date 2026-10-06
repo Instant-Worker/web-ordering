@@ -4346,6 +4346,16 @@ details[open] > :not(summary) {
   font-weight: 600;
 }
 
+.studio-copy-problem {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--studio-danger-soft);
+  color: var(--danger);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .studio-copy-route {
   display: flex;
   flex-wrap: wrap;

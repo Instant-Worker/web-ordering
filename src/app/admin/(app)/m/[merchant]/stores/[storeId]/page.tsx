@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
@@ -157,12 +156,14 @@ export default async function StorePage({
   searchParams,
 }: {
   params: Promise<{ merchant: string; storeId: string }>;
-  searchParams: Promise<{ disalin?: string | string[] }>;
+  searchParams: Promise<{ disalin?: string | string[]; grup?: string | string[] }>;
 }) {
   const { merchant: slug, storeId } = await params;
-  // Set after "Salin dari toko lain": the forms below start again from the copied data.
-  const { disalin } = await searchParams;
-  const copyRevision = typeof disalin === "string" ? disalin.slice(0, 20) : "";
+  // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
+  // the others keep what staff were typing.
+  const { disalin, grup } = await searchParams;
+  const copied = new Set(typeof grup === "string" ? grup.split(",") : []);
+  const copyRevision = (group: string) => (typeof disalin === "string" && copied.has(group) ? disalin.slice(0, 20) : "");
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
@@ -297,8 +298,7 @@ export default async function StorePage({
         )}
       </section>
 
-      <Fragment key={copyRevision}>
-      <section id="channel" className="studio-section" aria-labelledby="judul-channel">
+      <section key={`channel${copyRevision("channels")}`} id="channel" className="studio-section" aria-labelledby="judul-channel">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
           <div>
@@ -313,7 +313,7 @@ export default async function StorePage({
         </div>
       </section>
 
-      <section id="jam" className="studio-section" aria-labelledby="judul-jam">
+      <section key={`jam${copyRevision("hours")}`} id="jam" className="studio-section" aria-labelledby="judul-jam">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Clock size={20} /></span>
           <div>
@@ -374,7 +374,7 @@ export default async function StorePage({
         )}
       </section>
 
-      <section id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
+      <section key={`pengaturan${copyRevision("settings")}`} id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Settings2 size={20} /></span>
           <div>
@@ -393,8 +393,6 @@ export default async function StorePage({
           disabled={!canWrite}
         />
       </section>
-
-      </Fragment>
 
       <section id="meja" className="studio-section" aria-labelledby="judul-meja">
         <header>

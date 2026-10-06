@@ -10,7 +10,12 @@ import type { ActionState } from "./action-state";
 interface PreviewState {
   error?: string;
   preview?: CopyPreview;
+  /** The source and groups this answer is for, so an error is not shown against a different choice. */
+  request?: string;
 }
+
+/** The source and groups a choose form holds, as one comparable string. */
+const selectionOf = (formData: FormData) => JSON.stringify([formData.get("sourceStoreId"), formData.getAll("groups")]);
 
 export interface CopyGroupOption {
   id: string;
@@ -44,11 +49,12 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
   const headingRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const [step, setStep] = useState<Step>("choose");
+  const [selection, setSelection] = useState("");
   // Each step follows its own action's answer, set inside the action's transition.
-  const [previewState, preview, previewPending] = useActionState(async (state: PreviewState, formData: FormData) => {
+  const [previewState, preview, previewPending] = useActionState<PreviewState, FormData>(async (state, formData) => {
     const next = await previewAction(state, formData);
     if (next.preview) setStep("preview");
-    return next;
+    return { ...next, request: selectionOf(formData) };
   }, {});
   const [copyState, copy, copyPending] = useActionState<CopyState, FormData>(async (state, formData) => {
     const next = await copyAction(state, formData);
@@ -59,6 +65,7 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
   // The preview a confirm belongs to, and which groups it actually changed, for the result message.
   const shown = previewState.preview;
   const changed = shown?.groups.filter((g) => g.changed) ?? [];
+  const blocked = shown?.groups.some((g) => g.problem) ?? false;
 
   useEffect(() => {
     if (dialogRef.current?.open) headingRef.current?.focus();
@@ -66,10 +73,13 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
 
   const router = useRouter();
   const pathname = usePathname();
-  // The store page's forms keep what they were first given; a new `disalin` value makes the page
-  // render them again with the copied data, so a later save cannot send the old values back.
+  // The store page's forms keep what they were first given; `disalin` and `grup` make the page render
+  // the copied sections again with the copied data, so a later save cannot send the old values back.
+  // Sections that were not copied keep whatever staff were typing.
   const onClose = () => {
-    if (step === "done") router.replace(`${pathname}?disalin=${Date.now()}`, { scroll: false });
+    if (step !== "done") return;
+    const groups = changed.map((g) => g.group).join(",");
+    router.replace(`${pathname}?disalin=${copyState.saved ?? 0}&grup=${groups}`, { scroll: false });
   };
 
   const open = () => {
@@ -82,6 +92,7 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
   const submit = (action: (formData: FormData) => void) => (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
+    if (action === preview) setSelection(selectionOf(formData));
     startTransition(() => action(formData));
   };
 
@@ -100,7 +111,13 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
           </button>
         </div>
 
-        <form className="studio-copy-body" hidden={step !== "choose"} onSubmit={submit(preview)} aria-busy={previewPending}>
+        <form
+          className="studio-copy-body"
+          hidden={step !== "choose"}
+          onSubmit={submit(preview)}
+          onChange={(event) => setSelection(selectionOf(new FormData(event.currentTarget)))}
+          aria-busy={previewPending}
+        >
           <input type="hidden" name="storeId" value={storeId} />
           <p className="admin-muted">Pengaturan yang dipilih di {storeName} diganti dengan milik toko sumber. Anda melihat perubahannya dulu sebelum menyalin.</p>
           <fieldset>
@@ -132,7 +149,7 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
             </div>
           </fieldset>
           <p className="studio-copy-note">{neverCopied}</p>
-          <p className="admin-error" role="status" aria-live="polite">{step === "choose" ? (previewState.error ?? "") : ""}</p>
+          <p className="admin-error" role="status" aria-live="polite">{step === "choose" && previewState.request === selection ? (previewState.error ?? "") : ""}</p>
           <div className="studio-copy-actions">
             <button type="button" className="admin-button admin-button-quiet" onClick={close}>Batal</button>
             <button type="submit" className="admin-button" disabled={previewPending}>
@@ -166,13 +183,18 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
                     <div className="studio-copy-diff">
                       <div>
                         <span className="studio-copy-diff-label">Sekarang</span>
-                        <ul>{g.before.map((line) => <li key={line}>{line}</li>)}</ul>
+                        <ul>{g.before.map((line, i) => <li key={i}>{line}</li>)}</ul>
                       </div>
                       <div>
                         <span className="studio-copy-diff-label">Setelah disalin</span>
-                        <ul>{g.after.map((line) => <li key={line}>{line}</li>)}</ul>
+                        <ul>{g.after.map((line, i) => <li key={i}>{line}</li>)}</ul>
                       </div>
                     </div>
+                  )}
+                  {g.problem && (
+                    <p className="studio-copy-problem">
+                      Tidak bisa disalin: {g.problem} Perbaiki di {shown.source.name} dulu, atau jangan pilih bagian ini.
+                    </p>
                   )}
                 </li>
               ))}
@@ -186,7 +208,7 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
             <p className="admin-error" role="status" aria-live="polite">{copyState.fingerprint === shown.fingerprint ? (copyState.error ?? "") : ""}</p>
             <div className="studio-copy-actions">
               <button type="button" className="admin-button admin-button-quiet" onClick={() => setStep("choose")}>Kembali</button>
-              <button type="submit" className="admin-button" disabled={copyPending || changed.length === 0}>
+              <button type="submit" className="admin-button" disabled={copyPending || changed.length === 0 || blocked}>
                 {copyPending && <ServingSpinner />} Salin {changed.length} bagian
               </button>
             </div>
