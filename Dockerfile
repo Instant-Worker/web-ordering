@@ -16,6 +16,8 @@ ARG STORAGE_PUBLIC_BASE_URL STORAGE_S3_ENDPOINT STORAGE_S3_BUCKET
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
+# One-off database jobs run with `node jobs/<name>.mjs` in the app container (scripts/esb-menu-reset.mts).
+RUN npm run jobs:build
 
 FROM node:24-alpine AS runner
 WORKDIR /app
@@ -29,6 +31,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # Applied on start when MIGRATE_ON_START=true (ADR-031).
 COPY --from=builder /app/db/migrations ./db/migrations
+COPY --from=builder /app/jobs ./jobs
 USER nextjs
 EXPOSE 3000
 # 127.0.0.1 (not localhost) — alpine resolves localhost to ::1 while the server binds IPv4.

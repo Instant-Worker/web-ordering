@@ -16,6 +16,8 @@
     "admin:create-user": "tsx --env-file-if-exists=.env.local scripts/admin-create-user.mts",
     "counter:register-device": "tsx --env-file-if-exists=.env.local scripts/counter-register-device.mts",
     "crm:seed-demo": "tsx --env-file-if-exists=.env.local scripts/crm-seed-demo.mts",
+    "esb:reset": "tsx --env-file-if-exists=.env.local scripts/esb-menu-reset.mts",
+    "jobs:build": "esbuild scripts/esb-menu-reset.mts --bundle --platform=node --format=esm --target=node24 --external:pg --external:pg-native --alias:server-only=./scripts/server-only-stub.mjs --outfile=jobs/esb-menu-reset.mjs",
     "e2e:prepare": "tsx scripts/e2e-prepare.mts",
     "test:e2e": "playwright test",
     "test:e2e:live": "playwright test -c playwright.live.config.ts"
@@ -46,6 +48,7 @@
     "@types/react-dom": "^19.2.2",
     "@types/ws": "^8.18.1",
     "eslint": "^9.38.0",
+    "esbuild": "^0.28.2",
     "eslint-config-next": "16.3.5",
     "kysely-codegen": "^0.20.0",
     "tsx": "^4.23.15",

@@ -33,3 +33,4 @@ pnpm-debug.log*
 /test-results
 /playwright-report
 /reports/e2e
+/jobs/
