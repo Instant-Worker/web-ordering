@@ -121,6 +121,8 @@ export type EventCatalog = {
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
+  /** A CRM report was downloaded as CSV. How many rows and whether contact was unmasked; never the rows. */
+  "crm.report_exported": StaffActionProps & { report: "members" | "points"; rows: number; full_contact: boolean };
   "studio.invite_accepted": { new_account: boolean };
   /** A platform admin changed something in the platform console (ADR-033). `action` is a platform audit action. */
   "studio.platform_action": { action: string };
