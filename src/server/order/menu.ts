@@ -4,6 +4,7 @@ import { getBrand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
+import { loadMenuTags } from "@/server/menu/tags";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
@@ -340,7 +341,7 @@ export async function loadMenuSnapshot(
     .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
   const dishIds = dishes.map((row) => row.id);
 
-  const [groups, options, photos] = dishIds.length
+  const [groups, options, photos, labels] = dishIds.length
     ? await Promise.all([
         db
           .selectFrom("customization_groups")
@@ -371,8 +372,9 @@ export async function loadMenuSnapshot(
           .where("dish_id", "in", dishIds)
           .where("is_primary", "=", true)
           .execute(),
+        loadMenuTags(db, merchantId, dishIds),
       ])
-    : [[], [], []];
+    : [[], [], [], { tags: [], byDish: new Map<string, string[]>() }];
 
   const optionIds = options.map((option) => option.id);
   const overrides = optionIds.length
@@ -444,8 +446,11 @@ export async function loadMenuSnapshot(
       animationVariant: variants[index % variants.length],
       available,
       modifierGroups,
+      tagIds: labels.byDish.get(row.id) ?? [],
     });
   }
+  // Only labels on a dish this menu shows, so a filter chip never leads to an empty list.
+  const shownTagIds = new Set(menuItems.flatMap((item) => item.tagIds ?? []));
 
   return {
     id: `db:${storeId}:${channel}`,
@@ -463,6 +468,7 @@ export async function loadMenuSnapshot(
         ? [{ whenSection, suggestSections, whenCategoryId: rule.whenCategoryId, suggestCategoryIds }]
         : [];
     }),
+    tags: labels.tags.filter((tag) => shownTagIds.has(tag.id)),
   };
 }
 
