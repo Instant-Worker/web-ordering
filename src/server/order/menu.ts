@@ -1,6 +1,6 @@
 import "server-only";
 import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
-import { getBrand } from "@/server/brand/read";
+import { getStoreBrand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
@@ -493,7 +493,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     // placement filters); without it the page runs the demo checkout, which never places an order.
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
     storeOrderingState(db, entry.storeId, now),
-    getBrand(db, merchant.id),
+    // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
+    getStoreBrand(db, merchant.id, request.kind === "none" && entry.canSwitchStore ? null : entry.storeId),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
     db.selectFrom("store_channels").select(["channel", "payment_timing"]).where("store_id", "=", entry.storeId).execute(),
   ]);
