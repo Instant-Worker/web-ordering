@@ -87,9 +87,10 @@ export function toEsbMenu(menu: PosMenuPush) {
     menus: menu.items.map((item) => ({
       menuCode: item.code,
       name: item.name,
+      // ASSUMPTION: ESB's field for an open-price menu (#124) is not known, and this payload has no
+      // free-text field to carry it in, so an open-price dish goes as any other with its base price.
+      // The typed price reaches ESB on each order line (`toEsbOrder`), which is what ESB is charged.
       price: item.price,
-      // ASSUMPTION: field names for an open-price menu, where the cashier types the price at the till.
-      ...(item.openPrice ? { openPrice: true, minPrice: item.openPrice.min, maxPrice: item.openPrice.max } : {}),
       extraGroups: item.groups.map((group) => ({
         name: group.name,
         min: group.minSelect,

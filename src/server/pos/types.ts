@@ -54,8 +54,6 @@ export interface PosMenuItem {
   code: string;
   name: string;
   price: number;
-  /** Sold at a price the cashier types within this range (Counter only); null or absent for a fixed price. */
-  openPrice?: { min: number; max: number } | null;
   groups: PosMenuGroup[];
 }
 

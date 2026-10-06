@@ -195,12 +195,7 @@ export async function loadPosMenu(
 
   const ids = [...dishIds];
   const [dishRows, prices, overrides] = await Promise.all([
-    db
-      .selectFrom("dishes")
-      .select(["id", "name", "base_price", "is_open_price", "open_price_min", "open_price_max"])
-      .where("merchant_id", "=", merchantId)
-      .where("id", "in", ids)
-      .execute(),
+    db.selectFrom("dishes").select(["id", "name", "base_price"]).where("merchant_id", "=", merchantId).where("id", "in", ids).execute(),
     db
       .selectFrom("store_dish_prices as p")
       .innerJoin("stores as s", "s.id", "p.store_id")
@@ -254,13 +249,7 @@ export async function loadPosMenu(
           dish: node(option.child_dish_id, [...path, dishId]),
         })),
     }));
-    return {
-      id: dish.id,
-      name: dish.name,
-      basePrice: priceById.get(dish.id) ?? Number(dish.base_price),
-      openPrice: dish.is_open_price ? { min: Number(dish.open_price_min), max: Number(dish.open_price_max) } : null,
-      groups: groupNodes,
-    };
+    return { id: dish.id, name: dish.name, basePrice: priceById.get(dish.id) ?? Number(dish.base_price), groups: groupNodes };
   };
   return itemIds.map((id) => node(id, []));
 }

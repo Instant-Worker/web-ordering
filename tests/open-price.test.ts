@@ -144,25 +144,6 @@ describe("Counter cart with an open-price dish", () => {
   });
 });
 
-describe("ESB menu with an open-price dish", () => {
-  it("marks the dish with its range and keeps fixed-price dishes as they were", () => {
-    const mappings = emptyMappings();
-    mappings.dishes.set("kue", { code: "KUE-01", sendAs: "item" });
-    mappings.dishes.set("kopi", { code: "KSU-01", sendAs: "item" });
-    const flat = flattenMenu(
-      [
-        { id: "kue", name: "Kue titipan", basePrice: 0, groups: [], openPrice: { min: 5000, max: 50000 } },
-        { id: "kopi", name: "Kopi susu", basePrice: 22000, groups: [] },
-      ],
-      mappings,
-    );
-    expect(toEsbMenu({ storeId: "s", storeCode: "TBT", items: flat.items }).menus).toEqual([
-      { menuCode: "KUE-01", name: "Kue titipan", price: 0, openPrice: true, minPrice: 5000, maxPrice: 50000, extraGroups: [] },
-      { menuCode: "KSU-01", name: "Kopi susu", price: 22000, extraGroups: [] },
-    ]);
-  });
-});
-
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -389,9 +370,18 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     expect(await db.selectFrom("orders").select("id").where("source", "!=", "console").execute()).toEqual([]);
   });
 
-  it("puts the range on the ESB menu push", async () => {
-    const menu = await loadPosMenu(db, MERCHANT, STORE);
-    expect(menu.find((d) => d.id === kue)).toMatchObject({ openPrice: { min: 5000, max: 50000 } });
-    expect(menu.find((d) => d.id === kopi)).toMatchObject({ openPrice: null });
+  it("pushes the open-price dish to ESB like any other, with no invented fields", async () => {
+    const mappings = emptyMappings();
+    mappings.dishes.set(kue, { code: "KUE-01", sendAs: "item" });
+    mappings.dishes.set(kopi, { code: "KSU-01", sendAs: "item" });
+    const menu = (await loadPosMenu(db, MERCHANT, STORE)).filter((d) => d.id === kue || d.id === kopi);
+    const payload = toEsbMenu({ storeId: STORE, storeCode: "NOSTRO-TEBET", items: flattenMenu(menu, mappings).items });
+    expect(payload).toEqual({
+      branchCode: "NOSTRO-TEBET",
+      menus: [
+        { menuCode: "KSU-01", name: "Kopi Susu Gula Aren", price: 22_000, extraGroups: [] },
+        { menuCode: "KUE-01", name: "Kue titipan", price: 0, extraGroups: [] },
+      ],
+    });
   });
 });
