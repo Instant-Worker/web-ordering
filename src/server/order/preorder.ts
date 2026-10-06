@@ -1,0 +1,106 @@
+import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
+
+/*
+ * Pickup slots for a scheduled takeaway order (ADR-043). Pure, so the hours, closure, time-zone and
+ * lead-time rules are tested without a database. The guest page only shows these slots; placement
+ * computes them again and accepts an instant only when it is one of them.
+ */
+
+export const PREORDER_SLOT_MINUTES = [15, 30, 60] as const;
+export const PREORDER_MAX_DAYS = 14;
+export const PREORDER_LEAD_MAX = 1440;
+export const PREORDER_KITCHEN_MAX = 240;
+
+export interface PreorderSettings {
+  enabled: boolean;
+  /** 0 = today only. */
+  maxDaysAhead: number;
+  slotMinutes: number;
+  /** A slot must be at least this far from now. */
+  leadMinutes: number;
+  /** The kitchen ticket and the POS push go this long before pickup. */
+  kitchenMinutes: number;
+}
+
+export const DEFAULT_PREORDER: PreorderSettings = { enabled: false, maxDaysAhead: 0, slotMinutes: 15, leadMinutes: 30, kitchenMinutes: 30 };
+
+export interface PickupSlot {
+  at: Date;
+  /** Local date, YYYY-MM-DD. */
+  date: string;
+  /** Local time, HH:MM. */
+  time: string;
+}
+
+/** Minutes the zone is ahead of UTC at an instant. */
+function offsetMinutes(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  const local = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return Math.round((local - Math.floor(at.getTime() / 60_000) * 60_000) / 60_000);
+}
+
+/** The instant of a local date and minute in a zone. Indonesian zones have no DST; the second pass covers zones that do. */
+export function zonedInstant(date: string, minute: number, timeZone: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  const naive = Date.UTC(y, m - 1, d, 0, minute);
+  let at = naive - offsetMinutes(timeZone, new Date(naive)) * 60_000;
+  at = naive - offsetMinutes(timeZone, new Date(at)) * 60_000;
+  return new Date(at);
+}
+
+function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** 1 = Monday ... 7 = Sunday, as in `store_hours`. */
+function weekday(date: string): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/**
+ * Every pickup slot from now to the last day allowed: on the slot grid from local midnight, inside the
+ * opening hours (none set means always open), not on a closure date, and at least the lead time away.
+ */
+export function preorderSlots(input: {
+  settings: PreorderSettings;
+  ranges: readonly HoursRange[];
+  closedDates: ReadonlySet<string>;
+  timeZone: string;
+  now: Date;
+}): PickupSlot[] {
+  const { settings, ranges, closedDates, timeZone, now } = input;
+  if (!settings.enabled || !PREORDER_SLOT_MINUTES.includes(settings.slotMinutes as 15)) return [];
+  const earliest = now.getTime() + settings.leadMinutes * 60_000;
+  const today = localClock(now, timeZone).date;
+  const slots: PickupSlot[] = [];
+  for (let offset = 0; offset <= Math.min(settings.maxDaysAhead, PREORDER_MAX_DAYS); offset++) {
+    const date = addDays(today, offset);
+    if (closedDates.has(date)) continue;
+    const day = weekday(date);
+    for (let minute = 0; minute < 1440; minute += settings.slotMinutes) {
+      if (ranges.length && !rangesContain(ranges, { day, minute })) continue;
+      const at = zonedInstant(date, minute, timeZone);
+      if (at.getTime() < earliest) continue;
+      slots.push({ at, date, time: `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}` });
+    }
+  }
+  return slots;
+}
+
+/** When a scheduled order's kitchen ticket and POS push may go. */
+export function kitchenReleaseAt(scheduledAt: Date, kitchenMinutes: number): Date {
+  return new Date(scheduledAt.getTime() - kitchenMinutes * 60_000);
+}

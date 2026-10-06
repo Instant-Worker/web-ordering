@@ -1063,6 +1063,8 @@ export interface Orders {
   guest_count: number | null;
   id: Generated<string>;
   idempotency_key: string | null;
+  kitchen_release_at: Timestamp | null;
+  kitchen_released_at: Timestamp | null;
   merchant_id: string;
   notes: string | null;
   offline_price_diff: Int8 | null;
@@ -1378,6 +1380,9 @@ export interface StoreChannels {
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
   payment_timing: string | null;
+  preorder_kitchen_min: Generated<number>;
+  preorder_lead_min: Generated<number>;
+  preorder_slot_min: Generated<number>;
   store_id: string;
 }
 
