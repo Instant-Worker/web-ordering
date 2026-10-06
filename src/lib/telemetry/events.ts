@@ -121,6 +121,8 @@ export type EventCatalog = {
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
+  /** A CRM report was downloaded as CSV. How many rows and whether contact was unmasked; never the rows. */
+  "crm.report_exported": StaffActionProps & { report: "members" | "points"; rows: number; full_contact: boolean };
   "studio.invite_accepted": { new_account: boolean };
   /** A platform admin changed something in the platform console (ADR-033). `action` is a platform audit action. */
   "studio.platform_action": { action: string };
@@ -140,6 +142,7 @@ export const STUDIO_ACTIONS = [
   "suggested_group_added", "store_prices_saved",
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
+  "menu_tag_created", "menu_tag_updated", "menu_tag_moved", "menu_tag_deleted", "dish_tags_saved",
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // stores, channels, tables

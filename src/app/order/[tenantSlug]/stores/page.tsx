@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { BrandBackLink, BrandPicker, BrandScope } from "@/components/ordering/BrandPicker";
 import { StorePicker } from "@/components/ordering/StorePicker";
 import { getDb } from "@/server/db/client";
@@ -15,11 +15,13 @@ export default async function StoresPage({
 }) {
   const { tenantSlug } = await params;
   const page = await getOrderPage(tenantSlug);
-  // The demo menu without a database has one made-up store and nothing to pick.
-  if (!page || !process.env.DATABASE_URL) notFound();
+  if (!page) notFound();
+  // Only a merchant with more than one store open to guests has a store to pick (the demo menu has one);
+  // with one left, say after a store closed while the guest had the menu open, the menu is the answer.
+  if (!page.entry.canSwitchStore) redirect(`/order/${encodeURIComponent(tenantSlug)}/menu`);
   const db = getDb();
   const [stores, { brands, baseTheme }] = await Promise.all([listGuestStores(db, page.tenant.id), loadGuestBrands(db, page.tenant.id, page.look)]);
-  const currentCode = page.needsStoreChoice ? null : page.entry.storeCode;
+  const currentCode = page.needsStoreChoice || page.staleChoice ? null : page.entry.storeCode;
   const choice = guestBrandChoice(brands, stores, baseTheme);
   // One brand taking orders, as every merchant before ADR-049: the store picker as it always was.
   if (!choice.length) return <StorePicker stores={stores} currentCode={currentCode} />;
