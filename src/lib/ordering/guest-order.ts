@@ -67,6 +67,8 @@ export function sendOrder(
     expectedGrandTotal: number;
     /** Only for an order paid online first. */
     paymentChannel?: PaymentChannel;
+    /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
+    scheduledFor?: string;
   },
 ) {
   return post<PlacedOrder>(
@@ -79,6 +81,7 @@ export function sendOrder(
       customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
       paymentChannel: input.paymentChannel,
+      scheduledFor: input.scheduledFor,
     },
     (json) => json.order as PlacedOrder,
   );

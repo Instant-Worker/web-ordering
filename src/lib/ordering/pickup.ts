@@ -1,0 +1,51 @@
+import type { Locale } from "./copy";
+import type { PickupSlot } from "@/types/ordering";
+
+/*
+ * Showing pickup slots of a scheduled takeaway order (ADR-043) to the guest. The server computes the
+ * slots and checks the one sent back; this only groups and labels them, always in the store's zone.
+ */
+
+export interface PickupDay {
+  date: string;
+  slots: PickupSlot[];
+}
+
+export function groupSlotsByDay(slots: readonly PickupSlot[]): PickupDay[] {
+  const days: PickupDay[] = [];
+  for (const slot of slots) {
+    const last = days.at(-1);
+    if (last?.date === slot.date) last.slots.push(slot);
+    else days.push({ date: slot.date, slots: [slot] });
+  }
+  return days;
+}
+
+const intlLocale = (locale: Locale) => (locale === "id" ? "id-ID" : "en-GB");
+
+/** Today's date (YYYY-MM-DD) at the store. */
+export function storeToday(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** A local date as "Rab, 7 Okt" / "Wed, 7 Oct". The date is already the store's, so it is read as UTC. */
+export function shortDate(date: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+}
+
+/** "Hari ini", "Besok", or the short date. */
+export function dayName(date: string, today: string, locale: Locale, words: { today: string; tomorrow: string }): string {
+  if (date === today) return words.today;
+  const next = new Date(`${today}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  if (date === next.toISOString().slice(0, 10)) return words.tomorrow;
+  return shortDate(date, locale);
+}
+
+/** A pickup time as the guest reads it, in the store's zone: "09.00, Rabu 7 Okt" / "09:00, Wednesday 7 Oct". */
+export function formatPickup(at: string | Date, timeZone: string, locale: Locale): string {
+  const when = new Date(at);
+  const time = new Intl.DateTimeFormat(intlLocale(locale), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(when);
+  const day = new Intl.DateTimeFormat(intlLocale(locale), { weekday: "long", day: "numeric", month: "short", timeZone }).format(when);
+  return `${time}, ${day.replace(",", "")}`;
+}

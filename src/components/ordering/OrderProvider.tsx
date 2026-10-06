@@ -69,6 +69,8 @@ interface PlaceOrderInput {
   customerPhone: string;
   expectedGrandTotal: number;
   paymentChannel?: PaymentChannel;
+  /** A pickup slot from the quote, for a scheduled takeaway order. */
+  scheduledFor?: string;
 }
 
 const OrderContext = createContext<OrderContextValue | null>(null);
@@ -264,7 +266,8 @@ export function OrderProvider({
     const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
     if (!serviceMode) return { ok: false as const, error: { code: "channel_unavailable", message: "" } };
     // Another payment method is another payment page, so it is a new checkout; the unpaid one simply runs out.
-    const signature = `${cartSignature(serviceMode, cart.lines)}|${input.paymentChannel ?? ""}`;
+    // Another pickup time is another order too: a slot refused as gone is not resent under the old key.
+    const signature = `${cartSignature(serviceMode, cart.lines)}|${input.paymentChannel ?? ""}|${input.scheduledFor ?? ""}`;
     if (attemptRef.current?.signature !== signature) attemptRef.current = { signature, key: crypto.randomUUID() };
     const result = await sendOrder(tenant.slug, {
       idempotencyKey: attemptRef.current.key,
@@ -274,6 +277,7 @@ export function OrderProvider({
       customerPhone: input.customerPhone,
       expectedGrandTotal: input.expectedGrandTotal,
       paymentChannel: input.paymentChannel,
+      scheduledFor: input.scheduledFor,
     });
     if (result.ok) {
       setPlacedOrder(result.value);

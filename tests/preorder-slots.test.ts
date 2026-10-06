@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREORDER, kitchenReleaseAt, preorderSlots, zonedInstant, type PreorderSettings } from "@/server/order/preorder";
 import type { HoursRange } from "@/server/stores/hours";
+import { dayName, formatPickup, groupSlotsByDay, storeToday } from "@/lib/ordering/pickup";
 
 // Nostro's hours: 07:00 to 22:00 every day.
 const DAILY: HoursRange[] = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, open: "07:00", close: "22:00" }));
@@ -90,5 +91,26 @@ describe("zonedInstant and kitchenReleaseAt", () => {
 
   it("releases the kitchen ticket the store's kitchen minutes before pickup", () => {
     expect(kitchenReleaseAt(new Date("2026-10-07T02:00:00Z"), 30).toISOString()).toBe("2026-10-07T01:30:00.000Z");
+  });
+});
+
+describe("pickup labels on the guest page", () => {
+  it("groups slots by the store's date and names today and tomorrow", () => {
+    const days = groupSlotsByDay([
+      { at: "2026-10-06T04:00:00.000Z", date: "2026-10-06", time: "11:00" },
+      { at: "2026-10-07T02:00:00.000Z", date: "2026-10-07", time: "09:00" },
+      { at: "2026-10-07T02:30:00.000Z", date: "2026-10-07", time: "09:30" },
+    ]);
+    expect(days.map((d) => [d.date, d.slots.length])).toEqual([["2026-10-06", 1], ["2026-10-07", 2]]);
+    const words = { today: "Hari ini", tomorrow: "Besok" };
+    expect(dayName("2026-10-06", "2026-10-06", "id", words)).toBe("Hari ini");
+    expect(dayName("2026-10-07", "2026-10-06", "id", words)).toBe("Besok");
+    expect(dayName("2026-10-08", "2026-10-06", "en", words)).toBe("Thu 8 Oct");
+    expect(storeToday("Asia/Jakarta", new Date("2026-10-06T18:30:00Z"))).toBe("2026-10-07");
+  });
+
+  it("shows the pickup time in the store's zone, whatever the guest's", () => {
+    expect(formatPickup("2026-10-07T02:00:00.000Z", "Asia/Jakarta", "id")).toBe("09.00, Rabu 7 Okt");
+    expect(formatPickup("2026-10-07T02:00:00.000Z", "Asia/Makassar", "en")).toBe("10:00, Wednesday 7 Oct");
   });
 });
