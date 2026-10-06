@@ -1,14 +1,54 @@
+import type { CSSProperties } from "react";
 import { notFound } from "next/navigation";
+import { BrandBackLink, BrandPicker } from "@/components/ordering/BrandPicker";
 import { StorePicker } from "@/components/ordering/StorePicker";
 import { getDb } from "@/server/db/client";
+import { brandKey, guestBrandChoice, guestBrandStyle, loadGuestBrands } from "@/server/order/brand-choice";
 import { getOrderPage } from "@/server/order/page-data";
 import { listGuestStores } from "@/server/order/stores";
 
-export default async function StoresPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
+export default async function StoresPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ tenantSlug: string }>;
+  searchParams: Promise<{ brand?: string | string[] }>;
+}) {
   const { tenantSlug } = await params;
   const page = await getOrderPage(tenantSlug);
   // The demo menu without a database has one made-up store and nothing to pick.
   if (!page || !process.env.DATABASE_URL) notFound();
-  const stores = await listGuestStores(getDb(), page.tenant.id);
-  return <StorePicker stores={stores} currentCode={page.needsStoreChoice ? null : page.entry.storeCode} />;
+  const db = getDb();
+  const [stores, { brands, baseTheme }] = await Promise.all([listGuestStores(db, page.tenant.id), loadGuestBrands(db, page.tenant.id)]);
+  const currentCode = page.needsStoreChoice ? null : page.entry.storeCode;
+  const choice = guestBrandChoice(brands, stores, baseTheme);
+  // One brand taking orders, as every merchant before ADR-049: the store picker as it always was.
+  if (!choice.length) return <StorePicker stores={stores} currentCode={currentCode} />;
+
+  const requested = (await searchParams).brand;
+  const picked = typeof requested === "string" ? choice.find((option) => option.key === requested) : undefined;
+  if (!picked) {
+    const main = brands[0];
+    const current = stores.find((store) => store.code === currentCode);
+    return (
+      <div style={guestBrandStyle(main, baseTheme) as CSSProperties}>
+        <BrandPicker
+          brands={choice}
+          merchant={{ name: main.name, markUrl: main.markUrl ?? main.logoUrl }}
+          currentKey={current ? brandKey(current.brandId) : null}
+          unknownBrand={requested !== undefined}
+        />
+      </div>
+    );
+  }
+  return (
+    <div style={picked.style as CSSProperties}>
+      <BrandBackLink />
+      <StorePicker
+        stores={stores.filter((store) => store.brandId === picked.brandId)}
+        currentCode={currentCode}
+        look={{ name: picked.name, markUrl: picked.markUrl }}
+      />
+    </div>
+  );
 }

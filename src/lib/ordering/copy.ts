@@ -244,6 +244,16 @@ const id = {
     change: "Ganti store",
     changeLabel: (store: string) => `Store: ${store}. Ganti store`,
   },
+  /** Where the merchant's link lands when it runs two or more brands (ADR-049). */
+  brandPicker: {
+    title: "Pilih brand",
+    lead: "Pilih brand dulu, lalu pilih store-nya.",
+    listLabel: "Daftar brand",
+    stores: (count: number) => `${count} store`,
+    choose: (brand: string) => `Lihat store ${brand}`,
+    unknown: "Brand di link ini tidak tersedia. Pilih brand di bawah.",
+    allBrands: "Semua brand",
+  },
 };
 
 export type OrderingCopy = typeof id;
@@ -474,6 +484,15 @@ const en: OrderingCopy = {
     choose: (store) => `Order from ${store}`,
     change: "Change store",
     changeLabel: (store) => `Store: ${store}. Change store`,
+  },
+  brandPicker: {
+    title: "Choose a brand",
+    lead: "Choose a brand first, then one of its stores.",
+    listLabel: "Brands",
+    stores: (count) => (count === 1 ? "1 store" : `${count} stores`),
+    choose: (brand) => `See ${brand} stores`,
+    unknown: "The brand in this link isn't available. Choose a brand below.",
+    allBrands: "All brands",
   },
 };
 

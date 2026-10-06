@@ -1,6 +1,6 @@
 import "server-only";
-import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
-import { getStoreBrand } from "@/server/brand/read";
+import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
+import { getStoreBrand, type Brand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
@@ -119,6 +119,19 @@ export function readTheme(extra: unknown): TenantTheme {
     if (typeof value === "string" && HEX.test(value)) result[key] = value;
   }
   return result;
+}
+
+/** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
+export function guestColors(brand: Brand | null, baseTheme: TenantTheme): { palette: BrandPalette; theme: TenantTheme } {
+  // A main brand never saved keeps the colours the merchant set earlier in settings.
+  const palette = brand?.stored
+    ? brand.palette
+    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
+  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
+  const theme = brand?.stored
+    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
+    : baseTheme;
+  return { palette, theme };
 }
 
 export interface ResolvedEntry extends OrderEntry {
@@ -512,15 +525,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
-  const baseTheme = readTheme(merchant.extra);
-  // A merchant without a saved brand keeps the colours it set earlier in settings.
-  const palette = brand?.stored
-    ? brand.palette
-    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
-  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
-  const theme = brand?.stored
-    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
-    : baseTheme;
+  const { palette, theme } = guestColors(brand, readTheme(merchant.extra));
   const name = brand?.name ?? merchant.name;
 
   return {

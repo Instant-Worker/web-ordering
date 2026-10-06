@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { brandCssVars, brandPalette } from "@/lib/brand/palette";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import type { Brand } from "@/server/brand/read";
+import type { GuestStore } from "@/server/order/stores";
 
 vi.mock("server-only", () => ({}));
 
@@ -19,6 +21,76 @@ const { printDocument } = await import("@/server/counter/printing");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
+const { listGuestStores } = await import("@/server/order/stores");
+const { guestBrandChoice, loadGuestBrands } = await import("@/server/order/brand-choice");
+
+describe("the brand choice on the merchant's link", () => {
+  const theme = readTheme(undefined);
+  const brand = (brandId: string | null, name: string, primary: string): Brand => {
+    const colors = { primary, secondary: "#211c18", accent: "#d89245" };
+    return {
+      merchantId: NOSTRO,
+      brandId,
+      name,
+      customName: name,
+      tagline: null,
+      colors,
+      palette: brandPalette(colors),
+      displayFont: "warm",
+      logoUrl: null,
+      markUrl: null,
+      receiptLogoUrl: null,
+      guestSalutation: null,
+      receiptHeader: null,
+      instagram: null,
+      tiktok: null,
+      whatsapp: null,
+      websiteUrl: null,
+      mapsUrl: null,
+      version: 1,
+      stored: true,
+    };
+  };
+  const store = (code: string, brandId: string | null, state: GuestStore["state"]): GuestStore => ({
+    code,
+    name: code,
+    address: null,
+    lat: null,
+    lng: null,
+    coverUrl: null,
+    brandId,
+    state,
+  });
+  const cafe = brand(null, "Nostro Cafe", "#b44e2b");
+  const bakery = brand("b-1", "Nostro Bakery", "#1f5c4b");
+  const juice = brand("b-2", "Nostro Juice", "#f5c400");
+
+  it("is not offered with one brand, as before brands existed", () => {
+    expect(guestBrandChoice([cafe], [store("TBT", null, "order"), store("BTR", null, "closed")], theme)).toEqual([]);
+  });
+
+  it("is not offered when only one brand has a store with ordering on", () => {
+    expect(guestBrandChoice([cafe, bakery], [store("TBT", null, "order"), store("BTR", "b-1", "menu")], theme)).toEqual([]);
+    expect(guestBrandChoice([cafe, bakery, juice], [store("TBT", "b-1", "order")], theme)).toEqual([]);
+  });
+
+  it("lists every brand with a store taking orders, closed for now or not, with all its stores counted", () => {
+    const choice = guestBrandChoice(
+      [cafe, bakery, juice],
+      [store("TBT", null, "closed"), store("BTR", "b-1", "order"), store("PIK", "b-1", "menu"), store("RSP", "b-2", "menu")],
+      theme,
+    );
+    expect(choice.map((option) => [option.key, option.name, option.storeCount])).toEqual([
+      ["main", "Nostro Cafe", 1],
+      ["b-1", "Nostro Bakery", 2],
+    ]);
+    expect(choice[1].style).toMatchObject({
+      "--brand-primary": "#1f5c4b",
+      "--tenant-primary": bakery.palette.primaryText,
+      "--font-display": "var(--font-brand-warm)",
+    });
+  });
+});
 
 /*
  * More than one brand in a merchant (ADR-049), against PostgreSQL. Nostro comes from the dev seed: one
@@ -284,9 +356,27 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
     const btr = await looks(bintaro, "BTR");
     expect(btr.order.map((page) => page.name)).toEqual(["Nostro Cafe", "Nostro Cafe"]);
     expect(btr.printed).toMatchObject({ merchantName: "Nostro Cafe" });
-    // The merchant's link waits for a store choice in the main brand.
+    // The merchant's link waits for a store choice in the main brand, and offers both brands.
     const link = await loadOrderPage(db, "nostro-cafe", { kind: "none" });
     expect(link!.tenant.name).toBe("Nostro Cafe");
+    const stores = await listGuestStores(db, NOSTRO, NOON);
+    expect(stores.map((store) => [store.code, store.brandId])).toEqual([
+      ["BTR", null],
+      ["TBT", bakery],
+    ]);
+    const { brands, baseTheme } = await loadGuestBrands(db, NOSTRO);
+    const choice = guestBrandChoice(brands, stores, baseTheme);
+    expect(choice.map((option) => [option.key, option.name, option.storeCount])).toEqual([
+      ["main", "Nostro Cafe", 1],
+      [bakery, "Nostro Bakery", 1],
+    ]);
+    // Each card wears the look that brand's own stores get.
+    expect(choice[0].style["--brand-primary"]).toBe(link!.tenant.brand?.cssVars["--brand-primary"]);
+    expect(choice[0].style["--tenant-primary"]).toBe(link!.tenant.theme.primary);
+    expect(choice[1].style["--brand-primary"]).toBe(tebet.order[0].brand.cssVars?.["--brand-primary"]);
+    expect(choice[1].style["--tenant-primary"]).toBe(tebet.order[0].theme.primary);
+    // Another merchant's brands never appear.
+    expect(guestBrandChoice((await loadGuestBrands(db, other)).brands, await listGuestStores(db, other, NOON), baseTheme)).toEqual([]);
   });
 
   it("keeps every brand's receipt logo raster", async () => {
