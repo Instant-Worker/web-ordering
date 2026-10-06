@@ -18,6 +18,12 @@ describe("guest entry link", () => {
     expect(response.headers.get("set-cookie")).toMatch(/^servana_entry=t%3Adev-table-1; Path=\/order\/nostro-cafe;.*HttpOnly/);
   });
 
+  it("keeps the picker's marker out of the menu address and the cookie", async () => {
+    const response = await scan("?store=TBT&via=picker");
+    expect(response.headers.get("location")).toBe("/order/nostro-cafe/menu");
+    expect(response.headers.get("set-cookie")).toMatch(/^servana_entry=c%3ATBT;/);
+  });
+
   it("forgets an earlier scan on the plain link", async () => {
     const response = await scan("");
     expect(response.headers.get("location")).toBe("/order/nostro-cafe/menu");

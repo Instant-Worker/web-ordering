@@ -65,7 +65,7 @@ export function StorePicker({ stores, currentCode }: { stores: GuestStore[]; cur
         {list.map((store, index) => (
           <li key={store.code} style={{ "--i": index } as CSSProperties}>
             <a
-              href={`/order/${encodeURIComponent(tenant.slug)}?store=${encodeURIComponent(store.code)}`}
+              href={`/order/${encodeURIComponent(tenant.slug)}?store=${encodeURIComponent(store.code)}&via=picker`}
               aria-label={text.choose(store.name)}
               aria-current={store.code === currentCode ? "true" : undefined}
               className="store-card"

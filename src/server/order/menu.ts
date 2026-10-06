@@ -4,6 +4,7 @@ import { getBrand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
+import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
@@ -41,6 +42,8 @@ export interface OrderPage {
   ordering: OrderingState;
   /** The merchant's own link with several stores: the guest picks one before the menu. */
   needsStoreChoice: boolean;
+  /** Whether this link opens the welcome page first; always "menu" for a table QR. */
+  landing: GuestLanding;
 }
 
 export type GuestChannel = "dine_in" | "takeaway";
@@ -466,6 +469,27 @@ export async function loadMenuSnapshot(
   };
 }
 
+/**
+ * The first screen a guest link opens, decided where the link lands (`/order/<merchant>`). An unknown
+ * merchant goes to the menu, which shows the not-found page as before.
+ */
+export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request: EntryRequest, viaPicker: boolean): Promise<GuestLanding> {
+  if (request.kind === "table" || viaPicker) return "menu";
+  const merchant = await db
+    .selectFrom("merchants")
+    .select("id")
+    .where("slug", "=", merchantSlug)
+    .where("status", "=", "active")
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!merchant) return "menu";
+  const entry = await resolveEntry(db, merchant.id, request);
+  if (!entry) return "menu";
+  const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
+  const layout = await loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId);
+  return pickLanding({ request, viaPicker, landing: layout.landing });
+}
+
 /** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
 export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, request: EntryRequest): Promise<OrderPage | null> {
   const merchant = await db
@@ -487,7 +511,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const now = new Date();
   // The merchant's own gateway account (ADR-034); without one, checkout for pay-first channels is the demo.
   const [gateway, payFirst] = await Promise.all([getPublicGateway(db, merchant.id), payFirstRule(db, merchant.id)]);
-  const [menuList, payment, storeState, brand, store, channelRows] = await Promise.all([
+  const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
+  const [menuList, payment, storeState, brand, store, channelRows, layout] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the page runs the demo checkout, which never places an order.
@@ -496,6 +521,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     getBrand(db, merchant.id),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
     db.selectFrom("store_channels").select(["channel", "payment_timing"]).where("store_id", "=", entry.storeId).execute(),
+    // Before a store is picked, the merchant's own layout applies.
+    loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
   ]);
   const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
@@ -539,6 +566,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       guestPayment,
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
+      backUrl: layout.backUrl,
       brand: brand
         ? {
             tagline: brand.tagline,
@@ -560,6 +588,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     menus,
     entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table, canSwitchStore: entry.canSwitchStore },
     ordering,
-    needsStoreChoice: request.kind === "none" && entry.canSwitchStore,
+    needsStoreChoice,
+    landing: pickLanding({ request, viaPicker: false, landing: layout.landing }),
   };
 }
