@@ -42,6 +42,8 @@ export function ItemSheet({
   const unitPrice =
     item.priceRupiah +
     selectedModifierOptions.reduce((total, option) => total + option.priceDeltaRupiah, 0);
+  // A special price replaces the dish's own price per portion; customizations keep theirs (ADR-044).
+  const promoSaving = item.available && item.promo?.priceRupiah != null ? item.priceRupiah - item.promo.priceRupiah : 0;
 
   const { closing, close } = useExit(onClose, motionDuration.base);
   const closeRef = useRef(close);
@@ -221,7 +223,7 @@ export function ItemSheet({
             onIncrease={() => setQuantity((current) => current + 1)}
           />
           <button className="primary-button" type="button" onClick={addItem} disabled={!item.available || Boolean(orderingBlock)}>
-            {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr(unitPrice * quantity))}
+            {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr((unitPrice - promoSaving) * quantity))}
           </button>
         </footer>
       </section>

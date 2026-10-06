@@ -304,7 +304,10 @@ export function dishBadges(
       const covers = rule.kind === "free_item" ? rule.rewardDishId === dish.id : targets(rule, line) || rule.rewardDishId === dish.id;
       if (!covers) continue;
       const unconditional = rule.minSpend === 0 && !rule.memberOnly && rule.perCustomerLimit === null;
-      const priced = unconditional && (rule.kind === "special_price" || rule.kind === "dish_discount") && !(rule.valueType === "percent" && rule.maxDiscount !== null);
+      // A percent off is priced only when it comes to whole rupiah per portion, so the saving on any
+      // number of portions is that many times the badge's (no rounding at a larger quantity).
+      const percentExact = rule.valueType !== "percent" || (rule.maxDiscount === null && (dish.price * rule.value) % 100 === 0);
+      const priced = unconditional && (rule.kind === "special_price" || rule.kind === "dish_discount") && percentExact;
       const off = priced ? sum(dishPromotion(rule, [line], dish.price).amounts.values()) : 0;
       const badge: DishBadge = { promotionId: rule.id, name: rule.name, price: off > 0 ? dish.price - off : null };
       if (priced && off === 0) continue;

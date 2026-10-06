@@ -277,6 +277,21 @@ describe("menu badges", () => {
     expect(badges.has("sambal")).toBe(false);
   });
 
+  it("prices a percent off only when every quantity saves exactly that many portions' worth", () => {
+    const tenOff = rule({ id: "a", name: "Croissant 10%", kind: "dish_discount", valueType: "percent", value: 10, targetDishIds: ["croissant"] });
+    const odd = { id: "odd", categoryIds: [], price: 32_550 };
+    const sevenOff = rule({ id: "b", name: "Odd 7%", kind: "dish_discount", valueType: "percent", value: 7, targetDishIds: ["odd"] });
+    const capped = rule({ id: "c", name: "Capped", kind: "dish_discount", valueType: "percent", value: 10, maxDiscount: 2_000, targetDishIds: ["kopi"] });
+    const badges = dishBadges([tenOff, sevenOff, capped], [...dishes, odd], at(NOON_WIB), new Map());
+    expect(badges.get("croissant")?.price).toBe(28_800);
+    // 7% of 32.550 is 2.278,5: three portions save 6.835, not 3 × 2.278. Named, not priced.
+    expect(badges.get("odd")).toEqual({ promotionId: "b", name: "Odd 7%", price: null });
+    expect(badges.get("kopi")?.price).toBeNull();
+    // The badge's saving times the quantity is what the engine takes off.
+    const lines = [{ id: "l", dishId: "croissant", categoryIds: [PASTRY], qty: 3, unitPrice: 32_000, totalWithOptions: 96_000 }];
+    expect(apply([tenOff], lines).lineDiscounts.get("l")).toBe(3 * (32_000 - 28_800));
+  });
+
   it("leaves out promos that are not running now or are used up", () => {
     const later = rule({ id: "a", kind: "special_price", valueType: "fixed_price", value: 15_000, targetDishIds: ["kopi"], timeStart: "15:00", timeEnd: "17:00" });
     const gone = rule({ id: "b", kind: "special_price", valueType: "fixed_price", value: 15_000, targetDishIds: ["kopi"], usageLimit: 3 });
