@@ -48,6 +48,37 @@ export function parseOptionalText(input: string, max: number, label: string): Pa
   return ok(value);
 }
 
+/** The hidden field that carries the English text a Studio form showed when it was rendered. */
+export const shownFieldName = (name: string) => `${name}Shown`;
+
+/**
+ * Reads an optional English field from a Studio form (ADR-042), with explicit keep and clear rules:
+ * - the field is absent: undefined, the service keeps what is saved;
+ * - the field equals what the form showed (its `<name>Shown` hidden field): undefined, so saving a form
+ *   without touching the field never overwrites a value saved since, or the shared dish of an option;
+ * - otherwise the typed value, where an emptied field is null and clears the English text.
+ * `max` reads it as a description (trimmed, up to `max`); without it, as a name.
+ */
+export function readEnglishField(
+  form: FormData,
+  name: string,
+  label: string,
+  max?: number,
+): Parsed<string | null | undefined> {
+  const submitted = form.get(name);
+  if (submitted === null) return ok(undefined);
+  const parse = (value: string) => (max === undefined ? parseOptionalName(value, label) : parseOptionalText(value, max, label));
+  const parsed = parse(String(submitted));
+  if (!parsed.ok) return parsed;
+  const shown = form.get(shownFieldName(name));
+  if (shown !== null) {
+    // What the form showed came from the database, so it normally parses; a tampered value just counts as changed.
+    const before = parse(String(shown));
+    if (before.ok && before.value === parsed.value) return ok(undefined);
+  }
+  return ok(parsed.value);
+}
+
 /** SKU/PLU: letters, digits, dash, underscore and dot. Empty means none. */
 export function parseCode(input: string, label: string): Parsed<string | null> {
   const value = input.trim();

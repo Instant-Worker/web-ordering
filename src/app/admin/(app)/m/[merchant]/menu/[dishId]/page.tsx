@@ -122,6 +122,7 @@ function OptionRow({
             className="admin-form admin-form-grid"
           >
             <input type="hidden" name="optionId" value={option.id} />
+            <input type="hidden" name="childNameEnShown" value={option.childNameEn ?? ""} />
             <label htmlFor={`name-en-${option.id}`}>Nama (English)</label>
             <input
               id={`name-en-${option.id}`}
@@ -134,7 +135,8 @@ function OptionRow({
             />
             <p id={`name-en-hint-${option.id}`} className="admin-muted admin-span">
               Untuk tamu yang memilih EN. Ini nama English dish {label} sendiri,
-              jadi berlaku di semua tempat {label} tampil.
+              jadi berlaku di semua tempat {label} tampil. Kosongkan untuk
+              menghapusnya; kalau tidak diubah, nama yang tersimpan tetap.
             </p>
             <label htmlFor={`delta-${option.id}`}>Tambahan harga (Rp)</label>
             <input
@@ -434,6 +436,7 @@ function GroupFields({
         placeholder={group ? undefined : "Contoh: Level gula"}
       />
       <label htmlFor={`${idPrefix}-name-en`}>Nama grup (English)</label>
+      <input type="hidden" name="nameEnShown" value={group?.nameEn ?? ""} />
       <input
         id={`${idPrefix}-name-en`}
         name="nameEn"
@@ -443,6 +446,11 @@ function GroupFields({
         lang="en"
         placeholder="Opsional"
       />
+      {group?.nameEn && (
+        <p className="admin-muted admin-span">
+          Kosongkan untuk menghapus nama English yang tersimpan.
+        </p>
+      )}
       <SelectionRuleFields
         min={group?.minSelect ?? 1}
         max={group?.maxSelect ?? 1}
@@ -804,8 +812,11 @@ export default async function DishPage({
               <p className="admin-muted">
                 Tampil untuk tamu yang memilih EN di menu. Kolom yang kosong
                 memakai Nama atau Deskripsi di atas. Struk, kasir, dan POS tetap
-                memakai Nama di atas.
+                memakai Nama di atas. Kosongkan kolom untuk menghapus teks
+                English yang tersimpan.
               </p>
+              <input type="hidden" name="nameEnShown" value={dish.nameEn ?? ""} />
+              <input type="hidden" name="descriptionEnShown" value={dish.descriptionEn ?? ""} />
               <div className="admin-form-grid">
                 <label htmlFor="dish-name-en">Nama (English)</label>
                 <input

@@ -40,7 +40,7 @@ import {
   parseCode,
   parseMaxQty,
   parseName,
-  parseOptionalName,
+  readEnglishField,
   parseOptionalText,
   parseRupiah,
   parseSelectionRange,
@@ -68,14 +68,9 @@ function take<T>(parsed: Parsed<T>): T {
   return parsed.value;
 }
 
-/**
- * An optional English field. A form without the field leaves it out (undefined), so the service keeps
- * what is saved; an empty field clears it.
- */
+/** An optional English field; keep and clear rules are in `readEnglishField`. */
 function english(formData: FormData, name: string, label: string, max?: number): string | null | undefined {
-  if (!formData.has(name)) return undefined;
-  const value = field(formData, name);
-  return take(max === undefined ? parseOptionalName(value, label) : parseOptionalText(value, max, label));
+  return take(readEnglishField(formData, name, label, max));
 }
 
 /**

@@ -259,7 +259,13 @@ export default async function MenuPage({
                     Nama kategori (English)
                   </label>
                   <input
+                    type="hidden"
+                    name="nameEnShown"
+                    value={category.nameEn ?? ""}
+                  />
+                  <input
                     id={`rename-en-${category.id}`}
+                    aria-describedby={`rename-en-hint-${category.id}`}
                     name="nameEn"
                     defaultValue={category.nameEn ?? ""}
                     maxLength={120}
@@ -267,6 +273,13 @@ export default async function MenuPage({
                     lang="en"
                     placeholder="Opsional"
                   />
+                  <p
+                    id={`rename-en-hint-${category.id}`}
+                    className="admin-muted admin-span"
+                  >
+                    Untuk tamu yang memilih EN. Kosongkan untuk menghapus nama
+                    English yang tersimpan.
+                  </p>
                   <div className="admin-span">
                     <SubmitButton variant="quiet">Simpan nama</SubmitButton>
                   </div>

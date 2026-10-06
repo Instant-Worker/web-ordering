@@ -24,6 +24,7 @@ import {
   type Actor,
   type DishInput,
 } from "@/server/menu/service";
+import { readEnglishField } from "@/server/menu/validation";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -291,5 +292,48 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     expect(detail.groups[0].nameEn).toBe("Sauce");
     expect(detail.groups[0].options[0].childNameEn).toBe("Cheese");
     expect((await getMenuOverview(db, actor.merchantId)).categories.find((c) => c.id === category)?.nameEn).toBeNull();
+  });
+
+  // What a Studio form posts: the English field and, beside it, what the form showed (`<name>Shown`).
+  const studioForm = (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  };
+  const englishFrom = (form: FormData, name: string) => {
+    const parsed = readEnglishField(form, name, "Nama (English)");
+    if (!parsed.ok) throw new Error(parsed.error);
+    return parsed.value;
+  };
+
+  it("keeps an option dish's English name when an option form is saved without touching it, from any parent", async () => {
+    const cheese = await createDish(db, actor, dish("Keju Parut", { kind: "modifier", nameEn: "Grated Cheese" }), []);
+    const toast = await createDish(db, actor, dish("Roti Bakar Coklat"), []);
+    const fries = await createDish(db, actor, dish("Kentang Goreng"), []);
+    const onToast = await addOption(db, actor, await createGroup(db, actor, toast, { name: "Topping", minSelect: 0, maxSelect: 1 }), { existingDishId: cheese }, option);
+    const onFries = await addOption(db, actor, await createGroup(db, actor, fries, { name: "Taburan", minSelect: 0, maxSelect: 1 }), { existingDishId: cheese }, option);
+    const englishOfCheese = async () => (await getDishDetail(db, actor.merchantId, cheese))!.nameEn;
+
+    // A form rendered before the English name was saved posts the field empty, and the marker empty too.
+    await updateOption(db, actor, onFries, { ...option, maxQty: 2, childNameEn: englishFrom(studioForm({ childNameEn: "", childNameEnShown: "" }), "childNameEn") }, noPrice);
+    expect(await englishOfCheese()).toBe("Grated Cheese");
+    // A form that showed the name and was saved as it was.
+    await updateOption(db, actor, onToast, { ...option, childNameEn: englishFrom(studioForm({ childNameEn: "Grated Cheese", childNameEnShown: "Grated Cheese" }), "childNameEn") }, noPrice);
+    expect(await englishOfCheese()).toBe("Grated Cheese");
+    // Emptying the field the form showed filled is the way to remove it.
+    await updateOption(db, actor, onToast, { ...option, childNameEn: englishFrom(studioForm({ childNameEn: "", childNameEnShown: "Grated Cheese" }), "childNameEn") }, noPrice);
+    expect(await englishOfCheese()).toBeNull();
+  });
+
+  it("clears a dish's English name when the merchant empties the field, and keeps it when the field is left as shown", async () => {
+    const soup = await createDish(db, actor, dish("Sop Buntut", { nameEn: "Oxtail Soup", descriptionEn: "Beef oxtail broth." }), []);
+    const save = (fields: Record<string, string>) => {
+      const form = studioForm(fields);
+      return updateDish(db, actor, soup, dish("Sop Buntut", { nameEn: englishFrom(form, "nameEn"), descriptionEn: englishFrom(form, "descriptionEn") }), [], noPrice);
+    };
+    await save({ nameEn: "Oxtail Soup", nameEnShown: "Oxtail Soup", descriptionEn: "Beef oxtail broth.", descriptionEnShown: "Beef oxtail broth." });
+    expect(await getDishDetail(db, actor.merchantId, soup)).toMatchObject({ nameEn: "Oxtail Soup", descriptionEn: "Beef oxtail broth." });
+    await save({ nameEn: "", nameEnShown: "Oxtail Soup", descriptionEn: "Beef oxtail broth.", descriptionEnShown: "Beef oxtail broth." });
+    expect(await getDishDetail(db, actor.merchantId, soup)).toMatchObject({ nameEn: null, descriptionEn: "Beef oxtail broth." });
   });
 });
