@@ -1,8 +1,11 @@
 /**
  * CSV for Studio exports. Excel reads UTF-8 correctly only with a byte order mark, so every file
  * starts with one. A text field a spreadsheet would run as a formula (a guest name typed as
- * "=HYPERLINK(...)") gets a leading apostrophe; amounts are integer rupiah written as plain numbers.
+ * "=HYPERLINK(...)", even after leading spaces) gets a leading apostrophe; amounts are integer rupiah
+ * written as plain numbers.
  */
+
+import { guardFormula } from "@/server/csv/formula";
 
 export const CSV_BOM = "﻿";
 
@@ -14,7 +17,7 @@ export function csvField(value: CsvValue): string {
     if (!Number.isInteger(value)) throw new Error("CSV amounts must be integer rupiah");
     return String(value);
   }
-  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const text = guardFormula(value);
   return /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

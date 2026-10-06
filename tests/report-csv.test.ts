@@ -23,6 +23,15 @@ describe("CSV fields", () => {
     expect(csvField("+62812")).toBe("'+62812");
     expect(csvField("@sum")).toBe("'@sum");
     expect(csvField("-2")).toBe("'-2");
+    // Spreadsheets skip leading spaces and line breaks before reading a formula.
+    expect(csvField('  =HYPERLINK("x")')).toBe("\"'  =HYPERLINK(\"\"x\"\")\"");
+    expect(csvField(" -2")).toBe("' -2");
+    expect(csvField("\n=1+1")).toBe("\"'\n=1+1\"");
+    expect(csvField("\r\n@sum")).toBe("\"'\r\n@sum\"");
+    expect(csvField("\t+62812")).toBe("'\t+62812");
+    expect(csvField("\tRani")).toBe("'\tRani");
+    // Text that only contains one of those characters later on is left alone.
+    expect(csvField("Rani + teman")).toBe("Rani + teman");
     // Numbers are written as numbers, a refund or rounding can be negative.
     expect(csvField(-500)).toBe("-500");
   });
@@ -160,6 +169,19 @@ describe("export rows", () => {
     expect(lines[1]).toBe(
       '2026-10-01,2026-10-01 23:30,Nostro Tebet,TBT-0012,A12,Bawa pulang,QR meja,Selesai,Lunas,QRIS,,"Rani, ""Meja depan""",95000,5000,9000,0,99000\r\n',
     );
+  });
+
+  it("writes a guest name typed as an indented formula as text", async () => {
+    async function* rows() {
+      yield {
+        id: "x", orderNo: "TBT-0013", queueNumber: "A13", storeName: "Nostro Tebet", businessDate: "2026-10-01", placedLocal: "2026-10-01 23:31",
+        placedAt: new Date(), channel: "takeaway", source: "qr_table", status: "completed", paymentStatus: "paid", paymentMethods: "QRIS",
+        tableCode: null, customerName: '  =HYPERLINK("http://x","Rani")', subtotal: 25000, discountTotal: 0, chargeTotal: 0, roundingAmount: 0, grandTotal: 25000,
+      };
+    }
+    const lines = [];
+    for await (const line of orderCsvLines(rows())) lines.push(line);
+    expect(lines[1]).toContain(`,"'  =HYPERLINK(""http://x"",""Rani"")",25000,`);
   });
 
   it("writes the report as one long table", () => {

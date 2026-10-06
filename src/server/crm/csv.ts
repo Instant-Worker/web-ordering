@@ -3,6 +3,8 @@
  * mark so Excel reads names with accents and the "Rp" headers correctly.
  */
 
+import { guardFormula } from "@/server/csv/formula";
+
 export const CSV_BOM = "﻿";
 
 export type CsvValue = string | number | null | undefined;
@@ -16,9 +18,7 @@ export type CsvValue = string | number | null | undefined;
 export function csvCell(value: CsvValue): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
-  let text = value;
-  // Spreadsheets skip leading whitespace before reading a formula, so the test does too.
-  if (/^\s*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
+  const text = guardFormula(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
