@@ -269,6 +269,15 @@ describe("layout", () => {
     expect(text).toMatch(/Kas dihitung\s+378\.000/);
     expect(text).toMatch(/Selisih\s+-700/);
     expect(text).toMatch(/EDC Debit \(1\)\s+45\.000/);
+    expect(text).toMatch(/Penjualan\s+243\.700/);
+
+    // The store prints the cash count only (Studio, #122): the drawer section stays, the sales go.
+    const cashOnly = renderText(layoutDocument({ ...doc, salesInfo: false }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(cashOnly).toMatch(/Penjualan tunai\s+198\.700/);
+    expect(cashOnly).toMatch(/Kas seharusnya\s+378\.700/);
+    expect(cashOnly).toMatch(/Selisih\s+-700/);
+    expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan\s+\d/m);
+    expect(renderText(layoutDocument({ ...doc, salesInfo: true }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toBe(text);
   });
 });
 

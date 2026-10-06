@@ -135,6 +135,8 @@ export interface TableQrDocument extends StoreHeader {
 export interface ShiftReportDocument extends StoreHeader {
   kind: "shift_report";
   reprint: boolean;
+  /** False when the store prints the cash count only (Studio, #122). Missing on older jobs: printed. */
+  salesInfo?: boolean;
   shift: {
     businessDate: string | null;
     openedBy: { name: string | null };

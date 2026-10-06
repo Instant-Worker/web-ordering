@@ -120,6 +120,8 @@ export interface Snapshot {
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
+  /** Store settings from Servana Studio; only the parts the app reads are typed. */
+  config?: { printing?: { takeawayReceipt: boolean; shiftSalesInfo: boolean } };
 }
 
 export interface OrderView {

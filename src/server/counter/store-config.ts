@@ -8,6 +8,7 @@ import type { PrinterConnection, PrinterDriver } from "@/lib/printing/bridge";
 import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { isPausedNow } from "@/lib/stores/pause";
 import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
+import { resolvePrintSettings } from "@/server/printing/settings";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -60,7 +61,7 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
       .executeTakeFirstOrThrow(),
     ctx.db
       .selectFrom("store_settings as ss")
-      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at"])
+      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at", "ss.print_takeaway_receipt", "ss.print_shift_sales"])
       .where("ss.store_id", "=", ctx.device.storeId)
       .executeTakeFirst(),
     ctx.db
@@ -72,7 +73,7 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
   ]);
   const merchant = await ctx.db
     .selectFrom("merchant_settings")
-    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item"])
+    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item", "print_takeaway_receipt", "print_shift_sales"])
     .where("merchant_id", "=", ctx.device.merchantId)
     .executeTakeFirstOrThrow();
   return {
@@ -88,6 +89,8 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
     receiptFooter: own?.receipt_footer ?? merchant.receipt_footer,
     allowItemNotes: merchant.allow_item_notes,
     maxModifierDepth: settings.max_modifier_depth,
+    // What Counter prints by itself, from Studio (#122).
+    printing: resolvePrintSettings(own, merchant),
     channels: channels.map((c) => ({ channel: c.channel, isEnabled: c.is_enabled, paymentTiming: c.payment_timing, dineInMode: c.dine_in_mode })),
     updatedAt: own?.updated_at ?? null,
   };

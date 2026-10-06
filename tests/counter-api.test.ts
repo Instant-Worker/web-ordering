@@ -1196,6 +1196,46 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(results[0].body.data.order.orderNo).toBe(results[1].body.data.order.orderNo);
     });
 
+    it("prints what Studio set for the store: no takeaway receipt, a shift report without sales (#122)", async () => {
+      const setPrinting = (values: { print_takeaway_receipt: boolean | null; print_shift_sales: boolean | null }) =>
+        db.insertInto("store_settings").values({ store_id: STORE, ...values }).onConflict((oc) => oc.column("store_id").doUpdateSet(values)).execute();
+      const payFor = async (id: string, total: number) =>
+        data(await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: total, tendered: total, printReceipt: true } }));
+      const receiptJobs = (orderId: string) => db.selectFrom("print_jobs").select("id").where("order_id", "=", orderId).where("type", "=", "receipt").execute();
+
+      // The merchant default (on) reaches Counter until the store sets its own value.
+      expect(data(await as("GET", "store-config")).printing).toEqual({ takeawayReceipt: true, shiftSalesInfo: true });
+      await setPrinting({ print_takeaway_receipt: false, print_shift_sales: false });
+      try {
+        expect(data(await as("GET", "store-config")).printing).toEqual({ takeawayReceipt: false, shiftSalesInfo: false });
+
+        const takeaway = randomUUID();
+        const order = data(await as("POST", "orders", { body: { id: takeaway, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } })).order;
+        const paid = await payFor(takeaway, order.grandTotal);
+        expect(paid.order).toMatchObject({ paymentStatus: "paid", outstanding: 0 });
+        expect(paid).toMatchObject({ printJob: null, printError: null, printSkipped: "takeaway_receipt_off" });
+        expect(await receiptJobs(takeaway)).toHaveLength(0);
+        // Asked for by a person, the receipt still prints.
+        expect(data(await as("POST", "print-jobs", { body: { kind: "receipt", orderId: takeaway, reprint: true } })).document).toMatchObject({ kind: "receipt", orderNo: order.orderNo });
+
+        const shift = data(await as("GET", "shifts/current"));
+        const report = data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } }));
+        expect(report.document).toMatchObject({ kind: "shift_report", salesInfo: false, shift: { id: shift.id } });
+
+        // Back to the merchant default: the next takeaway receipt prints with the payment.
+        await setPrinting({ print_takeaway_receipt: null, print_shift_sales: null });
+        const next = randomUUID();
+        const nextOrder = data(await as("POST", "orders", { body: { id: next, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } })).order;
+        const printed = await payFor(next, nextOrder.grandTotal);
+        expect(printed.printSkipped).toBeUndefined();
+        expect(printed.printJob.document).toMatchObject({ kind: "receipt", orderNo: nextOrder.orderNo });
+        expect(await receiptJobs(next)).toHaveLength(1);
+        expect(data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document.salesInfo).toBe(true);
+      } finally {
+        await setPrinting({ print_takeaway_receipt: null, print_shift_sales: null });
+      }
+    });
+
     it("gives a table to only one of two cashiers opening it at once", async () => {
       const open = () => as("POST", "table-sessions", { body: { id: randomUUID(), tableId: table["1"] } });
       const results = await Promise.all([open(), open()]);

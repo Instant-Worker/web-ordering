@@ -10,6 +10,7 @@ import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
 import { getBrand } from "@/server/brand/read";
 import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
+import { loadPrintSettings } from "@/server/printing/settings";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
@@ -507,11 +508,14 @@ export async function printDocument(
 
   const shift = await shiftSummary(ctx.db, ctx.device.storeId, need(input.shiftId, "shiftId"));
   const printer = await receiptPrinter(ctx, input.printerId);
+  // Studio decides whether the paper carries the sales section (#122). The figures stay in the job's
+  // document, which is the record of the shift; the layout leaves the section out.
+  const { shiftSalesInfo } = await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId);
   return insertJob(ctx, printer, {
     type: "shift_report",
     shiftId: shift.id,
     isReprint: reprint,
-    document: { kind: "shift_report", ...(await header(ctx)), reprint, shift },
+    document: { kind: "shift_report", ...(await header(ctx)), reprint, salesInfo: shiftSalesInfo, shift },
   });
 }
 

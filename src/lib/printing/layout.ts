@@ -421,14 +421,16 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
   sheet.row("Kas seharusnya", formatRupiah(s.expectedCash), { bold: true });
   if (s.countedCash !== null) sheet.row("Kas dihitung", formatRupiah(s.countedCash), { bold: true });
   if (s.cashDifference !== null) sheet.row("Selisih", formatRupiah(s.cashDifference), { bold: true });
-  sheet.rule();
-  sheet.row("Pesanan", String(s.orderCount));
-  if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
-  sheet.row("Penjualan", formatRupiah(s.salesTotal));
-  if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
-  if (s.payments.length) {
+  if (doc.salesInfo !== false) {
     sheet.rule();
-    for (const p of s.payments) sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+    sheet.row("Pesanan", String(s.orderCount));
+    if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
+    sheet.row("Penjualan", formatRupiah(s.salesTotal));
+    if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
+    if (s.payments.length) {
+      sheet.rule();
+      for (const p of s.payments) sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+    }
   }
   sheet.cut();
 }
