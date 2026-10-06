@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
@@ -151,8 +152,17 @@ function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeI
   );
 }
 
-export default async function StorePage({ params }: { params: Promise<{ merchant: string; storeId: string }> }) {
+export default async function StorePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string; storeId: string }>;
+  searchParams: Promise<{ disalin?: string | string[] }>;
+}) {
   const { merchant: slug, storeId } = await params;
+  // Set after "Salin dari toko lain": the forms below start again from the copied data.
+  const { disalin } = await searchParams;
+  const copyRevision = typeof disalin === "string" ? disalin.slice(0, 20) : "";
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
@@ -287,6 +297,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         )}
       </section>
 
+      <Fragment key={copyRevision}>
       <section id="channel" className="studio-section" aria-labelledby="judul-channel">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
@@ -382,6 +393,8 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
           disabled={!canWrite}
         />
       </section>
+
+      </Fragment>
 
       <section id="meja" className="studio-section" aria-labelledby="judul-meja">
         <header>

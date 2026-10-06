@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowRight, CopyPlus, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import type { CopyPreview } from "@/server/stores/duplicate";
 import type { ActionState } from "./action-state";
@@ -63,6 +64,14 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
     if (dialogRef.current?.open) headingRef.current?.focus();
   }, [step]);
 
+  const router = useRouter();
+  const pathname = usePathname();
+  // The store page's forms keep what they were first given; a new `disalin` value makes the page
+  // render them again with the copied data, so a later save cannot send the old values back.
+  const onClose = () => {
+    if (step === "done") router.replace(`${pathname}?disalin=${Date.now()}`, { scroll: false });
+  };
+
   const open = () => {
     setStep("choose");
     dialogRef.current?.showModal();
@@ -81,7 +90,7 @@ export function StoreCopyDialog({ storeId, storeName, sources, groups, neverCopi
       <button type="button" className="admin-button admin-button-quiet" onClick={open}>
         <CopyPlus size={18} aria-hidden="true" /> Salin dari toko lain
       </button>
-      <dialog ref={dialogRef} className="studio-copy-dialog" aria-labelledby={titleId}>
+      <dialog ref={dialogRef} className="studio-copy-dialog" aria-labelledby={titleId} onClose={onClose}>
         <div className="studio-copy-head">
           <h2 id={titleId} ref={headingRef} tabIndex={-1}>
             {step === "choose" ? "Salin dari toko lain" : step === "preview" ? "Periksa perubahan" : "Selesai disalin"}
