@@ -15,6 +15,7 @@
 #
 # Optional: COOLIFY_URL (default http://localhost:8000), COOLIFY_APP_CONTAINER (container name filter,
 # default the app uuid), BUILD_ARG_KEYS (comma separated env keys passed to the build),
+# OPTIONAL_BUILD_ARG_KEYS (the same, but passed only when the running container has a value),
 # HEALTH_PATH (default /), SKIP_BUILD=1 to deploy the image already in the registry.
 #
 # The build arguments are read from the RUNNING container, not from a hardcoded list: `next.config.ts`
@@ -32,6 +33,9 @@ COOLIFY_URL=${COOLIFY_URL:-http://localhost:8000}
 API="${COOLIFY_URL%/}/api/v1"
 CONTAINER_FILTER=${COOLIFY_APP_CONTAINER:-$APP_UUID}
 BUILD_ARG_KEYS=${BUILD_ARG_KEYS:-STORAGE_S3_ENDPOINT,STORAGE_S3_BUCKET,STORAGE_PUBLIC_BASE_URL,NEXT_PUBLIC_SENTRY_DSN,NEXT_PUBLIC_SENTRY_ENVIRONMENT,STORAGE_S3_REGION}
+# SENTRY_AUTH_TOKEN only uploads source maps (next.config.ts); a build without it still works, so it
+# is optional. It reaches the builder stage only, never the runner image (Dockerfile).
+OPTIONAL_BUILD_ARG_KEYS=${OPTIONAL_BUILD_ARG_KEYS:-SENTRY_AUTH_TOKEN}
 HEALTH_PATH=${HEALTH_PATH:-/}
 REPO_DIR=${REPO_DIR:-$(git rev-parse --show-toplevel)}
 cd "$REPO_DIR"
@@ -50,8 +54,8 @@ echo "== commit: $(git log -1 --format='%h %s')"
 # ---------------------------------------------------------------- build arguments
 running_container() { docker ps -q --filter "name=${CONTAINER_FILTER}-" | head -1; }
 
-resolve_build_args() {
-  local keys=$1 container args=""
+resolve_build_args() { # resolve_build_args <required keys> [optional keys]
+  local keys=$1 optional=${2:-} container args=""
   container=$(running_container)
   if [ -z "$container" ]; then
     echo "!! no running container for ${CONTAINER_FILTER}: cannot read the build arguments" >&2
@@ -67,6 +71,13 @@ resolve_build_args() {
     value=$(printf '%s\n' "$env_dump" | sed -n "s|^${key}=||p" | head -1)
     if [ -z "$value" ]; then missing="${missing} ${key}"; else args="${args} --build-arg ${key}=${value}"; fi
   done
+  if [ -n "$optional" ]; then
+    IFS=',' read -r -a list <<< "$optional"
+    for key in "${list[@]}"; do
+      value=$(printf '%s\n' "$env_dump" | sed -n "s|^${key}=||p" | head -1)
+      if [ -n "$value" ]; then args="${args} --build-arg ${key}=${value}"; fi
+    done
+  fi
   if [ -n "$missing" ]; then
     echo "!! the running container has no value for:${missing}" >&2
     echo "!! set them on the Coolify app and redeploy before trusting an image built from here" >&2
@@ -77,7 +88,7 @@ resolve_build_args() {
 
 BUILD_ARGS=""
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  BUILD_ARGS=$(resolve_build_args "$BUILD_ARG_KEYS")
+  BUILD_ARGS=$(resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS")
   echo "== build args from the running container: $(printf '%s' "$BUILD_ARGS" | grep -oE -- '--build-arg [A-Z0-9_]+' | tr '\n' ' ')"
   # shellcheck disable=SC2086
   docker build $BUILD_ARGS -t "$IMAGE" .

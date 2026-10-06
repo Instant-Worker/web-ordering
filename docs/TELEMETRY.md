@@ -28,7 +28,7 @@ Servana does not use `npx @sentry/wizard`. The wizard writes its own `sentry.*.c
 
 1. In Sentry (org `pt-mitra-harmoni-solusidno`, project `servana`, EU data region: events go to `*.ingest.de.sentry.io`), copy the DSN from Settings → Client Keys. The DSN only lets a client send events, so it is not a secret, but it stays in the environment rather than in code so development and CI send nothing.
 2. In Settings → Auth Tokens, create an organization token (scope: project releases and source maps).
-3. In Coolify, set `NEXT_PUBLIC_SENTRY_DSN` as a build argument and a variable, and `SENTRY_AUTH_TOKEN` as a build argument. For a local build, the token can go in `.env.sentry-build-plugin`, which git ignores.
+3. In Coolify, set `NEXT_PUBLIC_SENTRY_DSN` and `SENTRY_AUTH_TOKEN` as variables on the `servana` app. The image is built on the VPS by `scripts/deploy-coolify.sh`, which reads build arguments from the running container: the DSN is required, the token is passed only when set. So the first deploy after adding the token runs without it (the container does not have it yet); every deploy after that uploads source maps. For a local build, the token can go in `.env.sentry-build-plugin`, which git ignores.
 4. Deploy, then check Sentry: a build shows a new release with source maps, and the first error appears under Issues.
 
 ## Where the code lives
