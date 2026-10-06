@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -14,6 +14,7 @@ const highlights = await import("@/server/menu/highlights");
 const menu = await import("@/server/menu/service");
 const duplicate = await import("@/server/stores/duplicate");
 const { StoreCopyError, COPY_GROUPS, parseCopyGroups } = duplicate;
+const { copyableGroups, nextCopyRevisions, parseCopyRevisions } = await import("@/lib/stores/store-copy");
 
 type Actor = { merchantId: string; membershipId: string | null };
 
@@ -22,6 +23,28 @@ describe("copy group parsing", () => {
     expect(parseCopyGroups(["hours", "charges", "hours"])).toEqual(["hours", "charges"]);
     expect(() => parseCopyGroups([])).toThrow(StoreCopyError);
     expect(() => parseCopyGroups(["hours", "devices"])).toThrow(/tidak dikenal/);
+  });
+});
+
+describe("store page after a copy", () => {
+  it("re-renders only the groups each copy wrote, keeping earlier copies' revisions", () => {
+    const first = nextCopyRevisions(null, ["hours", "channels"], "100");
+    expect(first).toBe("hours.100,channels.100");
+    // A second copy of settings leaves hours and channels at their revision, so their forms stay mounted.
+    const second = nextCopyRevisions(first, ["settings"], "200");
+    expect(parseCopyRevisions(second)).toEqual(new Map([["hours", "100"], ["channels", "100"], ["settings", "200"]]));
+    expect(parseCopyRevisions(nextCopyRevisions(second, ["channels"], "300")).get("channels")).toBe("300");
+    expect(parseCopyRevisions("hours.1,<script>,x.y")).toEqual(new Map([["hours", "1"]]));
+    expect(parseCopyRevisions(["hours.1"])).toEqual(new Map());
+  });
+
+  it("counts only changed groups without a problem on the confirm button", () => {
+    const groups = [
+      { group: "hours", changed: true, problem: null },
+      { group: "settings", changed: true, problem: "Nomor WhatsApp wajib." },
+      { group: "menu", changed: false, problem: null },
+    ];
+    expect(copyableGroups(groups).map((g) => g.group)).toEqual(["hours"]);
   });
 });
 
@@ -323,18 +346,40 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     });
     expect((await highlights.getFeatured(db, owner.merchantId, bintaro)).dishIds).toEqual([croissant, kopi]);
 
+    // One audit row per row the copy added, changed or removed, with its real table and row key.
     const audit = (await auditRows(bintaro)).slice(auditBefore);
-    expect(audit.map((row) => row.table_name)).toEqual([
-      "store_hours",
-      "store_channels",
-      "store_settings",
-      "charge_rules",
-      "store_payment_methods",
-      "store_dish_prices",
-      "menu_schedules",
+    const methodId = async (code: string) =>
+      (
+        await db
+          .selectFrom("merchant_payment_methods")
+          .select("id")
+          .where("merchant_id", "=", owner.merchantId)
+          .where("payment_method_code", "=", code)
+          .executeTakeFirstOrThrow()
+      ).id;
+    expect(audit.map((row) => [row.table_name, row.record_id])).toEqual([
+      ["store_hours", bintaro],
+      ["store_closures", "2026-12-25"],
+      ["store_channels", "dine_in"],
+      ["store_channels", "takeaway"],
+      ["store_settings", bintaro],
+      ["charge_rules", "service"],
+      ["merchant_rounding", bintaro],
+      ["store_payment_methods", await methodId("qris")],
+      ["store_payment_methods", await methodId("cash_at_counter")],
+      ["store_dish_prices", `${croissant}:takeaway`],
+      ["store_dish_prices", `${kopi}:dine_in`],
+      ["option_price_overrides", `${optionId}:all`],
+      ["store_dish_prices", `${croissant}:dine_in`],
+      ["menu_schedules", `category:${categoryId}`],
+      ["featured_dishes", bintaro],
     ]);
-    expect(audit.every((row) => row.merchant_id === owner.merchantId && row.record_id === bintaro && row.changed_via === "web_admin")).toBe(true);
-    expect(audit[0].new_value).toMatchObject({ copiedFrom: tebet });
+    expect(audit.every((row) => row.merchant_id === owner.merchantId && row.changed_via === "web_admin")).toBe(true);
+    expect(audit.every((row) => (row.new_value as { copiedFrom?: string }).copiedFrom === tebet)).toBe(true);
+    // The removed store price: its old value, and nothing after.
+    const removed = audit.find((row) => row.record_id === `${croissant}:dine_in`)!;
+    expect(removed.old_value).toEqual({ price: "35000", isAvailable: true });
+    expect(removed.new_value).toEqual({ copiedFrom: tebet, value: null });
   });
 
   it("leaves identity, physical data and the source untouched", async () => {
@@ -448,9 +493,22 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const foreign = await db.insertInto("categories").values({ merchant_id: other.merchantId, name: "Menu lain" }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("menu_schedules").values({ category_id: foreign.id, store_id: tebet, day_of_week: 3, start_time: "08:00", end_time: "10:00" }).execute();
     try {
-      await expect(duplicate.previewStoreCopy(db, owner, all, request(["menu"], tebet, rspi), now)).rejects.toThrow(/bukan milik merchant/);
+      await expect(duplicate.previewStoreCopy(db, owner, all, request(["menu"], tebet, rspi), now)).rejects.toThrow(/menunjuk ke data merchant lain/);
     } finally {
       await db.deleteFrom("menu_schedules").where("category_id", "=", foreign.id).execute();
+    }
+  });
+
+  it("refuses payment rows that point at another merchant's methods instead of skipping them", async () => {
+    await payments.saveMerchantMethods(db, other, [{ code: "qris", isEnabled: true, feePercent: "0,7", feeFixed: 0, feeChargedToCustomer: false }]);
+    const foreign = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", other.merchantId).executeTakeFirstOrThrow();
+    await db.insertInto("store_payment_methods").values({ store_id: rspi, merchant_payment_method_id: foreign.id }).execute();
+    try {
+      await expect(duplicate.previewStoreCopy(db, owner, all, request(["payments"], tebet, rspi), now)).rejects.toThrow(
+        /Metode bayar toko Nostro RSPI berisi 1 baris yang menunjuk ke data merchant lain/,
+      );
+    } finally {
+      await db.deleteFrom("store_payment_methods").where("merchant_payment_method_id", "=", foreign.id).execute();
     }
   });
 
@@ -500,16 +558,164 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ["sequence", { sequence: 30 }, "urutan 30"],
       ["inclusive", { type: "tax", is_inclusive: true }, "5% termasuk harga"],
       ["fixed amount", { rate: null, fixed_amount: 2500 }, "Rp2.500"],
+      ["type", { type: "custom" }, "urutan 20, jenis lainnya"],
+      // Whole percents keep their zeros: 10 reads 10%, not 1%.
+      ["rate 10", { rate: "10" }, "Service (service): 10%, dari subtotal"],
+      ["rate 100", { rate: "100" }, "Service (service): 100%, dari subtotal"],
+      ["rate 2,5", { rate: "2.5" }, "Service (service): 2,5%, dari subtotal"],
     ])("charges: %s", async (_name, over, text) => {
       await setCharge(b);
       await setCharge(a, over);
       expect((await preview("charges")).after.join("\n")).toContain(text);
     });
 
+    it("charges: whole percents keep their zeros", () => {
+      // 10 reads 10%, not 1%, whether the rate comes as "10" or as numeric(6,3) text "10.000".
+      expect(["10", "100", "10.000", "100.000", "7.500", "2.5", "0.125"].map(duplicate.percentText)).toEqual([
+        "10%",
+        "100%",
+        "10%",
+        "100%",
+        "7,5%",
+        "2,5%",
+        "0,125%",
+      ]);
+    });
+
     it("charges: tax-exempt categories by name", async () => {
       await setCharge(b);
       await setCharge(a, { exempt_tax_category_ids: [taxCategory] });
       expect((await preview("charges")).after.join("\n")).toContain("bebas untuk Bebas pajak");
+    });
+
+    /** A paid order at `store` whose charge points at `ruleId`, as checkout writes it. */
+    const orderUsing = async (store: string, ruleId: string) => {
+      const order = await db
+        .insertInto("orders")
+        .values({
+          merchant_id: owner.merchantId,
+          store_id: store,
+          channel: "takeaway",
+          business_date: "2026-10-01",
+          rounding_mode: "none",
+          order_no: `UJI-${ruleId.slice(0, 8)}`,
+          subtotal: 100000,
+          grand_total: 105000,
+          status: "placed",
+          payment_status: "paid",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto("order_charges")
+        .values({ order_id: order.id, charge_rule_id: ruleId, type: "service", code: "service", name: "Service", sequence: 20, rounding: "round", base: "subtotal", rate: "5", base_amount: 100000, amount: 5000 })
+        .execute();
+      return order.id;
+    };
+    const ruleOf = (store: string, code: string) =>
+      db.selectFrom("charge_rules").selectAll().where("store_id", "=", store).where("code", "=", code).executeTakeFirst();
+
+    it("charges: keeps a rule an old order points at, updates it in place, and deletes the unused ones", async () => {
+      await db.deleteFrom("charge_rules").where("store_id", "in", [a, b]).execute();
+      // B: its own service (used by an order), its own pb1 (unused), a store-only bag fee (used).
+      // A: its own pb1 only. Service and pb1 are merchant rules; "kantong" exists only at B.
+      await setCharge(b, { rate: "8" });
+      const usedService = (await ruleOf(b, "service"))!.id;
+      await db
+        .insertInto("charge_rules")
+        .values([
+          { merchant_id: owner.merchantId, store_id: b, type: "tax", code: "pb1", name: "PB1 B", sequence: 10, base: "subtotal", rate: "11" },
+          { merchant_id: owner.merchantId, store_id: b, type: "packaging", code: "kantong", name: "Kantong", sequence: 40, base: "subtotal", fixed_amount: 2000 },
+          { merchant_id: owner.merchantId, store_id: a, type: "tax", code: "pb1", name: "PB1 A", sequence: 10, base: "subtotal", rate: "12" },
+        ])
+        .execute();
+      const pb1B = (await ruleOf(b, "pb1"))!.id;
+      const usedBag = (await ruleOf(b, "kantong"))!.id;
+      const serviceOrder = await orderUsing(b, usedService);
+      const pb1Order = await orderUsing(b, pb1B);
+      await orderUsing(b, usedBag);
+
+      const shown = await duplicate.previewStoreCopy(db, owner, all, request(["charges"], a, b), now);
+      await expect(duplicate.copyStoreConfig(db, owner, all, { ...request(["charges"], a, b), fingerprint: shown.fingerprint }, now)).resolves.toEqual({
+        changed: ["charges"],
+      });
+      // The preview said what each kept rule charges and why it stays.
+      const after = group(shown, "charges").after;
+      expect(after).toContain("PB1 A (pb1): 12%, dari subtotal, semua channel, pembulatan biasa, urutan 10, jenis pajak");
+      expect(after).toContain(
+        "Service (service): 5%, dari subtotal, semua channel, pembulatan biasa, urutan 20, jenis service charge, sama dengan semua toko (tetap tersimpan karena sudah dipakai pesanan)",
+      );
+      expect(after).toContain(
+        "Kantong (kantong): tidak berlaku di toko ini, Rp2.000, dari subtotal, semua channel, pembulatan biasa, urutan 40, jenis kemasan (tetap tersimpan karena sudah dipakai pesanan)",
+      );
+
+      // The rows the orders point at are the same rows, now charging what A charges.
+      const service = (await ruleOf(b, "service"))!;
+      expect([service.id, String(service.rate), service.is_active]).toEqual([usedService, "5.000", true]);
+      const pb1 = (await ruleOf(b, "pb1"))!;
+      expect([pb1.id, pb1.name, String(pb1.rate)]).toEqual([pb1B, "PB1 A", "12.000"]);
+      expect((await ruleOf(b, "kantong"))!.is_active).toBe(false);
+      const pointers = await db.selectFrom("order_charges").select(["order_id", "charge_rule_id"]).where("order_id", "in", [serviceOrder, pb1Order]).execute();
+      expect(new Map(pointers.map((p) => [p.order_id, p.charge_rule_id]))).toEqual(new Map([[serviceOrder, usedService], [pb1Order, pb1B]]));
+      // B now applies what A applies.
+      const rules = await charges.listChargeRules(db, owner.merchantId);
+      const applied = (store: string) => charges.effectiveRules(rules, store).filter((r) => r.isActive).map((r) => [r.code, r.rate, r.fixedAmount]);
+      expect(applied(b)).toEqual(applied(a));
+      // And a second run changes nothing.
+      expect(group(await duplicate.previewStoreCopy(db, owner, all, request(["charges"], a, b), now), "charges").changed).toBe(false);
+
+      // An unused rule only B has is still deleted.
+      await setCharge(a);
+      await db.insertInto("charge_rules").values({ merchant_id: owner.merchantId, store_id: b, type: "tax", code: "lain", name: "Lain", sequence: 50, base: "subtotal", rate: "1" }).execute();
+      const replaced = await preview("charges");
+      expect(replaced.after).toContain("Lain (lain): ikut aturan semua toko (dihapus dari toko ini)");
+      await copy(owner, all, request(["charges"], a, b));
+      expect(await ruleOf(b, "lain")).toBeUndefined();
+    });
+
+    it("payments: a row something still points at is refused by name, not with a database error", async () => {
+      const qris = await db
+        .selectFrom("merchant_payment_methods")
+        .select("id")
+        .where("merchant_id", "=", owner.merchantId)
+        .where("payment_method_code", "=", "qris")
+        .executeTakeFirstOrThrow();
+      await db.deleteFrom("store_payment_methods").where("store_id", "in", [a, b]).execute();
+      await db.insertInto("store_payment_methods").values({ store_id: b, merchant_payment_method_id: qris.id }).execute();
+      // Stands in for any table whose rows point at the target's setup with a NO ACTION foreign key.
+      await sql`CREATE TABLE copy_test_ref (store_id uuid, method_id uuid, FOREIGN KEY (store_id, method_id) REFERENCES store_payment_methods (store_id, merchant_payment_method_id))`.execute(db);
+      try {
+        await sql`INSERT INTO copy_test_ref VALUES (${b}, ${qris.id})`.execute(db);
+        await expect(copy(owner, all, request(["payments"], a, b))).rejects.toThrow(
+          "Salinan Metode bayar gagal: data toko ini masih dipakai oleh transaksi lama.",
+        );
+        expect(await payments.getStoreMethods(db, owner.merchantId, b)).toHaveLength(1);
+      } finally {
+        await sql`DROP TABLE copy_test_ref`.execute(db);
+      }
+    });
+
+    it("menu: a store without its own featured list shows the merchant's, by name", async () => {
+      await highlights.saveFeatured(db, owner, null, [kopi]);
+      try {
+        await highlights.saveFeatured(db, owner, a, [croissant]);
+        await highlights.saveFeatured(db, owner, b, null);
+        let shown = await preview("menu");
+        expect(shown.before).toEqual(["Dish unggulan: Kopi Susu Nostro (ikut semua toko)"]);
+        expect(shown.after).toEqual(["Dish unggulan: Butter Croissant"]);
+
+        // The other way: B's own list goes, and B shows the merchant's again.
+        await highlights.saveFeatured(db, owner, a, null);
+        await highlights.saveFeatured(db, owner, b, [croissant]);
+        shown = await preview("menu");
+        expect(shown.before).toEqual(["Dish unggulan: Butter Croissant"]);
+        expect(shown.after).toEqual(["Dish unggulan: Kopi Susu Nostro (ikut semua toko)"]);
+        await copy(owner, all, request(["menu"], a, b));
+        expect(await highlights.getFeatured(db, owner.merchantId, b)).toEqual({ dishIds: [kopi], inherited: true });
+        expect(group(await duplicate.previewStoreCopy(db, owner, all, request(["menu"], a, b), now), "menu").changed).toBe(false);
+      } finally {
+        await db.deleteFrom("featured_dishes").where("store_id", "is", null).execute();
+      }
     });
 
     it("payments: sources", async () => {
