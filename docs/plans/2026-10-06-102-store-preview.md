@@ -33,11 +33,18 @@ ESB shows a phone preview beside its Company and Banner pages. Servana Studio ha
 
 ## Definition of Done
 
-- [ ] The store page shows a phone preview of the Order menu and checkout, in the merchant's brand (colours, logo, font, name).
-- [ ] Editing the store name, a channel switch, dine-in mode, pay mode, minimum order, the e-menu setting or "Toko aktif" changes the preview before saving.
-- [ ] Open, paused and closed can be previewed with Order's own guest message.
-- [ ] Desktop: sticky column on the right. Phone: "Lihat preview" opens a sheet that traps focus, closes on Escape and returns focus; motion uses tokens and stops with reduced motion.
-- [ ] Mapping and component tests exist and fail when a rule breaks.
+- [x] The store page shows a phone preview of the Order menu and checkout, in the merchant's brand (colours, logo, font, name).
+- [x] Editing the store name, a channel switch, dine-in mode, pay mode, minimum order, the e-menu setting or "Toko aktif" changes the preview before saving.
+- [x] Open, paused and closed can be previewed with Order's own guest message.
+- [x] Desktop: sticky column on the right. Phone: "Lihat preview" opens a sheet that traps focus, closes on Escape and returns focus; motion uses tokens and stops with reduced motion.
+- [x] Mapping and component tests exist and fail when a rule breaks (checked by breaking the store-link rule in `guest-preview.ts` and the stored-brand branch in `guest-look.ts`).
+
+## Departures from the plan
+
+- `savedDraft` joined unit 1 so the page builds the starting draft in one call.
+- The page's rise-in animation sat on each section; with the layout as the only child it left a transform that pinned the phone sheet to the page. The sections now animate inside the layout (`studio.css`).
+- Studio's `.admin h1/h2` sizes reached the guest headings; the phone restates Order's sizes.
+- The preview styles sit before the store-page block of `studio.css`, not at the end, so they merge cleanly with #112 (checked with `git merge-tree`).
 
 ## Verification
 
