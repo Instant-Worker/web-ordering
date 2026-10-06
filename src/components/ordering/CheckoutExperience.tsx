@@ -93,7 +93,7 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
  * Only the server's slots are offered, grouped by the store's own dates; the server checks the one
  * sent back again when the order is placed.
  */
-function PickupPicker({
+export function PickupPicker({
   preorder,
   mode,
   onMode,
@@ -101,6 +101,7 @@ function PickupPicker({
   onDay,
   slotAt,
   onSlot,
+  refused,
 }: {
   preorder: { timeZone: string; slots: PickupSlot[] };
   mode: "now" | "later";
@@ -109,6 +110,8 @@ function PickupPicker({
   onDay: (date: string) => void;
   slotAt: string | null;
   onSlot: (at: string) => void;
+  /** The server just refused the slot the guest had picked; say so here, where the next one is picked. */
+  refused: boolean;
 }) {
   const { copy, locale } = useOrder();
   const days = groupSlotsByDay(preorder.slots);
@@ -154,7 +157,10 @@ function PickupPicker({
                 ))}
               </div>
             </fieldset>
-            <p className="checkout-caption">{slotAt ? copy.pickup.kitchenNote : copy.pickup.choose}</p>
+            {/* Live, so a refused slot and the need to pick again are heard as well as seen. */}
+            <p id="pickup-caption" className={refused ? "checkout-alert" : "checkout-caption"} role="status" aria-live="polite">
+              {refused ? <><AlertCircle size={17} aria-hidden="true" />{copy.orderError.slot_unavailable}</> : slotAt ? copy.pickup.kitchenNote : copy.pickup.choose}
+            </p>
           </div>
         ) : (
           <p className="checkout-caption" role="status">{copy.pickup.none}</p>
@@ -199,6 +205,11 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const [pickupMode, setPickupMode] = useState<"now" | "later">("now");
   const [pickupDay, setPickupDay] = useState<string | null>(null);
   const [pickedSlot, setPickedSlot] = useState<string | null>(null);
+  const [slotRefused, setSlotRefused] = useState(false);
+  const pickSlot = (at: string | null) => {
+    setPickedSlot(at);
+    setSlotRefused(false);
+  };
   const scheduled = Boolean(preorder) && pickupMode === "later";
   const slotAt = scheduled && pickedSlot && preorder!.slots.some((slot) => slot.at === pickedSlot) ? pickedSlot : null;
 
@@ -284,14 +295,17 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     }
     if (result.error.code === "slot_unavailable") {
       // The slot passed or the store closed that day: fetch the slots again and let the guest pick.
+      // The message shows in the picker, not by the bill, so the guest sees why the button waits.
       setPickedSlot(null);
-      void loadQuote().then(() => setFailure(result.error));
+      void loadQuote().then(() => setSlotRefused(true));
       return;
     }
     setFailure(result.error);
   }
 
   const ready = quoteState === "ready" && quote !== null && (!online || Boolean(selectedChannel)) && (!scheduled || Boolean(slotAt));
+  // The one reason the button waits that is not shown next to it: a pickup time still to pick.
+  const waitingForSlot = scheduled && !slotAt && quoteState === "ready";
 
   return (
     <>
@@ -299,14 +313,18 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
         <PickupPicker
           preorder={preorder}
           mode={pickupMode}
-          onMode={setPickupMode}
+          onMode={(mode) => {
+            setPickupMode(mode);
+            setSlotRefused(false);
+          }}
           day={pickupDay}
           onDay={(date) => {
             setPickupDay(date);
-            setPickedSlot(null);
+            pickSlot(null);
           }}
           slotAt={slotAt}
-          onSlot={setPickedSlot}
+          onSlot={pickSlot}
+          refused={slotRefused}
         />
       ) : null}
       <section className="checkout-section" aria-labelledby="payment-method-heading">
@@ -372,7 +390,14 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
       <StoreNotice compact />
       <div className="payment-dock">
         <div><span>{copy.total}</span><strong>{quote ? <AnimatedRupiah value={quote.grandTotal} /> : "…"}</strong></div>
-        <button className="primary-button" type="button" onClick={() => void submit()} disabled={!ready || sending || Boolean(orderingBlock)} aria-busy={sending}>
+        <button
+          className="primary-button"
+          type="button"
+          onClick={() => void submit()}
+          disabled={!ready || sending || Boolean(orderingBlock)}
+          aria-busy={sending}
+          aria-describedby={waitingForSlot ? "pickup-wait" : undefined}
+        >
           {sending ? (
             <><ServingSpinner />{online ? copy.openingPayment : copy.sendingOrder}</>
           ) : online && quote ? (
@@ -383,6 +408,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
             copy.sendOrder
           )}
         </button>
+        {waitingForSlot ? <p id="pickup-wait">{copy.pickup.choose}</p> : null}
       </div>
     </>
   );
