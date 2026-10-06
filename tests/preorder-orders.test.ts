@@ -13,6 +13,7 @@ const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, q
 const { queueKitchenTicketsForOrder, releaseScheduledKitchenTickets } = await import("@/server/counter/printing");
 const { enqueueOrderPush } = await import("@/server/pos/jobs");
 const { runPosTick } = await import("@/server/pos/runner");
+const { getOrder, listOrders } = await import("@/server/counter/orders");
 
 /*
  * Scheduled takeaway orders (ADR-043) against PostgreSQL, on Nostro's Tebet store from the dev seed:
@@ -241,5 +242,46 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     const { order } = await place(null);
     expect(await printJobs(order.id)).toHaveLength(1);
     expect((await jobOf(order.id)).next_run_at.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("lists scheduled orders on Counter soonest pickup first, only the store's own", async () => {
+    // Another merchant's store with a scheduled order of its own.
+    const other = await db.insertInto("merchants").values({ name: "Kopi Lain", slug: `kopi-lain-${randomUUID().slice(0, 8)}` }).returning("id").executeTakeFirstOrThrow();
+    const otherStore = await db.insertInto("stores").values({ merchant_id: other.id, code: "LAIN", name: "Kopi Lain" }).returning("id").executeTakeFirstOrThrow();
+    const foreign = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: other.id,
+        store_id: otherStore.id,
+        channel: "takeaway",
+        business_date: "2026-10-06",
+        order_no: "L-1",
+        rounding_mode: "none",
+        status: "placed",
+        payment_status: "pay_at_counter",
+        scheduled_at: new Date("2026-10-07T01:00:00Z"),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const later = (await place("2026-10-08T07:00:00.000Z")).order;
+    const sooner = (await place("2026-10-07T03:00:00.000Z")).order;
+    const device = { id: randomUUID(), storeId: STORE, merchantId: MERCHANT } as Parameters<typeof listOrders>[0]["device"];
+    const rows = await listOrders({ db, device, now: NOW }, { scope: "scheduled" });
+    const ids = rows.map((row) => row.id);
+    expect(ids).not.toContain(foreign.id);
+    expect(ids.indexOf(sooner.id)).toBeLessThan(ids.indexOf(later.id));
+    expect(rows.every((row, i) => i === 0 || row.scheduledAt!.getTime() >= rows[i - 1].scheduledAt!.getTime())).toBe(true);
+    expect(rows.find((row) => row.id === sooner.id)?.scheduledAt?.toISOString()).toBe("2026-10-07T03:00:00.000Z");
+    // A cancelled one leaves the list; one for now never was on it.
+    await db.updateTable("orders").set({ status: "cancelled" }).where("id", "=", later.id).execute();
+    const now = (await place(null)).order;
+    const after = (await listOrders({ db, device, now: NOW }, { scope: "scheduled" })).map((row) => row.id);
+    expect(after).not.toContain(later.id);
+    expect(after).not.toContain(now.id);
+
+    // The order sheet says when it goes to the kitchen; the other merchant's order is not found here.
+    expect(await getOrder(db, STORE, sooner.id)).toMatchObject({ scheduledAt: new Date("2026-10-07T03:00:00.000Z"), kitchenHeldUntil: new Date("2026-10-07T02:30:00.000Z") });
+    await expect(getOrder(db, STORE, foreign.id)).rejects.toThrow();
   });
 });

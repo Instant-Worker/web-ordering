@@ -158,7 +158,8 @@ route("POST", "sync/push", async (env, _params, { device, actor }) => {
 route("GET", "sync/rejects", async (env, _params, { device }) => ok(await listOpenRejects(env.db, device)));
 
 route("GET", "orders", async (env, _params, { device }) => {
-  const scope = env.url.searchParams.get("scope") === "today" ? "today" : "open";
+  const asked = env.url.searchParams.get("scope");
+  const scope = asked === "today" || asked === "scheduled" ? asked : "open";
   const day = env.url.searchParams.get("date");
   return ok(await listOrders({ db: env.db, device, now: env.now }, { scope, businessDate: day ? parse(date, day) : undefined }));
 });

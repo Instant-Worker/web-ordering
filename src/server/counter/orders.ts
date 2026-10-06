@@ -799,6 +799,9 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
       "o.rounding_amount",
       "o.grand_total",
       "o.placed_at",
+      "o.scheduled_at",
+      "o.kitchen_release_at",
+      "o.kitchen_released_at",
       "o.paid_at",
       "o.completed_at",
       "o.cancel_reason",
@@ -871,6 +874,10 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
     paidTotal,
     outstanding: order.table_session_id ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
     placedAt: order.placed_at,
+    /** Pickup time of a scheduled takeaway order (ADR-043); null = as soon as ready. */
+    scheduledAt: order.scheduled_at,
+    /** When its kitchen ticket and POS push go; null once released or when not scheduled. */
+    kitchenHeldUntil: order.kitchen_release_at && !order.kitchen_released_at ? order.kitchen_release_at : null,
     paidAt: order.paid_at,
     completedAt: order.completed_at,
     cancelReason: order.cancel_reason,
@@ -903,10 +910,13 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
 
 export type OrderView = Awaited<ReturnType<typeof getOrder>>;
 
-/** Orders of the store's current business date that still need the cashier: unpaid, or not yet served. */
+/**
+ * Orders of the store's current business date that still need the cashier (unpaid, or not yet served),
+ * every order of the date, or the scheduled ones still to be picked up, soonest pickup first (ADR-043).
+ */
 export async function listOrders(
   ctx: Pick<CounterContext, "db" | "device" | "now">,
-  filter: { scope: "open" | "today"; businessDate?: string },
+  filter: { scope: "open" | "today" | "scheduled"; businessDate?: string },
 ) {
   const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
   const date = filter.businessDate ?? businessDate(runtime, ctx.now);
@@ -926,9 +936,19 @@ export async function listOrders(
       "o.customer_name",
       "o.grand_total",
       "o.placed_at",
+      "o.scheduled_at",
     ])
     .where("o.store_id", "=", ctx.device.storeId)
     .where("o.merchant_id", "=", ctx.device.merchantId);
+  if (filter.scope === "scheduled") {
+    const rows = await query
+      .where("o.scheduled_at", "is not", null)
+      .where("o.status", "not in", ["cancelled", "expired", "refunded", "completed"])
+      .orderBy("o.scheduled_at")
+      .limit(500)
+      .execute();
+    return rows.map(orderRow);
+  }
   if (filter.scope === "open") {
     // Open orders from earlier days stay visible until someone settles them.
     query = query
@@ -938,7 +958,25 @@ export async function listOrders(
     query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
   }
   const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
-  return rows.map((row) => ({
+  return rows.map(orderRow);
+}
+
+function orderRow(row: {
+  id: string;
+  order_no: string;
+  queue_number: string | null;
+  channel: string;
+  source: string;
+  status: string;
+  payment_status: string;
+  table_code: string | null;
+  table_session_id: string | null;
+  customer_name: string | null;
+  grand_total: string | number | bigint;
+  placed_at: Date;
+  scheduled_at: Date | null;
+}) {
+  return {
     id: row.id,
     orderNo: row.order_no,
     queueNumber: row.queue_number,
@@ -951,5 +989,6 @@ export async function listOrders(
     customerName: row.customer_name,
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
-  }));
+    scheduledAt: row.scheduled_at,
+  };
 }

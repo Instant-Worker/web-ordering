@@ -140,6 +140,10 @@ export interface OrderView {
   paidTotal: number;
   outstanding: number;
   placedAt: string | null;
+  /** Pickup time of a scheduled takeaway order; null = as soon as ready. */
+  scheduledAt?: string | null;
+  /** When its kitchen ticket and POS push go, while they still wait. */
+  kitchenHeldUntil?: string | null;
   items: OrderItemView[];
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
