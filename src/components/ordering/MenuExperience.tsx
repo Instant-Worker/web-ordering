@@ -35,7 +35,7 @@ function sectionId(category: MenuCategory) {
   return `menu-section-${category.id}`;
 }
 
-export function MenuExperience() {
+export function MenuExperience({ reservationHref = null }: { reservationHref?: string | null } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -97,7 +97,7 @@ export function MenuExperience() {
   if (!menu || menu.menuItems.length === 0) {
     return (
       <div className="menu-screen">
-        <MenuHeader />
+        <MenuHeader reservationHref={reservationHref} />
         <StoreNotice />
         <div className="empty-state" role="status">
           <Search size={24} aria-hidden="true" />
@@ -114,7 +114,7 @@ export function MenuExperience() {
 
   return (
     <div className="menu-screen">
-      <MenuHeader />
+      <MenuHeader reservationHref={reservationHref} />
       <StoreNotice />
 
       <div className="menu-sticky">
