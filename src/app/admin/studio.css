@@ -4232,3 +4232,23 @@ details[open] > :not(summary) {
 .studio-invite-next {
   margin: 10px 0 0;
 }
+
+.studio-store-links {
+  display: grid;
+  gap: 10px;
+}
+
+/* Reservations: the seat count per slot only matters for per-slot capacity. */
+.studio-reservation-capacity {
+  grid-column: 1 / -1;
+}
+
+.studio-reservation-form:has(input[name="capacityMode"][value="per_table"]:checked) .studio-reservation-per-slot {
+  display: none;
+}
+
+.studio-reservation-link a {
+  color: var(--studio-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

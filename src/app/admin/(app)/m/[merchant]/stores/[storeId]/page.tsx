@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { CalendarClock, CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
@@ -21,6 +21,7 @@ import {
 } from "@/server/stores/config";
 import { localClock, openState } from "@/server/stores/hours";
 import { countStoreHardware } from "@/server/stores/devices";
+import { storeTakesReservations } from "@/server/reservations/book";
 import { listStoreQr } from "@/server/stores/tables";
 import {
   addClosureAction,
@@ -162,7 +163,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, qr, devices, pos] = await Promise.all([
+  const [settings, channels, hours, closures, qr, devices, pos, reservations] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
@@ -170,6 +171,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
     listStoreQr(db, access.merchantId, access.membershipId),
     countStoreHardware(db, storeId),
     storePosPanel(db, access.merchantId, storeId),
+    storeTakesReservations(db, access.merchantId, storeId),
   ]);
   const tables = qr.find((entry) => entry.id === storeId)?.tables ?? [];
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
@@ -403,7 +405,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         )}
       </section>
 
-      <section id="perangkat" className="studio-section studio-section-plain" aria-label="Perangkat dan printer">
+      <section id="perangkat" className="studio-section studio-section-plain studio-store-links" aria-label="Perangkat, printer dan reservasi">
         <Link href={`${base}/${storeId}/devices`} className="studio-store-link">
           <span className="studio-icon-tile" aria-hidden="true"><Printer size={20} /></span>
           <span>
@@ -411,6 +413,14 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
             <span className="studio-device-meta">
               {devices.total === 0 ? "Pasang tablet kasir dan printer" : `${devices.active} dari ${devices.total} perangkat aktif · ${devices.printers} printer`}
             </span>
+          </span>
+          <span aria-hidden="true"><ChevronRight size={20} /></span>
+        </Link>
+        <Link href={`${base}/${storeId}/reservations`} className="studio-store-link">
+          <span className="studio-icon-tile" aria-hidden="true"><CalendarClock size={20} /></span>
+          <span>
+            <strong>Reservasi meja</strong>
+            <span className="studio-device-meta">{reservations ? "Menerima reservasi online" : "Belum aktif"}</span>
           </span>
           <span aria-hidden="true"><ChevronRight size={20} /></span>
         </Link>
