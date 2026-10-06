@@ -289,6 +289,12 @@ export async function deleteBrand(db: Kysely<DB>, storage: ObjectStorage | null,
   }
 }
 
+/** Which brand each of the merchant's stores wears (null: the main brand), by store id. */
+export async function storeBrandIds(db: Kysely<DB>, merchantId: string): Promise<Map<string, string | null>> {
+  const rows = await db.selectFrom("stores").select(["id", "brand_id"]).where("merchant_id", "=", merchantId).where("deleted_at", "is", null).execute();
+  return new Map(rows.map((row) => [row.id, row.brand_id]));
+}
+
 /** Which brand each store wears, from the Studio form: `store:<id>` = "main" or a brand id. */
 export function parseStoreBrands(form: Record<string, string | undefined>): { storeId: string; brandId: string | null }[] {
   const pairs: { storeId: string; brandId: string | null }[] = [];

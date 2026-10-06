@@ -24,6 +24,23 @@ const { hashPassword } = await import("@/server/auth/password");
 const { listGuestStores } = await import("@/server/order/stores");
 const { guestBrandChoice, loadGuestBrands } = await import("@/server/order/brand-choice");
 
+describe("the Studio store-to-brand form", () => {
+  const store = "4e0d0000-0000-4000-8000-000000000101";
+  const brandId = "8613d073-bb2d-45ca-8bad-1b53fbc97405";
+
+  it("reads each store's brand, main or an id", () => {
+    expect(brandModule.parseStoreBrands({ [`store:${store}`]: brandId, version: "3" })).toEqual([{ storeId: store, brandId }]);
+    expect(brandModule.parseStoreBrands({ [`store:${store}`]: "main" })).toEqual([{ storeId: store, brandId: null }]);
+  });
+
+  it("refuses anything else", () => {
+    expect(() => brandModule.parseStoreBrands({ "store:TBT": "main" })).toThrow(/Toko tidak ditemukan/);
+    expect(() => brandModule.parseStoreBrands({ [`store:${store}`]: "" })).toThrow(/Brand tidak ditemukan/);
+    expect(() => brandModule.parseStoreBrands({ [`store:${store}`]: "'; drop table brands" })).toThrow(/Brand tidak ditemukan/);
+    expect(() => brandModule.parseStoreBrands({})).toThrow(/Tidak ada toko/);
+  });
+});
+
 describe("the brand choice on the merchant's link", () => {
   const theme = readTheme(undefined);
   const brand = (brandId: string | null, name: string, primary: string): Brand => {
