@@ -4252,13 +4252,24 @@ details[open] > :not(summary) {
 .studio-counter-color-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
 }
 
 .studio-counter-color-row .studio-color-field {
   flex: 1 1 240px;
+}
+
+.studio-counter-color .studio-color-field label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.studio-counter-color .studio-color-field small {
+  color: var(--studio-muted);
+  font-weight: 400;
 }
 
 .studio-counter-color .studio-notice {
