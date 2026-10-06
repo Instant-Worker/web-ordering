@@ -83,7 +83,16 @@ export default async function ReceiptPage({
       {store && stores.length > 1 && <ReceiptPreviewStore stores={stores.map((s) => ({ id: s.id, name: s.name }))} current={store.id} />}
       {store && (
         <p className="studio-muted" role="status">
-          Pratinjau memakai struk {store.name} dengan brand <Link href={brandHref}>{brand?.name ?? access.merchantName}</Link>.
+          {brand ? (
+            <>
+              Pratinjau memakai struk {store.name} dengan brand <Link href={brandHref}>{brand.name}</Link>.
+            </>
+          ) : (
+            <>
+              Pratinjau memakai struk {store.name}. Brand utama belum diisi, jadi struk tampil tanpa nama brand.{" "}
+              <Link href={brandHref}>Isi Brand</Link>.
+            </>
+          )}
         </p>
       )}
       <ReceiptTemplateEditor
