@@ -1,3 +1,5 @@
+import type { FormField } from "@/lib/ordering/forms";
+
 export type ServiceMode = "DINE_IN" | "TAKEAWAY";
 
 export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT";
@@ -51,6 +53,8 @@ export interface TenantConfig {
    * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
    */
   guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
+  /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
+  forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
    * The merchant's payment gateway for orders paid online first (ADR-034): only what a browser may
    * know. Absent when no account is connected, and online checkout then runs the demo.
@@ -67,6 +71,8 @@ export interface OrderEntry {
   table: { id: string; code: string; area: string | null } | null;
   /** The merchant's own link at a merchant with several stores, so the guest may pick another store. */
   canSwitchStore?: boolean;
+  /** The store's order mode the link opened, such as "Room Service"; it orders on its base channel. */
+  modeName?: string;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */

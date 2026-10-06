@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
+import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer } from "@/lib/ordering/forms";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -21,6 +22,7 @@ import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/serv
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
+import { loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
@@ -45,6 +47,8 @@ export type GuestOrderErrorCode =
   | "paused"
   | "channel_unavailable"
   | "table_unavailable"
+  | "mode_unavailable"
+  | "invalid_form"
   | "online_payment_unavailable"
   | "payment_method_unavailable"
   | "payment_unavailable"
@@ -63,6 +67,8 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   paused: 409,
   channel_unavailable: 409,
   table_unavailable: 409,
+  mode_unavailable: 409,
+  invalid_form: 422,
   online_payment_unavailable: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
@@ -116,6 +122,8 @@ export interface GuestOrderInput {
   expectedGrandTotal: number;
   /** How the guest will pay an order paid online first; ignored for counter and open-bill orders. */
   paymentChannel: PaymentChannel | null;
+  /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
+  formAnswers: Record<string, string>;
 }
 
 export const GUEST_LIMITS = { items: 40, qty: 50, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
@@ -190,7 +198,17 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
     expectedGrandTotal: parse(int({ min: 0 }), raw.expectedGrandTotal, "expectedGrandTotal"),
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
+    formAnswers: answerInput(raw.formAnswers),
   };
+}
+
+function answerInput(value: unknown): Record<string, string> {
+  try {
+    return parseAnswerInput(value);
+  } catch (error) {
+    if (error instanceof FormRuleError) throw invalid(error.message, "formAnswers");
+    throw error;
+  }
 }
 
 const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT"];
@@ -472,6 +490,10 @@ async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: Entry
   if (entryRequest.kind === "table" && !entry.table) {
     throw new GuestOrderError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
   }
+  // The same for an order mode: ordering without it would drop the room number the kitchen needs.
+  if (entryRequest.kind === "mode" && !entry.mode) {
+    throw new GuestOrderError("mode_unavailable", "Link pesanan ini sudah tidak aktif. Minta link baru ke toko.");
+  }
   return entry;
 }
 
@@ -548,7 +570,23 @@ async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: Reso
   if (totals.subtotal < channel.minOrderAmount) {
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
   }
-  return { catalog, runtime, lines, totals, quote, onBill, online };
+  // The order mode's form, else the channel's own (ADR-038).
+  const formTemplateId = entry.mode?.formTemplateId ?? channel.formTemplateId;
+  return { catalog, runtime, lines, totals, quote, onBill, online, formTemplateId };
+}
+
+/**
+ * The guest's answers checked against the form as it is in the database now, as the snapshot saved on
+ * the order. The guest page checks the same rules first; this is the one that counts.
+ */
+async function checkGuestAnswers(db: Kysely<DB>, merchantId: string, templateId: string | null, answers: Record<string, string>): Promise<FormAnswer[]> {
+  const fields = templateId ? ((await loadFormFields(db, merchantId, templateId)) ?? []) : [];
+  try {
+    return checkFormAnswers(fields, answers);
+  } catch (error) {
+    if (error instanceof FormRuleError) throw new GuestOrderError("invalid_form", error.message, { fieldId: error.fieldId });
+    throw error;
+  }
 }
 
 /** The Servana methods behind the payment channel the guest picked, that this store offers for this total and the gateway can take. */
@@ -725,7 +763,8 @@ export async function placeGuestOrder(
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
-  const { catalog, runtime, lines, totals, quote, onBill, online } = await prepareGuestOrder(db, merchant.id, entry, input, now);
+  const { catalog, runtime, lines, totals, quote, onBill, online, formTemplateId } = await prepareGuestOrder(db, merchant.id, entry, input, now);
+  const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   if (totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -757,6 +796,9 @@ export async function placeGuestOrder(
           store_id: storeId,
           source: entry.table ? "qr_table" : "web",
           channel: input.channel,
+          order_mode_id: entry.mode?.id ?? null,
+          order_mode_name: entry.mode?.name ?? null,
+          form_answers: formAnswers.length ? JSON.stringify(formAnswers) : null,
           table_id: entry.table?.id ?? null,
           table_session_id: sessionId,
           business_date: date,
