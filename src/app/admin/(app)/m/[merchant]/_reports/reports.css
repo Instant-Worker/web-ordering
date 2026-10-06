@@ -1,0 +1,204 @@
+/* Servana Studio · order list and sales report. Built on the CRM surfaces (crm.css), scoped to .reports. */
+
+.reports .reports-filters {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.reports .reports-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.reports .reports-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--crm-muted);
+}
+
+.reports .reports-fields input,
+.reports .reports-fields select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--studio-border-strong, #b9c0c9);
+  border-radius: 8px;
+  background: var(--crm-surface);
+  color: var(--crm-ink);
+  font: inherit;
+}
+
+.reports .reports-search {
+  grid-column: span 2;
+}
+
+.reports .reports-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reports .reports-actions > * {
+  flex: 1 1 160px;
+}
+
+.admin .reports .reports-export,
+.admin .reports .reports-export:hover {
+  min-height: 44px;
+  color: var(--crm-ink);
+  text-decoration: none;
+}
+
+.reports .reports-note {
+  margin: -4px 0 16px;
+  color: var(--crm-muted);
+  font-size: 0.88rem;
+}
+
+/* Order list */
+
+.reports .reports-order {
+  display: grid;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.reports .reports-order strong {
+  color: var(--crm-accent);
+}
+
+.reports .reports-order:hover strong {
+  text-decoration: underline;
+}
+
+.reports .reports-order small {
+  color: var(--crm-muted);
+}
+
+.reports .reports-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.reports .crm-table a:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Order detail */
+
+.reports .reports-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 4px;
+  color: var(--crm-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.reports .reports-items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reports .reports-items > li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--crm-line);
+}
+
+.reports .reports-items > li:first-child {
+  border-top: 0;
+}
+
+.reports .reports-items ul {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--crm-muted);
+  font-size: 0.88rem;
+  list-style: none;
+}
+
+.reports .reports-items [data-voided="true"] > span:first-child {
+  text-decoration: line-through;
+  color: var(--crm-muted);
+}
+
+.reports .reports-totals {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--crm-line);
+}
+
+.reports .reports-totals dt {
+  color: var(--crm-muted);
+}
+
+.reports .reports-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.reports .reports-totals .reports-grand {
+  color: var(--crm-ink);
+  font-size: 1.1rem;
+  font-weight: 750;
+}
+
+.reports .crm-table th.crm-num {
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  /* Two figures per row, so the summary fits on one screen. */
+  .reports .crm-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reports .crm-kpi {
+    padding: 14px;
+  }
+
+  .reports .crm-kpi-value {
+    font-size: 1.15rem;
+  }
+
+  /* A meter's bar takes its own row under the name and the amount. */
+  .reports .crm-meter {
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+  }
+
+  .reports .crm-meter-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  /* The chart scales down with the screen; keep its axis readable at phone width. */
+  .reports .crm-chart .axis {
+    font-size: 20px;
+  }
+
+  .reports .crm-table td,
+  .reports .crm-table th {
+    padding-inline: 6px;
+  }
+}
