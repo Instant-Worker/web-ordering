@@ -228,6 +228,12 @@ Risky paths (payments and pricing, auth and staff, migrations and the database l
 
 Not in this decision: a formatter and stricter lint rules beyond `no-explicit-any`, and enforced domain boundaries inside `src/server`. Each lands as its own issue so it can be applied to new code first.
 
+### ADR-042: English menu text lives in nullable `_en` columns; Indonesian stays canonical
+
+**Status:** accepted (2026-10-06, issue #108). Servana Order has an ID/EN toggle, but the menu itself was Indonesian only; ESB offers an "Alternative Menu Name" for this. Migration 0032 adds `dishes.name_en`, `dishes.description_en`, `categories.name_en` and `customization_groups.name_en`, nullable and held to the Indonesian length limits. A customization option shows its child dish's name, so `dishes.name_en` covers options too. Columns rather than a translations table: every menu read and write already touches these rows, and one extra language needs no join or second upsert path. A third language would replace them with a translations table.
+
+The guest picks the language in the browser, so the guest menu carries both texts and `src/lib/ordering/menu-locale.ts` picks one per field: English when present, Indonesian otherwise. Ids, prices and sections are the same in both languages. The Indonesian text stays canonical: order snapshots (`order_items.name_snapshot`), receipts, Counter, payment item names and the ESB push keep it. The guest status page shows an English view of an order's lines from the dishes' current English names, for display only.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
