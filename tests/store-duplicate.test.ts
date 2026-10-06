@@ -493,7 +493,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const foreign = await db.insertInto("categories").values({ merchant_id: other.merchantId, name: "Menu lain" }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("menu_schedules").values({ category_id: foreign.id, store_id: tebet, day_of_week: 3, start_time: "08:00", end_time: "10:00" }).execute();
     try {
-      await expect(duplicate.previewStoreCopy(db, owner, all, request(["menu"], tebet, rspi), now)).rejects.toThrow(/menunjuk ke data merchant lain/);
+      await expect(duplicate.previewStoreCopy(db, owner, all, request(["menu"], tebet, rspi), now)).rejects.toThrow(/tidak menunjuk ke data merchant ini/);
     } finally {
       await db.deleteFrom("menu_schedules").where("category_id", "=", foreign.id).execute();
     }
@@ -505,11 +505,49 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     await db.insertInto("store_payment_methods").values({ store_id: rspi, merchant_payment_method_id: foreign.id }).execute();
     try {
       await expect(duplicate.previewStoreCopy(db, owner, all, request(["payments"], tebet, rspi), now)).rejects.toThrow(
-        /Metode bayar toko Nostro RSPI berisi 1 baris yang menunjuk ke data merchant lain/,
+        /Metode bayar toko Nostro RSPI berisi 1 baris yang tidak menunjuk ke data merchant ini/,
       );
     } finally {
       await db.deleteFrom("store_payment_methods").where("merchant_payment_method_id", "=", foreign.id).execute();
     }
+  });
+
+  it("refuses a payment row it cannot name instead of dropping it from the preview", async () => {
+    // A row whose method no longer resolves (the foreign key is bypassed to make one): before, the inner
+    // join dropped it from the preview while the copy still deleted it.
+    const orphan = "00000000-0000-4000-8000-0000000000aa";
+    await sql`ALTER TABLE store_payment_methods DISABLE TRIGGER ALL`.execute(db);
+    try {
+      await sql`INSERT INTO store_payment_methods (store_id, merchant_payment_method_id) VALUES (${rspi}, ${orphan})`.execute(db);
+      await expect(duplicate.previewStoreCopy(db, owner, all, request(["payments"], tebet, rspi), now)).rejects.toThrow(
+        /Metode bayar toko Nostro RSPI berisi 1 baris yang tidak menunjuk ke data merchant ini/,
+      );
+    } finally {
+      await sql`DELETE FROM store_payment_methods WHERE merchant_payment_method_id = ${orphan}`.execute(db);
+      await sql`ALTER TABLE store_payment_methods ENABLE TRIGGER ALL`.execute(db);
+    }
+  });
+
+  it("marks a group changed exactly when it writes a row, so every changed group has audit rows", async () => {
+    // Names are shown, not written: renaming a tax category, a dish or a payment method changes no row.
+    const source = await config.createStore(db, owner, config.parseStoreInput({ code: "SAMA1", name: "Sama 1", address: "", phone: "", timezone: "", isActive: true }));
+    const target = await config.createStore(db, owner, config.parseStoreInput({ code: "SAMA2", name: "Sama 2", address: "", phone: "", timezone: "", isActive: true }));
+    await copy(owner, all, request([...COPY_GROUPS], tebet, source));
+    await copy(owner, all, request([...COPY_GROUPS], tebet, target));
+    await db.updateTable("dishes").set({ name: "Kopi Susu Nostro (baru)" }).where("id", "=", kopi).execute();
+    try {
+      const preview = await duplicate.previewStoreCopy(db, owner, all, request([...COPY_GROUPS], source, target), now);
+      expect(preview.groups.filter((g) => g.changed).map((g) => g.group)).toEqual([]);
+    } finally {
+      await db.updateTable("dishes").set({ name: "Kopi Susu Nostro" }).where("id", "=", kopi).execute();
+    }
+    // And the other way round: each group a copy changes leaves at least one audit row of its own.
+    await db.updateTable("store_dish_prices").set({ price: 31000 }).where("store_id", "=", source).where("dish_id", "=", kopi).execute();
+    const auditBefore = (await auditRows(target)).length;
+    const result = await copy(owner, all, request([...COPY_GROUPS], source, target));
+    expect(result.changed).toEqual(["prices"]);
+    const audit = (await auditRows(target)).slice(auditBefore);
+    expect(audit.map((row) => [row.table_name, row.record_id])).toEqual([["store_dish_prices", `${kopi}:dine_in`]]);
   });
 
   describe("a single money value that differs is named in the preview", () => {

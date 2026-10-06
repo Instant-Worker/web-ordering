@@ -280,7 +280,10 @@ function planner<S>(group: CopyGroup, ops: GroupOps<S>): Planner {
     const source = await ops.read(db, ctx, ctx.source);
     const target = await ops.read(db, ctx, ctx.target);
     const next = ops.next(source, target);
-    const changed = JSON.stringify(target) !== JSON.stringify(next);
+    // A group changes exactly when a row it writes differs, the same comparison the audit log uses, so
+    // display-only fields (dish, category or method names) never mark a group changed without a row.
+    const audits = changedRecords(ops.records(target, ctx), ops.records(next, ctx));
+    const changed = audits.length > 0;
     const beforeRows = ops.rows(target, ctx);
     const afterRows = ops.rows(next, ctx);
     const text = changed
@@ -299,7 +302,7 @@ function planner<S>(group: CopyGroup, ops: GroupOps<S>): Planner {
       afterText: text.after.length ? text.after : [ops.empty],
       changed,
       problem: changed && ops.check ? ops.check(next, ctx) : null,
-      audits: changed ? changedRecords(ops.records(target, ctx), ops.records(next, ctx)) : [],
+      audits,
       write: (trx) => ops.write(trx, ctx, next),
     };
   };
@@ -323,7 +326,7 @@ const rangesText = (ranges: readonly { day: number; open: string; close: string 
 /** Refuses a store whose rows point at another merchant's menu or payment methods, instead of silently skipping them. */
 function refuseForeign(count: number, what: string, store: StoreRef) {
   if (count > 0) {
-    throw new StoreCopyError(`${what} ${store.name} berisi ${count} baris yang menunjuk ke data merchant lain. Hubungi admin Servana sebelum menyalin.`);
+    throw new StoreCopyError(`${what} ${store.name} berisi ${count} baris yang tidak menunjuk ke data merchant ini. Hubungi admin Servana sebelum menyalin.`);
   }
 }
 
@@ -633,8 +636,9 @@ const storePayments: GroupOps<PaymentsState> = {
   read: async (db, ctx, store) => {
     const rows = await db
       .selectFrom("store_payment_methods as sp")
-      .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
-      .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
+      // Left joins: every row of the store is read, and one the copy cannot name is refused below.
+      .leftJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
+      .leftJoin("payment_methods as p", "p.code", "m.payment_method_code")
       .select([
         "sp.merchant_payment_method_id",
         "m.payment_method_code as code",
@@ -652,9 +656,11 @@ const storePayments: GroupOps<PaymentsState> = {
       .orderBy("m.payment_method_code")
       .execute();
     // The copy replaces every row of the target, so a row it cannot show is refused, not skipped.
-    refuseForeign(rows.filter((r) => r.merchant_id !== ctx.actor.merchantId).length, "Metode bayar toko", store);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- merchant_id only checks the row above
-    return rows.map(({ merchant_id, ...r }) => ({
+    const own = rows.flatMap(({ merchant_id, code, name, ...r }) =>
+      merchant_id === ctx.actor.merchantId && code !== null && name !== null ? [{ ...r, code, name }] : [],
+    );
+    refuseForeign(rows.length - own.length, "Metode bayar toko", store);
+    return own.map((r) => ({
       ...r,
       min_amount: r.min_amount === null ? null : String(r.min_amount),
       max_amount: r.max_amount === null ? null : String(r.max_amount),
@@ -678,7 +684,9 @@ const storePayments: GroupOps<PaymentsState> = {
       fallback: "ikut daftar semua toko",
     })),
   empty: "Mengikuti metode bayar semua toko",
-  records: (state) => state.map((m) => ({ table: "store_payment_methods", key: m.merchant_payment_method_id, value: m })),
+  records: (state) =>
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- code and name are for the preview, not columns
+    state.map(({ code, name, ...m }) => ({ table: "store_payment_methods", key: m.merchant_payment_method_id, value: m })),
   write: async (trx, ctx, state) => {
     await trx.deleteFrom("store_payment_methods").where("store_id", "=", ctx.target.id).execute();
     if (state.length) {
