@@ -3,7 +3,18 @@ import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bannerPhase, localMinute, parseLocalDateTime, zoneLabel } from "@/lib/banners/schedule";
+import { describeBannerLink, resolveBannerTarget } from "@/lib/banners/link";
+import {
+  bannerFilters,
+  bannerPhase,
+  bannerSizeProblem,
+  describeSchedule,
+  localMinute,
+  parseLocalDateTime,
+  resolveTimeZone,
+  zoneLabel,
+} from "@/lib/banners/schedule";
+import type { MenuSnapshot } from "@/types/ordering";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { isMediaKey } from "@/server/storage/media";
@@ -53,6 +64,67 @@ describe("banner schedule", () => {
   });
 });
 
+describe("store time zones that Intl does not know", () => {
+  it("fall back to Asia/Jakarta, flagged, instead of throwing", () => {
+    const now = new Date("2026-10-09T16:30:00Z");
+    for (const bad of ["WIB", "", "Asia/Jakarta ", "GMT+7"]) {
+      expect(resolveTimeZone(bad)).toEqual({ timeZone: "Asia/Jakarta", fallback: true });
+      expect(localMinute(now, bad)).toBe("2026-10-09T23:30");
+    }
+    expect(resolveTimeZone("Asia/Makassar")).toEqual({ timeZone: "Asia/Makassar", fallback: false });
+  });
+});
+
+describe("Studio list filters", () => {
+  it("files a switched-off banner by its schedule and under Nonaktif, so every banner has a chip", () => {
+    expect(bannerFilters("active", true)).toEqual(["aktif"]);
+    expect(bannerFilters("scheduled", true)).toEqual(["terjadwal"]);
+    expect(bannerFilters("ended", true)).toEqual(["selesai"]);
+    // Switched off before it ran: still findable as scheduled.
+    expect(bannerFilters("scheduled", false)).toEqual(["terjadwal", "nonaktif"]);
+    // Switched off while running: not Aktif, because guests do not see it.
+    expect(bannerFilters("active", false)).toEqual(["nonaktif"]);
+    // Switched off after it ended: Selesai and Nonaktif, whichever side it was switched off on.
+    expect(bannerFilters("ended", false)).toEqual(["selesai", "nonaktif"]);
+  });
+
+  it("describes the preview with the same gate guests get, per store zone", () => {
+    const now = new Date("2026-10-09T16:30:00Z");
+    const banner = { isActive: true, startsAt: "2026-10-10T00:00", endsAt: "" };
+    expect(describeSchedule(banner, now, ["Asia/Jakarta"])).toBe("Mulai tampil 10 Okt 2026, 00.00.");
+    expect(describeSchedule(banner, now, ["Asia/Makassar"])).toBe("Tampil sekarang, tanpa tanggal selesai.");
+    expect(describeSchedule(banner, now, ["Asia/Jakarta", "Asia/Makassar"])).toBe("Tampil sekarang di toko WITA, belum atau tidak lagi di toko WIB.");
+    expect(describeSchedule({ ...banner, isActive: false }, now, ["Asia/Makassar"])).toBe("Nonaktif: tamu tidak melihat banner ini.");
+  });
+});
+
+describe("banner links", () => {
+  const menu = {
+    categories: [{ id: "all", name: "All" }, { id: "cat-pastry", name: "Pastry" }, { id: "cat-hidden", name: "Breakfast" }],
+    menuItems: [{ id: "dish-croissant", name: "Butter Croissant" }],
+  } as unknown as MenuSnapshot;
+  const shown = new Set(["cat-pastry"]);
+  const banner = (link: { kind: "dish" | "category"; id: string } | null) => ({ id: "b", name: "Banner", imageUrl: "u", link });
+
+  it("opens a dish or category on this menu and is a plain picture otherwise", () => {
+    expect(resolveBannerTarget(banner({ kind: "dish", id: "dish-croissant" }), menu, shown)).toMatchObject({ kind: "dish", menuItem: { name: "Butter Croissant" } });
+    expect(resolveBannerTarget(banner({ kind: "category", id: "cat-pastry" }), menu, shown)).toMatchObject({ kind: "category", category: { name: "Pastry" } });
+    // Off the menu here (deleted, off its schedule, or a category with nothing shown): no button.
+    expect(resolveBannerTarget(banner({ kind: "dish", id: "dish-gone" }), menu, shown)).toBeNull();
+    expect(resolveBannerTarget(banner({ kind: "category", id: "cat-hidden" }), menu, shown)).toBeNull();
+    expect(resolveBannerTarget(banner(null), menu, shown)).toBeNull();
+  });
+
+  it("tells staff when a link's target was deleted or switched off", () => {
+    const index = { dishes: new Map([["d1", { name: "Canele", isActive: true }], ["d2", { name: "Quiche", isActive: false }]]), categories: new Map([["c1", "Pastry"]]) };
+    expect(describeBannerLink({ kind: "dish", id: "d1" }, index)).toEqual({ text: "Dish: Canele", problem: null });
+    expect(describeBannerLink({ kind: "dish", id: "d2" }, index)?.problem).toMatch(/nonaktif/);
+    expect(describeBannerLink({ kind: "dish", id: null }, index)).toMatchObject({ text: "Dish: dihapus", problem: expect.stringMatching(/sudah dihapus/) });
+    expect(describeBannerLink({ kind: "category", id: "c-gone" }, index)).toMatchObject({ text: "Kategori: dihapus" });
+    expect(describeBannerLink(null, index)).toBeNull();
+  });
+});
+
 describe("banner input", () => {
   const base = { name: "Promo Gajian", startsAt: "2026-10-25T10:00", endsAt: "2026-10-28T22:00", storeScope: "all", link: "none", sortOrder: "1", isActive: "on" };
 
@@ -85,6 +157,15 @@ describe("banner images", () => {
     expect([out.width, out.height]).toEqual([1600, 800]);
     const square = await processBannerImage(await jpeg(500, 500));
     expect([square.width, square.height]).toEqual([500, 500]);
+  });
+
+  it("refuses shapes the 2:1 slide would mostly crop away, in the browser and on the server", async () => {
+    expect(bannerSizeProblem(1500, 500)).toBeNull();
+    expect(bannerSizeProblem(1000, 1000)).toBeNull();
+    expect(bannerSizeProblem(4000, 500)).toMatch(/1 sampai 3 kali/);
+    expect(bannerSizeProblem(600, 900)).toMatch(/1 sampai 3 kali/);
+    await expect(processBannerImage(await jpeg(4000, 500))).rejects.toThrow(/Gambar ini 4000×500 px\. Lebar banner harus 1 sampai 3 kali/);
+    await expect(processBannerImage(await jpeg(500, 2500))).rejects.toThrow(/1 sampai 3 kali/);
   });
 
   it("refuses pictures under 500×500, SVG, oversize and unreadable files", async () => {
@@ -188,7 +269,7 @@ describe.skipIf(!testDatabaseUrl)("banners against PostgreSQL", () => {
 
     const id = await banners.saveBanner(db, storage, owner, null, input({ link: `dish:${dishId}` }), await jpeg(1600, 800));
     const banner = await banners.getBanner(db, owner, id, midWeek);
-    expect(banner).toMatchObject({ name: "Promo Gajian", startsAt: "2026-10-10T00:00", endsAt: "2026-10-17T00:00", allStores: true, status: "active", link: { kind: "dish", id: dishId } });
+    expect(banner).toMatchObject({ name: "Promo Gajian", startsAt: "2026-10-10T00:00", endsAt: "2026-10-17T00:00", allStores: true, phase: "active", filters: ["aktif"], link: { kind: "dish", id: dishId } });
     const key = banner!.imageUrl.replace("https://files.test/", "");
     expect(key.startsWith(`merchants/${owner.merchantId}/banners/`)).toBe(true);
     expect(isMediaKey(key)).toBe(true);
@@ -205,6 +286,8 @@ describe.skipIf(!testDatabaseUrl)("banners against PostgreSQL", () => {
     await save({ startsAt: "2026-10-10T00:00", endsAt: "" }, "Mulai tengah malam");
     await save({ startsAt: "2026-10-01T00:00", endsAt: "2026-10-05T00:00" }, "Sudah selesai");
     await save({ startsAt: "2026-10-01T00:00", isActive: undefined }, "Dimatikan");
+    await save({ startsAt: "2026-11-01T00:00", endsAt: "", isActive: undefined }, "Draf bulan depan");
+    await save({ startsAt: "2026-09-01T00:00", endsAt: "2026-09-05T00:00", isActive: undefined }, "Selesai lalu dimatikan");
     await save({ startsAt: "2026-10-01T00:00", storeScope: "selected", storeIds: [makassar], sortOrder: "2" }, "Khusus Makassar");
     await save({ startsAt: "2026-10-01T00:00", storeScope: "selected", storeIds: [tebet], sortOrder: "1", link: `category:${categoryId}` }, "Khusus Tebet");
 
@@ -220,21 +303,23 @@ describe.skipIf(!testDatabaseUrl)("banners against PostgreSQL", () => {
     expect(tebetBanner.link).toEqual({ kind: "category", id: categoryId });
 
     const list = await banners.listBanners(db, owner, lateFriday);
-    const status = Object.fromEntries(list.map((b) => [b.name, b.status]));
-    expect(status).toEqual({
-      // Every store: already running in Makassar, so it counts as running.
-      "Mulai tengah malam": "active",
-      "Sudah selesai": "ended",
-      Dimatikan: "off",
-      "Khusus Tebet": "active",
-      "Khusus Makassar": "active",
+    const filters = Object.fromEntries(list.map((b) => [b.name, b.filters]));
+    expect(filters).toEqual({
+      // Every store, seen by the owner: already running in Makassar, so it counts as running.
+      "Mulai tengah malam": ["aktif"],
+      "Sudah selesai": ["selesai"],
+      Dimatikan: ["nonaktif"],
+      "Draf bulan depan": ["terjadwal", "nonaktif"],
+      "Selesai lalu dimatikan": ["selesai", "nonaktif"],
+      "Khusus Tebet": ["aktif"],
+      "Khusus Makassar": ["aktif"],
     });
     expect(list.find((b) => b.name === "Khusus Makassar")?.timeZone).toBe("Asia/Makassar");
     expect(list.find((b) => b.name === "Khusus Tebet")?.timeZone).toBe("Asia/Jakarta");
     expect(list.find((b) => b.name === "Mulai tengah malam")?.timeZone).toBeNull();
     // Before midnight anywhere it is still scheduled.
     const earlier = await banners.listBanners(db, owner, new Date("2026-10-09T15:00:00Z"));
-    expect(earlier.find((b) => b.name === "Mulai tengah malam")?.status).toBe("scheduled");
+    expect(earlier.find((b) => b.name === "Mulai tengah malam")?.filters).toEqual(["terjadwal"]);
   });
 
   it("keeps each merchant's banners, stores and dishes apart", async () => {
@@ -251,6 +336,15 @@ describe.skipIf(!testDatabaseUrl)("banners against PostgreSQL", () => {
     await expect(banners.saveBanner(db, storage, other, null, input({ storeScope: "selected", storeIds: [tebet] }), await jpeg(600, 600))).rejects.toThrow(/Toko tidak ditemukan/);
     await expect(banners.saveBanner(db, storage, owner, null, input({ link: `dish:${otherDishId}` }), await jpeg(600, 600))).rejects.toThrow(/Dish tujuan/);
     await expect(banners.saveBanner(db, storage, other, null, input({ link: `category:${categoryId}` }), await jpeg(600, 600))).rejects.toThrow(/Kategori tujuan/);
+  });
+
+  it("reads a store-limited manager's status over their own store, matching what its guests see", async () => {
+    // Late Friday the every-store banner runs in Makassar but not yet in Tebet.
+    expect((await banners.loadGuestBanners(db, owner.merchantId, tebet, lateFriday)).map((b) => b.name)).not.toContain("Mulai tengah malam");
+    const forManager = (await banners.listBanners(db, limited, lateFriday)).find((b) => b.name === "Mulai tengah malam");
+    expect(forManager).toMatchObject({ phase: "scheduled", filters: ["terjadwal"], timeZone: "Asia/Jakarta" });
+    const forOwner = (await banners.listBanners(db, owner, lateFriday)).find((b) => b.name === "Mulai tengah malam");
+    expect(forOwner).toMatchObject({ phase: "active", filters: ["aktif"], timeZone: null });
   });
 
   it("lets staff limited to a store manage only banners for their stores", async () => {
@@ -296,10 +390,50 @@ describe.skipIf(!testDatabaseUrl)("banners against PostgreSQL", () => {
     expect(deleted).toContain(third.imageUrl.replace("https://files.test/", ""));
   });
 
+  it("keeps the guest menu and Studio working when a store's time zone is invalid, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const bad of ["WIB", "", "Asia/Jakarta "]) {
+        await db.updateTable("stores").set({ timezone: bad }).where("id", "=", tebet).execute();
+        warn.mockClear();
+        // Read as Asia/Jakarta: late Friday is 23:30 there, so the midnight banner has not started.
+        const guest = (await banners.loadGuestBanners(db, owner.merchantId, tebet, lateFriday)).map((b) => b.name);
+        expect(guest).toContain("Khusus Tebet");
+        expect(guest).not.toContain("Mulai tengah malam");
+        expect(warn).toHaveBeenCalledWith("store time zone invalid, banners use Asia/Jakarta", expect.objectContaining({ storeId: tebet, timezone: bad, where: "guest" }));
+
+        warn.mockClear();
+        const studio = await banners.listBanners(db, limited, lateFriday);
+        expect(studio.find((b) => b.name === "Khusus Tebet")).toMatchObject({ timeZone: "Asia/Jakarta", filters: ["aktif"] });
+        expect(studio.find((b) => b.name === "Mulai tengah malam")?.filters).toEqual(["terjadwal"]);
+        expect(warn).toHaveBeenCalledWith("store time zone invalid, banners use Asia/Jakarta", expect.objectContaining({ storeId: tebet, where: "studio" }));
+        expect(await banners.listZoneProblems(db, owner)).toEqual([{ storeId: tebet, storeName: "Nostro Cafe Tebet", timezone: bad }]);
+      }
+    } finally {
+      await db.updateTable("stores").set({ timezone: "Asia/Jakarta" }).where("id", "=", tebet).execute();
+      warn.mockRestore();
+    }
+    expect(await banners.listZoneProblems(db, owner)).toEqual([]);
+  });
+
+  it("keeps a link's kind when a hard delete clears its target, and refuses another merchant's dish in the schema", async () => {
+    const doomed = await db.insertInto("dishes").values({ merchant_id: owner.merchantId, name: "Canele", base_price: 18000, kind: "item" }).returning("id").executeTakeFirstOrThrow();
+    const id = await banners.saveBanner(db, storage, owner, null, input({ name: "Ke canele", link: `dish:${doomed.id}` }), await jpeg(600, 600));
+    await db.deleteFrom("dishes").where("id", "=", doomed.id).execute();
+    expect((await banners.getBanner(db, owner, id, midWeek))?.link).toEqual({ kind: "dish", id: null });
+    const guest = (await banners.loadGuestBanners(db, owner.merchantId, tebet, midWeek)).find((b) => b.id === id);
+    expect(guest?.link).toBeNull();
+
+    // The pair (dish, merchant) must exist, so a foreign merchant's dish cannot be linked even by SQL.
+    await expect(db.updateTable("menu_banners").set({ link_dish_id: otherDishId }).where("id", "=", id).execute()).rejects.toThrow(/foreign key/i);
+    await banners.deleteBanner(db, storage, owner, id);
+  });
+
   it("refuses rows that break the banner's checks even outside the app", async () => {
     const values = { merchant_id: owner.merchantId, name: "x", image_url: "u", image_key: "k", image_width: 600, image_height: 600, starts_at: "2026-10-10T10:00" };
     await expect(db.insertInto("menu_banners").values({ ...values, ends_at: "2026-10-10T09:00" }).execute()).rejects.toThrow(/check/i);
     await expect(db.insertInto("menu_banners").values({ ...values, name: "  " }).execute()).rejects.toThrow(/check/i);
-    await expect(db.insertInto("menu_banners").values({ ...values, link_dish_id: dishId, link_category_id: categoryId }).execute()).rejects.toThrow(/check/i);
+    await expect(db.insertInto("menu_banners").values({ ...values, link_kind: "dish", link_dish_id: dishId, link_category_id: categoryId }).execute()).rejects.toThrow(/check/i);
+    await expect(db.insertInto("menu_banners").values({ ...values, link_dish_id: dishId }).execute()).rejects.toThrow(/check/i);
   });
 });
