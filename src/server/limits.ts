@@ -12,7 +12,10 @@ export type RateKind =
   | "guest_quote_ip"
   | "payment_check_ip"
   | "payment_notification_ip"
-  | "payment_notification_order";
+  | "payment_notification_order"
+  | "reservation_ip"
+  | "reservation_store"
+  | "reservation_cancel_ip";
 
 export interface RateRule {
   limit: number;
@@ -51,6 +54,12 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above
   // a busy lunch rush.
   if (kind === "guest_order_store") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // A guest books once or twice; a cafe's shared Wi-Fi still has room for a table of friends each booking.
+  if (kind === "reservation_ip") return { limit: 20, windowMs: 10 * 60 * 1000 };
+  // Bookings one store takes in an hour from anywhere: a flood stop far above a busy evening.
+  if (kind === "reservation_store") return { limit: 200, windowMs: HOUR };
+  // Cancel links carry 256 random bits; this only stops one address hammering the endpoint.
+  if (kind === "reservation_cancel_ip") return { limit: 30, windowMs: 10 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 

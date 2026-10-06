@@ -121,3 +121,43 @@ export function rangesContain(ranges: readonly HoursRange[], clock: { day: numbe
   }
   return false;
 }
+
+/** Minutes a time zone is ahead of UTC at an instant. */
+function zoneOffsetMinutes(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  const local = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return Math.round((local - Math.floor(at.getTime() / 60_000) * 60_000) / 60_000);
+}
+
+/**
+ * The instant of a local date (YYYY-MM-DD) and minute since midnight in a time zone. Indonesian zones
+ * have no daylight saving; the second pass corrects zones that do.
+ */
+export function zonedInstant(date: string, minute: number, timeZone: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  const naive = Date.UTC(y, m - 1, d, 0, minute);
+  let at = naive - zoneOffsetMinutes(timeZone, new Date(naive)) * 60_000;
+  at = naive - zoneOffsetMinutes(timeZone, new Date(at)) * 60_000;
+  return new Date(at);
+}
+
+/** A local date (YYYY-MM-DD) moved by whole days. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** The weekday of a local date, 1 (Monday) to 7 (Sunday), as in `store_hours`. */
+export function weekdayOf(date: string): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
+}
