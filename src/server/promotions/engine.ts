@@ -47,6 +47,11 @@ export interface PromotionRule {
   targetDishIds: readonly string[];
   targetCategoryIds: readonly string[];
   isActive: boolean;
+  /**
+   * Only on rows from before migration 0034 that were set up with a voucher code. Servana Order cannot
+   * take a code yet, so such a promo is never applied automatically (ADR-044).
+   */
+  voucherCode?: string | null;
 }
 
 export interface StoreClock {
@@ -107,7 +112,7 @@ function minutes(time: string): number {
 
 /** The promo runs at this store, on this channel, at this moment. */
 export function isLive(rule: PromotionRule, setting: PromotionSetting): boolean {
-  if (!rule.isActive) return false;
+  if (!rule.isActive || rule.voucherCode) return false;
   if (rule.storeIds && !rule.storeIds.includes(setting.storeId)) return false;
   if (rule.channels && !rule.channels.includes(setting.channel)) return false;
   const { date, day, minute } = setting.clock;

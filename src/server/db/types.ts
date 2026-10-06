@@ -1245,7 +1245,7 @@ export interface Promotions {
   created_at: Generated<Timestamp>;
   days_of_week: number[] | null;
   /**
-   * Unused since 0034: the period is starts_on/ends_on in each store's timezone.
+   * Not written since 0034, which copied it to ends_on (store-local date).
    */
   ends_at: Timestamp | null;
   ends_on: Timestamp | null;
@@ -1261,7 +1261,7 @@ export interface Promotions {
   per_customer_limit: number | null;
   reward_dish_id: string | null;
   /**
-   * Unused since 0034: the period is starts_on/ends_on in each store's timezone.
+   * Not written since 0034, which copied it to starts_on (store-local date).
    */
   starts_at: Timestamp | null;
   starts_on: Timestamp | null;

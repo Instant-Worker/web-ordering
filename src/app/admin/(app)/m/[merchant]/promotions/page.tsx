@@ -100,7 +100,7 @@ export default async function PromotionsPage({
               const targets = [...rule.targetCategoryIds.map(categoryName), ...rule.targetDishIds.map(dishName)];
               const conditions = conditionText(rule);
               return (
-                <li key={rule.id} data-inactive={status === "off" || status === "ended" || status === "no_store"}>
+                <li key={rule.id} data-inactive={status === "off" || status === "ended" || status === "no_store" || status === "needs_code"}>
                   <div className="studio-promo-row">
                     <div>
                       <p className="studio-promo-title">

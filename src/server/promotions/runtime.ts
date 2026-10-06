@@ -72,6 +72,7 @@ export async function loadPromotionRules(db: Db, merchantId: string, options: { 
       targetDishIds: own.flatMap((t) => (t.dish_id ? [t.dish_id] : [])),
       targetCategoryIds: own.flatMap((t) => (t.category_id ? [t.category_id] : [])),
       isActive: row.is_active,
+      voucherCode: row.code,
     };
   });
 }

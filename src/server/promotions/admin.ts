@@ -112,14 +112,19 @@ export function checkPromotionInput(input: PromotionInput): PromotionInput {
 }
 
 /** `no_store`: every store it was limited to has been removed, so it runs nowhere. */
-export type PromotionStatus = "active" | "scheduled" | "ended" | "off" | "no_store";
+export type PromotionStatus = "active" | "scheduled" | "ended" | "off" | "no_store" | "needs_code";
 
 /**
  * Where a promo stands today, by the dates its stores see in their own timezone (the same dates the
  * checkout checks): running at one store makes it active.
  */
-export function promotionStatus(rule: Pick<PromotionRule, "isActive" | "startsOn" | "endsOn">, storeDates: readonly string[]): PromotionStatus {
+export function promotionStatus(
+  rule: Pick<PromotionRule, "isActive" | "startsOn" | "endsOn" | "voucherCode">,
+  storeDates: readonly string[],
+): PromotionStatus {
   if (!rule.isActive) return "off";
+  // The same predicate as the engine's isLive: a code-only promo never applies on its own.
+  if (rule.voucherCode) return "needs_code";
   if (!storeDates.length) return "no_store";
   if (storeDates.some((date) => (!rule.startsOn || date >= rule.startsOn) && (!rule.endsOn || date <= rule.endsOn))) return "active";
   return storeDates.every((date) => rule.endsOn !== null && date > rule.endsOn) ? "ended" : "scheduled";

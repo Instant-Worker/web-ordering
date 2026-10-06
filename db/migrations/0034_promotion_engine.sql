@@ -28,10 +28,30 @@ ALTER TABLE promotions
 ALTER TABLE promotions DROP CONSTRAINT promotions_type_check;
 ALTER TABLE promotions ADD CONSTRAINT promotions_type_check CHECK (type IN ('percent','amount','free_item','fixed_price'));
 
+-- Rows from before 0034 keep their period and their is_active. The instants become the local dates
+-- they fall on in the merchant's first store's timezone (Asia/Jakarta without a store): starts_on is
+-- the day starts_at falls on, ends_on the last day before ends_at (an end at midnight is exclusive).
+-- Whole days, so a promo that started or ended mid-day now runs that whole day. A free_item row becomes
+-- the free_item kind (it has no reward dish yet, so it gives nothing until one is set in Studio); every
+-- other row is a bill discount, the only kind the old columns could describe. A row with a voucher
+-- code is never applied automatically (ADR-044): Servana Order cannot take codes yet.
+UPDATE promotions p
+SET starts_on = (p.starts_at AT TIME ZONE tz.name)::date,
+    ends_on   = ((p.ends_at - interval '1 microsecond') AT TIME ZONE tz.name)::date,
+    kind      = CASE WHEN p.type = 'free_item' THEN 'free_item' ELSE 'bill_discount' END
+FROM promotions src
+CROSS JOIN LATERAL (
+  SELECT coalesce(
+    (SELECT s.timezone FROM stores s WHERE s.merchant_id = src.merchant_id ORDER BY s.created_at, s.id LIMIT 1),
+    'Asia/Jakarta'
+  ) AS name
+) tz
+WHERE src.id = p.id;
+
 -- The period is store-local dates (starts_on, ends_on); the original instants are no longer written.
 ALTER TABLE promotions ALTER COLUMN starts_at DROP NOT NULL, ALTER COLUMN ends_at DROP NOT NULL;
-COMMENT ON COLUMN promotions.starts_at IS 'Unused since 0034: the period is starts_on/ends_on in each store''s timezone.';
-COMMENT ON COLUMN promotions.ends_at IS 'Unused since 0034: the period is starts_on/ends_on in each store''s timezone.';
+COMMENT ON COLUMN promotions.starts_at IS 'Not written since 0034, which copied it to starts_on (store-local date).';
+COMMENT ON COLUMN promotions.ends_at IS 'Not written since 0034, which copied it to ends_on (store-local date).';
 
 CREATE INDEX promotions_merchant ON promotions (merchant_id, is_active);
 

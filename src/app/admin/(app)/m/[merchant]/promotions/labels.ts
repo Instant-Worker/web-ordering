@@ -37,6 +37,7 @@ export const STATUS_LABELS: Record<PromotionStatus, { label: string; tone?: "suc
   ended: { label: "Selesai" },
   off: { label: "Nonaktif", tone: "warning" },
   no_store: { label: "Tanpa toko", tone: "warning" },
+  needs_code: { label: "Perlu kode voucher, belum berlaku", tone: "warning" },
 };
 
 export const DAY_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] as const;
