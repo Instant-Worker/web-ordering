@@ -20,11 +20,12 @@ import { enqueueOrderPush } from "@/server/pos/jobs";
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
-import { getStoreChannels, getStoreClosures, getStoreHours, type PaymentTiming } from "@/server/stores/config";
+import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
-import { checkPickup, preorderSlots, type PreorderSettings } from "./preorder";
+import { checkPickup } from "./preorder";
+import { pickupSlots } from "./schedule";
 
 /*
  * Orders guests place from Servana Order (a table QR, a takeaway link or the plain menu link). The
@@ -509,16 +510,6 @@ async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: Entry
  * paid at the counter or on the bill, every dish and customization is valid and on the menu, and the
  * total is priced with the store's own rules.
  */
-/** The store's pickup slots for a scheduled takeaway order, from its hours and closures in its own zone. */
-async function pickupSlots(db: Kysely<DB>, storeId: string, timeZone: string, settings: PreorderSettings, now: Date) {
-  if (!settings.enabled) return [];
-  const [ranges, closures] = await Promise.all([
-    getStoreHours(db, storeId),
-    getStoreClosures(db, storeId, new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10)),
-  ]);
-  return preorderSlots({ settings, ranges, closedDates: new Set(closures.map((c) => c.date)), timeZone, now });
-}
-
 async function prepareGuestOrder(
   db: Kysely<DB>,
   merchantId: string,

@@ -53,6 +53,7 @@ Reads:
 | `GET stock`, `GET stock/:dishId/movements` | Stock on hand per tracked dish, and its movements. |
 | `GET print-jobs` | Jobs for printers this device drives that are not finished: `queued`, `printing`, `failed`, `uncertain`. |
 | `GET store-config`, `GET printers` | Store settings and printers. |
+| `GET pickup-slots` | Takeaway pickup slots the store offers now (ADR-043): `{ enabled, timeZone, slots: [{ at, date, time }] }`; `slots` is empty when pre-order is off. `at` is what `order.create` takes as `scheduledFor`. |
 | `GET reports/day?date=` | The day's report as it would be if closed now; nothing is saved. Needs `report.read`. |
 | `GET day-closings/:date` | The current closed report for a date, or `null`. |
 
@@ -117,6 +118,8 @@ Writes (each is a command; the command type is what a sync push uses):
 ```
 
 `customerPhone` is optional. It is stored in E.164 (`+6281234567890`), and CRM credits the order's points to the member with that number. A value that is not a phone number is `invalid_input`. An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device. `shiftId` is optional online; when sent it must be the shift open on the device (`shift_closed` otherwise).
+
+`scheduledFor` (optional, ISO 8601 with zone) makes a takeaway order a scheduled pickup (ADR-043). It must equal one of the slots from `GET pickup-slots` at the time of the call; the order then keeps the business date it was taken on, and its kitchen tickets and POS push wait until the store's kitchen lead before pickup (`printJobs` comes back empty). A time that is no longer offered is `unprocessable` with `details.reason = slot_gone`; a time on dine in, or when the store's pre-order is off, is `unprocessable` with `not_offered`. Both carry `details.slots`, the slots open now. It is `invalid_input` with a table session and offline, where slots cannot be checked.
 
 ### Payments and split bill
 

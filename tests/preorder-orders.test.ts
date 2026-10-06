@@ -13,7 +13,11 @@ const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, q
 const { queueKitchenTicketsForOrder, releaseScheduledKitchenTickets } = await import("@/server/counter/printing");
 const { enqueueOrderPush } = await import("@/server/pos/jobs");
 const { runPosTick } = await import("@/server/pos/runner");
-const { getOrder, listOrders } = await import("@/server/counter/orders");
+const { createOrder, getOrder, listOrders } = await import("@/server/counter/orders");
+const { printKitchenTickets } = await import("@/server/counter/printing");
+const { registerCounterDevice } = await import("@/server/counter/auth");
+const { takeawayPickupSlots } = await import("@/server/order/schedule");
+type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
  * Scheduled takeaway orders (ADR-043) against PostgreSQL, on Nostro's Tebet store from the dev seed:
@@ -33,6 +37,7 @@ const DINE_IN = { kind: "table", qrToken: "dev-table-1" } as const;
 const NOW = new Date("2026-10-06T10:05:00+07:00");
 const TOMORROW_9 = "2026-10-07T02:00:00.000Z";
 const RELEASE = new Date("2026-10-07T01:30:00.000Z");
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
 
 describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL", () => {
   let db: Kysely<DB>;
@@ -241,6 +246,101 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(await printJobs(unpaid.id)).toHaveLength(1);
   });
 
+  /** A paired till with an open shift, as the Counter app has when it takes an order. */
+  async function till(): Promise<CounterContext> {
+    const tag = randomUUID().slice(0, 8);
+    const user = await db.insertInto("users").values({ email: `kasir-${tag}@nostro.test`, full_name: "Rina Kasir", password_hash: "x" }).returning("id").executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { deviceId } = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: `PRE-${tag}`, name: "Kasir depan" }, NOW);
+    await db
+      .insertInto("cashier_shifts")
+      .values({ id: randomUUID(), store_id: STORE, device_id: deviceId, opened_by: membership.id, opening_cash: 0, business_date: "2026-10-06", opened_at: NOW })
+      .execute();
+    return {
+      db,
+      device: { id: deviceId, code: `PRE-${tag}`, name: "Kasir depan", storeId: STORE, storeCode: "TBT", storeName: "Tebet", timezone: "Asia/Jakarta", merchantId: MERCHANT } as CounterContext["device"],
+      actor: { sessionId: null, membershipId: membership.id, userId: user.id, fullName: "Rina Kasir", email: `kasir-${tag}@nostro.test`, roleName: "Owner", permissions: new Set(["order.create"]) },
+      now: NOW,
+      at: NOW,
+      offline: false,
+      orderBaseUrl: null,
+    };
+  }
+  const tillOrder = (ctx: CounterContext, scheduledFor?: string, channel: "takeaway" | "dine_in" = "takeaway") =>
+    createOrder(ctx, {
+      id: randomUUID(),
+      channel,
+      customerName: "Dewi",
+      items: [{ id: randomUUID(), dishId: kopi, qty: 1, options: [] }],
+      scheduledFor: scheduledFor === undefined ? undefined : new Date(scheduledFor),
+    });
+  const counterErrorOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => {
+        throw new Error("expected a CounterError");
+      },
+      (error: { code?: string; details?: Record<string, unknown> }) => error,
+    );
+
+  it("takes a scheduled takeaway order at the till against the same slots, and holds its ticket and POS push", async () => {
+    const ctx = await till();
+    // The till reads the same slots the guest's quote offers.
+    const offered = await takeawayPickupSlots(db, STORE, NOW);
+    expect(offered).toMatchObject({ enabled: true, timeZone: "Asia/Jakarta" });
+    expect(offered.slots).toEqual((await quote()).preorder?.slots);
+
+    const order = await tillOrder(ctx, TOMORROW_9);
+    const row = await orderRow(order.id);
+    expect(row.scheduled_at?.toISOString()).toBe(TOMORROW_9);
+    expect(row.kitchen_release_at?.toISOString()).toBe(RELEASE.toISOString());
+    expect(row.business_date).toEqual(new Date(2026, 9, 6));
+    // order.create asks for the tickets straight after; none print, and the POS job waits.
+    expect((await printKitchenTickets(ctx, { orderId: order.id })).jobs).toEqual([]);
+    expect(await printJobs(order.id)).toEqual([]);
+    expect((await jobOf(order.id)).next_run_at.toISOString()).toBe(RELEASE.toISOString());
+    expect((await getOrder(db, STORE, order.id)).kitchenHeldUntil?.toISOString()).toBe(RELEASE.toISOString());
+    // And the scheduled list shows it.
+    expect((await listOrders(ctx, { scope: "scheduled" })).map((o) => o.id)).toContain(order.id);
+    // At the release time the kitchen gets it once.
+    expect((await releaseScheduledKitchenTickets(db, RELEASE)).released).toContain(order.id);
+    expect(await printJobs(order.id)).toHaveLength(1);
+  });
+
+  it("refuses a till pickup time the store does not offer, and never prints it now", async () => {
+    const ctx = await till();
+    const before = await orderCount();
+    const offGrid = await counterErrorOf(tillOrder(ctx, "2026-10-07T02:10:00.000Z"));
+    expect(offGrid).toMatchObject({ code: "unprocessable", details: { reason: "slot_gone" } });
+    // The refusal carries the slots still open, so the cashier can pick one.
+    expect((offGrid.details?.slots as { at: string }[]).some((slot) => slot.at === TOMORROW_9)).toBe(true);
+    expect(await counterErrorOf(tillOrder(ctx, TOMORROW_9, "dine_in"))).toMatchObject({ code: "unprocessable", details: { reason: "not_offered" } });
+    await db.updateTable("store_channels").set({ allow_scheduled: false }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
+    expect(await counterErrorOf(tillOrder(ctx, TOMORROW_9))).toMatchObject({ code: "unprocessable", details: { reason: "not_offered", slots: [] } });
+    expect(await takeawayPickupSlots(db, STORE, NOW)).toMatchObject({ enabled: false, slots: [] });
+    expect(await orderCount()).toBe(before);
+    // Offline the sale already happened; a pickup time cannot be checked against slots then.
+    expect(await counterErrorOf(tillOrder({ ...ctx, offline: true }, TOMORROW_9))).toMatchObject({ code: "invalid_input" });
+    // A till order for now still goes to the kitchen at once.
+    const now = await tillOrder(ctx);
+    expect((await orderRow(now.id)).scheduled_at).toBeNull();
+    expect((await printKitchenTickets(ctx, { orderId: now.id })).jobs).toHaveLength(1);
+  });
+
+  it("refuses an order row with a pickup time but no kitchen release time, or the other way round", async () => {
+    const row = (columns: { scheduled_at?: Date; kitchen_release_at?: Date }) =>
+      db
+        .insertInto("orders")
+        .values({ merchant_id: MERCHANT, store_id: STORE, channel: "takeaway", business_date: "2026-10-06", order_no: `X-${randomUUID().slice(0, 6)}`, rounding_mode: "none", status: "placed", payment_status: "pay_at_counter", ...columns })
+        .execute();
+    await expect(row({ scheduled_at: new Date(TOMORROW_9) })).rejects.toMatchObject({ code: "23514", constraint: "orders_kitchen_release_scheduled" });
+    await expect(row({ kitchen_release_at: RELEASE })).rejects.toMatchObject({ code: "23514", constraint: "orders_kitchen_release_scheduled" });
+    await expect(row({ scheduled_at: new Date(TOMORROW_9), kitchen_release_at: RELEASE })).resolves.toBeDefined();
+  });
+
   it("sends an order for now to the kitchen at once, as before", async () => {
     const { order } = await place(null);
     expect(await printJobs(order.id)).toHaveLength(1);
@@ -263,6 +363,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
         status: "placed",
         payment_status: "pay_at_counter",
         scheduled_at: new Date("2026-10-07T01:00:00Z"),
+        kitchen_release_at: new Date("2026-10-07T00:30:00Z"),
       })
       .returning("id")
       .executeTakeFirstOrThrow();

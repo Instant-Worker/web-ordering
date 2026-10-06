@@ -1,5 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { scheduleForStore } from "@/server/order/schedule";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
@@ -90,6 +91,11 @@ export interface CreateOrderInput {
   offline?: OfflineTotalsInput;
   /** The shift the sale was made in. Offline it may have been closed before the sale reached the server. */
   shiftId?: string;
+  /**
+   * Pickup time of a scheduled takeaway order (ADR-043), one of the store's offered slots. The kitchen
+   * ticket and POS push then wait until the store's kitchen lead before it, as for a guest's order.
+   */
+  scheduledFor?: Date;
 }
 
 export interface OrderLine {
@@ -318,6 +324,22 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   }
   await checkChannel(ctx, input.channel);
   const shift = await requireShift(ctx, input.shiftId);
+  if (input.scheduledFor !== undefined && (ctx.offline || input.tableSessionId)) {
+    throw new CounterError("invalid_input", "Jam ambil hanya untuk pesanan bawa pulang yang dibuat online.", { field: "scheduledFor" });
+  }
+  // The same check as guest checkout: a pickup time is one of the slots offered now, or the order is refused.
+  const pickup = await scheduleForStore(db, device.storeId, input.channel, input.scheduledFor ?? null, ctx.at);
+  if (!pickup.ok) {
+    throw new CounterError(
+      "unprocessable",
+      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak aktif untuk channel ini di toko ini.",
+      {
+        reason: pickup.reason,
+        scheduledFor: input.scheduledFor?.toISOString(),
+        slots: pickup.slots.map((slot) => ({ at: slot.at.toISOString(), date: slot.date, time: slot.time })),
+      },
+    );
+  }
 
   let tableId: string | null = null;
   if (input.tableSessionId) {
@@ -403,6 +425,9 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       created_by: ctx.actor.membershipId,
       shift_id: shift.id,
       guest_count: input.guestCount ?? null,
+      // Business date stays the day it was taken (ADR-043); the kitchen and POS wait until the release time.
+      scheduled_at: pickup.schedule?.at ?? null,
+      kitchen_release_at: pickup.schedule?.releaseAt ?? null,
       device_created_at: ctx.offline ? ctx.at : null,
       synced_at: ctx.offline ? ctx.now : null,
       offline_price_diff: input.offline ? serverTotals.grandTotal - totals.grandTotal : null,
