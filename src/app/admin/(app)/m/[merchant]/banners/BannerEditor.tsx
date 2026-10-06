@@ -1,0 +1,106 @@
+import type { CSSProperties } from "react";
+import Link from "next/link";
+import { BannerForm, type BannerFormValues } from "@/components/admin/BannerForm";
+import { DISPLAY_FONTS, brandCssVars } from "@/lib/brand/palette";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getBanner } from "@/server/banners/service";
+import { getBrand } from "@/server/brand/brand";
+import { getDb } from "@/server/db/client";
+import { getMenuOverview } from "@/server/menu/service";
+import { getObjectStorage } from "@/server/storage/object-storage";
+import { accessibleStoreIds } from "@/server/stores/access";
+import { listStores } from "@/server/stores/config";
+import { saveBannerAction } from "./actions";
+
+/** The create and edit screens: one form, loaded with the merchant's stores, menu and brand for the preview. */
+export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId: string | null }) {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "menu.read")) {
+    return <p className="admin-error">Akun Anda tidak punya izin melihat banner {access.merchantName}.</p>;
+  }
+  const db = getDb();
+  const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
+  const [banner, stores, reach, menu, brand] = await Promise.all([
+    bannerId ? getBanner(db, actor, bannerId) : Promise.resolve(null),
+    listStores(db, access.merchantId, access.membershipId),
+    accessibleStoreIds(db, access.merchantId, access.membershipId),
+    getMenuOverview(db, access.merchantId),
+    getBrand(db, access.merchantId),
+  ]);
+  const base = `/admin/m/${slug}/banners`;
+  if (bannerId && !banner) {
+    return (
+      <p className="admin-error">
+        Banner tidak ditemukan. <Link href={base}>Kembali ke daftar banner</Link>
+      </p>
+    );
+  }
+  const canWrite = hasPermission(access, "menu.write") && (banner ? banner.editable : true);
+  const restricted = reach !== null;
+  const activeStores = stores.filter((s) => s.isActive || banner?.storeIds.includes(s.id));
+  const seen = new Set<string>();
+  const categories = menu.categories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    dishes: c.dishes.filter((d) => d.kind === "item" && d.isActive && !seen.has(d.id) && (seen.add(d.id), true)).map((d) => ({ id: d.id, name: d.name })),
+  }));
+  const initial: BannerFormValues = banner
+    ? {
+        id: banner.id,
+        name: banner.name,
+        startsAt: banner.startsAt,
+        endsAt: banner.endsAt ?? "",
+        storeScope: banner.allStores ? "all" : "selected",
+        storeIds: banner.storeIds,
+        link: banner.link ? `${banner.link.kind}:${banner.link.id}` : "none",
+        sortOrder: String(banner.sortOrder),
+        isActive: banner.isActive,
+        imageUrl: banner.imageUrl,
+      }
+    : {
+        id: null,
+        name: "",
+        startsAt: "",
+        endsAt: "",
+        // Staff limited to some stores can only aim a banner at their own.
+        storeScope: restricted ? "selected" : "all",
+        storeIds: restricted && activeStores.length === 1 ? [activeStores[0].id] : [],
+        link: "none",
+        sortOrder: "0",
+        isActive: true,
+        imageUrl: null,
+      };
+  const previewStyle = brand
+    ? ({ ...brandCssVars(brand.palette), "--preview-font": `var(${DISPLAY_FONTS[brand.displayFont].cssVar})` } as CSSProperties)
+    : undefined;
+
+  return (
+    <>
+      <nav aria-label="Lokasi" className="admin-breadcrumb">
+        <Link href={base}>Banner promo</Link> / <span>{banner ? banner.name : "Banner baru"}</span>
+      </nav>
+      <header className="studio-page-head">
+        <p className="studio-eyebrow">Promo</p>
+        <h1>{banner ? `Ubah ${banner.name}` : "Buat banner"}</h1>
+        <p>Banner tampil bergantian di atas menu tamu selama jadwalnya, hanya di toko yang dipilih.</p>
+      </header>
+      {banner && !banner.editable && (
+        <p className="studio-notice" data-tone="warning">
+          Banner ini juga tampil di toko lain, jadi hanya bisa diubah oleh akun yang mengelola semua toko.
+        </p>
+      )}
+      <BannerForm
+        action={saveBannerAction.bind(null, slug)}
+        cancelHref={base}
+        initial={initial}
+        stores={activeStores.map((s) => ({ id: s.id, name: s.name, timeZone: s.timezone, coverUrl: s.coverUrl }))}
+        categories={categories}
+        restricted={restricted}
+        uploads={getObjectStorage() !== null}
+        disabled={!canWrite}
+        preview={{ name: brand?.name ?? access.merchantName, markUrl: brand?.markUrl ?? brand?.logoUrl ?? null, tagline: brand?.tagline ?? null, style: previewStyle }}
+      />
+    </>
+  );
+}

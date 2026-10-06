@@ -50,6 +50,16 @@ export function parseLocalDateTime(value: string | null | undefined): string | n
 
 const ZONE_LABELS: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+/** `2026-10-10T08:00` as "10 Okt 2026, 08.00", the way Studio writes dates. */
+export function formatLocalMinute(value: string): string {
+  const match = LOCAL_MINUTE.exec(value);
+  if (!match) return value;
+  const [, year, month, day, hour, minute] = match;
+  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}, ${hour}.${minute}`;
+}
+
 /** WIB, WITA or WIT for Indonesia's zones; any other zone by its name. */
 export function zoneLabel(timeZone: string): string {
   return ZONE_LABELS[timeZone] ?? timeZone;

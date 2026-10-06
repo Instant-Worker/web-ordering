@@ -7,6 +7,7 @@ import {
   Activity,
   Boxes,
   Building2,
+  GalleryHorizontal,
   LayoutGrid,
   Palette,
   Percent,
@@ -26,6 +27,7 @@ import {
 const ICONS = {
   setup: Rocket,
   menu: UtensilsCrossed,
+  banners: GalleryHorizontal,
   stock: Boxes,
   stores: Store,
   settings: SlidersHorizontal,

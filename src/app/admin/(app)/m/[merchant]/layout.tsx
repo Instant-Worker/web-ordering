@@ -20,7 +20,10 @@ export default async function MerchantLayout({
   const { user, access } = await requireMerchant(slug);
   const base = `/admin/m/${slug}`;
   const items: StudioNavItem[] = [{ href: `${base}/setup`, label: "Mulai", icon: "setup" }];
-  if (hasPermission(access, "menu.read")) items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
+  if (hasPermission(access, "menu.read")) {
+    items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
+    items.push({ href: `${base}/banners`, label: "Banner", icon: "banners" });
+  }
   if (hasPermission(access, "stock.manage")) items.push({ href: `${base}/stock`, label: "Stok", icon: "stock" });
   if (hasPermission(access, "store.read")) {
     items.push({ href: `${base}/stores`, label: "Toko", icon: "stores" });

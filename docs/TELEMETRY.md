@@ -65,7 +65,7 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | Event | Properties | When |
 | --- | --- | --- |
 | `order.visit_started` | `entry` (`table`, `store`), `service_mode`, `locale`, `dish_count`, `category_count` | A guest page loads. |
-| `order.dish_viewed` | `dish_id`, `dish_name`, `category_id`, `price_rupiah`, `available`, `source` (`menu`, `search`, `featured`, `pairing`, `cart_pairing`) | A dish sheet opens. |
+| `order.dish_viewed` | `dish_id`, `dish_name`, `category_id`, `price_rupiah`, `available`, `source` (`menu`, `search`, `featured`, `pairing`, `cart_pairing`, `banner`) | A dish sheet opens. |
 | `order.customization_selected` | `dish_id`, `group_id`, `option_id`, `selected` | A choice is ticked or unticked. |
 | `order.dish_add_blocked` | `dish_id`, `missing_group_count` | Add was pressed with a required choice missing. |
 | `order.cart_item_added` | `dish_id`, `dish_name`, `quantity`, `unit_price_rupiah`, `customization_count`, `has_note`, `method` (`quick`, `sheet`) | A dish goes into the cart. The note itself is never sent. |
@@ -141,6 +141,7 @@ Studio form actions, each sent as `studio.<action>`:
 - menu: `suggested_group_added`, `store_prices_saved`
 - menu: `dish_photo_uploaded`, `dish_photo_made_primary`, `dish_photo_deleted`
 - menu: `featured_dishes_saved`, `dish_pairings_saved`, `menu_schedule_saved`
+- menu: `banner_saved`, `banner_deleted`
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
