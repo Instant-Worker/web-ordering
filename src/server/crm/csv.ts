@@ -8,15 +8,17 @@ export const CSV_BOM = "﻿";
 export type CsvValue = string | number | null | undefined;
 
 /**
- * One cell. Text that starts with = + - @ or a tab is prefixed with an apostrophe, so a spreadsheet
- * shows it instead of running it as a formula (a customer can type anything into their name).
- * Numbers are written as they are; a negative point amount is a number, not text.
+ * One cell. Text that starts with = + - @, after any leading spaces or line breaks, or with a tab, is
+ * prefixed with an apostrophe, so a spreadsheet shows it instead of running it as a formula (a
+ * customer can type anything into their name). Numbers are written as they are; a negative point
+ * amount is a number, not text.
  */
 export function csvCell(value: CsvValue): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
   let text = value;
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  // Spreadsheets skip leading whitespace before reading a formula, so the test does too.
+  if (/^\s*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

@@ -1,9 +1,10 @@
 import { sql } from "kysely";
-import { reportContact } from "./contact";
+import { maskName, reportContact } from "./contact";
 import { toCsv, type CsvValue } from "./csv";
 import { customerSearch } from "./customers";
 import { toInt, type CrmConn } from "./db";
 import { LEDGER_LABELS } from "./labels";
+import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
 /*
@@ -276,9 +277,17 @@ export async function listMemberReport(
   return { items, total: toInt(count.n), page, pageSize };
 }
 
+/**
+ * The name an export writes. A masked export shortens it as kiosk screens do ("Ran***"), since a file
+ * travels further than the screen; the full name goes out only with full contact.
+ */
+function exportName(name: string | null, fullContact: boolean): string | null {
+  return fullContact || !name ? name : maskName(name);
+}
+
 export interface ExportOptions {
   scope: StoreScope;
-  /** Full phone numbers and emails; masked otherwise. */
+  /** Full names, phone numbers and emails; otherwise names are shortened and contact masked. */
   fullContact: boolean;
   storeName: (storeId: string | null) => string;
 }
@@ -290,7 +299,7 @@ export async function memberReportCsv(db: CrmConn, merchantId: string, filters: 
   const csv = toCsv(
     header,
     rows.map((r): CsvValue[] => [
-      r.name,
+      exportName(r.name, options.fullContact),
       reportContact(r.phone, r.email, options.fullContact),
       r.tierName,
       r.pointsBalance,
@@ -372,7 +381,7 @@ export interface PointsSummary {
   byKind: Record<LedgerKind, KindTotal>;
   /** earn + bonus. */
   earned: number;
-  /** Points redeemed, net of points given back (restore); negative when more came back than went out. */
+  /** Points redeemed, net of points given back (restore), and 0 rather than negative, as on the overview. */
   redeemed: number;
   expired: number;
   /** Staff adjustments, net: positive when staff added more than they took. */
@@ -402,7 +411,7 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
     .groupBy("t.kind");
   if (filters.kind) flowsQuery = flowsQuery.where("t.kind", "=", filters.kind);
   const [program, held, flows] = await Promise.all([
-    db.selectFrom("crm_programs").select("point_value").where("merchant_id", "=", merchantId).executeTakeFirst(),
+    readProgram(db, merchantId),
     db
       .selectFrom("crm_customers as c")
       .select([
@@ -424,12 +433,13 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
   const outstanding = toInt(held.points);
   return {
     outstanding,
-    outstandingValue: program ? outstanding * toInt(program.point_value) : null,
+    outstandingValue: program ? outstanding * program.pointValue : null,
     membersWithPoints: toInt(held.members),
     byKind,
     earned: byKind.earn.points + byKind.bonus.points,
+    // As the CRM overview counts it: never below 0, even when more came back than went out.
     // 0 - x, not -x: a period with no debits must show 0, never -0.
-    redeemed: 0 - byKind.redeem.points - byKind.restore.points,
+    redeemed: Math.max(0, 0 - byKind.redeem.points - byKind.restore.points),
     expired: 0 - byKind.expire.points,
     adjusted: byKind.adjust.points,
     reversed: 0 - byKind.reverse.points,
@@ -524,7 +534,7 @@ export async function pointLedgerCsv(db: CrmConn, merchantId: string, filters: P
     header,
     rows.map((r): CsvValue[] => [
       wibDateTime(r.createdAt),
-      r.name,
+      exportName(r.name, options.fullContact),
       reportContact(r.phone, r.email, options.fullContact),
       LEDGER_LABELS[r.kind] ?? r.kind,
       r.points,

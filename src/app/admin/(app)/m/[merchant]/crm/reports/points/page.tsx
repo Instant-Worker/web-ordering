@@ -91,8 +91,8 @@ export default async function PointsReportPage({
         outstandingCard,
         {
           label: LEDGER_LABELS[filters.kind],
-          // Redeem, expire and reverse are always debits; a staff adjustment can go either way, so it keeps its sign.
-          value: filters.kind === "adjust" ? summary.byKind.adjust.points : Math.abs(summary.byKind[filters.kind].points),
+          // Signed, as the ledger shows it: redeem, expire and reverse take points away.
+          value: summary.byKind[filters.kind].points,
           note: `${transactions(filters.kind)} dalam periode`,
           color: KIND_COLORS[filters.kind],
         },
@@ -112,7 +112,7 @@ export default async function PointsReportPage({
           <p className="admin-muted">
             {period}.{" "}
             {filters.kind
-              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": angka dan daftar di bawah memakai filter yang sama.`
+              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. Poin beredar tetap saldo semua member yang cocok saat ini, apa pun jenisnya.`
               : `Penyesuaian staf ${signed(summary.adjusted)} poin, ditarik karena batal atau refund ${formatNumber(summary.reversed)} poin.`}
             {storeScope && " Hanya member yang pernah order di toko yang Anda kelola."}
           </p>

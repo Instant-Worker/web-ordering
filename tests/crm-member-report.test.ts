@@ -26,7 +26,8 @@ import {
 } from "@/server/crm/member-report";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { adjustPoints, creditPoints, debitPoints, expirePoints } from "@/server/crm/points";
-import { listTiers } from "@/server/crm/program";
+import { DEFAULT_PROGRAM, listTiers, readProgram } from "@/server/crm/program";
+import { crmOverview } from "@/server/crm/reports";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -143,6 +144,12 @@ describe("CSV", () => {
     expect(csvCell("-5")).toBe("'-5");
     expect(csvCell("@SUM(A1)")).toBe("'@SUM(A1)");
     expect(csvCell("Rani")).toBe("Rani");
+    // Leading spaces and line breaks do not hide a formula from a spreadsheet.
+    expect(csvCell(" =1+1")).toBe("' =1+1");
+    expect(csvCell("   @SUM(A1)")).toBe("'   @SUM(A1)");
+    expect(csvCell("\n=1+1")).toBe('"\'\n=1+1"');
+    expect(csvCell("\r\n+62 812")).toBe('"\'\r\n+62 812"');
+    expect(csvCell("Rani =1")).toBe("Rani =1");
   });
 
   it("starts with a byte-order mark and ends each row with CRLF", () => {
@@ -344,6 +351,11 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect((await pointsSummary(crm, menu.merchantId, march({ kind: "earn" }), null)).earned).toBe(49);
     expect((await pointsSummary(crm, menu.merchantId, march({ kind: "bonus" }), null)).earned).toBe(15);
     expect((await pointsSummary(crm, menu.merchantId, march({ kind: "expire" }), null))).toMatchObject({ expired: 8, earned: 0, redeemed: 0 });
+    // Only points given back in the period: "Ditukar" stays at 0, as the CRM overview counts it, while
+    // the per-kind total keeps the 5 points the ledger lists.
+    const restoreOnly = await pointsSummary(crm, menu.merchantId, march({ kind: "restore" }), null);
+    expect(restoreOnly.redeemed).toBe(0);
+    expect(restoreOnly.byKind.restore).toEqual({ points: 5, transactions: 1 });
     // Type and member together.
     const sariReverse = await pointsSummary(crm, menu.merchantId, march({ kind: "reverse", customerId: sari }), null);
     expect(sariReverse.byKind.reverse).toEqual({ points: -3, transactions: 1 });
@@ -355,7 +367,18 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     const summary = await pointsSummary(crm, fresh.merchantId, march(), null);
     expect(summary).toMatchObject({ outstanding: 0, outstandingValue: null, membersWithPoints: 0, earned: 0 });
     expect(await listMemberReport(crm, fresh.merchantId, filters(), { scope: null })).toMatchObject({ total: 0, items: [] });
+    // The CRM overview reads the same way, so both pages say the programme is not set up yet.
+    const overview = await crmOverview(crm, fresh.merchantId, at(-1), at(30));
+    expect(overview.points).toMatchObject({ outstanding: 0, outstandingValue: null });
+    expect(await readProgram(crm, fresh.merchantId)).toBeNull();
     expect(await crm.selectFrom("crm_programs").select("merchant_id").where("merchant_id", "=", fresh.merchantId).execute()).toEqual([]);
+    expect(await crm.selectFrom("crm_tiers").select("id").where("merchant_id", "=", fresh.merchantId).execute()).toEqual([]);
+  });
+
+  it("shows the defaults the programme row will get, matching the table's column defaults", async () => {
+    const merchantId = randomUUID();
+    await crm.insertInto("crm_programs").values({ merchant_id: merchantId }).execute();
+    expect(await readProgram(crm, merchantId)).toEqual({ merchantId, ...DEFAULT_PROGRAM });
   });
 
   it("caps both exports at the same row count", () => {
@@ -393,9 +416,10 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(masked.rows).toBe(3);
     const lines = masked.csv.split("\r\n");
     expect(lines[0]).toBe(`${CSV_BOM}Nama,Kontak,Tier,Poin,Total belanja (Rp),Kunjungan,Terakhir order,Bergabung,Toko pertama`);
-    expect(lines[1]).toMatch(/^Rani Putri,0812-\*\*\*\*-0001,Gold,\d+,316000,2,2026-03-12 11:\d\d,2026-03-02 11:00,Tebet$/);
-    expect(lines[2]).toMatch(/^"'=Sari ""Kopi"", Lestari",0812-\*\*\*\*-0003,/);
-    expect(lines[3]).toMatch(/^Dimas Wijaya,di\*\*\*@example\.com,/);
+    expect(lines[1]).toMatch(/^Ran\*\*\*,0812-\*\*\*\*-0001,Gold,\d+,316000,2,2026-03-12 11:\d\d,2026-03-02 11:00,Tebet$/);
+    expect(lines[2]).toMatch(/^'=Sa\*\*\*,0812-\*\*\*\*-0003,/);
+    expect(lines[3]).toMatch(/^Dim\*\*\*,di\*\*\*@example\.com,/);
+    for (const fullName of ["Rani Putri", "Dimas Wijaya", "Lestari", "Putri", "Wijaya"]) expect(masked.csv).not.toContain(fullName);
     expect(masked.csv).not.toContain("0812-1111-0001");
     expect(masked.csv).not.toContain("dimas.wijaya@");
     expect(lines.at(-1)).toBe("");
@@ -404,6 +428,8 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(full.rows).toBe(1);
     expect(full.csv).toContain("Dimas Wijaya,dimas.wijaya@example.com,");
     expect(full.csv).not.toContain("Rani");
+    const everyone = await memberReportCsv(crm, menu.merchantId, filters({ sort: "spend", dir: "desc" }), { scope: null, fullContact: true, storeName });
+    expect(everyone.csv.split("\r\n").slice(1, 4).map((line) => line.split(",")[0])).toEqual(["Rani Putri", "\"'=Sari \"\"Kopi\"\"", "Dimas Wijaya"]);
 
     const scoped = await memberReportCsv(crm, menu.merchantId, filters(), { scope: [menu.storeIds[1]], fullContact: false, storeName });
     expect(scoped.rows).toBe(2);
@@ -415,9 +441,12 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(rows).toBe(4);
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Poin,No. order,Toko,Catatan`);
-    expect(lines[1]).toBe("2026-03-17 11:00,Rani Putri,0812-****-0001,Ditukar,-30,,,");
-    expect(lines[2]).toBe("2026-03-14 11:00,Rani Putri,0812-****-0001,Penyesuaian staf,50,,,Kompensasi pesanan telat");
-    expect(lines[3]).toMatch(/^2026-03-12 11:00,Rani Putri,0812-\*\*\*\*-0001,Dapat dari order,\d+,T-\d+,Blok M,$/);
+    expect(lines[1]).toBe("2026-03-17 11:00,Ran***,0812-****-0001,Ditukar,-30,,,");
+    expect(lines[2]).toBe("2026-03-14 11:00,Ran***,0812-****-0001,Penyesuaian staf,50,,,Kompensasi pesanan telat");
+    expect(lines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812-\*\*\*\*-0001,Dapat dari order,\d+,T-\d+,Blok M,$/);
+    expect(csv).not.toContain("Rani Putri");
+    const full = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: true, storeName });
+    expect(full.csv.split("\r\n")[1]).toBe("2026-03-17 11:00,Rani Putri,0812-1111-0001,Ditukar,-30,,,");
     expect(csv).not.toContain("Merchant lain");
   });
 });
