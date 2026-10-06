@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { releaseOption, serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
 import { COUNTER_COMMAND_EVENTS, CRM_ACTIONS, STUDIO_ACTIONS, counterCommandEvent, serviceOf } from "@/lib/telemetry/events";
 import { FEATURE_FLAGS, resolveFlag } from "@/lib/telemetry/flags";
+import { handleSourceMapUploadError, isRejectedSentryToken } from "@/lib/telemetry/source-map-upload";
 import { REDACTED, scrubProperties, scrubSentryEvent, scrubText, scrubUrl } from "@/lib/telemetry/scrub";
 import { COMMANDS } from "@/server/counter/commands";
 import { commandDetails } from "@/server/telemetry/counter";
@@ -196,6 +197,26 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
     expect(releaseOption(unset?.release)).not.toHaveProperty("release");
     expect({ ...injected, ...releaseOption(unset?.release) }.release).toBe("4002cbd");
     expect({ ...injected, ...releaseOption(" v2 ".trim()) }.release).toBe("v2");
+  });
+
+  it("fails the build on a rejected Sentry token but only warns when Sentry is unreachable", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rejected = new Error("Failed to create release: 401 Unauthorized");
+    expect(isRejectedSentryToken(rejected)).toBe(true);
+    expect(() => handleSourceMapUploadError(rejected)).toThrow(rejected);
+    expect(isRejectedSentryToken(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(true);
+    for (const outage of [
+      new Error("Failed to create release: Network error"),
+      Object.assign(new Error("Bad Gateway"), { status: 502 }),
+      Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
+      // A status wins over digits in the text.
+      Object.assign(new Error("upload 4010 chunks"), { status: 500 }),
+    ]) {
+      expect(isRejectedSentryToken(outage)).toBe(false);
+      expect(() => handleSourceMapUploadError(outage)).not.toThrow();
+    }
+    expect(warn).toHaveBeenCalledTimes(4);
+    warn.mockRestore();
   });
 
   it("answers flags with their defaults when PostHog is off, and honours overrides in tests", async () => {
