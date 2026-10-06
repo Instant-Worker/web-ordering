@@ -6,12 +6,13 @@ import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { PaymentConfigError, checkStoreMethodsCoverage } from "@/server/payments/methods";
-import { FIELD_BY_KEY, crossCheck, mergeSettings, type SettingKey, type SettingValue } from "@/server/settings/fields";
+import { FIELD_BY_KEY, crossCheck, mergeSettings, type SettingKey, type SettingValue, type SettingValues } from "@/server/settings/fields";
 import { accessibleStoreIds } from "./access";
 import {
   StoreConfigError,
   checkChannel,
   getStoreChannels,
+  getMerchantSettings,
   getStoreClosures,
   getStoreHours,
   getStoreSettings,
@@ -64,35 +65,35 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
   },
   settings: {
     label: "Pengaturan pesanan",
-    help: "Pengaturan yang toko sumber atur sendiri. Jeda pesanan tidak ikut.",
+    help: "Diganti dengan pengaturan yang toko sumber atur sendiri. Yang hanya diatur toko ini kembali ikut semua toko. Jeda pesanan tidak ikut.",
     permissions: ["store.write"],
     money: false,
     table: "store_settings",
   },
   charges: {
     label: "Pajak, biaya & pembulatan",
-    help: "Versi toko untuk pajak dan biaya layanan, dan pembulatan total.",
+    help: "Diganti dengan versi toko sumber untuk pajak, biaya layanan dan pembulatan total. Versi milik toko ini yang tidak ada di toko sumber dihapus.",
     permissions: ["charge.config"],
     money: true,
     table: "charge_rules",
   },
   payments: {
     label: "Metode bayar",
-    help: "Metode bayar toko dan channel-nya. Akun payment gateway tetap milik merchant.",
+    help: "Diganti dengan daftar metode bayar toko sumber. Metode yang hanya ada di toko ini dihapus. Akun payment gateway tetap milik merchant.",
     permissions: ["payment.config"],
     money: true,
     table: "store_payment_methods",
   },
   prices: {
     label: "Harga & ketersediaan menu",
-    help: "Harga khusus toko untuk dish dan pilihan, dan dish yang ditandai tidak tersedia.",
+    help: "Diganti dengan harga khusus dan ketersediaan toko sumber. Harga khusus yang hanya ada di toko ini dihapus, jadi kembali ke harga dasar.",
     permissions: ["menu.price", "menu.availability"],
     money: true,
     table: "store_dish_prices",
   },
   menu: {
     label: "Jadwal & dish unggulan",
-    help: "Jam tampil kategori dan dish, dan dish unggulan khusus toko.",
+    help: "Diganti dengan jadwal tampil dan dish unggulan toko sumber. Jadwal yang hanya ada di toko ini dihapus.",
     permissions: ["menu.write"],
     money: false,
     table: "menu_schedules",
@@ -158,6 +159,7 @@ export async function listCopySources(db: Kysely<DB>, actor: Actor, targetStoreI
   return rows.filter((row) => row.id !== targetStoreId);
 }
 
+
 // ---------------------------------------------------------------- groups
 
 interface Context {
@@ -166,16 +168,34 @@ interface Context {
   target: StoreRef;
   /** The target store's local date: closures before it are not copied. */
   today: string;
+  /** The merchant's settings, which a store without its own value follows. */
+  merchantSettings: SettingValues;
+}
+
+/**
+ * One line of a group as staff read it. `fallback` is what the store has when this row is absent (the
+ * merchant's value, the base price), so a row only one store has still reads as "before → after".
+ */
+interface Row {
+  key: string;
+  label: string;
+  value: string;
+  fallback: string;
 }
 
 /**
  * One group: how a store's data reads, what the target holds after the copy, how it reads to staff,
- * and how it is written. `next` and `read` produce plain JSON, compared as text to tell a change.
+ * and how it is written. `read` and `next` produce plain JSON, compared as text to tell a change, and
+ * `rows` must show every field of it, so a change is never invisible in the preview.
  */
 interface GroupOps<S> {
-  read(db: Db, ctx: Context, storeId: string): Promise<S>;
+  read(db: Db, ctx: Context, store: StoreRef): Promise<S>;
   next(source: S, target: S): S;
-  describe(state: S): string[];
+  rows(state: S, ctx: Context): Row[];
+  /** What a store with no rows has. */
+  empty: string;
+  /** A rule the copied result breaks at the target, or null. */
+  check?(state: S, ctx: Context): string | null;
   write(trx: Transaction<DB>, ctx: Context, state: S): Promise<void>;
 }
 
@@ -186,23 +206,74 @@ interface Planned {
   beforeText: string[];
   afterText: string[];
   changed: boolean;
+  problem: string | null;
   write(trx: Transaction<DB>): Promise<void>;
 }
 
 type Planner = (db: Db, ctx: Context) => Promise<Planned>;
 
+/** Unchanged groups list this many rows before "and N more". */
+const SUMMARY_ROWS = 8;
+
+/**
+ * Before and after of a changed group: every row that differs, side by side, including rows the copy
+ * removes from the target, then how many rows stay the same. Never a bare count of what changes.
+ */
+export function diffRows(before: readonly Row[], after: readonly Row[]): { before: string[]; after: string[] } {
+  const was = new Map(before.map((row) => [row.key, row]));
+  const will = new Map(after.map((row) => [row.key, row]));
+  const keys = [...new Set([...after.map((row) => row.key), ...before.map((row) => row.key)])];
+  const result = { before: [] as string[], after: [] as string[] };
+  let same = 0;
+  for (const key of keys) {
+    const old = was.get(key);
+    const next = will.get(key);
+    if (old && next && old.value === next.value) {
+      same++;
+      continue;
+    }
+    const label = (next ?? old)!.label;
+    result.before.push(`${label}: ${old ? old.value : next!.fallback}`);
+    result.after.push(`${label}: ${next ? next.value : `${old!.fallback} (dihapus dari toko ini)`}`);
+  }
+  if (same) {
+    result.before.push(`${same} lainnya tetap sama`);
+    result.after.push(`${same} lainnya tetap sama`);
+  }
+  return result;
+}
+
+function summary(rows: readonly Row[], empty: string): string[] {
+  if (!rows.length) return [empty];
+  const lines = rows.slice(0, SUMMARY_ROWS).map((row) => `${row.label}: ${row.value}`);
+  if (rows.length > SUMMARY_ROWS) lines.push(`dan ${rows.length - SUMMARY_ROWS} lainnya`);
+  return lines;
+}
+
 function planner<S>(group: CopyGroup, ops: GroupOps<S>): Planner {
   return async (db, ctx) => {
-    const source = await ops.read(db, ctx, ctx.source.id);
-    const target = await ops.read(db, ctx, ctx.target.id);
+    const source = await ops.read(db, ctx, ctx.source);
+    const target = await ops.read(db, ctx, ctx.target);
     const next = ops.next(source, target);
+    const changed = JSON.stringify(target) !== JSON.stringify(next);
+    const beforeRows = ops.rows(target, ctx);
+    const afterRows = ops.rows(next, ctx);
+    const text = changed
+      ? diffRows(beforeRows, afterRows)
+      : { before: summary(beforeRows, ops.empty), after: summary(afterRows, ops.empty) };
+    if (changed && !text.before.length) {
+      // Only an empty side: say so instead of showing two empty columns.
+      text.before.push(ops.empty);
+      text.after.push(ops.empty);
+    }
     return {
       group,
       before: target,
       after: next,
-      beforeText: ops.describe(target),
-      afterText: ops.describe(next),
-      changed: JSON.stringify(target) !== JSON.stringify(next),
+      beforeText: text.before.length ? text.before : [ops.empty],
+      afterText: text.after.length ? text.after : [ops.empty],
+      changed,
+      problem: changed && ops.check ? ops.check(next, ctx) : null,
       write: (trx) => ops.write(trx, ctx, next),
     };
   };
@@ -214,10 +285,20 @@ const TIMING_NAMES: Record<string, string> = {
   pay_at_counter: "bayar di kasir",
   open_bill: "open bill",
 };
-const channelList = (channels: readonly string[] | null) =>
-  channels ? channels.map((c) => (CHANNEL_NAMES[c] ?? c).toLowerCase()).join(", ") : "semua channel";
+const channelName = (channel: string) => (CHANNEL_NAMES[channel] ?? channel).toLowerCase();
+const channelList = (channels: readonly string[] | null) => (channels ? channels.map(channelName).join(", ") : "semua channel");
 const percent = (rate: string) => `${rate.replace(/\.?0+$/, "").replace(".", ",")}%`;
-const rupiah = (value: string) => formatIdr(Number(value));
+const rupiah = (value: string | number) => formatIdr(Number(value));
+const signedRupiah = (value: string) => (Number(value) < 0 ? rupiah(value) : `+${rupiah(value)}`);
+const rangesText = (ranges: readonly { day: number; open: string; close: string }[]) =>
+  ranges.map((r) => `${DAY_NAMES[r.day - 1]} ${r.open}–${r.close}`).join(", ");
+
+/** Refuses a store whose menu rows point at another merchant's menu, instead of silently skipping them. */
+function refuseForeign(count: number, what: string, store: StoreRef) {
+  if (count > 0) {
+    throw new StoreCopyError(`${what} ${store.name} berisi ${count} baris untuk menu yang bukan milik merchant ini. Hubungi admin Servana sebelum menyalin.`);
+  }
+}
 
 // Hours: replaced. Closures: the source's coming ones are added, the target's own stay.
 interface HoursState {
@@ -226,32 +307,22 @@ interface HoursState {
 }
 
 const hours: GroupOps<HoursState> = {
-  read: async (db, ctx, storeId) => ({ hours: await getStoreHours(db, storeId), closures: await getStoreClosures(db, storeId, ctx.today) }),
+  read: async (db, ctx, store) => ({ hours: await getStoreHours(db, store.id), closures: await getStoreClosures(db, store.id, ctx.today) }),
   next: (source, target) => {
     const byDate = new Map(source.closures.map((c) => [c.date, c]));
     for (const closure of target.closures) byDate.set(closure.date, closure);
     return { hours: source.hours, closures: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)) };
   },
-  describe: (state) => {
-    const lines: string[] = [];
-    if (!state.hours.length) lines.push("Jam buka belum diatur (selalu buka)");
-    else {
-      const perDay = DAY_NAMES.map((_, index) => {
-        const ranges = state.hours.filter((r) => r.day === index + 1).map((r) => `${r.open}–${r.close}`);
-        return ranges.length ? ranges.join(", ") : "tutup";
-      });
-      // Consecutive days with the same hours share one line: "Senin–Jumat: 08:00–22:00".
-      for (let start = 0; start < 7; ) {
-        let end = start;
-        while (end + 1 < 7 && perDay[end + 1] === perDay[start]) end++;
-        const days = start === end ? DAY_NAMES[start] : `${DAY_NAMES[start]}–${DAY_NAMES[end]}`;
-        lines.push(`${days}: ${perDay[start]}`);
-        start = end + 1;
-      }
-    }
-    lines.push(state.closures.length ? `${state.closures.length} tanggal tutup mendatang` : "Tidak ada tanggal tutup mendatang");
-    return lines;
-  },
+  rows: (state) => [
+    ...(state.hours.length
+      ? DAY_NAMES.map((day, index) => {
+          const ranges = state.hours.filter((r) => r.day === index + 1).map((r) => `${r.open}–${r.close}`);
+          return { key: `day:${index + 1}`, label: day, value: ranges.length ? ranges.join(", ") : "tutup", fallback: "selalu buka (jam belum diatur)" };
+        })
+      : []),
+    ...state.closures.map((c) => ({ key: `closure:${c.date}`, label: `Tutup ${c.date}`, value: c.reason ?? "tanpa alasan", fallback: "buka" })),
+  ],
+  empty: "Jam buka belum diatur (selalu buka), tidak ada tanggal tutup mendatang",
   write: async (trx, ctx, state) => {
     const storeId = ctx.target.id;
     await trx.deleteFrom("store_hours").where("store_id", "=", storeId).where("channel", "is", null).execute();
@@ -272,16 +343,19 @@ const hours: GroupOps<HoursState> = {
 };
 
 const channels: GroupOps<ChannelConfig[]> = {
-  read: (db, _ctx, storeId) => getStoreChannels(db, storeId),
+  read: (db, _ctx, store) => getStoreChannels(db, store.id),
   next: (source) => source,
-  describe: (state) =>
+  rows: (state) =>
     state.map((c) => {
-      const name = CHANNEL_NAMES[c.channel];
-      if (!c.isEnabled) return `${name}: nonaktif`;
-      const parts = [c.dineInMode === "table_qr" ? "QR di meja" : c.dineInMode === "counter" ? "QR di kasir" : null, TIMING_NAMES[c.paymentTiming]];
-      if (c.minOrderAmount > 0) parts.push(`minimal ${formatIdr(c.minOrderAmount)}`);
-      return `${name}: ${parts.filter(Boolean).join(", ")}`;
+      const parts = [
+        c.isEnabled ? "aktif" : "nonaktif",
+        c.dineInMode === "table_qr" ? "QR di meja" : c.dineInMode === "counter" ? "QR di kasir" : null,
+        TIMING_NAMES[c.paymentTiming],
+        c.minOrderAmount > 0 ? `minimal ${formatIdr(c.minOrderAmount)}` : "tanpa minimal",
+      ];
+      return { key: c.channel, label: CHANNEL_NAMES[c.channel], value: parts.filter(Boolean).join(", "), fallback: "nonaktif" };
     }),
+  empty: "Tidak ada channel",
   write: async (trx, ctx, state) => {
     for (const config of state) {
       checkChannel(config);
@@ -302,23 +376,29 @@ const channels: GroupOps<ChannelConfig[]> = {
 
 type Overrides = Partial<Record<SettingKey, SettingValue>>;
 
-function settingText(key: SettingKey, value: SettingValue): string {
-  const field = FIELD_BY_KEY.get(key)!;
-  const kind = field.kind;
-  let shown = String(value);
-  if (kind.type === "bool") shown = value ? "ya" : "tidak";
-  else if (kind.type === "enum") shown = kind.options.find((o) => o.value === value)?.label ?? shown;
-  else if (kind.type === "int" && kind.unit) shown = `${value} ${kind.unit}`;
-  return `${field.label}: ${shown}`;
+function settingValueText(key: SettingKey, value: SettingValue): string {
+  const kind = FIELD_BY_KEY.get(key)!.kind;
+  if (value === null) return "kosong";
+  if (kind.type === "bool") return value ? "ya" : "tidak";
+  if (kind.type === "enum") return kind.options.find((o) => o.value === value)?.label ?? String(value);
+  if (kind.type === "int" && kind.unit) return `${value} ${kind.unit}`;
+  return String(value);
 }
 
+// Settings: the target's own values are replaced by the source's. One the target set and the source
+// did not goes back to the merchant's value; the preview names it.
 const settings: GroupOps<Overrides> = {
-  read: async (db, ctx, storeId) => (await getStoreSettings(db, ctx.actor.merchantId, storeId)).overrides,
+  read: async (db, ctx, store) => (await getStoreSettings(db, ctx.actor.merchantId, store.id)).overrides,
   next: (source) => source,
-  describe: (state) => {
-    const entries = Object.entries(state) as [SettingKey, SettingValue][];
-    return entries.length ? entries.map(([key, value]) => settingText(key, value)) : ["Mengikuti pengaturan semua toko"];
-  },
+  rows: (state, ctx) =>
+    (Object.entries(state) as [SettingKey, SettingValue][]).map(([key, value]) => ({
+      key,
+      label: FIELD_BY_KEY.get(key)!.label,
+      value: settingValueText(key, value),
+      fallback: `ikut semua toko (${settingValueText(key, ctx.merchantSettings[key])})`,
+    })),
+  empty: "Mengikuti pengaturan semua toko",
+  check: (state, ctx) => crossCheck(mergeSettings(ctx.merchantSettings, state)),
   write: async (trx, ctx, state) => {
     const current = await getStoreSettings(trx, ctx.actor.merchantId, ctx.target.id);
     const problem = crossCheck(mergeSettings(current.merchant, state));
@@ -331,33 +411,56 @@ const settings: GroupOps<Overrides> = {
 
 // Charges: the store's own versions of merchant rules, copied row for row; the rate stays numeric text
 // and fixed amounts stay bigint text, so no amount passes through a float.
+interface ChargeRow {
+  code: string;
+  type: string;
+  name: string;
+  sequence: number;
+  base: string;
+  rate: string | null;
+  fixed_amount: string | null;
+  is_inclusive: boolean;
+  channels: string[] | null;
+  exempt_tax_category_ids: string[] | null;
+  rounding: string;
+  is_active: boolean;
+}
+
 interface ChargesState {
-  rules: {
-    code: string;
-    type: string;
-    name: string;
-    sequence: number;
-    base: string;
-    rate: string | null;
-    fixed_amount: string | null;
-    is_inclusive: boolean;
-    channels: string[] | null;
-    exempt_tax_category_ids: string[] | null;
-    rounding: string;
-    is_active: boolean;
-  }[];
+  rules: (ChargeRow & { exemptNames: string[] })[];
   totalRounding: string | null;
 }
 
-const ROUNDING_NAMES: Record<string, string> = {
+const TOTAL_ROUNDING_NAMES: Record<string, string> = {
   none: "tanpa pembulatan",
   nearest_100: "ke Rp100 terdekat",
   down_100: "ke bawah, kelipatan Rp100",
   up_100: "ke atas, kelipatan Rp100",
 };
+const RULE_ROUNDING_NAMES: Record<string, string> = { round: "pembulatan biasa", floor: "pembulatan ke bawah", ceil: "pembulatan ke atas" };
+const BASE_NAMES: Record<string, string> = {
+  subtotal: "dari subtotal",
+  after_discount: "dari subtotal setelah diskon",
+  running_total: "dari total berjalan",
+};
+
+function chargeText(rule: ChargesState["rules"][number]): string {
+  const amount = rule.rate !== null ? percent(rule.rate) : rupiah(rule.fixed_amount ?? "0");
+  return [
+    rule.is_active ? null : "tidak berlaku di toko ini",
+    `${amount}${rule.is_inclusive ? " termasuk harga" : ""}`,
+    BASE_NAMES[rule.base] ?? rule.base,
+    channelList(rule.channels),
+    RULE_ROUNDING_NAMES[rule.rounding] ?? rule.rounding,
+    `urutan ${rule.sequence}`,
+    rule.exemptNames.length ? `bebas untuk ${rule.exemptNames.join(", ")}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 const chargeRules: GroupOps<ChargesState> = {
-  read: async (db, ctx, storeId) => {
+  read: async (db, ctx, store) => {
     const rules = await db
       .selectFrom("charge_rules")
       .select([
@@ -375,31 +478,36 @@ const chargeRules: GroupOps<ChargesState> = {
         "is_active",
       ])
       .where("merchant_id", "=", ctx.actor.merchantId)
-      .where("store_id", "=", storeId)
+      .where("store_id", "=", store.id)
       .orderBy("code")
       .execute();
+    const categories = new Map(
+      (await db.selectFrom("tax_categories").select(["id", "name"]).where("merchant_id", "=", ctx.actor.merchantId).execute()).map((c) => [c.id, c.name]),
+    );
     const rounding = await db
       .selectFrom("merchant_rounding")
       .select("mode")
       .where("merchant_id", "=", ctx.actor.merchantId)
-      .where("store_id", "=", storeId)
+      .where("store_id", "=", store.id)
       .executeTakeFirst();
     return {
-      rules: rules.map((r) => ({ ...r, rate: r.rate === null ? null : String(r.rate), fixed_amount: r.fixed_amount === null ? null : String(r.fixed_amount) })),
+      rules: rules.map((r) => ({
+        ...r,
+        rate: r.rate === null ? null : String(r.rate),
+        fixed_amount: r.fixed_amount === null ? null : String(r.fixed_amount),
+        exemptNames: (r.exempt_tax_category_ids ?? []).map((id) => categories.get(id) ?? "kategori pajak terhapus"),
+      })),
       totalRounding: rounding?.mode ?? null,
     };
   },
   next: (source) => source,
-  describe: (state) => {
-    const lines = state.rules.map((r) => {
-      if (!r.is_active) return `${r.name}: tidak berlaku di toko ini`;
-      const amount = r.rate !== null ? percent(r.rate) : rupiah(r.fixed_amount ?? "0");
-      return `${r.name}: ${amount}${r.is_inclusive ? " (termasuk harga)" : ""}, ${channelList(r.channels)}`;
-    });
-    if (!lines.length) lines.push("Pajak dan biaya mengikuti semua toko");
-    lines.push(state.totalRounding ? `Pembulatan total: ${ROUNDING_NAMES[state.totalRounding] ?? state.totalRounding}` : "Pembulatan total mengikuti semua toko");
-    return lines;
-  },
+  rows: (state) => [
+    ...state.rules.map((r) => ({ key: `rule:${r.code}`, label: `${r.name} (${r.code})`, value: chargeText(r), fallback: "ikut aturan semua toko" })),
+    ...(state.totalRounding
+      ? [{ key: "rounding", label: "Pembulatan total", value: TOTAL_ROUNDING_NAMES[state.totalRounding] ?? state.totalRounding, fallback: "ikut semua toko" }]
+      : []),
+  ],
+  empty: "Pajak, biaya dan pembulatan total mengikuti semua toko",
   write: async (trx, ctx, state) => {
     const { merchantId } = ctx.actor;
     const storeId = ctx.target.id;
@@ -407,7 +515,8 @@ const chargeRules: GroupOps<ChargesState> = {
     if (state.rules.length) {
       await trx
         .insertInto("charge_rules")
-        .values(state.rules.map((r) => ({ ...r, merchant_id: merchantId, store_id: storeId })))
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- exemptNames is for the preview, not a column
+        .values(state.rules.map(({ exemptNames, ...r }) => ({ ...r, merchant_id: merchantId, store_id: storeId })))
         .execute();
     }
     await trx.deleteFrom("merchant_rounding").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).execute();
@@ -432,7 +541,7 @@ type PaymentsState = {
 }[];
 
 const storePayments: GroupOps<PaymentsState> = {
-  read: async (db, ctx, storeId) => {
+  read: async (db, ctx, store) => {
     const rows = await db
       .selectFrom("store_payment_methods as sp")
       .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
@@ -449,7 +558,7 @@ const storePayments: GroupOps<PaymentsState> = {
         "sp.sort_order",
       ])
       .where("m.merchant_id", "=", ctx.actor.merchantId)
-      .where("sp.store_id", "=", storeId)
+      .where("sp.store_id", "=", store.id)
       .orderBy("sp.sort_order")
       .orderBy("m.payment_method_code")
       .execute();
@@ -460,16 +569,23 @@ const storePayments: GroupOps<PaymentsState> = {
     }));
   },
   next: (source) => source,
-  describe: (state) =>
-    state.length
-      ? state.map((m) => {
-          if (!m.is_enabled) return `${m.name}: nonaktif`;
-          const parts = [channelList(m.channels)];
-          if (m.min_amount !== null) parts.push(`min ${rupiah(m.min_amount)}`);
-          if (m.max_amount !== null) parts.push(`maks ${rupiah(m.max_amount)}`);
-          return `${m.name}: ${parts.join(", ")}`;
-        })
-      : ["Mengikuti metode bayar semua toko"],
+  rows: (state) =>
+    state.map((m) => ({
+      key: m.code,
+      label: m.name,
+      value: [
+        m.is_enabled ? "aktif" : "nonaktif",
+        channelList(m.channels),
+        m.sources ? `hanya ${m.sources.join(", ")}` : null,
+        m.min_amount !== null ? `min ${rupiah(m.min_amount)}` : null,
+        m.max_amount !== null ? `maks ${rupiah(m.max_amount)}` : null,
+        `urutan ${m.sort_order + 1}`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+      fallback: "ikut daftar semua toko",
+    })),
+  empty: "Mengikuti metode bayar semua toko",
   write: async (trx, ctx, state) => {
     await trx.deleteFrom("store_payment_methods").where("store_id", "=", ctx.target.id).execute();
     if (state.length) {
@@ -493,107 +609,213 @@ const storePayments: GroupOps<PaymentsState> = {
 };
 
 interface PricesState {
-  dishes: { dish_id: string; channel: string; price: string | null; is_available: boolean }[];
-  options: { option_id: string; channel: string | null; price_delta: string }[];
+  dishes: { dish_id: string; channel: string; price: string | null; is_available: boolean; name: string; base_price: string }[];
+  options: { option_id: string; channel: string | null; price_delta: string; name: string; base_delta: string }[];
 }
 
 const prices: GroupOps<PricesState> = {
-  read: async (db, ctx, storeId) => {
+  read: async (db, ctx, store) => {
+    const merchantId = ctx.actor.merchantId;
     const dishes = await db
       .selectFrom("store_dish_prices as sp")
       .innerJoin("dishes as d", "d.id", "sp.dish_id")
-      .select(["sp.dish_id", "sp.channel", "sp.price", "sp.is_available"])
-      .where("d.merchant_id", "=", ctx.actor.merchantId)
-      .where("sp.store_id", "=", storeId)
+      .select(["sp.dish_id", "sp.channel", "sp.price", "sp.is_available", "d.name", "d.base_price", "d.merchant_id"])
+      .where("sp.store_id", "=", store.id)
+      .orderBy("d.name")
       .orderBy("sp.dish_id")
       .orderBy("sp.channel")
       .execute();
     const options = await db
       .selectFrom("option_price_overrides as o")
       .innerJoin("customization_options as co", "co.id", "o.option_id")
-      .select(["o.option_id", "o.channel", "o.price_delta"])
-      .where("co.merchant_id", "=", ctx.actor.merchantId)
-      .where("o.store_id", "=", storeId)
+      .innerJoin("customization_groups as g", "g.id", "co.group_id")
+      .innerJoin("dishes as parent", "parent.id", "g.parent_dish_id")
+      .innerJoin("dishes as child", "child.id", "co.child_dish_id")
+      .select(["o.option_id", "o.channel", "o.price_delta", "co.price_delta as base_delta", "co.merchant_id", "parent.name as parent", "child.name as child"])
+      .where("o.store_id", "=", store.id)
+      .orderBy("parent.name")
+      .orderBy("child.name")
       .orderBy("o.option_id")
       .orderBy("o.channel")
       .execute();
+    refuseForeign(
+      dishes.filter((d) => d.merchant_id !== merchantId).length + options.filter((o) => o.merchant_id !== merchantId).length,
+      "Harga toko",
+      store,
+    );
     return {
-      dishes: dishes.map((d) => ({ ...d, price: d.price === null ? null : String(d.price) })),
-      options: options.map((o) => ({ ...o, price_delta: String(o.price_delta) })),
+      dishes: dishes.map((d) => ({
+        dish_id: d.dish_id,
+        channel: d.channel,
+        price: d.price === null ? null : String(d.price),
+        is_available: d.is_available,
+        name: d.name,
+        base_price: String(d.base_price),
+      })),
+      options: options.map((o) => ({
+        option_id: o.option_id,
+        channel: o.channel,
+        price_delta: String(o.price_delta),
+        name: `${o.parent} – ${o.child}`,
+        base_delta: String(o.base_delta),
+      })),
     };
   },
   next: (source) => source,
-  describe: (state) => {
-    const priced = state.dishes.filter((d) => d.price !== null).length;
-    const unavailable = state.dishes.filter((d) => !d.is_available).length;
-    if (!priced && !unavailable && !state.options.length) return ["Harga dasar, semua dish tersedia"];
-    return [
-      `${priced} harga dish khusus toko`,
-      `${unavailable} dish tidak tersedia`,
-      `${state.options.length} harga pilihan khusus toko`,
-    ];
-  },
+  rows: (state) => [
+    ...state.dishes.map((d) => ({
+      key: `dish:${d.dish_id}:${d.channel}`,
+      label: `${d.name} (${channelName(d.channel)})`,
+      value: `${d.price === null ? `harga dasar ${rupiah(d.base_price)}` : rupiah(d.price)}, ${d.is_available ? "tersedia" : "tidak tersedia"}`,
+      fallback: `harga dasar ${rupiah(d.base_price)}, tersedia`,
+    })),
+    ...state.options.map((o) => ({
+      key: `option:${o.option_id}:${o.channel ?? ""}`,
+      label: `${o.name} (${o.channel ? channelName(o.channel) : "semua channel"})`,
+      value: signedRupiah(o.price_delta),
+      fallback: `${signedRupiah(o.base_delta)} (harga semua toko)`,
+    })),
+  ],
+  empty: "Harga dasar, semua dish tersedia",
   write: async (trx, ctx, state) => {
     const storeId = ctx.target.id;
-    // Every row of the target store is this merchant's: the store was checked to be the merchant's.
-    await trx.deleteFrom("store_dish_prices").where("store_id", "=", storeId).execute();
-    await trx.deleteFrom("option_price_overrides").where("store_id", "=", storeId).execute();
+    const merchantId = ctx.actor.merchantId;
+    await trx
+      .deleteFrom("store_dish_prices")
+      .where("store_id", "=", storeId)
+      .where("dish_id", "in", (eb) => eb.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId))
+      .execute();
+    await trx
+      .deleteFrom("option_price_overrides")
+      .where("store_id", "=", storeId)
+      .where("option_id", "in", (eb) => eb.selectFrom("customization_options").select("id").where("merchant_id", "=", merchantId))
+      .execute();
     if (state.dishes.length) {
-      await trx.insertInto("store_dish_prices").values(state.dishes.map((d) => ({ ...d, store_id: storeId }))).execute();
+      await trx
+        .insertInto("store_dish_prices")
+        .values(state.dishes.map((d) => ({ store_id: storeId, dish_id: d.dish_id, channel: d.channel, price: d.price, is_available: d.is_available })))
+        .execute();
     }
     if (state.options.length) {
-      await trx.insertInto("option_price_overrides").values(state.options.map((o) => ({ ...o, store_id: storeId }))).execute();
+      await trx
+        .insertInto("option_price_overrides")
+        .values(state.options.map((o) => ({ store_id: storeId, option_id: o.option_id, channel: o.channel, price_delta: o.price_delta })))
+        .execute();
     }
   },
 };
 
 interface MenuState {
-  schedules: { category_id: string | null; dish_id: string | null; day_of_week: number; start_time: string; end_time: string; always_on: boolean }[];
-  featured: string[];
+  schedules: {
+    category_id: string | null;
+    dish_id: string | null;
+    day_of_week: number;
+    start_time: string;
+    end_time: string;
+    always_on: boolean;
+    name: string;
+  }[];
+  featured: { dish_id: string; name: string }[];
 }
 
 const menuDisplay: GroupOps<MenuState> = {
-  read: async (db, ctx, storeId) => {
+  read: async (db, ctx, store) => {
+    const merchantId = ctx.actor.merchantId;
     const schedules = await db
       .selectFrom("menu_schedules as ms")
       .leftJoin("categories as c", "c.id", "ms.category_id")
       .leftJoin("dishes as d", "d.id", "ms.dish_id")
-      .select(["ms.category_id", "ms.dish_id", "ms.day_of_week", "ms.start_time", "ms.end_time", "ms.always_on"])
-      .where((eb) => eb.or([eb("c.merchant_id", "=", ctx.actor.merchantId), eb("d.merchant_id", "=", ctx.actor.merchantId)]))
-      .where("ms.store_id", "=", storeId)
+      .select([
+        "ms.category_id",
+        "ms.dish_id",
+        "ms.day_of_week",
+        "ms.start_time",
+        "ms.end_time",
+        "ms.always_on",
+        "c.name as category_name",
+        "d.name as dish_name",
+        "c.merchant_id as category_merchant",
+        "d.merchant_id as dish_merchant",
+      ])
+      .where("ms.store_id", "=", store.id)
       .orderBy("ms.category_id")
       .orderBy("ms.dish_id")
       .orderBy("ms.day_of_week")
       .orderBy("ms.start_time")
       .execute();
     const featured = await db
-      .selectFrom("featured_dishes")
-      .select("dish_id")
-      .where("merchant_id", "=", ctx.actor.merchantId)
-      .where("store_id", "=", storeId)
-      .orderBy("sort_order")
+      .selectFrom("featured_dishes as f")
+      .innerJoin("dishes as d", "d.id", "f.dish_id")
+      .select(["f.dish_id", "d.name", "d.merchant_id"])
+      .where("f.merchant_id", "=", merchantId)
+      .where("f.store_id", "=", store.id)
+      .orderBy("f.sort_order")
       .execute();
-    return { schedules, featured: featured.map((f) => f.dish_id) };
+    refuseForeign(
+      schedules.filter((s) => (s.category_merchant ?? s.dish_merchant) !== merchantId).length +
+        featured.filter((f) => f.merchant_id !== merchantId).length,
+      "Jadwal dan dish unggulan",
+      store,
+    );
+    return {
+      schedules: schedules.map((s) => ({
+        category_id: s.category_id,
+        dish_id: s.dish_id,
+        day_of_week: s.day_of_week,
+        start_time: s.start_time,
+        end_time: s.end_time,
+        always_on: s.always_on,
+        name: s.category_name ? `kategori ${s.category_name}` : `dish ${s.dish_name}`,
+      })),
+      featured: featured.map((f) => ({ dish_id: f.dish_id, name: f.name })),
+    };
   },
   next: (source) => source,
-  describe: (state) => {
-    const targets = new Set(state.schedules.map((s) => s.category_id ?? s.dish_id)).size;
-    return [
-      targets ? `Jadwal sendiri untuk ${targets} kategori atau dish` : "Jadwal menu mengikuti semua toko",
-      state.featured.length ? `${state.featured.length} dish unggulan khusus toko` : "Dish unggulan mengikuti semua toko",
-    ];
+  rows: (state) => {
+    const targets = new Map<string, MenuState["schedules"]>();
+    for (const s of state.schedules) {
+      const key = s.category_id ? `category:${s.category_id}` : `dish:${s.dish_id}`;
+      targets.set(key, [...(targets.get(key) ?? []), s]);
+    }
+    const rows: Row[] = [...targets].map(([key, list]) => ({
+      key: `schedule:${key}`,
+      label: `Jadwal ${list[0].name}`,
+      value: list.some((s) => s.always_on)
+        ? "selalu tampil"
+        : rangesText(list.map((s) => ({ day: s.day_of_week, open: s.start_time.slice(0, 5), close: s.end_time.slice(0, 5) }))),
+      fallback: "ikut jadwal semua toko",
+    }));
+    if (state.featured.length) {
+      rows.push({ key: "featured", label: "Dish unggulan", value: state.featured.map((f) => f.name).join(", "), fallback: "ikut daftar semua toko" });
+    }
+    return rows;
   },
+  empty: "Jadwal menu dan dish unggulan mengikuti semua toko",
   write: async (trx, ctx, state) => {
     const storeId = ctx.target.id;
-    await trx.deleteFrom("menu_schedules").where("store_id", "=", storeId).execute();
-    await trx.deleteFrom("featured_dishes").where("merchant_id", "=", ctx.actor.merchantId).where("store_id", "=", storeId).execute();
+    const merchantId = ctx.actor.merchantId;
+    await trx
+      .deleteFrom("menu_schedules")
+      .where("store_id", "=", storeId)
+      .where((eb) =>
+        eb.or([
+          eb("category_id", "in", eb.selectFrom("categories").select("id").where("merchant_id", "=", merchantId)),
+          eb("dish_id", "in", eb.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId)),
+        ]),
+      )
+      .execute();
+    await trx.deleteFrom("featured_dishes").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).execute();
     if (state.schedules.length) {
-      await trx.insertInto("menu_schedules").values(state.schedules.map((s) => ({ ...s, store_id: storeId }))).execute();
+      await trx
+        .insertInto("menu_schedules")
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- name is for the preview, not a column
+        .values(state.schedules.map(({ name, ...s }) => ({ ...s, store_id: storeId })))
+        .execute();
     }
     if (state.featured.length) {
       await trx
         .insertInto("featured_dishes")
-        .values(state.featured.map((dishId, index) => ({ merchant_id: ctx.actor.merchantId, store_id: storeId, dish_id: dishId, sort_order: index })))
+        .values(state.featured.map((f, index) => ({ merchant_id: merchantId, store_id: storeId, dish_id: f.dish_id, sort_order: index })))
         .execute();
     }
   },
@@ -623,8 +845,8 @@ async function prepare(db: Db, actor: Actor, can: Can, request: CopyRequest, now
   if (!isUuid(sourceStoreId)) throw new StoreCopyError("Toko sumber tidak ditemukan.");
   if (sourceStoreId === targetStoreId) throw new StoreCopyError("Pilih toko lain sebagai sumber.");
   for (const group of parseCopyGroups(groups)) {
-    const info = COPY_GROUP_INFO[group];
-    if (!info.permissions.every(can)) throw new StoreCopyError(`Akun Anda tidak punya izin menyalin ${info.label}.`);
+    const blocked = copyGroupBlocked(group, can);
+    if (blocked) throw new StoreCopyError(`Akun Anda tidak punya izin menyalin ${COPY_GROUP_INFO[group].label}. ${blocked}`);
   }
   let query = db
     .selectFrom("stores")
@@ -642,7 +864,13 @@ async function prepare(db: Db, actor: Actor, can: Can, request: CopyRequest, now
   const source = find(sourceStoreId);
   if (!source) throw new StoreCopyError("Toko sumber tidak ditemukan.");
   const strip = (row: typeof target): StoreRef => ({ id: row.id, code: row.code, name: row.name });
-  return { actor, source: strip(source), target: strip(target), today: localClock(now, target.timezone).date };
+  return {
+    actor,
+    source: strip(source),
+    target: strip(target),
+    today: localClock(now, target.timezone).date,
+    merchantSettings: await getMerchantSettings(db, actor.merchantId),
+  };
 }
 
 async function planAll(db: Db, ctx: Context, groups: readonly CopyGroup[]): Promise<Planned[]> {
@@ -665,6 +893,8 @@ export interface GroupPreview {
   changed: boolean;
   before: string[];
   after: string[];
+  /** A rule the copied result would break at the target; the copy is refused while it stands. */
+  problem: string | null;
 }
 
 export interface CopyPreview {
@@ -688,29 +918,36 @@ export async function previewStoreCopy(db: Kysely<DB>, actor: Actor, can: Can, r
       changed: p.changed,
       before: p.beforeText,
       after: p.afterText,
+      problem: p.problem,
     })),
     fingerprint: fingerprint(planned),
   };
 }
 
+const FINGERPRINT = /^[0-9a-f]{64}$/;
+
 /**
- * Copies the chosen groups in one transaction. Groups already equal are skipped, so running the same
- * copy again writes nothing. A `fingerprint` from the preview refuses a copy when either store changed
- * since. Each changed group gets one audit row on the target store.
+ * Copies the chosen groups in one transaction. Only a copy that was previewed is applied: the
+ * `fingerprint` from the preview is required, and refused when either store changed since. Groups
+ * already equal are skipped, so running the same copy again writes nothing. Each changed group gets one
+ * audit row on the target store.
  */
 export async function copyStoreConfig(
   db: Kysely<DB>,
   actor: Actor,
   can: Can,
-  request: CopyRequest & { fingerprint?: string },
+  request: CopyRequest & { fingerprint: string },
   now: Date = new Date(),
 ): Promise<{ changed: CopyGroup[] }> {
   return db.transaction().execute(async (trx) => {
     const ctx = await prepare(trx, actor, can, request, now, true);
+    if (!FINGERPRINT.test(request.fingerprint ?? "")) throw new StoreCopyError("Lihat perubahan dulu sebelum menyalin.");
     const planned = await planAll(trx, ctx, request.groups);
-    if (request.fingerprint && request.fingerprint !== fingerprint(planned)) {
+    if (request.fingerprint !== fingerprint(planned)) {
       throw new StoreCopyError("Data toko berubah sejak pratinjau. Lihat perubahan lagi sebelum menyalin.");
     }
+    const problem = planned.find((p) => p.problem)?.problem;
+    if (problem) throw new StoreCopyError(problem);
     const changed = planned.filter((p) => p.changed);
     try {
       for (const p of changed) {

@@ -226,35 +226,67 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     await db?.destroy();
   });
 
+  const FAKE_FINGERPRINT = "0".repeat(64);
+  const group = (preview: Awaited<ReturnType<typeof duplicate.previewStoreCopy>>, id: string) => preview.groups.find((g) => g.group === id)!;
+
+  /** Previews, then copies what was previewed, as the dialog does. */
+  const copy = async (actor: Actor, can: (p: string) => boolean, req: ReturnType<typeof request>) => {
+    const preview = await duplicate.previewStoreCopy(db, actor, can, req, now);
+    return duplicate.copyStoreConfig(db, actor, can, { ...req, fingerprint: preview.fingerprint }, now);
+  };
+
   it("lists only other stores of the merchant the staff member manages as sources", async () => {
     expect((await duplicate.listCopySources(db, owner, bintaro)).map((s) => s.name)).toEqual(["Nostro RSPI", "Nostro Tebet"]);
     expect((await duplicate.listCopySources(db, limited, bintaro)).map((s) => s.name)).toEqual(["Nostro RSPI"]);
     expect(await duplicate.listCopySources(db, other, bintaro)).toEqual([]);
   });
 
-  it("previews before and after per group without writing anything", async () => {
+  it("previews every differing row by name and value, including rows the copy removes, without writing anything", async () => {
     const auditBefore = (await auditRows(bintaro)).length;
     const preview = await duplicate.previewStoreCopy(db, owner, all, request([...COPY_GROUPS]), now);
     expect(preview.source.name).toBe("Nostro Tebet");
     expect(preview.target.name).toBe("Cafe Indy Bintaro");
     expect(preview.groups.map((g) => g.group)).toEqual([...COPY_GROUPS]);
-    expect(preview.groups.every((g) => g.changed)).toBe(true);
-    const hours = preview.groups.find((g) => g.group === "hours")!;
-    expect(hours.before).toContain("Jam buka belum diatur (selalu buka)");
+    expect(preview.groups.every((g) => g.changed && g.problem === null)).toBe(true);
+
+    const hours = group(preview, "hours");
+    expect(hours.before).toContain("Senin: selalu buka (jam belum diatur)");
     expect(hours.after).toContain("Senin: 07:00–22:00");
-    expect(hours.after).toContain("Sabtu–Minggu: 08:00–23:00");
-    expect(hours.after.join(" ")).toMatch(/2 tanggal tutup mendatang/);
-    const channels = preview.groups.find((g) => g.group === "channels")!;
-    expect(channels.after).toContain("Bawa pulang: bayar tiap pesan, minimal Rp50.000");
+    expect(hours.after).toContain("Selasa: tutup");
+    expect(hours.after).toContain("Tutup 2026-12-25: Natal");
+    expect(hours.after.join(" ")).not.toMatch(/2026-01-01/);
+    // Bintaro's own closure stays and reads as unchanged.
+    expect(hours.after.at(-1)).toBe("1 lainnya tetap sama");
+    expect(group(preview, "channels").after).toContain("Bawa pulang: aktif, bayar tiap pesan, minimal Rp50.000");
+
+    const prices = group(preview, "prices");
+    expect(prices.before).toContain("Kopi Susu Nostro (makan di tempat): harga dasar Rp28.000, tersedia");
+    expect(prices.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
+    expect(prices.after).toContain("Butter Croissant (bawa pulang): harga dasar Rp32.000, tidak tersedia");
+    // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
+    expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
+    expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)");
+    expect(prices.before).toContain("Kopi Susu Nostro – Extra shot (semua channel): +Rp6.000 (harga semua toko)");
+    expect(prices.after).toContain("Kopi Susu Nostro – Extra shot (semua channel): +Rp7.000");
+
+    const chargeText = group(preview, "charges").after.join("\n");
+    expect(chargeText).toMatch(/Service Tebet \(service\): 7,5%, dari subtotal, makan di tempat, pembulatan biasa, urutan 20/);
+    expect(chargeText).toMatch(/Pembulatan total: ke Rp100 terdekat/);
+    expect(group(preview, "payments").after).toContain("QRIS: aktif, semua channel, maks Rp5.000.000, urutan 1");
+    expect(group(preview, "payments").after).toContain("Bayar di kasir: aktif, makan di tempat, urutan 2");
+    expect(group(preview, "menu").after).toContain("Jadwal kategori Sarapan: Senin 07:00–11:00");
+    expect(group(preview, "menu").after).toContain("Dish unggulan: Butter Croissant, Kopi Susu Nostro");
+
+    // A changed money group never reads the same before and after.
+    for (const g of preview.groups.filter((g) => g.money && g.changed)) expect(g.after.join("\n"), g.group).not.toBe(g.before.join("\n"));
     expect(preview.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect((await auditRows(bintaro)).length).toBe(auditBefore);
     expect(await config.getStoreHours(db, bintaro)).toEqual([]);
   });
 
   it("copies every group in one go and writes one audit row per group", async () => {
-    const preview = await duplicate.previewStoreCopy(db, owner, all, request([...COPY_GROUPS]), now);
     const auditBefore = (await auditRows(bintaro)).length;
-    const result = await duplicate.copyStoreConfig(db, owner, all, { ...request([...COPY_GROUPS]), fingerprint: preview.fingerprint }, now);
+    const result = await copy(owner, all, request([...COPY_GROUPS]));
     expect(result.changed).toEqual([...COPY_GROUPS]);
 
     expect(await config.getStoreHours(db, bintaro)).toEqual(await config.getStoreHours(db, tebet));
@@ -276,7 +308,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect((await charges.getTotalRounding(db, owner.merchantId)).stores.get(bintaro)).toBe("nearest_100");
     expect(await payments.getStoreMethods(db, owner.merchantId, bintaro)).toEqual(await payments.getStoreMethods(db, owner.merchantId, tebet));
 
-    const prices = await db.selectFrom("store_dish_prices").select(["dish_id", "channel", "price", "is_available"]).where("store_id", "=", bintaro).orderBy("dish_id").execute();
+    const prices = await db.selectFrom("store_dish_prices").select(["dish_id", "channel", "price", "is_available"]).where("store_id", "=", bintaro).execute();
     expect(prices.map((p) => [p.dish_id, p.channel, p.price === null ? null : Number(p.price), p.is_available]).sort()).toEqual(
       [
         [kopi, "dine_in", 30000, true],
@@ -325,14 +357,21 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(preview.groups.every((g) => !g.changed)).toBe(true);
     const auditBefore = (await auditRows(bintaro)).length;
     const settingsVersion = (await config.getStoreSettings(db, owner.merchantId, bintaro)).version;
-    const result = await duplicate.copyStoreConfig(db, owner, all, request([...COPY_GROUPS]), now);
+    const result = await duplicate.copyStoreConfig(db, owner, all, { ...request([...COPY_GROUPS]), fingerprint: preview.fingerprint }, now);
     expect(result.changed).toEqual([]);
     expect((await auditRows(bintaro)).length).toBe(auditBefore);
     expect((await config.getStoreSettings(db, owner.merchantId, bintaro)).version).toBe(settingsVersion);
   });
 
+  it("refuses a copy without a preview fingerprint", async () => {
+    await expect(duplicate.copyStoreConfig(db, owner, all, { ...request(["hours"], tebet, rspi), fingerprint: "" }, now)).rejects.toThrow(
+      /Lihat perubahan dulu/,
+    );
+    expect(await config.getStoreHours(db, rspi)).toEqual([]);
+  });
+
   it("copies only the groups asked for", async () => {
-    await duplicate.copyStoreConfig(db, owner, all, request(["hours"], tebet, rspi), now);
+    await copy(owner, all, request(["hours"], tebet, rspi));
     const rspiChannels = await config.getStoreChannels(db, rspi);
     expect(await config.getStoreHours(db, rspi)).toHaveLength(3);
     expect(rspiChannels.find((c) => c.channel === "dine_in")?.paymentTiming).toBe("pay_per_order");
@@ -340,26 +379,32 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
   });
 
   it("refuses a source from another merchant, the same store, and a store-limited staff member's other stores", async () => {
+    const withFake = (req: ReturnType<typeof request>) => ({ ...req, fingerprint: FAKE_FINGERPRINT });
     await expect(duplicate.previewStoreCopy(db, owner, all, request(["hours"], otherStore), now)).rejects.toThrow(/Toko sumber tidak ditemukan/);
-    await expect(duplicate.copyStoreConfig(db, owner, all, request(["hours"], otherStore), now)).rejects.toThrow(StoreCopyError);
-    await expect(duplicate.copyStoreConfig(db, other, all, request(["hours"], otherStore, bintaro), now)).rejects.toThrow(/tidak ditemukan/);
-    await expect(duplicate.copyStoreConfig(db, owner, all, request(["hours"], bintaro, bintaro), now)).rejects.toThrow(/toko lain/);
+    await expect(duplicate.copyStoreConfig(db, owner, all, withFake(request(["hours"], otherStore)), now)).rejects.toThrow(StoreCopyError);
+    await expect(duplicate.copyStoreConfig(db, other, all, withFake(request(["hours"], otherStore, bintaro)), now)).rejects.toThrow(/tidak ditemukan/);
+    await expect(duplicate.copyStoreConfig(db, owner, all, withFake(request(["hours"], bintaro, bintaro)), now)).rejects.toThrow(/toko lain/);
     // Limited staff manage Bintaro but not Tebet.
-    await expect(duplicate.copyStoreConfig(db, limited, all, request(["hours"], tebet, rspi), now)).rejects.toThrow(/Toko sumber tidak ditemukan/);
-    await expect(duplicate.copyStoreConfig(db, limited, all, request(["hours"], rspi, tebet), now)).rejects.toThrow(/tidak ditemukan/);
-    await expect(duplicate.copyStoreConfig(db, limited, all, request(["hours"], rspi, bintaro), now)).resolves.toBeTruthy();
+    await expect(duplicate.previewStoreCopy(db, limited, all, request(["hours"], tebet, rspi), now)).rejects.toThrow(/Toko sumber tidak ditemukan/);
+    await expect(duplicate.copyStoreConfig(db, limited, all, withFake(request(["hours"], tebet, rspi)), now)).rejects.toThrow(/Toko sumber tidak ditemukan/);
+    await expect(duplicate.copyStoreConfig(db, limited, all, withFake(request(["hours"], rspi, tebet)), now)).rejects.toThrow(/tidak ditemukan/);
+    await expect(copy(limited, all, request(["hours"], rspi, bintaro))).resolves.toBeTruthy();
   });
 
-  it("refuses a group whose permission the staff member lacks, before writing anything", async () => {
-    const onlyStore = (permission: string) => permission === "store.write";
+  it("refuses each group without each of its permissions, before writing anything", async () => {
     const auditBefore = (await auditRows(rspi)).length;
-    await expect(duplicate.copyStoreConfig(db, owner, onlyStore, request(["channels", "charges"], tebet, rspi), now)).rejects.toThrow(
-      /Pajak, biaya & pembulatan/,
-    );
-    await expect(duplicate.copyStoreConfig(db, owner, onlyStore, request(["payments"], tebet, rspi), now)).rejects.toThrow(/Metode bayar/);
-    await expect(duplicate.copyStoreConfig(db, owner, (p) => p !== "menu.availability", request(["prices"], tebet, rspi), now)).rejects.toThrow(
-      /Harga & ketersediaan menu/,
-    );
+    const cases = COPY_GROUPS.flatMap((g) => duplicate.COPY_GROUP_INFO[g].permissions.map((permission) => [g, permission] as const));
+    // menu.price and menu.availability are refused one at a time.
+    expect(cases.filter(([g]) => g === "prices").map(([, p]) => p)).toEqual(["menu.price", "menu.availability"]);
+    for (const [g, permission] of cases) {
+      const can = (p: string) => p !== permission;
+      const label = duplicate.COPY_GROUP_INFO[g].label.replace(/[&]/g, "\\&");
+      await expect(duplicate.previewStoreCopy(db, owner, can, request([g], tebet, rspi), now), `${g} ${permission}`).rejects.toThrow(new RegExp(label));
+      await expect(
+        duplicate.copyStoreConfig(db, owner, can, { ...request([g], tebet, rspi), fingerprint: FAKE_FINGERPRINT }, now),
+        `${g} ${permission}`,
+      ).rejects.toThrow(new RegExp(label));
+    }
     expect((await config.getStoreChannels(db, rspi)).find((c) => c.channel === "dine_in")?.paymentTiming).toBe("pay_per_order");
     expect((await auditRows(rspi)).length).toBe(auditBefore);
   });
@@ -373,6 +418,146 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect((await config.getStoreSettings(db, owner.merchantId, rspi)).overrides).toEqual({});
   });
 
+  it("names the target's own settings that the copy clears", async () => {
+    await config.saveStoreSettings(db, owner, rspi, { max_qty_per_item: 5 }, (await config.getStoreSettings(db, owner.merchantId, rspi)).version);
+    const preview = await duplicate.previewStoreCopy(db, owner, all, request(["settings"], tebet, rspi), now);
+    const settings = group(preview, "settings");
+    expect(settings.before).toContain("Jumlah maksimal per dish: 5");
+    expect(settings.after).toContain("Jumlah maksimal per dish: ikut semua toko (20) (dihapus dari toko ini)");
+    expect(settings.after).toContain("Batas waktu bayar: 45 menit");
+    await duplicate.copyStoreConfig(db, owner, all, { ...request(["settings"], tebet, rspi), fingerprint: preview.fingerprint }, now);
+    expect((await config.getStoreSettings(db, owner.merchantId, rspi)).overrides).not.toHaveProperty("max_qty_per_item");
+  });
+
+  it("shows a settings combination the copy would break in the preview and refuses the copy", async () => {
+    // Saved before a rule existed: Tebet no longer asks for a phone number but still sends receipts by WhatsApp.
+    await db.updateTable("store_settings").set({ require_phone: false }).where("store_id", "=", tebet).execute();
+    try {
+      const preview = await duplicate.previewStoreCopy(db, owner, all, request(["settings"], tebet, rspi), now);
+      expect(group(preview, "settings").problem).toMatch(/WhatsApp/);
+      await expect(
+        duplicate.copyStoreConfig(db, owner, all, { ...request(["settings"], tebet, rspi), fingerprint: preview.fingerprint }, now),
+      ).rejects.toThrow(/WhatsApp/);
+      expect((await config.getStoreSettings(db, owner.merchantId, rspi)).overrides).not.toHaveProperty("require_phone");
+    } finally {
+      await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", tebet).execute();
+    }
+  });
+
+  it("refuses menu rows that point at another merchant's menu instead of skipping them", async () => {
+    const foreign = await db.insertInto("categories").values({ merchant_id: other.merchantId, name: "Menu lain" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("menu_schedules").values({ category_id: foreign.id, store_id: tebet, day_of_week: 3, start_time: "08:00", end_time: "10:00" }).execute();
+    try {
+      await expect(duplicate.previewStoreCopy(db, owner, all, request(["menu"], tebet, rspi), now)).rejects.toThrow(/bukan milik merchant/);
+    } finally {
+      await db.deleteFrom("menu_schedules").where("category_id", "=", foreign.id).execute();
+    }
+  });
+
+  describe("a single money value that differs is named in the preview", () => {
+    let a: string;
+    let b: string;
+    let taxCategory: string;
+
+    beforeAll(async () => {
+      const input = (code: string, name: string) => config.parseStoreInput({ code, name, address: "", phone: "", timezone: "", isActive: true });
+      a = await config.createStore(db, owner, input("UJIA", "Uji A"));
+      b = await config.createStore(db, owner, input("UJIB", "Uji B"));
+      taxCategory = (
+        await db.insertInto("tax_categories").values({ merchant_id: owner.merchantId, code: "bebas", name: "Bebas pajak" }).returning("id").executeTakeFirstOrThrow()
+      ).id;
+    });
+
+    const preview = async (g: string) => {
+      const result = group(await duplicate.previewStoreCopy(db, owner, all, request([g], a, b), now), g);
+      expect(result.changed).toBe(true);
+      expect(result.after.join("\n")).not.toBe(result.before.join("\n"));
+      return result;
+    };
+
+    const setCharge = async (store: string, over: Record<string, unknown> = {}) => {
+      await db.deleteFrom("charge_rules").where("store_id", "=", store).execute();
+      await db
+        .insertInto("charge_rules")
+        .values({
+          merchant_id: owner.merchantId,
+          store_id: store,
+          type: "service",
+          code: "service",
+          name: "Service",
+          sequence: 20,
+          base: "subtotal",
+          rate: "5",
+          rounding: "round",
+          ...over,
+        })
+        .execute();
+    };
+
+    it.each([
+      ["rounding", { rounding: "ceil" }, "pembulatan ke atas"],
+      ["base", { base: "after_discount" }, "dari subtotal setelah diskon"],
+      ["sequence", { sequence: 30 }, "urutan 30"],
+      ["inclusive", { type: "tax", is_inclusive: true }, "5% termasuk harga"],
+      ["fixed amount", { rate: null, fixed_amount: 2500 }, "Rp2.500"],
+    ])("charges: %s", async (_name, over, text) => {
+      await setCharge(b);
+      await setCharge(a, over);
+      expect((await preview("charges")).after.join("\n")).toContain(text);
+    });
+
+    it("charges: tax-exempt categories by name", async () => {
+      await setCharge(b);
+      await setCharge(a, { exempt_tax_category_ids: [taxCategory] });
+      expect((await preview("charges")).after.join("\n")).toContain("bebas untuk Bebas pajak");
+    });
+
+    it("payments: sources", async () => {
+      const qris = await db
+        .selectFrom("merchant_payment_methods")
+        .select("id")
+        .where("merchant_id", "=", owner.merchantId)
+        .where("payment_method_code", "=", "qris")
+        .executeTakeFirstOrThrow();
+      for (const [store, sources] of [[b, null], [a, ["kiosk"]]] as const) {
+        await db.deleteFrom("store_payment_methods").where("store_id", "=", store).execute();
+        await db.insertInto("store_payment_methods").values({ store_id: store, merchant_payment_method_id: qris.id, sources: sources ? [...sources] : null }).execute();
+      }
+      const result = await preview("payments");
+      expect(result.before).toContain("QRIS: aktif, semua channel, urutan 1");
+      expect(result.after).toContain("QRIS: aktif, semua channel, hanya kiosk, urutan 1");
+    });
+
+    const setPrices = async (store: string, price: number, available: boolean, delta: number) => {
+      await db.deleteFrom("store_dish_prices").where("store_id", "=", store).execute();
+      await db.deleteFrom("option_price_overrides").where("store_id", "=", store).execute();
+      await db.insertInto("store_dish_prices").values({ store_id: store, dish_id: kopi, channel: "dine_in", price, is_available: available }).execute();
+      await db.insertInto("option_price_overrides").values({ option_id: optionId, store_id: store, channel: "takeaway", price_delta: delta }).execute();
+    };
+
+    it("prices: one dish price", async () => {
+      await setPrices(b, 30000, true, 7000);
+      await setPrices(a, 31000, true, 7000);
+      const result = await preview("prices");
+      expect(result.before).toEqual(["Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia", "1 lainnya tetap sama"]);
+      expect(result.after).toEqual(["Kopi Susu Nostro (makan di tempat): Rp31.000, tersedia", "1 lainnya tetap sama"]);
+    });
+
+    it("prices: availability", async () => {
+      await setPrices(b, 30000, true, 7000);
+      await setPrices(a, 30000, false, 7000);
+      expect((await preview("prices")).after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tidak tersedia");
+    });
+
+    it("prices: one option price", async () => {
+      await setPrices(b, 30000, true, 7000);
+      await setPrices(a, 30000, true, 8000);
+      const result = await preview("prices");
+      expect(result.before).toContain("Kopi Susu Nostro – Extra shot (bawa pulang): +Rp7.000");
+      expect(result.after).toContain("Kopi Susu Nostro – Extra shot (bawa pulang): +Rp8.000");
+    });
+  });
+
   it("rolls the whole copy back when the copied payment methods leave a paid-first channel without an online method", async () => {
     // Tebet takes only cash at the counter; RSPI still has takeaway paid per order.
     await payments.saveStoreMethods(db, owner, tebet, null);
@@ -380,17 +565,17 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     await payments.saveStoreMethods(db, owner, tebet, [{ code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null }]);
     await config.saveStoreHours(db, owner, tebet, [{ day: 2, open: "10:00", close: "20:00" }]);
     const hoursBefore = await config.getStoreHours(db, rspi);
+    const channelsBefore = await config.getStoreChannels(db, rspi);
     const auditBefore = (await auditRows(rspi)).length;
 
-    await expect(duplicate.copyStoreConfig(db, owner, all, request(["hours", "payments"], tebet, rspi), now)).rejects.toThrow(
-      /Nostro RSPI: .*dibayar tiap pesan/,
-    );
+    await expect(copy(owner, all, request(["hours", "payments"], tebet, rspi))).rejects.toThrow(/Nostro RSPI: .*dibayar tiap pesan/);
     expect(await config.getStoreHours(db, rspi)).toEqual(hoursBefore);
+    expect(await config.getStoreChannels(db, rspi)).toEqual(channelsBefore);
     expect(await payments.getStoreMethods(db, owner.merchantId, rspi)).toBeNull();
     expect((await auditRows(rspi)).length).toBe(auditBefore);
 
     // With the channels copied too, takeaway is paid at the counter and the copy goes through.
-    const result = await duplicate.copyStoreConfig(db, owner, all, request(["hours", "channels", "payments"], tebet, rspi), now);
+    const result = await copy(owner, all, request(["hours", "channels", "payments"], tebet, rspi));
     expect(result.changed).toEqual(["hours", "channels", "payments"]);
     expect(await config.getStoreHours(db, rspi)).toEqual([{ day: 2, open: "10:00", close: "20:00" }]);
   });
