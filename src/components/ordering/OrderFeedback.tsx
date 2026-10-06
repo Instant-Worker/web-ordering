@@ -121,7 +121,10 @@ export function OrderFeedback({ orderId }: { orderId: string }) {
                 value={comment}
                 maxLength={COMMENT_MAX}
                 rows={3}
-                onChange={(event) => setComment(event.target.value)}
+                onChange={(event) => {
+                  setComment(event.target.value);
+                  setError(null);
+                }}
                 aria-describedby={`${id}-left`}
               />
               <small id={`${id}-left`}>{text.charsLeft(COMMENT_MAX - comment.length)}</small>
@@ -157,7 +160,10 @@ export function OrderFeedback({ orderId }: { orderId: string }) {
                       autoComplete={contactChoice === "whatsapp" ? "tel" : "email"}
                       maxLength={contactChoice === "whatsapp" ? 20 : 254}
                       value={contactValue}
-                      onChange={(event) => setContactValue(event.target.value)}
+                      onChange={(event) => {
+                        setContactValue(event.target.value);
+                        setError(null);
+                      }}
                       aria-describedby={`${id}-contact-hint`}
                     />
                     <small id={`${id}-contact-hint`}>{text.contactHint}</small>
