@@ -662,14 +662,18 @@ export interface DiningTables {
 
 export interface Dishes {
   base_price: Generated<Int8>;
+  counter_color: string | null;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   description: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  is_open_price: Generated<boolean>;
   kind: Generated<string>;
   merchant_id: string;
   name: string;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   plu: string | null;
   sku: string | null;
   tax_category_id: string | null;
