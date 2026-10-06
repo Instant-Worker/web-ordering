@@ -47,3 +47,4 @@ Migration 0029 is additive (two nullable columns with checks); the previous app 
 - Rules: no money or payment path changes; placement only adds a field to an existing refusal. The message is merchant text, shown as written and never translated.
 - Risk: touches `db/migrations` and `src/server/order/place.ts` (one detail field); migration is additive and tested by the migration suite.
 - Change from first draft: reusing `store_closures.reason` as the guest message was rejected, since existing reasons were written for staff only.
+- Departure while building: units 2 and 3 share one server commit, because `tests/store-closures.test.ts` covers the guest payload and the list against the same fixture; the Studio screens are their own commit. The Counter test (`tests/counter-api.test.ts`) was broken on purpose once (clearing removed) and failed, then passed with it.
