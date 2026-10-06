@@ -9,7 +9,7 @@ import type { CartLine, MenuItem, MenuSnapshot, PlacedOrderItem } from "@/types/
  */
 
 export function pickLocalized(canonical: string, english: string | null | undefined, locale: Locale): string {
-  return locale === "en" && english ? english : canonical;
+  return locale === "en" && english?.trim() ? english : canonical;
 }
 
 function localizeItem(item: MenuItem): MenuItem {
@@ -17,7 +17,7 @@ function localizeItem(item: MenuItem): MenuItem {
   return {
     ...item,
     name,
-    description: item.descriptionEn || item.description,
+    description: item.descriptionEn?.trim() ? item.descriptionEn : item.description,
     // A photo without its own alt text is described by the dish name, which follows the language.
     imageAlt: item.imageAlt === item.name ? name : item.imageAlt,
     modifierGroups: item.modifierGroups.map((group) => ({

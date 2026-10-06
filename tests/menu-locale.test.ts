@@ -84,6 +84,7 @@ describe("pickLocalized", () => {
     expect(pickLocalized("Besar", "Large", "en")).toBe("Large");
     expect(pickLocalized("Sedang", undefined, "en")).toBe("Sedang");
     expect(pickLocalized("Sedang", null, "en")).toBe("Sedang");
+    expect(pickLocalized("Sedang", "   ", "en")).toBe("Sedang");
     expect(pickLocalized("Besar", "Large", "id")).toBe("Besar");
   });
 });
