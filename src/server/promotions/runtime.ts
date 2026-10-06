@@ -27,7 +27,8 @@ const ymd = (date: Date | string | null) => {
 /** The merchant's promotions with their stores and target dishes and categories. `activeOnly` for pricing. */
 export async function loadPromotionRules(db: Db, merchantId: string, options: { activeOnly: boolean; ids?: readonly string[] }): Promise<PromotionRule[]> {
   if (options.ids && !options.ids.length) return [];
-  let query = db.selectFrom("promotions").selectAll().where("merchant_id", "=", merchantId);
+  // Newest first, the order Studio lists them in.
+  let query = db.selectFrom("promotions").selectAll().where("merchant_id", "=", merchantId).orderBy("created_at", "desc").orderBy("name");
   if (options.activeOnly) query = query.where("is_active", "=", true);
   if (options.ids) query = query.where("id", "in", [...options.ids]);
   const rows = await query.execute();

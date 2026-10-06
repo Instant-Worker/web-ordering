@@ -4232,3 +4232,135 @@ details[open] > :not(summary) {
 .studio-invite-next {
   margin: 10px 0 0;
 }
+
+/* ---------------------------------------------------------------- promotions */
+
+.studio-promo-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.studio-promo-filter-chip {
+  text-decoration: none;
+  transition: background var(--studio-fast) var(--ease-standard);
+}
+
+.studio-promo-filter-chip:hover {
+  background: var(--studio-primary-soft);
+}
+
+.studio-promo-filter-chip:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-promo-list {
+  margin-top: 14px;
+}
+
+.studio-promo-list > li[data-inactive="true"] {
+  background: var(--studio-sunken);
+}
+
+.studio-promo-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.studio-promo-row p {
+  margin: 0 0 4px;
+}
+
+.studio-promo-title {
+  font-size: 1.02rem;
+}
+
+.studio-promo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-promo-usage {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 16px;
+  margin: 0;
+  align-self: start;
+}
+
+.studio-promo-usage dt {
+  color: var(--studio-muted);
+  font-size: 0.8rem;
+}
+
+.studio-promo-usage dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-promo-actions {
+  flex: 1 1 100%;
+}
+
+.studio-promo-form {
+  gap: 20px;
+  margin-top: 0;
+}
+
+.studio-promo-block {
+  display: grid;
+  gap: 12px;
+}
+
+.studio-promo-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+}
+
+.studio-promo-example {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-accent-soft);
+  color: #7a4510;
+  font-size: 0.9rem;
+}
+
+.studio-promo-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.studio-promo-picker ul {
+  max-height: 280px;
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  overflow-y: auto;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  list-style: none;
+}
+
+.studio-promo-filter {
+  display: grid;
+  gap: 6px;
+}
+
+.studio-promo-filter input {
+  margin: 0;
+}
+
+.studio-promo-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
