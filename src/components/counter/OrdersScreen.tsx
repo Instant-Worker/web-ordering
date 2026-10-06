@@ -42,6 +42,20 @@ export function optionNames(options: readonly OrderItemView[]): string[] {
   return options.flatMap((o) => [o.qty > 1 ? `${o.qty}× ${o.name}` : o.name, ...optionNames(o.options)]);
 }
 
+/** The typed price of an open-price line and its range; a synced offline price outside it is flagged. */
+export function OpenPriceNote({ item, range }: { item: OrderItemView; range: { min: number; max: number } }) {
+  const bounds = `${rupiah(range.min)}–${rupiah(range.max)}`;
+  return item.outsideOpenPrice ? (
+    <span className="c-price-flag">
+      Harga {rupiah(item.unitPrice)} di luar batas {bounds} (pesanan offline). Cek dengan manajer.
+    </span>
+  ) : (
+    <span>
+      Harga terbuka {rupiah(item.unitPrice)}, batas {bounds}
+    </span>
+  );
+}
+
 export function StatusTag({ map, value }: { map: Record<string, { label: string; tone: string }>; value: string }) {
   const entry = map[value] ?? { label: value, tone: "" };
   return <span className={`c-status${entry.tone ? ` c-status-${entry.tone}` : ""}`}>{entry.label}</span>;
@@ -241,6 +255,7 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
                   </strong>
                   {item.options.length ? <span>{optionNames(item.options).join(", ")}</span> : null}
                   {item.note ? <span>“{item.note}”</span> : null}
+                  {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
                   {item.voided ? <span>Dibatalkan</span> : null}
                 </span>
                 <span className="c-row-side">{rupiah(item.lineTotal)}</span>

@@ -158,6 +158,10 @@ export interface OrderItemView {
   voided: boolean;
   kitchenStatus: string | null;
   note: string | null;
+  unitPrice: number;
+  /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
+  openPrice: { min: number; max: number } | null;
+  outsideOpenPrice: boolean;
   options: OrderItemView[];
 }
 

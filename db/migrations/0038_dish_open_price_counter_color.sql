@@ -27,3 +27,14 @@ INSERT INTO permissions (code, module, description) VALUES
 INSERT INTO role_permissions (role_id, permission_code)
 SELECT role_id, 'order.open_price' FROM role_permissions WHERE permission_code = 'order.discount'
 ON CONFLICT DO NOTHING;
+
+-- The range an open-price line was sold within, kept on the order line (null on every other line).
+-- Online the price is always inside it. An offline sale already happened at the device's price, so
+-- a price outside the range is kept as charged, and this snapshot is what flags it for the manager.
+ALTER TABLE order_items
+  ADD COLUMN open_price_min bigint,
+  ADD COLUMN open_price_max bigint,
+  ADD CONSTRAINT order_items_open_price_ck CHECK (
+    (open_price_min IS NULL AND open_price_max IS NULL)
+    OR (open_price_min >= 0 AND open_price_max >= open_price_min)
+  );

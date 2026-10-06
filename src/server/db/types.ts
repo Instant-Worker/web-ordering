@@ -1030,6 +1030,8 @@ export interface OrderItems {
   line_total: Int8;
   name_snapshot: string;
   note: string | null;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   order_id: string;
   parent_order_item_id: string | null;
   plu_snapshot: string | null;

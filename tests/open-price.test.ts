@@ -2,13 +2,16 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { buttonColors, formatRatio } from "@/lib/counter/button-color";
+import { OpenPriceNote } from "@/components/counter/OrdersScreen";
 import { cartTotals, indexMenu, lineTotal, openPriceProblem, orderItems, sameLine, type CartLine } from "@/lib/counter/cart";
-import type { Snapshot, SnapshotDish } from "@/lib/counter/types";
+import type { OrderItemView, Snapshot, SnapshotDish } from "@/lib/counter/types";
 import type { PrintDocument } from "@/lib/printing/documents";
 import { layoutDocument, renderText } from "@/lib/printing/layout";
 import { registerCounterDevice, type CounterActor } from "@/server/counter/auth";
@@ -34,7 +37,8 @@ import { emptyMappings } from "@/server/pos/types";
 /*
  * Open-price dishes and button colours on Servana Counter (#124): the Studio rules, the cart maths the
  * cashier sees, and against PostgreSQL the whole path of a typed price: Counter's order line, totals,
- * receipt and ESB push, the permission and range checks, and Servana Order leaving the dish out.
+ * receipt and ESB push, the permission and range checks, a synced offline price outside the range
+ * (kept and flagged), and Servana Order leaving the dish out.
  */
 
 describe("open price range in Studio", () => {
@@ -347,6 +351,50 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     } finally {
       await saveDishCounterSettings(db, owner, kue, { openPrice: { min: 5000, max: 50000 }, counterColor: "#b44e2b" }, price);
     }
+  });
+
+  it("keeps a synced offline price outside the range as charged, and flags it for the manager", async () => {
+    const at = new Date(NOON.getTime() - 60 * 60_000);
+    const outside = randomUUID();
+    const inside = randomUUID();
+    // 60.000 + 12.000 = 72.000; PB1 10% 7.200; total 79.200, as the device charged it.
+    const order = await db.transaction().execute((trx) =>
+      createOrder(
+        { ...ctx(trx, CASHIER), offline: true, at },
+        {
+          id: randomUUID(),
+          channel: "takeaway",
+          items: [
+            { id: outside, dishId: kue, qty: 1, unitPrice: 60_000 },
+            { id: inside, dishId: kue, qty: 1, unitPrice: 12_000 },
+          ],
+          offline: { orderSeq: 41, charges: [], roundingAmount: 0, grandTotal: 79_200 },
+        },
+      ),
+    );
+    expect(order).toMatchObject({ orderNo: "POS-41-0041", subtotal: 72_000, chargeTotal: 7_200, grandTotal: 79_200, offline: true });
+    const flagged = order.items.find((i) => i.id === outside);
+    const kept = order.items.find((i) => i.id === inside);
+    expect(flagged).toMatchObject({ unitPrice: 60_000, lineTotal: 60_000, openPrice: { min: 5000, max: 50000 }, outsideOpenPrice: true });
+    expect(kept).toMatchObject({ unitPrice: 12_000, openPrice: { min: 5000, max: 50000 }, outsideOpenPrice: false });
+    const stored = await db.selectFrom("order_items").select(["unit_price", "open_price_min", "open_price_max"]).where("id", "=", outside).executeTakeFirstOrThrow();
+    expect(stored).toEqual({ unit_price: "60000", open_price_min: "5000", open_price_max: "50000" });
+
+    const audits = await db.selectFrom("settings_audit_log").selectAll().where("table_name", "=", "orders").execute();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ merchant_id: MERCHANT, store_id: STORE, device_id: deviceId, record_id: order.id, changed_via: "system", changed_by: membershipId, old_value: null });
+    expect(audits[0].new_value).toEqual({
+      reason: "open_price_out_of_range",
+      orderNo: "POS-41-0041",
+      lines: [{ itemId: outside, dishId: kue, name: "Kue titipan", unitPrice: 60_000, min: 5000, max: 50000 }],
+    });
+
+    // The order screen on Counter marks the line, with the price and the range.
+    const note = (item: typeof flagged) => renderToStaticMarkup(createElement(OpenPriceNote, { item: item as OrderItemView, range: item!.openPrice! }));
+    expect(note(flagged)).toBe('<span class="c-price-flag">Harga Rp 60.000 di luar batas Rp 5.000–Rp 50.000 (pesanan offline). Cek dengan manajer.</span>');
+    expect(note(kept)).toBe("<span>Harga terbuka Rp 12.000, batas Rp 5.000–Rp 50.000</span>");
+    const css = await readFile(path.join(process.cwd(), "src/app/counter/counter.css"), "utf8");
+    expect(css).toMatch(/\.c-row-main \.c-price-flag \{[^}]*background: var\(--c-warn-bg\);[^}]*color: var\(--c-warn\);/);
   });
 
   it("leaves the dish off Servana Order's menu and refuses it from the guest API", async () => {
