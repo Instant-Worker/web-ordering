@@ -36,6 +36,6 @@ resolve_build_args() { # resolve_build_args <required keys> [optional keys]; app
   fi
 }
 
-build_arg_names() { # the keys in BUILD_ARGS, never their values (they include the Sentry token)
-  printf '%s\n' "${BUILD_ARGS[@]}" | sed -n 's|^\([A-Z0-9_]*\)=.*|\1|p' | tr '\n' ' '
+build_arg_names() { # the keys in BUILD_ARGS for this script's log, never their values (they include the Sentry token)
+  printf '%s\n' "${BUILD_ARGS[@]}" | sed -n 's|^\([A-Za-z0-9_]*\)=.*|\1|p' | tr '\n' ' '
 }

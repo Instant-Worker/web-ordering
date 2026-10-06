@@ -12,7 +12,7 @@ writeFileSync(
   `#!/usr/bin/env bash
 case "$1" in
   ps) [ -n "$NO_CONTAINER" ] || echo c0ffee ;;
-  inspect) printf '%s\\n' "$CONTAINER_ENV" ;;
+  inspect) [ "$2" = c0ffee ] && printf '%s\\n' "$CONTAINER_ENV" ;;
 esac
 `,
 );
@@ -33,7 +33,7 @@ echo "names: $(build_arg_names)"`;
 }
 
 describe("deploy build arguments", () => {
-  it("passes the optional token only when the container has it, and logs key names only", () => {
+  it("passes the optional token only when the container has it, and the script's log names keys only", () => {
     const without = resolve("A,B", "SENTRY_AUTH_TOKEN", ["A=1", "B=2"]);
     expect(without.status).toBe(0);
     expect(without.lines).toEqual(["--build-arg", "A=1", "--build-arg", "B=2", "names: A B"]);
@@ -42,8 +42,7 @@ describe("deploy build arguments", () => {
     const withToken = resolve("A,B", "SENTRY_AUTH_TOKEN", ["A=1", "B=2", `SENTRY_AUTH_TOKEN=${token}`, "SENTRY_AUTH_TOKEN_OLD=z"]);
     expect(withToken.status).toBe(0);
     // A space or a glob in the value stays inside one argument.
-    expect(withToken.lines.slice(0, 6)).toEqual(["--build-arg", "A=1", "--build-arg", "B=2", "--build-arg", `SENTRY_AUTH_TOKEN=${token}`]);
-    expect(withToken.lines.at(-1)).toBe("names: A B SENTRY_AUTH_TOKEN");
+    expect(withToken.lines).toEqual(["--build-arg", "A=1", "--build-arg", "B=2", "--build-arg", `SENTRY_AUTH_TOKEN=${token}`, "names: A B SENTRY_AUTH_TOKEN"]);
     expect(withToken.lines.at(-1)).not.toContain("sntrys");
   });
 
@@ -53,6 +52,8 @@ describe("deploy build arguments", () => {
     expect(missing.stderr).toContain("the running container has no value for: B");
 
     expect(resolve("A", "", ["A=1"]).status).toBe(0);
+    // A custom lowercase key is still named in the log.
+    expect(resolve("a_lower,Upper", "", ["a_lower=1", "Upper=2"]).lines.at(-1)).toBe("names: a_lower Upper");
   });
 
   it("fails when there is no running container to read from", () => {

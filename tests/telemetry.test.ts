@@ -216,6 +216,8 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
       Object.assign(new Error("Unprocessable"), { statusCode: 422 }),
       // Sentry answered and refused the bundle; the SDK reports it as a 500 it never received.
       apiError("Artifact bundle assembly failed", 500, "Unknown error"),
+      // A number elsewhere in the message is not a status.
+      new Error("Unexpected page in artifacts?cursor=2: 500 entries"),
       // An answer the SDK could not read is not an outage, even with status 0.
       apiError("Failed to list organizations: unexpected response format", 0),
       // Not an outage either: the SDK's own fail-hard cases stay fatal with a handler installed.
@@ -235,6 +237,10 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
       // A port after a colon is not a status.
       new Error("connect ECONNREFUSED o1.ingest.de.sentry.io:443"),
       new Error("getaddrinfo EAI_AGAIN sentry.io:443"),
+      new Error("connect ENETUNREACH 2a05:d014::1:443"),
+      Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      // A wrapper that stamps a 4xx on a no-answer error does not turn it into a refusal.
+      Object.assign(new Error("Failed to create release: Network error"), { status: 401 }),
       apiError("Bad Gateway", 502),
       Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
       apiError("Artifact bundle assembly timed out", 408),

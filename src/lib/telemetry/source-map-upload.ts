@@ -18,7 +18,7 @@
  */
 
 const NETWORK_FAILURE =
-  /network error|cannot connect to sentry|tls certificate error|fetch failed|socket hang up|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EHOSTUNREACH/i;
+  /network error|cannot connect to sentry|tls certificate error|fetch failed|socket hang up|connect timeout|headers timeout|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|ENETDOWN|EPIPE|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|UND_ERR_SOCKET/i;
 const REFUSED_ASSEMBLY = /assembly failed/i;
 
 function statusOf(err: { status?: unknown; statusCode?: unknown; message?: unknown }): number | undefined {
@@ -27,9 +27,10 @@ function statusOf(err: { status?: unknown; statusCode?: unknown; message?: unkno
     // 0 means no HTTP answer came back; the message says why.
     if (typeof code === "number" && Number.isInteger(code) && code > 0) return code;
   }
-  // A SentryError carries the status only in its text: "Failed to create release: 401 Unauthorized".
-  // A space must follow the colon, so the port in "sentry.io:443" is never read as one.
-  const match = typeof err.message === "string" ? /:\s+([1-5]\d\d)\b/.exec(err.message) : null;
+  // A SentryError carries the status only in its text: "Failed to create release: 401 Unauthorized",
+  // "Chunk upload failed: 503 ". Only a number right after "...failed...:" is read, so the port in
+  // "sentry.io:443" or a number elsewhere in the message is never taken for one.
+  const match = typeof err.message === "string" ? /\bfailed\b[^:]*:\s+([1-5]\d\d)\b/i.exec(err.message) : null;
   return match ? Number(match[1]) : undefined;
 }
 
@@ -39,9 +40,10 @@ export function isTransientSentryError(err: unknown): boolean {
   const fields = err as { status?: unknown; statusCode?: unknown; message?: unknown };
   const message = typeof fields.message === "string" ? fields.message : "";
   if (REFUSED_ASSEMBLY.test(message)) return false;
+  // No answer came back, whatever status a wrapper stamped on the error.
+  if (NETWORK_FAILURE.test(message)) return true;
   const code = statusOf(fields);
-  if (code !== undefined) return code === 408 || code === 429 || code >= 500;
-  return NETWORK_FAILURE.test(message);
+  return code === 408 || code === 429 || (code !== undefined && code >= 500);
 }
 
 /** The build plugin's errorHandler: warn on a Sentry outage, throw on anything else. */
