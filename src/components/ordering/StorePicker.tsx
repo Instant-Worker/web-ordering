@@ -17,12 +17,21 @@ type Status = "idle" | "locating" | "sorted" | "denied";
  * the page sort them from the nearest; location is asked for only when they tap, and the list works
  * without it.
  */
-export function StorePicker({ stores, currentCode }: { stores: GuestStore[]; currentCode: string | null }) {
+export function StorePicker({
+  stores,
+  currentCode,
+  look,
+}: {
+  stores: GuestStore[];
+  currentCode: string | null;
+  /** One brand's stores, under that brand's name and mark rather than the page's (ADR-049). */
+  look?: { name: string; markUrl: string | null };
+}) {
   const { tenant, copy, locale } = useOrder();
   const text = copy.storePicker;
   const [list, setList] = useState<Located[]>(() => stores.map((store) => ({ ...store, km: null })));
   const [status, setStatus] = useState<Status>("idle");
-  const markUrl = tenant.brand?.markUrl ?? tenant.brand?.logoUrl ?? null;
+  const markUrl = look ? look.markUrl : (tenant.brand?.markUrl ?? tenant.brand?.logoUrl ?? null);
   const canLocate = stores.some((store) => store.lat !== null && store.lng !== null);
 
   const locate = () => {
@@ -45,7 +54,7 @@ export function StorePicker({ stores, currentCode }: { stores: GuestStore[]; cur
     <section className="store-picker" aria-labelledby="store-picker-title">
       <BackLink />
       <header className="store-picker__header">
-        <TenantMark name={tenant.name} imageUrl={markUrl} fixture={!tenant.brand} compact />
+        <TenantMark name={look?.name ?? tenant.name} imageUrl={markUrl} fixture={!tenant.brand} compact />
         <LanguageToggle />
       </header>
       <h1 id="store-picker-title" className="store-picker__title">

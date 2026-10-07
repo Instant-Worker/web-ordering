@@ -10,7 +10,12 @@ export type RateKind =
   | "guest_order_ip"
   | "guest_order_store"
   | "guest_quote_ip"
+  | "loyalty_ip"
+  | "otp_send_phone"
+  | "otp_send_ip"
+  | "otp_verify_ip"
   | "payment_check_ip"
+  | "guest_feedback_ip"
   | "payment_notification_ip"
   | "payment_notification_order";
 
@@ -40,6 +45,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // The status page asks every few seconds while a guest pays; a cafe of guests paying at once stays
   // well under this. The gateway itself is asked at most once per payment per few seconds.
   if (kind === "payment_check_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // A guest rates an order once, so this only stops one address flooding the form; a cafe whose
+  // guests share its Wi-Fi still rates every order of a busy hour.
+  if (kind === "guest_feedback_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Midtrans notifications are limited per payment (the order_id in the body): a payment gets a few
   // status changes and resends, so one merchant's rush or one forged payment cannot delay another's.
   if (kind === "payment_notification_order") return { limit: 30, windowMs: 60 * 1000 };
@@ -51,6 +59,14 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above
   // a busy lunch rush.
   if (kind === "guest_order_store") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
+  if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
+  // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15
+  // minutes (subject: merchant and number) and one address 20.
+  if (kind === "otp_send_phone") return { limit: 3, windowMs: 15 * 60 * 1000 };
+  if (kind === "otp_send_ip") return { limit: 20, windowMs: 15 * 60 * 1000 };
+  // Each code also stops after 5 wrong tries; this stops one address from trying many numbers' codes.
+  if (kind === "otp_verify_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 
