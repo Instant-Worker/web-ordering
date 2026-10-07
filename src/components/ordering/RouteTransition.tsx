@@ -27,10 +27,28 @@ export function useMotionRouter() {
   return { push, back };
 }
 
+/**
+ * The curtain's drawing: the brand's mark, or the first letter of its name. A page that shows another
+ * brand than the layout's (one brand's store list, ADR-049) renders its own with `scope="page"` inside
+ * that brand's variables; the layout's curtain then steps aside (globals.css), so the mark is right
+ * from the server-rendered first frame.
+ */
+export function RouteCurtain({ name, markUrl, scope }: { name: string; markUrl: string | null; scope?: "page" }) {
+  const initial = name.trim().charAt(0).toUpperCase() || "S";
+  return (
+    <span className="route-curtain" data-scope={scope} aria-hidden="true">
+      <span className="route-curtain__rule" />
+      <span className="route-curtain__mark">
+        {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}
+        {markUrl ? <img src={markUrl} alt="" /> : initial}
+      </span>
+    </span>
+  );
+}
+
 export function RouteTransition() {
   const pathname = usePathname();
   const { tenant } = useOrder();
-  const initial = (tenant.shortName || tenant.name).trim().charAt(0).toUpperCase() || "S";
   const markUrl = tenant.brand?.markUrl ?? tenant.brand?.logoUrl ?? null;
 
   useEffect(() => {
@@ -42,13 +60,5 @@ export function RouteTransition() {
     return () => window.clearTimeout(timeout);
   }, [pathname]);
 
-  return (
-    <span className="route-curtain" aria-hidden="true">
-      <span className="route-curtain__rule" />
-      <span className="route-curtain__mark">
-        {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}
-        {markUrl ? <img src={markUrl} alt="" /> : initial}
-      </span>
-    </span>
-  );
+  return <RouteCurtain name={tenant.shortName || tenant.name} markUrl={markUrl} />;
 }

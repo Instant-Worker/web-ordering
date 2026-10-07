@@ -95,7 +95,18 @@ function ColorField({
  * The brand form with a live preview of the guest menu and a receipt. The preview runs the same palette
  * function as the server, so what staff see here is what guests get.
  */
-export function BrandForm({ action, initial, disabled }: { action: Action; initial: BrandFormValues; disabled?: boolean }) {
+export function BrandForm({
+  action,
+  initial,
+  disabled,
+  brandId = null,
+}: {
+  action: Action;
+  initial: BrandFormValues;
+  disabled?: boolean;
+  /** Null for the main brand, whose name may follow the merchant's; another brand needs its own (ADR-049). */
+  brandId?: string | null;
+}) {
   const [values, setValues] = useState(initial);
   const set = <K extends keyof BrandFormValues>(key: K, value: BrandFormValues[K]) => setValues((current) => ({ ...current, [key]: value }));
   const palette = useMemo(
@@ -106,7 +117,7 @@ export function BrandForm({ action, initial, disabled }: { action: Action; initi
     ...brandCssVars(palette),
     "--preview-font": `var(${DISPLAY_FONTS[values.displayFont].cssVar})`,
   } as CSSProperties;
-  const name = values.brandName.trim() || values.merchantName;
+  const name = values.brandName.trim() || (brandId ? "" : values.merchantName);
   const salutation = values.guestSalutation.trim();
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
   const accentOnWhite = contrast(palette.accent, "#ffffff");
@@ -115,6 +126,7 @@ export function BrandForm({ action, initial, disabled }: { action: Action; initi
     <div className="studio-brand-layout">
       <ActionForm action={action} className="admin-form studio-brand-form" aria-label="Brand">
         <input type="hidden" name="version" value={initial.version} />
+        <input type="hidden" name="brandId" value={brandId ?? ""} />
 
         <fieldset className="studio-brand-group">
           <legend>
@@ -126,11 +138,14 @@ export function BrandForm({ action, initial, disabled }: { action: Action; initi
               name="brandName"
               value={values.brandName}
               maxLength={60}
-              placeholder={values.merchantName}
+              placeholder={brandId ? undefined : values.merchantName}
+              required={brandId !== null}
               onChange={(event) => set("brandName", event.target.value)}
               disabled={disabled}
             />
-            <small>Kosongkan untuk memakai nama merchant, {values.merchantName}.</small>
+            <small>
+              {brandId ? "Nama ini yang dilihat tamu saat memilih brand." : `Kosongkan untuk memakai nama merchant, ${values.merchantName}.`}
+            </small>
           </label>
           <label>
             Tagline

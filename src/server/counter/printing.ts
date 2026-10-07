@@ -8,7 +8,7 @@ import { CounterError, notFound } from "./errors";
 import { getOrder, type OrderItemView, type OrderView } from "./orders";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
-import { getBrand } from "@/server/brand/read";
+import { getStoreBrand } from "@/server/brand/read";
 import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
 import { loadPrintSettings } from "@/server/printing/settings";
 
@@ -243,7 +243,7 @@ async function header(ctx: CounterContext) {
     .select(["m.name as merchant", "s.name as store", "s.address", "s.phone", sql<string | null>`coalesce(ss.receipt_footer, ms.receipt_footer)`.as("footer")])
     .where("s.id", "=", ctx.device.storeId)
     .executeTakeFirstOrThrow();
-  const brand = await getBrand(ctx.db, ctx.device.merchantId);
+  const brand = await getStoreBrand(ctx.db, ctx.device.merchantId, ctx.device.storeId);
   return {
     merchantName: brand?.name ?? row.merchant,
     storeName: row.store,
