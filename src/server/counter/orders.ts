@@ -1,5 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
@@ -732,6 +733,17 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   requirePermission(ctx.actor, "order.discount");
   const order = await lockOrder(ctx, input.orderId);
   await assertChangeable(ctx, order);
+  // A member's voucher is held or spent in CRM for this order (ADR-035); removing only the discount
+  // here would leave the voucher used without its discount.
+  const discount = await ctx.db
+    .selectFrom("order_discounts")
+    .select(["id", "crm_voucher_redemption_id"])
+    .where("id", "=", input.discountId)
+    .where("order_id", "=", order.id)
+    .executeTakeFirst();
+  if (discount?.crm_voucher_redemption_id) {
+    throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
+  }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
@@ -778,6 +790,8 @@ export async function setOrderStatus(ctx: CounterContext, orderId: string, from:
       .insertInto("order_status_history")
       .values({ order_id: orderId, from_status: from, to_status: to, actor_type: "staff", actor_id: ctx.actor.membershipId, note, created_at: ctx.at })
       .execute();
+    // A voucher or points still held for the order (one paid online first) are given back with it (ADR-035).
+    if (to === "cancelled") await releaseOrderLoyalty(ctx.db, ctx.device.merchantId, orderId, ctx.at);
   }
 }
 

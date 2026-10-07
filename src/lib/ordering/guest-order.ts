@@ -48,10 +48,10 @@ async function post<T>(url: string, body: unknown, pick: (json: Record<string, u
   return { ok: true, value: pick(json) };
 }
 
-export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[]) {
+export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[], voucherCode: string | null = null) {
   return post<OrderQuote>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
-    { channel: channelOf[serviceMode], items: cartItems(lines) },
+    { channel: channelOf[serviceMode], items: cartItems(lines), voucherCode: voucherCode ?? undefined },
     (json) => json.quote as OrderQuote,
   );
 }
@@ -69,6 +69,7 @@ export function sendOrder(
     paymentChannel?: PaymentChannel;
     /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
     scheduledFor?: string;
+    voucherCode?: string | null;
   },
 ) {
   return post<PlacedOrder>(
@@ -80,6 +81,7 @@ export function sendOrder(
       customerName: input.customerName.trim() || undefined,
       customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
+      voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
       scheduledFor: input.scheduledFor,
     },

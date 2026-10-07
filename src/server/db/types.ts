@@ -210,6 +210,18 @@ export interface CrmCustomers {
   updated_at: Generated<Timestamp>;
 }
 
+export interface CrmGuestSessions {
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  last_seen_at: Generated<Timestamp>;
+  merchant_id: string;
+  phone: string;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+  verified_at: Timestamp | null;
+}
+
 export interface CrmIdentities {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -262,14 +274,18 @@ export interface CrmMessages {
   error: string | null;
   id: Generated<string>;
   merchant_id: string;
+  provider_log: Json | null;
   provider_message_id: string | null;
   purpose: string;
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
   status: Generated<string>;
+  status_checked_at: Timestamp | null;
+  status_checks: Generated<number>;
   suppressed_reason: string | null;
   template_id: string;
   to_address: string | null;
+  variables: Json | null;
   voucher_id: string | null;
 }
 
@@ -282,6 +298,7 @@ export interface CrmMessageTemplates {
   merchant_id: string;
   name: string;
   provider_template_name: string | null;
+  provider_variables: string[] | null;
   purpose: string;
   subject: string | null;
   updated_at: Generated<Timestamp>;
@@ -364,6 +381,21 @@ export interface CrmOrders {
   synced_at: Generated<Timestamp>;
 }
 
+export interface CrmPhoneOtps {
+  attempts: Generated<number>;
+  code_hash: string;
+  consumed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  phone: string;
+  provider_log: Json | null;
+  provider_message_id: string | null;
+  sent_at: Timestamp | null;
+}
+
 export interface CrmPointLots {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -408,6 +440,7 @@ export interface CrmPrograms {
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
   redeem_requires_verified: Generated<boolean>;
+  saved_at: Timestamp | null;
   spend_per_point: Generated<Int8>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;
@@ -1003,6 +1036,7 @@ export interface OrderDiscounts {
   amount: Int8;
   applied_by: string | null;
   code: string | null;
+  crm_voucher_redemption_id: string | null;
   id: Generated<string>;
   name: string;
   order_id: string | null;
@@ -1607,6 +1641,7 @@ export interface DB {
   crm_current_consents: CrmCurrentConsents;
   crm_customer_affinities: CrmCustomerAffinities;
   crm_customers: CrmCustomers;
+  crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
   crm_item_affinities: CrmItemAffinities;
@@ -1617,6 +1652,7 @@ export interface DB {
   crm_offer_rules: CrmOfferRules;
   crm_order_items: CrmOrderItems;
   crm_orders: CrmOrders;
+  crm_phone_otps: CrmPhoneOtps;
   crm_point_lot_usages: CrmPointLotUsages;
   crm_point_lots: CrmPointLots;
   crm_point_transactions: CrmPointTransactions;

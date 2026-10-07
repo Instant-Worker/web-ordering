@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { PaymentProviderError, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
+import { commitOrderLoyalty, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
@@ -385,6 +386,9 @@ async function applyIn(
         .execute();
       await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}`);
       await takeOrderStock(trx, payment.order_id);
+      // Points and vouchers held at checkout become final with the payment, in this transaction and
+      // under its locks (ADR-035). A payment flagged above for a refund in full returned before this.
+      await commitOrderLoyalty(trx, merchantId, payment.order_id, now);
       // Paid, so it goes to the POS (CLAUDE.md). The job is queued in this transaction; a store without a POS gets none.
       await enqueueOrderPush(trx, payment.order_id);
       return result("paid", excess);
@@ -426,6 +430,9 @@ async function applyIn(
         .where("status", "=", "pending_payment")
         .execute();
       await orderHistory("pending_payment", orderStatus, `payment ${payment.id} ${ended}${options.note ? ` (${options.note})` : ""}`);
+      // The order ended unpaid, so what it held at checkout is given back (ADR-035). A late settlement
+      // that revives it commits the voucher again (commitOrderLoyalty).
+      await releaseOrderLoyalty(trx, merchantId, payment.order_id, now);
     }
     return result(ended === "expired" ? "expired" : "ended");
   }
