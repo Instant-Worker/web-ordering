@@ -207,6 +207,20 @@ describe("store details", () => {
     const takeaway = { ...ok, channel: "takeaway" as const, paymentTiming: "pay_per_order" as const, dineInMode: null, requestBill: false };
     expect(() => config.checkChannel(takeaway)).toThrow(/QR di meja/);
   });
+
+  it("checks pre-order settings: takeaway only, within Studio's limits", () => {
+    const takeaway = { channel: "takeaway" as const, isEnabled: true, paymentTiming: "pay_per_order" as const, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false };
+    const preorder = { enabled: true, maxDaysAhead: 7, slotMinutes: 30, leadMinutes: 45, kitchenMinutes: 30 };
+    expect(() => config.checkChannel({ ...takeaway, preorder })).not.toThrow();
+    expect(() => config.checkChannel({ ...takeaway, preorder: { ...preorder, maxDaysAhead: 15 } })).toThrow(/14 hari/);
+    expect(() => config.checkChannel({ ...takeaway, preorder: { ...preorder, maxDaysAhead: -1 } })).toThrow(/14 hari/);
+    expect(() => config.checkChannel({ ...takeaway, preorder: { ...preorder, slotMinutes: 20 } })).toThrow(/15, 30 atau 60/);
+    expect(() => config.checkChannel({ ...takeaway, preorder: { ...preorder, leadMinutes: 1.5 } })).toThrow(/Waktu siap/);
+    expect(() => config.checkChannel({ ...takeaway, preorder: { ...preorder, kitchenMinutes: 241 } })).toThrow(/dapur/);
+    expect(() =>
+      config.checkChannel({ channel: "dine_in", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: false, requestBill: false, preorder }),
+    ).toThrow(/dibawa pulang/);
+  });
 });
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -374,9 +388,10 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   });
 
   it("saves channels", async () => {
+    const preorderOff = { enabled: false, maxDaysAhead: 0, slotMinutes: 15, leadMinutes: 30, kitchenMinutes: 30 };
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: false, requestBill: false },
-      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false },
+      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: false, requestBill: false, preorder: null },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, preorder: preorderOff },
     ]);
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "dine_in",
@@ -397,10 +412,21 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       requestBill: false,
     });
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: true, requestBill: false },
-      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000, callWaiter: false, requestBill: false },
+      { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: true, requestBill: false, preorder: null },
+      { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000, callWaiter: false, requestBill: false, preorder: preorderOff },
     ]);
-    // The database refuses the switches outside dine in even if a caller skips the check.
+    // Pre-order is saved with the takeaway channel, and kept when a save leaves it out.
+    const preorder = { enabled: true, maxDaysAhead: 3, slotMinutes: 30, leadMinutes: 60, kitchenMinutes: 20 };
+    const takeaway = { channel: "takeaway" as const, isEnabled: true, paymentTiming: "pay_per_order" as const, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false };
+    await config.saveStoreChannel(db, owner, mainStore, { ...takeaway, preorder });
+    expect((await config.getStoreChannels(db, mainStore))[1].preorder).toEqual(preorder);
+    await config.saveStoreChannel(db, owner, mainStore, takeaway);
+    expect((await config.getStoreChannels(db, mainStore))[1].preorder).toEqual(preorder);
+    // The database refuses pre-order on dine in even past the checks.
+    await expect(
+      db.updateTable("store_channels").set({ allow_scheduled: true }).where("store_id", "=", mainStore).where("channel", "=", "dine_in").execute(),
+    ).rejects.toThrow(/store_channels_scheduled_takeaway/);
+    // The database refuses the table-service switches outside dine in even if a caller skips the check.
     await expect(
       db.updateTable("store_channels").set({ call_waiter_enabled: true }).where("store_id", "=", mainStore).where("channel", "=", "takeaway").execute(),
     ).rejects.toThrow(/store_channels_table_service_dine_in/);

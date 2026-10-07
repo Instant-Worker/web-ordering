@@ -6,6 +6,7 @@ import { requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import { getOrder, type OrderItemView, type OrderView } from "./orders";
+import { PUSHABLE_ORDER_STATUS, PUSHABLE_PAYMENT } from "@/server/pos/jobs";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
 import { getStoreBrand } from "@/server/brand/read";
@@ -338,8 +339,55 @@ export async function queueKitchenTicketsForOrder(db: Kysely<DB>, storeId: strin
   return db.transaction().execute((trx) => kitchenTickets({ db: trx, storeId, deviceId: null, membershipId: null, at }, orderId, false));
 }
 
+/**
+ * Queues the kitchen tickets of scheduled orders whose release time has come (ADR-043), once each: the
+ * order is claimed (`kitchen_released_at`) in the same transaction that queues its tickets, so a
+ * repeat or a parallel tick prints nothing twice, and a failure leaves it for the next tick. Only
+ * orders that may reach the kitchen are taken: an unpaid paid-first order waits for its payment.
+ */
+export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date = new Date(), limit = 50) {
+  const due = await db
+    .selectFrom("orders")
+    .select(["id", "store_id"])
+    .where("kitchen_release_at", "<=", now)
+    .where("kitchen_released_at", "is", null)
+    .where("status", "in", PUSHABLE_ORDER_STATUS)
+    .where("payment_status", "in", PUSHABLE_PAYMENT)
+    .orderBy("kitchen_release_at")
+    .limit(limit)
+    .execute();
+  const released: string[] = [];
+  const errors: { orderId: string; message: string }[] = [];
+  for (const order of due) {
+    try {
+      await db.transaction().execute(async (trx) => {
+        const claimed = await trx
+          .updateTable("orders")
+          .set({ kitchen_released_at: now })
+          .where("id", "=", order.id)
+          .where("kitchen_released_at", "is", null)
+          .returning("id")
+          .executeTakeFirst();
+        if (!claimed) return;
+        await kitchenTickets({ db: trx, storeId: order.store_id, deviceId: null, membershipId: null, at: now }, order.id, false);
+        released.push(order.id);
+      });
+    } catch (error) {
+      errors.push({ orderId: order.id, message: (error as Error).message });
+    }
+  }
+  return { released, errors };
+}
+
 async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boolean) {
   const order = await getOrder(origin.db, origin.storeId, orderId);
+  // A scheduled order's first tickets wait for its release time (ADR-043); a reprint is a person's call.
+  if (!reprint) {
+    const held = await origin.db.selectFrom("orders").select("kitchen_release_at").where("id", "=", order.id).executeTakeFirstOrThrow();
+    if (held.kitchen_release_at && held.kitchen_release_at.getTime() > origin.at.getTime()) {
+      return { jobs: [] as PrintJobView[], unroutedItemIds: [] as string[], heldUntil: held.kitchen_release_at };
+    }
+  }
   const printed = await origin.db
     .selectFrom("order_items")
     .select(["id", "kitchen_printed_at"])
@@ -397,7 +445,7 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
     );
   }
   if (checker) jobs.push(checker);
-  return { jobs, unroutedItemIds: unrouted };
+  return { jobs, unroutedItemIds: unrouted, heldUntil: null };
 }
 
 /**

@@ -176,6 +176,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       ),
       printKitchen: optional(boolean),
       shiftId: optional(uuid),
+      scheduledFor: optional(dateTime),
     }), {
     table: "orders",
     recordId: (i) => i.id,

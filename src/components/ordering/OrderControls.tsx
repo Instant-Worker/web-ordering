@@ -33,7 +33,7 @@ export function StoreNotice({ compact = false }: { compact?: boolean }) {
  * The top of checkout's payment step: paid online first, at the counter, or on the table's bill.
  * Servana Studio's store preview renders the same component.
  */
-export function PaymentIntro({ payment }: { payment: GuestPayment }) {
+export function PaymentIntro({ payment, scheduled = false }: { payment: GuestPayment; /** A scheduled pickup (ADR-043): the kitchen gets it shortly before. */ scheduled?: boolean }) {
   const { copy } = useOrder();
   if (payment === "online") {
     return <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>;
@@ -42,7 +42,7 @@ export function PaymentIntro({ payment }: { payment: GuestPayment }) {
   return (
     <>
       <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
-      <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : copy.payAtCounterBody}</p></div>
+      <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : scheduled ? copy.pickup.payAtCounterBody : copy.payAtCounterBody}</p></div>
     </>
   );
 }
