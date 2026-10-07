@@ -4,7 +4,7 @@ import { encodeEntryRequest, entryLanding, parseEntryRequest } from "@/server/or
 import { ENTRY_COOKIE, entryCookiePath } from "@/server/order/page-data";
 
 /** `via=picker` marks a store chosen in the store picker; it only steers this redirect. */
-const ENTRY_PARAMS = ["t", "store", "channel", "via"];
+const ENTRY_PARAMS = ["t", "store", "channel", "mode", "via"];
 
 /**
  * Where table QR codes, takeaway links and the merchant's own link land. The link's table or store is

@@ -43,8 +43,8 @@ Reads:
 | `GET me` | Device, store, merchant, brand (name, logos, palette, display font, social links; ADR-023), cashier and permissions. |
 | `GET sync/pull?cursor=` | Offline snapshot: store config, brand, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
 | `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
-| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. |
-| `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`. |
+| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. Each row has `modeName` when the guest ordered through a store order mode such as room service (ADR-038). |
+| `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`, plus `modeName` and `formAnswers` (`[{ label, value }]`, the guest's answers to the order form as saved on the order, ADR-038). |
 | `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
 | `GET tables` | Tables with their open bill, if any. |
 | `GET table-sessions/:id` | A table's bill with its orders and payments. |
