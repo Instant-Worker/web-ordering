@@ -27,6 +27,33 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface Brands {
+  accent_color: Generated<string>;
+  brand_name: string;
+  created_at: Generated<Timestamp>;
+  display_font: Generated<string>;
+  guest_salutation: string | null;
+  id: Generated<string>;
+  instagram: string | null;
+  logo_key: string | null;
+  logo_url: string | null;
+  maps_url: string | null;
+  mark_key: string | null;
+  mark_url: string | null;
+  merchant_id: string;
+  primary_color: Generated<string>;
+  receipt_header: string | null;
+  receipt_logo_key: string | null;
+  receipt_logo_url: string | null;
+  secondary_color: Generated<string>;
+  tagline: string | null;
+  tiktok: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  website_url: string | null;
+  whatsapp: string | null;
+}
+
 export interface CashierShifts {
   business_date: Timestamp | null;
   cash_difference: Generated<Int8 | null>;
@@ -1519,6 +1546,7 @@ export interface StoreQueueCounters {
 
 export interface Stores {
   address: string | null;
+  brand_id: string | null;
   code: string;
   cover_key: string | null;
   cover_url: string | null;
@@ -1647,6 +1675,7 @@ export interface WebhookEvents {
 }
 
 export interface DB {
+  brands: Brands;
   cash_movements: CashMovements;
   cashier_shifts: CashierShifts;
   categories: Categories;
