@@ -90,4 +90,5 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | automation | otomasi | A message sent on an event: first order, tier upgrade, birthday, inactivity, points about to expire. | `crm_automations` | trigger, flow |
 | consent | izin promo | A member's recorded yes or no to promotional messages on one channel. | `crm_consents` | opt-in |
 | offer rule | aturan penawaran | A merchant rule that suggests a dish or upsize when a dish or category is in the cart. | `crm_offer_rules` | upsell rule |
+| guest feedback | feedback tamu / penilaian | A guest's 1–5 rating and optional comment on one completed order, given from its status link (ADR-041). | `order_feedback` | review (that is the public one on Google Maps), survey |
 

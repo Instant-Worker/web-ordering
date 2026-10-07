@@ -4568,6 +4568,56 @@ details[open] > :not(summary) {
   margin: 10px 0 0;
 }
 
+/* ---------------------------------------------------------------- closures (Penutupan) */
+
+.studio-pause-message {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 100%;
+  max-width: 520px;
+}
+
+.studio-pause-message input {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.studio-closure-count {
+  margin-left: 2px;
+  color: var(--studio-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-closure-main {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.studio-closure-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-closure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.studio-closure-head a {
+  color: var(--studio-ink);
+}
+
+.studio-closure-message {
+  font-weight: 600;
+}
+
 /* Dish labels (#121): the label list, the label form and the picker in the dish editor. */
 .studio-tag-list {
   display: grid;

@@ -174,7 +174,7 @@ export async function addClosureAction(slug: string, _prev: ActionState, formDat
     } catch {
       today = localClock(new Date(), "Asia/Jakarta").date;
     }
-    await addStoreClosure(getDb(), actor, storeId(formData), field(formData, "date"), reason || null, today);
+    await addStoreClosure(getDb(), actor, storeId(formData), field(formData, "date"), reason || null, field(formData, "message"), today);
   });
 }
 
@@ -187,11 +187,12 @@ const PAUSE_MINUTES = new Set(["30", "60", "120", "240"]);
 export async function pauseAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("store_paused", slug, "store.write", async (actor) => {
     const choice = field(formData, "pause");
-    if (choice === "resume") return setStorePause(getDb(), actor, storeId(formData), false, null);
-    if (choice === "indefinite") return setStorePause(getDb(), actor, storeId(formData), true, null);
+    const message = field(formData, "message");
+    if (choice === "resume") return setStorePause(getDb(), actor, storeId(formData), false, null, null);
+    if (choice === "indefinite") return setStorePause(getDb(), actor, storeId(formData), true, null, message);
     if (!PAUSE_MINUTES.has(choice)) throw new InputError("Pilih berapa lama pesanan dijeda.");
     const until = new Date(Date.now() + Number(choice) * 60_000);
-    return setStorePause(getDb(), actor, storeId(formData), true, until);
+    return setStorePause(getDb(), actor, storeId(formData), true, until, message);
   });
 }
 
