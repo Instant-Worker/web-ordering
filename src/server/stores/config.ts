@@ -439,6 +439,10 @@ export interface ChannelConfig {
   paymentTiming: PaymentTiming;
   dineInMode: DineInMode | null;
   minOrderAmount: number;
+  /** Table-QR guests may call a waiter (dine in only). */
+  callWaiter: boolean;
+  /** Table-QR guests may ask for the bill (dine in only). */
+  requestBill: boolean;
   /** The order form guests fill in at checkout on this channel (ADR-038), or null for none. */
   formTemplateId: string | null;
   /**
@@ -457,6 +461,8 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       "payment_timing",
       "dine_in_mode",
       "min_order_amount",
+      "call_waiter_enabled",
+      "request_bill_enabled",
       "allow_scheduled",
       "max_days_ahead",
       "preorder_slot_min",
@@ -475,6 +481,8 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
       dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
       minOrderAmount: Number(row?.min_order_amount ?? 0),
+      callWaiter: row?.call_waiter_enabled ?? false,
+      requestBill: row?.request_bill_enabled ?? false,
       formTemplateId: row?.form_template_id ?? null,
       preorder:
         channel === "takeaway"
@@ -513,6 +521,9 @@ export function checkChannel(config: ChannelConfig): void {
   if (!Number.isInteger(config.minOrderAmount) || config.minOrderAmount < 0 || config.minOrderAmount > PRICE_MAX_RUPIAH) {
     throw new StoreConfigError("Minimal pesanan tidak valid.");
   }
+  if ((config.callWaiter || config.requestBill) && config.dineInMode !== "table_qr") {
+    throw new StoreConfigError("Panggil pelayan dan minta bill butuh QR di meja, supaya staf tahu meja mana yang memanggil.");
+  }
   checkPreorder(config.channel, config.preorder ?? null);
 }
 
@@ -542,6 +553,8 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
       payment_timing: config.paymentTiming,
       dine_in_mode: config.dineInMode,
       min_order_amount: config.minOrderAmount,
+      call_waiter_enabled: config.callWaiter,
+      request_bill_enabled: config.requestBill,
       form_template_id: config.formTemplateId,
       ...(config.preorder
         ? {

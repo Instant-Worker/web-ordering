@@ -5,7 +5,10 @@ import {
   parseCode,
   parseMaxQty,
   parseName,
+  parseOptionalName,
+  parseOptionalText,
   parseRupiah,
+  readEnglishField,
   parseSelectionRange,
 } from "@/server/menu/validation";
 
@@ -95,5 +98,61 @@ describe("moveInOrder", () => {
     expect(moveInOrder(["a", "b"], "a", "up")).toEqual(["a", "b"]);
     expect(moveInOrder(["a", "b"], "b", "down")).toEqual(["a", "b"]);
     expect(moveInOrder(["a", "b"], "z", "up")).toEqual(["a", "b"]);
+  });
+});
+
+describe("English menu fields", () => {
+  it("reads an optional English name like the Indonesian one, empty as none", () => {
+    expect(parseOptionalName("  Iced   palm sugar latte ", "Nama (English)")).toEqual({ ok: true, value: "Iced palm sugar latte" });
+    expect(parseOptionalName("   ", "Nama (English)")).toEqual({ ok: true, value: null });
+    expect(parseOptionalName("", "Nama (English)")).toEqual({ ok: true, value: null });
+  });
+
+  it("refuses an English name over the Indonesian limit", () => {
+    expect(parseOptionalName("a".repeat(120), "Nama (English)").ok).toBe(true);
+    expect(parseOptionalName("a".repeat(121), "Nama (English)")).toEqual({
+      ok: false,
+      error: "Nama (English) maksimal 120 karakter.",
+    });
+  });
+
+  it("holds an English description to the Indonesian description limit", () => {
+    expect(parseOptionalText("b".repeat(1000), 1000, "Deskripsi (English)").ok).toBe(true);
+    expect(parseOptionalText("b".repeat(1001), 1000, "Deskripsi (English)").ok).toBe(false);
+  });
+});
+
+describe("readEnglishField: keep and clear rules for Studio's English fields", () => {
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData();
+    for (const [key, value] of Object.entries(fields)) data.set(key, value);
+    return data;
+  };
+  const read = (fields: Record<string, string>, max?: number) => readEnglishField(form(fields), "nameEn", "Nama (English)", max);
+
+  it("keeps what is saved when the form has no such field", () => {
+    expect(read({})).toEqual({ ok: true, value: undefined });
+  });
+
+  it("keeps what is saved when the field is posted as the form showed it, empty included", () => {
+    // The blocker in review 5434344327: an option form rendered empty must not erase the dish's English name.
+    expect(read({ nameEn: "", nameEnShown: "" })).toEqual({ ok: true, value: undefined });
+    expect(read({ nameEn: "  Oxtail   Soup ", nameEnShown: "Oxtail Soup" })).toEqual({ ok: true, value: undefined });
+  });
+
+  it("clears the English name when the merchant empties a field that showed one", () => {
+    expect(read({ nameEn: "   ", nameEnShown: "Oxtail Soup" })).toEqual({ ok: true, value: null });
+  });
+
+  it("saves a changed value, and an empty field without a marker clears as before", () => {
+    expect(read({ nameEn: "Oxtail Broth", nameEnShown: "Oxtail Soup" })).toEqual({ ok: true, value: "Oxtail Broth" });
+    expect(read({ nameEn: "Oxtail Soup" })).toEqual({ ok: true, value: "Oxtail Soup" });
+    expect(read({ nameEn: "" })).toEqual({ ok: true, value: null });
+  });
+
+  it("refuses an over-long value even when the marker matches, and reads descriptions with their own limit", () => {
+    expect(read({ nameEn: "a".repeat(121), nameEnShown: "a".repeat(121) }).ok).toBe(false);
+    expect(read({ nameEn: "b".repeat(1000), nameEnShown: "" }, 1000)).toEqual({ ok: true, value: "b".repeat(1000) });
+    expect(read({ nameEn: "b".repeat(1001), nameEnShown: "" }, 1000).ok).toBe(false);
   });
 });

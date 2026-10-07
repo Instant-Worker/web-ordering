@@ -386,6 +386,8 @@ const channels: GroupOps<ChannelConfig[]> = {
         c.dineInMode === "table_qr" ? "QR di meja" : c.dineInMode === "counter" ? "QR di kasir" : null,
         TIMING_NAMES[c.paymentTiming],
         c.minOrderAmount > 0 ? `minimal ${formatIdr(c.minOrderAmount)}` : "tanpa minimal",
+        c.callWaiter ? "panggil pelayan" : null,
+        c.requestBill ? "minta bill" : null,
       ];
       return { key: c.channel, label: CHANNEL_NAMES[c.channel], value: parts.filter(Boolean).join(", "), fallback: "nonaktif" };
     }),
@@ -399,6 +401,8 @@ const channels: GroupOps<ChannelConfig[]> = {
         payment_timing: config.paymentTiming,
         dine_in_mode: config.dineInMode,
         min_order_amount: config.minOrderAmount,
+        call_waiter_enabled: config.callWaiter,
+        request_bill_enabled: config.requestBill,
       };
       await trx
         .insertInto("store_channels")

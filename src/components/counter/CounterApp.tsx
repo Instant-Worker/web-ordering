@@ -13,6 +13,7 @@ import { ShiftScreen } from "./ShiftScreen";
 import { IconAlert, IconCalendar, IconOrders, IconRefresh, IconSell, IconSettings, IconShift, IconWifiOff } from "./icons";
 import { ReservationsScreen } from "./ReservationsScreen";
 import { SettingsScreen } from "./SettingsScreen";
+import { ServiceRequests } from "./ServiceRequests";
 import { PULL_THRESHOLD, usePullToRefresh } from "./usePullToRefresh";
 
 type Tab = "sell" | "orders" | "reservations" | "shift" | "settings";
@@ -157,6 +158,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             </button>
           </div>
         ) : null}
+        <ServiceRequests />
         <div className="c-pull" aria-hidden={!refreshing} style={{ height: refreshing ? 48 : pull }}>
           <IconRefresh
             width={22}

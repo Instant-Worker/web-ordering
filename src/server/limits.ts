@@ -21,7 +21,11 @@ export type RateKind =
   | "payment_notification_order"
   | "reservation_ip"
   | "reservation_store"
-  | "reservation_cancel_ip";
+  | "reservation_cancel_ip"
+  | "table_service_ip"
+  | "table_service_table"
+  | "table_service_read_ip"
+  | "table_service_read_table";
 
 export interface RateRule {
   limit: number;
@@ -72,6 +76,16 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "reservation_store") return { limit: 200, windowMs: HOUR };
   // Cancel links carry 256 random bits; this only stops one address hammering the endpoint.
   if (kind === "reservation_cancel_ip") return { limit: 30, windowMs: 10 * 60 * 1000 };
+  // A guest calling a waiter or asking for the bill: a table asks a few times a meal, and a repeat while
+  // a request is still open only adds to it, so more than this in 10 minutes is someone pressing for fun.
+  if (kind === "table_service_table") return { limit: 6, windowMs: 10 * 60 * 1000 };
+  // The whole cafe shares one Wi-Fi address, so this only stops a flood across many tables.
+  if (kind === "table_service_ip") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // Reading the table's requests and bill: each phone at a table polls every 10 or 20 seconds while it
+  // waits, so a table of eight on the bill page stays under this; a script hammering one QR does not.
+  if (kind === "table_service_read_table") return { limit: 360, windowMs: 10 * 60 * 1000 };
+  // Reads from one address across all its tables: a flood stop, sized for a full cafe on one Wi-Fi.
+  if (kind === "table_service_read_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15

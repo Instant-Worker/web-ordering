@@ -14,6 +14,7 @@ import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/orderi
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
+import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
 import { fetchLoyalty, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { setTelemetryContext, track } from "@/lib/telemetry/browser";
@@ -343,16 +344,19 @@ export function OrderProvider({
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
   const storeMessage = orderingMessage(ordering);
+  // Pages see the menu and the cart in the guest's language; ids and prices are the same in both.
+  const shownMenu = useMemo(() => localizeMenu(menu, locale), [menu, locale]);
+  const shownCart = useMemo(() => ({ ...cart, lines: localizeCartLines(cart.lines, shownMenu) }), [cart, shownMenu]);
 
   const value = useMemo(
     () => ({
-      tenant, menu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, menu, entry, block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
+    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -390,7 +394,8 @@ export function OrderPreviewProvider({
   const value = useMemo<OrderContextValue>(
     () => ({
       tenant,
-      menu,
+      // The guest pages read the menu already in the chosen language, as OrderProvider serves it.
+      menu: localizeMenu(menu, locale),
       entry,
       orderingBlock: orderingBlock(ordering),
       storeMessage: orderingMessage(ordering),
