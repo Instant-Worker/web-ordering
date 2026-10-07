@@ -8,7 +8,7 @@ export const formatNumber = (value: number) => number.format(value);
 export const formatPercent = (value: number, digits = 0) =>
   new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: digits }).format(value);
 
-const dateFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
+const dateFormat =new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
 const dateTimeFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
 export const formatDate = (date: Date | null | undefined) => (date ? dateFormat.format(date) : "-");
@@ -41,15 +41,7 @@ export function avatarColor(id: string): string {
 
 export { SOURCE_LABELS } from "@/lib/reports/labels";
 
-export const LEDGER_LABELS: Record<string, string> = {
-  earn: "Dapat dari order",
-  bonus: "Bonus",
-  restore: "Dikembalikan",
-  redeem: "Ditukar",
-  expire: "Hangus",
-  adjust: "Penyesuaian staf",
-  reverse: "Ditarik (batal/refund)",
-};
+export { LEDGER_LABELS } from "@/server/crm/labels";
 
 export const MESSAGE_STATUS: Record<string, { label: string; tone: string }> = {
   queued: { label: "Antre", tone: "warn" },

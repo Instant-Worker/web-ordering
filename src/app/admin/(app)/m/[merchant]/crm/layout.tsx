@@ -14,6 +14,8 @@ export default async function CrmLayout({ children, params }: Readonly<{ childre
     { href: `${base}/segments`, label: "Segmen" },
     { href: `${base}/messages`, label: "Pesan" },
     { href: `${base}/recommendations`, label: "Rekomendasi" },
+    { href: `${base}/reports`, label: "Laporan" },
+    { href: `${base}/feedback`, label: "Feedback" },
   ];
   return (
     <div className="crm">

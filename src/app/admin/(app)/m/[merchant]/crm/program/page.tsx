@@ -4,7 +4,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
-import { ensureProgram, listTiers, pointsForSpend } from "@/server/crm/program";
+import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
 
@@ -14,7 +14,10 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
   const { merchant: slug } = await params;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  const [program, tiers] = await Promise.all([ensureProgram(crm, access.merchantId), listTiers(crm, access.merchantId)]);
+  // Reading this page creates nothing: before the first save or the first member order there is no
+  // programme row, and the form shows the defaults that row will get.
+  const [stored, tiers] = await Promise.all([readProgram(crm, access.merchantId), listTiers(crm, access.merchantId)]);
+  const program = stored ?? { merchantId: access.merchantId, ...DEFAULT_PROGRAM };
   // Points and tiers apply at every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const example = 75_000;
@@ -29,6 +32,9 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             Belanja {formatIdr(example)} memberi {formatNumber(pointsForSpend(example, program.spendPerPoint))} poin, senilai{" "}
             {formatIdr(pointsForSpend(example, program.spendPerPoint) * program.pointValue)} saat ditukar.
           </p>
+          {!stored && (
+            <p className="admin-muted">Program poin belum disimpan. Angka di bawah adalah bawaannya, yang berlaku sejak order member pertama atau saat Anda menyimpan.</p>
+          )}
           {storeScope && <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Poin dan tier berlaku untuk semua toko, jadi hanya bisa dilihat.</p>}
         </div>
         <span className="crm-status" data-tone={program.isActive ? "good" : "warn"}>
@@ -85,6 +91,11 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
           <h2>Tier</h2>
           <span className="admin-muted">Tier pertama mulai dari Rp0. Pelanggan langsung dipindah saat tier diubah.</span>
         </header>
+        {!stored ? (
+          <p className="crm-hint">
+            Tier bawaan ({DEFAULT_TIERS.map((t) => t.name).join(", ")}) dibuat bersama program poin. Simpan aturan poin di atas dulu, lalu ubah tier di sini.
+          </p>
+        ) : (
         <ActionForm action={saveTiersAction.bind(null, slug)} className="admin-form">
           <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }} className="crm-grid">
             {rows.map((tier, index) => (
@@ -127,6 +138,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             {canWrite && <SubmitButton>Simpan tier</SubmitButton>}
           </fieldset>
         </ActionForm>
+        )}
       </section>
     </>
   );

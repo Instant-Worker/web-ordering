@@ -113,6 +113,8 @@ export async function updateStoreConfig(
     set.is_paused = input.isPaused;
     // Resuming clears the timer; pausing without one pauses until someone resumes.
     set.paused_until = input.isPaused ? (input.pausedUntil ?? null) : null;
+    // The Counter has no field for the guest note, so a note set in Studio for an earlier pause is dropped.
+    set.pause_message = null;
   }
   if (input.receiptFooter !== undefined) set.receipt_footer = input.receiptFooter;
   if (!Object.keys(set).length) return getStoreConfig(ctx);

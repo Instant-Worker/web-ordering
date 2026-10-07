@@ -102,6 +102,8 @@ export type EventCatalog = {
   /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
   "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
   "order.payment_tick_skipped": { reason: "flag_off" };
+  /** A guest rated a completed order (ADR-041). The comment and any contact stay out of the event. */
+  "order.feedback_submitted": { order_id: string; merchant_slug: string; rating: number };
 
   // ------------------------------------------------------------------ Public site (browser)
   /** A WhatsApp button to Servana's sales team was pressed. `placement` names the button. */
@@ -121,6 +123,8 @@ export type EventCatalog = {
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
+  /** A CRM report was downloaded as CSV. How many rows and whether contact was unmasked; never the rows. */
+  "crm.report_exported": StaffActionProps & { report: "members" | "points"; rows: number; full_contact: boolean };
   "studio.invite_accepted": { new_account: boolean };
   /** A platform admin changed something in the platform console (ADR-033). `action` is a platform audit action. */
   "studio.platform_action": { action: string };
@@ -140,6 +144,7 @@ export const STUDIO_ACTIONS = [
   "suggested_group_added", "store_prices_saved",
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
+  "menu_tag_created", "menu_tag_updated", "menu_tag_moved", "menu_tag_deleted", "dish_tags_saved",
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // stores, channels, tables
@@ -172,6 +177,7 @@ export const CRM_ACTIONS = [
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
+  "feedback_settings_saved",
 ] as const;
 export type CrmAction = (typeof CRM_ACTIONS)[number];
 type CrmActionEvents = { [A in CrmAction as `crm.${A}`]: StaffActionProps };

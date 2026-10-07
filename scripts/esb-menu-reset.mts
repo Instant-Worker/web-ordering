@@ -9,7 +9,7 @@ import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
 import seed from "../db/seeds/nostro-esb.json" with { type: "json" };
 import type { DB } from "../src/server/db/types";
-import { copyEsbPhotos, dumpDatabase, resetAndSeedEsbMenu, type EsbMenuSeed } from "../src/server/seed/esb-menu";
+import { copyEsbPhotos, dumpDatabase, resetAndSeedEsbMenu, verifyDump, type EsbMenuSeed } from "../src/server/seed/esb-menu";
 import { getObjectStorage } from "../src/server/storage/object-storage";
 
 const { DATABASE_URL, ESB_RESET_CONFIRM, ESB_RESET_PASSWORD, ESB_RESET_SKIP_BACKUP } = process.env;
@@ -20,20 +20,24 @@ if (!ESB_RESET_PASSWORD) throw new Error("Set ESB_RESET_PASSWORD, the password e
 const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: DATABASE_URL, max: 4 }) }) });
 const storage = getObjectStorage();
 try {
+  let backedUp: string[] | null = null;
   if (storage) {
     const now = new Date();
-    const { body, rows } = await dumpDatabase(db, now);
+    const { body, counts } = await dumpDatabase(db, now);
     const key = `backups/servana-${now.toISOString().replace(/[:.]/g, "-")}-before-esb-reset.json.gz`;
     await storage.put(key, new Uint8Array(body), "application/gzip");
+    // The copy must come back whole and readable, with every table and row, before anything is deleted.
     const stored = await storage.read(key);
-    const size = stored ? (await stored.arrayBuffer()).byteLength : -1;
-    if (size !== body.length) throw new Error(`Backup ${key} reads back ${size} bytes, expected ${body.length}; nothing was deleted.`);
+    if (!stored) throw new Error(`Backup ${key} cannot be read back; nothing was deleted.`);
+    verifyDump(new Uint8Array(await stored.arrayBuffer()), counts);
+    backedUp = Object.keys(counts);
+    const rows = Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
     console.log(JSON.stringify({ backup: key, bytes: body.length, rows }));
   } else if (ESB_RESET_SKIP_BACKUP !== "1") {
     throw new Error("No object storage for the backup; nothing was deleted.");
   }
 
-  const seeded = await resetAndSeedEsbMenu(db, seed as EsbMenuSeed, ESB_RESET_PASSWORD);
+  const seeded = await resetAndSeedEsbMenu(db, seed as EsbMenuSeed, ESB_RESET_PASSWORD, backedUp);
   console.log(JSON.stringify({ reset: "done", merchantId: seeded.merchantId, stores: seeded.storeIds, dishes: Object.keys(seeded.dishIds).length }));
   if (storage) console.log(JSON.stringify(await copyEsbPhotos(db, storage, seed as EsbMenuSeed, seeded)));
 } catch (error) {
