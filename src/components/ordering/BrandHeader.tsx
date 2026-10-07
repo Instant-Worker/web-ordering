@@ -4,6 +4,7 @@ import type { ComponentType, CSSProperties } from "react";
 import { ArrowUpRight, CalendarClock, ChevronDown, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
 import { reservationCopy } from "@/lib/ordering/reservation-copy";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
+import { LoyaltyButton } from "./LoyaltySheet";
 import { LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { TenantMark } from "./TenantMark";
@@ -60,6 +61,7 @@ export function MenuHeader({ reservationHref = null }: { reservationHref?: strin
                 {reservationCopy(locale).menuLink}
               </a>
             ) : null}
+            <LoyaltyButton />
           </span>
         </div>
         {coverUrl ? null : <LanguageToggle />}

@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { commitOrderLoyalty } from "@/server/crm-bridge/holds";
 import { keptAmount, takeOrderStock } from "@/server/payments/settlement";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
@@ -178,6 +179,9 @@ async function settle(ctx: CounterContext, target: { kind: "order" | "session"; 
     .execute();
   for (const order of orders) {
     await ctx.db.updateTable("orders").set({ payment_status: "paid", paid_at: ctx.at }).where("id", "=", order.id).execute();
+    // Paid: a voucher or points held at checkout become final here, in the payment's transaction
+    // (ADR-035). This includes a pay-first order whose online payment the counter ended.
+    await commitOrderLoyalty(ctx.db, ctx.device.merchantId, order.id, ctx.at);
     let status = order.status;
     if (status === "pending_payment") {
       // A guest meant to pay this online and did not (the payment ended past its time); paid here, it

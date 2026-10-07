@@ -10,6 +10,10 @@ export type RateKind =
   | "guest_order_ip"
   | "guest_order_store"
   | "guest_quote_ip"
+  | "loyalty_ip"
+  | "otp_send_phone"
+  | "otp_send_ip"
+  | "otp_verify_ip"
   | "payment_check_ip"
   | "guest_feedback_ip"
   | "payment_notification_ip"
@@ -64,6 +68,14 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "reservation_store") return { limit: 200, windowMs: HOUR };
   // Cancel links carry 256 random bits; this only stops one address hammering the endpoint.
   if (kind === "reservation_cancel_ip") return { limit: 30, windowMs: 10 * 60 * 1000 };
+  // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
+  if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
+  // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15
+  // minutes (subject: merchant and number) and one address 20.
+  if (kind === "otp_send_phone") return { limit: 3, windowMs: 15 * 60 * 1000 };
+  if (kind === "otp_send_ip") return { limit: 20, windowMs: 15 * 60 * 1000 };
+  // Each code also stops after 5 wrong tries; this stops one address from trying many numbers' codes.
+  if (kind === "otp_verify_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 

@@ -13,6 +13,12 @@ import { int, uuid } from "@/server/counter/input";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { buildOrderLines, nextOrderNumber, type ItemInput, type OptionInput, type OrderLine } from "@/server/counter/orders";
 import { consumeRate } from "@/server/limits";
+import type { CartLine as CrmCartLine } from "@/server/crm/contracts";
+import { identifyCustomer } from "@/server/crm/customers";
+import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
+import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
+import { readSavedProgram } from "@/server/crm/program";
+import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, type VoucherContext } from "@/server/crm/vouchers";
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
@@ -54,6 +60,7 @@ export type GuestOrderErrorCode =
   | "invalid_choice"
   | "below_minimum"
   | "price_changed"
+  | "voucher_unavailable"
   | "rate_limited";
 
 const STATUS: Record<GuestOrderErrorCode, number> = {
@@ -73,6 +80,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   invalid_choice: 422,
   below_minimum: 422,
   price_changed: 409,
+  voucher_unavailable: 409,
   rate_limited: 429,
 };
 
@@ -116,6 +124,8 @@ export interface GuestOrderInput {
   notes: string | null;
   /** The total the guest saw; a different server total is refused so nobody is charged a surprise. */
   expectedGrandTotal: number;
+  /** A CRM voucher code to redeem, from the loyalty sheet or typed (ADR-035). Needs a guest session. */
+  voucherCode: string | null;
   /** How the guest will pay an order paid online first; ignored for counter and open-bill orders. */
   paymentChannel: PaymentChannel | null;
 }
@@ -173,12 +183,21 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
 }
 
 /** The cart as the checkout page sends it to see the server's total before placing the order. */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items">;
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items"> & { voucherCode?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
-  const { channel, items } = parseCart(body);
-  return { channel, items };
+  const { raw, channel, items } = parseCart(body);
+  return { channel, items, voucherCode: optionalVoucherCode(raw.voucherCode) };
+}
+
+/** A voucher code as CRM writes them: letters, digits and dashes, compared in upper case. */
+function optionalVoucherCode(value: unknown): string | null {
+  const text = optionalText(value, "voucherCode", 24);
+  if (text === null) return null;
+  const code = text.toUpperCase();
+  if (!/^[A-Z0-9-]{3,24}$/.test(code)) throw invalid("Kode voucher hanya huruf, angka dan tanda hubung.", "voucherCode");
+  return code;
 }
 
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
@@ -191,6 +210,7 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     customerPhone: optionalPhone(raw.customerPhone),
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
     expectedGrandTotal: parse(int({ min: 0 }), raw.expectedGrandTotal, "expectedGrandTotal"),
+    voucherCode: optionalVoucherCode(raw.voucherCode),
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
   };
 }
@@ -355,6 +375,9 @@ export interface PlacedGuestOrder {
   status: string;
   paymentStatus: string;
   subtotal: number;
+  discountTotal: number;
+  /** Discounts on the order, such as a member's voucher. */
+  discounts: { name: string; code: string | null; amount: number }[];
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
@@ -379,6 +402,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.status",
       "o.payment_status",
       "o.subtotal",
+      "o.discount_total",
       "o.charge_total",
       "o.rounding_amount",
       "o.grand_total",
@@ -389,7 +413,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     .where("o.source", "in", ["web", "qr_table"])
     .executeTakeFirst();
   if (!order) return null;
-  const [items, charges, payment] = await Promise.all([
+  const [items, charges, discounts, payment] = await Promise.all([
     db
       .selectFrom("order_items")
       .select(["id", "parent_order_item_id", "depth", "name_snapshot", "qty", "line_total", "note", "voided_at"])
@@ -398,6 +422,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("sort_order")
       .execute(),
     db.selectFrom("order_charges").select(["name", "amount", "is_inclusive", "sequence"]).where("order_id", "=", orderId).orderBy("sequence").execute(),
+    db.selectFrom("order_discounts").select(["name", "code", "amount"]).where("order_id", "=", orderId).orderBy("name").execute(),
     latestPaymentSession(db, merchantId, orderId),
   ]);
   const live = items.filter((item) => !item.voided_at);
@@ -413,6 +438,8 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     status: order.status,
     paymentStatus: order.payment_status,
     subtotal: Number(order.subtotal),
+    discountTotal: Number(order.discount_total),
+    discounts: discounts.map((d) => ({ name: d.name, code: d.code, amount: Number(d.amount) })),
     chargeTotal: Number(order.charge_total),
     roundingAmount: Number(order.rounding_amount),
     grandTotal: Number(order.grand_total),
@@ -447,6 +474,10 @@ export interface PlaceGuestOrderResult {
 /** The server's price for a cart: what checkout shows before the guest sends the order. */
 export interface GuestQuote {
   subtotal: number;
+  /** The member's voucher on this cart, priced by the server. */
+  discount: { code: string; name: string; amount: number } | null;
+  /** Why the voucher asked for does not apply, in the guest's terms; the quote is then without it. */
+  voucherError: { code: string; message: string } | null;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;
@@ -455,7 +486,8 @@ export interface GuestQuote {
   minOrderAmount: number;
 }
 
-async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
+/** The active merchant behind a guest link. */
+export async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
   const merchant = await db
     .selectFrom("merchants")
     .select("id")
@@ -467,7 +499,8 @@ async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
   return merchant;
 }
 
-async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: EntryRequest) {
+/** The store (and table) of the link the guest scanned. */
+export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: EntryRequest) {
   const entry = await resolveEntry(db, merchantId, entryRequest);
   if (!entry) throw new GuestOrderError("not_found", "Toko tidak ditemukan.");
   // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently drop the table.
@@ -486,7 +519,17 @@ async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: Entry
  * paid at the counter or on the bill, every dish and customization is valid and on the menu, and the
  * total is priced with the store's own rules.
  */
-async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: ResolvedEntry, cart: GuestQuoteInput, now: Date) {
+async function prepareGuestOrder(
+  db: Kysely<DB>,
+  merchantId: string,
+  entry: ResolvedEntry,
+  cart: GuestQuoteInput,
+  member: GuestMember | null,
+  now: Date,
+  onVoucherRefused: "quote" | "throw",
+  /** An order already saved with this cart, whose own voucher hold must not count against the voucher's limits. */
+  savedOrderId: string | null = null,
+) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
     throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });
@@ -539,14 +582,27 @@ async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: Reso
   );
 
   const pricing = await loadStorePricing(db, merchantId, storeId, cart.channel);
-  const totals: OrderTotals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId })),
-    discount: 0,
-    rules: pricing.rules,
-    rounding: pricing.rounding,
-  });
+  const price = (discount: number): OrderTotals =>
+    computeOrderTotals({
+      lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId })),
+      discount,
+      rules: pricing.rules,
+      rounding: pricing.rounding,
+    });
+  const subtotal = price(0).subtotal;
+  let voucher: PricedVoucher | null = null;
+  let voucherError: GuestQuote["voucherError"] = null;
+  if (cart.voucherCode) {
+    const priced = await priceVoucher(crmDb(db), { merchantId, storeId, channel: cart.channel, code: cart.voucherCode, member, lines, subtotal, now, orderId: savedOrderId });
+    if (priced.ok) voucher = priced.voucher;
+    else if (onVoucherRefused === "throw") throw new GuestOrderError("voucher_unavailable", priced.message, { reason: priced.code });
+    else voucherError = { code: priced.code, message: priced.message };
+  }
+  const totals = price(voucher?.discount ?? 0);
   const quote: GuestQuote = {
     subtotal: totals.subtotal,
+    discount: voucher ? { code: voucher.code, name: voucher.name, amount: totals.discountTotal } : null,
+    voucherError,
     charges: totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
     roundingAmount: totals.roundingAmount,
     grandTotal: totals.grandTotal,
@@ -556,7 +612,7 @@ async function prepareGuestOrder(db: Kysely<DB>, merchantId: string, entry: Reso
   if (totals.subtotal < channel.minOrderAmount) {
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
   }
-  return { catalog, runtime, lines, totals, quote, onBill, online };
+  return { catalog, runtime, lines, totals, quote, onBill, online, voucher };
 }
 
 /** The Servana methods behind the payment channel the guest picked, that this store offers for this total and the gateway can take. */
@@ -626,6 +682,8 @@ export interface PlaceGuestOrderOptions {
   providerFactory?: ProviderFactory;
   /** Where the gateway sends the guest after paying: the order's status page. */
   finishUrl?: (orderId: string) => string | null;
+  /** The guest session cookie (ADR-035), for a voucher at checkout. */
+  memberToken?: string | null;
 }
 
 /** A gateway account that can take this order's payment right now, or the reason it cannot. */
@@ -654,6 +712,113 @@ async function openPayment(db: Kysely<DB>, gateway: PaymentGateway, input: Param
   }
 }
 
+/** Who is ordering, from the guest session cookie (ADR-035). */
+export interface GuestMember {
+  phone: string;
+  verified: boolean;
+}
+
+/** The guest session behind a checkout, or null without one. */
+export async function guestMember(db: Kysely<DB>, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestMember | null> {
+  const session = await readGuestSession(crmDb(db), merchantId, token, now);
+  return session ? { phone: session.phone, verified: session.verified } : null;
+}
+
+interface PricedVoucher {
+  code: string;
+  name: string;
+  discount: number;
+}
+
+/** CRM's view of the cart: one line per dish the guest added, with everything chosen under it. */
+function voucherLines(lines: readonly OrderLine[]): { cart: CrmCartLine[]; dishPrice: (dishId: string) => number | null } {
+  const tops = lines.filter((line) => line.depth === 0);
+  const topOf = new Map<string, string>();
+  for (const line of [...lines].sort((a, b) => a.depth - b.depth)) topOf.set(line.id, line.parentId ? (topOf.get(line.parentId) ?? line.parentId) : line.id);
+  const cart = tops.map((top) => {
+    const under = lines.filter((line) => line.depth > 0 && topOf.get(line.id) === top.id);
+    return {
+      dishId: top.dishId,
+      qty: top.qty,
+      lineTotal: top.lineTotal + under.reduce((sum, line) => sum + line.lineTotal, 0),
+      optionIds: under.map((line) => line.optionId).filter((id): id is string => Boolean(id)),
+    };
+  });
+  // A free-dish voucher takes the dish's own price at this store and channel, without its extras.
+  const dishPrice = (dishId: string) => tops.find((top) => top.dishId === dishId)?.unitPrice ?? null;
+  return { cart, dishPrice };
+}
+
+interface VoucherInput {
+  merchantId: string;
+  storeId: string;
+  channel: string;
+  code: string;
+  member: GuestMember | null;
+  lines: readonly OrderLine[];
+  subtotal: number;
+  now: Date;
+  /** The order this voucher is already held for, when pricing it again before a new payment. */
+  orderId?: string | null;
+}
+
+/** The member a voucher is checked for: the guest session's number, verified when the programme asks. */
+async function voucherContext(
+  crm: CrmConn,
+  input: VoucherInput,
+): Promise<{ ok: true; ctx: VoucherContext } | { ok: false; code: string; message: string }> {
+  if (!input.member) return { ok: false, code: "member_required", message: "Masuk dengan nomor HP dulu untuk memakai voucher." };
+  const program = await readSavedProgram(crm, input.merchantId);
+  if (!program?.isActive) return { ok: false, code: "program_inactive", message: "Program poin sedang tidak aktif." };
+  if (program.redeemRequiresVerified && !input.member.verified) {
+    return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dulu untuk memakai voucher." };
+  }
+  const customerId = await memberIdForPhone(crm, input.merchantId, input.member.phone);
+  const tier = customerId
+    ? await crm
+        .selectFrom("crm_customers as c")
+        .leftJoin("crm_tiers as t", (join) => join.onRef("t.id", "=", "c.tier_id").onRef("t.merchant_id", "=", "c.merchant_id"))
+        .select("t.rank")
+        .where("c.merchant_id", "=", input.merchantId)
+        .where("c.id", "=", customerId)
+        .executeTakeFirst()
+    : undefined;
+  const { cart, dishPrice } = voucherLines(input.lines);
+  return {
+    ok: true,
+    ctx: {
+      merchantId: input.merchantId,
+      code: input.code,
+      // A number with no member yet has no vouchers and no uses of a shared code; its member is made
+      // when the order is saved. A fresh id stands in for it here, so the checks count nothing.
+      customerId: customerId ?? randomUUID(),
+      customerTierRank: tier?.rank ?? 0,
+      storeId: input.storeId,
+      channel: input.channel,
+      subtotal: input.subtotal,
+      lines: cart,
+      dishPrice,
+      now: input.now,
+      orderId: input.orderId ?? null,
+    },
+  };
+}
+
+/** Checks a voucher against the cart without holding it: what the quote shows and the order is priced with. */
+async function priceVoucher(
+  crm: CrmConn,
+  input: VoucherInput,
+): Promise<{ ok: true; voucher: PricedVoucher } | { ok: false; code: string; message: string }> {
+  const context = await voucherContext(crm, input);
+  if (!context.ok) return context;
+  const check = await checkVoucher(crm, context.ctx);
+  if (!check.ok) return { ok: false, code: check.code, message: check.reason };
+  return { ok: true, voucher: { code: input.code.trim().toUpperCase(), name: check.name, discount: check.discount } };
+}
+
+/** Payment states in which a voucher held for the order is final at once (ADR-019 treats them as settled). */
+const SETTLED_ON_PLACE = new Set(["pay_at_counter", "on_bill"]);
+
 /** The server's total for a cart, with the same checks as placing it. Saves nothing. */
 export async function quoteGuestOrder(
   db: Kysely<DB>,
@@ -661,10 +826,63 @@ export async function quoteGuestOrder(
   entryRequest: EntryRequest,
   cart: GuestQuoteInput,
   now: Date = new Date(),
+  memberToken: string | null = null,
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
-  return (await prepareGuestOrder(db, merchant.id, entry, cart, now)).quote;
+  const member = cart.voucherCode ? await guestMember(db, merchant.id, memberToken, now) : null;
+  return (await prepareGuestOrder(db, merchant.id, entry, cart, member, now, "quote")).quote;
+}
+
+/**
+ * Holds the member's voucher for the order, inside the order's transaction, and records it as the
+ * order's discount. The hold checks the voucher again under a lock on its programme, so a quota or a
+ * single-use voucher cannot be taken twice by two orders at once. A number with no member yet becomes
+ * one here, so the redemption and the order's points belong to the same member.
+ */
+async function redeemVoucherOnOrder(
+  trx: Transaction<DB>,
+  input: {
+    merchantId: string;
+    storeId: string;
+    channel: string;
+    code: string;
+    member: GuestMember | null;
+    customerName: string | null;
+    lines: readonly OrderLine[];
+    subtotal: number;
+    orderId: string;
+    discount: number;
+    paymentStatus: string;
+    now: Date;
+  },
+): Promise<void> {
+  const crm = crmDb(trx);
+  const context = await voucherContext(crm, input);
+  if (!context.ok) throw new GuestOrderError("voucher_unavailable", context.message, { reason: context.code });
+  const phone = input.member!.phone;
+  const customerId =
+    (await memberIdForPhone(crm, input.merchantId, phone)) ??
+    (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
+  if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
+  const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, now: input.now });
+  if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
+  if (hold.discount !== input.discount) {
+    throw new GuestOrderError("voucher_unavailable", "Nilai voucher baru saja berubah. Periksa total baru lalu kirim lagi.", { reason: "changed" });
+  }
+  await trx
+    .insertInto("order_discounts")
+    .values({
+      order_id: input.orderId,
+      name: hold.name,
+      code: input.code,
+      amount: hold.discount,
+      reason: "Voucher member",
+      crm_voucher_redemption_id: hold.redemptionId!,
+    })
+    .execute();
+  // `trx` is a transaction, narrowed to the CRM tables like crmDb does.
+  if (SETTLED_ON_PLACE.has(input.paymentStatus)) await settleVoucherHolds(trx as unknown as CrmTx, input.merchantId, input.orderId, "commit", input.now);
 }
 
 /**
@@ -683,7 +901,9 @@ async function resumeOnlineOrder(
 ): Promise<PlacedGuestOrder> {
   const order = (await getGuestOrder(db, merchantId, orderId))!;
   if (order.status !== "pending_payment" || (order.payment?.status === "pending" && order.payment.token)) return order;
-  const { lines, totals, quote, online } = await prepareGuestOrder(db, merchantId, entry, input, now);
+  // The voucher is priced again for the new payment, not counting the hold this order already has.
+  const member = input.voucherCode ? await guestMember(db, merchantId, options.memberToken, now) : null;
+  const { lines, totals, quote, online } = await prepareGuestOrder(db, merchantId, entry, input, member, now, "throw", orderId);
   if (!online) return order;
   if (totals.grandTotal !== order.grandTotal || totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
@@ -713,9 +933,11 @@ async function resumeOnlineOrder(
 }
 
 /**
- * Places a guest order. `entryRequest` is the link the guest scanned (from the entry cookie). The
- * order is saved in one transaction; kitchen tickets are queued after it commits, once per new order.
- * An order paid online first is saved waiting for payment and opens its payment after the commit.
+ * Places a guest order. `entryRequest` is the link the guest scanned (from the entry cookie) and
+ * `options.memberToken` the guest session cookie, if any. The order is saved in one transaction together
+ * with its voucher; kitchen tickets are queued after it commits, once per new order. An order paid
+ * online first is saved waiting for payment and opens its payment after the commit; its voucher stays
+ * held until the payment settles it (ADR-035).
  */
 export async function placeGuestOrder(
   db: Kysely<DB>,
@@ -733,7 +955,8 @@ export async function placeGuestOrder(
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
-  const { catalog, runtime, lines, totals, quote, onBill, online } = await prepareGuestOrder(db, merchant.id, entry, input, now);
+  const member = await guestMember(db, merchant.id, options.memberToken, now);
+  const { catalog, runtime, lines, totals, quote, onBill, online, voucher } = await prepareGuestOrder(db, merchant.id, entry, input, member, now, "throw");
   if (totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -751,9 +974,23 @@ export async function placeGuestOrder(
     throw new GuestOrderError("rate_limited", "Toko sedang menerima terlalu banyak pesanan online. Coba lagi sebentar lagi.");
   }
 
+  // A signed-in guest's points and voucher go to the number they signed in with; a number typed at
+  // checkout counts only without a session.
+  const customerPhone = member?.phone ?? input.customerPhone;
+  const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   const orderId = randomUUID();
+  let replayOf: string | null = null;
   try {
     await retryOnDeadlock(() => db.transaction().execute(async (trx) => {
+      replayOf = null;
+      // Checkouts with the same key wait here for each other, so a double tap that raced past the
+      // first check returns the first order and never holds a voucher a second time.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`guest-order:${storeId}:${input.idempotencyKey}`}, 0))`.execute(trx);
+      const earlier = await existingOrder(trx, storeId, input.idempotencyKey);
+      if (earlier) {
+        replayOf = earlier.id;
+        return;
+      }
       const date = businessDate(runtime, now);
       const number = await nextOrderNumber(trx, storeId, runtime, date);
       const sessionId = onBill ? await openTableSession(trx, storeId, entry.table!.id) : null;
@@ -771,7 +1008,7 @@ export async function placeGuestOrder(
           order_no: number.orderNo,
           queue_number: number.queueNumber,
           customer_name: input.customerName,
-          customer_phone: input.customerPhone,
+          customer_phone: customerPhone,
           notes: input.notes,
           subtotal: totals.subtotal,
           discount_total: totals.discountTotal,
@@ -780,7 +1017,7 @@ export async function placeGuestOrder(
           rounding_mode: totals.roundingMode,
           grand_total: totals.grandTotal,
           status: online ? "pending_payment" : "placed",
-          payment_status: online ? "pending" : onBill ? "on_bill" : "pay_at_counter",
+          payment_status: paymentStatus,
           idempotency_key: input.idempotencyKey,
           placed_at: now,
         })
@@ -809,6 +1046,22 @@ export async function placeGuestOrder(
         )
         .execute();
       await insertCharges(trx, orderId, totals.charges);
+      if (voucher) {
+        await redeemVoucherOnOrder(trx, {
+          merchantId: merchant.id,
+          storeId,
+          channel: input.channel,
+          code: voucher.code,
+          member,
+          customerName: input.customerName,
+          lines,
+          subtotal: totals.subtotal,
+          orderId,
+          discount: totals.discountTotal,
+          paymentStatus,
+          now,
+        });
+      }
       await trx
         .insertInto("order_status_history")
         .values({ order_id: orderId, to_status: online ? "pending_payment" : "placed", actor_type: "customer", note: "Servana Order", created_at: now })
@@ -830,6 +1083,7 @@ export async function placeGuestOrder(
     }
     throw error;
   }
+  if (replayOf) return { order: await resumeOnlineOrder(db, merchant.id, entry, replayOf, input, options, now), created: false };
 
   if (gateway) {
     await openPayment(

@@ -1,5 +1,6 @@
 import "server-only";
 import { sql, type Kysely, type RawBuilder, type SqlBool } from "kysely";
+import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 
@@ -90,13 +91,17 @@ export async function endPaymentForCounter(trx: Kysely<DB>, paymentId: string, r
     .executeTakeFirst();
   if (!ended) return false;
   if (ended.order_id) {
-    await trx
+    const order = await trx
       .updateTable("orders")
       .set({ payment_status: "pay_at_counter" })
       .where("id", "=", ended.order_id)
       .where("status", "=", "pending_payment")
       .where("payment_status", "=", "pending")
-      .execute();
+      .returning("merchant_id")
+      .executeTakeFirst();
+    // The online payment is over, so its holds are too (ADR-035). The order keeps its voucher discount
+    // for the cashier; when the counter is paid, settle commits that voucher again (commitOrderLoyalty).
+    if (order) await releaseOrderLoyalty(trx, order.merchant_id, ended.order_id, now);
   }
   await closeMismatchEvents(trx, paymentId, now);
   captureServerMessage("online payment ended by the counter after its time", { service: "order", tags: { area: "payments", payment_id: paymentId, reason } });
