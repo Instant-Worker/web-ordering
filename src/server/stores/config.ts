@@ -1,4 +1,5 @@
 import "server-only";
+import { parseFormFields } from "@/lib/ordering/forms";
 import { channelComboProblem } from "@/lib/stores/channel-rules";
 import { isPausedNow } from "@/lib/stores/pause";
 import { normalizeGuestMessage } from "@/lib/stores/guest-message";
@@ -442,6 +443,8 @@ export interface ChannelConfig {
   callWaiter: boolean;
   /** Table-QR guests may ask for the bill (dine in only). */
   requestBill: boolean;
+  /** The order form guests fill in at checkout on this channel (ADR-038), or null for none. */
+  formTemplateId: string | null;
   /**
    * Scheduled pickup (ADR-043), takeaway only; null on dine in. Left out when saving keeps what is
    * stored, so a caller that does not edit it cannot switch it off by accident.
@@ -465,6 +468,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       "preorder_slot_min",
       "preorder_lead_min",
       "preorder_kitchen_min",
+      "form_template_id",
     ])
     .where("store_id", "=", storeId)
     .where("channel", "in", [...OWN_CHANNELS])
@@ -479,6 +483,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       minOrderAmount: Number(row?.min_order_amount ?? 0),
       callWaiter: row?.call_waiter_enabled ?? false,
       requestBill: row?.request_bill_enabled ?? false,
+      formTemplateId: row?.form_template_id ?? null,
       preorder:
         channel === "takeaway"
           ? {
@@ -526,6 +531,22 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
   checkChannel(config);
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
+    // store_channels has no merchant_id, so the template is checked against the store's merchant here.
+    if (config.formTemplateId) {
+      const template = await trx
+        .selectFrom("form_templates")
+        .select("fields")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", config.formTemplateId)
+        .executeTakeFirst();
+      if (!template) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
+      // A form whose stored questions no longer pass the rules is not attached (checkout would refuse every order).
+      try {
+        parseFormFields(template.fields);
+      } catch {
+        throw new StoreConfigError("Form ini tidak terbaca. Buka Form pesanan dan simpan ulang.");
+      }
+    }
     const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
     const values = {
       is_enabled: config.isEnabled,
@@ -534,6 +555,7 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
       min_order_amount: config.minOrderAmount,
       call_waiter_enabled: config.callWaiter,
       request_bill_enabled: config.requestBill,
+      form_template_id: config.formTemplateId,
       ...(config.preorder
         ? {
             allow_scheduled: config.preorder.enabled,

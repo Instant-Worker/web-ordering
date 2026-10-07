@@ -229,7 +229,7 @@ function payments(sheet: Sheet, list: readonly DocumentPayment[]) {
 /** The values of the template variables for one receipt (template.ts lists them). */
 export function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record<string, string> {
   const placed = formatDateTime(doc.placedAt, opts.timeZone);
-  const channel = CHANNELS[doc.channel] ?? doc.channel;
+  const channel = doc.modeName || (CHANNELS[doc.channel] ?? doc.channel);
   const itemCount = doc.items.reduce((sum, item) => sum + item.qty, 0);
   return {
     merchant_name: doc.merchantName,
@@ -270,8 +270,14 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
   const values = receiptValues(doc, opts);
   const hasPayments = blocks.some((b) => b.type === "payments");
   const markAt = blocks.findIndex((b) => b.type === "divider" || b.type === "row" || b.type === "items");
+  // The guest's answers (room, bed) go with the order details: before the divider that opens the item
+  // list, or before the list itself. Every template has an item list.
+  const itemsAt = blocks.findIndex((b) => b.type === "items");
+  const dividerBefore = blocks.slice(0, Math.max(itemsAt, 0)).map((b) => b.type).lastIndexOf("divider");
+  const answersAt = dividerBefore >= 0 ? dividerBefore : itemsAt;
   blocks.forEach((block, index) => {
     if (index === Math.max(markAt, 0)) reprintMark(sheet, doc.reprint);
+    if (index === answersAt) for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`);
     switch (block.type) {
       case "image": {
         const raster = scaleRaster(block.raster, Math.min(dotsFor(opts.paperWidthMm), 384) * IMAGE_WIDTH[block.width]);
@@ -334,12 +340,14 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
   reprintMark(sheet, doc.reprint);
   sheet.text(doc.queueNumber ?? doc.orderNo, { align: "center", bold: true, size: "large" });
   if (doc.queueNumber) sheet.text(doc.orderNo, { align: "center" });
-  sheet.text(doc.tableCode ? `MEJA ${doc.tableCode}` : (CHANNELS[doc.channel] ?? doc.channel).toUpperCase(), {
+  sheet.text(doc.tableCode ? `MEJA ${doc.tableCode}` : (doc.modeName || (CHANNELS[doc.channel] ?? doc.channel)).toUpperCase(), {
     align: "center",
     bold: true,
     size: "tall",
   });
   if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
+  // Where the order goes (room, bed): bold, so the runner reads it at a glance.
+  for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`, { align: "center", bold: true });
   sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });
   sheet.rule("=");
   kitchenItems(sheet, doc.items, 0, "tall");

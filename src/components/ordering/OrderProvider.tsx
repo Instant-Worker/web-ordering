@@ -81,6 +81,7 @@ interface PlaceOrderInput {
   customerPhone: string;
   expectedGrandTotal: number;
   paymentChannel?: PaymentChannel;
+  formAnswers?: Record<string, string>;
   /** A pickup slot from the quote, for a scheduled takeaway order. */
   scheduledFor?: string;
 }
@@ -308,6 +309,7 @@ export function OrderProvider({
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode,
       paymentChannel: input.paymentChannel,
+      formAnswers: input.formAnswers,
       scheduledFor: input.scheduledFor,
     });
     if (result.ok) {

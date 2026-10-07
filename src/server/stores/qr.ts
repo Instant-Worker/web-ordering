@@ -9,6 +9,12 @@ export function takeawayOrderUrl(baseUrl: string, merchantSlug: string, storeCod
   return `${url}?store=${encodeURIComponent(storeCode)}&channel=takeaway`;
 }
 
+/** A store's order mode, such as room service (ADR-038). */
+export function orderModeUrl(baseUrl: string, merchantSlug: string, storeCode: string, modeId: string): string {
+  const url = `${baseUrl.replace(/\/+$/, "")}/order/${encodeURIComponent(merchantSlug)}`;
+  return `${url}?store=${encodeURIComponent(storeCode)}&mode=${encodeURIComponent(modeId)}`;
+}
+
 /**
  * The address printed on QR codes. ORDER_BASE_URL wins when it is a valid http(s) address. Outside
  * production the address Servana Studio was opened on is good enough; in production it is not, because

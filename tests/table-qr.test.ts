@@ -4,7 +4,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { nextTableCodes, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
+import { nextTableCodes, orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
 
 vi.mock("server-only", () => ({}));
 
@@ -17,6 +17,9 @@ describe("QR links", () => {
     );
     expect(takeawayOrderUrl("https://order.servana.id", "kopi-senja", "UTAMA")).toBe(
       "https://order.servana.id/order/kopi-senja?store=UTAMA&channel=takeaway",
+    );
+    expect(orderModeUrl("https://order.servana.id/", "nostro-cafe", "RSPI", "0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f")).toBe(
+      "https://order.servana.id/order/nostro-cafe?store=RSPI&mode=0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f",
     );
   });
 

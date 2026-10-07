@@ -6,6 +6,7 @@ import type { OrderItemView, OrderView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { TablesScreen } from "./TablesScreen";
+import { GuestAnswers } from "./GuestAnswers";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
@@ -25,6 +26,7 @@ interface OrderRow {
   tableCode: string | null;
   tableSessionId: string | null;
   customerName: string | null;
+  modeName?: string | null;
   grandTotal: number;
   placedAt: string | null;
   /** Pickup time of a scheduled takeaway order (ADR-043). */
@@ -145,7 +147,7 @@ function OrderList() {
                     {row.customerName ? ` · ${row.customerName}` : ""}
                   </strong>
                   <span>
-                    {timeOf(row.placedAt, tz)} · {CHANNEL_LABEL[row.channel]} · {SOURCE_LABEL[row.source] ?? row.source}
+                    {timeOf(row.placedAt, tz)} · {row.modeName ?? CHANNEL_LABEL[row.channel]} · {SOURCE_LABEL[row.source] ?? row.source}
                   </span>
                 </span>
                 <span className="c-row-side">
@@ -271,9 +273,10 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
           <div className="c-row-tags">
             <StatusTag map={PAYMENT_STATUS} value={order.paymentStatus} />
             <StatusTag map={ORDER_STATUS} value={order.status} />
-            <span className="c-status">{CHANNEL_LABEL[order.channel]}</span>
+            <span className="c-status">{order.modeName ?? CHANNEL_LABEL[order.channel]}</span>
             {order.table ? <span className="c-status">Meja {order.table.code}</span> : null}
           </div>
+          <GuestAnswers answers={order.formAnswers} />
           {order.scheduledAt ? (
             <p className="c-pickup-banner">
               <strong>Diambil {pickupOf(order.scheduledAt, snapshot?.store.timezone ?? "Asia/Jakarta", snapshotToday(snapshot?.store.timezone ?? "Asia/Jakarta"))}</strong>

@@ -5404,6 +5404,193 @@ details[open] > :not(summary) {
   font-size: 0.9rem;
 }
 
+/* ---------------------------------------------------------------- order forms and order modes (ADR-038) */
+
+.studio-form-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .studio-form-editor {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+  .studio-form-preview {
+    position: sticky;
+    top: 92px;
+  }
+}
+
+.studio-form-builder {
+  display: grid;
+  gap: 16px;
+}
+
+.studio-form-name {
+  display: grid;
+  gap: 6px;
+  max-width: 420px;
+  font-weight: 600;
+}
+
+.studio-form-fields {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: studio-form-field;
+}
+
+.studio-form-field {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-bg);
+  animation: studio-rise var(--studio-medium) var(--studio-ease) both;
+}
+
+.studio-form-field-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.studio-form-field-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-form-field-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.studio-choice-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+}
+
+.studio-form-preview {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px dashed var(--studio-border-strong);
+  border-radius: var(--studio-radius);
+  background: var(--studio-sunken);
+}
+
+.studio-form-preview .studio-eyebrow {
+  margin: 0;
+}
+
+.studio-form-preview-field {
+  display: grid;
+  gap: 6px;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.studio-form-preview-field small {
+  color: var(--studio-muted);
+  font-weight: 400;
+}
+
+.studio-form-preview-input {
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+  color: var(--studio-muted);
+  font-weight: 400;
+}
+
+.studio-form-preview-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-form-preview-choices > span {
+  padding: 6px 12px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  font-weight: 500;
+}
+
+.studio-channel-form {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.studio-mode-list {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-mode {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-bg);
+  animation: studio-rise var(--studio-medium) var(--studio-ease) both;
+}
+
+.studio-mode[data-enabled="false"] {
+  background: var(--studio-sunken);
+}
+
+.studio-mode-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.88rem;
+}
+
+.studio-mode-link code {
+  overflow-wrap: anywhere;
+  color: var(--studio-ink);
+}
+
+@media (max-width: 560px) {
+  .studio-choice-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .studio-choice-row > input:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .studio-choice-row > button {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-form-field,
+  .studio-mode {
+    animation: none;
+  }
+}
+
 /* Dish labels (#121): the label list, the label form and the picker in the dish editor. */
 .studio-tag-list {
   display: grid;

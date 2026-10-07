@@ -34,6 +34,18 @@ describe("guest entry links", () => {
     expect(parseEntryRequest(new URLSearchParams("store=UTAMA"))).toEqual({ kind: "chosen", storeCode: "UTAMA" });
   });
 
+  it("reads a store's order mode link, and only with a well-formed id and no channel", () => {
+    expect(parseEntryRequest(new URLSearchParams("store=RSPI&mode=0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f"))).toEqual({ kind: "mode", storeCode: "RSPI", modeId: "0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f" });
+    expect(parseEntryRequest(new URLSearchParams("store=RSPI&mode=0F6B2C1E-3D4A-4B5C-8D9E-0A1B2C3D4E5F"))).toMatchObject({ modeId: "0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f" });
+    for (const query of ["store=RSPI&mode=room", "store=RSPI&mode=", "mode=0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f", "store=RSPI&mode=0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f&channel=takeaway"]) {
+      expect(parseEntryRequest(new URLSearchParams(query))).toEqual({ kind: "none" });
+    }
+    const mode = parseEntryRequest(new URLSearchParams("store=RSPI&mode=0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f"));
+    expect(encodeEntryRequest(mode)).toBe("m:RSPI:0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f");
+    expect(decodeEntryRequest(encodeEntryRequest(mode)!)).toEqual(mode);
+    expect(decodeEntryRequest("m:RSPI:not-an-id")).toEqual({ kind: "none" });
+  });
+
   it("round-trips through the cookie and re-checks what comes back", () => {
     const table = parseEntryRequest(new URLSearchParams("t=tok"));
     const store = parseEntryRequest(new URLSearchParams("store=UTAMA&channel=takeaway"));
@@ -313,6 +325,42 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       await db.deleteFrom("store_dish_prices").where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
       await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", otherStoreId).where("channel", "=", "takeaway").execute();
       await db.updateTable("stores").set({ is_active: true }).where("id", "=", storeId).execute();
+    }
+  });
+
+  it("sends checkout the order mode's form, or the channel's own, and never another merchant's mode", async () => {
+    const fields = JSON.stringify([{ id: "room", label: "Nomor kamar", labelEn: "Room number", type: "number", required: true }]);
+    const template = await db.insertInto("form_templates").values({ merchant_id: merchantId, name: "Room Service", fields }).returning("id").executeTakeFirstOrThrow();
+    const mode = await db
+      .insertInto("store_order_modes")
+      .values({ merchant_id: merchantId, store_id: storeId, name: "Room Service", base_channel: "takeaway", form_template_id: template.id })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "mode", storeCode: "A1", modeId: mode.id });
+      expect(page!.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+      expect(page!.entry).toMatchObject({ storeCode: "A1", table: null, modeName: "Room Service" });
+      expect(page!.tenant.forms?.TAKEAWAY?.map((f) => [f.id, f.label, f.labelEn, f.required])).toEqual([["room", "Nomor kamar", "Room number", true]]);
+
+      // The table QR asks the dine-in channel's form once one is attached; takeaway on the same store asks nothing.
+      await db.updateTable("store_channels").set({ form_template_id: template.id }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+      const table = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+      expect(table!.tenant.forms?.DINE_IN?.map((f) => f.id)).toEqual(["room"]);
+      expect(table!.entry.modeName).toBeUndefined();
+      const takeaway = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
+      expect(takeaway!.tenant.forms).toEqual({});
+
+      // Another merchant's link with the same store code does not open this mode; a switched-off mode falls back too.
+      const other = await loadOrderPage(db, "warung-b", { kind: "mode", storeCode: "A1", modeId: mode.id });
+      expect(other!.entry.modeName).toBeUndefined();
+      expect(other!.tenant.forms).toEqual({});
+      await db.updateTable("store_order_modes").set({ is_enabled: false }).where("id", "=", mode.id).execute();
+      const off = await loadOrderPage(db, "kopi-senja", { kind: "mode", storeCode: "A1", modeId: mode.id });
+      expect(off!.entry.modeName).toBeUndefined();
+    } finally {
+      await db.updateTable("store_channels").set({ form_template_id: null }).where("store_id", "=", storeId).execute();
+      await db.deleteFrom("store_order_modes").where("id", "=", mode.id).execute();
+      await db.deleteFrom("form_templates").where("id", "=", template.id).execute();
     }
   });
 

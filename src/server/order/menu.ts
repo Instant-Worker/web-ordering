@@ -3,6 +3,7 @@ import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type 
 import { getStoreBrand, type Brand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import type { FormField } from "@/lib/ordering/forms";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { loadMenuTags } from "@/server/menu/tags";
 import { getPublicGateway } from "@/server/payments/gateway";
@@ -10,6 +11,7 @@ import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
 import { loadLivePromotions, type LivePromotions } from "@/server/promotions/runtime";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
+import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import { offeredMethodCodes } from "@/lib/stores/method-order";
 import type {
@@ -33,6 +35,8 @@ export type EntryRequest =
   | { kind: "store"; storeCode: string; channel: "takeaway" }
   /** A store the guest picked on the merchant's own link; it orders like the plain link, at that store. */
   | { kind: "chosen"; storeCode: string }
+  /** One of the store's order modes, such as room service (ADR-038). */
+  | { kind: "mode"; storeCode: string; modeId: string }
   | { kind: "none" };
 
 export interface OrderPage {
@@ -83,16 +87,19 @@ export const defaultTheme: TenantTheme = {
 
 const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
 const STORE_CODE = /^[A-Za-z0-9_-]{1,32}$/;
+const MODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Reads `?t=<qr token>`, `?store=<code>&channel=takeaway` or `?store=<code>` (a store picked on the
- * merchant's link); anything else is the plain menu link.
+ * Reads `?t=<qr token>`, `?store=<code>&channel=takeaway`, `?store=<code>&mode=<order mode id>` or
+ * `?store=<code>` (a store picked on the merchant's link); anything else is the plain menu link.
  */
 export function parseEntryRequest(params: URLSearchParams): EntryRequest {
   const token = params.get("t");
   if (token !== null) return QR_TOKEN.test(token) ? { kind: "table", qrToken: token } : { kind: "none" };
   const storeCode = params.get("store");
   if (storeCode === null || !STORE_CODE.test(storeCode)) return { kind: "none" };
+  const modeId = params.get("mode");
+  if (modeId !== null) return MODE_ID.test(modeId) && !params.has("channel") ? { kind: "mode", storeCode, modeId: modeId.toLowerCase() } : { kind: "none" };
   const channel = params.get("channel");
   if (channel === "takeaway") return { kind: "store", storeCode, channel: "takeaway" };
   if (channel === null) return { kind: "chosen", storeCode };
@@ -104,6 +111,7 @@ export function encodeEntryRequest(request: EntryRequest): string | null {
   if (request.kind === "table") return `t:${request.qrToken}`;
   if (request.kind === "store") return `s:${request.storeCode}:${request.channel}`;
   if (request.kind === "chosen") return `c:${request.storeCode}`;
+  if (request.kind === "mode") return `m:${request.storeCode}:${request.modeId}`;
   return null;
 }
 
@@ -113,6 +121,7 @@ export function decodeEntryRequest(value: string | undefined): EntryRequest {
   if (kind === "t" && first) return parseEntryRequest(new URLSearchParams({ t: first }));
   if (kind === "s" && first && second) return parseEntryRequest(new URLSearchParams({ store: first, channel: second }));
   if (kind === "c" && first && second === undefined) return parseEntryRequest(new URLSearchParams({ store: first }));
+  if (kind === "m" && first && second) return parseEntryRequest(new URLSearchParams({ store: first, mode: second }));
   return { kind: "none" };
 }
 
@@ -159,6 +168,8 @@ export interface ResolvedEntry extends OrderEntry {
   storeName: string;
   channels: GuestChannel[];
   canSwitchStore: boolean;
+  /** The order mode the link opened, ordering on its base channel; null for every other link. */
+  mode: { id: string; name: string; formTemplateId: string } | null;
   /** The guest picked a store that is no longer open to guests; `storeId` is a fallback, not their pick. */
   staleChoice?: boolean;
 }
@@ -193,6 +204,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
         table: { id: table.tableId, code: table.tableCode, area: table.area },
         channels: ["dine_in"],
         canSwitchStore: false,
+        mode: null,
       };
     }
     return resolveEntry(db, merchantId, { kind: "none" });
@@ -207,7 +219,32 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
       .where("c.is_enabled", "=", true)
       .executeTakeFirst();
     if (store) {
-      return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false };
+      return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false, mode: null };
+    }
+    return resolveEntry(db, merchantId, { kind: "none" });
+  }
+
+  if (request.kind === "mode") {
+    // The mode orders on its base channel, so that channel must be on at the store as well.
+    const mode = await stores
+      .innerJoin("store_order_modes as m", (join) => join.onRef("m.store_id", "=", "s.id").onRef("m.merchant_id", "=", "s.merchant_id"))
+      .innerJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").onRef("c.channel", "=", "m.base_channel"))
+      .select(["s.id", "s.code", "s.name", "m.id as modeId", "m.name as modeName", "m.base_channel", "m.form_template_id"])
+      .where("s.code", "=", request.storeCode)
+      .where("m.id", "=", request.modeId)
+      .where("m.is_enabled", "=", true)
+      .where("c.is_enabled", "=", true)
+      .executeTakeFirst();
+    if (mode) {
+      return {
+        storeId: mode.id,
+        storeCode: mode.code,
+        storeName: mode.name,
+        table: null,
+        channels: [mode.base_channel as GuestChannel],
+        canSwitchStore: false,
+        mode: { id: mode.modeId, name: mode.modeName, formTemplateId: mode.form_template_id },
+      };
     }
     return resolveEntry(db, merchantId, { kind: "none" });
   }
@@ -232,6 +269,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     table: null,
     channels: linkChannels(first.id),
     canSwitchStore,
+    mode: null,
     staleChoice: request.kind === "chosen" && !picked,
   };
 }
@@ -595,7 +633,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
     db
       .selectFrom("store_channels")
-      .select(["channel", "payment_timing", "dine_in_mode", "call_waiter_enabled", "request_bill_enabled"])
+      .select(["channel", "payment_timing", "dine_in_mode", "call_waiter_enabled", "request_bill_enabled", "form_template_id"])
       .where("store_id", "=", entry.storeId)
       .execute(),
   ]);
@@ -612,6 +650,20 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     const timing = channelRows.find((row) => row.channel === channel)?.payment_timing ?? "pay_per_order";
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
+  }
+  // The questions checkout asks on each mode: the order mode's form, else the channel's own (ADR-038).
+  const forms: Partial<Record<ServiceMode, FormField[]>> = {};
+  for (const channel of entry.channels) {
+    const templateId = entry.mode?.formTemplateId ?? channelRows.find((row) => row.channel === channel)?.form_template_id;
+    if (!templateId) continue;
+    try {
+      const fields = await loadFormFields(db, merchant.id, templateId);
+      if (fields?.length) forms[serviceModeOf[channel]] = fields;
+    } catch (error) {
+      if (!(error instanceof BrokenFormError)) throw error;
+      // The menu still opens; placing the order is refused with form_unavailable (fail closed).
+      console.error(`order page: ${error.message}`);
+    }
   }
   const baseTheme = readTheme(merchant.extra);
   const { palette, theme } = guestColors(brand, baseTheme);
@@ -632,6 +684,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // Without a gateway account, online payment runs the demo; counter and bill orders are real either way.
       preview: !gateway,
       guestPayment,
+      forms,
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       brand: brand
@@ -660,6 +713,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       canSwitchStore: entry.canSwitchStore,
       // Only a table QR knows which table is asking.
       tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
+      ...(entry.mode ? { modeName: entry.mode.name } : {}),
     },
     ordering,
     needsStoreChoice: request.kind === "none" && entry.canSwitchStore,

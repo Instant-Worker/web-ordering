@@ -58,6 +58,12 @@ export interface NamedAmount {
   amount: number;
 }
 
+/** A guest's answer to the order form (ADR-038), as saved on the order. */
+export interface DocumentAnswer {
+  label: string;
+  value: string;
+}
+
 export interface ReceiptDocument extends StoreHeader {
   kind: "receipt";
   reprint: boolean;
@@ -66,6 +72,9 @@ export interface ReceiptDocument extends StoreHeader {
   channel: string;
   tableCode: string | null;
   customerName: string | null;
+  /** The store's order mode, such as "Room Service"; absent on receipts printed before modes existed. */
+  modeName?: string | null;
+  formAnswers?: DocumentAnswer[];
   cashier: string | null;
   placedAt: string | null;
   items: ReceiptItem[];
@@ -93,6 +102,9 @@ export interface KitchenTicketDocument {
   channel: string;
   tableCode: string | null;
   customerName: string | null;
+  /** Absent on tickets queued before order modes and forms existed (ADR-038). */
+  modeName?: string | null;
+  formAnswers?: DocumentAnswer[];
   placedAt: string | null;
   orderNote: string | null;
   items: KitchenItem[];

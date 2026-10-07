@@ -192,6 +192,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       minOrderAmount: 0,
       callWaiter: false,
       requestBill: false,
+      formTemplateId: null,
     });
     await config.saveStoreChannel(db, owner, tebet, {
       channel: "takeaway",
@@ -201,6 +202,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       minOrderAmount: 50000,
       callWaiter: false,
       requestBill: false,
+      formTemplateId: null,
     });
     await config.saveStoreSettings(db, owner, tebet, { payment_timeout_min: 30, accept_mode: "manual", queue_prefix: "T" }, 0);
     await config.setStorePause(db, owner, tebet, true, null, null);
@@ -809,7 +811,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
   it("rolls the whole copy back when the copied payment methods leave a paid-first channel without an online method", async () => {
     // Tebet takes only cash at the counter; RSPI still has takeaway paid per order.
     await payments.saveStoreMethods(db, owner, tebet, null);
-    await config.saveStoreChannel(db, owner, tebet, { channel: "takeaway", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false });
+    await config.saveStoreChannel(db, owner, tebet, { channel: "takeaway", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null });
     await payments.saveStoreMethods(db, owner, tebet, [{ code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null }]);
     await config.saveStoreHours(db, owner, tebet, [{ day: 2, open: "10:00", close: "20:00" }]);
     const hoursBefore = await config.getStoreHours(db, rspi);
