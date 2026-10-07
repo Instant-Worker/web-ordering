@@ -1,24 +1,17 @@
-import { headers } from "next/headers";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { resolveOrderBaseUrl, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
+import { orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
+import { listOrderModes } from "@/server/stores/forms";
+import { orderBaseUrl } from "../order-base-url";
 import { listStoreQr } from "@/server/stores/tables";
 import { addTablesAction, rotateTableQrAction } from "./actions";
 import { PrintButton } from "./PrintButton";
 
 export const metadata = { title: "QR · Servana Studio" };
-
-/** Where guests open Servana Order; null in production until ORDER_BASE_URL is set. */
-async function orderBaseUrl(): Promise<string | null> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return resolveOrderBaseUrl(process.env, `${proto}://${host}`);
-}
 
 async function QrCard({ url, title, subtitle }: { url: string; title: string; subtitle: string }) {
   const svg = await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
@@ -42,7 +35,10 @@ export default async function QrPage({ params }: { params: Promise<{ merchant: s
     return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
   }
   const canWrite = hasPermission(access, "store.write");
-  const [stores, baseUrl] = await Promise.all([listStoreQr(getDb(), access.merchantId, access.membershipId), orderBaseUrl()]);
+  const db = getDb();
+  const [stores, baseUrl] = await Promise.all([listStoreQr(db, access.merchantId, access.membershipId), orderBaseUrl()]);
+  // Order modes such as room service get their own QR, for the rooms they serve (ADR-038).
+  const modes = new Map(await Promise.all(stores.map(async (store) => [store.id, await listOrderModes(db, access.merchantId, store.id)] as const)));
   if (!baseUrl) {
     return (
       <p className="admin-error">
@@ -97,6 +93,11 @@ export default async function QrPage({ params }: { params: Promise<{ merchant: s
                 subtitle={store.name}
               />
             )}
+            {(modes.get(store.id) ?? [])
+              .filter((mode) => mode.isEnabled)
+              .map((mode) => (
+                <QrCard key={mode.id} url={orderModeUrl(baseUrl, slug, store.code, mode.id)} title={mode.name} subtitle={store.name} />
+              ))}
             {store.dineIn &&
               store.tables.filter((table) => table.isActive).map((table) => (
                 <div key={table.id} className="admin-qr-cell">

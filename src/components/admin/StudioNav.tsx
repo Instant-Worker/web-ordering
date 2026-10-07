@@ -34,6 +34,7 @@ const ICONS = {
   banners: GalleryHorizontal,
   stock: Boxes,
   stores: Store,
+  forms: ClipboardList,
   closures: CalendarX,
   settings: SlidersHorizontal,
   qr: QrCode,

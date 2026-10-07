@@ -859,6 +859,15 @@ export interface FeaturedDishes {
   store_id: string | null;
 }
 
+export interface FormTemplates {
+  created_at: Generated<Timestamp>;
+  fields: Json;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface IntegrationJobs {
   action: string;
   attempts: Generated<number>;
@@ -1231,6 +1240,7 @@ export interface Orders {
   device_id: string | null;
   discount_total: Generated<Int8>;
   external_order_id: string | null;
+  form_answers: Json | null;
   grand_total: Generated<Int8>;
   guest_count: number | null;
   id: Generated<string>;
@@ -1240,6 +1250,8 @@ export interface Orders {
   merchant_id: string;
   notes: string | null;
   offline_price_diff: Int8 | null;
+  order_mode_id: string | null;
+  order_mode_name: string | null;
   order_no: string;
   paid_at: Timestamp | null;
   payment_status: Generated<string>;
@@ -1574,6 +1586,7 @@ export interface StoreChannels {
   delivery_fee_rule: Json | null;
   delivery_radius_km: Numeric | null;
   dine_in_mode: string | null;
+  form_template_id: string | null;
   is_enabled: Generated<boolean>;
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
@@ -1607,6 +1620,19 @@ export interface StoreHours {
   id: Generated<string>;
   open_time: string;
   store_id: string;
+}
+
+export interface StoreOrderModes {
+  base_channel: string;
+  created_at: Generated<Timestamp>;
+  form_template_id: string;
+  id: Generated<string>;
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface StorePaymentMethods {
@@ -1821,6 +1847,7 @@ export interface DB {
   event_outbox: EventOutbox;
   external_mappings: ExternalMappings;
   featured_dishes: FeaturedDishes;
+  form_templates: FormTemplates;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integration_secrets: IntegrationSecrets;
@@ -1874,6 +1901,7 @@ export interface DB {
   store_closures: StoreClosures;
   store_dish_prices: StoreDishPrices;
   store_hours: StoreHours;
+  store_order_modes: StoreOrderModes;
   store_payment_methods: StorePaymentMethods;
   store_queue_counters: StoreQueueCounters;
   store_settings: StoreSettings;

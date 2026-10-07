@@ -1186,7 +1186,7 @@
 }
 
 .c-due span {
-  opacity: 0.75;
+  color: var(--c-ink-2);
   font-weight: 600;
 }
 
@@ -2000,4 +2000,31 @@ select.c-input {
     min-height: 48px;
     padding: 4px 12px;
   }
+}
+
+/* The guest's answers to the order form (ADR-038): where a room-service order goes. */
+.c-answers {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+}
+
+.c-answers dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.c-answers dt {
+  font-size: 0.8rem;
+  color: var(--c-ink-2);
+}
+
+.c-answers dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
 }
