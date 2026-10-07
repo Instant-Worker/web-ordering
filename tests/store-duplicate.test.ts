@@ -182,7 +182,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       { day: 6, open: "08:00", close: "23:00" },
       { day: 7, open: "08:00", close: "23:00" },
     ]);
-    await config.addStoreClosure(db, owner, tebet, "2026-12-25", "Natal", "2026-10-06");
+    await config.addStoreClosure(db, owner, tebet, "2026-12-25", "Natal", "Buka lagi 26 Desember", "2026-10-06");
     await db.insertInto("store_closures").values({ store_id: tebet, closed_on: "2026-01-01" as unknown as Date, reason: "Tahun baru" }).execute();
     await config.saveStoreChannel(db, owner, tebet, {
       channel: "dine_in",
@@ -199,7 +199,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       minOrderAmount: 50000,
     });
     await config.saveStoreSettings(db, owner, tebet, { payment_timeout_min: 30, accept_mode: "manual", queue_prefix: "T" }, 0);
-    await config.setStorePause(db, owner, tebet, true, null);
+    await config.setStorePause(db, owner, tebet, true, null, null);
     await charges.saveStoreChargeOverride(db, owner, tebet, "service", {
       name: "Service Tebet",
       rate: "7,5",
@@ -240,7 +240,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     await db.insertInto("store_queue_counters").values({ store_id: tebet, business_date: "2026-10-06" as unknown as Date, last_number: 42 }).execute();
 
     // Bintaro already has a closure of its own, kept when Tebet's are added.
-    await config.addStoreClosure(db, owner, bintaro, "2026-11-10", "Renovasi", "2026-10-06");
+    await config.addStoreClosure(db, owner, bintaro, "2026-11-10", "Renovasi", null, "2026-10-06");
     // Bintaro had its own price for a dish Tebet does not override; replaced by Tebet's list.
     await db.insertInto("store_dish_prices").values({ store_id: bintaro, dish_id: croissant, channel: "dine_in", price: 35000, is_available: true }).execute();
   });
@@ -315,8 +315,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(await config.getStoreHours(db, bintaro)).toEqual(await config.getStoreHours(db, tebet));
     // Future closures merge with Bintaro's own; the past one stays behind.
     expect(await config.getStoreClosures(db, bintaro)).toEqual([
-      { date: "2026-11-10", reason: "Renovasi" },
-      { date: "2026-12-25", reason: "Natal" },
+      { date: "2026-11-10", reason: "Renovasi", guestMessage: null },
+      { date: "2026-12-25", reason: "Natal", guestMessage: "Buka lagi 26 Desember" },
     ]);
     expect(await config.getStoreChannels(db, bintaro)).toEqual(await config.getStoreChannels(db, tebet));
     const settings = await config.getStoreSettings(db, owner.merchantId, bintaro);
@@ -391,8 +391,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     }
     expect(await db.selectFrom("integrations").selectAll().execute()).toEqual([]);
     expect(await config.getStoreClosures(db, tebet)).toEqual([
-      { date: "2026-01-01", reason: "Tahun baru" },
-      { date: "2026-12-25", reason: "Natal" },
+      { date: "2026-01-01", reason: "Tahun baru", guestMessage: null },
+      { date: "2026-12-25", reason: "Natal", guestMessage: "Buka lagi 26 Desember" },
     ]);
     expect((await config.getStoreSettings(db, owner.merchantId, tebet)).isPaused).toBe(true);
   });

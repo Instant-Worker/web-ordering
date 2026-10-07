@@ -355,7 +355,7 @@ const hours: GroupOps<HoursState> = {
   empty: "Jam buka belum diatur (selalu buka), tidak ada tanggal tutup mendatang",
   records: (state, ctx) => [
     { table: "store_hours", key: ctx.target.id, value: state.hours },
-    ...state.closures.map((c) => ({ table: "store_closures", key: c.date, value: { reason: c.reason } })),
+    ...state.closures.map((c) => ({ table: "store_closures", key: c.date, value: { reason: c.reason, guest_message: c.guestMessage } })),
   ],
   write: async (trx, ctx, state) => {
     const storeId = ctx.target.id;
@@ -369,7 +369,7 @@ const hours: GroupOps<HoursState> = {
     if (state.closures.length) {
       await trx
         .insertInto("store_closures")
-        .values(state.closures.map((c) => ({ store_id: storeId, closed_on: c.date as unknown as Date, reason: c.reason })))
+        .values(state.closures.map((c) => ({ store_id: storeId, closed_on: c.date as unknown as Date, reason: c.reason, guest_message: c.guestMessage })))
         .onConflict((oc) => oc.columns(["store_id", "closed_on"]).doNothing())
         .execute();
     }
