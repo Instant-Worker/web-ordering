@@ -77,6 +77,8 @@ export interface OrderingAvailability {
   mode: "order" | "view_only";
   open: boolean;
   reason?: "closed_day" | "outside_hours" | "paused";
+  /** The merchant's own note while the store is paused or closed today, shown as written in both languages. */
+  message?: string;
 }
 
 /*

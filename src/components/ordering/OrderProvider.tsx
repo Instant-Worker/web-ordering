@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
+import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
@@ -30,6 +30,8 @@ interface OrderContextValue {
   entry: OrderEntry;
   /** Why guests cannot order right now (e-menu, paused, closed), or null when they can. */
   orderingBlock: OrderingBlock | null;
+  /** The merchant's own note with a pause or closed day, shown as written in both languages. */
+  storeMessage: string | null;
   locale: Locale;
   copy: OrderingCopy;
   setLocale: (locale: Locale) => void;
@@ -303,18 +305,19 @@ export function OrderProvider({
 
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
+  const storeMessage = orderingMessage(ordering);
   // Pages see the menu and the cart in the guest's language; ids and prices are the same in both.
   const shownMenu = useMemo(() => localizeMenu(menu, locale), [menu, locale]);
   const shownCart = useMemo(() => ({ ...cart, lines: localizeCartLines(cart.lines, shownMenu) }), [cart, shownMenu]);
 
   const value = useMemo(
     () => ({
-      tenant, menu: shownMenu, entry, orderingBlock: block, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
     }),
-    [tenant, shownMenu, entry, block, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
+    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -352,9 +355,11 @@ export function OrderPreviewProvider({
   const value = useMemo<OrderContextValue>(
     () => ({
       tenant,
-      menu,
+      // The guest pages read the menu already in the chosen language, as OrderProvider serves it.
+      menu: localizeMenu(menu, locale),
       entry,
       orderingBlock: orderingBlock(ordering),
+      storeMessage: orderingMessage(ordering),
       locale,
       copy: getOrderingCopy(locale),
       setLocale: onLocaleChange,

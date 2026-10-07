@@ -335,10 +335,17 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       errorOf(quoteGuestOrder(db, "nostro-cafe", entry, c, at));
 
     await db.insertInto("store_settings").values({ store_id: STORE, is_paused: true }).onConflict((oc) => oc.column("store_id").doUpdateSet({ is_paused: true })).execute();
-    expect((await quote()).code).toBe("paused");
-    await db.updateTable("store_settings").set({ is_paused: false }).where("store_id", "=", STORE).execute();
+    expect(await quote()).toMatchObject({ code: "paused", details: undefined });
+    // The merchant's note for guests comes back with the refusal.
+    await db.updateTable("store_settings").set({ pause_message: "Dapur sedang dibersihkan" }).where("store_id", "=", STORE).execute();
+    expect(await quote()).toMatchObject({ code: "paused", details: { message: "Dapur sedang dibersihkan" } });
+    await db.updateTable("store_settings").set({ is_paused: false, pause_message: null }).where("store_id", "=", STORE).execute();
 
-    expect((await quote(new Date("2026-09-26T23:00:00+07:00"))).code).toBe("closed");
+    expect(await quote(new Date("2026-09-26T23:00:00+07:00"))).toMatchObject({ code: "closed", details: { reason: "outside_hours" } });
+    expect((await quote(new Date("2026-09-26T23:00:00+07:00"))).details).not.toHaveProperty("message");
+    await db.insertInto("store_closures").values({ store_id: STORE, closed_on: "2026-09-26" as unknown as Date, guest_message: "Libur pegawai" }).execute();
+    expect(await quote()).toMatchObject({ code: "closed", details: { reason: "closed_day", message: "Libur pegawai" } });
+    await db.deleteFrom("store_closures").where("store_id", "=", STORE).execute();
 
     await db.updateTable("store_settings").set({ web_ordering_mode: "view_only" }).where("store_id", "=", STORE).execute();
     expect((await quote()).code).toBe("view_only");
