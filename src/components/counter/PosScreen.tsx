@@ -4,6 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
 import { normalizePhone } from "@/lib/contact";
 import { CounterApiError } from "@/lib/counter/api";
+import { buttonColors } from "@/lib/counter/button-color";
 import {
   addLine,
   canSell,
@@ -82,12 +83,17 @@ export function PosScreen() {
   const onTable = channel === "dine_in" && table !== null;
   const itemCount = lines.reduce((sum, l) => sum + l.qty, 0);
   const canDiscount = snapshot.cashier.permissions.includes("order.discount");
+  // The server refuses an open-price line from a cashier without this permission, so the tile says so first.
+  const canOpenPrice = snapshot.cashier.permissions.includes("order.open_price");
+  const canAdd = (dish: SnapshotDish) => canSell(dish, channel) && (!dish.openPrice || canOpenPrice);
+  const priceLabel = (dish: SnapshotDish) =>
+    dish.openPrice ? `${rupiah(dish.openPrice.min)}–${rupiah(dish.openPrice.max)}` : rupiah(dishPriceFor(dish, channel) ?? 0);
 
   const countFor = (dishId: string) => lines.filter((l) => l.dishId === dishId).reduce((sum, l) => sum + l.qty, 0);
 
   function tapDish(dish: SnapshotDish) {
-    if (!menu || !canSell(dish, channel)) return;
-    if (dish.groups.length === 0) {
+    if (!menu || !canAdd(dish)) return;
+    if (dish.groups.length === 0 && !dish.openPrice) {
       setLines((current) => addLine(current, { key: client.newId(), dishId: dish.id, qty: 1, note: "", picks: [] }));
       return;
     }
@@ -205,17 +211,22 @@ export function PosScreen() {
         <div className="c-grid">
           {dishes.length === 0 ? <p className="c-empty">{query ? `Tidak ada menu yang cocok dengan “${query}”.` : "Belum ada menu di kategori ini."}</p> : null}
           {dishes.map((dish, i) => {
-            const sellable = canSell(dish, channel);
+            const sellable = canAdd(dish);
+            const flag = dish.soldOut ? "Habis" : !canSell(dish, channel) ? "Tidak dijual" : !sellable ? "Perlu izin harga" : null;
             const count = countFor(dish.id);
+            // Studio refuses a colour its text cannot be read on; anything else here keeps the default tile.
+            const colors = dish.buttonColor ? buttonColors(dish.buttonColor) : null;
+            const colored = colors?.readable ? colors : null;
             return (
               <div key={dish.id} className="c-dish-cell">
                 <button
                   type="button"
                   className="c-dish"
-                  style={{ "--i": i } as React.CSSProperties}
+                  data-colored={colored ? "true" : undefined}
+                  style={{ "--i": i, ...(colored ? { "--dish-bg": colored.background, "--dish-ink": colored.ink } : {}) } as React.CSSProperties}
                   disabled={!sellable}
                   onClick={() => tapDish(dish)}
-                  aria-label={`${dish.name}, ${rupiah(dishPriceFor(dish, channel) ?? 0)}${!sellable ? ", tidak tersedia" : count ? `, ${count} di keranjang` : ""}`}
+                  aria-label={`${dish.name}, ${dish.openPrice ? `harga terbuka ${rupiah(dish.openPrice.min)} sampai ${rupiah(dish.openPrice.max)}` : rupiah(dishPriceFor(dish, channel) ?? 0)}${flag ? `, ${flag.toLowerCase()}` : count ? `, ${count} di keranjang` : ""}`}
                 >
                   <span className="c-dish-img">
                     {dish.imageUrl ? (
@@ -226,8 +237,8 @@ export function PosScreen() {
                     )}
                   </span>
                   <span className="c-dish-name">{dish.name}</span>
-                  <span className="c-dish-price">{rupiah(dishPriceFor(dish, channel) ?? 0)}</span>
-                  {!sellable ? <span className="c-dish-flag">{dish.soldOut ? "Habis" : "Tidak dijual"}</span> : null}
+                  <span className="c-dish-price">{priceLabel(dish)}</span>
+                  {flag ? <span className="c-dish-flag">{flag}</span> : null}
                 </button>
                 {count ? (
                   <div className="c-dish-stepper" role="group" aria-label={`Jumlah ${dish.name}`}>
@@ -329,15 +340,16 @@ export function PosScreen() {
                   <button
                     type="button"
                     className="c-cart-line-name"
-                    disabled={!dish?.groups.length}
-                    onClick={() => setEditing({ draft: { dishId: line.dishId, qty: line.qty, note: line.note, picks: line.picks }, key: line.key })}
-                    aria-label={dish?.groups.length ? `Ubah ${dish?.name}` : undefined}
+                    disabled={!dish?.groups.length && !dish?.openPrice}
+                    onClick={() => setEditing({ draft: { dishId: line.dishId, qty: line.qty, note: line.note, picks: line.picks, price: line.price }, key: line.key })}
+                    aria-label={dish?.groups.length || dish?.openPrice ? `Ubah ${dish?.name}` : undefined}
                   >
                     {dish?.name ?? "Menu dihapus"}
                   </button>
                   <span className="c-cart-line-total">{rupiah(lineTotal(menu, line, channel))}</span>
-                  {labels.length || line.note ? (
+                  {labels.length || line.note || line.price !== undefined ? (
                     <span className="c-cart-line-opts">
+                      {line.price !== undefined ? `Harga ${rupiah(line.price)}${labels.length ? " · " : ""}` : ""}
                       {labels.join(", ")}
                       {line.note ? `${labels.length ? " · " : ""}“${line.note}”` : ""}
                     </span>

@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
+import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
 import { formatIdr } from "@/lib/ordering/cart";
+import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -20,12 +22,16 @@ import {
   isPausedNow,
   type ChannelConfig,
 } from "@/server/stores/config";
+import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
 import { countStoreHardware } from "@/server/stores/devices";
+import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
 import { listStoreQr } from "@/server/stores/tables";
 import {
   addClosureAction,
+  copyStoreAction,
   pauseAction,
+  previewStoreCopyAction,
   pushMenuToPosAction,
   removeClosureAction,
   saveChannelAction,
@@ -80,6 +86,68 @@ const CLOSED_REASON: Record<string, string> = {
   outside_hours: "Di luar jam buka",
   paused: "Pesanan dijeda",
 };
+
+/** Scheduled pickup on the takeaway card (ADR-043). A checkbox, not a switch: the card's switch dims the whole card. */
+function PreorderFields({ preorder, canWrite }: { preorder: NonNullable<ChannelConfig["preorder"]>; canWrite: boolean }) {
+  return (
+    <fieldset className="studio-preorder">
+      <legend>Pesan untuk nanti</legend>
+      <label className="admin-check">
+        <input type="checkbox" name="preorderEnabled" defaultChecked={preorder.enabled} disabled={!canWrite} aria-describedby="preorder-help" />
+        <span>Tamu bisa memilih jam ambil</span>
+      </label>
+      <small id="preorder-help" className="admin-muted">
+        Slot mengikuti jam buka dan tanggal tutup toko. Tiket dapur dan POS dikirim menjelang jam ambil.
+      </small>
+      <div className="studio-preorder-grid">
+        <ActionField
+          name="preorderMaxDays"
+          label="Maksimal hari ke depan"
+          hint={`0 sampai ${PREORDER_MAX_DAYS} hari; 0 = hari ini saja`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_MAX_DAYS}
+          defaultValue={preorder.maxDaysAhead}
+          disabled={!canWrite}
+        />
+        <ActionField
+          name="preorderLead"
+          label="Waktu siap minimal (menit)"
+          hint={`0 sampai ${PREORDER_LEAD_MAX} menit`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_LEAD_MAX}
+          defaultValue={preorder.leadMinutes}
+          disabled={!canWrite}
+        />
+        <ActionField
+          name="preorderKitchen"
+          label="Kirim ke dapur (menit sebelum ambil)"
+          hint={`0 sampai ${PREORDER_KITCHEN_MAX} menit`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_KITCHEN_MAX}
+          defaultValue={preorder.kitchenMinutes}
+          disabled={!canWrite}
+        />
+      </div>
+      <div className="studio-preorder-slot" role="radiogroup" aria-label="Jarak slot">
+        <span aria-hidden="true">Jarak slot</span>
+        <div className="studio-segments">
+          {PREORDER_SLOT_MINUTES.map((minutes) => (
+            <label key={minutes}>
+              <input type="radio" name="preorderSlot" value={minutes} defaultChecked={preorder.slotMinutes === minutes} disabled={!canWrite} />
+              <span>{minutes} menit</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
 
 function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeId: string; config: ChannelConfig; canWrite: boolean }) {
   const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
@@ -141,6 +209,7 @@ function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeI
           />
           {config.minOrderAmount > 0 && <small className="admin-muted">Sekarang {formatIdr(config.minOrderAmount)}</small>}
         </label>
+        {config.preorder && <PreorderFields preorder={config.preorder} canWrite={canWrite} />}
       </div>
       {canWrite && (
         <div className="studio-form-actions">
@@ -151,8 +220,18 @@ function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeI
   );
 }
 
-export default async function StorePage({ params }: { params: Promise<{ merchant: string; storeId: string }> }) {
+export default async function StorePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string; storeId: string }>;
+  searchParams: Promise<{ disalin?: string | string[] }>;
+}) {
   const { merchant: slug, storeId } = await params;
+  // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
+  // the others keep what staff were typing.
+  const revisions = parseCopyRevisions((await searchParams).disalin);
+  const copyRevision = (group: string) => revisions.get(group) ?? "";
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
@@ -166,7 +245,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, qr, devices, pos] = await Promise.all([
+  const [settings, channels, hours, closures, qr, devices, pos, copySources] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
@@ -174,7 +253,10 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
     listStoreQr(db, access.merchantId, access.membershipId),
     countStoreHardware(db, storeId),
     storePosPanel(db, access.merchantId, storeId),
+    canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
   ]);
+  const can = (code: string) => hasPermission(access, code);
+  const copyGroups = COPY_GROUPS.map((id) => ({ id, ...COPY_GROUP_INFO[id], blocked: copyGroupBlocked(id, can) }));
   const tables = qr.find((entry) => entry.id === storeId)?.tables ?? [];
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
   const state = paused
@@ -223,6 +305,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
       </header>
 
       <ul className="studio-anchor-nav" aria-label="Bagian halaman">
+        {copySources.length > 0 && <li><a href="#salin"><CopyPlus size={16} aria-hidden="true" /> Salin</a></li>}
         <li><a href="#jeda"><PauseCircle size={16} aria-hidden="true" /> Jeda</a></li>
         <li><a href="#channel"><ShoppingBag size={16} aria-hidden="true" /> Channel</a></li>
         <li><a href="#jam"><Clock size={16} aria-hidden="true" /> Jam buka</a></li>
@@ -233,6 +316,27 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         {pos && <li><a href="#pos"><Send size={16} aria-hidden="true" /> POS</a></li>}
         <li><a href="#detail"><Store size={16} aria-hidden="true" /> Detail</a></li>
       </ul>
+
+      {copySources.length > 0 && (
+        <section id="salin" className="studio-section studio-copy-section" aria-labelledby="judul-salin">
+          <header>
+            <span className="studio-icon-tile" aria-hidden="true"><CopyPlus size={20} /></span>
+            <div>
+              <h2 id="judul-salin">Salin dari toko lain</h2>
+              <p>Pakai jam buka, channel, biaya, metode bayar dan harga toko lain sebagai awal, lalu ubah yang perlu berbeda.</p>
+            </div>
+          </header>
+          <StoreCopyDialog
+            storeId={storeId}
+            storeName={store.name}
+            sources={copySources}
+            groups={copyGroups.map(({ id, label, help, money, blocked }) => ({ id, label, help, money, blocked }))}
+            neverCopied={NEVER_COPIED}
+            previewAction={previewStoreCopyAction.bind(null, slug)}
+            copyAction={copyStoreAction.bind(null, slug)}
+          />
+        </section>
+      )}
 
       <section id="jeda" className="studio-section" aria-labelledby="judul-jeda" data-tone={paused ? "warning" : undefined}>
         <header>
@@ -278,7 +382,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         )}
       </section>
 
-      <section id="channel" className="studio-section" aria-labelledby="judul-channel">
+      <section key={`channel${copyRevision("channels")}`} id="channel" className="studio-section" aria-labelledby="judul-channel">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
           <div>
@@ -293,7 +397,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         </div>
       </section>
 
-      <section id="jam" className="studio-section" aria-labelledby="judul-jam">
+      <section key={`jam${copyRevision("hours")}`} id="jam" className="studio-section" aria-labelledby="judul-jam">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Clock size={20} /></span>
           <div>
@@ -356,7 +460,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
         )}
       </section>
 
-      <section id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
+      <section key={`pengaturan${copyRevision("settings")}`} id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Settings2 size={20} /></span>
           <div>

@@ -27,6 +27,33 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface Brands {
+  accent_color: Generated<string>;
+  brand_name: string;
+  created_at: Generated<Timestamp>;
+  display_font: Generated<string>;
+  guest_salutation: string | null;
+  id: Generated<string>;
+  instagram: string | null;
+  logo_key: string | null;
+  logo_url: string | null;
+  maps_url: string | null;
+  mark_key: string | null;
+  mark_url: string | null;
+  merchant_id: string;
+  primary_color: Generated<string>;
+  receipt_header: string | null;
+  receipt_logo_key: string | null;
+  receipt_logo_url: string | null;
+  secondary_color: Generated<string>;
+  tagline: string | null;
+  tiktok: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  website_url: string | null;
+  whatsapp: string | null;
+}
+
 export interface CashierShifts {
   business_date: Timestamp | null;
   cash_difference: Generated<Int8 | null>;
@@ -733,14 +760,18 @@ export interface DiningTables {
 
 export interface Dishes {
   base_price: Generated<Int8>;
+  counter_color: string | null;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   description: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  is_open_price: Generated<boolean>;
   kind: Generated<string>;
   merchant_id: string;
   name: string;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   plu: string | null;
   sku: string | null;
   tax_category_id: string | null;
@@ -930,6 +961,32 @@ export interface MembershipStores {
   store_id: string;
 }
 
+export interface MenuBanners {
+  all_stores: Generated<boolean>;
+  created_at: Generated<Timestamp>;
+  ends_at: Timestamp | null;
+  id: Generated<string>;
+  image_height: number;
+  image_key: string;
+  image_url: string;
+  image_width: number;
+  is_active: Generated<boolean>;
+  link_category_id: string | null;
+  link_dish_id: string | null;
+  link_kind: string | null;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  starts_at: Timestamp;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface MenuBannerStores {
+  banner_id: string;
+  merchant_id: string;
+  store_id: string;
+}
+
 export interface MenuSchedules {
   always_on: Generated<boolean>;
   category_id: string | null;
@@ -1029,6 +1086,10 @@ export interface MerchantSettings {
   notify_sound: Generated<boolean>;
   order_number_mode: Generated<string>;
   payment_timeout_min: Generated<number>;
+  print_shift_sales: Generated<boolean>;
+  print_sold_out: Generated<boolean>;
+  print_table_checker: Generated<boolean>;
+  print_takeaway_receipt: Generated<boolean>;
   queue_prefix: Generated<string>;
   queue_reset: Generated<string>;
   queue_start: Generated<number>;
@@ -1133,6 +1194,8 @@ export interface OrderItems {
   line_total: Int8;
   name_snapshot: string;
   note: string | null;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   order_id: string;
   parent_order_item_id: string | null;
   plu_snapshot: string | null;
@@ -1170,6 +1233,8 @@ export interface Orders {
   guest_count: number | null;
   id: Generated<string>;
   idempotency_key: string | null;
+  kitchen_release_at: Timestamp | null;
+  kitchen_released_at: Timestamp | null;
   merchant_id: string;
   notes: string | null;
   offline_price_diff: Int8 | null;
@@ -1484,7 +1549,11 @@ export interface StoreChannels {
   is_enabled: Generated<boolean>;
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
+  payment_method_order: string[] | null;
   payment_timing: string | null;
+  preorder_kitchen_min: Generated<number>;
+  preorder_lead_min: Generated<number>;
+  preorder_slot_min: Generated<number>;
   store_id: string;
 }
 
@@ -1531,6 +1600,7 @@ export interface StoreQueueCounters {
 
 export interface Stores {
   address: string | null;
+  brand_id: string | null;
   code: string;
   cover_key: string | null;
   cover_url: string | null;
@@ -1565,6 +1635,10 @@ export interface StoreSettings {
   pause_message: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
+  print_shift_sales: boolean | null;
+  print_sold_out: boolean | null;
+  print_table_checker: boolean | null;
+  print_takeaway_receipt: boolean | null;
   queue_prefix: string | null;
   queue_reset: string | null;
   queue_start: number | null;
@@ -1659,6 +1733,7 @@ export interface WebhookEvents {
 }
 
 export interface DB {
+  brands: Brands;
   cash_movements: CashMovements;
   cashier_shifts: CashierShifts;
   categories: Categories;
@@ -1726,6 +1801,8 @@ export interface DB {
   login_attempts: LoginAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
+  menu_banner_stores: MenuBannerStores;
+  menu_banners: MenuBanners;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;

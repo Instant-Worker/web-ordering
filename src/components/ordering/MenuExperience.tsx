@@ -8,7 +8,8 @@ import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import { filterByTag, tagName } from "@/lib/ordering/tags";
 import { track } from "@/lib/telemetry/browser";
 import type { DishOpenSource } from "@/lib/telemetry/events";
-import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
+import type { GuestBanner, MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
+import { BannerCarousel } from "./BannerCarousel";
 import { ItemSheet } from "./ItemSheet";
 import { DishTagList, TagFilter } from "./DishTags";
 import { AnimatedRupiah, useExit } from "./motion";
@@ -37,7 +38,7 @@ function sectionId(category: MenuCategory) {
   return `menu-section-${category.id}`;
 }
 
-export function MenuExperience() {
+export function MenuExperience({ banners = [] }: { banners?: GuestBanner[] }) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -90,6 +91,19 @@ export function MenuExperience() {
   const openFromSearch = useCallback((menuItem: MenuItem) => openItem(menuItem, "search"), [openItem]);
   const openFeatured = useCallback((menuItem: MenuItem) => openItem(menuItem, "featured"), [openItem]);
   const openPairing = useCallback((menuItem: MenuItem) => openItem(menuItem, "pairing"), [openItem]);
+  const openFromBanner = useCallback((menuItem: MenuItem) => openItem(menuItem, "banner"), [openItem]);
+  const sectionIds = useMemo(() => new Set(sections.map((section) => section.category.id)), [sections]);
+  // A category banner leaves any search first, then scrolls once the sections are back on the page.
+  const openCategory = useCallback((categoryId: string) => {
+    setSearch("");
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() =>
+        document
+          .getElementById(`menu-section-${categoryId}`)
+          ?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" }),
+      ),
+    );
+  }, []);
 
   // A search counts once the guest stops typing; only its length and result count are sent.
   const resultCount = searchResults.length;
@@ -121,6 +135,7 @@ export function MenuExperience() {
     <div className="menu-screen">
       <MenuHeader />
       <StoreNotice />
+      <BannerCarousel banners={banners} menu={menu} categoryIds={sectionIds} onOpenDish={openFromBanner} onOpenCategory={openCategory} />
 
       <div className="menu-sticky">
         <label className="search-field">

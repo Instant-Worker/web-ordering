@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, startTransition, useActionState, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { createContext, startTransition, useActionState, useContext, useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode } from "react";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import type { ActionState } from "./action-state";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
 const PendingContext = createContext(false);
+/** The last answer of the form's action; exported for tests. */
+export const ActionStateContext = createContext<ActionState>({});
 
 interface ActionFormProps {
   action: Action;
@@ -59,11 +61,43 @@ export function ActionForm({
         startTransition(() => formAction(formData));
       }}
     >
-      <PendingContext.Provider value={pending}>{children}</PendingContext.Provider>
-      <p id={messageId} className={state.error ? "admin-error" : "admin-saved"} role="status" aria-live="polite">
+      <PendingContext.Provider value={pending}>
+        <ActionStateContext.Provider value={state}>{children}</ActionStateContext.Provider>
+      </PendingContext.Provider>
+      {/* An error about one field shows on that field; this line still announces it. */}
+      <p id={messageId} className={state.error ? (state.field ? "admin-error admin-visually-hidden" : "admin-error") : "admin-saved"} role="status" aria-live="polite">
         {state.error ?? (announceSaved && state.saved ? "Tersimpan." : "")}
       </p>
     </form>
+  );
+}
+
+interface ActionFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "aria-invalid" | "aria-describedby"> {
+  name: string;
+  label: string;
+  /** Always shown under the input, such as the range it takes. */
+  hint: string;
+}
+
+/** A labelled input inside an ActionForm that shows the action's error when the error is about it. */
+export function ActionField({ name, label, hint, ...input }: ActionFieldProps) {
+  const state = useContext(ActionStateContext);
+  const hintId = useId();
+  const errorId = useId();
+  const error = state.error && state.field === name ? state.error : null;
+  return (
+    <label>
+      {label}
+      <input {...input} name={name} aria-invalid={error ? true : undefined} aria-describedby={error ? `${errorId} ${hintId}` : hintId} />
+      <small id={hintId} className="admin-muted">
+        {hint}
+      </small>
+      {error ? (
+        <small id={errorId} className="admin-field-error">
+          {error}
+        </small>
+      ) : null}
+    </label>
   );
 }
 

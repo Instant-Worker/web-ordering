@@ -759,6 +759,21 @@
   font-size: 14px;
 }
 
+/* A button colour set in Studio. The text colour comes with it (white or near-black, 4.5:1 or more). */
+.counter .c-dish[data-colored] {
+  background: var(--dish-bg);
+  color: var(--dish-ink);
+}
+
+.c-dish[data-colored] .c-dish-price {
+  color: inherit;
+}
+
+.c-dish[data-colored] .c-dish-initial {
+  color: var(--dish-ink);
+  background: var(--dish-bg);
+}
+
 .c-dish-flag {
   position: absolute;
   top: 8px;
@@ -1336,9 +1351,60 @@
   font-size: 16px;
 }
 
+/* Pickup time of a scheduled order (ADR-043), read first on the row. */
+.c-pickup {
+  flex: 0 0 auto;
+  min-width: 72px;
+  display: grid;
+  justify-items: center;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--c-info-bg);
+  color: var(--c-ink);
+  line-height: 1.15;
+}
+
+.c-pickup strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-pickup small {
+  color: var(--c-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.c-pickup-banner {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--c-info-bg);
+}
+
+.c-pickup-banner strong {
+  font-size: 18px;
+}
+
+.c-pickup-banner span {
+  color: var(--c-ink-2);
+  font-size: 14px;
+}
+
 .c-row-main span {
   color: var(--c-ink-2);
   font-size: 14px;
+}
+
+.c-row-main .c-price-flag {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  font-weight: 700;
 }
 
 .c-row-side {

@@ -10,6 +10,23 @@ export function timeOf(iso: string | null, timeZone: string): string {
   return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(iso));
 }
 
+/**
+ * The day of a pickup time at the store: "hari ini", "besok" or "Rab, 7 Okt"; with the time in front
+ * unless `dayOnly` ("09.00 hari ini").
+ */
+export function pickupOf(iso: string, timeZone: string, today: string, dayOnly = false): string {
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  const next = new Date(`${today}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const day =
+    date === today
+      ? "hari ini"
+      : date === next.toISOString().slice(0, 10)
+        ? "besok"
+        : new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone }).format(new Date(iso));
+  return dayOnly ? day : `${timeOf(iso, timeZone)} ${day}`;
+}
+
 /** Digits typed on a keypad or in a field, as integer rupiah; anything else is ignored. */
 export function parseRupiah(text: string): number {
   const digits = text.replace(/\D/g, "").slice(0, 12);

@@ -1,5 +1,5 @@
 import "server-only";
-import type { Kysely, Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { isTagColor, type TagColor } from "@/lib/menu/tag-palette";
 import { audit, type Actor } from "./service";
@@ -90,7 +90,13 @@ export async function listTags(db: Db, merchantId: string): Promise<Tag[]> {
   }));
 }
 
+/**
+ * Every change to a merchant's labels runs one at a time. FOR UPDATE alone locks nothing on a merchant
+ * with no labels yet, so two first labels would both get sort_order 0; the per-merchant advisory lock
+ * covers that case and the 30-label cap.
+ */
 async function lockTags(trx: Transaction<DB>, merchantId: string) {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`menu_tags:${merchantId}`}, 0))`.execute(trx);
   return trx
     .selectFrom("menu_tags")
     .select(["id", "name", "name_en", "color", "sort_order"])
@@ -196,7 +202,15 @@ export async function setDishTags(db: Kysely<DB>, actor: Actor, dishId: string, 
     if (!dish) throw new TagError("Dish tidak ditemukan.");
     if (dish.kind !== "item" && tagIds.length) throw new TagError("Label hanya untuk dish yang tampil di menu, bukan pilihan seperti topping.");
     if (tagIds.length) {
-      const owned = await trx.selectFrom("menu_tags").select("id").where("merchant_id", "=", actor.merchantId).where("id", "in", tagIds).execute();
+      // FOR SHARE holds the labels until this transaction ends, so a label deleted meanwhile is either
+      // gone before this read (and refused here) or waits for the save, never a foreign key error.
+      const owned = await trx
+        .selectFrom("menu_tags")
+        .select("id")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "in", tagIds)
+        .forShare()
+        .execute();
       if (owned.length !== tagIds.length) throw new TagError("Label tidak ditemukan. Muat ulang halaman.");
     }
     const before = await getDishTagIds(trx, actor.merchantId, dishId);
