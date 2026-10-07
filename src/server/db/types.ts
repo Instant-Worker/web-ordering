@@ -892,6 +892,32 @@ export interface MembershipStores {
   store_id: string;
 }
 
+export interface MenuBanners {
+  all_stores: Generated<boolean>;
+  created_at: Generated<Timestamp>;
+  ends_at: Timestamp | null;
+  id: Generated<string>;
+  image_height: number;
+  image_key: string;
+  image_url: string;
+  image_width: number;
+  is_active: Generated<boolean>;
+  link_category_id: string | null;
+  link_dish_id: string | null;
+  link_kind: string | null;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  starts_at: Timestamp;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface MenuBannerStores {
+  banner_id: string;
+  merchant_id: string;
+  store_id: string;
+}
+
 export interface MenuSchedules {
   always_on: Generated<boolean>;
   category_id: string | null;
@@ -1686,6 +1712,8 @@ export interface DB {
   login_attempts: LoginAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
+  menu_banner_stores: MenuBannerStores;
+  menu_banners: MenuBanners;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;

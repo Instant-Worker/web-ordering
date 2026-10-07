@@ -18,7 +18,7 @@ export type OrderEntryKind = "table" | "store";
 export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations";
 
 /** Where a guest opened a dish from. */
-export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing";
+export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing" | "banner";
 
 interface CartLineProps {
   dish_id: string;
@@ -150,6 +150,7 @@ export const STUDIO_ACTIONS = [
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
   "menu_tag_created", "menu_tag_updated", "menu_tag_moved", "menu_tag_deleted", "dish_tags_saved",
+  "banner_saved", "banner_deleted",
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // stores, channels, tables
