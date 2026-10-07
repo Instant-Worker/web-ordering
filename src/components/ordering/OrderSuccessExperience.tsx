@@ -53,6 +53,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
+        {order.discounts?.map((discount, index) => <div key={`${index}-${discount.name}`}><span>{discount.code ? copy.discountRow(discount.name) : discount.name}</span><strong>−{formatIdr(discount.amount)}</strong></div>)}
         <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}

@@ -7,6 +7,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { nostroMenuGroups } from "@/lib/catalog/fixture";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { identifyCustomer } from "@/server/crm/customers";
+import { crmDb } from "@/server/crm/db";
+import { startGuestSession } from "@/server/crm/guest";
+import { ensureProgram, PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
+import { issueVoucher, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
 vi.mock("server-only", () => ({}));
 
@@ -162,8 +167,8 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     expect(order).toMatchObject({ subtotal: 74_000, discountTotal: 15_000, grandTotal: 64_900 });
     expect(order.discounts).toEqual(
       expect.arrayContaining([
-        { name: "Kopi Susu 15rb", amount: 10_000 },
-        { name: "Hemat 10%", amount: 5_000 },
+        { name: "Kopi Susu 15rb", code: null, amount: 10_000 },
+        { name: "Hemat 10%", code: null, amount: 5_000 },
       ]),
     );
     const rows = await db
@@ -371,5 +376,155 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     };
     expect(await void_("Chicken Sambal Matah")).toEqual({ discount_total: "10000", grand_total: "33000" });
     expect(await void_("Kopi Susu Gula Aren")).toEqual({ discount_total: "0", grand_total: "0" });
+  });
+
+  /*
+   * Promos together with a member's voucher (ADR-035): dish promos first, then one bill-level discount
+   * on what they left, the voucher in the bill promo's place (ADR-044), then the charges.
+   */
+  describe("with a member's voucher", () => {
+    let phoneSeq = 0;
+    const nextPhone = () => `+62813770${String(phoneSeq++).padStart(4, "0")}`;
+    const voucherBase: VoucherProgramInput = {
+      name: "Voucher 10%",
+      discountType: "percent",
+      value: 10,
+      maxDiscount: null,
+      minSpend: 0,
+      freeDishId: null,
+      storeIds: null,
+      channels: null,
+      sharedCode: null,
+      validDays: 30,
+      startsAt: null,
+      endsAt: null,
+      usageLimit: null,
+      perCustomerLimit: 1,
+      pointsCost: null,
+      minTierRank: 0,
+      isActive: true,
+    };
+
+    /** A signed-in member holding one personal voucher of a new programme. */
+    async function memberWithVoucher(input: Partial<VoucherProgramInput> = {}) {
+      const crm = crmDb(db);
+      const phone = nextPhone();
+      const customerId = (await identifyCustomer(crm, MERCHANT, { phone, name: "Rani" }, NOON))!.customerId;
+      const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...voucherBase, ...input });
+      const voucher = await db.transaction().execute((trx) => issueVoucher(crmDb(trx) as never, { merchantId: MERCHANT, programId, customerId, reason: "manual", now: NOON }));
+      const { token } = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: NOON });
+      return { phone, token, code: voucher.code };
+    }
+    const quoteWith = (items: GuestItemInput[], token: string | null, voucherCode: string | null, customerPhone: string | null = null) =>
+      quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items, voucherCode, customerPhone }, NOON, token);
+    const placeWith = (items: GuestItemInput[], expectedGrandTotal: number, token: string, voucherCode: string | null, customerPhone?: string) =>
+      placeGuestOrder(
+        db,
+        "nostro-cafe",
+        TAKEAWAY,
+        parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, expectedGrandTotal, voucherCode: voucherCode ?? undefined, customerPhone }),
+        NOON,
+        { memberToken: token },
+      );
+
+    beforeAll(async () => {
+      const crm = crmDb(db);
+      await ensureProgram(crm, MERCHANT);
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
+    });
+
+    it("keeps the dish promo, puts the voucher in the bill promo's place on what the dish promo left, and charges PB1 after both", async () => {
+      const special = await promo({ name: "Kopi Susu 15rb", kind: "special_price", type: "fixed_price", value: 15_000 }, { dishes: [dish["Kopi Susu Gula Aren"]] });
+      const bill = await promo({ name: "Hemat 10%", value: 10, max_discount: 5_000, min_spend: 70_000 });
+      const items = [item("Kopi Susu Gula Aren", 2), item("Almond Chocolate Croissant")];
+      const guest = await memberWithVoucher();
+
+      // Without the voucher: special price 10.000 and the bill promo 5.000 (as in the first test).
+      expect(await quoteWith(items, guest.token, null)).toMatchObject({ discountTotal: 15_000, discount: null, grandTotal: 64_900 });
+
+      // With it: 74.000 - 10.000 = 64.000 left after the dish promo; the voucher takes 10% of that,
+      // 6.400, and the bill promo is dropped. PB1 10% on 57.600 = 5.760; 63.360 rounds to 63.400.
+      const priced = await quoteWith(items, guest.token, guest.code.toLowerCase());
+      expect(priced).toMatchObject({
+        subtotal: 74_000,
+        discounts: [{ name: "Kopi Susu 15rb", amount: 10_000 }],
+        discount: { code: guest.code, name: "Voucher 10%", amount: 6_400 },
+        voucherError: null,
+        discountTotal: 16_400,
+        charges: [{ name: "PB1 10%", amount: 5_760, isInclusive: false }],
+        roundingAmount: 40,
+        grandTotal: 63_400,
+      });
+
+      const { order } = await placeWith(items, priced.grandTotal, guest.token, guest.code);
+      expect(order).toMatchObject({ subtotal: 74_000, discountTotal: 16_400, grandTotal: 63_400 });
+      expect(order.discounts).toEqual(
+        expect.arrayContaining([
+          { name: "Kopi Susu 15rb", code: null, amount: 10_000 },
+          { name: "Voucher 10%", code: guest.code, amount: 6_400 },
+        ]),
+      );
+      expect(order.discounts).toHaveLength(2);
+      const rows = await db
+        .selectFrom("order_discounts")
+        .select(["promotion_id", "amount", "order_item_id", "crm_voucher_redemption_id"])
+        .where("order_id", "=", order.id)
+        .execute();
+      expect(rows.map((r) => r.promotion_id).filter(Boolean)).toEqual([special]);
+      expect(rows.find((r) => r.crm_voucher_redemption_id)).toMatchObject({ amount: "6400", order_item_id: null, promotion_id: null });
+      // The bill promo the voucher replaced is not used by this order.
+      expect((await loadPromotionUsage(db, MERCHANT, [bill], null)).get(bill)).toBeUndefined();
+      const redemption = await db.selectFrom("crm_voucher_redemptions").select(["status", "discount_amount"]).where("source_order_id", "=", order.id).executeTakeFirstOrThrow();
+      expect(redemption).toMatchObject({ status: "committed" });
+      expect(Number(redemption.discount_amount)).toBe(6_400);
+    });
+
+    it("keeps the bill promo when the voucher does not apply, and says why", async () => {
+      await promo({ name: "Hemat 10%", value: 10, max_discount: 5_000, min_spend: 70_000 });
+      const items = [item("Kopi Susu Gula Aren", 2), item("Almond Chocolate Croissant")];
+      // The voucher's minimum is on the cart before discounts, like a promo's.
+      const guest = await memberWithVoucher({ minSpend: 80_000 });
+      const priced = await quoteWith(items, guest.token, guest.code);
+      expect(priced).toMatchObject({ discount: null, voucherError: { code: "min_spend" }, discounts: [{ name: "Hemat 10%", amount: 5_000 }], discountTotal: 5_000 });
+      expect(await errorOf(placeWith(items, priced.grandTotal, guest.token, guest.code))).toMatchObject({ code: "voucher_unavailable" });
+      // Without the voucher the order goes through with the bill promo.
+      const { order } = await placeWith(items, priced.grandTotal, guest.token, null);
+      expect(order).toMatchObject({ discountTotal: 5_000, grandTotal: priced.grandTotal });
+    });
+
+    it("gives a free-dish voucher no more than the dish promo left of that dish", async () => {
+      await promo({ name: "Kopi Susu 15rb", kind: "special_price", type: "fixed_price", value: 15_000 }, { dishes: [dish["Kopi Susu Gula Aren"]] });
+      const guest = await memberWithVoucher({ name: "Kopi gratis", discountType: "free_dish", value: 0, freeDishId: dish["Kopi Susu Gula Aren"] });
+      const items = [item("Kopi Susu Gula Aren"), item("Almond Chocolate Croissant")];
+      // 54.000; the promo takes 5.000 off the coffee, the voucher the 15.000 left of it. PB1 on 34.000.
+      const priced = await quoteWith(items, guest.token, guest.code);
+      expect(priced).toMatchObject({ discountTotal: 20_000, discount: { amount: 15_000 }, grandTotal: 37_400 });
+      const { order } = await placeWith(items, priced.grandTotal, guest.token, guest.code);
+      expect(order).toMatchObject({ discountTotal: 20_000, grandTotal: 37_400 });
+    });
+
+    it("does not promise a member-only bill promo the voucher would replace", async () => {
+      await promo({ name: "Member 20%", value: 20, member_only: true });
+      const guest = await memberWithVoucher();
+      const items = [item("Chicken Sambal Matah")];
+      expect(await quoteWith(items, guest.token, null)).toMatchObject({ memberPromotions: ["Member 20%"] });
+      expect(await quoteWith(items, guest.token, guest.code)).toMatchObject({ memberPromotions: [], discount: { name: "Voucher 10%" } });
+      // At placement the member gets the voucher, not the voucher and the member promo.
+      const priced = await quoteWith(items, guest.token, guest.code);
+      const { order } = await placeWith(items, priced.grandTotal, guest.token, guest.code);
+      expect(order).toMatchObject({ discountTotal: priced.discountTotal, grandTotal: priced.grandTotal });
+    });
+
+    it("counts per-guest promo limits on the signed-in number the order is saved under, not a typed one", async () => {
+      await promo({ name: "Sekali saja", type: "amount", value: 3_000, per_customer_limit: 1 });
+      const guest = await memberWithVoucher();
+      const items = [item("Chicken Sambal Matah")];
+      const first = await quoteWith(items, guest.token, null, nextPhone());
+      expect(first.discountTotal).toBe(3_000);
+      const { order } = await placeWith(items, first.grandTotal, guest.token, null, nextPhone());
+      expect(await db.selectFrom("orders").select("customer_phone").where("id", "=", order.id).executeTakeFirstOrThrow()).toEqual({ customer_phone: guest.phone });
+      // Typing yet another number does not give the signed-in guest the promo again.
+      expect((await quoteWith(items, guest.token, null, nextPhone())).discountTotal).toBe(0);
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   dishBadges,
   guestMayUse,
   isLive,
+  withoutBillDiscount,
   type GuestStanding,
   type PromotionLine,
   type PromotionRule,
@@ -296,5 +297,22 @@ describe("menu badges", () => {
     const later = rule({ id: "a", kind: "special_price", valueType: "fixed_price", value: 15_000, targetDishIds: ["kopi"], timeStart: "15:00", timeEnd: "17:00" });
     const gone = rule({ id: "b", kind: "special_price", valueType: "fixed_price", value: 15_000, targetDishIds: ["kopi"], usageLimit: 3 });
     expect(dishBadges([later, gone], dishes, at(NOON_WIB), new Map([["b", { total: 3 }]])).size).toBe(0);
+  });
+});
+
+describe("a member's voucher in the bill promo's place", () => {
+  it("drops only the bill discount and keeps every dish promo on its line", () => {
+    const result = apply(
+      [rule({ name: "Kopi 15rb", kind: "special_price", valueType: "fixed_price", value: 15_000, targetDishIds: ["kopi"] }), rule({ name: "Hemat 10%", value: 10 })],
+      [kopi(2), croissant()],
+    );
+    // 2 × 5.000 off the coffee; 10% of the 62.000 left.
+    expect(result).toMatchObject({ billDiscount: 6_200, total: 16_200 });
+    const kept = withoutBillDiscount(result);
+    expect(kept).toMatchObject({ billDiscount: 0, total: 10_000 });
+    expect(kept.applied.map((a) => a.rule.name)).toEqual(["Kopi 15rb"]);
+    expect(kept.lineDiscounts.get("l-kopi")).toBe(10_000);
+    // Nothing to drop: the same result comes back.
+    expect(withoutBillDiscount(kept)).toBe(kept);
   });
 });

@@ -211,8 +211,10 @@ export interface PlacedOrder {
   status: string;
   paymentStatus: string;
   subtotal: number;
+  /** Everything taken off: promos (ADR-044), a member's voucher (ADR-035) and cashier discounts. */
   discountTotal: number;
-  discounts: { name: string; amount: number }[];
+  /** Each discount on the order, summed over its lines; `code` is the voucher code, null for a promo. */
+  discounts: { name: string; code: string | null; amount: number }[];
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
@@ -236,11 +238,16 @@ export interface OrderPayment {
 /** The server's price for the cart, shown at checkout before the order is sent. */
 export interface OrderQuote {
   subtotal: number;
-  /** Promos the server applies to this cart now. */
+  /** Promos the server applies to this cart now (ADR-044); the voucher is in `discount`, not here. */
   discounts: { name: string; amount: number }[];
+  /** Everything taken off: the promos and the voucher. */
   discountTotal: number;
   /** Member-only promos this cart would get: checked against the phone when the order is sent, not in the total. */
   memberPromotions: string[];
+  /** The member's voucher, priced by the server; null without one. It takes the bill promo's place (ADR-044). */
+  discount?: { code: string; name: string; amount: number } | null;
+  /** Why the voucher asked for does not apply; the quote is then without it. */
+  voucherError?: { code: string; message: string } | null;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;

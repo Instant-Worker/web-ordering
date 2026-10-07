@@ -166,6 +166,8 @@ export interface CartPromotions extends PromotionResult {
   unverified: PromotionResult;
   /** Member-only promos this cart would get from a member: named on the quote, applied at placement. */
   memberPromotions: string[];
+  /** The member-only bill discount among them, if any: a voucher takes its place. */
+  memberBillPromotion: string | null;
 }
 
 /**
@@ -200,8 +202,10 @@ export async function promotionsForCart(
   const unverified = applyPromotions(rules, lines, setting, standing(false));
   // What a member would get, whoever this is: the same for every phone, so naming it reveals nothing.
   const asMember = hasMemberOnly ? applyPromotions(rules, lines, setting, standing(true)) : unverified;
-  const memberPromotions = asMember.applied.filter((a) => a.rule.memberOnly).map((a) => a.rule.name);
-  return { ...(isMember ? asMember : unverified), setting, unverified, memberPromotions };
+  const memberApplied = asMember.applied.filter((a) => a.rule.memberOnly);
+  const memberPromotions = memberApplied.map((a) => a.rule.name);
+  const memberBillPromotion = memberApplied.find((a) => a.rule.kind === "bill_discount")?.rule.name ?? null;
+  return { ...(isMember ? asMember : unverified), setting, unverified, memberPromotions, memberBillPromotion };
 }
 
 /** A promo the order was priced with can no longer be used: its quota or the guest's limit ran out, or it was switched off. */

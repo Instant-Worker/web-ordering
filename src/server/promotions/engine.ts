@@ -279,6 +279,20 @@ export function applyPromotions(
   return { applied, lineDiscounts, billDiscount, total: sum(lineDiscounts.values()) + billDiscount };
 }
 
+/**
+ * The same result without its bill discount: what a cart keeps when a member's voucher takes the bill
+ * promo's place (ADR-044). Dish promos stay on their lines.
+ */
+export function withoutBillDiscount(result: PromotionResult): PromotionResult {
+  if (!result.applied.some((a) => a.rule.kind === "bill_discount")) return result;
+  return {
+    applied: result.applied.filter((a) => a.rule.kind !== "bill_discount"),
+    lineDiscounts: result.lineDiscounts,
+    billDiscount: 0,
+    total: result.total - result.billDiscount,
+  };
+}
+
 /** How the menu may show a dish's promo: a price only when nothing about the guest or the cart can stop it. */
 export interface DishBadge {
   promotionId: string;

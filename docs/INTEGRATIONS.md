@@ -97,6 +97,7 @@ Runs against a fake transport in tests; no sandbox keys have been used yet.
 - `src/server/payments/online.ts`: provider-neutral payment lifecycle: open a payment for a `pending_payment` order, apply a verified status (paid, review, failed, expired), queue the POS push and kitchen tickets when paid, and sweep expired payments.
 - Routes: `POST /order/{merchant}/orders` (places the order and returns the Snap token), `POST /order/{merchant}/orders/{id}/payment` (the status page's server-side check), `POST /api/payments/midtrans/notification` (a 6,000-a-minute per-address backstop before the body is read; a notification without a valid signature is answered 401 and not stored; new signed ones are limited to 30 a minute per payment, counted after the signature check and after the dedupe so resends of a stored notification never count, and answered 429 past that), `POST /api/internal/payments/tick` (`PAYMENTS_CRON_SECRET`).
 - Counter refuses cash or EDC, and refuses to void, discount or cancel, for an order while the guest has an open (pending) gateway payment for it, so the guest cannot be charged twice or pay a total the order no longer has. Past the payment's time plus two minutes the counter asks Midtrans once: a completed payment is applied and the counter refused ("already paid online"); otherwise the payment is expired (`servana:counter_after_expiry`), the order's `payment_status` becomes `pay_at_counter` (the guest's page shows "pay at the cashier"), and the counter goes ahead. A settlement Midtrans still reports later is applied against what the order still owes (its total less cash or EDC already taken, net of refunds): when it covers that, the order is paid and placed and any excess gets a pending `refunds` row; when the order was paid, cancelled by a cashier, or owes more than the payment, the order is left as it is and the whole payment gets one. Each is reported to Sentry and as `order.payment_needs_refund`. Staff return the money in the Midtrans dashboard and mark it in Studio > Pembayaran > Refund menunggu (`payment.config`), which records who and when.
+- A member's voucher or points held at checkout (ADR-035) are committed in the transaction that marks the payment paid, or the counter paid in full, and released in the one that expires or fails the payment, or where the counter ends it or cancels the order. A settlement flagged for a refund in full commits nothing. A refund of money the order never kept (a late second payment, or the part over what was owed) does not take back the order's points.
 - Gateway statuses and Counter commands lock an order the same way: the advisory lock `order:<id>`, then the order row, then its payments, so they wait for each other instead of deadlocking.
 - A paid transaction that does not match its payment (amount, order or transaction id) is answered 500 so Midtrans resends it; its `webhook_events` row keeps `error = status_mismatch` and no `processed_at` until the payment is settled another way, and it is reported once, not on every resend. A card `capture` counts as paid only with fraud status `accept`; with no fraud status it waits for review.
 - `POST /api/internal/payments/tick` is paused by the PostHog flag `payments-background-jobs` (on by default, including when PostHog is not configured). A payment whose gateway can no longer be loaded is expired by the sweep with `servana:gateway_unavailable` and reported, instead of being skipped.
@@ -123,6 +124,7 @@ Runs against a fake transport in tests; no sandbox keys have been used yet.
 | Callback says success but notification/status is not verified | Show “confirming payment” | Query Midtrans server-to-server; do not submit to ESB yet. |
 | Amount/order ID/status mismatch | Do not accept payment as valid | Quarantine the event for review and alert operations. |
 | Verified payment settles after the order was paid another way, cancelled by the shop, or owes more than it | The status page says the order was cancelled after the guest paid (or shows the order as paid) | Leave the order as it is; record the payment paid with a pending `refunds` row for all of it; alert operations (Sentry, `order.payment_needs_refund`); staff refund in Midtrans and mark it in Studio. |
+| Payment expires, fails, or the counter ends it, for an order with a member's voucher | The voucher can be used again | Release the order's voucher and point holds in the same transaction. A late settlement that revives the order commits the voucher again, unless another order has redeemed it since (reported). |
 | Verified payment settles for more than the order still owes (partial cash at the counter, or a lowered total) | Show the order as paid | Pay the order; a pending `refunds` row for the excess; the same alerts and Studio list. |
 | Verified payment; ESB push succeeds | Show order confirmation | Store POS receipt and begin status tracking. |
 | Verified payment; ESB is temporarily unavailable | Show payment received / order being confirmed | Retry the idempotent push and alert operations. |
@@ -131,6 +133,60 @@ Runs against a fake transport in tests; no sandbox keys have been used yet.
 ### Future payment expansion
 
 The provider-neutral payment contract allows another merchant to use Xendit or another Bank Indonesia-compatible gateway. Adding a provider must be a new integration adapter plus merchant configuration, not a fork of checkout or ordering logic.
+
+## CRM messages: WhatsApp and email (ADR-035)
+
+CRM campaigns, automations and guest verification codes go through the sender interface in `src/server/crm/sender.ts`. Each provider is an adapter that calls the provider's HTTP API with `fetch` through an injectable transport; no provider SDK is installed.
+
+Providers, as decided on 2026-09-29: email through Resend (confirmed); WhatsApp through Mekari Qontak "for now" (`CRM_WHATSAPP_PROVIDER=qontak`, the default), with Meta's WhatsApp Cloud API kept as the alternative (`CRM_WHATSAPP_PROVIDER=meta`). No credentials are set yet.
+
+### WhatsApp through Qontak
+
+The adapter is `src/server/crm/providers/qontak.ts`. Everything below about Qontak's API comes from these public sources, not from a tested account:
+
+- [Qontak: WhatsApp outbound message, direct API](https://docs.qontak.com/docs/omnichannel-hub/08dd8ed375f87-whats-app-outbound-message-direct-api)
+- [Go client `impack-pratama/qontak`, direct message](https://pkg.go.dev/github.com/impack-pratama/qontak/whatsapp/broadcasts/direct_message)
+- [Mekari `qontak-api-js`, WhatsApp broadcast API](https://github.com/mekari-engineering/qontak-api-js/blob/main/WhatsAppBroadcastAPI.md)
+
+- ASSUMPTION: the API is at `https://service-chat.qontak.com/api/open/v1` with `Authorization: Bearer <access token>`. Qontak also offers the Mekari API at `api.mekari.com`, signed with HMAC; it is not built.
+- ASSUMPTION: a message is sent with `POST /broadcasts/whatsapp/direct` and the body `{ to_name, to_number, message_template_id, channel_integration_id, language: { code }, parameters: { body: [{ key: "1", value: "<variable name>", value_text: "<text>" }, ...] } }`. `to_number` is the number with the country code and no `+` (`628…`; a local `08…` number becomes `628…`). `to_name` is the member's first name when the message has one, else the number.
+- ASSUMPTION: the answer is `{ status: "success", data: { id, ... } }`; `data.id` (the broadcast id) is stored as the message's provider id.
+- ASSUMPTION: the status is read with `GET /broadcasts/{id}/whatsapp/log`, whose `data` is a list of entries with `status` (`pending`, `sent`, `delivered`, `read` or `failed`), `whatsapp_error_message` and `created_at`. The newest entry is the message's state.
+- ASSUMPTION: an authentication template takes the code as body parameter `{{1}}` and, when it has a copy-code button, again in `parameters.buttons` as `{ index: "0", type: "url", value: <code> }`. Set `QONTAK_OTP_COPY_BUTTON=false` for a template without the button.
+- ASSUMPTION: 401, 403, 404 and 422 answers are final; 408, 409, 429, 5xx and network failures are retried by the queue.
+- Qontak sends only approved templates. There is no free-text fallback.
+
+#### What to set up in Qontak
+
+1. Connect the merchant's WhatsApp Business number in Qontak and copy its channel integration id into `QONTAK_CHANNEL_INTEGRATION_ID`.
+2. Create an Open API access token and put it in `QONTAK_ACCESS_TOKEN` (a secret; never in the browser or the repository).
+3. Submit an authentication template in Indonesian whose `{{1}}` is the code, preferably with a copy-code button, and put its template id in `QONTAK_OTP_TEMPLATE_ID` once approved. Until then guests cannot verify their number, and a programme that asks for verification is not offered to guests.
+4. For each CRM WhatsApp template in Studio (CRM, Pesan), submit a matching template in Qontak. Once approved, enter its template id in "ID template Qontak", and in "Urutan variabel di template Qontak" list the CRM variables that fill `{{1}}`, `{{2}}` and so on (for example `nama, poin`). Left empty, the variables are used in the order they first appear in the CRM body. Messages from a template without an id wait in the queue, with the reason shown on the message, and go out within the hour after the id is added.
+
+Qontak does not call us back in this set-up: the minute tick (`/api/internal/crm/tick`) asks Qontak for the status of sent messages for 3 days after sending, with growing gaps between checks.
+
+### WhatsApp through Meta (alternative)
+
+- ASSUMPTION: messages use Meta's WhatsApp Cloud API (`POST /{version}/{phone-number-id}/messages`, bearer token), selected with `CRM_WHATSAPP_PROVIDER=meta`.
+- ASSUMPTION: CRM templates are sent as approved Meta templates with named parameters matching the CRM template variables. A template without an approved Meta name is sent as plain text, which Meta accepts only inside the 24-hour customer service window.
+- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, a programme that asks for verification is not offered to guests.
+- Delivery receipts would come from Meta's webhook, which is not built.
+
+### Email through Resend
+
+Email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID). The sending domain must be verified in Resend and `CRM_EMAIL_FROM` must use it.
+
+### Behaviour without credentials
+
+| Setting | Development and tests | Production |
+| --- | --- | --- |
+| Channel credentials set (Qontak: access token and channel integration id) | Real adapter | Real adapter |
+| No credentials | Fake sender: marks messages sent and prints verification codes to the server log | Messages stay queued; guests cannot verify their number, so a programme that asks for it is hidden from guests |
+| `CRM_MESSAGE_SENDER=off` | Messages stay queued | Messages stay queued |
+
+### What is kept
+
+Each send stores the request and the provider's answer in `crm_messages.provider_log` (and `crm_phone_otps.provider_log` for codes), with the access tokens, API key and the verification code replaced by `[redacted]`. Provider errors with status 408, 409, 429 or 5xx, and network failures, are retried by the message queue; other refusals fail the message at once.
 
 ## Sources consulted
 
