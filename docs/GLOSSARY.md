@@ -99,4 +99,6 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | consent | izin promo | A member's recorded yes or no to promotional messages on one channel. | `crm_consents` | opt-in |
 | offer rule | aturan penawaran | A merchant rule that suggests a dish or upsize when a dish or category is in the cart. | `crm_offer_rules` | upsell rule |
 | guest feedback | feedback tamu / penilaian | A guest's 1–5 rating and optional comment on one completed order, given from its status link (ADR-041). | `order_feedback` | review (that is the public one on Google Maps), survey |
+| prize campaign | hadiah order | A self-order campaign that gives a paid order meeting a condition a chance at a voucher or points, shown at once (Direct Win) or on a scratch card (Scratch & Win), until its quota is used (ADR-048). | `crm_win_campaigns` | lottery, giveaway |
+| draw | undian | One paid order's single play of a prize campaign: won or lost, and for a win, awarded or unclaimed. | `crm_win_draws` | spin |
 

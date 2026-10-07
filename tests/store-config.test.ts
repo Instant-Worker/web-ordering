@@ -45,6 +45,27 @@ describe("setting fields", () => {
     expect(parseSetting(field("receipt_footer"), "x".repeat(301)).ok).toBe(false);
   });
 
+  it("accepts a Back URL only over https, with a host, no login and at most 300 characters", () => {
+    expect(parseSetting(field("guest_landing"), "welcome")).toEqual({ ok: true, value: "welcome" });
+    expect(parseSetting(field("guest_landing"), "landing").ok).toBe(false);
+    const back = field("back_url");
+    expect(parseSetting(back, " https://nostro.co.id/menu ")).toEqual({ ok: true, value: "https://nostro.co.id/menu" });
+    // Stored the way the database check and the guest page expect: lower-case scheme and host.
+    expect(parseSetting(back, "HTTPS://Example.COM/x")).toEqual({ ok: true, value: "https://example.com/x" });
+    expect(parseSetting(back, "Https://nostro.co.id")).toEqual({ ok: true, value: "https://nostro.co.id/" });
+    expect(parseSetting(back, "")).toEqual({ ok: true, value: null });
+    expect(parseSetting(back, "http://nostro.co.id")).toEqual({ ok: false, error: expect.stringMatching(/https/) });
+    expect(parseSetting(back, "javascript:alert(1)").ok).toBe(false);
+    expect(parseSetting(back, "JavaScript://nostro.co.id/%0aalert(1)").ok).toBe(false);
+    expect(parseSetting(back, "data:text/html,hi").ok).toBe(false);
+    expect(parseSetting(back, "//nostro.co.id").ok).toBe(false);
+    expect(parseSetting(back, "nostro.co.id").ok).toBe(false);
+    expect(parseSetting(back, "https://kasir:rahasia@nostro.co.id").ok).toBe(false);
+    expect(parseSetting(back, "https://").ok).toBe(false);
+    expect(parseSetting(back, `https://nostro.co.id/${"a".repeat(300)}`)).toEqual({ ok: false, error: expect.stringMatching(/300/) });
+    expect(parseSetting(back, `https://nostro.co.id/${"a".repeat(279)}`).ok).toBe(true);
+  });
+
   it("covers every column of merchant_settings it names, and nothing twice", () => {
     const keys = SETTING_FIELDS.map((f) => f.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -78,6 +99,8 @@ describe("setting fields", () => {
     receipt_channel: "whatsapp",
     receipt_footer: null,
     notify_sound: true,
+    guest_landing: "menu",
+    back_url: null,
     print_takeaway_receipt: true,
     print_shift_sales: true,
     print_table_checker: false,
@@ -91,6 +114,30 @@ describe("setting fields", () => {
     expect(crossCheck({ ...base, require_phone: false })).toMatch(/WhatsApp/);
     expect(crossCheck({ ...base, receipt_channel: "email" })).toMatch(/email/);
     expect(crossCheck({ ...base, receipt_channel: "email", require_email: true })).toBeNull();
+  });
+
+  it("names the setting a database check refused only when the constraint is that setting's own", () => {
+    const refused = (table: "merchant_settings" | "store_settings", constraint: string) => {
+      try {
+        config.friendlySettingsError(table)({ code: "23514", constraint });
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    expect(refused("merchant_settings", "merchant_settings_back_url_check")).toBe(
+      `${field("back_url").label}: nilai ini tidak bisa disimpan. Periksa lagi isinya.`,
+    );
+    expect(refused("store_settings", "store_settings_guest_landing_check")).toBe(
+      `${field("guest_landing").label}: nilai ini tidak bisa disimpan. Periksa lagi isinya.`,
+    );
+    // A name that only contains a key, or belongs to the other table, does not borrow that key's label.
+    const generic = "Ada pengaturan yang tidak bisa disimpan. Periksa lagi isinya.";
+    expect(refused("store_settings", "store_settings_old_back_url_check")).toBe(generic);
+    expect(refused("store_settings", "store_settings_max_orders_per_slot_min_check")).toBe(generic);
+    expect(refused("store_settings", "merchant_settings_back_url_check")).toBe(generic);
+    // Anything other than a check violation is not the guest's fault and is not reworded.
+    const other = Object.assign(new Error("boom"), { code: "23505", constraint: "merchant_settings_back_url_check" });
+    expect(() => config.friendlySettingsError("merchant_settings")(other)).toThrow(other);
   });
 
   it("lets a store override only store settings", () => {
@@ -372,6 +419,51 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     const view = await db.selectFrom("effective_store_settings").selectAll().where("store_id", "=", mainStore).executeTakeFirstOrThrow();
     expect(view).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N", queue_start: 1, require_name: true });
     expect(String(view.business_day_cutoff)).toMatch(/^03:30/);
+  });
+
+  it("saves the guest page layout and refuses an unsafe Back URL even past the form", async () => {
+    expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ guest_landing: "menu", back_url: null });
+    // An upper-case scheme from the form is saved in the form the database check accepts.
+    const typed = parseSetting(field("back_url"), "HTTPS://Example.COM/x");
+    if (!typed.ok) throw new Error(typed.error);
+    await config.saveMerchantSettings(db, owner, { back_url: typed.value });
+    expect((await config.getMerchantSettings(db, owner.merchantId)).back_url).toBe("https://example.com/x");
+    await config.saveMerchantSettings(db, owner, { guest_landing: "welcome", back_url: "https://nostro.co.id/" });
+    await expect(config.saveMerchantSettings(db, owner, { back_url: "javascript:alert(1)" })).rejects.toThrow(/https/);
+    // A value only the database refuses becomes a message on the form, not a failed save.
+    await expect(config.saveMerchantSettings(db, owner, { guest_landing: "landing" })).rejects.toThrow(config.StoreConfigError);
+    await expect(config.saveMerchantSettings(db, owner, { guest_landing: "landing" })).rejects.toThrow(/Link merchant dan toko membuka/);
+    const store = await config.getStoreSettings(db, owner.merchantId, kemang);
+    expect(store.effective).toMatchObject({ guest_landing: "welcome", back_url: "https://nostro.co.id/" });
+    await expect(config.saveStoreSettings(db, owner, kemang, { back_url: "http://nostro.co.id" }, store.version)).rejects.toThrow(/https/);
+    await config.saveStoreSettings(db, owner, kemang, { guest_landing: "menu", back_url: "https://kemang.nostro.co.id" }, store.version);
+    expect((await config.getStoreSettings(db, owner.merchantId, kemang)).effective).toMatchObject({
+      guest_landing: "menu",
+      back_url: "https://kemang.nostro.co.id",
+    });
+    // The other merchant keeps its own defaults.
+    expect(await config.getMerchantSettings(db, other.merchantId)).toMatchObject({ guest_landing: "menu", back_url: null });
+    // The database refuses what slips past the code.
+    await expect(
+      db.updateTable("merchant_settings").set({ back_url: "javascript:alert(1)" }).where("merchant_id", "=", other.merchantId).execute(),
+    ).rejects.toThrow(/check constraint/);
+    await expect(
+      db.updateTable("merchant_settings").set({ back_url: `https://x.id/${"a".repeat(300)}` }).where("merchant_id", "=", other.merchantId).execute(),
+    ).rejects.toThrow(/check constraint/);
+    // The check follows the app's rule as far as a pattern can: a host with a dot, no login, no space,
+    // lower-case https. For the store override as much as for the merchant.
+    for (const value of ["https://localhost", "https://user:pass@nostro.co.id/", "https://nostro.co.id/a b", "HTTPS://nostro.co.id"]) {
+      await expect(
+        db.updateTable("merchant_settings").set({ back_url: value }).where("merchant_id", "=", other.merchantId).execute(),
+      ).rejects.toThrow(/merchant_settings_back_url_check/);
+      await expect(
+        db.insertInto("store_settings").values({ store_id: kemang, back_url: value }).onConflict((oc) => oc.column("store_id").doUpdateSet({ back_url: value })).execute(),
+      ).rejects.toThrow(/store_settings_back_url_check/);
+    }
+    // Leave the merchant as the other tests expect it.
+    await config.saveMerchantSettings(db, owner, { guest_landing: "menu", back_url: null });
+    const reset = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { guest_landing: null, back_url: null }, reset.version);
   });
 
   it("pauses a store until a time, and refuses a pause in the past or longer than a week", async () => {

@@ -61,6 +61,8 @@ export interface TenantConfig {
    * know. Absent when no account is connected, and online checkout then runs the demo.
    */
   onlinePayment?: { provider: "midtrans"; clientKey: string; scriptUrl: string };
+  /** The merchant's "Back URL": an https link to its own site, shown as "Kembali ke <host>". */
+  backUrl?: string | null;
 }
 
 export type GuestPayment = "counter" | "bill" | "online";

@@ -22,6 +22,7 @@ export type RateKind =
   | "reservation_ip"
   | "reservation_store"
   | "reservation_cancel_ip"
+  | "win_campaign_ip"
   | "table_service_ip"
   | "table_service_table"
   | "table_service_read_ip"
@@ -76,6 +77,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "reservation_store") return { limit: 200, windowMs: HOUR };
   // Cancel links carry 256 random bits; this only stops one address hammering the endpoint.
   if (kind === "reservation_cancel_ip") return { limit: 30, windowMs: 10 * 60 * 1000 };
+  // Draws and prize claims from status pages: each order plays once, so this only stops a flood from one address.
+  if (kind === "win_campaign_ip") return { limit: 600, windowMs: 10 * 60 * 1000 };
   // A guest calling a waiter or asking for the bill: a table asks a few times a meal, and a repeat while
   // a request is still open only adds to it, so more than this in 10 minutes is someone pressing for fun.
   if (kind === "table_service_table") return { limit: 6, windowMs: 10 * 60 * 1000 };

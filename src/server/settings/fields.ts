@@ -4,12 +4,16 @@
  * Pure: no database access, so every rule is tested without a server.
  */
 
+import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
+
 export type SettingKind =
   | { type: "enum"; options: readonly { value: string; label: string }[] }
   | { type: "int"; min: number; max: number; unit?: string; optional?: boolean }
   | { type: "bool" }
   | { type: "time" }
-  | { type: "text"; max: number; pattern?: RegExp; patternHint?: string; optional?: boolean; upper?: boolean };
+  | { type: "text"; max: number; pattern?: RegExp; patternHint?: string; optional?: boolean; upper?: boolean }
+  /** An optional https link, checked by `checkBackUrl`. */
+  | { type: "url"; max: number };
 
 export interface SettingField {
   key: SettingKey;
@@ -21,10 +25,11 @@ export interface SettingField {
   merchantOnly?: boolean;
 }
 
-export type SettingGroup = "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "printing";
+export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "printing";
 
 export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "menu", title: "Menu untuk tamu" },
+  { id: "guest_page", title: "Halaman tamu" },
   { id: "customer", title: "Data tamu" },
   { id: "payment", title: "Pembayaran" },
   { id: "acceptance", title: "Menerima pesanan" },
@@ -62,6 +67,8 @@ export const SETTING_KEYS = [
   "receipt_channel",
   "receipt_footer",
   "notify_sound",
+  "guest_landing",
+  "back_url",
   "print_takeaway_receipt",
   "print_shift_sales",
   "print_table_checker",
@@ -224,6 +231,26 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
   { key: "notify_sound", label: "Bunyi saat pesanan masuk", group: "receipt", kind: yes },
   {
+    key: "guest_landing",
+    label: "Link merchant dan toko membuka",
+    help: "QR meja selalu langsung membuka menu meja.",
+    group: "guest_page",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "menu", label: "Langsung ke menu" },
+        { value: "welcome", label: "Halaman sambutan dulu" },
+      ],
+    },
+  },
+  {
+    key: "back_url",
+    label: "Link kembali (Back URL)",
+    help: "Misalnya situs merchant. Tamu melihat tombol “Kembali ke …” di bagian atas halaman. Harus https://.",
+    group: "guest_page",
+    kind: { type: "url", max: BACK_URL_MAX },
+  },
+  {
     key: "print_takeaway_receipt",
     label: "Cetak struk untuk pesanan bawa pulang",
     help: "Struk tercetak otomatis saat kasir menerima pembayaran yang melunasi pesanan. Kalau mati, kasir tetap bisa mencetaknya dari menu Pesanan.",
@@ -290,6 +317,14 @@ export function parseSetting(field: SettingField, raw: string): ParsedSetting {
       if (value.length > kind.max) return { ok: false, error: `${field.label}: maksimal ${kind.max} karakter.` };
       if (kind.pattern && !kind.pattern.test(value)) return { ok: false, error: `${field.label}: ${kind.patternHint ?? "format salah"}.` };
       return { ok: true, value };
+    }
+    case "url": {
+      if (input === "") return { ok: true, value: null };
+      const checked = checkBackUrl(input);
+      if (checked.ok) return { ok: true, value: checked.url };
+      if (checked.problem === "length") return { ok: false, error: `${field.label}: maksimal ${kind.max} karakter.` };
+      if (checked.problem === "https") return { ok: false, error: `${field.label}: harus diawali https://.` };
+      return { ok: false, error: `${field.label}: tulis link lengkap, misalnya https://contoh.co.id.` };
     }
   }
 }

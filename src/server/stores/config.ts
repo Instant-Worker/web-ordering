@@ -14,6 +14,7 @@ import {
   crossCheck,
   fromDb,
   mergeSettings,
+  parseSetting,
   type SettingKey,
   type SettingValue,
   type SettingValues,
@@ -286,6 +287,29 @@ export async function getStoreSettings(db: Db, merchantId: string, storeId: stri
   };
 }
 
+/**
+ * A value the code accepted but a database check refused (a rule the two disagree on) becomes a message
+ * on the form, naming the setting when the constraint says which, instead of a failed server action.
+ */
+export function friendlySettingsError(table: "merchant_settings" | "store_settings") {
+  return (error: unknown): never => {
+    const pg = error as { code?: string; constraint?: string };
+    if (pg.code !== "23514") throw error;
+    // PostgreSQL names a column check `<table>_<column>_check`. Matched exactly, so a key that ends
+    // another key's name cannot lend that setting its label.
+    const field = SETTING_FIELDS.find((f) => pg.constraint === `${table}_${f.key}_check`);
+    throw new StoreConfigError(field ? `${field.label}: nilai ini tidak bisa disimpan. Periksa lagi isinya.` : "Ada pengaturan yang tidak bisa disimpan. Periksa lagi isinya.");
+  };
+}
+
+/** A link reaches guests as a clickable address, so it is checked here too, not only in the form action. */
+function refuseBadLink(key: SettingKey, value: SettingValue) {
+  const field = FIELD_BY_KEY.get(key);
+  if (field?.kind.type !== "url" || value === null) return;
+  const parsed = parseSetting(field, String(value));
+  if (!parsed.ok) throw new StoreConfigError(parsed.error);
+}
+
 /** Validates and applies merchant defaults. A change that breaks a store's own combination is refused by name. */
 export async function saveMerchantSettings(
   db: Kysely<DB>,
@@ -298,8 +322,9 @@ export async function saveMerchantSettings(
   for (const [key, value] of Object.entries(changes)) {
     const field = FIELD_BY_KEY.get(key as SettingKey);
     if (!field) throw new StoreConfigError("Pengaturan tidak dikenal.");
-    const optional = (field.kind.type === "int" || field.kind.type === "text") && field.kind.optional;
+    const optional = ((field.kind.type === "int" || field.kind.type === "text") && field.kind.optional) || field.kind.type === "url";
     if (value === null && !optional) throw new StoreConfigError(`${field.label} wajib diisi.`);
+    refuseBadLink(key as SettingKey, value);
   }
   await db.transaction().execute(async (trx) => {
     await trx.selectFrom("merchant_settings").select("merchant_id").where("merchant_id", "=", actor.merchantId).forUpdate().execute();
@@ -320,7 +345,7 @@ export async function saveMerchantSettings(
     }
     const changed = Object.fromEntries(Object.entries(changes).filter(([key, value]) => before[key as SettingKey] !== value));
     if (Object.keys(changed).length === 0) return;
-    await trx.updateTable("merchant_settings").set(changed).where("merchant_id", "=", actor.merchantId).execute();
+    await trx.updateTable("merchant_settings").set(changed).where("merchant_id", "=", actor.merchantId).execute().catch(friendlySettingsError("merchant_settings"));
     await audit(
       trx,
       actor,
@@ -346,6 +371,7 @@ export async function saveStoreSettings(
   for (const key of Object.keys(overrides)) {
     const field = FIELD_BY_KEY.get(key as SettingKey);
     if (!field || field.merchantOnly) throw new StoreConfigError("Pengaturan ini hanya bisa diubah untuk semua toko.");
+    refuseBadLink(key as SettingKey, overrides[key as SettingKey] ?? null);
   }
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
@@ -361,7 +387,7 @@ export async function saveStoreSettings(
     const problem = crossCheck(mergeSettings(current.merchant, next));
     if (problem) throw new StoreConfigError(problem);
     const columns = Object.fromEntries(STORE_COLUMNS.map((key) => [key, next[key] ?? null]));
-    await writeStoreSettings(trx, actor, storeId, columns, current.version);
+    await writeStoreSettings(trx, actor, storeId, columns, current.version).catch(friendlySettingsError("store_settings"));
     await audit(trx, actor, "store_settings", storeId, current.overrides, next);
   });
 }

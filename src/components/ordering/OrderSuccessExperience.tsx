@@ -12,6 +12,7 @@ import { ServingArt } from "@/components/motion/ServingLoader";
 import { OrderFeedback } from "./OrderFeedback";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
+import { WinCampaignCard } from "./WinCampaignCard";
 
 const FINAL = new Set(["completed", "cancelled", "refunded"]);
 // Still with the kitchen: a steaming bowl sits beside the status until the order is ready.
@@ -65,6 +66,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
+      {/* Only once the server has the order as paid; the card asks the server whether it may play. */}
+      {order.paymentStatus === "paid" ? <WinCampaignCard orderId={order.id} /> : null}
       <button className="primary-button" type="button" onClick={() => { clearPlacedOrder(); router.push(`/order/${tenant.slug}/menu`); }}>
         {copy.newOrder} <ChevronRight size={19} aria-hidden="true" />
       </button>

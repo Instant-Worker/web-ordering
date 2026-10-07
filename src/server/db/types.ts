@@ -576,8 +576,46 @@ export interface CrmVouchers {
   merchant_id: string;
   program_id: string;
   reason: string;
+  source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
+}
+
+export interface CrmWinCampaigns {
+  condition_dish_id: string | null;
+  condition_type: string;
+  created_at: Generated<Timestamp>;
+  ends_at: Timestamp;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  kind: string;
+  merchant_id: string;
+  min_spend: Generated<Int8>;
+  name: string;
+  prize_points: number | null;
+  prize_type: string;
+  prizes_won: Generated<number>;
+  quota_total: number;
+  starts_at: Timestamp;
+  store_ids: string[] | null;
+  updated_at: Generated<Timestamp>;
+  voucher_program_id: string | null;
+  win_chance_bp: number;
+}
+
+export interface CrmWinDraws {
+  awarded_at: Timestamp | null;
+  campaign_id: string;
+  customer_id: string | null;
+  drawn_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  outcome: string;
+  point_transaction_id: string | null;
+  prize_status: string | null;
+  source_order_id: string;
+  store_id: string;
+  voucher_id: string | null;
 }
 
 export interface Customers {
@@ -1049,10 +1087,12 @@ export interface MerchantSettings {
   accept_timeout_min: Generated<number>;
   allow_guest: Generated<boolean>;
   allow_item_notes: Generated<boolean>;
+  back_url: string | null;
   business_day_cutoff: Generated<string>;
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
   extra: Generated<Json>;
+  guest_landing: Generated<string>;
   last_order_before_close_min: Generated<number>;
   max_modifier_depth: Generated<number>;
   max_orders_per_slot: number | null;
@@ -1689,10 +1729,12 @@ export interface StoreSettings {
   accept_timeout_min: number | null;
   allow_guest: boolean | null;
   allow_item_notes: boolean | null;
+  back_url: string | null;
   business_day_cutoff: string | null;
   customer_can_cancel: boolean | null;
   default_prep_min: number | null;
   extra: Generated<Json>;
+  guest_landing: string | null;
   is_paused: Generated<boolean>;
   last_order_before_close_min: number | null;
   max_orders_per_slot: number | null;
@@ -1856,6 +1898,8 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_win_campaigns: CrmWinCampaigns;
+  crm_win_draws: CrmWinDraws;
   customers: Customers;
   customization_groups: CustomizationGroups;
   customization_options: CustomizationOptions;

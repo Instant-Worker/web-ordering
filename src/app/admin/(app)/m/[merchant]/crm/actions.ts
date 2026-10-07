@@ -30,7 +30,8 @@ import { listTiers, saveProgram, saveTiers } from "@/server/crm/program";
 import { assertCustomerInScope, programInScope, requireAllStores, storesInScope, type StoreScope } from "@/server/crm/scope";
 import { deleteOfferRule, saveOfferRule, setOfferRuleActive, type OfferType, type Placement } from "@/server/crm/recommendations";
 import { deleteSegment, parseSegmentRules, saveSegment } from "@/server/crm/segments";
-import { getVoucherProgram, issueVoucher, saveVoucherProgram, voidVoucher, type DiscountType } from "@/server/crm/vouchers";
+import { getVoucherProgram, issueVoucher, listVoucherPrograms, saveVoucherProgram, voidVoucher, type DiscountType } from "@/server/crm/vouchers";
+import { chancePercentToBp, saveWinCampaign, type WinCondition, type WinKind, type WinPrize } from "@/server/crm/win-campaigns";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { CrmAction } from "@/lib/telemetry/events";
 import { CrmAssistantError, getCrmAssistant, parseMessageDraft } from "@/server/ai/crm-assistant";
@@ -207,6 +208,54 @@ export async function saveVoucherProgramAction(slug: string, _prev: ActionState,
       minTierRank: whole(formData, "minTierRank", "Tier minimal", 0),
       isActive: checked(formData, "isActive"),
     }, known);
+  });
+}
+
+// ---------------------------------------------------------------- Self-order prize campaigns (ADR-048)
+
+export async function saveWinCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("win_campaign_saved", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
+    requireAllStores(storeScope, "kampanye hadiah");
+    const id = optionalUuid(formData, "id");
+    const conditionType = text(formData, "conditionType") as WinCondition;
+    const prizeType = text(formData, "prizeType") as WinPrize;
+    const startsAt = localDate(formData, "startsAt");
+    const endsAt = localDate(formData, "endsAt", true);
+    if (!startsAt || !endsAt) throw new InputError("Isi tanggal mulai dan selesai.");
+    const winChanceBp = chancePercentToBp(text(formData, "winChance"));
+    if (winChanceBp === null) throw new InputError("Peluang menang antara 0,01% dan 100%, misalnya 25 atau 12,5.");
+    const storeIds = formData.getAll("storeIds").map(String).filter(Boolean);
+    const [menu, stores, vouchers] = await Promise.all([
+      loadMenuIndex(getDb(), merchantId),
+      loadStoreNames(getDb(), merchantId),
+      listVoucherPrograms(crm, merchantId),
+    ]);
+    await saveWinCampaign(
+      crm,
+      merchantId,
+      id,
+      {
+        name: text(formData, "name"),
+        kind: text(formData, "kind") as WinKind,
+        startsAt,
+        endsAt,
+        storeIds: storeIds.length ? storeIds : null,
+        conditionType,
+        minSpend: conditionType === "min_spend" ? whole(formData, "minSpend", "Minimal belanja") : 0,
+        conditionDishId: conditionType === "dish" ? optionalUuid(formData, "conditionDishId") : null,
+        prizeType,
+        voucherProgramId: prizeType === "voucher" ? optionalUuid(formData, "voucherProgramId") : null,
+        prizePoints: prizeType === "points" ? whole(formData, "prizePoints", "Poin hadiah") : null,
+        quotaTotal: whole(formData, "quotaTotal", "Kuota hadiah"),
+        winChanceBp,
+        isActive: checked(formData, "isActive"),
+      },
+      {
+        storeIds: storesInScope(stores.keys(), storeScope),
+        dishIds: new Set(menu.dishes.map((d) => d.id)),
+        voucherProgramIds: new Set(vouchers.map((v) => v.id)),
+      },
+    );
   });
 }
 

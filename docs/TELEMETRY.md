@@ -177,6 +177,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
+- `win_campaign_saved` (a self-order prize campaign, ADR-048)
 
 Downloads from the CRM "Laporan" tab:
 
