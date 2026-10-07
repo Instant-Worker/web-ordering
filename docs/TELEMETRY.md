@@ -101,6 +101,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, or owes more than the payment, so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
 | `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
+| `order.feedback_submitted` | `order_id`, `merchant_slug`, `rating` | A guest rated a completed order from its status page (ADR-041). The comment and contact details are never sent. |
 
 ## Public site (browser)
 
@@ -167,6 +168,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `campaign_saved`, `campaign_scheduled`, `campaign_cancelled`
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
+- `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 
 Downloads from the CRM "Laporan" tab:

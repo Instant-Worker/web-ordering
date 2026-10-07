@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarX, ChevronRight, Clock, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { formatIdr } from "@/lib/ordering/cart";
@@ -245,6 +246,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
                   : "Pesanan tamu dijeda sampai dibuka lagi."
                 : "Hentikan pesanan online sementara saat dapur penuh atau bahan habis. Menu tetap bisa dilihat."}
             </p>
+            {paused && settings.pauseMessage && <p className="admin-muted">Pesan untuk tamu: {settings.pauseMessage}</p>}
           </div>
         </header>
         {canWrite && (
@@ -268,6 +270,7 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
                     </label>
                   ))}
                 </div>
+                <GuestMessageInput className="studio-pause-message" placeholder="Dapur sedang penuh, coba lagi 30 menit lagi" />
                 <SubmitButton variant="quiet">Jeda sekarang</SubmitButton>
               </>
             )}
@@ -317,7 +320,8 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
               <li key={closure.date}>
                 <span>
                   <strong>{formatDate(closure.date)}</strong>
-                  {closure.reason && <span className="admin-muted"> · {closure.reason}</span>}
+                  {closure.reason && <span className="admin-muted"> · Catatan staf: {closure.reason}</span>}
+                  {closure.guestMessage && <span className="admin-muted"> · Untuk tamu: {closure.guestMessage}</span>}
                 </span>
                 {canWrite && (
                   <ActionForm action={removeClosureAction.bind(null, slug)} className="studio-inline-form" announceSaved={false}>
@@ -341,9 +345,10 @@ export default async function StorePage({ params }: { params: Promise<{ merchant
               <input type="date" name="date" min={today} required />
             </label>
             <label>
-              Alasan (opsional)
+              Alasan (opsional, hanya untuk staf)
               <input name="reason" maxLength={120} placeholder="Idul Fitri" />
             </label>
+            <GuestMessageInput placeholder="Selamat Idul Fitri, kami buka lagi besok" />
             <div className="studio-form-actions">
               <SubmitButton>Tandai tutup</SubmitButton>
             </div>

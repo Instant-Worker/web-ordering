@@ -142,7 +142,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const failureText = (error: OrderFailure) => {
     if (error.code === "payment_page") return copy.paymentPageFailed;
     const specific = ["unavailable", "invalid_choice", "below_minimum"].includes(error.code) && locale === "id" && error.message;
-    return specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
+    const text = specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
+    // A pause or closed day can carry the merchant's note for guests; it is shown as written.
+    const note = (error.code === "paused" || error.code === "closed") && typeof error.details?.message === "string" ? error.details.message : "";
+    return note ? `${text} “${note}”` : text;
   };
 
   async function submit() {

@@ -942,6 +942,13 @@ export interface MerchantBrand {
   whatsapp: string | null;
 }
 
+export interface MerchantFeedbackSettings {
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
+  public_review_url: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface MerchantPaymentMethods {
   fee_charged_to_customer: Generated<boolean>;
   fee_fixed: Generated<Int8>;
@@ -1039,6 +1046,18 @@ export interface OrderDiscounts {
   promotion_id: string | null;
   reason: string | null;
   table_session_id: string | null;
+}
+
+export interface OrderFeedback {
+  comment: string | null;
+  contact_channel: string | null;
+  contact_value: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  order_id: string;
+  rating: number;
+  store_id: string;
 }
 
 export interface OrderingDevices {
@@ -1436,6 +1455,7 @@ export interface StoreChannels {
 
 export interface StoreClosures {
   closed_on: Timestamp;
+  guest_message: string | null;
   reason: string | null;
   store_id: string;
 }
@@ -1507,6 +1527,7 @@ export interface StoreSettings {
   max_qty_per_item: number | null;
   notify_sound: boolean | null;
   order_number_mode: string | null;
+  pause_message: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
   queue_prefix: string | null;
@@ -1671,6 +1692,7 @@ export interface DB {
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
+  merchant_feedback_settings: MerchantFeedbackSettings;
   merchant_payment_methods: MerchantPaymentMethods;
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
@@ -1678,6 +1700,7 @@ export interface DB {
   option_price_overrides: OptionPriceOverrides;
   order_charges: OrderCharges;
   order_discounts: OrderDiscounts;
+  order_feedback: OrderFeedback;
   order_items: OrderItems;
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;
