@@ -35,6 +35,7 @@ export default async function MerchantLayout({
   }
   if (hasPermission(access, "payment.config")) items.push({ href: `${base}/payments`, label: "Pembayaran", icon: "payments" });
   if (hasPermission(access, "charge.config")) items.push({ href: `${base}/charges`, label: "Pajak & biaya", icon: "charges" });
+  if (hasPermission(access, "promotion.manage")) items.push({ href: `${base}/promotions`, label: "Promo", icon: "promotions" });
   if (hasPermission(access, "brand.manage") || hasPermission(access, "store.write")) {
     items.push({ href: `${base}/brand`, label: "Brand", icon: "brand" });
     items.push({ href: `${base}/receipt`, label: "Struk", icon: "receipt" });
