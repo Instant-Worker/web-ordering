@@ -32,6 +32,9 @@ describe("CSV fields", () => {
     expect(csvField("\tRani")).toBe("'\tRani");
     // Text that only contains one of those characters later on is left alone.
     expect(csvField("Rani + teman")).toBe("Rani + teman");
+    // A leading tab or carriage return can also start a formula in some spreadsheets.
+    expect(csvField("\tcmd")).toBe("'\tcmd");
+    expect(csvField("\rcmd")).toBe("\"'\rcmd\"");
     // Numbers are written as numbers, a refund or rounding can be negative.
     expect(csvField(-500)).toBe("-500");
   });

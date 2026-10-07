@@ -8,3 +8,9 @@ export function orderingBlock(state: OrderingAvailability): OrderingBlock | null
   if (state.open) return null;
   return state.reason ?? "outside_hours";
 }
+
+/** The merchant's note for guests, only when the notice shown is the pause or the closed day it belongs to. */
+export function orderingMessage(state: OrderingAvailability): string | null {
+  const block = orderingBlock(state);
+  return (block === "paused" || block === "closed_day") && state.message ? state.message : null;
+}

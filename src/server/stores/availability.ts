@@ -7,6 +7,8 @@ import { localClock, openState, type OpenState } from "./hours";
 export interface OrderingState extends OpenState {
   /** "view_only" is the e-menu: guests see the menu and cannot order, whatever the time. */
   mode: "order" | "view_only";
+  /** The merchant's note for guests, only while the store is paused or closed for the day. */
+  message?: string;
 }
 
 /**
@@ -30,12 +32,14 @@ export async function storeOrderingState(db: Kysely<DB>, storeId: string, now: D
   ]);
   const mode = settings?.web_ordering_mode === "view_only" ? "view_only" : "order";
   if (settings && isPausedNow(settings.is_paused ?? false, settings.paused_until ?? null, now)) {
-    return { mode, open: false, reason: "paused" };
+    // The view has no pause note, so it is read from the store's own row only when the store is paused.
+    const own = await db.selectFrom("store_settings").select("pause_message").where("store_id", "=", storeId).executeTakeFirst();
+    return { mode, open: false, reason: "paused", ...(own?.pause_message ? { message: own.pause_message } : {}) };
   }
   const today = localClock(now, store.timezone).date;
   const closures = await db
     .selectFrom("store_closures")
-    .select("closed_on")
+    .select(["closed_on", "guest_message"])
     .where("store_id", "=", storeId)
     .where("closed_on", "=", today as unknown as Date)
     .execute();
@@ -46,5 +50,6 @@ export async function storeOrderingState(db: Kysely<DB>, storeId: string, now: D
     now,
     Number(settings?.last_order_before_close_min ?? 0),
   );
-  return { mode, ...state };
+  const message = state.reason === "closed_day" ? closures[0]?.guest_message : null;
+  return { mode, ...state, ...(message ? { message } : {}) };
 }
