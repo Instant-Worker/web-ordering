@@ -1,6 +1,6 @@
 import "server-only";
-import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
-import { getBrand } from "@/server/brand/read";
+import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
+import { getStoreBrand, type Brand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
@@ -43,6 +43,8 @@ export interface OrderPage {
   ordering: OrderingState;
   /** The merchant's own link with several stores: the guest picks one before the menu. */
   needsStoreChoice: boolean;
+  /** Server only: the brand this page wears and the theme from settings under it, so a page reads neither twice (ADR-049). */
+  look: { brand: Brand | null; baseTheme: TenantTheme };
   /** The store the guest picked is no longer open to guests; the page sends them to choose again. */
   staleChoice: boolean;
 }
@@ -135,6 +137,19 @@ export function tableServiceOptions(
     requestBill: tableQr && (row?.request_bill_enabled ?? false),
     openBill: tableQr && row?.payment_timing === "open_bill",
   };
+}
+
+/** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
+export function guestColors(brand: Brand | null, baseTheme: TenantTheme): { palette: BrandPalette; theme: TenantTheme } {
+  // A main brand never saved keeps the colours the merchant set earlier in settings.
+  const palette = brand?.stored
+    ? brand.palette
+    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
+  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
+  const theme = brand?.stored
+    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
+    : baseTheme;
+  return { palette, theme };
 }
 
 export interface ResolvedEntry extends OrderEntry {
@@ -543,7 +558,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     // placement filters); without it the page runs the demo checkout, which never places an order.
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
     storeOrderingState(db, entry.storeId, now),
-    getBrand(db, merchant.id),
+    // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
+    getStoreBrand(db, merchant.id, request.kind === "none" && entry.canSwitchStore ? null : entry.storeId),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
     db
       .selectFrom("store_channels")
@@ -566,14 +582,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
   const baseTheme = readTheme(merchant.extra);
-  // A merchant without a saved brand keeps the colours it set earlier in settings.
-  const palette = brand?.stored
-    ? brand.palette
-    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
-  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
-  const theme = brand?.stored
-    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
-    : baseTheme;
+  const { palette, theme } = guestColors(brand, baseTheme);
   const name = brand?.name ?? merchant.name;
 
   return {
@@ -622,6 +631,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     },
     ordering,
     needsStoreChoice: request.kind === "none" && entry.canSwitchStore,
+    look: { brand, baseTheme },
     staleChoice: entry.staleChoice === true,
   };
 }

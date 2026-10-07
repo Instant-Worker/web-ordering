@@ -14,6 +14,7 @@ import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
 import {
   cancelCampaign,
+  parseProviderVariables,
   saveAutomation,
   saveCampaign,
   saveTemplate,
@@ -22,6 +23,7 @@ import {
   type AutomationTrigger,
   type MessageChannel,
   type MessagePurpose,
+  TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
 import { adjustPoints } from "@/server/crm/points";
 import { listTiers, saveProgram, saveTiers } from "@/server/crm/program";
@@ -31,6 +33,11 @@ import { deleteSegment, parseSegmentRules, saveSegment } from "@/server/crm/segm
 import { getVoucherProgram, issueVoucher, saveVoucherProgram, voidVoucher, type DiscountType } from "@/server/crm/vouchers";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { CrmAction } from "@/lib/telemetry/events";
+import { CrmAssistantError, getCrmAssistant, parseMessageDraft } from "@/server/ai/crm-assistant";
+import { DRAFT_BRIEF_MAX } from "@/server/ai/crm-prompt";
+import { AI_LIMIT_MESSAGE } from "@/server/ai/menu-assistant";
+import { consumeRate } from "@/server/limits";
+import { aiAssistEnabled, trackAiUse } from "@/server/telemetry/staff";
 import { crmStoreScope } from "./_lib/access";
 
 class InputError extends Error {}
@@ -314,8 +321,50 @@ export async function saveTemplateAction(slug: string, _prev: ActionState, formD
       subject: text(formData, "subject") || null,
       body: String(formData.get("body") ?? ""),
       providerTemplateName: text(formData, "providerTemplateName") || null,
+      providerVariables: parseProviderVariables(text(formData, "providerVariables")),
     });
   });
+}
+
+export interface DraftTemplateState {
+  error?: string;
+  subject?: string | null;
+  body?: string;
+  /** Changes on every draft so the editor takes it again for a repeated request. */
+  at?: number;
+}
+
+/**
+ * A first draft of a template from the staff member's brief (ADR-035). Nothing is saved: the draft
+ * fills the editor, and staff edit it and press save. Counts against the merchant's daily AI calls.
+ */
+export async function draftTemplateAction(slug: string, _prev: DraftTemplateState, formData: FormData): Promise<DraftTemplateState> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, "crm.campaign")) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  const merchantId = context.access.merchantId;
+  if (await crmStoreScope(merchantId, context.access.membershipId)) return { error: "Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah template pesan untuk semua toko." };
+  const brief = text(formData, "brief");
+  if (!brief) return { error: "Tulis dulu pesan yang ingin disampaikan." };
+  if (brief.length > DRAFT_BRIEF_MAX) return { error: `Arahan maksimal ${DRAFT_BRIEF_MAX} karakter.` };
+  const channel: MessageChannel = text(formData, "channel") === "email" ? "email" : "whatsapp";
+  const purpose: MessagePurpose = text(formData, "purpose") === "transactional" ? "transactional" : "marketing";
+  const assistant = getCrmAssistant();
+  if (!assistant || !(await aiAssistEnabled(context))) return { error: "AI belum aktif di server ini." };
+  const db = getDb();
+  if (!(await consumeRate(db, "ai_merchant", merchantId))) return { error: AI_LIMIT_MESSAGE };
+  const merchant = await db.selectFrom("merchants").select("name").where("id", "=", merchantId).executeTakeFirstOrThrow();
+  const input = { merchantName: merchant.name, channel, purpose, brief, variables: TEMPLATE_VARIABLES };
+  let raw: unknown;
+  try {
+    raw = await assistant.draftMessage(input);
+  } catch (error) {
+    if (!(error instanceof CrmAssistantError)) throw error;
+    trackAiUse(context, "draft_message", { ok: false, reason: "provider" });
+    return { error: error.message };
+  }
+  const parsed = parseMessageDraft(raw, input);
+  trackAiUse(context, "draft_message", parsed.ok ? { ok: true } : { ok: false, reason: "unreadable" });
+  return parsed.ok ? { subject: parsed.value.subject, body: parsed.value.body, at: Date.now() } : { error: parsed.error };
 }
 
 export async function saveCampaignAction(slug: string, _prev: ActionState, formData: FormData) {

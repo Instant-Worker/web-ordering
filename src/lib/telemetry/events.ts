@@ -18,7 +18,7 @@ export type OrderEntryKind = "table" | "store";
 export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations";
 
 /** Where a guest opened a dish from. */
-export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing";
+export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing" | "banner";
 
 interface CartLineProps {
   dish_id: string;
@@ -90,6 +90,11 @@ export type EventCatalog = {
   /** The server refused the order (closed, sold out, price changed…) or could not be reached. */
   "order.order_failed": { error_code: string };
   "order.success_viewed": { channel: PaymentChannel | null; total_rupiah: number | null; payment_status?: string };
+  /** Guest points (ADR-035). The phone number and codes are never sent. */
+  "order.loyalty_opened": { signed_in: boolean };
+  "order.loyalty_signed_in": { verified: boolean };
+  "order.voucher_chosen": { source: "wallet" | "typed" };
+  "order.reward_redeemed": { points_spent: number };
   // Servana Order (server)
   "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
   "order.order_refused": { merchant_slug: string; error_code: string };
@@ -121,7 +126,7 @@ export type EventCatalog = {
   "studio.sign_up_failed": { reason: "missing" | "invalid" | "rate_limited" | "email_taken" };
   "studio.action_denied": StaffActionProps & { action: StudioAction | CrmAction };
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
-  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
+  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   /** A CRM report was downloaded as CSV. How many rows and whether contact was unmasked; never the rows. */
   "crm.report_exported": StaffActionProps & { report: "members" | "points"; rows: number; full_contact: boolean };
@@ -145,12 +150,13 @@ export const STUDIO_ACTIONS = [
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
   "menu_tag_created", "menu_tag_updated", "menu_tag_moved", "menu_tag_deleted", "dish_tags_saved",
+  "banner_saved", "banner_deleted",
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // stores, channels, tables
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
-  "tables_added", "table_qr_rotated",
+  "tables_added", "table_qr_rotated", "store_setup_copied",
   // POS
   "pos_menu_push_requested",
   // devices and printers
@@ -160,7 +166,7 @@ export const STUDIO_ACTIONS = [
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
   "merchant_payment_methods_saved", "store_payment_methods_saved", "payment_gateway_saved", "payment_refund_marked",
   // brand
-  "brand_saved", "brand_image_saved", "store_cover_saved",
+  "brand_saved", "brand_image_saved", "store_cover_saved", "brand_created", "brand_deleted", "store_brands_saved",
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
@@ -252,6 +258,9 @@ type SystemEvents = {
     automation_messages: number;
     sent: number;
     failed: number;
+    waiting: number;
+    status_checked: number;
+    status_updated: number;
     nightly_merchants: number;
     failed_steps: number;
   };

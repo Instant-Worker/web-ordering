@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
+import { LoyaltySheet } from "@/components/ordering/LoyaltySheet";
 import { OrderProvider } from "@/components/ordering/OrderProvider";
 import { OrderToast } from "@/components/ordering/OrderToast";
 import { RouteTransition } from "@/components/ordering/RouteTransition";
@@ -55,6 +56,7 @@ export default async function TenantOrderLayout({
           <RouteTransition />
           {children}
           <OrderToast />
+          <LoyaltySheet />
         </main>
       </div>
     </OrderProvider>

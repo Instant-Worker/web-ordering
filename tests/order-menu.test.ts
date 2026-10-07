@@ -403,8 +403,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     try {
       const stores = await listGuestStores(db, merchantId);
       expect(stores).toEqual([
-        { code: "B2", name: "Senja Kemang", address: null, lat: null, lng: null, coverUrl: null, state: "menu" },
-        { code: "A1", name: "Senja Tebet", address: "Jl. Tebet Raya 1", lat: -6.226, lng: 106.853, coverUrl: null, state: expect.stringMatching(/^(order|closed)$/) },
+        { code: "B2", name: "Senja Kemang", address: null, lat: null, lng: null, coverUrl: null, brandId: null, state: "menu" },
+        { code: "A1", name: "Senja Tebet", address: "Jl. Tebet Raya 1", lat: -6.226, lng: 106.853, coverUrl: null, brandId: null, state: expect.stringMatching(/^(order|closed)$/) },
       ]);
     } finally {
       await db.updateTable("stores").set({ address: null, lat: null, lng: null }).where("id", "=", storeId).execute();
