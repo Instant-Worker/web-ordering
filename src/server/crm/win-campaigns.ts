@@ -275,9 +275,10 @@ async function prizeDeliverable(db: CrmConn, merchantId: string, campaign: WinCa
 
 /**
  * The campaign this order may play, or null. The status page's card and the draw both use this one
- * predicate, so a card is never shown for an order the draw would refuse.
+ * predicate, so a card is never shown for an order the draw would refuse. With `campaignId`, only that
+ * campaign is considered: the draw plays the campaign the guest was shown, or none.
  */
-export async function findWinOffer(db: CrmConn, snapshot: OrderSnapshot, now: Date): Promise<WinCampaign | null> {
+export async function findWinOffer(db: CrmConn, snapshot: OrderSnapshot, now: Date, campaignId?: string): Promise<WinCampaign | null> {
   if (!orderPaid(snapshot) || !SELF_ORDER_SOURCES.includes(snapshot.source)) return null;
   if (now.getTime() - snapshot.orderedAt.getTime() > DRAW_WINDOW_HOURS * 3_600_000) return null;
   const rows = await db
@@ -289,6 +290,7 @@ export async function findWinOffer(db: CrmConn, snapshot: OrderSnapshot, now: Da
     .where("ends_at", ">", snapshot.orderedAt)
     .where(sql<boolean>`prizes_won < quota_total`)
     .where(sql<boolean>`(store_ids IS NULL OR ${snapshot.storeId}::uuid = ANY(store_ids))`)
+    .$if(campaignId !== undefined, (qb) => qb.where("id", "=", campaignId!))
     .orderBy("ends_at")
     .orderBy("created_at")
     .orderBy("id")
@@ -304,6 +306,8 @@ export type WinPrizeView = { type: "points"; points: number } | { type: "voucher
 
 /** What the guest sees before playing: never the result, which does not exist yet. */
 export interface WinOfferView {
+  /** The campaign shown; the guest's draw names it, so it plays this campaign or none. */
+  campaignId: string;
   campaignName: string;
   kind: WinKind;
   prize: WinPrizeView;
@@ -319,13 +323,14 @@ export interface WinDrawView extends WinOfferView {
 async function prizeView(db: CrmConn, merchantId: string, campaign: Pick<WinCampaign, "prizeType" | "prizePoints" | "voucherProgramId">): Promise<WinPrizeView> {
   if (campaign.prizeType === "points") return { type: "points", points: campaign.prizePoints! };
   const program = await getVoucherProgram(db, merchantId, campaign.voucherProgramId!);
-  // The foreign key keeps the programme; a missing one is a broken invariant, not a blank prize.
-  if (!program) throw new Error(`Voucher programme ${campaign.voucherProgramId} of a prize campaign is missing.`);
+  // The foreign key keeps the programme, so this is a broken invariant; the guest's card says so
+  // instead of failing the request.
+  if (!program) throw new CrmError("Voucher hadiah tidak ditemukan.", "not_found");
   return { type: "voucher", name: program.name };
 }
 
 export async function offerView(db: CrmConn, merchantId: string, campaign: WinCampaign): Promise<WinOfferView> {
-  return { campaignName: campaign.name, kind: campaign.kind, prize: await prizeView(db, merchantId, campaign) };
+  return { campaignId: campaign.id, campaignName: campaign.name, kind: campaign.kind, prize: await prizeView(db, merchantId, campaign) };
 }
 
 /** The order's draw as the guest sees it, or null when it has not played. */
@@ -334,12 +339,13 @@ export async function getWinDraw(db: CrmConn, merchantId: string, orderId: strin
     .selectFrom("crm_win_draws as d")
     .innerJoin("crm_win_campaigns as c", (join) => join.onRef("c.id", "=", "d.campaign_id").onRef("c.merchant_id", "=", "d.merchant_id"))
     .leftJoin("crm_vouchers as v", "v.id", "d.voucher_id")
-    .select(["d.outcome", "d.prize_status", "c.name", "c.kind", "c.prize_type", "c.prize_points", "c.voucher_program_id", "v.code", "v.expires_at"])
+    .select(["d.outcome", "d.prize_status", "c.id", "c.name", "c.kind", "c.prize_type", "c.prize_points", "c.voucher_program_id", "v.code", "v.expires_at"])
     .where("d.merchant_id", "=", merchantId)
     .where("d.source_order_id", "=", orderId)
     .executeTakeFirst();
   if (!row) return null;
   return {
+    campaignId: row.id,
     campaignName: row.name,
     kind: row.kind as WinKind,
     prize: await prizeView(db, merchantId, { prizeType: row.prize_type as WinPrize, prizePoints: row.prize_points, voucherProgramId: row.voucher_program_id }),
@@ -360,7 +366,16 @@ async function awardPrize(trx: CrmTx, input: { merchantId: string; drawId: strin
   let voucherId: string | null = null;
   let pointTransactionId: string | null = null;
   if (campaign.prizeType === "voucher") {
-    voucherId = (await issueVoucher(trx, { merchantId: input.merchantId, programId: campaign.voucherProgramId!, customerId: input.customerId, reason: "campaign", now: input.now })).id;
+    voucherId = (
+      await issueVoucher(trx, {
+        merchantId: input.merchantId,
+        programId: campaign.voucherProgramId!,
+        customerId: input.customerId,
+        reason: "campaign",
+        now: input.now,
+        sourceOrderId: input.orderId,
+      })
+    ).id;
   } else {
     const program = await ensureProgram(trx, input.merchantId);
     if (!program.isActive) throw new CrmError("Program poin sedang tidak aktif, jadi poin hadiah belum bisa diberikan.", "program_inactive");
@@ -388,16 +403,21 @@ async function awardPrize(trx: CrmTx, input: { merchantId: string; drawId: strin
 /**
  * Plays the order's campaign once. A repeated call, or one racing it, gets the first draw back. The
  * quota is taken with one conditional update, so parallel winners can never pass it; a draw that
- * rolled a win after the last prize went counts as lost. Returns null when the order may not play.
+ * rolled a win after the last prize went counts as lost. With `campaignId` (the guest's draw), only
+ * the campaign the guest was offered plays. Returns null when the order may not play.
  */
-export async function drawForOrder(db: CrmConn, snapshot: OrderSnapshot, options: { now?: Date; roll?: Roll } = {}): Promise<WinDrawView | null> {
+export async function drawForOrder(
+  db: CrmConn,
+  snapshot: OrderSnapshot,
+  options: { now?: Date; roll?: Roll; campaignId?: string } = {},
+): Promise<WinDrawView | null> {
   const now = options.now ?? new Date();
   const { merchantId, orderId } = snapshot;
   return inTransaction(db, async (trx) => {
     await lockOrder(trx, orderId);
     const existing = await getWinDraw(trx, merchantId, orderId);
     if (existing) return existing;
-    const campaign = await findWinOffer(trx, snapshot, now);
+    const campaign = await findWinOffer(trx, snapshot, now, options.campaignId);
     if (!campaign) return null;
     let won = rollWins(campaign.winChanceBp, options.roll);
     if (won) {

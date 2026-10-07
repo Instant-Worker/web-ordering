@@ -515,6 +515,7 @@ export interface CrmVouchers {
   merchant_id: string;
   program_id: string;
   reason: string;
+  source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
 }

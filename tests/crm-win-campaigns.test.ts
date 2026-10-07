@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
 import type { DB } from "@/server/db/types";
 import { crmDb, toInt, type CrmDb } from "@/server/crm/db";
@@ -155,6 +155,26 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
   const paid = (patch: Partial<Parameters<typeof orderSnapshot>[1]> = {}, m: Menu = menu) =>
     orderSnapshot(m, { lines: bigOrder, status: "placed", paymentStatus: "paid", source: "web", at: T0, ...patch });
 
+  const voucherInput: VoucherProgramInput = {
+    name: "Potongan Rp15.000",
+    discountType: "amount",
+    value: 15_000,
+    maxDiscount: null,
+    minSpend: 0,
+    freeDishId: null,
+    storeIds: null,
+    channels: null,
+    sharedCode: null,
+    validDays: 14,
+    startsAt: null,
+    endsAt: null,
+    usageLimit: null,
+    perCustomerLimit: 1,
+    pointsCost: null,
+    minTierRank: 0,
+    isActive: true,
+  };
+
   beforeAll(async () => {
     db = await freshDatabase();
     // A wider pool, so the concurrent draws below really run at the same time.
@@ -162,27 +182,8 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
     crm = crmDb(db);
     menu = await seedMerchant(db, "nostro");
     other = await seedMerchant(db, "kopi-lain");
-    const voucher: VoucherProgramInput = {
-      name: "Potongan Rp15.000",
-      discountType: "amount",
-      value: 15_000,
-      maxDiscount: null,
-      minSpend: 0,
-      freeDishId: null,
-      storeIds: null,
-      channels: null,
-      sharedCode: null,
-      validDays: 14,
-      startsAt: null,
-      endsAt: null,
-      usageLimit: null,
-      perCustomerLimit: 1,
-      pointsCost: null,
-      minTierRank: 0,
-      isActive: true,
-    };
-    voucherId = await saveVoucherProgram(crm, menu.merchantId, null, voucher);
-    otherVoucherId = await saveVoucherProgram(crm, other.merchantId, null, voucher);
+    voucherId = await saveVoucherProgram(crm, menu.merchantId, null, voucherInput);
+    otherVoucherId = await saveVoucherProgram(crm, other.merchantId, null, voucherInput);
     await ensureProgram(crm, menu.merchantId);
   });
 
@@ -248,8 +249,17 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
       expect(await findWinOffer(crm, paid({ lines: [{ dish: "Kopi Susu" }] }), T0)).toBeNull();
       expect(await findWinOffer(crm, paid({ at: new Date(T0.getTime() - 2 * 86_400_000) }), T0)).toBeNull();
       expect(await findWinOffer(crm, paid(), new Date(T0.getTime() + 25 * 3_600_000))).toBeNull();
-      // Another merchant's order never sees it.
-      expect(await findWinOffer(crm, paid({}, other), T0)).toBeNull();
+    });
+
+    it("offers a merchant's order only that merchant's campaigns", async () => {
+      // The other merchant runs a live campaign its own order qualifies for, so a missing merchant
+      // filter would offer it to this merchant's order; the assertion is not vacuous.
+      const theirs = await create({ name: "Kampanye lain" }, other);
+      expect(await findWinOffer(crm, paid({}, other), T0)).toMatchObject({ id: theirs });
+      expect(await findWinOffer(crm, paid(), T0)).toBeNull();
+      const mine = await create();
+      expect(await findWinOffer(crm, paid(), T0)).toMatchObject({ id: mine });
+      expect(await findWinOffer(crm, paid({}, other), T0)).toMatchObject({ id: theirs });
     });
 
     it("lets a pay-at-counter order play once the cashier has taken its payment", async () => {
@@ -377,6 +387,102 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
       await expect(claimWinPrize(crm, { ...cancelled, status: "cancelled" }, { phone: "0812-7000-0007" }, T0)).rejects.toThrow(/dibatalkan/);
     });
 
+    it("plays the campaign the guest was offered, not one that became eligible since, and refuses one that stopped", async () => {
+      const offered = await create({ name: "Lama", prizePoints: 40, endsAt: new Date(T0.getTime() + 7 * 86_400_000) });
+      const order = paid({ phone: "0812-7000-0010" });
+      expect(await findWinOffer(crm, order, T0)).toMatchObject({ id: offered });
+      // A campaign ending sooner now comes first for this order.
+      const newer = await create({ name: "Baru", prizeType: "voucher", voucherProgramId: voucherId, endsAt: new Date(T0.getTime() + 86_400_000) });
+      expect(await findWinOffer(crm, order, T0)).toMatchObject({ id: newer });
+      const drawn = await drawForOrder(crm, order, { now: T0, roll: win, campaignId: offered });
+      expect(drawn).toMatchObject({ campaignId: offered, campaignName: "Lama", prize: { type: "points", points: 40 } });
+      expect(await crm.selectFrom("crm_win_draws").select("campaign_id").where("source_order_id", "=", order.orderId).executeTakeFirstOrThrow()).toEqual({ campaign_id: offered });
+
+      // The offered campaign was switched off before the guest played: no draw, not another campaign's.
+      const late = paid({ phone: "0812-7000-0011" });
+      await crm.updateTable("crm_win_campaigns").set({ is_active: false }).where("id", "=", offered).execute();
+      expect(await drawForOrder(crm, late, { now: T0, roll: win, campaignId: offered })).toBeNull();
+      expect(await getWinDraw(crm, menu.merchantId, late.orderId)).toBeNull();
+      // Another merchant's campaign id never plays for this order.
+      const theirs = await create({ name: "Kampanye lain" }, other);
+      expect(await drawForOrder(crm, late, { now: T0, roll: win, campaignId: theirs })).toBeNull();
+      // Once drawn, the order keeps its draw whatever id a later call names.
+      expect(await drawForOrder(crm, order, { now: T0, roll: lose, campaignId: newer })).toEqual(drawn);
+    });
+
+    it("records a win rolled after another order took the last prize as lost, without an error", async () => {
+      const id = await create({ quotaTotal: 1 });
+      const order = paid({ phone: "0812-7000-0012" });
+      // Another draw holds the campaign row and is about to take the last prize.
+      const holder = await wide.connection().execute(async (conn) => {
+        await sql`BEGIN`.execute(conn);
+        await sql`SELECT id FROM crm_win_campaigns WHERE id = ${id} FOR UPDATE`.execute(conn);
+        // This draw has already found the campaign open and rolled a win; its quota update waits.
+        const pending = drawForOrder(crm, order, { now: T0, roll: win });
+        let waited = false;
+        for (let i = 0; i < 250 && !waited; i++) {
+          // Statistics are read once per transaction unless the snapshot is cleared.
+          await sql`SELECT pg_stat_clear_snapshot()`.execute(conn);
+          const waiting = await sql<{ n: string }>`
+            SELECT count(*) AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%update "crm_win_campaigns"%'`.execute(conn);
+          waited = Number(waiting.rows[0].n) > 0;
+          if (!waited) await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(waited).toBe(true);
+        await sql`UPDATE crm_win_campaigns SET prizes_won = quota_total WHERE id = ${id}`.execute(conn);
+        await sql`COMMIT`.execute(conn);
+        return pending;
+      });
+      expect(holder).toMatchObject({ outcome: "lost", prizeStatus: null });
+      expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 1, draws: 1, awarded: 0 });
+      expect(await crm.selectFrom("crm_point_transactions").select("id").where("idempotency_key", "=", `win:${order.orderId}`).executeTakeFirst()).toBeUndefined();
+    });
+
+    it("keeps a voucher prize to one per order in the database, not only under the lock", async () => {
+      await create({ prizeType: "voucher", voucherProgramId: voucherId });
+      const order = paid({ phone: "0812-7000-0013" });
+      const result = await drawForOrder(crm, order, { now: T0, roll: win });
+      const voucher = await crm.selectFrom("crm_vouchers").selectAll().where("code", "=", result!.voucherCode!).executeTakeFirstOrThrow();
+      expect(voucher.source_order_id).toBe(order.orderId);
+      const second = {
+        merchant_id: menu.merchantId,
+        program_id: voucherId,
+        customer_id: voucher.customer_id,
+        reason: "campaign",
+        expires_at: voucher.expires_at,
+        source_order_id: order.orderId,
+      };
+      await expect(crm.insertInto("crm_vouchers").values({ ...second, code: "DUPE-0001" }).execute()).rejects.toThrow(/crm_vouchers_win_order_uq/);
+      // Campaign vouchers sent by a message have no order and are not limited by it.
+      await crm.insertInto("crm_vouchers").values({ ...second, code: "MSGA-0001", source_order_id: null }).execute();
+      await crm.insertInto("crm_vouchers").values({ ...second, code: "MSGA-0002", source_order_id: null }).execute();
+    });
+
+    it("refuses bonus points above the cap in the database too", async () => {
+      const id = await create();
+      await expect(crm.updateTable("crm_win_campaigns").set({ prize_points: 1_000_001 }).where("id", "=", id).execute()).rejects.toThrow(/check constraint/);
+      await crm.updateTable("crm_win_campaigns").set({ prize_points: 1_000_000 }).where("id", "=", id).execute();
+    });
+
+    it("answers a draw whose voucher programme has gone with a CRM error the route can show, not a crash", async () => {
+      const lonely = await saveVoucherProgram(crm, menu.merchantId, null, { ...voucherInput, name: "Hilang" });
+      await saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { prizeType: "voucher", voucherProgramId: lonely }), known(menu, [lonely]));
+      const order = paid({ phone: null });
+      await drawForOrder(crm, order, { now: T0, roll: win });
+      // The foreign key normally keeps the programme; drop it inside a rolled-back transaction to break the invariant.
+      const rollback = new Error("rollback");
+      await expect(
+        db.transaction().execute(async (trx) => {
+          await sql`ALTER TABLE crm_win_campaigns DROP CONSTRAINT crm_win_campaigns_merchant_id_voucher_program_id_fkey`.execute(trx);
+          await trx.deleteFrom("crm_voucher_programs").where("id", "=", lonely).execute();
+          await expect(getWinDraw(crmDb(trx), menu.merchantId, order.orderId)).rejects.toThrow(CrmError);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      expect(await getWinDraw(crm, menu.merchantId, order.orderId)).toMatchObject({ outcome: "won", prize: { type: "voucher", name: "Hilang" } });
+    });
+
     it("does not draw for an order that may not play, and shows nothing for it", async () => {
       await create();
       const unpaid = paid({ status: "pending_payment", paymentStatus: "pending" });
@@ -429,29 +535,33 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
     it("offers, draws and then shows the draw for a paid order, and nothing for an unpaid one or another merchant", async () => {
       const { guestClaim, guestDraw, guestWinState } = await import("@/server/crm-bridge/win-campaign");
       const now = Date.now();
-      await create({ name: "Gosok & Menang", kind: "scratch", startsAt: new Date(now - 3_600_000), endsAt: new Date(now + 86_400_000) });
+      const campaignId = await create({ name: "Gosok & Menang", kind: "scratch", startsAt: new Date(now - 3_600_000), endsAt: new Date(now + 86_400_000) });
       const id = await placeOrder(menu);
       const before = await guestWinState(db, menu.merchantId, id);
       // Before playing, the page gets the offer and no result.
-      expect(before).toEqual({ offer: { campaignName: "Gosok & Menang", kind: "scratch", prize: { type: "points", points: 40 } }, draw: null });
+      expect(before).toEqual({ offer: { campaignId, campaignName: "Gosok & Menang", kind: "scratch", prize: { type: "points", points: 40 } }, draw: null });
       expect(JSON.stringify(before)).not.toMatch(/outcome|won|lost/);
-      const drawn = await guestDraw(db, menu.merchantId, id);
+      const drawn = await guestDraw(db, menu.merchantId, id, campaignId);
       expect(drawn).toMatchObject({ outcome: "won", prizeStatus: "awarded" });
       expect(await guestWinState(db, menu.merchantId, id)).toEqual({ offer: null, draw: drawn });
-      expect(await guestDraw(db, menu.merchantId, id)).toEqual(drawn);
+      expect(await guestDraw(db, menu.merchantId, id, campaignId)).toEqual(drawn);
 
       expect(await guestWinState(db, other.merchantId, id)).toBeNull();
-      expect(await guestDraw(db, other.merchantId, id)).toBeUndefined();
+      expect(await guestDraw(db, other.merchantId, id, campaignId)).toBeUndefined();
       expect(await guestClaim(db, other.merchantId, id, "081270009998")).toBeUndefined();
 
       const unpaid = await placeOrder(menu, { status: "pending_payment", payment_status: "pending" });
       expect(await guestWinState(db, menu.merchantId, unpaid)).toEqual({ offer: null, draw: null });
-      expect(await guestDraw(db, menu.merchantId, unpaid)).toBeNull();
+      expect(await guestDraw(db, menu.merchantId, unpaid, campaignId)).toBeNull();
       const atCounter = await placeOrder(menu, { payment_status: "pay_at_counter" });
-      expect(await guestDraw(db, menu.merchantId, atCounter)).toBeNull();
+      expect(await guestDraw(db, menu.merchantId, atCounter, campaignId)).toBeNull();
       // The cashier takes the payment: the same order may now play.
       await db.updateTable("orders").set({ payment_status: "paid" }).where("id", "=", atCounter).execute();
-      expect(await guestDraw(db, menu.merchantId, atCounter)).toMatchObject({ outcome: "won" });
+      expect(await guestDraw(db, menu.merchantId, atCounter, campaignId)).toMatchObject({ outcome: "won" });
+      // A draw naming a campaign the order was not offered plays nothing.
+      const stranger = await placeOrder(menu);
+      expect(await guestDraw(db, menu.merchantId, stranger, randomUUID())).toBeNull();
+      expect(await guestWinState(db, menu.merchantId, stranger)).toMatchObject({ offer: { campaignId }, draw: null });
     });
   });
 });

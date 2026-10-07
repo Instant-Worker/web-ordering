@@ -232,7 +232,16 @@ export function generateVoucherCode(length = 8): string {
 
 export async function issueVoucher(
   trx: CrmTx,
-  input: { merchantId: string; programId: string; customerId: string; reason: VoucherReason; now: Date; issuedBy?: string | null },
+  input: {
+    merchantId: string;
+    programId: string;
+    customerId: string;
+    reason: VoucherReason;
+    now: Date;
+    issuedBy?: string | null;
+    /** The order a prize voucher was won with; at most one campaign voucher per order (migration 0039). */
+    sourceOrderId?: string | null;
+  },
 ): Promise<{ id: string; code: string; expiresAt: Date }> {
   const program = await getVoucherProgram(trx, input.merchantId, input.programId);
   if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
@@ -261,6 +270,7 @@ export async function issueVoucher(
         issued_at: input.now,
         expires_at: expiresAt,
         issued_by: input.issuedBy ?? null,
+        source_order_id: input.sourceOrderId ?? null,
       })
       .onConflict((oc) => oc.columns(["merchant_id", "code"]).doNothing())
       .returning("id")

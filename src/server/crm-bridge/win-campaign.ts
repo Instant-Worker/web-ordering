@@ -41,11 +41,14 @@ export async function guestWinState(
   return { offer: campaign ? await offerView(crm, merchantId, campaign) : null, draw: null };
 }
 
-/** Plays once. Undefined when the order is not found; null when it may not play. */
-export async function guestDraw(db: Kysely<DB>, merchantId: string, orderId: string): Promise<WinDrawView | null | undefined> {
+/**
+ * Plays once, the campaign the guest was offered. Undefined when the order is not found; null when it
+ * may not play that campaign (it ended, filled its quota or was switched off since the offer).
+ */
+export async function guestDraw(db: Kysely<DB>, merchantId: string, orderId: string, campaignId: string): Promise<WinDrawView | null | undefined> {
   const snapshot = await snapshotFor(db, merchantId, orderId);
   if (!snapshot) return undefined;
-  return drawForOrder(crmDb(db), snapshot);
+  return drawForOrder(crmDb(db), snapshot, { campaignId });
 }
 
 /** A winner without a phone on the order gives one to receive the prize. Undefined when the order is not found. */

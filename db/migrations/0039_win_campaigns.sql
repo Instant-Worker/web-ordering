@@ -1,7 +1,8 @@
 -- Self-order prize campaigns (ADR-048): Direct Win and Scratch & Win. After a paid self order that
 -- meets the condition, the server draws once per order; a win gives a CRM voucher or bonus points
 -- through the existing voucher and points ledgers. CRM tables only, no foreign keys to ordering
--- tables (ADR-019). Additive: the previous app version never reads these tables.
+-- tables (ADR-019). Additive: the previous app version never reads these tables, and the one column
+-- added to crm_vouchers is nullable, so its inserts keep working.
 
 CREATE TABLE crm_win_campaigns (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -16,7 +17,7 @@ CREATE TABLE crm_win_campaigns (
   condition_dish_id  uuid,
   prize_type         text NOT NULL CHECK (prize_type IN ('voucher','points')),
   voucher_program_id uuid,
-  prize_points       int CHECK (prize_points > 0),
+  prize_points       int CHECK (prize_points BETWEEN 1 AND 1000000),
   quota_total        int NOT NULL CHECK (quota_total > 0),     -- prizes that can be won in total
   prizes_won         int NOT NULL DEFAULT 0 CHECK (prizes_won >= 0 AND prizes_won <= quota_total),
   win_chance_bp      int NOT NULL CHECK (win_chance_bp BETWEEN 1 AND 10000),  -- basis points: 2500 = 25%
@@ -57,3 +58,10 @@ CREATE TABLE crm_win_draws (
   CHECK (prize_status IS DISTINCT FROM 'awarded' OR voucher_id IS NOT NULL OR point_transaction_id IS NOT NULL)
 );
 CREATE INDEX crm_win_draws_campaign ON crm_win_draws (campaign_id, outcome);
+
+-- The order a prize voucher was won with. Points are kept to one per order by their ledger's
+-- idempotency key; this unique index does the same for a voucher prize, under the lock and the draw's
+-- own unique order id.
+ALTER TABLE crm_vouchers ADD COLUMN source_order_id uuid;
+CREATE UNIQUE INDEX crm_vouchers_win_order_uq ON crm_vouchers (merchant_id, source_order_id)
+  WHERE reason = 'campaign' AND source_order_id IS NOT NULL;
