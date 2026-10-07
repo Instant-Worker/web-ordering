@@ -26,6 +26,11 @@ function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
         <span>
           <strong>{dish.name}</strong>
           {!dish.isActive && <span className="admin-badge">Nonaktif</span>}
+          {!dish.hasEnglish && (
+            <span className="admin-badge studio-badge-todo">
+              Belum ada nama English
+            </span>
+          )}
         </span>
         <span className="admin-muted">
           {[
@@ -62,6 +67,13 @@ export default async function MenuPage({
   const canWrite = hasPermission(access, "menu.write");
   const canPrice = hasPermission(access, "menu.price");
   const menu = await getMenuOverview(getDb(), access.merchantId);
+  // A dish can sit in several categories; count it once.
+  const menuDishes = [
+    ...new Map(
+      [...menu.categories.flatMap((c) => c.dishes), ...menu.uncategorized, ...menu.modifiers].map((d) => [d.id, d]),
+    ).values(),
+  ];
+  const withoutEnglish = menuDishes.filter((d) => !d.hasEnglish).length;
 
   return (
     <>
@@ -75,6 +87,12 @@ export default async function MenuPage({
           Menu ini berlaku untuk semua toko. Harga dan ketersediaan per toko
           diatur terpisah.
         </p>
+        {withoutEnglish > 0 && (
+          <p className="admin-muted">
+            {withoutEnglish} dari {menuDishes.length} dish belum punya nama
+            English. Tamu yang memilih EN melihat nama utamanya.
+          </p>
+        )}
       </header>
 
       <div className="studio-toolbar">
@@ -171,7 +189,15 @@ export default async function MenuPage({
             aria-labelledby={`category-${category.id}`}
           >
             <div className="admin-panel-head">
-              <h3 id={`category-${category.id}`}>{category.name}</h3>
+              <h3 id={`category-${category.id}`}>
+                {category.name}
+                {category.nameEn && (
+                  <span className="admin-muted">
+                    {" "}
+                    · EN: <span lang="en">{category.nameEn}</span>
+                  </span>
+                )}
+              </h3>
               {canWrite && (
                 <div className="admin-actions">
                   <ActionForm
@@ -222,7 +248,7 @@ export default async function MenuPage({
                 <summary>Ubah kategori</summary>
                 <ActionForm
                   action={renameCategoryAction.bind(null, slug)}
-                  className="admin-form admin-form-row"
+                  className="admin-form admin-form-grid"
                 >
                   <input type="hidden" name="categoryId" value={category.id} />
                   <label htmlFor={`rename-${category.id}`}>Nama kategori</label>
@@ -233,7 +259,34 @@ export default async function MenuPage({
                     required
                     maxLength={120}
                   />
-                  <SubmitButton variant="quiet">Simpan nama</SubmitButton>
+                  <label htmlFor={`rename-en-${category.id}`}>
+                    Nama kategori (English)
+                  </label>
+                  <input
+                    type="hidden"
+                    name="nameEnShown"
+                    value={category.nameEn ?? ""}
+                  />
+                  <input
+                    id={`rename-en-${category.id}`}
+                    aria-describedby={`rename-en-hint-${category.id}`}
+                    name="nameEn"
+                    defaultValue={category.nameEn ?? ""}
+                    maxLength={120}
+                    autoComplete="off"
+                    lang="en"
+                    placeholder="Opsional"
+                  />
+                  <p
+                    id={`rename-en-hint-${category.id}`}
+                    className="admin-muted admin-span"
+                  >
+                    Untuk tamu yang memilih EN. Kosongkan untuk menghapus nama
+                    English yang tersimpan.
+                  </p>
+                  <div className="admin-span">
+                    <SubmitButton variant="quiet">Simpan nama</SubmitButton>
+                  </div>
                 </ActionForm>
                 <ActionForm
                   action={deleteCategoryAction.bind(null, slug)}

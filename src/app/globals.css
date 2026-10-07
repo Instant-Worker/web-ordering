@@ -3177,6 +3177,327 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   margin: 8px 0 0;
 }
 
+/* Table service: call a waiter, ask for the bill, read the table's open bill (issue #103). */
+.table-service {
+  margin: 12px 16px 4px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--tenant-primary) 18%, white);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--tenant-primary) 7%, white);
+  animation: rise-in var(--motion-base) var(--ease-enter) both;
+}
+
+.table-service__head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.table-service__badge {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: white;
+  background: var(--tenant-primary);
+  font-weight: 800;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-service__head h2 {
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
+.table-service__head p {
+  margin-top: 2px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.table-service__bill-link {
+  min-height: 44px;
+  padding: 0 10px 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid color-mix(in srgb, var(--tenant-primary) 28%, white);
+  border-radius: 999px;
+  color: var(--tenant-primary-strong);
+  background: white;
+  font-weight: 800;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.table-service__bill-link:hover {
+  background: color-mix(in srgb, var(--tenant-primary) 6%, white);
+}
+
+.table-service__actions {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.table-service__actions[data-count="1"] {
+  grid-template-columns: 1fr;
+}
+
+.table-service__button {
+  min-height: 56px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: white;
+  background: var(--tenant-primary);
+  font-weight: 800;
+  font-size: 0.92rem;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard);
+}
+
+.table-service__button:hover:not(:disabled) {
+  background: var(--tenant-primary-strong);
+}
+
+.table-service__button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
+}
+
+.table-service__button:focus-visible,
+.table-service__bill-link:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--tenant-primary) 50%, white);
+  outline-offset: 2px;
+}
+
+.table-service__button:disabled {
+  cursor: default;
+}
+
+.table-service__button:disabled:not([data-pending]) {
+  opacity: 0.55;
+}
+
+.table-service__button[data-pending] {
+  border-color: color-mix(in srgb, var(--tenant-primary) 35%, white);
+  color: var(--tenant-primary-strong);
+  background: white;
+  animation: chip-swap var(--motion-base) var(--ease-enter);
+}
+
+.table-service__button small {
+  display: block;
+  margin-top: 2px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.table-service__button > svg {
+  flex: none;
+}
+
+.table-service__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 4px;
+  border-radius: 50%;
+  color: var(--tenant-primary);
+  background: currentColor;
+  animation: motion-pulse var(--motion-ambient) var(--ease-standard) infinite;
+}
+
+.table-service--dock {
+  margin: 14px 16px 0;
+}
+
+.table-service--dock .table-service__actions {
+  margin-top: 0;
+}
+
+.confirm-sheet {
+  position: relative;
+  width: min(100%, var(--app-max-width));
+  padding: 28px 20px max(20px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 10px;
+  border-radius: 26px 26px 0 0;
+  background: white;
+  box-shadow: 0 -24px 70px rgb(20 17 15 / 24%);
+  animation: sheet-in var(--motion-emphasis) var(--ease-enter);
+}
+
+.confirm-sheet--closing {
+  animation: sheet-out var(--motion-base) var(--ease-exit) forwards;
+}
+
+.confirm-sheet__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.confirm-sheet__icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 12%, white);
+  animation: motion-pop-in var(--motion-emphasis) var(--ease-pop) both;
+}
+
+.confirm-sheet h2 {
+  padding-right: 48px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.confirm-sheet p {
+  color: var(--tenant-muted-ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.confirm-sheet__actions {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+}
+
+.bill-screen {
+  padding-bottom: 40px;
+}
+
+.bill-paper__heading > div {
+  flex: 1;
+}
+
+.bill-paper__heading h2 {
+  font-size: 1.45rem;
+}
+
+.bill-paper__heading p {
+  margin-top: 2px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.84rem;
+}
+
+.bill-status {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  color: #6b4109;
+  background: #fdf1dc;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.bill-status[data-status="paid"] {
+  color: #1f5f37;
+  background: #e3f3e8;
+}
+
+.bill-status[data-status="bill_requested"] {
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 12%, white);
+}
+
+.bill-round {
+  padding: 16px 20px;
+  border-top: 1px dashed #d8d1ca;
+  animation: rise-in var(--motion-base) var(--ease-enter) both;
+  animation-delay: calc(var(--motion-stagger) * var(--i, 0));
+}
+
+.bill-round h3 {
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.bill-round ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.bill-round li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.92rem;
+}
+
+.bill-round small {
+  display: block;
+  margin-top: 2px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+}
+
+.bill-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bill-empty {
+  padding: 0 20px 22px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.9rem;
+}
+
+.bill-totals__grand {
+  padding-top: 12px;
+  border-top: 1px solid #ece6e0;
+  font-size: 1.05rem;
+}
+
+.bill-totals > .bill-totals__included {
+  display: grid;
+  gap: 4px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.85rem;
+}
+
+.bill-totals__included ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bill-totals__included li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bill-loading {
+  padding: 72px 0;
+  display: grid;
+  place-items: center;
+}
+
 /* The shared reduced-motion rule lives in motion.css. */
 @media (prefers-reduced-motion: reduce) {
   .route-curtain {

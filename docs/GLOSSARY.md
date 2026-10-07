@@ -53,6 +53,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | order | pesanan | A placed order for one store and channel, with totals frozen at creation. | `orders` | |
 | order item | item pesanan | A line in an order; a customization is an order item whose parent is another order item. | `order_items` | order line |
 | table session | sesi meja | An open bill on a dining table that collects several orders and is paid once. | `table_sessions` | |
+| table service request | panggilan meja | A guest's request from the table QR: call a waiter or bring the bill. One open request per table and type. | `table_service_requests` | waiter call |
 | order status | status pesanan | `pending_payment`, `expired`, `placed`, `sent_to_pos`, `pos_failed`, `preparing`, `ready`, `completed`, `cancelled`, `refunded`. | `orders.status` | DRAFT, PAID_PENDING_POS, POS_EXCEPTION |
 | payment status | status bayar | `unpaid`, `pending`, `paid`, `on_bill`, `pay_at_counter`, `paid_by_partner`, `partially_refunded`, `refunded`. | `orders.payment_status` | isPaid |
 | payment | pembayaran | One transaction with a gateway or at the cashier, with its own idempotency key. A retry is a new payment. | `payments` | payment intent, payment attempt |

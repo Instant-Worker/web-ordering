@@ -90,6 +90,7 @@ export interface Categories {
   id: Generated<string>;
   merchant_id: string;
   name: string;
+  name_en: string | null;
   sort_order: Generated<number>;
 }
 
@@ -596,6 +597,7 @@ export interface CustomizationGroups {
   merchant_id: string;
   min_select: Generated<number>;
   name: string;
+  name_en: string | null;
   parent_dish_id: string;
   sort_order: Generated<number>;
 }
@@ -726,12 +728,14 @@ export interface Dishes {
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   description: string | null;
+  description_en: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
   is_open_price: Generated<boolean>;
   kind: Generated<string>;
   merchant_id: string;
   name: string;
+  name_en: string | null;
   open_price_max: Int8 | null;
   open_price_min: Int8 | null;
   plu: string | null;
@@ -1546,6 +1550,7 @@ export interface StockMovements {
 
 export interface StoreChannels {
   allow_scheduled: Generated<boolean>;
+  call_waiter_enabled: Generated<boolean>;
   channel: string;
   delivery_fee_rule: Json | null;
   delivery_radius_km: Numeric | null;
@@ -1559,6 +1564,7 @@ export interface StoreChannels {
   preorder_kitchen_min: Generated<number>;
   preorder_lead_min: Generated<number>;
   preorder_slot_min: Generated<number>;
+  request_bill_enabled: Generated<boolean>;
   store_id: string;
 }
 
@@ -1685,6 +1691,22 @@ export interface StoreStock {
   qty_on_hand: Generated<Numeric>;
   store_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface TableServiceRequests {
+  id: Generated<string>;
+  last_requested_at: Generated<Timestamp>;
+  merchant_id: string;
+  request_count: Generated<number>;
+  requested_at: Generated<Timestamp>;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
+  resolved_device_id: string | null;
+  status: Generated<string>;
+  store_id: string;
+  table_id: string;
+  table_session_id: string | null;
+  type: string;
 }
 
 export interface TableSessions {
@@ -1871,6 +1893,7 @@ export interface DB {
   store_settings: StoreSettings;
   store_stock: StoreStock;
   stores: Stores;
+  table_service_requests: TableServiceRequests;
   table_sessions: TableSessions;
   tax_categories: TaxCategories;
   user_sessions: UserSessions;

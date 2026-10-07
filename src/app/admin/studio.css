@@ -775,11 +775,11 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
     opacity var(--studio-medium) var(--ease-standard);
 }
 
-.studio-channel:has(.studio-switch input:not(:checked)) {
+.studio-channel:has(.studio-channel-head .studio-switch input:not(:checked)) {
   background: var(--studio-sunken);
 }
 
-.studio-channel:has(.studio-switch input:not(:checked)) .studio-channel-body {
+.studio-channel:has(.studio-channel-head .studio-switch input:not(:checked)) .studio-channel-body {
   opacity: 0.55;
 }
 
@@ -4572,9 +4572,23 @@ details[open] > :not(summary) {
   }
 }
 
-.studio-pos-codes .admin-form-grid {
+.studio-pos-codes .admin-form-grid,
+.studio-english .admin-form-grid {
   display: grid;
   gap: 8px 16px;
+}
+
+/* English menu text (ADR-042): optional, so a missing translation is a to-do, not an error. */
+.studio-english > p {
+  margin: 4px 0 12px;
+}
+
+.admin-badge.studio-badge-todo {
+  border: 1px dashed var(--studio-warning);
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- merchant and store switcher, platform admin (ADR-033) */

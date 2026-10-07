@@ -26,6 +26,7 @@ import type {
   PaymentChannel,
   ServiceMode,
   TenantConfig,
+  TableServiceOptions,
   TenantTheme,
 } from "@/types/ordering";
 
@@ -139,6 +140,18 @@ export function readTheme(extra: unknown): TenantTheme {
     if (typeof value === "string" && HEX.test(value)) result[key] = value;
   }
   return result;
+}
+
+/** What a table-QR guest may ask for, from the store's dine-in channel row. */
+export function tableServiceOptions(
+  row: { payment_timing: string | null; dine_in_mode: string | null; call_waiter_enabled: boolean; request_bill_enabled: boolean } | undefined,
+): TableServiceOptions {
+  const tableQr = row?.dine_in_mode === "table_qr";
+  return {
+    callWaiter: tableQr && (row?.call_waiter_enabled ?? false),
+    requestBill: tableQr && (row?.request_bill_enabled ?? false),
+    openBill: tableQr && row?.payment_timing === "open_bill",
+  };
 }
 
 /** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
@@ -399,10 +412,13 @@ export async function loadMenuSnapshot(
       "d.id",
       "d.name",
       "d.description",
+      "d.name_en",
+      "d.description_en",
       "d.base_price",
       "d.track_stock",
       "c.id as categoryId",
       "c.name as categoryName",
+      "c.name_en as categoryNameEn",
       "p.price",
       "p.is_available",
       "st.qty_on_hand",
@@ -434,7 +450,7 @@ export async function loadMenuSnapshot(
     ? await Promise.all([
         db
           .selectFrom("customization_groups")
-          .select(["id", "parent_dish_id", "name", "min_select", "max_select"])
+          .select(["id", "parent_dish_id", "name", "name_en", "min_select", "max_select"])
           .where("merchant_id", "=", merchantId)
           .where("parent_dish_id", "in", dishIds)
           .orderBy("sort_order")
@@ -447,7 +463,7 @@ export async function loadMenuSnapshot(
           .leftJoin("store_dish_prices as cp", (join) =>
             join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", storeId).on("cp.channel", "=", channel),
           )
-          .select(["o.id", "o.group_id", "o.price_delta", "child.name", "cp.is_available"])
+          .select(["o.id", "o.group_id", "o.price_delta", "child.name", "child.name_en", "cp.is_available"])
           .where("o.merchant_id", "=", merchantId)
           .where("g.parent_dish_id", "in", dishIds)
           .where("child.deleted_at", "is", null)
@@ -489,6 +505,7 @@ export async function loadMenuSnapshot(
     list.push({
       id: group.id,
       name: group.name,
+      nameEn: group.name_en ?? undefined,
       helperText: "",
       minSelections: group.min_select,
       maxSelections: group.max_select,
@@ -497,6 +514,7 @@ export async function loadMenuSnapshot(
         .map((option) => ({
           id: option.id,
           name: option.name,
+          nameEn: option.name_en ?? undefined,
           priceDeltaRupiah: overrideFor.get(option.id)?.delta ?? Number(option.price_delta),
         })),
     });
@@ -526,7 +544,7 @@ export async function loadMenuSnapshot(
     if (!available && hideSoldOut) continue;
 
     if (!categories.some((category) => category.id === row.categoryId)) {
-      categories.push({ id: row.categoryId, name: row.categoryName, section: row.categoryName });
+      categories.push({ id: row.categoryId, name: row.categoryName, nameEn: row.categoryNameEn ?? undefined, section: row.categoryName });
     }
     const photo = photoByDish.get(row.id);
     menuItems.push({
@@ -535,7 +553,9 @@ export async function loadMenuSnapshot(
       categoryId: row.categoryId,
       section: row.categoryName,
       name: row.name,
+      nameEn: row.name_en ?? undefined,
       description: row.description ?? undefined,
+      descriptionEn: row.description_en ?? undefined,
       priceRupiah: Number(row.price ?? row.base_price),
       artworkTone: tones[categories.length % tones.length],
       imageSrc: photo ? (photo.is_animated && photo.still_url ? photo.still_url : photo.url) : "",
@@ -643,7 +663,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
     getStoreBrand(db, merchant.id, needsStoreChoice ? null : entry.storeId),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
-    db.selectFrom("store_channels").select(["channel", "payment_timing", "form_template_id"]).where("store_id", "=", entry.storeId).execute(),
+    db
+      .selectFrom("store_channels")
+      .select(["channel", "payment_timing", "dine_in_mode", "call_waiter_enabled", "request_bill_enabled", "form_template_id"])
+      .where("store_id", "=", entry.storeId)
+      .execute(),
     // Before a store is picked, the merchant's own layout applies.
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
   ]);
@@ -722,6 +746,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       storeCode: entry.storeCode,
       table: entry.table,
       canSwitchStore: entry.canSwitchStore,
+      // Only a table QR knows which table is asking.
+      tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
       ...(entry.mode ? { modeName: entry.mode.name } : {}),
     },
     ordering,

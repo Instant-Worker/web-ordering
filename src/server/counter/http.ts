@@ -14,6 +14,7 @@ import { buildSnapshot } from "./snapshot";
 import { listStock, listStockMovements } from "./stock";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
+import { listServiceRequests } from "./service-requests";
 import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
@@ -181,6 +182,9 @@ route("GET", "table-sessions/:id", async (env, [id], { device }) => ok(await get
 route("POST", "table-sessions/:id/move", command("table_session.move", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/bill", command("table_session.request_bill", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/close", command("table_session.close", (body, [id]) => ({ ...body, tableSessionId: id })));
+
+route("GET", "service-requests", async (env, _params, { device }) => ok(await listServiceRequests({ db: env.db, device })));
+route("POST", "service-requests/:id/done", command("service_request.resolve", (_body, [id]) => ({ requestId: id })));
 
 route("GET", "shifts/current", async (env, _params, { device }) => ok(await currentShift({ db: env.db, device })));
 route("GET", "shifts/:id", async (env, [id], { device }) => ok(await shiftSummary(env.db, device.storeId, parse(uuid, id))));

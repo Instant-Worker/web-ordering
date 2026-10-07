@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SOUND_SETTINGS, holdsIncoming, newIncomingOrders, readSoundSettings, writeSoundSettings } from "@/lib/counter/sounds";
+import { DEFAULT_SOUND_SETTINGS, holdsIncoming, newIncomingOrders, newServiceRequests, readSoundSettings, writeSoundSettings } from "@/lib/counter/sounds";
 
 function memory() {
   const map = new Map<string, string>();
@@ -10,11 +10,16 @@ describe("Counter sounds", () => {
   it("keeps the device's choice and falls back to the default for anything unreadable", () => {
     const storage = memory();
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
-    const mine = { orderEnabled: false, orderSound: "bebek" as const, offlineAlarm: true, volume: 0.3, autoPrintIncoming: false, autoPrintSince: 0 };
+    const mine = { orderEnabled: false, orderSound: "bebek" as const, serviceEnabled: false, offlineAlarm: true, volume: 0.3, autoPrintIncoming: false, autoPrintSince: 0 };
     writeSoundSettings(storage, mine);
     expect(readSoundSettings(storage)).toEqual(mine);
     storage.setItem("servana.counter.sounds", JSON.stringify({ orderSound: "terompet", volume: 7 }));
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
+    // Settings saved before table calls existed ring for them by default.
+    storage.setItem("servana.counter.sounds", JSON.stringify({ orderEnabled: false }));
+    expect(readSoundSettings(storage)).toMatchObject({ orderEnabled: false, serviceEnabled: true });
+    storage.setItem("servana.counter.sounds", JSON.stringify({ serviceEnabled: "ya" }));
+    expect(readSoundSettings(storage).serviceEnabled).toBe(true);
     storage.setItem("servana.counter.sounds", "{not json");
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
   });
@@ -29,6 +34,24 @@ describe("Counter sounds", () => {
     ]);
     expect(next.incoming).toBe(1);
     expect(newIncomingOrders(next.known, [{ id: "b", source: "web" }]).incoming).toBe(0);
+  });
+
+  it("rings for a new table request and for a guest asking again, not for what was open at start or for one marked done", () => {
+    const first = newServiceRequests(null, [{ id: "a", requestCount: 1 }]);
+    expect(first.fresh).toEqual([]);
+    const next = newServiceRequests(first.known, [
+      { id: "a", requestCount: 1 },
+      { id: "b", requestCount: 1 },
+    ]);
+    expect(next.fresh).toEqual(["b"]);
+    // Table A asked again while its request was still open.
+    const again = newServiceRequests(next.known, [
+      { id: "a", requestCount: 2 },
+      { id: "b", requestCount: 1 },
+    ]);
+    expect(again.fresh).toEqual(["a"]);
+    // B was marked done: nothing rings.
+    expect(newServiceRequests(again.known, [{ id: "a", requestCount: 2 }]).fresh).toEqual([]);
   });
 
   it("holds a guest's ticket while auto print is off, and does not flood the printer when it comes back on", () => {

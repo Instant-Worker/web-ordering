@@ -76,6 +76,48 @@ export interface OrderEntry {
   canSwitchStore?: boolean;
   /** The store's order mode the link opened, such as "Room Service"; it orders on its base channel. */
   modeName?: string;
+  /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
+  tableService?: TableServiceOptions;
+}
+
+export interface TableServiceOptions {
+  callWaiter: boolean;
+  requestBill: boolean;
+  /** The store runs an open bill, so the guest can read the table's running bill. */
+  openBill: boolean;
+}
+
+export type TableServiceType = "call_waiter" | "request_bill";
+
+/** What the table's page shows: the switches, requests staff have not finished yet, and the open bill. */
+export interface GuestTableService extends TableServiceOptions {
+  table: { code: string; area: string | null };
+  pending: { type: TableServiceType; requestedAt: string }[];
+  /** Only at an open-bill store; null there when the table has no bill yet. */
+  bill: GuestTableBill | null;
+}
+
+/** The table's running bill as any guest at the table may see it: no names, phone numbers or payment references. */
+export interface GuestTableBill {
+  status: "open" | "bill_requested" | "paid";
+  rounds: {
+    id: string;
+    label: string;
+    placedAt: string;
+    items: { name: string; qty: number; options: string[]; lineTotal: number }[];
+  }[];
+  /** Charges added on top of the prices; together they make chargeTotal. */
+  charges: { name: string; amount: number }[];
+  /** Charges already inside the prices (and so inside subtotal), shown for information only. */
+  includedCharges: { name: string; amount: number }[];
+  /** grandTotal minus (subtotal - discountTotal + chargeTotal): the store's rounding, often 0. */
+  roundingAmount: number;
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  grandTotal: number;
+  paidTotal: number;
+  outstanding: number;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */
@@ -88,15 +130,22 @@ export interface OrderingAvailability {
   message?: string;
 }
 
+/*
+ * Menu text comes in Indonesian (`name`, `description`), the canonical text that orders, receipts and
+ * the POS keep, and optionally in English (`nameEn`, `descriptionEn`, ADR-042). The guest page picks
+ * one per field with `localizeMenu` in `src/lib/ordering/menu-locale.ts`.
+ */
 export interface ModifierOption {
   id: string;
   name: string;
+  nameEn?: string;
   priceDeltaRupiah: number;
 }
 
 export interface ModifierGroup {
   id: string;
   name: string;
+  nameEn?: string;
   helperText: string;
   minSelections: number;
   maxSelections: number;
@@ -110,7 +159,9 @@ export interface MenuItem {
   /** Top-level menu section, such as "Foods" or "Cold Drinks". */
   section: string;
   name: string;
+  nameEn?: string;
   description?: string;
+  descriptionEn?: string;
   priceRupiah: number;
   artworkTone: "terracotta" | "gold" | "sage" | "plum";
   imageSrc: string;
@@ -144,6 +195,7 @@ export interface MenuTag {
 export interface MenuCategory {
   id: string;
   name: string;
+  nameEn?: string;
   section?: string;
 }
 
@@ -226,12 +278,26 @@ export interface PlacedOrder {
   roundingAmount: number;
   grandTotal: number;
   charges: { name: string; amount: number; isInclusive: boolean }[];
-  items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
+  items: PlacedOrderItem[];
   placedAt: string;
   /** When a scheduled takeaway order is picked up, with the store's zone to show it in; null = as soon as ready. */
   pickup: { at: string; timeZone: string } | null;
   /** The newest online payment of an order paid online first; null for counter and open-bill orders. */
   payment: OrderPayment | null;
+}
+
+/** One dish of a placed order, named as the order saved it (Indonesian). */
+export interface PlacedOrderItem {
+  name: string;
+  qty: number;
+  lineTotal: number;
+  options: string[];
+  note: string | null;
+  /**
+   * The same names in English, each falling back to the saved name, for a guest on EN; null when
+   * nothing in the line has English. Display only: the order keeps the saved names.
+   */
+  en?: { name: string; options: string[] } | null;
 }
 
 /** One pickup slot the server offers for a scheduled takeaway order (ADR-043). */

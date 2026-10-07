@@ -32,7 +32,7 @@ import { storeOrderingState } from "@/server/stores/availability";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
-import type { PaymentChannel } from "@/types/ordering";
+import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { pickupSlots } from "./schedule";
@@ -424,7 +424,7 @@ export interface PlacedGuestOrder {
   roundingAmount: number;
   grandTotal: number;
   charges: { name: string; amount: number; isInclusive: boolean }[];
-  items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
+  items: PlacedOrderItem[];
   placedAt: Date;
   /** The pickup time of a scheduled order, with the store's zone to show it in; null = as soon as ready. */
   pickup: { at: Date; timeZone: string } | null;
@@ -462,11 +462,13 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
   if (!order) return null;
   const [items, charges, discounts, payment] = await Promise.all([
     db
-      .selectFrom("order_items")
-      .select(["id", "parent_order_item_id", "depth", "name_snapshot", "qty", "line_total", "note", "voided_at"])
-      .where("order_id", "=", orderId)
-      .orderBy("depth")
-      .orderBy("sort_order")
+      .selectFrom("order_items as oi")
+      // The dish's English name today, for a guest on EN (ADR-042). The order keeps name_snapshot.
+      .leftJoin("dishes as d", (join) => join.onRef("d.id", "=", "oi.dish_id").on("d.merchant_id", "=", merchantId))
+      .select(["oi.id", "oi.parent_order_item_id", "oi.depth", "oi.name_snapshot", "d.name_en", "oi.qty", "oi.line_total", "oi.note", "oi.voided_at"])
+      .where("oi.order_id", "=", orderId)
+      .orderBy("oi.depth")
+      .orderBy("oi.sort_order")
       .execute(),
     db.selectFrom("order_charges").select(["name", "amount", "is_inclusive", "sequence"]).where("order_id", "=", orderId).orderBy("sequence").execute(),
     // A dish promo has one row per discounted line; the guest sees one amount per promo or voucher.
@@ -502,12 +504,16 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .filter((item) => item.depth === 0)
       .map((item) => {
         const options = live.filter((o) => o.depth > 0 && topOf.get(o.id) === item.id);
+        const hasEnglish = item.name_en !== null || options.some((o) => o.name_en !== null);
         return {
           name: item.name_snapshot,
           qty: item.qty,
           lineTotal: Number(item.line_total) + options.reduce((sum, o) => sum + Number(o.line_total), 0),
           options: options.map((o) => o.name_snapshot),
           note: item.note,
+          en: hasEnglish
+            ? { name: item.name_en ?? item.name_snapshot, options: options.map((o) => o.name_en ?? o.name_snapshot) }
+            : null,
         };
       }),
     placedAt: order.placed_at,
