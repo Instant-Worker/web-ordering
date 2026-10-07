@@ -1,4 +1,5 @@
 import "server-only";
+import { parseFormFields } from "@/lib/ordering/forms";
 import { channelComboProblem } from "@/lib/stores/channel-rules";
 import { isPausedNow } from "@/lib/stores/pause";
 import { normalizeGuestMessage } from "@/lib/stores/guest-message";
@@ -18,6 +19,13 @@ import {
   type SettingValues,
 } from "@/server/settings/fields";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
+import {
+  PREORDER_KITCHEN_MAX,
+  PREORDER_LEAD_MAX,
+  PREORDER_MAX_DAYS,
+  PREORDER_SLOT_MINUTES,
+  type PreorderSettings,
+} from "@/server/order/preorder";
 import { hoursProblem, isValidTimeZone, type HoursRange } from "./hours";
 
 export class StoreConfigError extends Error {}
@@ -358,7 +366,8 @@ export async function saveStoreSettings(
   });
 }
 
-async function writeStoreSettings(
+/** Writes a store's settings row and bumps its version, which Servana Counter reads to resync. */
+export async function writeStoreSettings(
   trx: Transaction<DB>,
   actor: Actor,
   storeId: string,
@@ -430,12 +439,31 @@ export interface ChannelConfig {
   paymentTiming: PaymentTiming;
   dineInMode: DineInMode | null;
   minOrderAmount: number;
+  /** The order form guests fill in at checkout on this channel (ADR-038), or null for none. */
+  formTemplateId: string | null;
+  /**
+   * Scheduled pickup (ADR-043), takeaway only; null on dine in. Left out when saving keeps what is
+   * stored, so a caller that does not edit it cannot switch it off by accident.
+   */
+  preorder?: PreorderSettings | null;
 }
 
 export async function getStoreChannels(db: Db, storeId: string): Promise<ChannelConfig[]> {
   const rows = await db
     .selectFrom("store_channels")
-    .select(["channel", "is_enabled", "payment_timing", "dine_in_mode", "min_order_amount"])
+    .select([
+      "channel",
+      "is_enabled",
+      "payment_timing",
+      "dine_in_mode",
+      "min_order_amount",
+      "allow_scheduled",
+      "max_days_ahead",
+      "preorder_slot_min",
+      "preorder_lead_min",
+      "preorder_kitchen_min",
+      "form_template_id",
+    ])
     .where("store_id", "=", storeId)
     .where("channel", "in", [...OWN_CHANNELS])
     .execute();
@@ -447,8 +475,33 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
       dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
       minOrderAmount: Number(row?.min_order_amount ?? 0),
+      formTemplateId: row?.form_template_id ?? null,
+      preorder:
+        channel === "takeaway"
+          ? {
+              enabled: row?.allow_scheduled ?? false,
+              maxDaysAhead: row?.max_days_ahead ?? 0,
+              slotMinutes: row?.preorder_slot_min ?? 15,
+              leadMinutes: row?.preorder_lead_min ?? 30,
+              kitchenMinutes: row?.preorder_kitchen_min ?? 30,
+            }
+          : null,
     };
   });
+}
+
+const wholeIn = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+
+/** Checks pre-order settings; throws StoreConfigError with the first problem. */
+export function checkPreorder(channel: OwnChannel, preorder: PreorderSettings | null): void {
+  if (!preorder) return;
+  if (channel !== "takeaway") throw new StoreConfigError("Pesan untuk nanti hanya untuk dibawa pulang.");
+  if (!wholeIn(preorder.maxDaysAhead, 0, PREORDER_MAX_DAYS)) throw new StoreConfigError(`Pesan untuk nanti paling jauh ${PREORDER_MAX_DAYS} hari ke depan.`);
+  if (!PREORDER_SLOT_MINUTES.includes(preorder.slotMinutes as 15)) throw new StoreConfigError("Jarak slot pilih 15, 30 atau 60 menit.");
+  if (!wholeIn(preorder.leadMinutes, 0, PREORDER_LEAD_MAX)) throw new StoreConfigError(`Waktu siap minimal 0 sampai ${PREORDER_LEAD_MAX} menit.`);
+  if (!wholeIn(preorder.kitchenMinutes, 0, PREORDER_KITCHEN_MAX)) {
+    throw new StoreConfigError(`Kirim ke dapur 0 sampai ${PREORDER_KITCHEN_MAX} menit sebelum jam ambil.`);
+  }
 }
 
 /** Checks a channel's settings; throws StoreConfigError with the first problem. */
@@ -460,18 +513,45 @@ export function checkChannel(config: ChannelConfig): void {
   if (!Number.isInteger(config.minOrderAmount) || config.minOrderAmount < 0 || config.minOrderAmount > PRICE_MAX_RUPIAH) {
     throw new StoreConfigError("Minimal pesanan tidak valid.");
   }
+  checkPreorder(config.channel, config.preorder ?? null);
 }
 
 export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: string, config: ChannelConfig): Promise<void> {
   checkChannel(config);
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
+    // store_channels has no merchant_id, so the template is checked against the store's merchant here.
+    if (config.formTemplateId) {
+      const template = await trx
+        .selectFrom("form_templates")
+        .select("fields")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", config.formTemplateId)
+        .executeTakeFirst();
+      if (!template) throw new StoreConfigError("Form tidak ditemukan. Muat ulang halaman.");
+      // A form whose stored questions no longer pass the rules is not attached (checkout would refuse every order).
+      try {
+        parseFormFields(template.fields);
+      } catch {
+        throw new StoreConfigError("Form ini tidak terbaca. Buka Form pesanan dan simpan ulang.");
+      }
+    }
     const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
     const values = {
       is_enabled: config.isEnabled,
       payment_timing: config.paymentTiming,
       dine_in_mode: config.dineInMode,
       min_order_amount: config.minOrderAmount,
+      form_template_id: config.formTemplateId,
+      ...(config.preorder
+        ? {
+            allow_scheduled: config.preorder.enabled,
+            max_days_ahead: config.preorder.maxDaysAhead,
+            preorder_slot_min: config.preorder.slotMinutes,
+            preorder_lead_min: config.preorder.leadMinutes,
+            preorder_kitchen_min: config.preorder.kitchenMinutes,
+          }
+        : {}),
     };
     await trx
       .insertInto("store_channels")

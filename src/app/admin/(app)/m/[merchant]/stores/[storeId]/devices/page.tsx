@@ -103,6 +103,8 @@ const JOB_NAMES: Record<string, string> = {
   table_qr: "QR meja",
   shift_report: "Laporan shift",
   void_ticket: "Tiket batal",
+  table_checker: "Table Checker",
+  availability_notice: "Info dish habis",
 };
 
 /** A device counts as online when it synced in the last five minutes. */

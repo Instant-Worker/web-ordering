@@ -759,6 +759,21 @@
   font-size: 14px;
 }
 
+/* A button colour set in Studio. The text colour comes with it (white or near-black, 4.5:1 or more). */
+.counter .c-dish[data-colored] {
+  background: var(--dish-bg);
+  color: var(--dish-ink);
+}
+
+.c-dish[data-colored] .c-dish-price {
+  color: inherit;
+}
+
+.c-dish[data-colored] .c-dish-initial {
+  color: var(--dish-ink);
+  background: var(--dish-bg);
+}
+
 .c-dish-flag {
   position: absolute;
   top: 8px;
@@ -1171,7 +1186,7 @@
 }
 
 .c-due span {
-  opacity: 0.75;
+  color: var(--c-ink-2);
   font-weight: 600;
 }
 
@@ -1336,9 +1351,60 @@
   font-size: 16px;
 }
 
+/* Pickup time of a scheduled order (ADR-043), read first on the row. */
+.c-pickup {
+  flex: 0 0 auto;
+  min-width: 72px;
+  display: grid;
+  justify-items: center;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--c-info-bg);
+  color: var(--c-ink);
+  line-height: 1.15;
+}
+
+.c-pickup strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-pickup small {
+  color: var(--c-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.c-pickup-banner {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--c-info-bg);
+}
+
+.c-pickup-banner strong {
+  font-size: 18px;
+}
+
+.c-pickup-banner span {
+  color: var(--c-ink-2);
+  font-size: 14px;
+}
+
 .c-row-main span {
   color: var(--c-ink-2);
   font-size: 14px;
+}
+
+.c-row-main .c-price-flag {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  font-weight: 700;
 }
 
 .c-row-side {
@@ -1934,4 +2000,31 @@ select.c-input {
     min-height: 48px;
     padding: 4px 12px;
   }
+}
+
+/* The guest's answers to the order form (ADR-038): where a room-service order goes. */
+.c-answers {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+}
+
+.c-answers dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.c-answers dt {
+  font-size: 0.8rem;
+  color: var(--c-ink-2);
+}
+
+.c-answers dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
 }

@@ -22,7 +22,24 @@ export interface DishSummary {
   groupCount: number;
   /** Has an English name for guests who read the menu in English. */
   hasEnglish: boolean;
+  /** Sold only on Counter at a price the cashier types within this range; null for a fixed price. */
+  openPrice: OpenPriceRange | null;
 }
+
+export interface OpenPriceRange {
+  min: number;
+  max: number;
+}
+
+/** How a dish appears on Servana Counter. */
+export interface DishCounterSettings {
+  openPrice: OpenPriceRange | null;
+  /** Button colour, lower-case #rrggbb; null for the default. */
+  counterColor: string | null;
+}
+
+const openPriceOf = (row: { is_open_price: boolean; open_price_min: string | number | null; open_price_max: string | number | null }) =>
+  row.is_open_price ? { min: Number(row.open_price_min), max: Number(row.open_price_max) } : null;
 
 export interface MenuOverview {
   categories: { id: string; name: string; nameEn: string | null; dishes: DishSummary[] }[];
@@ -69,7 +86,7 @@ export interface CustomizationGroup {
   options: CustomizationOption[];
 }
 
-export interface DishDetail extends DishInput {
+export interface DishDetail extends DishInput, DishCounterSettings {
   id: string;
   nameEn: string | null;
   descriptionEn: string | null;
@@ -112,6 +129,9 @@ function friendlyDbError(error: unknown): never {
   const pg = error as { code?: string; constraint?: string; message?: string };
   if (pg.code === "23505" && pg.constraint === "dishes_sku_uq") throw new MenuError("SKU sudah dipakai dish lain.");
   if (pg.code === "23505" && pg.constraint === "dishes_plu_uq") throw new MenuError("PLU sudah dipakai dish lain.");
+  if (pg.code === "23514" && pg.constraint === "dishes_open_price_ck") {
+    throw new MenuError("Dish berharga terbuka tidak bisa dijadikan pilihan di menu lain. Matikan harga terbuka dulu di bagian Servana Counter.");
+  }
   if (pg.code === "23505" && pg.constraint === "customization_options_group_id_child_dish_id_key") {
     throw new MenuError("Dish itu sudah ada di grup ini.");
   }
@@ -141,7 +161,18 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
       .leftJoin("customization_groups as g", (join) =>
         join.onRef("g.parent_dish_id", "=", "d.id").onRef("g.merchant_id", "=", "d.merchant_id"),
       )
-      .select(["d.id", "d.name", "d.name_en", "d.kind", "d.base_price", "d.is_active", (eb) => eb.fn.count<string>("g.id").as("groups")])
+      .select([
+        "d.id",
+        "d.name",
+        "d.name_en",
+        "d.kind",
+        "d.base_price",
+        "d.is_active",
+        "d.is_open_price",
+        "d.open_price_min",
+        "d.open_price_max",
+        (eb) => eb.fn.count<string>("g.id").as("groups"),
+      ])
       .where("d.merchant_id", "=", merchantId)
       .where("d.deleted_at", "is", null)
       .groupBy("d.id")
@@ -167,6 +198,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
         isActive: d.is_active,
         groupCount: toNumber(d.groups),
         hasEnglish: d.name_en !== null,
+        openPrice: openPriceOf(d),
       },
     ]),
   );
@@ -189,7 +221,23 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
 export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: string): Promise<DishDetail | null> {
   const dish = await db
     .selectFrom("dishes")
-    .select(["id", "name", "description", "name_en", "description_en", "kind", "base_price", "sku", "plu", "is_active", "track_stock"])
+    .select([
+      "id",
+      "name",
+      "description",
+      "name_en",
+      "description_en",
+      "kind",
+      "base_price",
+      "sku",
+      "plu",
+      "is_active",
+      "track_stock",
+      "is_open_price",
+      "open_price_min",
+      "open_price_max",
+      "counter_color",
+    ])
     .where("merchant_id", "=", merchantId)
     .where("id", "=", dishId)
     .where("deleted_at", "is", null)
@@ -292,7 +340,9 @@ export async function getDishDetail(db: Kysely<DB>, merchantId: string, dishId: 
     plu: dish.plu,
     isActive: dish.is_active,
     trackStock: dish.track_stock,
-    categoryIds: categoryRows.map((row) => row.category_id),
+    openPrice: openPriceOf(dish),
+    counterColor: dish.counter_color,
+    categoryIds:categoryRows.map((row) => row.category_id),
     groups,
     usedIn,
   };
@@ -591,6 +641,65 @@ export async function deleteDish(db: Kysely<DB>, actor: Actor, dishId: string): 
   });
 }
 
+/**
+ * How the dish appears on Servana Counter: an open price the cashier types within a range, and the
+ * button colour. Switching the open price or changing its range is a price change, so it needs the
+ * price permission; the colour needs only menu edit rights (checked by the caller).
+ */
+export async function saveDishCounterSettings(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  input: DishCounterSettings,
+  { canChangePrice }: { canChangePrice: boolean },
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const row = await trx
+      .selectFrom("dishes")
+      .select(["name", "kind", "is_open_price", "open_price_min", "open_price_max", "counter_color"])
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .where("deleted_at", "is", null)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row) throw new MenuError("Dish tidak ditemukan.");
+    const before: DishCounterSettings = { openPrice: openPriceOf(row), counterColor: row.counter_color };
+    const priceChanged = JSON.stringify(before.openPrice) !== JSON.stringify(input.openPrice);
+    if (priceChanged && !canChangePrice) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+    if (input.openPrice) {
+      if (row.kind !== "item") throw new MenuError("Harga terbuka hanya untuk menu sendiri, bukan untuk pilihan di menu lain.");
+      // As a choice in another dish it would reach guests at that choice's fixed price.
+      const parents = await trx
+        .selectFrom("customization_options as o")
+        .innerJoin("customization_groups as g", "g.id", "o.group_id")
+        .innerJoin("dishes as parent", "parent.id", "g.parent_dish_id")
+        .select("parent.name")
+        .where("o.merchant_id", "=", actor.merchantId)
+        .where("o.child_dish_id", "=", dishId)
+        .where("parent.deleted_at", "is", null)
+        .orderBy("parent.name")
+        .execute();
+      if (parents.length > 0) {
+        const names = [...new Set(parents.map((p) => p.name))].join(", ");
+        throw new MenuError(`${row.name} masih jadi pilihan di: ${names}. Keluarkan dari grup itu dulu sebelum memakai harga terbuka.`);
+      }
+    }
+    await trx
+      .updateTable("dishes")
+      .set({
+        is_open_price: input.openPrice !== null,
+        open_price_min: input.openPrice?.min ?? null,
+        open_price_max: input.openPrice?.max ?? null,
+        counter_color: input.counterColor,
+        updated_at: new Date(),
+      })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .execute();
+    await audit(trx, actor, "dishes", dishId, before, input);
+  });
+}
+
 // ---------------------------------------------------------------- customization groups
 
 async function assertDishOwned(trx: Transaction<DB>, merchantId: string, dishId: string): Promise<void> {
@@ -602,6 +711,18 @@ async function assertDishOwned(trx: Transaction<DB>, merchantId: string, dishId:
     .where("deleted_at", "is", null)
     .executeTakeFirst();
   if (!dish) throw new MenuError("Dish tidak ditemukan.");
+}
+
+async function assertNotOpenPrice(trx: Transaction<DB>, merchantId: string, dishId: string): Promise<void> {
+  const dish = await trx
+    .selectFrom("dishes")
+    .select(["name", "is_open_price"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", dishId)
+    .executeTakeFirst();
+  if (dish?.is_open_price) {
+    throw new MenuError(`${dish.name} berharga terbuka dan hanya dijual di kasir, jadi tidak bisa jadi pilihan di menu lain.`);
+  }
 }
 
 async function getOwnedGroup(trx: Transaction<DB>, merchantId: string, groupId: string) {
@@ -763,6 +884,8 @@ export async function addOption(
       let childDishId: string;
       if ("existingDishId" in child) {
         await assertDishOwned(trx, actor.merchantId, child.existingDishId);
+        // Its price is typed at the till; as a choice it would reach guests at a fixed price.
+        await assertNotOpenPrice(trx, actor.merchantId, child.existingDishId);
         childDishId = child.existingDishId;
       } else {
         const created = await trx

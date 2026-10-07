@@ -16,6 +16,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | Term | Istilah | Meaning | Table | Not |
 | --- | --- | --- | --- | --- |
 | merchant | merchant | The business that uses the platform, such as Nostro Cafe. Owns its menu, stores, staff and settings. | `merchants` | tenant, brand |
+| brand | brand | A name, logo, colours and font a merchant's stores wear. Every merchant has a main brand and may add more; each store wears one (ADR-049). Not the business itself. | `merchant_brand` (main), `brands`, `stores.brand_id` | theme |
 | store | toko / cabang | One outlet of a merchant, with its own address, hours, tables, prices and stock. | `stores` | location, outlet |
 | staff user | staf | A person who signs in to Servana Studio or Servana Counter with email and password. | `users` | admin user |
 | membership | keanggotaan | A staff user's link to one merchant, with a role and optionally a limited set of stores. | `memberships`, `membership_stores` | |
@@ -24,6 +25,8 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | support membership | akses dukungan | The membership a platform admin works through inside one merchant, hidden from its staff list (ADR-033). | `memberships.is_platform_support`, `roles.is_platform` | |
 | merchant settings, store settings | pengaturan | Defaults per merchant; a store overrides a value by setting it (NULL means inherit). | `merchant_settings`, `store_settings` | tenant config |
 | channel | channel | How an order arrives: `dine_in`, `takeaway`, `delivery`, or an aggregator such as `grabfood`. Enabled per store. | `channels`, `store_channels` | service mode |
+| order mode | mode pesanan | A store's own way of ordering on top of a base channel (`dine_in` or `takeaway`), with its own link and order form, such as "Room Service" (ADR-038). Shares the base channel's prices, availability and payment timing. | `store_order_modes` | custom channel |
+| order form | form pesanan | A merchant's questions guests answer at checkout (text, number or one choice), attached to a store's channel or order mode. The answers are saved on the order as label and value. | `form_templates`, `orders.form_answers` | form template |
 | payment timing | waktu bayar | Per store and channel: `pay_per_order`, `pay_at_counter`, `open_bill` (dine-in only) or `partner`. | `store_channels.payment_timing` | |
 | e-menu | e-menu | View-only web ordering, set by `web_ordering_mode = view_only`. | settings | |
 | dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
@@ -85,6 +88,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | tier | tier | A member level (such as Silver, Gold) reached by spend within the tier window, with its own points multiplier. | `crm_tiers` | level, rank |
 | voucher program | program voucher | A discount or free dish that can be issued to members, sent in a campaign or bought with points. | `crm_voucher_programs` | promo |
 | voucher | voucher | One member's code from a voucher program, valid until its expiry. | `crm_vouchers` | coupon |
+| reward | hadiah | A voucher program a member can buy with points. | `crm_voucher_programs.points_cost` | |
+| guest session | sesi tamu | A browser signed in to Servana Order with a phone number, to see and use that member's points and vouchers (ADR-035). | `crm_guest_sessions` | login, account |
+| verification code | kode verifikasi | A 6-digit code sent by WhatsApp to prove a guest owns the number. | `crm_phone_otps` | OTP (in guest copy) |
 | segment | segmen | A saved group of members defined by rules (spend, orders, recency, tier, store, source). | `crm_segments` | audience list |
 | campaign | kampanye | A one-off WhatsApp or email promo to a segment, with a holdout share to measure lift. | `crm_campaigns` | blast, broadcast |
 | automation | otomasi | A message sent on an event: first order, tier upgrade, birthday, inactivity, points about to expire. | `crm_automations` | trigger, flow |

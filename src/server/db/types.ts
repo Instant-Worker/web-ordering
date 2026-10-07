@@ -27,6 +27,33 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface Brands {
+  accent_color: Generated<string>;
+  brand_name: string;
+  created_at: Generated<Timestamp>;
+  display_font: Generated<string>;
+  guest_salutation: string | null;
+  id: Generated<string>;
+  instagram: string | null;
+  logo_key: string | null;
+  logo_url: string | null;
+  maps_url: string | null;
+  mark_key: string | null;
+  mark_url: string | null;
+  merchant_id: string;
+  primary_color: Generated<string>;
+  receipt_header: string | null;
+  receipt_logo_key: string | null;
+  receipt_logo_url: string | null;
+  secondary_color: Generated<string>;
+  tagline: string | null;
+  tiktok: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  website_url: string | null;
+  whatsapp: string | null;
+}
+
 export interface CashierShifts {
   business_date: Timestamp | null;
   cash_difference: Generated<Int8 | null>;
@@ -211,6 +238,18 @@ export interface CrmCustomers {
   updated_at: Generated<Timestamp>;
 }
 
+export interface CrmGuestSessions {
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  last_seen_at: Generated<Timestamp>;
+  merchant_id: string;
+  phone: string;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+  verified_at: Timestamp | null;
+}
+
 export interface CrmIdentities {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -263,14 +302,18 @@ export interface CrmMessages {
   error: string | null;
   id: Generated<string>;
   merchant_id: string;
+  provider_log: Json | null;
   provider_message_id: string | null;
   purpose: string;
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
   status: Generated<string>;
+  status_checked_at: Timestamp | null;
+  status_checks: Generated<number>;
   suppressed_reason: string | null;
   template_id: string;
   to_address: string | null;
+  variables: Json | null;
   voucher_id: string | null;
 }
 
@@ -283,6 +326,7 @@ export interface CrmMessageTemplates {
   merchant_id: string;
   name: string;
   provider_template_name: string | null;
+  provider_variables: string[] | null;
   purpose: string;
   subject: string | null;
   updated_at: Generated<Timestamp>;
@@ -365,6 +409,21 @@ export interface CrmOrders {
   synced_at: Generated<Timestamp>;
 }
 
+export interface CrmPhoneOtps {
+  attempts: Generated<number>;
+  code_hash: string;
+  consumed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  phone: string;
+  provider_log: Json | null;
+  provider_message_id: string | null;
+  sent_at: Timestamp | null;
+}
+
 export interface CrmPointLots {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -409,6 +468,7 @@ export interface CrmPrograms {
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
   redeem_requires_verified: Generated<boolean>;
+  saved_at: Timestamp | null;
   spend_per_point: Generated<Int8>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;
@@ -664,16 +724,20 @@ export interface DiningTables {
 
 export interface Dishes {
   base_price: Generated<Int8>;
+  counter_color: string | null;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   description: string | null;
   description_en: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  is_open_price: Generated<boolean>;
   kind: Generated<string>;
   merchant_id: string;
   name: string;
   name_en: string | null;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   plu: string | null;
   sku: string | null;
   tax_category_id: string | null;
@@ -759,6 +823,15 @@ export interface FeaturedDishes {
   merchant_id: string;
   sort_order: Generated<number>;
   store_id: string | null;
+}
+
+export interface FormTemplates {
+  created_at: Generated<Timestamp>;
+  fields: Json;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface IntegrationJobs {
@@ -863,6 +936,32 @@ export interface MembershipStores {
   store_id: string;
 }
 
+export interface MenuBanners {
+  all_stores: Generated<boolean>;
+  created_at: Generated<Timestamp>;
+  ends_at: Timestamp | null;
+  id: Generated<string>;
+  image_height: number;
+  image_key: string;
+  image_url: string;
+  image_width: number;
+  is_active: Generated<boolean>;
+  link_category_id: string | null;
+  link_dish_id: string | null;
+  link_kind: string | null;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  starts_at: Timestamp;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface MenuBannerStores {
+  banner_id: string;
+  merchant_id: string;
+  store_id: string;
+}
+
 export interface MenuSchedules {
   always_on: Generated<boolean>;
   category_id: string | null;
@@ -962,6 +1061,10 @@ export interface MerchantSettings {
   notify_sound: Generated<boolean>;
   order_number_mode: Generated<string>;
   payment_timeout_min: Generated<number>;
+  print_shift_sales: Generated<boolean>;
+  print_sold_out: Generated<boolean>;
+  print_table_checker: Generated<boolean>;
+  print_takeaway_receipt: Generated<boolean>;
   queue_prefix: Generated<string>;
   queue_reset: Generated<string>;
   queue_start: Generated<number>;
@@ -1007,10 +1110,13 @@ export interface OrderDiscounts {
   amount: Int8;
   applied_by: string | null;
   code: string | null;
+  crm_voucher_redemption_id: string | null;
   id: Generated<string>;
   name: string;
   order_id: string | null;
+  order_item_id: string | null;
   promotion_id: string | null;
+  promotion_snapshot: Json | null;
   reason: string | null;
   table_session_id: string | null;
 }
@@ -1065,6 +1171,8 @@ export interface OrderItems {
   line_total: Int8;
   name_snapshot: string;
   note: string | null;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   order_id: string;
   parent_order_item_id: string | null;
   plu_snapshot: string | null;
@@ -1098,13 +1206,18 @@ export interface Orders {
   device_id: string | null;
   discount_total: Generated<Int8>;
   external_order_id: string | null;
+  form_answers: Json | null;
   grand_total: Generated<Int8>;
   guest_count: number | null;
   id: Generated<string>;
   idempotency_key: string | null;
+  kitchen_release_at: Timestamp | null;
+  kitchen_released_at: Timestamp | null;
   merchant_id: string;
   notes: string | null;
   offline_price_diff: Int8 | null;
+  order_mode_id: string | null;
+  order_mode_name: string | null;
   order_no: string;
   paid_at: Timestamp | null;
   payment_status: Generated<string>;
@@ -1276,18 +1389,36 @@ export interface PrintRoutes {
 }
 
 export interface Promotions {
+  buy_qty: number | null;
   channels: string[] | null;
   code: string | null;
-  ends_at: Timestamp;
+  created_at: Generated<Timestamp>;
+  days_of_week: number[] | null;
+  /**
+   * Not written since 0034, which copied it to ends_on (store-local date).
+   */
+  ends_at: Timestamp | null;
+  ends_on: Timestamp | null;
+  get_qty: number | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  kind: Generated<string>;
   max_discount: Int8 | null;
+  member_only: Generated<boolean>;
   merchant_id: string;
   min_spend: Generated<Int8>;
   name: string;
   per_customer_limit: number | null;
-  starts_at: Timestamp;
+  reward_dish_id: string | null;
+  /**
+   * Not written since 0034, which copied it to starts_on (store-local date).
+   */
+  starts_at: Timestamp | null;
+  starts_on: Timestamp | null;
+  time_end: string | null;
+  time_start: string | null;
   type: string;
+  updated_at: Generated<Timestamp>;
   usage_limit: number | null;
   value: Int8;
 }
@@ -1295,6 +1426,14 @@ export interface Promotions {
 export interface PromotionStores {
   promotion_id: string;
   store_id: string;
+}
+
+export interface PromotionTargets {
+  category_id: string | null;
+  dish_id: string | null;
+  id: Generated<string>;
+  merchant_id: string;
+  promotion_id: string;
 }
 
 export interface RateEvents {
@@ -1413,10 +1552,15 @@ export interface StoreChannels {
   delivery_fee_rule: Json | null;
   delivery_radius_km: Numeric | null;
   dine_in_mode: string | null;
+  form_template_id: string | null;
   is_enabled: Generated<boolean>;
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
+  payment_method_order: string[] | null;
   payment_timing: string | null;
+  preorder_kitchen_min: Generated<number>;
+  preorder_lead_min: Generated<number>;
+  preorder_slot_min: Generated<number>;
   store_id: string;
 }
 
@@ -1444,6 +1588,19 @@ export interface StoreHours {
   store_id: string;
 }
 
+export interface StoreOrderModes {
+  base_channel: string;
+  created_at: Generated<Timestamp>;
+  form_template_id: string;
+  id: Generated<string>;
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface StorePaymentMethods {
   channels: string[] | null;
   is_enabled: Generated<boolean>;
@@ -1463,6 +1620,7 @@ export interface StoreQueueCounters {
 
 export interface Stores {
   address: string | null;
+  brand_id: string | null;
   code: string;
   cover_key: string | null;
   cover_url: string | null;
@@ -1497,6 +1655,10 @@ export interface StoreSettings {
   pause_message: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
+  print_shift_sales: boolean | null;
+  print_sold_out: boolean | null;
+  print_table_checker: boolean | null;
+  print_takeaway_receipt: boolean | null;
   queue_prefix: string | null;
   queue_reset: string | null;
   queue_start: number | null;
@@ -1591,6 +1753,7 @@ export interface WebhookEvents {
 }
 
 export interface DB {
+  brands: Brands;
   cash_movements: CashMovements;
   cashier_shifts: CashierShifts;
   categories: Categories;
@@ -1606,6 +1769,7 @@ export interface DB {
   crm_current_consents: CrmCurrentConsents;
   crm_customer_affinities: CrmCustomerAffinities;
   crm_customers: CrmCustomers;
+  crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
   crm_item_affinities: CrmItemAffinities;
@@ -1616,6 +1780,7 @@ export interface DB {
   crm_offer_rules: CrmOfferRules;
   crm_order_items: CrmOrderItems;
   crm_orders: CrmOrders;
+  crm_phone_otps: CrmPhoneOtps;
   crm_point_lot_usages: CrmPointLotUsages;
   crm_point_lots: CrmPointLots;
   crm_point_transactions: CrmPointTransactions;
@@ -1646,6 +1811,7 @@ export interface DB {
   event_outbox: EventOutbox;
   external_mappings: ExternalMappings;
   featured_dishes: FeaturedDishes;
+  form_templates: FormTemplates;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integration_secrets: IntegrationSecrets;
@@ -1654,6 +1820,8 @@ export interface DB {
   login_attempts: LoginAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
+  menu_banner_stores: MenuBannerStores;
+  menu_banners: MenuBanners;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
@@ -1681,6 +1849,7 @@ export interface DB {
   print_routes: PrintRoutes;
   printers: Printers;
   promotion_stores: PromotionStores;
+  promotion_targets: PromotionTargets;
   promotions: Promotions;
   rate_events: RateEvents;
   receipt_images: ReceiptImages;
@@ -1696,6 +1865,7 @@ export interface DB {
   store_closures: StoreClosures;
   store_dish_prices: StoreDishPrices;
   store_hours: StoreHours;
+  store_order_modes: StoreOrderModes;
   store_payment_methods: StorePaymentMethods;
   store_queue_counters: StoreQueueCounters;
   store_settings: StoreSettings;

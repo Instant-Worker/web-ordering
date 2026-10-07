@@ -46,7 +46,7 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
     .where("o.id", "=", orderId)
     .executeTakeFirst();
   if (!order) return null;
-  const [items, refunds] = await Promise.all([
+  const [items, refunds, paid] = await Promise.all([
     db
       .selectFrom("order_items")
       .select(["id", "parent_order_item_id", "dish_id", "customization_option_id", "depth", "name_snapshot", "qty", "unit_price", "line_total"])
@@ -61,7 +61,19 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
       .where("order_id", "=", orderId)
       .where("status", "=", "succeeded")
       .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("payments")
+      .select((eb) => eb.fn.coalesce(eb.fn.sum<string>("amount"), sql<string>`0`).as("total"))
+      .where("order_id", "=", orderId)
+      .where("status", "=", "paid")
+      .executeTakeFirstOrThrow(),
   ]);
+  // Money paid beyond the order's total was never the order's: a late online payment for an order paid
+  // another way, or the part of one over what was still owed (ADR-034 flags it for a refund in full). Its
+  // refund gives that money back and leaves the order's spend, and so its points, as they were
+  // (ADR-035). Only a refund beyond it takes back money the order kept.
+  const neverKept = Math.max(0, Number(paid.total) - Number(order.grand_total));
+  const refundedAmount = Math.max(0, Number(refunds.total) - neverKept);
   const phone = order.customer_phone ?? order.c_phone;
   const email = order.customer_email ?? order.c_email;
   const name = order.customer_name ?? order.c_name;
@@ -82,7 +94,7 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discount_total),
     grandTotal: Number(order.grand_total),
-    refundedAmount: Number(refunds.total),
+    refundedAmount,
     orderedAt: order.placed_at,
     completedAt: order.completed_at,
     items: items.map((item) => ({

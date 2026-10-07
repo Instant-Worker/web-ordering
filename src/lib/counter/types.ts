@@ -38,6 +38,10 @@ export interface SnapshotDish {
   price: Partial<Record<Channel, number | null>>;
   available: Partial<Record<Channel, boolean>>;
   groups: SnapshotGroup[];
+  /** The cashier types the price within this range when adding the dish; null for a fixed price. */
+  openPrice?: { min: number; max: number } | null;
+  /** Button colour in the menu grid (#rrggbb), or null for the default. */
+  buttonColor?: string | null;
 }
 
 export interface SnapshotTable {
@@ -120,6 +124,8 @@ export interface Snapshot {
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
+  /** Store settings from Servana Studio; only the parts the app reads are typed. */
+  config?: { printing?: { takeawayReceipt: boolean; shiftSalesInfo: boolean; tableChecker: boolean; soldOutNotice: boolean } };
 }
 
 export interface OrderView {
@@ -132,6 +138,10 @@ export interface OrderView {
   table: { id: string; code: string } | null;
   tableSessionId: string | null;
   customerName: string | null;
+  /** The store's order mode the guest used, such as "Room Service" (ADR-038). */
+  modeName?: string | null;
+  /** The guest's answers to the order form, as saved on the order. */
+  formAnswers?: { label: string; value: string }[];
   subtotal: number;
   discountTotal: number;
   chargeTotal: number;
@@ -140,6 +150,10 @@ export interface OrderView {
   paidTotal: number;
   outstanding: number;
   placedAt: string | null;
+  /** Pickup time of a scheduled takeaway order; null = as soon as ready. */
+  scheduledAt?: string | null;
+  /** When its kitchen ticket and POS push go, while they still wait. */
+  kitchenHeldUntil?: string | null;
   items: OrderItemView[];
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
@@ -154,6 +168,10 @@ export interface OrderItemView {
   voided: boolean;
   kitchenStatus: string | null;
   note: string | null;
+  unitPrice: number;
+  /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
+  openPrice: { min: number; max: number } | null;
+  outsideOpenPrice: boolean;
   options: OrderItemView[];
 }
 

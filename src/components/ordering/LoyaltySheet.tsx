@@ -1,0 +1,433 @@
+"use client";
+
+import { Gift, LogOut, Sparkles, Ticket, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
+import { normalizePhone } from "@/lib/contact";
+import { formatIdr } from "@/lib/ordering/cart";
+import { fetchLoyalty, identifyMember, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
+import { motionDuration } from "@/lib/motion";
+import { track } from "@/lib/telemetry/browser";
+import { useExit } from "./motion";
+import { useOrder } from "./OrderProvider";
+
+/*
+ * The guest's points in Servana Order (ADR-035): sign in with a phone number (and a WhatsApp code when
+ * the programme asks for one), then see points, tier, vouchers and rewards for this store. Vouchers are
+ * picked here and priced by the server at checkout.
+ */
+
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+/** The points button in the menu header and at checkout; hidden where the store has no points programme. */
+export function LoyaltyButton({ className = "loyalty-chip" }: { className?: string }) {
+  const { loyalty, copy, setLoyaltyOpen } = useOrder();
+  if (!loyalty?.available) return null;
+  const points = loyalty.member && memberReady(loyalty) ? loyalty.member.points : null;
+  return (
+    <button
+      className={className}
+      type="button"
+      aria-haspopup="dialog"
+      onClick={() => {
+        track("order.loyalty_opened", { signed_in: Boolean(loyalty.session) });
+        setLoyaltyOpen(true);
+      }}
+    >
+      <Sparkles size={15} aria-hidden="true" />
+      <span>{points === null ? copy.loyalty.open : copy.loyalty.openWithPoints(points.toLocaleString("id-ID"))}</span>
+    </button>
+  );
+}
+
+/** Rendered once per page by the provider's state; opens over whatever the guest is looking at. */
+export function LoyaltySheet() {
+  const { loyaltyOpen, setLoyaltyOpen } = useOrder();
+  if (!loyaltyOpen) return null;
+  return <LoyaltyDialog onClose={() => setLoyaltyOpen(false)} />;
+}
+
+type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string; masked: string } | { kind: "summary" };
+
+function initialStep(view: LoyaltyView | null): Step {
+  if (!view) return { kind: "loading" };
+  return memberReady(view) ? { kind: "summary" } : { kind: "phone" };
+}
+
+function LoyaltyDialog({ onClose }: { onClose: () => void }) {
+  const { tenant, copy, locale, loyalty, setLoyalty, voucherCode, setVoucherCode, showToast } = useOrder();
+  const [step, setStep] = useState<Step>(() => initialStep(loyalty));
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // One key per reward until it goes through, so a second tap after a lost answer returns the same voucher.
+  const rewardKeys = useRef(new Map<string, string>());
+
+  const { closing, close } = useExit(onClose, motionDuration.base);
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
+  }, []);
+
+  // Always read fresh when opened: points change after every order.
+  useEffect(() => {
+    let live = true;
+    void fetchLoyalty(tenant.slug).then((result) => {
+      if (!live) return;
+      if (!result.ok) {
+        setStep((current) => (current.kind === "loading" ? { kind: "failed" } : current));
+        return;
+      }
+      setLoyalty(result.value);
+      setStep((current) => (current.kind === "loading" || current.kind === "summary" || current.kind === "failed" ? initialStep(result.value) : current));
+    });
+    return () => {
+      live = false;
+    };
+  }, [tenant.slug, setLoyalty]);
+
+  // Keeps Tab inside the sheet while it is open.
+  function trapFocus(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key !== "Tab" || !dialogRef.current) return;
+    const items = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  // Server messages are in Indonesian; in English the sheet says it in general terms.
+  const say = (message: string | undefined, fallback: string) => (locale === "id" && message ? message : fallback);
+
+  async function submitPhone(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const normalized = normalizePhone(phone);
+    if (!normalized) {
+      setError(copy.phoneInvalid);
+      return;
+    }
+    setBusy("phone");
+    setError(null);
+    const result = await identifyMember(tenant.slug, phone);
+    setBusy(null);
+    if (!result.ok) {
+      setError(result.error.code === "verification_unavailable" ? copy.loyalty.noVerification : say(result.error.message, copy.loyalty.failed));
+      return;
+    }
+    if (result.value.state === "code_sent") {
+      setCode("");
+      setStep({ kind: "code", phone, masked: result.value.phone });
+      return;
+    }
+    track("order.loyalty_signed_in", { verified: false });
+    setLoyalty(result.value.loyalty);
+    setStep({ kind: "summary" });
+  }
+
+  async function submitCode(event: FormEvent) {
+    event.preventDefault();
+    if (busy || step.kind !== "code") return;
+    setBusy("code");
+    setError(null);
+    const result = await verifyMember(tenant.slug, step.phone, code.trim());
+    setBusy(null);
+    if (!result.ok) {
+      const left = result.error.details?.attemptsLeft;
+      setError(result.error.code === "code_wrong" && typeof left === "number" ? copy.loyalty.attemptsLeft(left) : say(result.error.message, copy.loyalty.failed));
+      return;
+    }
+    track("order.loyalty_signed_in", { verified: true });
+    setLoyalty(result.value);
+    setStep({ kind: "summary" });
+  }
+
+  async function signOut() {
+    setBusy("sign_out");
+    await signOutMember(tenant.slug);
+    setBusy(null);
+    setVoucherCode(null);
+    setLoyalty(loyalty ? { ...loyalty, session: null, member: null } : null);
+    setPhone("");
+    setError(null);
+    setStep({ kind: "phone" });
+  }
+
+  function chooseVoucher(voucher: string) {
+    setVoucherCode(voucher);
+    track("order.voucher_chosen", { source: "wallet" });
+    showToast(copy.loyalty.voucherApplied(voucher));
+    close();
+  }
+
+  async function redeem(programId: string) {
+    if (busy) return;
+    const key = rewardKeys.current.get(programId) ?? crypto.randomUUID();
+    rewardKeys.current.set(programId, key);
+    setBusy(`reward:${programId}`);
+    setError(null);
+    const result = await redeemMemberReward(tenant.slug, programId, key);
+    setBusy(null);
+    if (!result.ok) {
+      // A refused reward will not change on a retry with the same key; a lost answer might.
+      if (result.error.code !== "network") rewardKeys.current.delete(programId);
+      setError(say(result.error.message, copy.loyalty.failed));
+      return;
+    }
+    rewardKeys.current.delete(programId);
+    track("order.reward_redeemed", { points_spent: result.value.voucher.pointsSpent });
+    setLoyalty(result.value.loyalty);
+    showToast(copy.loyalty.redeemed(result.value.voucher.code));
+  }
+
+  const date = (iso: string) => new Date(iso).toLocaleDateString(locale === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+  return (
+    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onMouseDown={(event) => event.target === event.currentTarget && close()}>
+      <section
+        ref={dialogRef}
+        className={closing ? "loyalty-sheet item-sheet--closing" : "loyalty-sheet"}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="loyalty-sheet-title"
+        onKeyDown={trapFocus}
+      >
+        <header className="loyalty-sheet__header">
+          <h2 id="loyalty-sheet-title">{copy.loyalty.title}</h2>
+          <button ref={closeButtonRef} className="icon-button" type="button" onClick={close} aria-label={copy.loyalty.close}>
+            <X size={21} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="loyalty-sheet__body" aria-live="polite" aria-busy={step.kind === "loading"}>
+          {step.kind === "loading" ? <ServingLoader scene="bowl" size="sm" label={copy.loyalty.loading} /> : null}
+          {step.kind === "failed" ? <p className="checkout-alert" role="alert">{copy.loyalty.failed}</p> : null}
+
+          {step.kind === "phone" ? (
+            loyalty?.requiresVerification && !loyalty.verificationAvailable ? (
+              <p className="loyalty-sheet__note">{copy.loyalty.noVerification}</p>
+            ) : (
+              <form className="loyalty-form" onSubmit={(event) => void submitPhone(event)} noValidate>
+                <p className="loyalty-sheet__note">{copy.loyalty.intro}</p>
+                <label className="text-field">
+                  <span>{copy.loyalty.phoneLabel}</span>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    maxLength={20}
+                    value={phone}
+                    placeholder={copy.loyalty.phonePlaceholder}
+                    onChange={(event) => {
+                      setPhone(event.target.value);
+                      setError(null);
+                    }}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "loyalty-error" : undefined}
+                  />
+                </label>
+                <button className="primary-button" type="submit" disabled={Boolean(busy) || !phone.trim()} aria-busy={busy === "phone"}>
+                  {busy === "phone" ? <ServingSpinner /> : null}
+                  {loyalty?.requiresVerification ? copy.loyalty.sendCode : copy.loyalty.signIn}
+                </button>
+              </form>
+            )
+          ) : null}
+
+          {step.kind === "code" ? (
+            <form className="loyalty-form" onSubmit={(event) => void submitCode(event)} noValidate>
+              <p className="loyalty-sheet__note">{copy.loyalty.codeSent(step.masked)}</p>
+              <label className="text-field">
+                <span>{copy.loyalty.codeLabel}</span>
+                <input
+                  className="loyalty-form__code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]*"
+                  maxLength={6}
+                  value={code}
+                  onChange={(event) => {
+                    setCode(event.target.value.replace(/\D/g, ""));
+                    setError(null);
+                  }}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "loyalty-error" : undefined}
+                />
+              </label>
+              <button className="primary-button" type="submit" disabled={Boolean(busy) || code.length !== 6} aria-busy={busy === "code"}>
+                {busy === "code" ? <ServingSpinner /> : null}
+                {copy.loyalty.verify}
+              </button>
+              <div className="loyalty-form__links">
+                <button className="text-button" type="button" onClick={() => setStep({ kind: "phone" })}>{copy.loyalty.changeNumber}</button>
+                <button className="text-button" type="button" disabled={Boolean(busy)} onClick={(event) => void submitPhone(event)}>{copy.loyalty.resend}</button>
+              </div>
+            </form>
+          ) : null}
+
+          {step.kind === "summary" && loyalty ? (
+            <Summary
+              view={loyalty}
+              member={loyalty.member}
+              voucherCode={voucherCode}
+              busy={busy}
+              date={date}
+              onUse={chooseVoucher}
+              onRedeem={(id) => void redeem(id)}
+              onSignOut={() => void signOut()}
+            />
+          ) : null}
+
+          {error ? <p id="loyalty-error" className="checkout-alert" role="alert">{error}</p> : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Summary({
+  view,
+  member,
+  voucherCode,
+  busy,
+  date,
+  onUse,
+  onRedeem,
+  onSignOut,
+}: {
+  view: LoyaltyView;
+  member: LoyaltyMember | null;
+  voucherCode: string | null;
+  busy: string | null;
+  date: (iso: string) => string;
+  onUse: (code: string) => void;
+  onRedeem: (programId: string) => void;
+  onSignOut: () => void;
+}) {
+  const { copy } = useOrder();
+  const n = (value: number) => value.toLocaleString("id-ID");
+  return (
+    <div className="loyalty-summary">
+      <div className="loyalty-summary__who">
+        <span>{member?.firstName ? copy.loyalty.greeting(member.firstName) : view.session ? copy.loyalty.signedInAs(view.session.phone) : null}</span>
+        <button className="text-button" type="button" onClick={onSignOut} disabled={busy === "sign_out"}>
+          <LogOut size={15} aria-hidden="true" />
+          {copy.loyalty.signOut}
+        </button>
+      </div>
+      {!member ? (
+        <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
+      ) : (
+        <>
+          <div className="loyalty-card">
+            <div>
+              <span className="loyalty-card__label">{copy.loyalty.points}</span>
+              <strong className="loyalty-card__points">{n(member.points)}</strong>
+              {member.pointsValue > 0 ? <small>{copy.loyalty.pointsWorth(formatIdr(member.pointsValue))}</small> : null}
+            </div>
+            {member.tier ? (
+              <div className="loyalty-card__tier">
+                <span className="loyalty-card__label">{copy.loyalty.tier}</span>
+                <strong>
+                  <span className="loyalty-card__dot" style={{ background: member.tier.color }} aria-hidden="true" />
+                  {member.tier.name}
+                </strong>
+              </div>
+            ) : null}
+          </div>
+          {member.nextTier ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
+          {member.nextExpiry ? <p className="loyalty-sheet__note">{copy.loyalty.expiring(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}</p> : null}
+
+          <h3 className="loyalty-summary__heading">{copy.loyalty.vouchers}</h3>
+          {member.vouchers.length ? (
+            <ul className="loyalty-list">
+              {member.vouchers.map((voucher) => {
+                const chosen = voucher.code === voucherCode;
+                return (
+                  <li key={voucher.code} className="loyalty-item">
+                    <Ticket size={19} aria-hidden="true" />
+                    <div>
+                      <strong>{voucher.name}</strong>
+                      <small>
+                        {voucher.code} · {copy.loyalty.validUntil(date(voucher.expiresAt))}
+                        {voucher.minSpend > 0 ? ` · ${copy.loyalty.minSpend(formatIdr(voucher.minSpend))}` : ""}
+                      </small>
+                    </div>
+                    <button
+                      className="secondary-button loyalty-item__action"
+                      type="button"
+                      disabled={chosen}
+                      aria-label={`${chosen ? copy.loyalty.inUse : copy.loyalty.use}: ${voucher.name}`}
+                      onClick={() => onUse(voucher.code)}
+                    >
+                      {chosen ? copy.loyalty.inUse : copy.loyalty.use}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="loyalty-sheet__note">{copy.loyalty.noVouchers}</p>
+          )}
+
+          <h3 className="loyalty-summary__heading">{copy.loyalty.rewards}</h3>
+          {member.rewards.length ? (
+            <ul className="loyalty-list">
+              {member.rewards.map((reward) => {
+                const working = busy === `reward:${reward.programId}`;
+                return (
+                  <li key={reward.programId} className="loyalty-item">
+                    <Gift size={19} aria-hidden="true" />
+                    <div>
+                      <strong>{reward.name}</strong>
+                      <small>
+                        {copy.loyalty.pointsCost(n(reward.pointsCost))}
+                        {reward.minSpend > 0 ? ` · ${copy.loyalty.minSpend(formatIdr(reward.minSpend))}` : ""}
+                      </small>
+                    </div>
+                    <button
+                      className="secondary-button loyalty-item__action"
+                      type="button"
+                      disabled={!reward.affordable || Boolean(busy)}
+                      aria-busy={working}
+                      aria-label={`${reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}: ${reward.name}`}
+                      onClick={() => onRedeem(reward.programId)}
+                    >
+                      {working ? <><ServingSpinner />{copy.loyalty.redeeming}</> : reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="loyalty-sheet__note">{copy.loyalty.noRewards}</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

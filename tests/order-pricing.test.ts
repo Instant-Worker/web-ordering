@@ -93,6 +93,36 @@ describe("order pricing", () => {
     expect(totals.charges[0]).toMatchObject({ baseAmount: 67_500, amount: 6_750 });
   });
 
+  it("keeps a line's own discount on that line for exempt categories, and shares the bill discount over what is left", () => {
+    const exempt = "0f000000-0000-4000-8000-000000000001";
+    const totals = computeOrderTotals({
+      lines: [
+        // A dish promo of 5.000 on the taxed line only.
+        { lineTotal: 75_000, taxCategoryId: null, discount: 5_000 },
+        { lineTotal: 25_000, taxCategoryId: exempt },
+      ],
+      discount: 9_500,
+      rules: [rule({ base: "after_discount", exemptTaxCategoryIds: [exempt] })],
+      rounding: "none",
+    });
+    // Net 95.000; the taxed line keeps 70.000 of it, so 70/95 of the 9.500 bill discount (7.000) plus its own 5.000.
+    expect(totals.charges[0]).toMatchObject({ baseAmount: 63_000, amount: 6_300 });
+    expect(totals).toMatchObject({ subtotal: 100_000, discountTotal: 14_500, grandTotal: 91_800 });
+  });
+
+  it("prices exactly as before when no line carries a discount", () => {
+    const before = computeOrderTotals({ lines: dineIn, discount: 10_500, rules: [service, pb1], rounding: "nearest_100" });
+    const zero = computeOrderTotals({ lines: dineIn.map((l) => ({ ...l, discount: 0 })), discount: 10_500, rules: [service, pb1], rounding: "nearest_100" });
+    expect(zero).toEqual(before);
+  });
+
+  it("caps the bill discount at what is left after line discounts, and refuses a line discount above its line", () => {
+    const totals = computeOrderTotals({ lines: [{ lineTotal: 20_000, taxCategoryId: null, discount: 15_000 }], discount: 9_000, rules: [], rounding: "none" });
+    expect(totals).toMatchObject({ discountTotal: 20_000, grandTotal: 0 });
+    expect(() => computeOrderTotals({ lines: [{ lineTotal: 20_000, taxCategoryId: null, discount: 20_001 }], discount: 0, rules: [], rounding: "none" })).toThrow();
+    expect(() => computeOrderTotals({ lines: [{ lineTotal: 20_000, taxCategoryId: null, discount: 0.5 }], discount: 0, rules: [], rounding: "none" })).toThrow();
+  });
+
   it("adds a fixed charge only when something it applies to was ordered", () => {
     const packaging = rule({ type: "packaging", code: "pack", name: "Kemasan", rate: null, fixedAmount: 2_000 });
     expect(computeOrderTotals({ lines: dineIn, discount: 0, rules: [packaging], rounding: "none" }).grandTotal).toBe(107_000);

@@ -69,11 +69,24 @@ export const DEFAULT_PROGRAM: Readonly<Omit<Program, "merchantId">> = {
   tierWindowMonths: 12,
 };
 
+/**
+ * The programme the merchant saved in Studio, or null when it never did. CRM creates the row with
+ * defaults by itself (`ensureProgram`), so only `saved_at` shows the merchant set points up. Guest
+ * pages offer points only for a saved, active programme (ADR-035).
+ */
+export async function readSavedProgram(db: CrmConn, merchantId: string): Promise<Program | null> {
+  const row = await db.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).where("saved_at", "is not", null).executeTakeFirst();
+  return row ? toProgram(row) : null;
+}
+
 /** The merchant's programme, or null before CRM first needed one. Never writes, so pages can read it. */
 export async function readProgram(db: CrmConn, merchantId: string): Promise<Program | null> {
   const row = await db.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).executeTakeFirst();
   return row ? toProgram(row) : null;
 }
+
+/** The column defaults under the name guest ordering uses (ADR-035); the same object as DEFAULT_PROGRAM. */
+export const PROGRAM_DEFAULTS = DEFAULT_PROGRAM;
 
 /**
  * The merchant's programme, created with defaults and three tiers the first time CRM needs it, so a
@@ -156,6 +169,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
       redeem_requires_verified: input.redeemRequiresVerified,
       tier_window_months: input.tierWindowMonths,
       updated_at: new Date(),
+      saved_at: new Date(),
     })
     .where("merchant_id", "=", merchantId)
     .returningAll()

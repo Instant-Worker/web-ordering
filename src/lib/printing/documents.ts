@@ -58,6 +58,12 @@ export interface NamedAmount {
   amount: number;
 }
 
+/** A guest's answer to the order form (ADR-038), as saved on the order. */
+export interface DocumentAnswer {
+  label: string;
+  value: string;
+}
+
 export interface ReceiptDocument extends StoreHeader {
   kind: "receipt";
   reprint: boolean;
@@ -66,6 +72,9 @@ export interface ReceiptDocument extends StoreHeader {
   channel: string;
   tableCode: string | null;
   customerName: string | null;
+  /** The store's order mode, such as "Room Service"; absent on receipts printed before modes existed. */
+  modeName?: string | null;
+  formAnswers?: DocumentAnswer[];
   cashier: string | null;
   placedAt: string | null;
   items: ReceiptItem[];
@@ -93,6 +102,9 @@ export interface KitchenTicketDocument {
   channel: string;
   tableCode: string | null;
   customerName: string | null;
+  /** Absent on tickets queued before order modes and forms existed (ADR-038). */
+  modeName?: string | null;
+  formAnswers?: DocumentAnswer[];
   placedAt: string | null;
   orderNote: string | null;
   items: KitchenItem[];
@@ -107,6 +119,32 @@ export interface VoidTicketDocument {
   reason: string;
   voidedBy: string;
   items: KitchenItem[];
+}
+
+/** The lines of a table order without prices, for runners to check what reached the table (#122). */
+export interface TableCheckerDocument {
+  kind: "table_checker";
+  reprint: boolean;
+  orderNo: string;
+  queueNumber: string | null;
+  tableCode: string;
+  customerName: string | null;
+  placedAt: string | null;
+  orderNote: string | null;
+  items: KitchenItem[];
+}
+
+/** A dish marked sold out, or available again, at one store (#122). */
+export interface AvailabilityNoticeDocument {
+  kind: "availability_notice";
+  available: boolean;
+  dishName: string;
+  storeName: string;
+  /** Channel names when the change covers only some of the store's channels; null for all of them. */
+  channels: string[] | null;
+  changedAt: string;
+  changedBy: string | null;
+  via: "counter" | "studio";
 }
 
 export interface BillDocument extends StoreHeader {
@@ -135,6 +173,8 @@ export interface TableQrDocument extends StoreHeader {
 export interface ShiftReportDocument extends StoreHeader {
   kind: "shift_report";
   reprint: boolean;
+  /** False when the store prints the cash count only (Studio, #122). Missing on older jobs: printed. */
+  salesInfo?: boolean;
   shift: {
     businessDate: string | null;
     openedBy: { name: string | null };
@@ -162,7 +202,9 @@ export type PrintDocument =
   | VoidTicketDocument
   | BillDocument
   | TableQrDocument
-  | ShiftReportDocument;
+  | ShiftReportDocument
+  | TableCheckerDocument
+  | AvailabilityNoticeDocument;
 
 export const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
   "receipt",
@@ -171,6 +213,8 @@ export const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
   "bill",
   "table_qr",
   "shift_report",
+  "table_checker",
+  "availability_notice",
 ];
 
 export function isPrintDocument(value: unknown): value is PrintDocument {

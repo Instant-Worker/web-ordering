@@ -22,6 +22,7 @@ export const STARTER_ROLES: readonly { name: string; description: string; permis
       "order.cancel",
       "order.void",
       "order.discount",
+      "order.open_price",
       "order.kitchen",
       "payment.take",
       "report.read",

@@ -273,11 +273,15 @@ export async function issueVoucher(
 /**
  * Trades points for a reward voucher from the catalogue. Spending points needs a verified phone or
  * email when the programme asks for it, as at checkout (`holdPointsForOrder`).
+ *
+ * With `storeId` (a guest in Servana Order), a reward valid only at other stores is refused. With an
+ * `idempotencyKey` (one per tap, made by the browser), a repeat returns the voucher the first request
+ * bought instead of spending the points again; the customer row lock makes two racing taps wait.
  */
 export async function redeemReward(
   db: CrmConn,
-  input: { merchantId: string; customerId: string; programId: string; now?: Date },
-): Promise<{ voucherId: string; code: string; pointsSpent: number }> {
+  input: { merchantId: string; customerId: string; programId: string; storeId?: string | null; idempotencyKey?: string | null; now?: Date },
+): Promise<{ voucherId: string; code: string; pointsSpent: number; expiresAt: Date; duplicate: boolean }> {
   const now = input.now ?? new Date();
   return inTransaction(db, async (trx) => {
     const loyalty = await ensureProgram(trx, input.merchantId);
@@ -293,22 +297,46 @@ export async function redeemReward(
       .forUpdate("c")
       .executeTakeFirst();
     if (!customer || customer.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
+    const requestKey = input.idempotencyKey ? `reward-request:${input.customerId}:${input.idempotencyKey}` : null;
+    if (requestKey) {
+      const earlier = await trx
+        .selectFrom("crm_point_transactions")
+        .select(["reference", "points"])
+        .where("merchant_id", "=", input.merchantId)
+        .where("customer_id", "=", input.customerId)
+        .where("idempotency_key", "=", requestKey)
+        .executeTakeFirst();
+      const bought = earlier?.reference
+        ? await trx
+            .selectFrom("crm_vouchers")
+            .select(["id", "code", "expires_at"])
+            .where("merchant_id", "=", input.merchantId)
+            .where("customer_id", "=", input.customerId)
+            .where(sql<string>`id::text`, "=", earlier.reference)
+            .executeTakeFirst()
+        : undefined;
+      if (earlier && bought) return { voucherId: bought.id, code: bought.code, pointsSpent: -earlier.points, expiresAt: bought.expires_at, duplicate: true };
+    }
     if (loyalty.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
       throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
     }
     if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk tier yang lebih tinggi.", "tier_too_low");
+    if (input.storeId && program.storeIds && !program.storeIds.includes(input.storeId)) {
+      throw new CrmError("Hadiah ini tidak berlaku di toko ini.", "store");
+    }
+    if (program.startsAt && program.startsAt > now) throw new CrmError("Hadiah ini belum bisa ditukar.", "not_started");
     const voucher = await issueVoucher(trx, { ...input, reason: "reward", now });
     await debitPoints(trx, {
       merchantId: input.merchantId,
       customerId: input.customerId,
       kind: "redeem",
       points: program.pointsCost,
-      idempotencyKey: `reward:${voucher.id}`,
+      idempotencyKey: requestKey ?? `reward:${voucher.id}`,
       reference: voucher.id,
       note: `Ditukar dengan ${program.name}`,
       now,
     });
-    return { voucherId: voucher.id, code: voucher.code, pointsSpent: program.pointsCost };
+    return { voucherId: voucher.id, code: voucher.code, pointsSpent: program.pointsCost, expiresAt: voucher.expiresAt, duplicate: false };
   });
 }
 
@@ -319,7 +347,13 @@ export interface VoucherContext {
   customerTierRank?: number | null;
   storeId: string;
   channel: string;
+  /** The cart before any discount: what the minimum spend is checked against. */
   subtotal: number;
+  /**
+   * What the voucher may take off from, when less than the subtotal: in Servana Order, what the dish
+   * promos left (ADR-044). Defaults to the subtotal.
+   */
+  discountBase?: number;
   lines: CartLine[];
   /** Price of the free dish for a free-dish voucher, from the menu at this store. */
   dishPrice?: (dishId: string) => number | null;
@@ -426,7 +460,7 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
       return { ok: false, reason: "Isi nomor HP dulu untuk memakai voucher ini.", code: "identify" };
     }
   }
-  const discount = computeDiscount(program, ctx.subtotal, ctx.lines, ctx.dishPrice);
+  const discount = computeDiscount(program, Math.min(ctx.discountBase ?? ctx.subtotal, ctx.subtotal), ctx.lines, ctx.dishPrice);
   if (discount === null) {
     return { ok: false, reason: "Tambahkan menu yang digratiskan ke keranjang untuk memakai voucher ini.", code: "free_dish_missing" };
   }
@@ -499,13 +533,15 @@ export async function settleVoucherHolds(trx: CrmTx, merchantId: string, orderId
     .where("status", "=", "held")
     .execute();
   for (const redemption of held) {
+    // Each update checks the status again: the payment path may have settled the hold since it was read.
     if (outcome === "commit") {
-      await trx
+      const committed = await trx
         .updateTable("crm_voucher_redemptions")
         .set({ status: "committed", committed_at: now, hold_expires_at: null })
         .where("id", "=", redemption.id)
-        .execute();
-      if (redemption.voucher_id) {
+        .where("status", "=", "held")
+        .executeTakeFirst();
+      if (Number(committed.numUpdatedRows) > 0 && redemption.voucher_id) {
         await trx
           .updateTable("crm_vouchers")
           .set({ status: "used", used_at: now })
@@ -518,10 +554,89 @@ export async function settleVoucherHolds(trx: CrmTx, merchantId: string, orderId
         .updateTable("crm_voucher_redemptions")
         .set({ status: "released", hold_expires_at: null })
         .where("id", "=", redemption.id)
+        .where("status", "=", "held")
         .execute();
     }
   }
   return held.length;
+}
+
+/**
+ * Makes an order's vouchers final when its payment is final (ADR-035). Besides the holds still open,
+ * a redemption the order was priced with (`pricedWith`, from its discounts) that was released since is
+ * committed again: its hold lapsed, or its payment expired and then settled late, and either way the
+ * guest paid the discounted total. It stays released when the same voucher, or the same programme on
+ * this order, has been redeemed again since; those are returned as `conflicts` to report.
+ *
+ * The programme rows are locked first, as holdVoucherForOrder does, so a new hold cannot take the
+ * voucher between the check and the commit. A usage limit reached meanwhile does not stop it: the
+ * discount was already given.
+ */
+export async function commitOrderVouchers(
+  trx: CrmTx,
+  merchantId: string,
+  orderId: string,
+  pricedWith: readonly string[],
+  now: Date,
+): Promise<{ committed: number; conflicts: number }> {
+  const rows = await trx
+    .selectFrom("crm_voucher_redemptions")
+    .select(["id", "program_id", "voucher_id", "status"])
+    .where("merchant_id", "=", merchantId)
+    .where("source_order_id", "=", orderId)
+    .where((eb) =>
+      eb.or([eb("status", "=", "held"), ...(pricedWith.length ? [eb.and([eb("status", "=", "released"), eb("id", "in", [...pricedWith])])] : [])]),
+    )
+    .execute();
+  if (!rows.length) return { committed: 0, conflicts: 0 };
+  await trx
+    .selectFrom("crm_voucher_programs")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "in", [...new Set(rows.map((row) => row.program_id))])
+    .orderBy("id")
+    .forUpdate()
+    .execute();
+  let committed = 0;
+  let conflicts = 0;
+  for (const row of rows) {
+    if (row.status === "released") {
+      const taken = await trx
+        .selectFrom("crm_voucher_redemptions")
+        .select("id")
+        .where("merchant_id", "=", merchantId)
+        .where("status", "<>", "released")
+        .where("id", "<>", row.id)
+        .where((eb) =>
+          eb.or([
+            eb.and([eb("program_id", "=", row.program_id), eb("source_order_id", "=", orderId)]),
+            ...(row.voucher_id ? [eb("voucher_id", "=", row.voucher_id)] : []),
+          ]),
+        )
+        .executeTakeFirst();
+      if (taken) {
+        conflicts += 1;
+        continue;
+      }
+    }
+    const updated = await trx
+      .updateTable("crm_voucher_redemptions")
+      .set({ status: "committed", committed_at: now, hold_expires_at: null })
+      .where("id", "=", row.id)
+      .where("status", "=", row.status)
+      .executeTakeFirst();
+    if (Number(updated.numUpdatedRows) === 0) continue;
+    committed += 1;
+    if (row.voucher_id) {
+      await trx
+        .updateTable("crm_vouchers")
+        .set({ status: "used", used_at: now })
+        .where("id", "=", row.voucher_id)
+        .where("status", "=", "active")
+        .execute();
+    }
+  }
+  return { committed, conflicts };
 }
 
 /** After a paid order is cancelled or fully refunded, its vouchers can be used again if still valid. */

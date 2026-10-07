@@ -27,6 +27,7 @@ import {
 import { updateKitchenStatus } from "./kitchen";
 import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
+import { loadPrintSettings } from "@/server/printing/settings";
 import { trackCounterCommand, trackCounterCommandFailed } from "@/server/telemetry/counter";
 import {
   claimPrintJob,
@@ -174,6 +175,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       ),
       printKitchen: optional(boolean),
       shiftId: optional(uuid),
+      scheduledFor: optional(dateTime),
     }), {
     table: "orders",
     recordId: (i) => i.id,
@@ -224,11 +226,14 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     run: async (ctx, input) => {
       const { printReceipt, ...payment } = input;
       const result = await takePayment(ctx, payment);
-      let print = NO_PRINT;
+      let print: typeof NO_PRINT & { printSkipped?: "takeaway_receipt_off" } = NO_PRINT;
       if (printReceipt && !ctx.offline) {
-        print = payment.orderId
-          ? await printAlongside(ctx, { kind: "receipt", orderId: payment.orderId })
-          : await printAlongside(ctx, { kind: "bill", tableSessionId: payment.tableSessionId });
+        if (!payment.orderId) print = await printAlongside(ctx, { kind: "bill", tableSessionId: payment.tableSessionId });
+        // The store may print no receipt for takeaway (Studio, #122). Decided here, not on the device,
+        // so an older Counter build follows it too; the answer says why nothing printed.
+        else if (result.order?.channel === "takeaway" && !(await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId)).takeawayReceipt) {
+          print = { ...NO_PRINT, printSkipped: "takeaway_receipt_off" };
+        } else print = await printAlongside(ctx, { kind: "receipt", orderId: payment.orderId });
       }
       return { ...result, ...print };
     },
@@ -292,7 +297,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     run: printKitchenTickets,
   }),
   "print.document": define(object({
-      kind: oneOf(["receipt", "bill", "table_qr", "shift_report"] as const),
+      kind: oneOf(["receipt", "bill", "table_qr", "shift_report", "table_checker"] as const),
       orderId: optional(uuid),
       tableSessionId: optional(uuid),
       tableId: optional(uuid),

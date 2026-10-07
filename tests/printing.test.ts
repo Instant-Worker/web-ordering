@@ -7,7 +7,11 @@ import {
   type NativePrintOutcome,
   type ServanaCounterNative,
 } from "@/lib/printing/bridge";
-import type { BillDocument, KitchenTicketDocument, ReceiptDocument, ShiftReportDocument, TableQrDocument, VoidTicketDocument } from "@/lib/printing/documents";
+import type {
+  AvailabilityNoticeDocument,
+  BillDocument,
+  KitchenTicketDocument,
+  TableCheckerDocument, ReceiptDocument, ShiftReportDocument, TableQrDocument, VoidTicketDocument } from "@/lib/printing/documents";
 import { drawerKick, encodeEscPos, toBase64, toPrinterText } from "@/lib/printing/escpos";
 import { columnsFor, formatDateTime, formatRupiah, layoutDocument, renderText, wrap } from "@/lib/printing/layout";
 
@@ -227,6 +231,117 @@ describe("layout", () => {
     expect(blocks.find((b) => b.type === "text" && b.text === "2 x Kopi Susu Nostro")).toMatchObject({ size: "tall", bold: true });
   });
 
+  it("names the order mode and prints the guest's answers in bold on a kitchen ticket", () => {
+    const ticket: KitchenTicketDocument = {
+      kind: "kitchen_ticket",
+      station: "Dapur",
+      reprint: false,
+      orderNo: "RSP-014",
+      queueNumber: null,
+      channel: "takeaway",
+      tableCode: null,
+      customerName: "Bu Rina",
+      modeName: "Room Service",
+      formAnswers: [
+        { label: "Nomor kamar", value: "1205" },
+        { label: "Nomor bed", value: "B" },
+      ],
+      placedAt: "2026-09-26T06:05:00.000Z",
+      orderNote: null,
+      items: [{ qty: 1, name: "Nasi Goreng Nostro", note: null, options: [] }],
+    };
+    const blocks = layoutDocument(ticket, { paperWidthMm: 58, timeZone: "Asia/Jakarta" });
+    expect(renderText(blocks, 58)).toMatchInlineSnapshot(`
+      "             DAPUR
+               R S P - 0 1 4
+                ROOM SERVICE
+                  Bu Rina
+             Nomor kamar: 1205
+                Nomor bed: B
+              26/09/2026 13:05
+      ================================
+      1 x Nasi Goreng Nostro
+      ================================
+
+
+
+      ~~ potong ~~"
+    `);
+    expect(blocks.find((b) => b.type === "text" && b.text === "Nomor kamar: 1205")).toMatchObject({ bold: true });
+    // A ticket queued before forms existed prints as before.
+    const older: KitchenTicketDocument = { ...ticket, modeName: undefined, formAnswers: undefined };
+    expect(renderText(layoutDocument(older, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toContain("BAWA PULANG");
+  });
+
+  it("prints the order mode and the guest's answers with the order details on a receipt", () => {
+    const doc: ReceiptDocument = { ...receipt, modeName: "Room Service", formAnswers: [{ label: "Nomor kamar", value: "1205" }] };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toContain("Room Service\nNama: Sari\nKasir: Rina\nNomor kamar: 1205\n------");
+    expect(renderText(layoutDocument(receipt, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).not.toContain("Nomor kamar");
+  });
+
+  it("prints a Table Checker with the table, the order and every line, without prices (#122)", () => {
+    const doc: TableCheckerDocument = {
+      kind: "table_checker",
+      reprint: false,
+      orderNo: "A002",
+      queueNumber: "Q12",
+      tableCode: "T3",
+      customerName: "Sari",
+      placedAt: "2026-09-26T06:05:00.000Z",
+      orderNote: "Alergi kacang",
+      items: [
+        { qty: 2, name: "Kopi Susu Nostro", note: "Es sedikit", options: [{ qty: 1, name: "Oat milk", note: null, options: [] }] },
+        { qty: 1, name: "Croissant", note: null, options: [] },
+      ],
+    };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toContain("TABLE CHECKER");
+    expect(text).toContain("M E J A   T 3");
+    expect(text).toContain("Q12 · A002");
+    expect(text).toContain("Sari");
+    expect(text).toContain("26/09/2026 13:05");
+    expect(text).toMatch(/^2 x Kopi Susu Nostro$/m);
+    expect(text).toMatch(/^ {2}\+ Oat milk$/m);
+    expect(text).toMatch(/^ {2}\* Es sedikit$/m);
+    expect(text).toMatch(/^1 x Croissant$/m);
+    expect(text).toContain("Catatan: Alergi kacang");
+    expect(text).not.toMatch(/\d\.\d{3}|Rp|Total/);
+    expect(text).not.toContain("CETAK ULANG");
+
+    const copy = renderText(layoutDocument({ ...doc, reprint: true, queueNumber: null, customerName: null, orderNote: null }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(copy).toContain("*** CETAK ULANG ***");
+    expect(copy).not.toContain("Catatan");
+    expect(copy).not.toContain("Q12");
+  });
+
+  it("prints a sold-out notice and a back-in-stock notice with the dish, store, time and who changed it (#122)", () => {
+    const doc: AvailabilityNoticeDocument = {
+      kind: "availability_notice",
+      available: false,
+      dishName: "Kopi Susu Nostro",
+      storeName: "Nostro Cafe Kemang",
+      channels: null,
+      changedAt: "2026-09-26T06:05:00.000Z",
+      changedBy: "Rina",
+      via: "counter",
+    };
+    const opts = { paperWidthMm: 58 as const, timeZone: "Asia/Jakarta" };
+    const soldOut = renderText(layoutDocument(doc, opts), 58);
+    expect(soldOut).toContain("H A B I S");
+    expect(soldOut).toContain("Kopi Susu Nostro");
+    expect(soldOut).toContain("Nostro Cafe Kemang");
+    expect(soldOut).toContain("26/09/2026 13:05");
+    expect(soldOut).toContain("Oleh: Rina (Counter)");
+    expect(soldOut).not.toContain("Channel");
+
+    const back = renderText(layoutDocument({ ...doc, available: true, channels: ["dine_in"], changedBy: null, via: "studio" }, opts), 58);
+    expect(back).toContain("T E R S E D I A   L A G I");
+    expect(back).not.toContain("H A B I S");
+    expect(back).toMatch(/^Channel: \S.*$/m);
+    expect(back).toContain("Oleh: staf (Studio)");
+  });
+
   it("puts the Servana Order link in a QR code on a table card", () => {
     const doc: TableQrDocument = { kind: "table_qr", ...header, tableCode: "T1", area: "Teras", url: "https://order.servana.id/nostro/t/abc123" };
     const blocks = layoutDocument(doc, { paperWidthMm: 80, timeZone: "Asia/Jakarta" });
@@ -269,6 +384,15 @@ describe("layout", () => {
     expect(text).toMatch(/Kas dihitung\s+378\.000/);
     expect(text).toMatch(/Selisih\s+-700/);
     expect(text).toMatch(/EDC Debit \(1\)\s+45\.000/);
+    expect(text).toMatch(/Penjualan\s+243\.700/);
+
+    // The store prints the cash count only (Studio, #122): the drawer section stays, the sales go.
+    const cashOnly = renderText(layoutDocument({ ...doc, salesInfo: false }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(cashOnly).toMatch(/Penjualan tunai\s+198\.700/);
+    expect(cashOnly).toMatch(/Kas seharusnya\s+378\.700/);
+    expect(cashOnly).toMatch(/Selisih\s+-700/);
+    expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan\s+\d/m);
+    expect(renderText(layoutDocument({ ...doc, salesInfo: true }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toBe(text);
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, Clock, Minus, PauseCircle, Plus, ReceiptText, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowLeftRight, Clock, ConciergeBell, Minus, PauseCircle, Plus, ReceiptText, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { GuestPayment, MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import type { CSSProperties } from "react";
@@ -33,7 +33,7 @@ export function StoreNotice({ compact = false }: { compact?: boolean }) {
  * The top of checkout's payment step: paid online first, at the counter, or on the table's bill.
  * Servana Studio's store preview renders the same component.
  */
-export function PaymentIntro({ payment }: { payment: GuestPayment }) {
+export function PaymentIntro({ payment, scheduled = false }: { payment: GuestPayment; /** A scheduled pickup (ADR-043): the kitchen gets it shortly before. */ scheduled?: boolean }) {
   const { copy } = useOrder();
   if (payment === "online") {
     return <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>;
@@ -42,7 +42,7 @@ export function PaymentIntro({ payment }: { payment: GuestPayment }) {
   return (
     <>
       <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{payment === "bill" ? copy.payOnBillTitle : copy.payAtCounterTitle}</h2></div>
-      <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : copy.payAtCounterBody}</p></div>
+      <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><Icon size={22} /></span><p>{payment === "bill" ? copy.payOnBillBody : scheduled ? copy.pickup.payAtCounterBody : copy.payAtCounterBody}</p></div>
     </>
   );
 }
@@ -70,9 +70,18 @@ const serviceModeIcons: Record<ServiceMode, typeof ShoppingBag> = {
 
 /** A small chip showing dine in or takeaway; tapping it switches to the other mode. */
 export function ServiceModeChip() {
-  const { tenant, cart, setServiceMode, copy } = useOrder();
+  const { tenant, cart, setServiceMode, copy, entry } = useOrder();
   const current = cart.serviceMode ?? tenant.serviceModes[0];
   if (!current) return null;
+  // An order mode such as room service is the link's only way to order, so it is named, not switched.
+  if (entry.modeName) {
+    return (
+      <span className="service-chip">
+        <ConciergeBell size={14} aria-hidden="true" />
+        {entry.modeName}
+      </span>
+    );
+  }
   const Icon = serviceModeIcons[current];
   const canSwitch = tenant.serviceModes.length > 1;
   const next = tenant.serviceModes[(tenant.serviceModes.indexOf(current) + 1) % tenant.serviceModes.length];

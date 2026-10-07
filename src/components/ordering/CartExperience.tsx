@@ -2,11 +2,12 @@
 
 import { ArrowLeft, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
-import type { MenuItem } from "@/types/ordering";
+import type { MenuItem, OrderQuote } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
 import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
@@ -33,7 +34,9 @@ export function CartExperience() {
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
     }, motionDuration.base);
   }
-  const total = getCartTotal(cart.lines);
+  const promoQuote = useCartPromotions();
+  const total = promoQuote ? promoQuote.subtotal : getCartTotal(cart.lines);
+  const discountTotal = promoQuote?.discountTotal ?? 0;
   const totals = { line_count: cart.lines.length, item_count: getCartQuantity(cart.lines), subtotal_rupiah: total };
   // The cart as the guest found it when the page opened.
   const [openedWith] = useState(totals);
@@ -139,14 +142,21 @@ export function CartExperience() {
               <span>{copy.subtotal}</span>
               <strong><AnimatedRupiah value={total} /></strong>
             </div>
-            <p>{copy.taxNote}</p>
+            {promoQuote?.discounts.map((discount, index) => (
+              <div className="cart-summary__discount" key={`${index}-${discount.name}`}>
+                <span>{discount.name}</span>
+                <strong>−{formatIdr(discount.amount)}</strong>
+              </div>
+            ))}
+            {discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(discountTotal))}</p> : null}
+            <p>{discountTotal ? `${copy.taxNote} ${copy.promoNote}` : copy.taxNote}</p>
           </section>
           <StoreNotice compact />
 
           <div className="checkout-dock">
             <div className="checkout-dock__total">
               <span>{copy.total}</span>
-              <strong><AnimatedRupiah value={total} /></strong>
+              <strong><AnimatedRupiah value={total - discountTotal} /></strong>
             </div>
             <button
               className="primary-button"
@@ -166,4 +176,33 @@ export function CartExperience() {
       {activeItem && menu ? <ItemSheet key={activeItem.id} menu={menu} item={activeItem} onClose={() => setActiveItem(null)} /> : null}
     </div>
   );
+}
+
+/**
+ * The promos the server gives this cart right now (ADR-044), asked for a moment after the cart stops
+ * changing. Only where checkout prices on the server; otherwise null, and the cart shows no promo, so
+ * it never shows one the server would not apply. A quote for an older cart is dropped.
+ */
+function useCartPromotions(): OrderQuote | null {
+  const { tenant, cart } = useOrder();
+  const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
+  const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
+  const priced = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && Boolean(tenant.onlinePayment));
+  const signature = cartSignature(serviceMode ?? null, cart.lines);
+  const [quoted, setQuoted] = useState<{ signature: string; quote: OrderQuote } | null>(null);
+  useEffect(() => {
+    if (!priced || !serviceMode || !cart.lines.length) return;
+    let current = true;
+    const timer = window.setTimeout(async () => {
+      const result = await requestQuote(tenant.slug, serviceMode, cart.lines);
+      // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
+      if (current && result.ok) setQuoted({ signature, quote: result.value });
+    }, 400);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
+  }, [priced, tenant.slug, serviceMode, signature]);
+  return quoted && quoted.signature === signature && quoted.quote.discountTotal > 0 ? quoted.quote : null;
 }

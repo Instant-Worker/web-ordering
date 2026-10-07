@@ -12,6 +12,8 @@ export interface GuestStore {
   lat: number | null;
   lng: number | null;
   coverUrl: string | null;
+  /** The brand the store wears; null for the merchant's main brand (ADR-049). */
+  brandId: string | null;
   /**
    * "order" when guests can order there now, "closed" when it takes orders but not now, "menu" when the
    * link only shows the menu (an e-menu, or a store whose only channel is table QR dine in).
@@ -23,7 +25,7 @@ export interface GuestStore {
 export async function listGuestStores(db: Kysely<DB>, merchantId: string, now: Date = new Date()): Promise<GuestStore[]> {
   const rows = await db
     .selectFrom("stores")
-    .select(["id", "code", "name", "address", "lat", "lng", "cover_url"])
+    .select(["id", "code", "name", "address", "lat", "lng", "cover_url", "brand_id"])
     .where("merchant_id", "=", merchantId)
     .where("is_active", "=", true)
     .where("deleted_at", "is", null)
@@ -50,6 +52,7 @@ export async function listGuestStores(db: Kysely<DB>, merchantId: string, now: D
         lat: row.lat === null ? null : Number(row.lat),
         lng: row.lng === null ? null : Number(row.lng),
         coverUrl: row.cover_url,
+        brandId: row.brand_id,
         state: !canOrder ? "menu" : ordering.open ? "order" : "closed",
       } satisfies GuestStore;
     }),

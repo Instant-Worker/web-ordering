@@ -1,14 +1,19 @@
 import "server-only";
-import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
-import { getBrand } from "@/server/brand/read";
+import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
+import { getStoreBrand, type Brand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import type { FormField } from "@/lib/ordering/forms";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { loadMenuTags } from "@/server/menu/tags";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
+import { dishBadges } from "@/server/promotions/engine";
+import { loadLivePromotions, type LivePromotions } from "@/server/promotions/runtime";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
+import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
+import { offeredMethodCodes } from "@/lib/stores/method-order";
 import type {
   AmountRange,
   GuestPayment,
@@ -29,6 +34,8 @@ export type EntryRequest =
   | { kind: "store"; storeCode: string; channel: "takeaway" }
   /** A store the guest picked on the merchant's own link; it orders like the plain link, at that store. */
   | { kind: "chosen"; storeCode: string }
+  /** One of the store's order modes, such as room service (ADR-038). */
+  | { kind: "mode"; storeCode: string; modeId: string }
   | { kind: "none" };
 
 export interface OrderPage {
@@ -42,6 +49,8 @@ export interface OrderPage {
   ordering: OrderingState;
   /** The merchant's own link with several stores: the guest picks one before the menu. */
   needsStoreChoice: boolean;
+  /** Server only: the brand this page wears and the theme from settings under it, so a page reads neither twice (ADR-049). */
+  look: { brand: Brand | null; baseTheme: TenantTheme };
   /** The store the guest picked is no longer open to guests; the page sends them to choose again. */
   staleChoice: boolean;
 }
@@ -77,16 +86,19 @@ export const defaultTheme: TenantTheme = {
 
 const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
 const STORE_CODE = /^[A-Za-z0-9_-]{1,32}$/;
+const MODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Reads `?t=<qr token>`, `?store=<code>&channel=takeaway` or `?store=<code>` (a store picked on the
- * merchant's link); anything else is the plain menu link.
+ * Reads `?t=<qr token>`, `?store=<code>&channel=takeaway`, `?store=<code>&mode=<order mode id>` or
+ * `?store=<code>` (a store picked on the merchant's link); anything else is the plain menu link.
  */
 export function parseEntryRequest(params: URLSearchParams): EntryRequest {
   const token = params.get("t");
   if (token !== null) return QR_TOKEN.test(token) ? { kind: "table", qrToken: token } : { kind: "none" };
   const storeCode = params.get("store");
   if (storeCode === null || !STORE_CODE.test(storeCode)) return { kind: "none" };
+  const modeId = params.get("mode");
+  if (modeId !== null) return MODE_ID.test(modeId) && !params.has("channel") ? { kind: "mode", storeCode, modeId: modeId.toLowerCase() } : { kind: "none" };
   const channel = params.get("channel");
   if (channel === "takeaway") return { kind: "store", storeCode, channel: "takeaway" };
   if (channel === null) return { kind: "chosen", storeCode };
@@ -98,6 +110,7 @@ export function encodeEntryRequest(request: EntryRequest): string | null {
   if (request.kind === "table") return `t:${request.qrToken}`;
   if (request.kind === "store") return `s:${request.storeCode}:${request.channel}`;
   if (request.kind === "chosen") return `c:${request.storeCode}`;
+  if (request.kind === "mode") return `m:${request.storeCode}:${request.modeId}`;
   return null;
 }
 
@@ -107,6 +120,7 @@ export function decodeEntryRequest(value: string | undefined): EntryRequest {
   if (kind === "t" && first) return parseEntryRequest(new URLSearchParams({ t: first }));
   if (kind === "s" && first && second) return parseEntryRequest(new URLSearchParams({ store: first, channel: second }));
   if (kind === "c" && first && second === undefined) return parseEntryRequest(new URLSearchParams({ store: first }));
+  if (kind === "m" && first && second) return parseEntryRequest(new URLSearchParams({ store: first, mode: second }));
   return { kind: "none" };
 }
 
@@ -124,10 +138,25 @@ export function readTheme(extra: unknown): TenantTheme {
   return result;
 }
 
+/** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
+export function guestColors(brand: Brand | null, baseTheme: TenantTheme): { palette: BrandPalette; theme: TenantTheme } {
+  // A main brand never saved keeps the colours the merchant set earlier in settings.
+  const palette = brand?.stored
+    ? brand.palette
+    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
+  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
+  const theme = brand?.stored
+    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
+    : baseTheme;
+  return { palette, theme };
+}
+
 export interface ResolvedEntry extends OrderEntry {
   storeName: string;
   channels: GuestChannel[];
   canSwitchStore: boolean;
+  /** The order mode the link opened, ordering on its base channel; null for every other link. */
+  mode: { id: string; name: string; formTemplateId: string } | null;
   /** The guest picked a store that is no longer open to guests; `storeId` is a fallback, not their pick. */
   staleChoice?: boolean;
 }
@@ -162,6 +191,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
         table: { id: table.tableId, code: table.tableCode, area: table.area },
         channels: ["dine_in"],
         canSwitchStore: false,
+        mode: null,
       };
     }
     return resolveEntry(db, merchantId, { kind: "none" });
@@ -176,7 +206,32 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
       .where("c.is_enabled", "=", true)
       .executeTakeFirst();
     if (store) {
-      return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false };
+      return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false, mode: null };
+    }
+    return resolveEntry(db, merchantId, { kind: "none" });
+  }
+
+  if (request.kind === "mode") {
+    // The mode orders on its base channel, so that channel must be on at the store as well.
+    const mode = await stores
+      .innerJoin("store_order_modes as m", (join) => join.onRef("m.store_id", "=", "s.id").onRef("m.merchant_id", "=", "s.merchant_id"))
+      .innerJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").onRef("c.channel", "=", "m.base_channel"))
+      .select(["s.id", "s.code", "s.name", "m.id as modeId", "m.name as modeName", "m.base_channel", "m.form_template_id"])
+      .where("s.code", "=", request.storeCode)
+      .where("m.id", "=", request.modeId)
+      .where("m.is_enabled", "=", true)
+      .where("c.is_enabled", "=", true)
+      .executeTakeFirst();
+    if (mode) {
+      return {
+        storeId: mode.id,
+        storeCode: mode.code,
+        storeName: mode.name,
+        table: null,
+        channels: [mode.base_channel as GuestChannel],
+        canSwitchStore: false,
+        mode: { id: mode.modeId, name: mode.modeName, formTemplateId: mode.form_template_id },
+      };
     }
     return resolveEntry(db, merchantId, { kind: "none" });
   }
@@ -201,6 +256,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     table: null,
     channels: linkChannels(first.id),
     canSwitchStore,
+    mode: null,
     staleChoice: request.kind === "chosen" && !picked,
   };
 }
@@ -227,38 +283,47 @@ export interface MethodOffer {
 
 /**
  * The payment methods a store offers guests on one channel, in the store's order: its own list when it
- * has one, else every method the merchant turned on. Only methods the merchant has on and the catalog
- * keeps active are returned.
+ * has one, else every method the merchant turned on, sorted by the channel's own order when Studio set
+ * one (#122). Only methods the merchant has on and the catalog keeps active are returned.
  */
 export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, storeId: string, channel: GuestChannel): Promise<MethodOffer[]> {
-  const merchantMethods = db
-    .selectFrom("merchant_payment_methods as m")
-    .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
-    .where("m.merchant_id", "=", merchantId)
-    .where("m.is_enabled", "=", true)
-    .where("p.is_active", "=", true);
+  const merchantCodes = (
+    await db
+      .selectFrom("merchant_payment_methods as m")
+      .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
+      .select("m.payment_method_code as code")
+      .where("m.merchant_id", "=", merchantId)
+      .where("m.is_enabled", "=", true)
+      .where("p.is_active", "=", true)
+      .orderBy("p.code")
+      .execute()
+  ).map((row) => row.code);
 
   const storeRows = await db
     .selectFrom("store_payment_methods as sp")
     .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
-    .select(["m.payment_method_code as code", "m.is_enabled as merchantEnabled", "sp.is_enabled", "sp.channels", "sp.min_amount", "sp.max_amount"])
+    .select(["m.payment_method_code as code", "sp.is_enabled", "sp.channels", "sp.min_amount", "sp.max_amount"])
     .where("sp.store_id", "=", storeId)
     .where("m.merchant_id", "=", merchantId)
     .orderBy("sp.sort_order")
     .execute();
 
-  // A store with no rows of its own takes every method the merchant turned on.
-  const codes = storeRows.length
-    ? storeRows
-        .filter((row) => row.is_enabled && row.merchantEnabled && (!row.channels || row.channels.includes(channel)))
-        .map((row) => row.code)
-    : (await merchantMethods.select("m.payment_method_code as code").orderBy("p.code").execute()).map((row) => row.code);
+  const channelOrder = await db
+    .selectFrom("store_channels as c")
+    .innerJoin("stores as s", "s.id", "c.store_id")
+    .select("c.payment_method_order")
+    .where("c.store_id", "=", storeId)
+    .where("s.merchant_id", "=", merchantId)
+    .where("c.channel", "=", channel)
+    .executeTakeFirst();
 
-  const active = new Set(
-    (await merchantMethods.select("m.payment_method_code as code").execute()).map((row) => row.code),
-  );
-  return codes
-    .filter((code) => active.has(code))
+  // A store with no rows of its own takes every method the merchant turned on.
+  return offeredMethodCodes({
+    storeRows: storeRows.map((row) => ({ code: row.code, isEnabled: row.is_enabled, channels: row.channels })),
+    merchantCodes,
+    channel,
+    order: channelOrder?.payment_method_order,
+  })
     .map((code) => {
       const row = storeRows.find((r) => r.code === code);
       return { code, range: { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) } };
@@ -304,6 +369,8 @@ export async function loadMenuSnapshot(
   storeId: string,
   channel: GuestChannel,
   now: Date = new Date(),
+  /** The merchant's live promos, loaded once per page; without them no dish shows a promo. */
+  promotions: LivePromotions | null = null,
 ): Promise<MenuSnapshot> {
   const [settings, store, schedules, featured, pairings] = await Promise.all([
     db.selectFrom("effective_store_settings").select("sold_out_display").where("store_id", "=", storeId).executeTakeFirst(),
@@ -346,6 +413,8 @@ export async function loadMenuSnapshot(
     .where("d.deleted_at", "is", null)
     .where("d.is_active", "=", true)
     .where("d.kind", "=", "item")
+    // Sold only at the till, where a cashier types its price; placement refuses it too (place.ts).
+    .where("d.is_open_price", "=", false)
     .orderBy("c.sort_order")
     .orderBy("c.name")
     .orderBy("c.id")
@@ -436,6 +505,17 @@ export async function loadMenuSnapshot(
     groupsByDish.set(group.parent_dish_id, list);
   }
   const photoByDish = new Map(photos.map((photo) => [photo.dish_id, photo]));
+  // Every category a dish is in, as checkout matches promo targets, not only the one it is shown under.
+  const categoriesOf = new Map<string, string[]>();
+  for (const row of dishRows) categoriesOf.set(row.id, [...(categoriesOf.get(row.id) ?? []), row.categoryId]);
+  const badges = promotions
+    ? dishBadges(
+        promotions.rules,
+        dishes.map((row) => ({ id: row.id, categoryIds: categoriesOf.get(row.id) ?? [], price: Number(row.price ?? row.base_price) })),
+        { storeId, channel, clock },
+        promotions.usage,
+      )
+    : new Map();
 
   const categories: MenuCategory[] = [];
   const menuItems: MenuItem[] = [];
@@ -470,6 +550,7 @@ export async function loadMenuSnapshot(
       animationVariant: variants[index % variants.length],
       available,
       modifierGroups,
+      promo: badges.has(row.id) ? { name: badges.get(row.id)!.name, priceRupiah: badges.get(row.id)!.price } : undefined,
       tagIds: labels.byDish.get(row.id) ?? [],
     });
   }
@@ -530,16 +611,21 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
 
   const now = new Date();
   // The merchant's own gateway account (ADR-034); without one, checkout for pay-first channels is the demo.
-  const [gateway, payFirst] = await Promise.all([getPublicGateway(db, merchant.id), payFirstRule(db, merchant.id)]);
+  const [gateway, payFirst, promotions] = await Promise.all([
+    getPublicGateway(db, merchant.id),
+    payFirstRule(db, merchant.id),
+    loadLivePromotions(db, merchant.id),
+  ]);
   const [menuList, payment, storeState, brand, store, channelRows] = await Promise.all([
-    Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now))),
+    Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the page runs the demo checkout, which never places an order.
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
     storeOrderingState(db, entry.storeId, now),
-    getBrand(db, merchant.id),
+    // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
+    getStoreBrand(db, merchant.id, request.kind === "none" && entry.canSwitchStore ? null : entry.storeId),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
-    db.selectFrom("store_channels").select(["channel", "payment_timing"]).where("store_id", "=", entry.storeId).execute(),
+    db.selectFrom("store_channels").select(["channel", "payment_timing", "form_template_id"]).where("store_id", "=", entry.storeId).execute(),
   ]);
   const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
@@ -555,15 +641,22 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
+  // The questions checkout asks on each mode: the order mode's form, else the channel's own (ADR-038).
+  const forms: Partial<Record<ServiceMode, FormField[]>> = {};
+  for (const channel of entry.channels) {
+    const templateId = entry.mode?.formTemplateId ?? channelRows.find((row) => row.channel === channel)?.form_template_id;
+    if (!templateId) continue;
+    try {
+      const fields = await loadFormFields(db, merchant.id, templateId);
+      if (fields?.length) forms[serviceModeOf[channel]] = fields;
+    } catch (error) {
+      if (!(error instanceof BrokenFormError)) throw error;
+      // The menu still opens; placing the order is refused with form_unavailable (fail closed).
+      console.error(`order page: ${error.message}`);
+    }
+  }
   const baseTheme = readTheme(merchant.extra);
-  // A merchant without a saved brand keeps the colours it set earlier in settings.
-  const palette = brand?.stored
-    ? brand.palette
-    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
-  // Guest buttons put white text on the primary, so they get the shade that reads at AA.
-  const theme = brand?.stored
-    ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
-    : baseTheme;
+  const { palette, theme } = guestColors(brand, baseTheme);
   const name = brand?.name ?? merchant.name;
 
   return {
@@ -581,6 +674,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // Without a gateway account, online payment runs the demo; counter and bill orders are real either way.
       preview: !gateway,
       guestPayment,
+      forms,
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       brand: brand
@@ -602,9 +696,16 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     },
     menu,
     menus,
-    entry: { storeId: entry.storeId, storeCode: entry.storeCode, table: entry.table, canSwitchStore: entry.canSwitchStore },
+    entry: {
+      storeId: entry.storeId,
+      storeCode: entry.storeCode,
+      table: entry.table,
+      canSwitchStore: entry.canSwitchStore,
+      ...(entry.mode ? { modeName: entry.mode.name } : {}),
+    },
     ordering,
     needsStoreChoice: request.kind === "none" && entry.canSwitchStore,
+    look: { brand, baseTheme },
     staleChoice: entry.staleChoice === true,
   };
 }

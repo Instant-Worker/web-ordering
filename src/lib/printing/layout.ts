@@ -1,4 +1,5 @@
 import type {
+  AvailabilityNoticeDocument,
   BillDocument,
   DocumentCharge,
   DocumentPayment,
@@ -10,6 +11,7 @@ import type {
   ReceiptItem,
   ShiftReportDocument,
   StoreHeader,
+  TableCheckerDocument,
   TableQrDocument,
   VoidTicketDocument,
 } from "./documents";
@@ -227,7 +229,7 @@ function payments(sheet: Sheet, list: readonly DocumentPayment[]) {
 /** The values of the template variables for one receipt (template.ts lists them). */
 export function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record<string, string> {
   const placed = formatDateTime(doc.placedAt, opts.timeZone);
-  const channel = CHANNELS[doc.channel] ?? doc.channel;
+  const channel = doc.modeName || (CHANNELS[doc.channel] ?? doc.channel);
   const itemCount = doc.items.reduce((sum, item) => sum + item.qty, 0);
   return {
     merchant_name: doc.merchantName,
@@ -268,8 +270,14 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
   const values = receiptValues(doc, opts);
   const hasPayments = blocks.some((b) => b.type === "payments");
   const markAt = blocks.findIndex((b) => b.type === "divider" || b.type === "row" || b.type === "items");
+  // The guest's answers (room, bed) go with the order details: before the divider that opens the item
+  // list, or before the list itself. Every template has an item list.
+  const itemsAt = blocks.findIndex((b) => b.type === "items");
+  const dividerBefore = blocks.slice(0, Math.max(itemsAt, 0)).map((b) => b.type).lastIndexOf("divider");
+  const answersAt = dividerBefore >= 0 ? dividerBefore : itemsAt;
   blocks.forEach((block, index) => {
     if (index === Math.max(markAt, 0)) reprintMark(sheet, doc.reprint);
+    if (index === answersAt) for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`);
     switch (block.type) {
       case "image": {
         const raster = scaleRaster(block.raster, Math.min(dotsFor(opts.paperWidthMm), 384) * IMAGE_WIDTH[block.width]);
@@ -332,12 +340,14 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
   reprintMark(sheet, doc.reprint);
   sheet.text(doc.queueNumber ?? doc.orderNo, { align: "center", bold: true, size: "large" });
   if (doc.queueNumber) sheet.text(doc.orderNo, { align: "center" });
-  sheet.text(doc.tableCode ? `MEJA ${doc.tableCode}` : (CHANNELS[doc.channel] ?? doc.channel).toUpperCase(), {
+  sheet.text(doc.tableCode ? `MEJA ${doc.tableCode}` : (doc.modeName || (CHANNELS[doc.channel] ?? doc.channel)).toUpperCase(), {
     align: "center",
     bold: true,
     size: "tall",
   });
   if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
+  // Where the order goes (room, bed): bold, so the runner reads it at a glance.
+  for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`, { align: "center", bold: true });
   sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });
   sheet.rule("=");
   kitchenItems(sheet, doc.items, 0, "tall");
@@ -358,6 +368,34 @@ function voidTicket(sheet: Sheet, doc: VoidTicketDocument) {
   sheet.rule();
   sheet.text(`Alasan: ${doc.reason}`);
   sheet.text(`Oleh: ${doc.voidedBy}`);
+  sheet.cut();
+}
+
+function tableChecker(sheet: Sheet, doc: TableCheckerDocument, opts: LayoutOptions) {
+  sheet.text("TABLE CHECKER", { align: "center", bold: true });
+  reprintMark(sheet, doc.reprint);
+  sheet.text(`MEJA ${doc.tableCode}`, { align: "center", bold: true, size: "large" });
+  sheet.text(doc.queueNumber ? `${doc.queueNumber} · ${doc.orderNo}` : doc.orderNo, { align: "center" });
+  if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
+  sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });
+  sheet.rule("=");
+  kitchenItems(sheet, doc.items, 0, "normal");
+  if (doc.orderNote) {
+    sheet.rule();
+    sheet.text(`Catatan: ${doc.orderNote}`);
+  }
+  sheet.rule("=");
+  sheet.cut();
+}
+
+function availabilityNotice(sheet: Sheet, doc: AvailabilityNoticeDocument, opts: LayoutOptions) {
+  sheet.text(doc.available ? "TERSEDIA LAGI" : "HABIS", { align: "center", bold: true, size: "large" });
+  sheet.rule("=");
+  sheet.text(doc.dishName, { bold: true, size: "tall" });
+  if (doc.channels) sheet.text(`Channel: ${doc.channels.map((c) => CHANNELS[c] ?? c).join(", ")}`);
+  sheet.text(doc.storeName);
+  sheet.text(formatDateTime(doc.changedAt, opts.timeZone));
+  sheet.text(`Oleh: ${doc.changedBy ?? "staf"} (${doc.via === "counter" ? "Counter" : "Studio"})`);
   sheet.cut();
 }
 
@@ -421,14 +459,16 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
   sheet.row("Kas seharusnya", formatRupiah(s.expectedCash), { bold: true });
   if (s.countedCash !== null) sheet.row("Kas dihitung", formatRupiah(s.countedCash), { bold: true });
   if (s.cashDifference !== null) sheet.row("Selisih", formatRupiah(s.cashDifference), { bold: true });
-  sheet.rule();
-  sheet.row("Pesanan", String(s.orderCount));
-  if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
-  sheet.row("Penjualan", formatRupiah(s.salesTotal));
-  if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
-  if (s.payments.length) {
+  if (doc.salesInfo !== false) {
     sheet.rule();
-    for (const p of s.payments) sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+    sheet.row("Pesanan", String(s.orderCount));
+    if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
+    sheet.row("Penjualan", formatRupiah(s.salesTotal));
+    if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
+    if (s.payments.length) {
+      sheet.rule();
+      for (const p of s.payments) sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+    }
   }
   sheet.cut();
 }
@@ -453,6 +493,12 @@ export function layoutDocument(doc: PrintDocument, opts: LayoutOptions): Block[]
       break;
     case "shift_report":
       shiftReport(sheet, doc, opts);
+      break;
+    case "table_checker":
+      tableChecker(sheet, doc, opts);
+      break;
+    case "availability_notice":
+      availabilityNotice(sheet, doc, opts);
       break;
   }
   return sheet.blocks;

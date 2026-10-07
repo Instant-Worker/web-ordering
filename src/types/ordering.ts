@@ -1,4 +1,5 @@
 import type { TagColor } from "@/lib/menu/tag-palette";
+import type { FormField } from "@/lib/ordering/forms";
 
 export type ServiceMode = "DINE_IN" | "TAKEAWAY";
 
@@ -53,6 +54,8 @@ export interface TenantConfig {
    * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
    */
   guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
+  /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
+  forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
    * The merchant's payment gateway for orders paid online first (ADR-034): only what a browser may
    * know. Absent when no account is connected, and online checkout then runs the demo.
@@ -69,6 +72,8 @@ export interface OrderEntry {
   table: { id: string; code: string; area: string | null } | null;
   /** The merchant's own link at a merchant with several stores, so the guest may pick another store. */
   canSwitchStore?: boolean;
+  /** The store's order mode the link opened, such as "Room Service"; it orders on its base channel. */
+  modeName?: string;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */
@@ -125,6 +130,11 @@ export interface MenuItem {
   available: boolean;
   stockLabel?: string;
   modifierGroups: ModifierGroup[];
+  /**
+   * The promo running on this dish now, from Studio. `priceRupiah` is set only when the server will
+   * sell one portion at that price to any guest (no minimum, membership or per-guest limit).
+   */
+  promo?: { name: string; priceRupiah: number | null };
   /** The merchant's labels on this dish (ids in `MenuSnapshot.tags`), at most 3. Absent on the fixture menu. */
   tagIds?: string[];
 }
@@ -216,12 +226,18 @@ export interface PlacedOrder {
   status: string;
   paymentStatus: string;
   subtotal: number;
+  /** Everything taken off: promos (ADR-044), a member's voucher (ADR-035) and cashier discounts. */
+  discountTotal: number;
+  /** Each discount on the order, summed over its lines; `code` is the voucher code, null for a promo. */
+  discounts: { name: string; code: string | null; amount: number }[];
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   items: PlacedOrderItem[];
   placedAt: string;
+  /** When a scheduled takeaway order is picked up, with the store's zone to show it in; null = as soon as ready. */
+  pickup: { at: string; timeZone: string } | null;
   /** The newest online payment of an order paid online first; null for counter and open-bill orders. */
   payment: OrderPayment | null;
 }
@@ -240,6 +256,15 @@ export interface PlacedOrderItem {
   en?: { name: string; options: string[] } | null;
 }
 
+/** One pickup slot the server offers for a scheduled takeaway order (ADR-043). */
+export interface PickupSlot {
+  /** The instant, ISO; sent back as `scheduledFor`. */
+  at: string;
+  /** The store's local date and time. */
+  date: string;
+  time: string;
+}
+
 /** An online payment as the guest's browser sees it: enough to open the payment page, nothing secret. */
 export interface OrderPayment {
   paymentId: string;
@@ -253,9 +278,32 @@ export interface OrderPayment {
 /** The server's price for the cart, shown at checkout before the order is sent. */
 export interface OrderQuote {
   subtotal: number;
+  /** Promos the server applies to this cart now (ADR-044); the voucher is in `discount`, not here. */
+  discounts: { name: string; amount: number }[];
+  /** Everything taken off: the promos and the voucher. */
+  discountTotal: number;
+  /** Member-only promos this cart would get: checked against the phone when the order is sent, not in the total. */
+  memberPromotions: string[];
+  /** The member's voucher, priced by the server; null without one. It takes the bill promo's place (ADR-044). */
+  discount?: { code: string; name: string; amount: number } | null;
+  /** Why the voucher asked for does not apply; the quote is then without it. */
+  voucherError?: { code: string; message: string } | null;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;
   payment: "counter" | "bill" | "online";
   minOrderAmount: number;
+  /** Pickup slots when the store takes scheduled takeaway orders; null otherwise. */
+  preorder: { timeZone: string; slots: PickupSlot[] } | null;
+}
+
+/**
+ * A promo banner running at the guest's store now (ADR-039). The server sends only banners inside
+ * their schedule; the link is a dish or category id from the same menu, or null.
+ */
+export interface GuestBanner {
+  id: string;
+  name: string;
+  imageUrl: string;
+  link: { kind: "dish" | "category"; id: string } | null;
 }
