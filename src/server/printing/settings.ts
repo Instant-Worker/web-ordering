@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 /*
  * What Servana Counter prints, as set in Servana Studio (#122): a merchant default with a store
  * override, like the other ordering settings in src/server/settings/fields.ts. Coalesced here rather
- * than in effective_store_settings, so the view does not have to change.
+ * than in effective_store_settings, which takes no new columns (ADR-050).
  */
 
 export interface PrintSettings {
