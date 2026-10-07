@@ -111,6 +111,30 @@ describe("setting fields", () => {
     expect(crossCheck({ ...base, receipt_channel: "email", require_email: true })).toBeNull();
   });
 
+  it("names the setting a database check refused only when the constraint is that setting's own", () => {
+    const refused = (table: "merchant_settings" | "store_settings", constraint: string) => {
+      try {
+        config.friendlySettingsError(table)({ code: "23514", constraint });
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    expect(refused("merchant_settings", "merchant_settings_back_url_check")).toBe(
+      `${field("back_url").label}: nilai ini tidak bisa disimpan. Periksa lagi isinya.`,
+    );
+    expect(refused("store_settings", "store_settings_guest_landing_check")).toBe(
+      `${field("guest_landing").label}: nilai ini tidak bisa disimpan. Periksa lagi isinya.`,
+    );
+    // A name that only contains a key, or belongs to the other table, does not borrow that key's label.
+    const generic = "Ada pengaturan yang tidak bisa disimpan. Periksa lagi isinya.";
+    expect(refused("store_settings", "store_settings_old_back_url_check")).toBe(generic);
+    expect(refused("store_settings", "store_settings_max_orders_per_slot_min_check")).toBe(generic);
+    expect(refused("store_settings", "merchant_settings_back_url_check")).toBe(generic);
+    // Anything other than a check violation is not the guest's fault and is not reworded.
+    const other = Object.assign(new Error("boom"), { code: "23505", constraint: "merchant_settings_back_url_check" });
+    expect(() => config.friendlySettingsError("merchant_settings")(other)).toThrow(other);
+  });
+
   it("lets a store override only store settings", () => {
     const merged = mergeSettings(base, { payment_timeout_min: 30, max_modifier_depth: 1 } as never);
     expect(merged.payment_timeout_min).toBe(30);
