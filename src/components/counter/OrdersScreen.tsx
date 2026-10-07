@@ -10,7 +10,7 @@ import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
-import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, rupiah, timeOf } from "./format";
+import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, pickupOf, rupiah, timeOf } from "./format";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
 
@@ -27,6 +27,8 @@ interface OrderRow {
   customerName: string | null;
   grandTotal: number;
   placedAt: string | null;
+  /** Pickup time of a scheduled takeaway order (ADR-043). */
+  scheduledAt: string | null;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -61,6 +63,11 @@ export function StatusTag({ map, value }: { map: Record<string, { label: string;
   return <span className={`c-status${entry.tone ? ` c-status-${entry.tone}` : ""}`}>{entry.label}</span>;
 }
 
+/** Today's date at the store, to say "hari ini" or "besok" next to a pickup time. */
+function snapshotToday(timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
 /** Orders and the floor in one tab: the list of orders, or the tables with their open bills. */
 export function OrdersScreen() {
   const { snapshot } = useCounter();
@@ -87,7 +94,7 @@ export function OrdersScreen() {
 
 function OrderList() {
   const { snapshot } = useCounter();
-  const [scope, setScope] = useState<"open" | "today">("open");
+  const [scope, setScope] = useState<"open" | "today" | "scheduled">("open");
   const { data: rows, reload } = useResource<OrderRow[]>(`orders?scope=${scope}`, { live: true });
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -103,6 +110,9 @@ function OrderList() {
           <button type="button" aria-pressed={scope === "today"} onClick={() => setScope("today")}>
             Hari ini
           </button>
+          <button type="button" aria-pressed={scope === "scheduled"} onClick={() => setScope("scheduled")}>
+            Terjadwal
+          </button>
         </div>
         <button type="button" className="c-icon-btn c-icon-btn-boxed" onClick={reload} aria-label="Muat ulang">
           <IconRefresh width={22} height={22} />
@@ -113,12 +123,21 @@ function OrderList() {
           <ServingLoader scene="bowl" label="Memuat pesanan…" />
         </div>
       ) : rows.length === 0 ? (
-        <p className="c-empty">{scope === "open" ? "Tidak ada pesanan yang belum selesai." : "Belum ada pesanan hari ini."}</p>
+        <p className="c-empty">
+          {scope === "open" ? "Tidak ada pesanan yang belum selesai." : scope === "scheduled" ? "Tidak ada pesanan terjadwal." : "Belum ada pesanan hari ini."}
+        </p>
       ) : (
         <ul className="c-rows">
           {rows.map((row, i) => (
             <li key={row.id} style={{ "--i": i } as React.CSSProperties}>
               <button type="button" className="c-row" onClick={() => setOpenId(row.id)}>
+                {row.scheduledAt ? (
+                  <span className="c-pickup">
+                    <small>Ambil</small>
+                    <strong>{timeOf(row.scheduledAt, tz)}</strong>
+                    <small>{pickupOf(row.scheduledAt, tz, snapshotToday(tz), true)}</small>
+                  </span>
+                ) : null}
                 <span className="c-row-main">
                   <strong>
                     {row.queueNumber ? `#${row.queueNumber}` : row.orderNo}
@@ -255,6 +274,16 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
             <span className="c-status">{CHANNEL_LABEL[order.channel]}</span>
             {order.table ? <span className="c-status">Meja {order.table.code}</span> : null}
           </div>
+          {order.scheduledAt ? (
+            <p className="c-pickup-banner">
+              <strong>Diambil {pickupOf(order.scheduledAt, snapshot?.store.timezone ?? "Asia/Jakarta", snapshotToday(snapshot?.store.timezone ?? "Asia/Jakarta"))}</strong>
+              <span>
+                {order.kitchenHeldUntil
+                  ? `Masuk dapur dan POS pukul ${timeOf(order.kitchenHeldUntil, snapshot?.store.timezone ?? "Asia/Jakarta")}.`
+                  : "Sudah dikirim ke dapur."}
+              </span>
+            </p>
+          ) : null}
           {order.tableSessionId && order.outstanding > 0 ? <p className="c-muted">Pesanan ini masuk bill meja. Bayar lewat menu Meja.</p> : null}
           <ul className="c-rows">
             {order.items.map((item) => (

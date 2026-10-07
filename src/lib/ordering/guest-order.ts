@@ -67,6 +67,8 @@ export function sendOrder(
     expectedGrandTotal: number;
     /** Only for an order paid online first. */
     paymentChannel?: PaymentChannel;
+    /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
+    scheduledFor?: string;
     voucherCode?: string | null;
   },
 ) {
@@ -81,6 +83,7 @@ export function sendOrder(
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
+      scheduledFor: input.scheduledFor,
     },
     (json) => json.order as PlacedOrder,
   );

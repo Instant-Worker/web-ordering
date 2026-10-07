@@ -217,8 +217,19 @@ export interface PlacedOrder {
   charges: { name: string; amount: number; isInclusive: boolean }[];
   items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
   placedAt: string;
+  /** When a scheduled takeaway order is picked up, with the store's zone to show it in; null = as soon as ready. */
+  pickup: { at: string; timeZone: string } | null;
   /** The newest online payment of an order paid online first; null for counter and open-bill orders. */
   payment: OrderPayment | null;
+}
+
+/** One pickup slot the server offers for a scheduled takeaway order (ADR-043). */
+export interface PickupSlot {
+  /** The instant, ISO; sent back as `scheduledFor`. */
+  at: string;
+  /** The store's local date and time. */
+  date: string;
+  time: string;
 }
 
 /** An online payment as the guest's browser sees it: enough to open the payment page, nothing secret. */
@@ -243,6 +254,8 @@ export interface OrderQuote {
   grandTotal: number;
   payment: "counter" | "bill" | "online";
   minOrderAmount: number;
+  /** Pickup slots when the store takes scheduled takeaway orders; null otherwise. */
+  preorder: { timeZone: string; slots: PickupSlot[] } | null;
 }
 
 /**
