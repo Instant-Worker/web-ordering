@@ -5492,3 +5492,79 @@ fieldset.studio-dish-tags {
     align-items: center;
   }
 }
+
+/* ---------------------------------------------------------------- dish on Servana Counter */
+
+.studio-counter-color {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-counter-color legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.studio-counter-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.studio-counter-color-row .studio-color-field {
+  flex: 1 1 240px;
+}
+
+.studio-counter-color .studio-color-field label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.studio-counter-color .studio-color-field small {
+  color: var(--studio-muted);
+  font-weight: 400;
+}
+
+.studio-counter-color .studio-notice {
+  margin: 0;
+}
+
+/* The dish's tile as Servana Counter draws it (src/app/counter/counter.css, .c-dish). */
+.studio-counter-tile {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  width: 156px;
+  min-height: 150px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--studio-surface);
+  box-shadow: inset 0 0 0 1px var(--studio-border), var(--studio-shadow-sm);
+  transition: background var(--studio-medium) var(--studio-ease), color var(--studio-medium) var(--studio-ease);
+}
+
+.studio-counter-tile-initial {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.studio-counter-tile strong {
+  padding: 10px 12px 2px;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.studio-counter-tile > span:last-child {
+  padding: 0 12px 12px;
+  font-size: 14px;
+  font-weight: 600;
+}

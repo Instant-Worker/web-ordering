@@ -24,6 +24,10 @@ export interface CatalogDish {
   channelPrices: Map<string, { price: number | null; isAvailable: boolean }>;
   categoryIds: string[];
   imageUrl: string | null;
+  /** Sold only on Counter, at a price the cashier types within this range; null for a fixed price. */
+  openPrice: { min: number; max: number } | null;
+  /** Button colour on Counter (#rrggbb), or null for the default. */
+  buttonColor: string | null;
 }
 
 export interface CatalogGroup {
@@ -61,7 +65,21 @@ export async function loadCatalog(db: Kysely<DB>, merchantId: string, storeId: s
   const [dishRows, priceRows, stockRows, categoryRows, groupRows, optionRows, overrideRows, imageRows] = await Promise.all([
     db
       .selectFrom("dishes")
-      .select(["id", "name", "kind", "sku", "plu", "base_price", "tax_category_id", "is_active", "track_stock"])
+      .select([
+        "id",
+        "name",
+        "kind",
+        "sku",
+        "plu",
+        "base_price",
+        "tax_category_id",
+        "is_active",
+        "track_stock",
+        "is_open_price",
+        "open_price_min",
+        "open_price_max",
+        "counter_color",
+      ])
       .where("merchant_id", "=", merchantId)
       .where("deleted_at", "is", null)
       .execute(),
@@ -136,6 +154,8 @@ export async function loadCatalog(db: Kysely<DB>, merchantId: string, storeId: s
       channelPrices: new Map(),
       categoryIds: [],
       imageUrl: null,
+      openPrice: row.is_open_price ? { min: Number(row.open_price_min), max: Number(row.open_price_max) } : null,
+      buttonColor: row.counter_color,
     });
   }
   for (const row of priceRows) {
