@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
@@ -22,6 +22,7 @@ import {
   isPausedNow,
   type ChannelConfig,
 } from "@/server/stores/config";
+import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
 import { countStoreHardware } from "@/server/stores/devices";
 import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
@@ -86,6 +87,68 @@ const CLOSED_REASON: Record<string, string> = {
   paused: "Pesanan dijeda",
 };
 
+/** Scheduled pickup on the takeaway card (ADR-043). A checkbox, not a switch: the card's switch dims the whole card. */
+function PreorderFields({ preorder, canWrite }: { preorder: NonNullable<ChannelConfig["preorder"]>; canWrite: boolean }) {
+  return (
+    <fieldset className="studio-preorder">
+      <legend>Pesan untuk nanti</legend>
+      <label className="admin-check">
+        <input type="checkbox" name="preorderEnabled" defaultChecked={preorder.enabled} disabled={!canWrite} aria-describedby="preorder-help" />
+        <span>Tamu bisa memilih jam ambil</span>
+      </label>
+      <small id="preorder-help" className="admin-muted">
+        Slot mengikuti jam buka dan tanggal tutup toko. Tiket dapur dan POS dikirim menjelang jam ambil.
+      </small>
+      <div className="studio-preorder-grid">
+        <ActionField
+          name="preorderMaxDays"
+          label="Maksimal hari ke depan"
+          hint={`0 sampai ${PREORDER_MAX_DAYS} hari; 0 = hari ini saja`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_MAX_DAYS}
+          defaultValue={preorder.maxDaysAhead}
+          disabled={!canWrite}
+        />
+        <ActionField
+          name="preorderLead"
+          label="Waktu siap minimal (menit)"
+          hint={`0 sampai ${PREORDER_LEAD_MAX} menit`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_LEAD_MAX}
+          defaultValue={preorder.leadMinutes}
+          disabled={!canWrite}
+        />
+        <ActionField
+          name="preorderKitchen"
+          label="Kirim ke dapur (menit sebelum ambil)"
+          hint={`0 sampai ${PREORDER_KITCHEN_MAX} menit`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={PREORDER_KITCHEN_MAX}
+          defaultValue={preorder.kitchenMinutes}
+          disabled={!canWrite}
+        />
+      </div>
+      <div className="studio-preorder-slot" role="radiogroup" aria-label="Jarak slot">
+        <span aria-hidden="true">Jarak slot</span>
+        <div className="studio-segments">
+          {PREORDER_SLOT_MINUTES.map((minutes) => (
+            <label key={minutes}>
+              <input type="radio" name="preorderSlot" value={minutes} defaultChecked={preorder.slotMinutes === minutes} disabled={!canWrite} />
+              <span>{minutes} menit</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
 function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeId: string; config: ChannelConfig; canWrite: boolean }) {
   const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
   const timings = config.channel === "dine_in" ? ["pay_per_order", "pay_at_counter", "open_bill"] : ["pay_per_order", "pay_at_counter"];
@@ -146,6 +209,7 @@ function ChannelCard({ slug, storeId, config, canWrite }: { slug: string; storeI
           />
           {config.minOrderAmount > 0 && <small className="admin-muted">Sekarang {formatIdr(config.minOrderAmount)}</small>}
         </label>
+        {config.preorder && <PreorderFields preorder={config.preorder} canWrite={canWrite} />}
       </div>
       {canWrite && (
         <div className="studio-form-actions">

@@ -88,9 +88,13 @@ export async function findPosIntegration(db: Kysely<DB>, merchantId: string, sto
 export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise<string | null> {
   const order = await db
     .selectFrom("orders")
-    .select(["id", "merchant_id", "store_id", "payment_status", "status"])
+    .select(["id", "merchant_id", "store_id", "payment_status", "status", "kitchen_release_at"])
     .where("id", "=", orderId)
     .executeTakeFirstOrThrow();
+  // A scheduled order goes to the POS with its kitchen ticket, shortly before pickup (ADR-043): its job
+  // is queued now, due then. Payment finality is unchanged: an unpaid paid-first order is refused above.
+  // A release time already past is simply due at once.
+  const runAt = order.kitchen_release_at ?? sql<Date>`now()`;
   // The job checks the order again (status and payment) just before it sends (runOrderPushJob).
   if (!PUSHABLE_PAYMENT.includes(order.payment_status)) {
     throw new PosError(`order ${orderId} is ${order.payment_status}; it goes to the POS after payment`, false);
@@ -146,7 +150,7 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
     try {
       const revived = await db
         .updateTable("integration_jobs")
-        .set({ status: "queued", attempts: 0, next_run_at: sql<Date>`now()`, last_error: null, lease_expires_at: null })
+        .set({ status: "queued", attempts: 0, next_run_at: runAt, last_error: null, lease_expires_at: null })
         .where("id", "=", blocked.id)
         .where("status", "=", "dead")
         .returning("id")
@@ -164,7 +168,7 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
   // one and this returns the winner.
   const job = await db
     .insertInto("integration_jobs")
-    .values({ integration_id: integration.id, entity_type: "order", entity_id: orderId, action: PUSH_ORDER })
+    .values({ integration_id: integration.id, entity_type: "order", entity_id: orderId, action: PUSH_ORDER, next_run_at: runAt })
     .onConflict((oc) => oc.doNothing())
     .returning("id")
     .executeTakeFirst();
