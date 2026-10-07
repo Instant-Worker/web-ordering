@@ -460,6 +460,25 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     }
   });
 
+  it("shows payment methods in the order Studio set for the channel (#122)", async () => {
+    const page = (channel: "takeaway" | "dine_in") =>
+      channel === "takeaway"
+        ? loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" })
+        : loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const before = { takeaway: (await page("takeaway"))!.tenant.paymentChannels, dineIn: (await page("dine_in"))!.tenant.paymentChannels };
+    expect(before.takeaway.indexOf("QRIS")).toBeLessThan(before.takeaway.indexOf("VIRTUAL_ACCOUNT"));
+    await db.updateTable("store_channels").set({ payment_method_order: ["va_bni", "qris"] }).where("store_id", "=", storeId).where("channel", "=", "takeaway").execute();
+    try {
+      const after = (await page("takeaway"))!.tenant.paymentChannels;
+      expect(after.slice(0, 2)).toEqual(["VIRTUAL_ACCOUNT", "QRIS"]);
+      expect([...after].sort()).toEqual([...before.takeaway].sort());
+      // The other channel keeps its own order.
+      expect((await page("dine_in"))!.tenant.paymentChannels).toEqual(before.dineIn);
+    } finally {
+      await db.updateTable("store_channels").set({ payment_method_order: null }).where("store_id", "=", storeId).execute();
+    }
+  });
+
   it("keeps each bank's own amount range, so a total between two banks' ranges is not offered", async () => {
     const id = async (code: string) =>
       (await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", merchantId).where("payment_method_code", "=", code).executeTakeFirstOrThrow()).id;

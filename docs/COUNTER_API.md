@@ -64,7 +64,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST shifts` | `shift.open` | `{ id, openingCash, note? }` | `shift.manage` |
 | `POST shifts/:id/close` | `shift.close` | `{ countedCash, note?, print? }` | `shift.manage` |
 | `POST cash-movements` | `cash_movement.create` | `{ id, type: cash_in\|cash_out, amount, reason, shiftId? }` | `shift.manage` |
-| `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts) |
+| `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts, + `order.open_price` with an open-price dish) |
 | `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason }` (top-level items) | `order.void` |
 | `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name? }` | `order.discount` |
 | `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount` |
@@ -80,12 +80,12 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST stock/movements` | `stock.movement` | `{ id, dishId, type: stock_in\|stock_out\|waste\|adjustment, qty, reason?, unitCost? }` | `stock.manage` |
 | `POST stock/counts` | `stock.count` | `{ id, dishId, countedQty, reason? }` | `stock.manage` |
 | `PATCH stock/:dishId` | `stock.settings` | `{ lowStockAt?, autoSoldOut? }` | `stock.manage` |
-| `POST print-jobs` | `print.document` | `{ kind: receipt\|bill\|table_qr\|shift_report, orderId?, tableSessionId?, tableId?, shiftId?, printerId?, reprint? }` | `table.manage` for `table_qr` |
+| `POST print-jobs` | `print.document` | `{ kind: receipt\|bill\|table_qr\|shift_report\|table_checker, orderId?, tableSessionId?, tableId?, shiftId?, printerId?, reprint? }` | `table.manage` for `table_qr` |
 | `POST print-jobs/:id/claim` | `print.claim` | none | |
 | `PATCH print-jobs/:id` | `print.status` | `{ attempt, outcome: printed\|failed\|uncertain, errorCode?, error? }` | |
 | `POST print-jobs/:id/resolve` | `print.resolve` | `{ outcome: printed\|reprint\|cancel\|move, printerId? }` | |
 | `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |
-| `POST dishes/:id/availability` | `dish.availability` | `{ isAvailable, channels? }` | `menu.availability` |
+| `POST dishes/:id/availability` | `dish.availability` | `{ isAvailable, channels? }`; answers `printJobs` (see Printing) | `menu.availability` |
 | `PUT printers/:id` | `printer.save` | `{ name, role: receipt\|kitchen\|receipt_kitchen\|label, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
 | `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }`, on `kitchen` and `receipt_kitchen` printers | `store.write` |
 | `POST day-closings` | `day.close` | `{ businessDate?, note?, allowOpenShifts? }` | `report.close_day` |
@@ -120,6 +120,8 @@ Writes (each is a command; the command type is what a sync push uses):
 
 `customerPhone` is optional. It is stored in E.164 (`+6281234567890`), and CRM credits the order's points to the member with that number. A value that is not a phone number is `invalid_input`. An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device. `shiftId` is optional online; when sent it must be the shift open on the device (`shift_closed` otherwise).
 
+An open-price dish (the snapshot's dish has `openPrice: { min, max }`) needs `unitPrice` on its item: the whole-rupiah price the cashier typed for one unit. Online it must lie within the range (`unprocessable` otherwise, with `min`, `max` and `unitPrice` in `details`), and the cashier needs `order.open_price`. Offline (sync) the price must still be a whole rupiah and the cashier still needs the permission, but a price outside the range is kept as charged, because the sale already happened: the order item keeps the range (`openPrice` on the item, `outsideOpenPrice: true`), Counter's order screen marks the line for the manager, and a `settings_audit_log` row (`table_name` `orders`, `changed_via` `system`, `new_value.reason` `open_price_out_of_range`) lists the lines. That price is the line's price in the totals, on the receipt and in the POS order push. The ESB menu push does not carry the range: ESB's field for it is not known and the menu payload has no free-text field, so the dish goes with its base price (ASSUMPTION in `toEsbMenu`). A fixed-price dish ignores `unitPrice` online. Servana Order never shows or accepts an open-price dish. The snapshot's `buttonColor` is the dish's tile colour (`#rrggbb` or null); the app picks white or near-black text for it (`src/lib/counter/button-color.ts`).
+
 ### Payments and split bill
 
 A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) or an EDC card (`edc_debit`, `edc_credit`, `referenceNo` required). Several payments can go against one order or one table's bill until they add up to its total; an amount above what is left is refused. When the last one lands, the order (or every order on the bill) becomes `paid`, and an order whose items were all served becomes `completed`.
@@ -128,9 +130,14 @@ A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) o
 
 ADR-022 has the reasons, `src/lib/printing` the code the app uses, and `docs/COUNTER_PRINTING.md` how each printer SDK maps onto this contract.
 
-`printReceipt` on a payment, and `print` on a bill request or a shift close, add `{ printJob, printError }` to the answer. When the device has no printer for the document, the payment, bill or shift is still recorded: `printJob` is `null` and `printError` says why, so the app can tell the cashier and print later.
+`printReceipt` on a payment, and `print` on a bill request or a shift close, add `{ printJob, printError }` to the answer. When the device has no printer for the document, the payment, bill or shift is still recorded: `printJob` is `null` and `printError` says why, so the app can tell the cashier and print later. A store can turn off the receipt for takeaway in Studio (`store-config` → `printing.takeawayReceipt`); a takeaway payment then answers `printJob: null`, `printError: null` and `printSkipped: "takeaway_receipt_off"`. A receipt asked for through `POST print-jobs` still prints. With `printing.shiftSalesInfo` off, a shift report's document carries `salesInfo: false` and the layout prints the cash count without the sales section; with it on, the document has no `salesInfo` field, as before.
 
-`printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer, acceptUnconfirmed }, document }`. `acceptUnconfirmed` goes to the shell with the print request: on a plain ESC/POS printer that cannot confirm, a job whose bytes were all written counts as printed (ADR-027). The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, or shift report) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
+Two more papers are off unless Studio turns them on (#122):
+
+- `printing.tableChecker`: the first kitchen send of a table order also queues one `table_checker` job on the store's receipt printer (this device's own, else one no device holds, else any receipt printer). Its document has the table, order number, queue number, customer, time, order note and every line with its options, without prices. `print.kitchen` returns it among its `jobs`. Each order gets one; a reprint is `POST print-jobs` `{ kind: "table_checker", orderId, reprint: true }`, which refuses an order without a table (`unprocessable`, `reason: "no_table"`).
+- `printing.soldOutNotice`: `dish.availability` (and a save in Studio) queues an `availability_notice` job on every kitchen printer of the store, or on the receipt printer when it has none, and answers `printJobs` with them. The document is `{ available, dishName, storeName, channels, changedAt, changedBy, via }`: `available: false` prints HABIS, `true` prints TERSEDIA LAGI, `channels` is `null` when the change covers all the store's channels, `via` is `counter` or `studio`. Only channels whose availability really changed count, so marking a sold-out dish sold out again prints nothing, and an offline replay never prints. With no suitable printer, no job is queued.
+
+`printJobs` and `GET print-jobs` return `{ id, type, status, isReprint, attempts, errorCode, error, claimedByDevice, printer: { driver, connection, address, paperWidthMm, copies, deviceId, opensDrawer, acceptUnconfirmed }, document }`. `acceptUnconfirmed` goes to the shell with the print request: on a plain ESC/POS printer that cannot confirm, a job whose bytes were all written counts as printed (ADR-027). The app lays out `document` (a receipt, kitchen ticket, void ticket, bill, table QR with its Servana Order URL, shift report, Table Checker or sold-out notice) for the paper width and prints it through the Android shell. Bluetooth, USB and built-in printers belong to the device that drives them; LAN printers can be driven by any device of the store.
 
 A receipt's `document.template` carries the merchant's receipt design from Servana Studio (ADR-026), with its images as one-colour rasters, so the job prints the same on any device and on a reprint. The layout reads it with `resolvedBlocks` in `src/lib/printing/template.ts` and falls back to the default design when it is missing or does not check out.
 

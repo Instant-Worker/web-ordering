@@ -278,4 +278,76 @@ describe.skipIf(!testDatabaseUrl)("dish labels against PostgreSQL", () => {
     const otherMenu = await loadMenuSnapshot(db, other.merchantId, otherStore, "takeaway");
     expect(otherMenu.tags?.map((t) => t.name)).toEqual(["Kuah"]);
   });
+
+  describe("at the same time", () => {
+    // A second connection holds a lock so two changes interleave the same way on every run.
+    let gate: Client;
+    const blocked = async () =>
+      Number(
+        (
+          await gate.query<{ n: string }>(
+            // Row waits are on a transaction id, which pg_locks lists with no database, so match the backend's.
+            "SELECT count(*)::text AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND l.pid <> pg_backend_pid() AND a.datname = current_database()",
+          )
+        ).rows[0].n,
+      );
+    const parked = async (count: number, what: string) => {
+      for (let i = 0; i < 400; i++) {
+        if ((await blocked()) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error(`timed out waiting for ${what} to wait on a lock`);
+    };
+
+    beforeAll(async () => {
+      gate = new Client({ connectionString: testDatabaseUrl });
+      await gate.connect();
+    });
+
+    afterAll(async () => {
+      await gate?.query("ROLLBACK").catch(() => undefined);
+      await gate?.end();
+    });
+
+    it("numbers the first labels of a new merchant one after another", async () => {
+      const [fresh] = await db.insertInto("merchants").values({ name: "Kopi Baru", slug: "kopi-baru", status: "active" }).returning("id").execute();
+      await db.insertInto("merchant_settings").values({ merchant_id: fresh.id }).execute();
+      const actor = { merchantId: fresh.id, membershipId: null };
+
+      // Holding the audit log parks each create after it has picked its sort_order and inserted its label.
+      await gate.query("BEGIN");
+      await gate.query("LOCK TABLE settings_audit_log IN EXCLUSIVE MODE");
+      const first = tags.createTag(db, actor, { name: "Best Seller", nameEn: null, color: "red" });
+      await parked(1, "the first create");
+      const second = tags.createTag(db, actor, { name: "Pedas", nameEn: null, color: "orange" });
+      await parked(2, "the second create");
+      await gate.query("COMMIT");
+      await Promise.all([first, second]);
+
+      const rows = await db.selectFrom("menu_tags").select(["name", "sort_order"]).where("merchant_id", "=", fresh.id).orderBy("sort_order").execute();
+      expect(rows.map((row) => [row.name, row.sort_order])).toEqual([
+        ["Best Seller", 0],
+        ["Pedas", 1],
+      ]);
+    });
+
+    it("refuses a label deleted while a dish's labels are being saved", async () => {
+      const seasonal = await tags.createTag(db, owner, { name: "Musiman", nameEn: null, color: "blue" });
+
+      await gate.query("BEGIN");
+      await gate.query("DELETE FROM menu_tags WHERE merchant_id = $1 AND id = $2", [owner.merchantId, seasonal]);
+      const saving = tags.setDishTags(db, owner, dish["Iga Bakar"], [seasonal]);
+      const outcome = saving.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await parked(1, "the label save");
+      await gate.query("COMMIT");
+
+      const error = await outcome;
+      expect(error).toBeInstanceOf(tags.TagError);
+      expect((error as Error).message).toBe("Label tidak ditemukan. Muat ulang halaman.");
+      expect(await tags.getDishTagIds(db, owner.merchantId, dish["Iga Bakar"])).toEqual([]);
+    });
+  });
 });

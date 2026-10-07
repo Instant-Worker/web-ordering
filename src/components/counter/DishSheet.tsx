@@ -1,15 +1,17 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { defaultPicks, pickProblems, unitPrice, type MenuIndex, type OptionPick } from "@/lib/counter/cart";
+import { defaultPicks, openPriceProblem, pickProblems, unitPrice, type MenuIndex, type OptionPick } from "@/lib/counter/cart";
 import type { Channel, SnapshotGroup } from "@/lib/counter/types";
+import { formatRupiah } from "@/lib/printing/layout";
 import { Sheet } from "./Sheet";
-import { rupiah } from "./format";
+import { parseRupiah, rupiah } from "./format";
 
 /*
  * Customizing one dish before it goes into the cart. Groups follow the menu's rules: a group that takes
  * one option behaves like a radio set, one that takes several like checkboxes up to its maximum, and an
- * option with its own customizations opens them underneath. The server checks the same rules again.
+ * option with its own customizations opens them underneath. An open-price dish asks for its price first,
+ * within the range set in Studio. The server checks the same rules again.
  */
 
 export interface DishDraft {
@@ -17,6 +19,8 @@ export interface DishDraft {
   qty: number;
   note: string;
   picks: OptionPick[];
+  /** The price typed for one unit of an open-price dish. */
+  price?: number;
 }
 
 export function newDraft(index: MenuIndex, dishId: string): DishDraft {
@@ -39,15 +43,17 @@ export function DishSheet({
   onSave: (draft: DishDraft) => void;
 }) {
   const [draft, setDraft] = useState(initial);
+  const [typed, setTyped] = useState<number | null>(initial.price ?? null);
   const [tried, setTried] = useState(false);
   const dish = index.dishes.get(draft.dishId);
   const problems = useMemo(() => pickProblems(index, draft.dishId, draft.picks), [index, draft]);
-  const unit = unitPrice(index, draft.dishId, draft.picks, channel);
+  const unit = unitPrice(index, draft.dishId, draft.picks, channel, typed ?? undefined);
   if (!dish) return null;
+  const priceProblem = openPriceProblem(dish, typed);
 
   const save = () => {
-    if (problems.length) return setTried(true);
-    onSave(draft);
+    if (problems.length || priceProblem) return setTried(true);
+    onSave(dish.openPrice && typed !== null ? { ...draft, price: typed } : draft);
   };
 
   return (
@@ -65,20 +71,45 @@ export function DishSheet({
               +
             </button>
           </div>
-          <button type="button" className="c-btn c-btn-primary c-btn-xl" onClick={save} aria-describedby={problems.length && tried ? "dish-problems" : undefined}>
+          <button
+            type="button"
+            className="c-btn c-btn-primary c-btn-xl"
+            onClick={save}
+            aria-describedby={tried && (problems.length || priceProblem) ? "dish-problems" : undefined}
+          >
             {editing ? "Simpan" : "Tambah"} · {rupiah(unit * draft.qty)}
           </button>
         </>
       }
     >
-      {dish.groups.length === 0 ? <p className="c-muted">Tidak ada pilihan untuk menu ini.</p> : null}
+      {dish.openPrice ? (
+        <label className="c-field">
+          <span>Harga per porsi (Rp)</span>
+          <input
+            className="c-input c-input-big"
+            inputMode="numeric"
+            autoComplete="off"
+            value={typed === null ? "" : formatRupiah(typed)}
+            onChange={(e) => setTyped(e.target.value.replace(/\D/g, "") ? parseRupiah(e.target.value) : null)}
+            aria-describedby="dish-open-price-range"
+            aria-invalid={tried && priceProblem ? true : undefined}
+            data-autofocus
+          />
+          <small id="dish-open-price-range" className="c-muted">
+            Harga terbuka, antara {rupiah(dish.openPrice.min)} dan {rupiah(dish.openPrice.max)}.
+          </small>
+        </label>
+      ) : dish.groups.length === 0 ? (
+        <p className="c-muted">Tidak ada pilihan untuk menu ini.</p>
+      ) : null}
       <Groups index={index} channel={channel} groups={dish.groups} picks={draft.picks} showNeeds={tried} onChange={(picks) => setDraft({ ...draft, picks })} />
       <label className="c-field">
         <span>Catatan untuk dapur</span>
         <textarea className="c-input" rows={2} maxLength={200} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Contoh: tanpa es" />
       </label>
-      {tried && problems.length ? (
+      {tried && (problems.length || priceProblem) ? (
         <ul id="dish-problems" className="c-problems" role="alert">
+          {priceProblem ? <li>{priceProblem}</li> : null}
           {problems.map((p) => (
             <li key={p.groupId}>{p.message}</li>
           ))}

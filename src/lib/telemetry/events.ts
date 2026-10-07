@@ -143,7 +143,7 @@ export type EventCatalog = {
 export const STUDIO_ACTIONS = [
   // menu
   "category_created", "category_renamed", "category_deleted", "category_moved",
-  "dish_created", "dish_updated", "dish_deleted",
+  "dish_created", "dish_updated", "dish_deleted", "dish_counter_settings_saved",
   "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_moved",
   "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
   "suggested_group_added", "store_prices_saved",
@@ -164,7 +164,7 @@ export const STUDIO_ACTIONS = [
   "printer_saved", "printer_removed", "printer_routes_saved",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
-  "merchant_payment_methods_saved", "store_payment_methods_saved", "payment_gateway_saved", "payment_refund_marked",
+  "merchant_payment_methods_saved", "store_payment_methods_saved", "store_payment_order_saved", "payment_gateway_saved", "payment_refund_marked",
   // brand
   "brand_saved", "brand_image_saved", "store_cover_saved", "brand_created", "brand_deleted", "store_brands_saved",
   "receipt_template_saved", "receipt_image_uploaded",

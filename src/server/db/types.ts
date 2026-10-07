@@ -722,14 +722,18 @@ export interface DiningTables {
 
 export interface Dishes {
   base_price: Generated<Int8>;
+  counter_color: string | null;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   description: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  is_open_price: Generated<boolean>;
   kind: Generated<string>;
   merchant_id: string;
   name: string;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   plu: string | null;
   sku: string | null;
   tax_category_id: string | null;
@@ -1044,6 +1048,10 @@ export interface MerchantSettings {
   notify_sound: Generated<boolean>;
   order_number_mode: Generated<string>;
   payment_timeout_min: Generated<number>;
+  print_shift_sales: Generated<boolean>;
+  print_sold_out: Generated<boolean>;
+  print_table_checker: Generated<boolean>;
+  print_takeaway_receipt: Generated<boolean>;
   queue_prefix: Generated<string>;
   queue_reset: Generated<string>;
   queue_start: Generated<number>;
@@ -1148,6 +1156,8 @@ export interface OrderItems {
   line_total: Int8;
   name_snapshot: string;
   note: string | null;
+  open_price_max: Int8 | null;
+  open_price_min: Int8 | null;
   order_id: string;
   parent_order_item_id: string | null;
   plu_snapshot: string | null;
@@ -1500,6 +1510,7 @@ export interface StoreChannels {
   is_enabled: Generated<boolean>;
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;
+  payment_method_order: string[] | null;
   payment_timing: string | null;
   request_bill_enabled: Generated<boolean>;
   store_id: string;
@@ -1583,6 +1594,10 @@ export interface StoreSettings {
   pause_message: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
+  print_shift_sales: boolean | null;
+  print_sold_out: boolean | null;
+  print_table_checker: boolean | null;
+  print_takeaway_receipt: boolean | null;
   queue_prefix: string | null;
   queue_reset: string | null;
   queue_start: number | null;

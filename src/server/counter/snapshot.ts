@@ -58,6 +58,9 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
         qtyOnHand: dish.trackStock ? (dish.qtyOnHand ?? 0) : null,
         soldOut: isSoldOut(dish),
         price: perChannel((channel) => dishPrice(dish, channel)),
+        // The cashier types an open-price dish's price within this range when adding it.
+        openPrice: dish.openPrice,
+        buttonColor: dish.buttonColor,
         available: perChannel((channel) => isDishAvailable(dish, channel)),
         groups: (catalog.groupsByDish.get(dish.id) ?? []).map((group) => ({
           id: group.id,
