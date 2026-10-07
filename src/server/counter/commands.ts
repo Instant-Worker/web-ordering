@@ -45,6 +45,7 @@ import { PRINTER_ROLES } from "@/lib/printing/roles";
 import { addCashMovement, closeShift, openShift } from "./shifts";
 import { recordStockCount, recordStockMovement, updateStockSettings } from "./stock";
 import { savePrinter, setDishAvailability, setPrintRoutes, updateStoreConfig } from "./store-config";
+import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 
 /*
@@ -261,6 +262,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "table_sessions",
     recordId: (i) => i.tableSessionId,
     run: closeTableSession,
+  }),
+  "service_request.resolve": define(object({ requestId: uuid }), {
+    onlineOnly: true,
+    table: "table_service_requests",
+    recordId: (i) => i.requestId,
+    run: resolveServiceRequest,
   }),
   "kitchen.update": define(object({ itemIds: array(uuid, { min: 1, max: 200 }), status: oneOf(["preparing", "ready", "served"] as const) }), {
     table: "order_items",

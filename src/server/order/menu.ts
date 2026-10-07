@@ -25,6 +25,7 @@ import type {
   PaymentChannel,
   ServiceMode,
   TenantConfig,
+  TableServiceOptions,
   TenantTheme,
 } from "@/types/ordering";
 
@@ -136,6 +137,18 @@ export function readTheme(extra: unknown): TenantTheme {
     if (typeof value === "string" && HEX.test(value)) result[key] = value;
   }
   return result;
+}
+
+/** What a table-QR guest may ask for, from the store's dine-in channel row. */
+export function tableServiceOptions(
+  row: { payment_timing: string | null; dine_in_mode: string | null; call_waiter_enabled: boolean; request_bill_enabled: boolean } | undefined,
+): TableServiceOptions {
+  const tableQr = row?.dine_in_mode === "table_qr";
+  return {
+    callWaiter: tableQr && (row?.call_waiter_enabled ?? false),
+    requestBill: tableQr && (row?.request_bill_enabled ?? false),
+    openBill: tableQr && row?.payment_timing === "open_bill",
+  };
 }
 
 /** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
@@ -618,7 +631,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
     getStoreBrand(db, merchant.id, request.kind === "none" && entry.canSwitchStore ? null : entry.storeId),
     db.selectFrom("stores").select("cover_url").where("id", "=", entry.storeId).executeTakeFirst(),
-    db.selectFrom("store_channels").select(["channel", "payment_timing", "form_template_id"]).where("store_id", "=", entry.storeId).execute(),
+    db
+      .selectFrom("store_channels")
+      .select(["channel", "payment_timing", "dine_in_mode", "call_waiter_enabled", "request_bill_enabled", "form_template_id"])
+      .where("store_id", "=", entry.storeId)
+      .execute(),
   ]);
   const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
@@ -694,6 +711,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       storeCode: entry.storeCode,
       table: entry.table,
       canSwitchStore: entry.canSwitchStore,
+      // Only a table QR knows which table is asking.
+      tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
       ...(entry.mode ? { modeName: entry.mode.name } : {}),
     },
     ordering,

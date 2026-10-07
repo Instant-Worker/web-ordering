@@ -74,6 +74,48 @@ export interface OrderEntry {
   canSwitchStore?: boolean;
   /** The store's order mode the link opened, such as "Room Service"; it orders on its base channel. */
   modeName?: string;
+  /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
+  tableService?: TableServiceOptions;
+}
+
+export interface TableServiceOptions {
+  callWaiter: boolean;
+  requestBill: boolean;
+  /** The store runs an open bill, so the guest can read the table's running bill. */
+  openBill: boolean;
+}
+
+export type TableServiceType = "call_waiter" | "request_bill";
+
+/** What the table's page shows: the switches, requests staff have not finished yet, and the open bill. */
+export interface GuestTableService extends TableServiceOptions {
+  table: { code: string; area: string | null };
+  pending: { type: TableServiceType; requestedAt: string }[];
+  /** Only at an open-bill store; null there when the table has no bill yet. */
+  bill: GuestTableBill | null;
+}
+
+/** The table's running bill as any guest at the table may see it: no names, phone numbers or payment references. */
+export interface GuestTableBill {
+  status: "open" | "bill_requested" | "paid";
+  rounds: {
+    id: string;
+    label: string;
+    placedAt: string;
+    items: { name: string; qty: number; options: string[]; lineTotal: number }[];
+  }[];
+  /** Charges added on top of the prices; together they make chargeTotal. */
+  charges: { name: string; amount: number }[];
+  /** Charges already inside the prices (and so inside subtotal), shown for information only. */
+  includedCharges: { name: string; amount: number }[];
+  /** grandTotal minus (subtotal - discountTotal + chargeTotal): the store's rounding, often 0. */
+  roundingAmount: number;
+  subtotal: number;
+  discountTotal: number;
+  chargeTotal: number;
+  grandTotal: number;
+  paidTotal: number;
+  outstanding: number;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */

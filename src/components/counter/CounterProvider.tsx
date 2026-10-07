@@ -8,11 +8,21 @@ import { CounterApiError, CounterClient } from "@/lib/counter/api";
 import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
 import { coalesce } from "@/lib/counter/coalesce";
 import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
-import { DEFAULT_SOUND_SETTINGS, holdsIncoming, newIncomingOrders, playSound, readSoundSettings, unlockAudio, writeSoundSettings, type SoundSettings } from "@/lib/counter/sounds";
+import {
+  DEFAULT_SOUND_SETTINGS,
+  holdsIncoming,
+  newIncomingOrders,
+  newServiceRequests,
+  playSound,
+  readSoundSettings,
+  unlockAudio,
+  writeSoundSettings,
+  type SoundSettings,
+} from "@/lib/counter/sounds";
 import type { LiveTopic } from "@/lib/counter/live-protocol";
 import { spoolerApi } from "@/lib/counter/print-api";
 import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
-import type { Snapshot } from "@/lib/counter/types";
+import type { ServiceRequestView, Snapshot } from "@/lib/counter/types";
 import { forgetStaff, reportError, setTelemetryContext, track } from "@/lib/telemetry/browser";
 
 /*
@@ -65,6 +75,10 @@ interface CounterState {
   reloadAll(): Promise<void>;
   sounds: SoundSettings;
   setSounds(settings: SoundSettings): void;
+  /** Guests' open requests from their tables (call a waiter, bring the bill), oldest first. */
+  serviceRequests: ServiceRequestView[];
+  /** Marks a table request done; it leaves every till's list. */
+  resolveServiceRequest(request: ServiceRequestView): Promise<void>;
   /** Runs an action and turns any failure into a notice; returns undefined when it failed. */
   attempt<T>(action: () => Promise<T>): Promise<T | undefined>;
 }
@@ -101,6 +115,9 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(true);
   const [live, setLive] = useState<LiveState>("down");
   const [storeVersion, setStoreVersion] = useState(0);
+  const [serviceVersion, setServiceVersion] = useState(0);
+  const [serviceRequests, setServiceRequests] = useState<ServiceRequestView[]>([]);
+  const knownRequests = useRef<Set<string> | null>(null);
   const [alerts, setAlerts] = useState<SpoolerAlert[]>([]);
   const [printJobs, setPrintJobs] = useState<SpoolerJob[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -259,6 +276,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     const snapshots = window.setInterval(() => {
       void refresh().catch(() => undefined);
       setStoreVersion((v) => v + 1);
+      setServiceVersion((v) => v + 1);
     }, up ? SNAPSHOT_POLL_LIVE_MS : SNAPSHOT_POLL_DOWN_MS);
     return () => {
       window.clearInterval(prints);
@@ -281,6 +299,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
         void refresh().catch(() => undefined);
         setStoreVersion((v) => v + 1);
       }
+      if (all || topics.has("service")) setServiceVersion((v) => v + 1);
     };
     const connection = new CounterLive({
       url: liveUrl(window.location),
@@ -336,6 +355,32 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [phase, storeVersion, client, notify]);
+
+  // Guests calling from their tables: read the open requests whenever they change, and ring for new ones.
+  useEffect(() => {
+    if (phase !== "ready") {
+      knownRequests.current = null;
+      return;
+    }
+    let cancelled = false;
+    client
+      .get<ServiceRequestView[]>("service-requests")
+      .then((rows) => {
+        if (cancelled) return;
+        setServiceRequests(rows);
+        const { known, fresh } = newServiceRequests(knownRequests.current, rows);
+        knownRequests.current = known;
+        if (!fresh.length) return;
+        const first = rows.find((r) => r.id === fresh[0]);
+        if (first) notify("info", fresh.length === 1 ? `Meja ${first.table.code}: ${first.type === "call_waiter" ? "panggil pelayan" : "minta bill"}.` : `${fresh.length} panggilan meja baru.`);
+        const settings = soundsRef.current;
+        if (settings.serviceEnabled) playSound("service", settings.volume);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, serviceVersion, client, notify]);
 
   // The internet: the browser says so at once; while it is down, keep trying and sound the alarm.
   useEffect(() => {
@@ -409,6 +454,15 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     async reloadAll() {
       await Promise.all([refresh().catch(() => undefined), printSyncRef.current?.().catch(() => undefined)]);
       setStoreVersion((v) => v + 1);
+      setServiceVersion((v) => v + 1);
+    },
+    // A signed-out till shows no table's requests, even the ones it read before.
+    serviceRequests: phase === "ready" ? serviceRequests : [],
+    async resolveServiceRequest(request) {
+      const done = await attempt(() => client.send("POST", `service-requests/${request.id}/done`, {}));
+      if (done === undefined) return;
+      setServiceRequests((list) => list.filter((r) => r.id !== request.id));
+      setServiceVersion((v) => v + 1);
     },
     attempt,
     refresh,

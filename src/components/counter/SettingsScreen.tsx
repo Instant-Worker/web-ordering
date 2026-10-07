@@ -90,6 +90,13 @@ export function SettingsScreen() {
             />
           </label>
           <label className="c-switch">
+            <input type="checkbox" checked={sounds.serviceEnabled} onChange={(e) => setSounds({ ...sounds, serviceEnabled: e.target.checked })} />
+            <span>Bunyi saat tamu memanggil pelayan atau minta bill dari meja</span>
+          </label>
+          <button type="button" className="c-btn c-btn-ghost" onClick={() => playSound("service", sounds.volume)}>
+            Dengarkan bunyi panggilan meja
+          </button>
+          <label className="c-switch">
             <input type="checkbox" checked={sounds.offlineAlarm} onChange={(e) => setSounds({ ...sounds, offlineAlarm: e.target.checked })} />
             <span>Alarm saat internet mati</span>
           </label>
