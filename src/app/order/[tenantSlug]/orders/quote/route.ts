@@ -4,6 +4,7 @@ import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { decodeEntryRequest } from "@/server/order/menu";
+import { MEMBER_COOKIE } from "@/server/order/loyalty";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, parseGuestQuoteInput, quoteGuestOrder } from "@/server/order/place";
 import { captureServerError } from "@/server/telemetry/posthog";
@@ -32,8 +33,9 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   }
   try {
     const cart = parseGuestQuoteInput(body);
-    const entry = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
-    return NextResponse.json({ quote: await quoteGuestOrder(db, tenantSlug, entry, cart) });
+    const jar = await cookies();
+    const entry = decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value);
+    return NextResponse.json({ quote: await quoteGuestOrder(db, tenantSlug, entry, cart, new Date(), jar.get(MEMBER_COOKIE)?.value ?? null) });
   } catch (error) {
     if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message, error.details);
     console.error("guest quote failed", error);
