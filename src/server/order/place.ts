@@ -603,6 +603,8 @@ async function prepareGuestOrder(
       offline: false,
       maxDepth: runtime.maxModifierDepth,
       allowNotes: runtime.allowItemNotes,
+      // An open-price dish is sold only at the till, where a cashier types its price.
+      allowOpenPrice: false,
     });
   } catch (error) {
     if (error instanceof CounterError) {

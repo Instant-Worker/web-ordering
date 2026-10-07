@@ -77,6 +77,10 @@ describe("setting fields", () => {
     receipt_channel: "whatsapp",
     receipt_footer: null,
     notify_sound: true,
+    print_takeaway_receipt: true,
+    print_shift_sales: true,
+    print_table_checker: false,
+    print_sold_out: false,
   };
 
   it("checks combinations across settings", () => {
@@ -458,5 +462,44 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     await expect(tables.rotateTableQr(db, other, first.id)).rejects.toThrow(/tidak ditemukan/);
     expect(() => tables.parseTableInput({ code: "", area: "", capacity: "", isActive: true })).toThrow();
     expect(() => tables.parseTableInput({ code: "1", area: "", capacity: "0", isActive: true })).toThrow(/Kapasitas/);
+  });
+
+  it("saves what Counter prints as a merchant default with a store override, per merchant (#122)", async () => {
+    const { loadPrintSettings } = await import("@/server/printing/settings");
+    const otherStore = { id: await config.createStore(db, other, config.parseStoreInput({ code: "PRN", name: "Lain", address: "", phone: "", timezone: "", isActive: true })) };
+    // New columns keep what Counter did before: both on.
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+
+    await config.saveMerchantSettings(db, owner, { print_takeaway_receipt: false });
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    expect(await loadPrintSettings(db, owner.merchantId, mainStore)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    // The other merchant's default is its own.
+    expect(await loadPrintSettings(db, other.merchantId, otherStore.id)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+
+    const before = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { print_takeaway_receipt: true, print_shift_sales: false }, before.version);
+    const saved = await config.getStoreSettings(db, owner.merchantId, kemang);
+    expect(saved.overrides).toMatchObject({ print_takeaway_receipt: true, print_shift_sales: false });
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: true, shiftSalesInfo: false, tableChecker: false, soldOutNotice: false });
+    expect(await loadPrintSettings(db, owner.merchantId, mainStore)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+
+    // A store of another merchant is not read through this merchant.
+    await expect(loadPrintSettings(db, owner.merchantId, otherStore.id)).rejects.toThrow();
+    expect(parseSetting(field("print_shift_sales"), "maybe").ok).toBe(false);
+
+    await config.saveStoreSettings(db, owner, kemang, { print_takeaway_receipt: null, print_shift_sales: null }, saved.version);
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    await config.saveMerchantSettings(db, owner, { print_takeaway_receipt: true });
+
+    // Table Checker and sold-out notices start off; a merchant default and a store override turn them on.
+    await config.saveMerchantSettings(db, owner, { print_sold_out: true });
+    const next = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { print_table_checker: true }, next.version);
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: true, soldOutNotice: true });
+    expect(await loadPrintSettings(db, owner.merchantId, mainStore)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: true });
+    expect(await loadPrintSettings(db, other.merchantId, otherStore.id)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    const last = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { print_table_checker: null }, last.version);
+    await config.saveMerchantSettings(db, owner, { print_sold_out: false });
   });
 });
