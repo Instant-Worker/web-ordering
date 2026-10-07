@@ -143,6 +143,39 @@ describe.skipIf(!testDatabaseUrl)("POS order push jobs against PostgreSQL", () =
     expect(JSON.stringify((await job(jobId)).request)).toContain("Nomor kamar: 1205");
   });
 
+  it("sends the order's promo discounts with the line each belongs to", async () => {
+    const orderId = await paidOrder();
+    await db.updateTable("orders").set({ discount_total: 15_000, grand_total: 110_000 }).where("id", "=", orderId).execute();
+    const [promo, bill] = await db
+      .insertInto("promotions")
+      .values([
+        { merchant_id: ids.merchant, name: "Pizza 10rb", kind: "dish_discount", type: "amount", value: 10_000 },
+        { merchant_id: ids.merchant, name: "Hemat 5rb", kind: "bill_discount", type: "amount", value: 5_000 },
+      ])
+      .returning("id")
+      .execute();
+    const pizzaLine = await db.selectFrom("order_items").select("id").where("order_id", "=", orderId).where("depth", "=", 0).executeTakeFirstOrThrow();
+    await db
+      .insertInto("order_discounts")
+      .values([
+        { order_id: orderId, promotion_id: bill.id, name: "Hemat 5rb", amount: 5_000, order_item_id: null },
+        { order_id: orderId, promotion_id: promo.id, name: "Pizza 10rb", amount: 10_000, order_item_id: pizzaLine.id },
+      ])
+      .execute();
+    const jobId = (await enqueueOrderPush(db, orderId))!;
+    const transport = new FixtureEsbTransport();
+    expect(await runOrderPushJob(db, jobId, new EsbPosAdapter(transport))).toBe("succeeded");
+    expect(transport.requests[0].body).toMatchObject({
+      // The dish promo is in the pizza's price; only the bill discount stays on the order.
+      items: [{ menuCode: "P01", price: 110_000 }],
+      subtotal: 115_000,
+      discount: 5_000,
+      grandTotal: 110_000,
+      // Dish promos first, then the bill discount, however the rows were stored.
+      notes: "Diskon: Pizza 10rb -Rp10.000, Hemat 5rb -Rp5.000",
+    });
+  });
+
   it("does not queue an unpaid order", async () => {
     await expect(enqueueOrderPush(db, await paidOrder("pending"))).rejects.toThrow("after payment");
   });

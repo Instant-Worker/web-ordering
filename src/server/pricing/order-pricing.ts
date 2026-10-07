@@ -27,6 +27,8 @@ export interface ChargeRuleInput {
 export interface PricedLine {
   lineTotal: number;
   taxCategoryId: string | null;
+  /** A discount that belongs to this line alone (a dish promo), at most its total. */
+  discount?: number;
 }
 
 export interface AppliedCharge {
@@ -117,22 +119,30 @@ export function computeOrderTotals(input: {
 }): OrderTotals {
   for (const line of input.lines) {
     if (!Number.isSafeInteger(line.lineTotal) || line.lineTotal < 0) throw new Error("line totals must be non-negative integers");
+    const own = line.discount ?? 0;
+    if (!Number.isSafeInteger(own) || own < 0 || own > line.lineTotal) throw new Error("a line discount must be a non-negative integer up to its line");
   }
   if (!Number.isSafeInteger(input.discount) || input.discount < 0) throw new Error("discount must be a non-negative integer");
 
   const subtotal = input.lines.reduce((sum, line) => sum + line.lineTotal, 0);
-  const discountTotal = Math.min(input.discount, subtotal);
+  const lineDiscounts = input.lines.reduce((sum, line) => sum + (line.discount ?? 0), 0);
+  // The bill discount applies to what the line discounts left.
+  const net = subtotal - lineDiscounts;
+  const billDiscount = Math.min(input.discount, net);
+  const discountTotal = lineDiscounts + billDiscount;
   const rules = [...input.rules].sort((a, b) => a.sequence - b.sequence || a.code.localeCompare(b.code));
 
   const charges: AppliedCharge[] = [];
   let addedSoFar = 0;
   for (const rule of rules) {
     const exempt = new Set(rule.exemptTaxCategoryIds ?? []);
-    const eligible = input.lines
-      .filter((line) => !(line.taxCategoryId && exempt.has(line.taxCategoryId)))
-      .reduce((sum, line) => sum + line.lineTotal, 0);
-    // The discount is shared across lines by value, so an exempt line takes its part of it too.
-    const eligibleDiscount = subtotal > 0 ? Number(divide(BigInt(discountTotal) * BigInt(eligible), BigInt(subtotal), "round")) : 0;
+    const eligibleLines = input.lines.filter((line) => !(line.taxCategoryId && exempt.has(line.taxCategoryId)));
+    const eligible = eligibleLines.reduce((sum, line) => sum + line.lineTotal, 0);
+    const eligibleOwn = eligibleLines.reduce((sum, line) => sum + (line.discount ?? 0), 0);
+    // A line's own discount stays on it; the bill discount is shared across lines by what they still
+    // cost, so an exempt line takes its part of it too.
+    const eligibleShare = net > 0 ? Number(divide(BigInt(billDiscount) * BigInt(eligible - eligibleOwn), BigInt(net), "round")) : 0;
+    const eligibleDiscount = eligibleOwn + eligibleShare;
 
     let baseAmount = eligible;
     if (rule.base === "after_discount") baseAmount = eligible - eligibleDiscount;

@@ -24,6 +24,8 @@ import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { enqueueOrderPush } from "@/server/pos/jobs";
+import { withoutBillDiscount, type PromotionResult } from "@/server/promotions/engine";
+import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@/server/promotions/runtime";
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
@@ -198,13 +200,17 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
   });
 }
 
-/** The cart as the checkout page sends it to see the server's total before placing the order. */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items"> & { voucherCode?: string | null };
+/**
+ * The cart as the checkout page sends it to see the server's total before placing the order. The
+ * phone, when given and the guest has no session, decides member-only promos and per-guest promo
+ * limits; the voucher code is priced for the guest session's member.
+ */
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items"> & { customerPhone?: string | null; voucherCode?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
   const { raw, channel, items } = parseCart(body);
-  return { channel, items, voucherCode: optionalVoucherCode(raw.voucherCode) };
+  return { channel, items, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
 }
 
 /** A voucher code as CRM writes them: letters, digits and dashes, compared in upper case. */
@@ -412,7 +418,7 @@ export interface PlacedGuestOrder {
   paymentStatus: string;
   subtotal: number;
   discountTotal: number;
-  /** Discounts on the order, such as a member's voucher. */
+  /** Each promo, member's voucher (with its code) or cashier discount on the order, summed over its lines. */
   discounts: { name: string; code: string | null; amount: number }[];
   chargeTotal: number;
   roundingAmount: number;
@@ -463,7 +469,14 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("sort_order")
       .execute(),
     db.selectFrom("order_charges").select(["name", "amount", "is_inclusive", "sequence"]).where("order_id", "=", orderId).orderBy("sequence").execute(),
-    db.selectFrom("order_discounts").select(["name", "code", "amount"]).where("order_id", "=", orderId).orderBy("name").execute(),
+    // A dish promo has one row per discounted line; the guest sees one amount per promo or voucher.
+    db
+      .selectFrom("order_discounts")
+      .select((eb) => ["name", "code", eb.fn.sum<string>("amount").as("amount")])
+      .where("order_id", "=", orderId)
+      .groupBy(["promotion_id", "applied_by", "name", "code"])
+      .orderBy("name")
+      .execute(),
     latestPaymentSession(db, merchantId, orderId),
   ]);
   const live = items.filter((item) => !item.voided_at);
@@ -516,7 +529,16 @@ export interface PlaceGuestOrderResult {
 /** The server's price for a cart: what checkout shows before the guest sends the order. */
 export interface GuestQuote {
   subtotal: number;
-  /** The member's voucher on this cart, priced by the server. */
+  /** The promos the server applies to this cart right now (the voucher is in `discount`). */
+  discounts: { name: string; amount: number }[];
+  /** What the promos and the voucher take off together. */
+  discountTotal: number;
+  /**
+   * Member-only promos this cart would get from a member. Not in the total: the phone is checked when
+   * the order is sent, so a quote never tells whether a phone belongs to a member.
+   */
+  memberPromotions: string[];
+  /** The member's voucher on this cart, priced by the server. It takes the bill promo's place (ADR-044). */
   discount: { code: string; name: string; amount: number } | null;
   /** Why the voucher asked for does not apply, in the guest's terms; the quote is then without it. */
   voucherError: { code: string; message: string } | null;
@@ -575,8 +597,13 @@ async function prepareGuestOrder(
   member: GuestMember | null,
   now: Date,
   onVoucherRefused: "quote" | "throw",
-  /** An order already saved with this cart, whose own voucher hold must not count against the voucher's limits. */
+  /**
+   * An order already saved with this cart, priced again before a new payment: its own voucher hold
+   * and promo use do not count against their limits.
+   */
   savedOrderId: string | null = null,
+  /** Look the phone up for member-only promos: only when the order is being placed (ADR-044). */
+  verifyMember = false,
   scheduledFor: Date | null = null,
 ) {
   const storeId = entry.storeId;
@@ -644,31 +671,79 @@ async function prepareGuestOrder(
     catalog,
   );
 
-  const pricing = await loadStorePricing(db, merchantId, storeId, cart.channel);
-  const price = (discount: number): OrderTotals =>
-    computeOrderTotals({
-      lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId })),
-      discount,
+  // The phone the order is saved under: the guest session's, else the one typed at checkout. Member
+  // promos and per-guest limits count that same phone, so a guest cannot dodge a limit by typing another.
+  const phone = member?.phone ?? cart.customerPhone ?? null;
+  const [pricing, promotions] = await Promise.all([
+    loadStorePricing(db, merchantId, storeId, cart.channel),
+    // From the database every time the cart is priced, never from the browser (ADR-044).
+    promotionsForCart(db, {
+      merchantId,
+      storeId,
+      channel: cart.channel,
+      timezone: store.timezone,
+      lines,
+      catalog,
+      phone,
+      now,
+      excludeOrderId: savedOrderId,
+      verifyMember,
+    }),
+  ]);
+  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+
+  /*
+   * The pricing order (ADR-044 with ADR-035's vouchers): dish promos first, at most one per line; then
+   * one bill-level discount on what they left, either the member's voucher or else the biggest bill
+   * promo, never both. A voucher the guest asked for replaces the bill promo even when it saves less;
+   * the quote shows the difference before they send the order. Charges then follow each rule's base.
+   */
+  const priceWith = async (result: PromotionResult, refused: "quote" | "throw") => {
+    let voucher: PricedVoucher | null = null;
+    let voucherError: GuestQuote["voucherError"] = null;
+    if (cart.voucherCode) {
+      const priced = await priceVoucher(crmDb(db), {
+        merchantId,
+        storeId,
+        channel: cart.channel,
+        code: cart.voucherCode,
+        member,
+        lines,
+        subtotal,
+        lineDiscounts: result.lineDiscounts,
+        now,
+        orderId: savedOrderId,
+      });
+      if (priced.ok) voucher = priced.voucher;
+      else if (refused === "throw") throw new GuestOrderError("voucher_unavailable", priced.message, { reason: priced.code });
+      else voucherError = { code: priced.code, message: priced.message };
+    }
+    const kept = voucher ? withoutBillDiscount(result) : result;
+    const totals = computeOrderTotals({
+      lines: lines.map((line) => ({ lineTotal: line.lineTotal, taxCategoryId: line.taxCategoryId, discount: kept.lineDiscounts.get(line.id) ?? 0 })),
+      discount: voucher ? voucher.discount : kept.billDiscount,
       rules: pricing.rules,
       rounding: pricing.rounding,
     });
-  const subtotal = price(0).subtotal;
-  let voucher: PricedVoucher | null = null;
-  let voucherError: GuestQuote["voucherError"] = null;
-  if (cart.voucherCode) {
-    const priced = await priceVoucher(crmDb(db), { merchantId, storeId, channel: cart.channel, code: cart.voucherCode, member, lines, subtotal, now, orderId: savedOrderId });
-    if (priced.ok) voucher = priced.voucher;
-    else if (onVoucherRefused === "throw") throw new GuestOrderError("voucher_unavailable", priced.message, { reason: priced.code });
-    else voucherError = { code: priced.code, message: priced.message };
-  }
-  const totals = price(voucher?.discount ?? 0);
+    return { promotions: kept, voucher, voucherError, totals };
+  };
+  // What the order is saved and charged at: with member promos once membership was checked.
+  const saved = await priceWith(promotions, onVoucherRefused);
+  // What the guest is shown before sending: never member promos, so a quote reveals no membership.
+  const shown = promotions.applied === promotions.unverified.applied ? saved : await priceWith(promotions.unverified, "quote");
+  const totals = saved.totals;
+  const voucher = saved.voucher;
   const quote: GuestQuote = {
-    subtotal: totals.subtotal,
-    discount: voucher ? { code: voucher.code, name: voucher.name, amount: totals.discountTotal } : null,
-    voucherError,
-    charges: totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
-    roundingAmount: totals.roundingAmount,
-    grandTotal: totals.grandTotal,
+    subtotal: shown.totals.subtotal,
+    discounts: shown.promotions.applied.map((a) => ({ name: a.rule.name, amount: a.amount })),
+    discountTotal: shown.totals.discountTotal,
+    // A voucher takes the member bill promo's place, so that one is not promised.
+    memberPromotions: shown.voucher ? promotions.memberPromotions.filter((name) => name !== promotions.memberBillPromotion) : promotions.memberPromotions,
+    discount: shown.voucher ? { code: shown.voucher.code, name: shown.voucher.name, amount: shown.voucher.discount } : null,
+    voucherError: shown.voucherError,
+    charges: shown.totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
+    roundingAmount: shown.totals.roundingAmount,
+    grandTotal: shown.totals.grandTotal,
     payment: online ? "online" : onBill ? "bill" : "counter",
     minOrderAmount: channel.minOrderAmount,
     preorder: preorder
@@ -680,7 +755,7 @@ async function prepareGuestOrder(
   }
   // The order mode's form, else the channel's own (ADR-038).
   const formTemplateId = entry.mode?.formTemplateId ?? channel.formTemplateId;
-  return { catalog, runtime, lines, totals, quote, onBill, online, voucher, schedule: pickup.schedule, formTemplateId };
+  return { catalog, runtime, lines, totals, quote, onBill, online, promotions: saved.promotions, voucher, schedule: pickup.schedule, formTemplateId };
 }
 
 const FORM_UNAVAILABLE = "Form pesanan toko ini sedang bermasalah, jadi pesanan belum bisa dikirim. Minta bantuan staf.";
@@ -711,6 +786,14 @@ async function checkGuestAnswers(db: Kysely<DB>, merchantId: string, templateId:
     if (error instanceof FormRuleError) throw new GuestOrderError("invalid_form", error.message, { fieldId: error.fieldId });
     throw error;
   }
+}
+
+/**
+ * The guest sent the total they were shown. It holds when the order costs exactly that, or less only
+ * because member promos applied once their phone was checked at placement (ADR-044).
+ */
+function totalHolds(totals: OrderTotals, quote: GuestQuote, expected: number): boolean {
+  return totals.grandTotal === expected || (quote.grandTotal === expected && totals.grandTotal < expected);
 }
 
 /** The Servana methods behind the payment channel the guest picked, that this store offers for this total and the gateway can take. */
@@ -747,7 +830,7 @@ async function paymentMethodsFor(
  * What the gateway shows the guest: each dish with its customizations, the charges added on top, and
  * the rounding. The adapter falls back to one line when these do not add up to the total.
  */
-function paymentItems(lines: readonly OrderLine[], totals: OrderTotals): PaymentLineItem[] {
+function paymentItems(lines: readonly OrderLine[], totals: OrderTotals, promotions: PromotionResult, voucher: PricedVoucher | null): PaymentLineItem[] {
   const topOf = new Map<string, string>();
   const totalOf = new Map<string, number>();
   for (const line of lines) {
@@ -763,6 +846,10 @@ function paymentItems(lines: readonly OrderLine[], totals: OrderTotals): Payment
         ? { id: line.dishId, name: line.name, unitPriceRupiah: total / line.qty, qty: line.qty }
         : { id: line.dishId, name: line.name, unitPriceRupiah: total, qty: 1 };
     });
+  for (const [index, promo] of promotions.applied.entries()) {
+    items.push({ id: `promo-${index + 1}`, name: promo.rule.name, unitPriceRupiah: -promo.amount, qty: 1 });
+  }
+  if (voucher) items.push({ id: "voucher", name: voucher.name, unitPriceRupiah: -voucher.discount, qty: 1 });
   for (const charge of totals.charges) {
     if (!charge.isInclusive && charge.amount) items.push({ id: `charge-${charge.sequence}`, name: charge.name, unitPriceRupiah: charge.amount, qty: 1 });
   }
@@ -829,7 +916,10 @@ interface PricedVoucher {
 }
 
 /** CRM's view of the cart: one line per dish the guest added, with everything chosen under it. */
-function voucherLines(lines: readonly OrderLine[]): { cart: CrmCartLine[]; dishPrice: (dishId: string) => number | null } {
+function voucherLines(
+  lines: readonly OrderLine[],
+  lineDiscounts: ReadonlyMap<string, number>,
+): { cart: CrmCartLine[]; dishPrice: (dishId: string) => number | null } {
   const tops = lines.filter((line) => line.depth === 0);
   const topOf = new Map<string, string>();
   for (const line of [...lines].sort((a, b) => a.depth - b.depth)) topOf.set(line.id, line.parentId ? (topOf.get(line.parentId) ?? line.parentId) : line.id);
@@ -842,8 +932,13 @@ function voucherLines(lines: readonly OrderLine[]): { cart: CrmCartLine[]; dishP
       optionIds: under.map((line) => line.optionId).filter((id): id is string => Boolean(id)),
     };
   });
-  // A free-dish voucher takes the dish's own price at this store and channel, without its extras.
-  const dishPrice = (dishId: string) => tops.find((top) => top.dishId === dishId)?.unitPrice ?? null;
+  // A free-dish voucher takes the dish's own price at this store and channel, without its extras, and
+  // never more than a dish promo left of the dish's own price on that line (ADR-044).
+  const dishPrice = (dishId: string) => {
+    const top = tops.find((line) => line.dishId === dishId);
+    if (!top) return null;
+    return Math.max(0, Math.min(top.unitPrice, top.unitPrice * top.qty - (lineDiscounts.get(top.id) ?? 0)));
+  };
   return { cart, dishPrice };
 }
 
@@ -854,7 +949,10 @@ interface VoucherInput {
   code: string;
   member: GuestMember | null;
   lines: readonly OrderLine[];
+  /** The cart before any discount. */
   subtotal: number;
+  /** The dish promos on the cart's lines (ADR-044); the voucher takes off from what they left. */
+  lineDiscounts: ReadonlyMap<string, number>;
   now: Date;
   /** The order this voucher is already held for, when pricing it again before a new payment. */
   orderId?: string | null;
@@ -881,7 +979,8 @@ async function voucherContext(
         .where("c.id", "=", customerId)
         .executeTakeFirst()
     : undefined;
-  const { cart, dishPrice } = voucherLines(input.lines);
+  const { cart, dishPrice } = voucherLines(input.lines, input.lineDiscounts);
+  const promoted = [...input.lineDiscounts.values()].reduce((sum, amount) => sum + amount, 0);
   return {
     ok: true,
     ctx: {
@@ -894,6 +993,7 @@ async function voucherContext(
       storeId: input.storeId,
       channel: input.channel,
       subtotal: input.subtotal,
+      discountBase: input.subtotal - promoted,
       lines: cart,
       dishPrice,
       now: input.now,
@@ -928,7 +1028,14 @@ export async function quoteGuestOrder(
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
-  const member = cart.voucherCode ? await guestMember(db, merchant.id, memberToken, now) : null;
+  // The guest session's number stands for the guest when there is one, as it does when the order is placed.
+  const member = await guestMember(db, merchant.id, memberToken, now);
+  const phone = member?.phone ?? cart.customerPhone ?? null;
+  // A quote never reveals membership, but per-guest promo limits still count this phone's orders, so
+  // one phone may be priced only so often (on top of the route's per-network limit).
+  if (phone && !(await consumeRate(db, "guest_quote_phone", `${merchant.id}:${phone}`, undefined, now))) {
+    throw new GuestOrderError("rate_limited", "Terlalu banyak permintaan untuk nomor ini. Coba lagi sebentar lagi.");
+  }
   return (await prepareGuestOrder(db, merchant.id, entry, cart, member, now, "quote")).quote;
 }
 
@@ -949,7 +1056,9 @@ async function redeemVoucherOnOrder(
     customerName: string | null;
     lines: readonly OrderLine[];
     subtotal: number;
+    lineDiscounts: ReadonlyMap<string, number>;
     orderId: string;
+    /** The voucher's own discount as the order was priced with it. */
     discount: number;
     paymentStatus: string;
     now: Date;
@@ -999,13 +1108,24 @@ async function resumeOnlineOrder(
 ): Promise<PlacedGuestOrder> {
   const order = (await getGuestOrder(db, merchantId, orderId))!;
   if (order.status !== "pending_payment" || (order.payment?.status === "pending" && order.payment.token)) return order;
-  // The voucher is priced again for the new payment, not counting the hold this order already has.
+  // The voucher and promos are priced again for the new payment, not counting this order's own hold and use.
   // The slot saved on the order is checked again before a new payment opens: a pickup time that has
   // passed (or fell inside the lead time) since is refused rather than charged.
-  const member = input.voucherCode ? await guestMember(db, merchantId, options.memberToken, now) : null;
-  const { lines, totals, quote, online } = await prepareGuestOrder(db, merchantId, entry, input, member, now, "throw", orderId, order.pickup?.at ?? null);
+  const member = await guestMember(db, merchantId, options.memberToken, now);
+  const { lines, totals, quote, online, promotions, voucher } = await prepareGuestOrder(
+    db,
+    merchantId,
+    entry,
+    input,
+    member,
+    now,
+    "throw",
+    orderId,
+    true,
+    order.pickup?.at ?? null,
+  );
   if (!online) return order;
-  if (totals.grandTotal !== order.grandTotal || totals.grandTotal !== input.expectedGrandTotal) {
+  if (totals.grandTotal !== order.grandTotal || !totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
       ...quote,
@@ -1022,7 +1142,7 @@ async function resumeOnlineOrder(
       orderId,
       amount: totals.grandTotal,
       methods,
-      items: paymentItems(lines, totals),
+      items: paymentItems(lines, totals, promotions, voucher),
       expiryMinutes: await paymentTimeout(db, entry.storeId),
       finishUrl: options.finishUrl?.(orderId) ?? null,
       customerName: input.customerName,
@@ -1056,9 +1176,20 @@ export async function placeGuestOrder(
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
   const member = await guestMember(db, merchant.id, options.memberToken, now);
-  const { catalog, runtime, lines, totals, quote, onBill, online, voucher, schedule, formTemplateId } = await prepareGuestOrder(db, merchant.id, entry, input, member, now, "throw", null, input.scheduledFor);
+  const { catalog, runtime, lines, totals, quote, onBill, online, promotions, voucher, schedule, formTemplateId } = await prepareGuestOrder(
+    db,
+    merchant.id,
+    entry,
+    input,
+    member,
+    now,
+    "throw",
+    null,
+    true,
+    input.scheduledFor,
+  );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
-  if (totals.grandTotal !== input.expectedGrandTotal) {
+  if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
       ...quote,
@@ -1153,6 +1284,9 @@ export async function placeGuestOrder(
         )
         .execute();
       await insertCharges(trx, orderId, totals.charges);
+      // Locks and recounts the promos' uses, so guests checking out together cannot overrun a quota.
+      // The phone is the one the order is saved under, as the promos were priced for.
+      await claimPromotions(trx, { merchantId: merchant.id, orderId, phone: customerPhone, result: promotions });
       if (voucher) {
         await redeemVoucherOnOrder(trx, {
           merchantId: merchant.id,
@@ -1163,8 +1297,10 @@ export async function placeGuestOrder(
           customerName: input.customerName,
           lines,
           subtotal: totals.subtotal,
+          // The voucher is checked again on what the dish promos left, as it was priced (ADR-044).
+          lineDiscounts: promotions.lineDiscounts,
           orderId,
-          discount: totals.discountTotal,
+          discount: voucher.discount,
           paymentStatus,
           now,
         });
@@ -1181,6 +1317,15 @@ export async function placeGuestOrder(
       await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {
+    // A promo ran out or was switched off while the order was being saved: nothing was saved, and the
+    // guest gets the total without it.
+    if (error instanceof PromotionUnavailableError) {
+      const fresh = await prepareGuestOrder(db, merchant.id, entry, input, member, now, "quote");
+      throw new GuestOrderError("price_changed", "Promo sudah habis atau berakhir. Periksa total baru sebelum memesan.", {
+        expectedGrandTotal: input.expectedGrandTotal,
+        ...fresh.quote,
+      });
+    }
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     const code = (error as { code?: string; constraint?: string }).code;
     const constraint = (error as { constraint?: string }).constraint;
@@ -1202,7 +1347,7 @@ export async function placeGuestOrder(
         orderId,
         amount: totals.grandTotal,
         methods,
-        items: paymentItems(lines, totals),
+        items: paymentItems(lines, totals, promotions, voucher),
         expiryMinutes,
         finishUrl: options.finishUrl?.(orderId) ?? null,
         customerName: input.customerName,

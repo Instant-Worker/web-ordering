@@ -55,21 +55,56 @@ const statusMap: Record<string, PosOrderStatus> = {
 
 /**
  * The order note as ESB gets it: the order mode and the guest's form answers first, then the guest's
- * own note. ASSUMPTION: ESB's OMS order has no field for a custom mode or its form (ESB's own "Custom
- * Mode" and "Form Template" live in ESB's web ordering, not in a documented OMS field), so they are
- * folded into the note the cashier and kitchen already read. Move them to their own fields once the OMS
- * documentation names some. The note's length limit is unknown too, so nothing is cut here.
+ * own note, then each discount by name and amount (summed per promotion, in the order given), so the
+ * cashier sees why the order costs less than its menu prices. ASSUMPTION: ESB's OMS order has no field
+ * for a custom mode or its form (ESB's own "Custom Mode" and "Form Template" live in ESB's web ordering,
+ * not in a documented OMS field), so they are folded into the note the cashier and kitchen already read.
+ * Move them to their own fields once the OMS documentation names some. The note's length limit is
+ * unknown too, so nothing is cut here. A job queued before forms or promotions existed lacks those keys.
  */
-export function esbOrderNote(order: Pick<PosOrderSubmission, "orderMode" | "formAnswers" | "note">): string | null {
+export function esbOrderNote(
+  order: Pick<PosOrderSubmission, "note"> & Partial<Pick<PosOrderSubmission, "orderMode" | "formAnswers" | "discounts">>,
+): string | null {
+  const byPromotion = new Map<string, { name: string; amount: number }>();
+  for (const d of order.discounts ?? []) {
+    const key = d.promotionId ?? `manual:${d.name}`;
+    const entry = byPromotion.get(key) ?? { name: d.name, amount: 0 };
+    entry.amount += d.amount;
+    byPromotion.set(key, entry);
+  }
+  const discounts = [...byPromotion.values()].map((d) => `${d.name} -Rp${d.amount.toLocaleString("id-ID")}`).join(", ");
   const parts = [
     order.orderMode,
     ...(order.formAnswers ?? []).map((answer) => `${answer.label}: ${answer.value}`),
     order.note,
+    discounts ? `Diskon: ${discounts}` : null,
   ].filter((part): part is string => Boolean(part?.trim()));
   return parts.length ? parts.join(" | ") : null;
 }
 
 export function toEsbOrder(order: PosOrderSubmission) {
+  // ASSUMPTION: we know of no per-item discount field in ESB, so discounts travel only in fields this
+  // adapter already sent before promos (ADR-044). A dish promo lowers that line's `price`: each unit
+  // costs the menu price minus floor(line discount / qty). What is left over (under Rp1 per unit) and
+  // every discount on the whole order go in the order-level `discount`. So `subtotal` is the sum of the
+  // items as sent, and `subtotal - discount + otherCharges + rounding` is still `grandTotal`.
+  // Customizations in `extras` keep their own price: a dish promo never discounts them.
+  const lineDiscount = new Map<string, number>();
+  for (const d of order.discounts) {
+    if (d.lineRef) lineDiscount.set(d.lineRef, (lineDiscount.get(d.lineRef) ?? 0) + d.amount);
+  }
+  let inPrices = 0;
+  const items = order.lines.map((line) => {
+    const perUnit = Math.min(line.unitPrice, Math.floor((lineDiscount.get(line.ref) ?? 0) / line.qty));
+    inPrices += perUnit * line.qty;
+    return {
+      menuCode: line.code,
+      qty: line.qty,
+      price: line.unitPrice - perUnit,
+      notes: line.note,
+      extras: line.modifiers.map((m) => ({ menuCode: m.code, qty: m.qty, price: m.unitPrice })),
+    };
+  });
   return {
     externalOrderId: order.orderId,
     orderNo: order.orderNo,
@@ -80,15 +115,9 @@ export function toEsbOrder(order: PosOrderSubmission) {
     // Only the name, to call the order out. The phone a guest gives for points stays in Servana.
     customer: { name: order.customerName },
     notes: esbOrderNote(order),
-    items: order.lines.map((line) => ({
-      menuCode: line.code,
-      qty: line.qty,
-      price: line.unitPrice,
-      notes: line.note,
-      extras: line.modifiers.map((m) => ({ menuCode: m.code, qty: m.qty, price: m.unitPrice })),
-    })),
-    subtotal: order.subtotal,
-    discount: order.discountTotal,
+    items,
+    subtotal: order.subtotal - inPrices,
+    discount: order.discountTotal - inPrices,
     otherCharges: order.chargeTotal,
     rounding: order.roundingAmount,
     grandTotal: order.grandTotal,
