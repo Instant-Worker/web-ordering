@@ -15,7 +15,7 @@ Each requested toggle against that list:
 - **Print when a dish sells out**: marking a dish sold out (`src/server/counter/store-config.ts:121`, `setDishAvailability`) prints nothing, and neither does stock reaching zero. First reported as not mapping; unit 6 builds it for availability set by staff in Counter or Studio. Stock reaching zero is left out: nobody chose that change.
 - **Sales info at day close**: Counter's day close (`src/server/counter/day-close.ts:13`) prints nothing and has no screen in the app (only the API). The paper Counter prints when a cashier closes is the shift report (`commands.ts:147`, laid out in `src/lib/printing/layout.ts:406`), which carries a sales section (orders, sales total, discounts, payments per method) below the cash count. **Maps to the shift report's sales section**, named as such in Studio so the label says what it controls.
 
-Settings follow the merchant default plus per-store override pattern: one list in `src/server/settings/fields.ts:62` drives parsing, saving and both Studio forms; values are coalesced in code by `getStoreSettings` (`src/server/stores/config.ts:247`). Counter reads its config through the `effective_store_settings` view (`store-config.ts:57`); that view is being changed by other PRs, so the new values are coalesced in code instead.
+Settings follow the merchant default plus per-store override pattern: one list in `src/server/settings/fields.ts:62` drives parsing, saving and both Studio forms; values are coalesced in code by `getStoreSettings` (`src/server/stores/config.ts:247`). Counter reads its config through the `effective_store_settings` view (`store-config.ts:57`); that view is being changed by other PRs, so the new values are coalesced in code instead. ADR-050 (added in review) makes that the rule: a view column can be added but never removed in place, so the view takes no new columns.
 
 Payment methods: `store_payment_methods.sort_order` holds one order per store, used only when the store has its own list (`src/server/payments/methods.ts:83`, `src/server/order/menu.ts:231`); a store that follows the merchant shows methods by code. There is no order per channel. Servana Order gets its methods from `loadMethodOffers` (`menu.ts:216`) and shows guest payment channels in the order of first appearance (`menu.ts:262`); all virtual-account banks share one guest option. Counter's pay sheet lists cash and EDC by the same `sort_order` (`src/server/counter/payments.ts:254`).
 
@@ -31,7 +31,7 @@ Existing tests: `tests/store-config.test.ts` (setting fields, overrides), `tests
 ## Units
 
 1. **Migration 0036**: `merchant_settings.print_takeaway_receipt`, `print_shift_sales` (boolean, not null, default true); the same columns nullable on `store_settings`; `store_channels.payment_method_order text[]` (null = default order). `npm run db:types`.
-2. **Print settings**: a "Cetak di Servana Counter" group in `fields.ts` with the two toggles (merchant default, store override, shown by the existing forms). Counter's `getStoreConfig` returns `printing` coalesced in code. `payment.create` skips the receipt for a takeaway order when the toggle is off and says so (`printSkipped`); `PaySheet` shows that. The shift report document carries `salesInfo`; the layout leaves out the sales section when it is false. Tests: fields, store-config coalescing with two merchants, counter-api receipt and shift report, layout.
+2. **Print settings**: a "Cetak di Servana Counter" group in `fields.ts` with the takeaway-receipt and shift-sales toggles (units 5 and 6 add two more, four in all; merchant default, store override, shown by the existing forms). Counter's `getStoreConfig` returns `printing` coalesced in code. `payment.create` skips the receipt for a takeaway order when the toggle is off and says so (`printSkipped`); `PaySheet` shows that. The shift report document carries `salesInfo`; the layout leaves out the sales section when it is false. Tests: fields, store-config coalescing with two merchants, counter-api receipt and shift report, layout.
 3. **Payment order per channel**: `src/server/stores/payment-order.ts` with `applyMethodOrder` (pure) and `saveChannelMethodOrder` (store access, channel exists, known codes, no duplicates). `loadMethodOffers` applies the channel's order (one query, minimal change in the risky path). Studio payments page: a per-store, per-channel list with drag handle and up/down buttons, save and reset. Tests: pure ordering, DB save/refusals with two merchants, `loadMethodOffers` order.
 4. **Evidence**: screenshots at 390 px and desktop, manual-test log.
 5. **Table Checker** (added after the first review): `print_table_checker` (merchant default false, store override) in migration 0036 and `fields.ts`. A `table_checker` document (table, order and queue number, customer, time, every line with options, order note, no prices). The first `print.kitchen` that sends items of a table order queues one on the receipt printer (the device's own, else one no device holds, else any); no new printer role. An advisory lock per order and a check for an earlier non-reprint job make it once per order. `print.document` `table_checker` reprints it; the Orders screen shows "Cetak ulang Table Checker" for table orders when the store prints them.
@@ -39,11 +39,11 @@ Existing tests: `tests/store-config.test.ts` (setting fields, overrides), `tests
 
 ## Definition of Done
 
-- [ ] Studio, per store and as merchant default: toggles for the takeaway receipt and for sales info on the shift report; Counter follows them (no automatic takeaway receipt when off; shift report without sales section when off).
-- [ ] Table Checker: off by default; when on, one per table order with its first kitchen send, reprint from the Orders screen.
-- [ ] Sold-out notice: off by default; when on, Counter or Studio marking a dish sold out or back prints a notice at the store's kitchen, nothing when nothing changed.
-- [ ] Studio: payment-method order per store and channel, by drag or by up/down buttons with accessible names; Servana Order checkout shows that order.
-- [ ] Tests above exist and fail without the change.
+- [x] Studio, per store and as merchant default: toggles for the takeaway receipt and for sales info on the shift report; Counter follows them (no automatic takeaway receipt when off; shift report without sales section when off).
+- [x] Table Checker: off by default; when on, one per table order with its first kitchen send, reprint from the Orders screen.
+- [x] Sold-out notice: off by default; when on, Counter or Studio marking a dish sold out or back prints a notice at the store's kitchen, nothing when nothing changed.
+- [x] Studio: payment-method order per store and channel, by drag or by up/down buttons with accessible names; Servana Order checkout shows that order.
+- [x] Tests above exist and fail without the change.
 
 ## Verification
 

@@ -182,9 +182,10 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
       { storeId: tebet, channel: "takeaway", price: null, isAvailable },
     ];
 
-    // Off by default: the earlier tests changed availability and printed nothing.
-    expect(await jobs(tebet)).toEqual([]);
+    // Off by default: with a kitchen printer in place, a real change prints nothing.
+    await saveDishStorePrices(db, actor, dishId, both(true), all);
     await saveDishStorePrices(db, actor, dishId, both(false), all);
+    expect(await jobs(tebet)).toEqual([]);
     await db.updateTable("merchant_settings").set({ print_sold_out: true }).where("merchant_id", "=", actor.merchantId).execute();
 
     await saveDishStorePrices(db, actor, dishId, both(true), all);
