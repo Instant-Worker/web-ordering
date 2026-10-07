@@ -357,7 +357,13 @@ export interface VoucherContext {
   customerTierRank?: number | null;
   storeId: string;
   channel: string;
+  /** The cart before any discount: what the minimum spend is checked against. */
   subtotal: number;
+  /**
+   * What the voucher may take off from, when less than the subtotal: in Servana Order, what the dish
+   * promos left (ADR-044). Defaults to the subtotal.
+   */
+  discountBase?: number;
   lines: CartLine[];
   /** Price of the free dish for a free-dish voucher, from the menu at this store. */
   dishPrice?: (dishId: string) => number | null;
@@ -464,7 +470,7 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
       return { ok: false, reason: "Isi nomor HP dulu untuk memakai voucher ini.", code: "identify" };
     }
   }
-  const discount = computeDiscount(program, ctx.subtotal, ctx.lines, ctx.dishPrice);
+  const discount = computeDiscount(program, Math.min(ctx.discountBase ?? ctx.subtotal, ctx.subtotal), ctx.lines, ctx.dishPrice);
   if (discount === null) {
     return { ok: false, reason: "Tambahkan menu yang digratiskan ke keranjang untuk memakai voucher ini.", code: "free_dish_missing" };
   }
