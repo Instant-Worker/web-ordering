@@ -1237,7 +1237,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         expect(printed.printSkipped).toBeUndefined();
         expect(printed.printJob.document).toMatchObject({ kind: "receipt", orderNo: nextOrder.orderNo });
         expect(await receiptJobs(next)).toHaveLength(1);
-        expect(data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document.salesInfo).toBe(true);
+        expect(data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document).not.toHaveProperty("salesInfo");
       } finally {
         await setPrinting({ print_takeaway_receipt: null, print_shift_sales: null });
       }
@@ -1315,7 +1315,24 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         const allBack = data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: true } }));
         expect(allBack.printJobs.map((j: { document: { channels: string[] | null } }) => j.document.channels)).toEqual([["dine_in"], ["dine_in"]]);
         expect(await notices()).toHaveLength(6);
+
+        // Two devices marking the same dish sold out at once: one change, one notice per kitchen
+        // printer, naming every channel (#134 review).
+        const together = await Promise.all([0, 1].map(() => as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false } })));
+        const raced = together.flatMap((r) => data(r).printJobs as { document: { channels: string[] | null } }[]);
+        expect(raced.map((j) => j.document.channels)).toEqual([null, null]);
+        expect(await notices()).toHaveLength(8);
+
+        // A channel the store has switched off does not count: sold out on every live channel is "all
+        // channels", as Studio says for the same store (#134 review).
+        await db.insertInto("store_channels").values({ store_id: STORE, channel: "delivery", is_enabled: false }).execute();
+        const back = data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: true, channels: ["dine_in", "takeaway"] } }));
+        expect(back.printJobs.map((j: { document: { channels: string[] | null } }) => j.document.channels)).toEqual([null, null]);
+        // A change on the switched-off channel alone prints nothing.
+        expect(data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false, channels: ["delivery"] } })).printJobs).toEqual([]);
       } finally {
+        await db.deleteFrom("store_dish_prices").where("store_id", "=", STORE).where("channel", "=", "delivery").execute();
+        await db.deleteFrom("store_channels").where("store_id", "=", STORE).where("channel", "=", "delivery").execute();
         await setPrinting({ print_table_checker: null, print_sold_out: null });
         for (const id of orders) await as("POST", `orders/${id}/cancel`, { body: { reason: "Tes cetak" } });
         data(await as("POST", `table-sessions/${session}/close`, { body: {} }));

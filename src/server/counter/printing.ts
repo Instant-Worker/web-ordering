@@ -19,6 +19,11 @@ import { loadPrintSettings } from "@/server/printing/settings";
  * USB or a built-in one), then reports printed or failed.
  */
 
+/**
+ * Documents a device may ask for by kind. `availability_notice` is missing on purpose: the server
+ * queues it when availability changes and no one requests it, so never validate stored job types
+ * against this list (PRINT_DOCUMENT_KINDS and the DB check hold every type).
+ */
 export type PrintKind = "receipt" | "kitchen_ticket" | "bill" | "table_qr" | "shift_report" | "table_checker";
 
 interface PrinterRow {
@@ -397,7 +402,10 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
 
 /**
  * Where a Table Checker or a sold-out notice without a kitchen printer goes: the asking device's own
- * receipt printer, else a receipt printer nobody holds, else any receipt printer of the store.
+ * receipt printer, else a receipt printer nobody holds, else a receipt printer another device holds
+ * (Bluetooth or USB). That job waits until the holding device next pulls its jobs, which beats no
+ * paper in a store whose only receipt printer is held. A Studio change has no asking device, so in
+ * such a store it always lands there.
  */
 function storeReceiptPrinter(printers: readonly PrinterRow[], deviceId: string | null): PrinterRow | null {
   const receipt = printers.filter((p) => printsReceipts(p.role));
@@ -619,13 +627,14 @@ export async function printDocument(
   const shift = await shiftSummary(ctx.db, ctx.device.storeId, need(input.shiftId, "shiftId"));
   const printer = await receiptPrinter(ctx, input.printerId);
   // Studio decides whether the paper carries the sales section (#122). The figures stay in the job's
-  // document, which is the record of the shift; the layout leaves the section out.
+  // document, which is the record of the shift; the layout leaves the section out. `salesInfo` is
+  // written only when off, so a report with sales keeps the shape it had before #122.
   const { shiftSalesInfo } = await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId);
   return insertJob(ctx, printer, {
     type: "shift_report",
     shiftId: shift.id,
     isReprint: reprint,
-    document: { kind: "shift_report", ...(await header(ctx)), reprint, salesInfo: shiftSalesInfo, shift },
+    document: { kind: "shift_report", ...(await header(ctx)), reprint, ...(shiftSalesInfo ? {} : { salesInfo: false }), shift },
   });
 }
 
