@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Kysely, Transaction } from "kysely";
+import type { Kysely, Selectable, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { isDisplayFont, normalizeHex, type BrandColors, type DisplayFont } from "@/lib/brand/palette";
 import { audit, type Actor } from "@/server/menu/service";
@@ -9,11 +9,12 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "@/server/stores/access";
 import { keepBrandLogoRaster } from "@/server/receipts/template";
 import { processBrandImage, type BrandImageKind } from "./images";
+import { listBrands } from "./read";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 
-/** Saving a merchant's brand and its images (ADR-023). Reading lives in `./read`. */
+/** Saving a merchant's brands and their images (ADR-023, ADR-049). Reading lives in `./read`. */
 
-export { brandForDevice, getBrand, type Brand } from "./read";
+export { brandForDevice, getBrand, listBrands, type Brand } from "./read";
 
 export class BrandError extends Error {}
 
@@ -122,49 +123,221 @@ export function parseBrandInput(form: Record<string, string | undefined>): Brand
 
 // ---------------------------------------------------------------- saving
 
-/** The brand is one for every store, so staff limited to some stores cannot change it. */
-async function lockBrand(trx: Transaction<DB>, actor: Actor) {
+const NOT_FOUND = "Brand tidak ditemukan.";
+
+/** Brands are merchant-wide, so staff limited to some stores cannot change them. */
+async function refuseLimitedStaff(trx: Transaction<DB>, actor: Actor) {
   if (await accessibleStoreIds(trx, actor.merchantId, actor.membershipId)) {
     throw new BrandError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah brand semua toko.");
   }
-  await trx.insertInto("merchant_brand").values({ merchant_id: actor.merchantId }).onConflict((oc) => oc.doNothing()).execute();
-  return trx.selectFrom("merchant_brand").selectAll().where("merchant_id", "=", actor.merchantId).forUpdate().executeTakeFirstOrThrow();
+}
+
+/** Locks the main brand (`brandId` null, its row created on first use) or one of the merchant's other brands. */
+async function lockBrand(trx: Transaction<DB>, actor: Actor, brandId: string | null) {
+  await refuseLimitedStaff(trx, actor);
+  if (brandId === null) {
+    await trx.insertInto("merchant_brand").values({ merchant_id: actor.merchantId }).onConflict((oc) => oc.doNothing()).execute();
+    return trx.selectFrom("merchant_brand").selectAll().where("merchant_id", "=", actor.merchantId).forUpdate().executeTakeFirstOrThrow();
+  }
+  if (!isUuid(brandId)) throw new BrandError(NOT_FOUND);
+  const row = await trx.selectFrom("brands").selectAll().where("id", "=", brandId).where("merchant_id", "=", actor.merchantId).forUpdate().executeTakeFirst();
+  if (!row) throw new BrandError(NOT_FOUND);
+  return row;
+}
+
+/** Columns both brand tables share; `brand_name` may be null only on the main brand. */
+type BrandValues = Partial<Omit<Selectable<DB["brands"]>, "id" | "merchant_id" | "created_at" | "updated_at" | "brand_name">> & {
+  brand_name?: string | null;
+};
+
+async function updateBrandRow(trx: Transaction<DB>, actor: Actor, brandId: string | null, values: BrandValues) {
+  if (brandId === null) {
+    await trx.updateTable("merchant_brand").set({ ...values, updated_at: new Date() }).where("merchant_id", "=", actor.merchantId).execute();
+    return;
+  }
+  const { brand_name: name, ...rest } = values;
+  if (name === null) throw new BrandError("Nama brand wajib diisi.");
+  await trx
+    .updateTable("brands")
+    .set({ ...rest, ...(name === undefined ? {} : { brand_name: name }), updated_at: new Date() })
+    .where("id", "=", brandId)
+    .where("merchant_id", "=", actor.merchantId)
+    .execute();
+}
+
+const auditTarget = (actor: Actor, brandId: string | null) =>
+  brandId === null ? (["merchant_brand", actor.merchantId] as const) : (["brands", brandId] as const);
+
+/**
+ * Guests choose between brands by the name they see, so no two of a merchant's brands may show the same
+ * one. The main brand shows the merchant's name when it has none of its own.
+ */
+async function refuseTakenName(trx: Transaction<DB>, merchantId: string, name: string, ownBrand: { brandId: string | null } | "new") {
+  const taken = (await listBrands(trx, merchantId)).some(
+    (brand) => (ownBrand === "new" || brand.brandId !== ownBrand.brandId) && brand.name.trim().toLowerCase() === name.trim().toLowerCase(),
+  );
+  if (taken) throw new BrandError(`Nama "${name}" sudah dipakai brand lain di merchant ini.`);
+}
+
+function isNameConflict(error: unknown) {
+  const pg = error as { code?: string; constraint?: string };
+  return pg.code === "23505" && pg.constraint === "brands_merchant_name";
 }
 
 /**
- * Saves the brand. `expectedVersion` is the version the form was loaded with (0 for a merchant that never
- * saved one); a save after someone else's is refused instead of overwriting it.
+ * Saves the main brand (`brandId` null) or another brand. `expectedVersion` is the version the form was
+ * loaded with (0 for a main brand never saved); a save after someone else's is refused instead of
+ * overwriting it.
  */
-export async function saveBrand(db: Kysely<DB>, actor: Actor, input: BrandInput, expectedVersion: number): Promise<number> {
-  return db.transaction().execute(async (trx) => {
-    const current = await lockBrand(trx, actor);
-    if (current.version !== expectedVersion) {
-      throw new BrandError("Brand baru saja diubah orang lain. Muat ulang halaman untuk melihat perubahannya.");
-    }
-    const values = {
-      brand_name: input.brandName,
-      tagline: input.tagline,
-      primary_color: input.colors.primary,
-      secondary_color: input.colors.secondary,
-      accent_color: input.colors.accent,
-      display_font: input.displayFont,
-      guest_salutation: input.guestSalutation,
-      receipt_header: input.receiptHeader,
-      instagram: input.instagram,
-      tiktok: input.tiktok,
-      whatsapp: input.whatsapp,
-      website_url: input.websiteUrl,
-      maps_url: input.mapsUrl,
-    };
-    const version = current.version + 1;
-    await trx
-      .updateTable("merchant_brand")
-      .set({ ...values, version, updated_at: new Date() })
+export async function saveBrand(
+  db: Kysely<DB>,
+  actor: Actor,
+  input: BrandInput,
+  expectedVersion: number,
+  brandId: string | null = null,
+): Promise<number> {
+  if (brandId !== null && !input.brandName) throw new BrandError("Nama brand wajib diisi.");
+  try {
+    return await db.transaction().execute(async (trx) => {
+      const current = await lockBrand(trx, actor, brandId);
+      if (current.version !== expectedVersion) {
+        throw new BrandError("Brand baru saja diubah orang lain. Muat ulang halaman untuk melihat perubahannya.");
+      }
+      const shownName = input.brandName ?? (await trx.selectFrom("merchants").select("name").where("id", "=", actor.merchantId).executeTakeFirstOrThrow()).name;
+      await refuseTakenName(trx, actor.merchantId, shownName, { brandId });
+      const values = {
+        brand_name: input.brandName,
+        tagline: input.tagline,
+        primary_color: input.colors.primary,
+        secondary_color: input.colors.secondary,
+        accent_color: input.colors.accent,
+        display_font: input.displayFont,
+        guest_salutation: input.guestSalutation,
+        receipt_header: input.receiptHeader,
+        instagram: input.instagram,
+        tiktok: input.tiktok,
+        whatsapp: input.whatsapp,
+        website_url: input.websiteUrl,
+        maps_url: input.mapsUrl,
+      };
+      const version = current.version + 1;
+      await updateBrandRow(trx, actor, brandId, { ...values, version });
+      const old = Object.fromEntries(Object.keys(values).map((key) => [key, current[key as keyof typeof values]]));
+      const [table, recordId] = auditTarget(actor, brandId);
+      await audit(trx, actor, table, recordId, current.version === 0 ? undefined : old, values);
+      return version;
+    });
+  } catch (error) {
+    if (isNameConflict(error)) throw new BrandError(`Nama "${input.brandName}" sudah dipakai brand lain di merchant ini.`);
+    throw error;
+  }
+}
+
+/** Adds a brand with only its name; colours start neutral and are set on its own page. Returns its id. */
+export async function createBrand(db: Kysely<DB>, actor: Actor, rawName: string | undefined): Promise<string> {
+  const name = text(rawName, 60, "Nama brand");
+  if (!name) throw new BrandError("Nama brand wajib diisi.");
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await refuseLimitedStaff(trx, actor);
+      await refuseTakenName(trx, actor.merchantId, name, "new");
+      const { id } = await trx.insertInto("brands").values({ merchant_id: actor.merchantId, brand_name: name }).returning("id").executeTakeFirstOrThrow();
+      await audit(trx, actor, "brands", id, undefined, { brand_name: name });
+      return id;
+    });
+  } catch (error) {
+    if (isNameConflict(error)) throw new BrandError(`Nama "${name}" sudah dipakai brand lain di merchant ini.`);
+    throw error;
+  }
+}
+
+/**
+ * Deletes one of the merchant's other brands. Refused while a store still wears it, so no store silently
+ * changes look; the main brand cannot be deleted. Its images are removed after the delete is committed.
+ */
+export async function deleteBrand(db: Kysely<DB>, storage: ObjectStorage | null, actor: Actor, brandId: string): Promise<void> {
+  const keys = await db.transaction().execute(async (trx) => {
+    const current = await lockBrand(trx, actor, brandId);
+    const stores = await trx
+      .selectFrom("stores")
+      .select("name")
       .where("merchant_id", "=", actor.merchantId)
+      .where("brand_id", "=", brandId)
+      .where("deleted_at", "is", null)
+      .orderBy("name")
       .execute();
-    const old = Object.fromEntries(Object.keys(values).map((key) => [key, current[key as keyof typeof values]]));
-    await audit(trx, actor, "merchant_brand", actor.merchantId, current.version === 0 ? undefined : old, values);
-    return version;
+    if (stores.length) {
+      throw new BrandError(`${current.brand_name} masih dipakai ${stores.map((s) => s.name).join(", ")}. Pindahkan toko itu ke brand lain dulu.`);
+    }
+    // Deleted stores are not listed anywhere; they go back to the main brand.
+    await trx.updateTable("stores").set({ brand_id: null }).where("merchant_id", "=", actor.merchantId).where("brand_id", "=", brandId).execute();
+    if (current.receipt_logo_url) {
+      await trx
+        .deleteFrom("receipt_images")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("source", "=", "brand")
+        .where("source_url", "=", current.receipt_logo_url)
+        .execute();
+    }
+    await trx.deleteFrom("brands").where("id", "=", brandId).where("merchant_id", "=", actor.merchantId).execute();
+    await audit(trx, actor, "brands", brandId, { brand_name: current.brand_name, primary_color: current.primary_color }, undefined);
+    return [current.logo_key, current.mark_key, current.receipt_logo_key].filter((key): key is string => key !== null);
+  });
+  for (const key of keys) {
+    if (storage) await storage.delete(key).catch((cleanup) => warnOrphan(key, cleanup));
+    else warnOrphan(key, new Error("object storage is not configured"));
+  }
+}
+
+/** Which brand each of the merchant's stores wears (null: the main brand), by store id. */
+export async function storeBrandIds(db: Kysely<DB>, merchantId: string): Promise<Map<string, string | null>> {
+  const rows = await db.selectFrom("stores").select(["id", "brand_id"]).where("merchant_id", "=", merchantId).where("deleted_at", "is", null).execute();
+  return new Map(rows.map((row) => [row.id, row.brand_id]));
+}
+
+/** Which brand each store wears, from the Studio form: `store:<id>` = "main" or a brand id. */
+export function parseStoreBrands(form: Record<string, string | undefined>): { storeId: string; brandId: string | null }[] {
+  const pairs: { storeId: string; brandId: string | null }[] = [];
+  for (const [key, value] of Object.entries(form)) {
+    if (!key.startsWith("store:")) continue;
+    const storeId = key.slice("store:".length);
+    if (!isUuid(storeId)) throw new BrandError("Toko tidak ditemukan.");
+    if (value !== "main" && !(value && isUuid(value))) throw new BrandError(NOT_FOUND);
+    pairs.push({ storeId, brandId: value === "main" ? null : value });
+  }
+  if (!pairs.length) throw new BrandError("Tidak ada toko untuk disimpan.");
+  return pairs;
+}
+
+/**
+ * Pairs stores with brands in one transaction: every store and every brand must be the merchant's own,
+ * or nothing changes. Returns how many stores changed brand.
+ */
+export async function setStoreBrands(db: Kysely<DB>, actor: Actor, pairs: { storeId: string; brandId: string | null }[]): Promise<number> {
+  return db.transaction().execute(async (trx) => {
+    await refuseLimitedStaff(trx, actor);
+    const brandIds = new Set(
+      (await trx.selectFrom("brands").select("id").where("merchant_id", "=", actor.merchantId).forShare().execute()).map((row) => row.id),
+    );
+    const stores = await trx
+      .selectFrom("stores")
+      .select(["id", "brand_id"])
+      .where("merchant_id", "=", actor.merchantId)
+      .where("deleted_at", "is", null)
+      .where("id", "in", pairs.map((pair) => pair.storeId))
+      .forUpdate()
+      .execute();
+    let changed = 0;
+    for (const pair of pairs) {
+      const store = stores.find((row) => row.id === pair.storeId);
+      if (!store) throw new BrandError("Toko tidak ditemukan.");
+      if (pair.brandId !== null && !brandIds.has(pair.brandId)) throw new BrandError(NOT_FOUND);
+      if (store.brand_id === pair.brandId) continue;
+      await trx.updateTable("stores").set({ brand_id: pair.brandId, updated_at: new Date() }).where("id", "=", store.id).where("merchant_id", "=", actor.merchantId).execute();
+      await audit(trx, actor, "stores", store.id, { brand_id: store.brand_id }, { brand_id: pair.brandId });
+      changed += 1;
+    }
+    return changed;
   });
 }
 
@@ -196,9 +369,9 @@ async function storeImage(storage: ObjectStorage, prefix: string, file: Uint8Arr
 }
 
 /**
- * Replaces one brand image, or removes it when `file` is null. The new file is stored before the row
- * changes and the old one is deleted only after the change is committed, so a failure never leaves the
- * brand pointing at a missing file.
+ * Replaces one image of the main brand (`brandId` null) or another brand, or removes it when `file` is
+ * null. The new file is stored before the row changes and the old one is deleted only after the change
+ * is committed, so a failure never leaves the brand pointing at a missing file.
  */
 export async function setBrandImage(
   db: Kysely<DB>,
@@ -206,20 +379,21 @@ export async function setBrandImage(
   actor: Actor,
   slot: BrandImageSlot,
   file: Uint8Array | null,
+  brandId: string | null = null,
 ): Promise<void> {
-  const stored = file ? await storeImage(storage, `merchants/${actor.merchantId}/brand`, file, slot) : null;
+  // Checked before the id becomes part of a storage key.
+  if (brandId !== null && !isUuid(brandId)) throw new BrandError(NOT_FOUND);
+  const prefix = brandId === null ? `merchants/${actor.merchantId}/brand` : `merchants/${actor.merchantId}/brands/${brandId}`;
+  const stored = file ? await storeImage(storage, prefix, file, slot) : null;
   let oldKey: string | null = null;
   try {
     await db.transaction().execute(async (trx) => {
-      const current = await lockBrand(trx, actor);
+      const current = await lockBrand(trx, actor, brandId);
       const columns = COLUMNS[slot];
       oldKey = current[columns.key];
-      await trx
-        .updateTable("merchant_brand")
-        .set({ [columns.url]: stored?.url ?? null, [columns.key]: stored?.key ?? null, updated_at: new Date() })
-        .where("merchant_id", "=", actor.merchantId)
-        .execute();
-      await audit(trx, actor, "merchant_brand", actor.merchantId, { [columns.url]: current[columns.url] }, {
+      await updateBrandRow(trx, actor, brandId, { [columns.url]: stored?.url ?? null, [columns.key]: stored?.key ?? null });
+      const [table, recordId] = auditTarget(actor, brandId);
+      await audit(trx, actor, table, recordId, { [columns.url]: current[columns.url] }, {
         [columns.url]: stored?.url ?? null,
         width: stored?.image.width,
         height: stored?.image.height,

@@ -9,7 +9,7 @@ import { listCounterPaymentMethods } from "./payments";
 import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
-import { brandForDevice, getBrand } from "@/server/brand/read";
+import { brandForDevice, getStoreBrand } from "@/server/brand/read";
 
 /*
  * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding
@@ -29,7 +29,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
   );
 
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
-  const brand = await getBrand(db, device.merchantId);
+  const brand = await getStoreBrand(db, device.merchantId, device.storeId);
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
   );

@@ -48,10 +48,10 @@ async function post<T>(url: string, body: unknown, pick: (json: Record<string, u
   return { ok: true, value: pick(json) };
 }
 
-export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[]) {
+export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[], voucherCode: string | null = null) {
   return post<OrderQuote>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
-    { channel: channelOf[serviceMode], items: cartItems(lines) },
+    { channel: channelOf[serviceMode], items: cartItems(lines), voucherCode: voucherCode ?? undefined },
     (json) => json.quote as OrderQuote,
   );
 }
@@ -67,6 +67,7 @@ export function sendOrder(
     expectedGrandTotal: number;
     /** Only for an order paid online first. */
     paymentChannel?: PaymentChannel;
+    voucherCode?: string | null;
   },
 ) {
   return post<PlacedOrder>(
@@ -78,6 +79,7 @@ export function sendOrder(
       customerName: input.customerName.trim() || undefined,
       customerPhone: input.customerPhone.trim() || undefined,
       expectedGrandTotal: input.expectedGrandTotal,
+      voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
     },
     (json) => json.order as PlacedOrder,
@@ -101,4 +103,35 @@ export async function fetchOrder(merchantSlug: string, orderId: string): Promise
   } catch {
     return null;
   }
+}
+
+/** The feedback part of the status page, as the server decides it (ADR-041). */
+export interface GuestFeedback {
+  canSubmit: boolean;
+  submitted: boolean;
+  rating: number | null;
+  reviewUrl: string | null;
+}
+
+export type FeedbackContact = { channel: "whatsapp" | "email"; value: string };
+
+const feedbackUrl = (merchantSlug: string, orderId: string) =>
+  `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/feedback`;
+
+export async function fetchFeedback(merchantSlug: string, orderId: string): Promise<GuestFeedback | null> {
+  try {
+    const response = await fetch(feedbackUrl(merchantSlug, orderId), { cache: "no-store" });
+    if (!response.ok) return null;
+    return ((await response.json()) as { feedback: GuestFeedback }).feedback;
+  } catch {
+    return null;
+  }
+}
+
+export function sendFeedback(merchantSlug: string, orderId: string, input: { rating: number; comment: string; contact: FeedbackContact | null }) {
+  return post<GuestFeedback>(
+    feedbackUrl(merchantSlug, orderId),
+    { rating: input.rating, comment: input.comment.trim() || undefined, contact: input.contact ?? undefined },
+    (json) => json.feedback as GuestFeedback,
+  );
 }

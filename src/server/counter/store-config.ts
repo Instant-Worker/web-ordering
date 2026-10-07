@@ -8,6 +8,8 @@ import type { PrinterConnection, PrinterDriver } from "@/lib/printing/bridge";
 import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { isPausedNow } from "@/lib/stores/pause";
 import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
+import { resolvePrintSettings } from "@/server/printing/settings";
+import { queueAvailabilityNotices } from "./printing";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -60,7 +62,7 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
       .executeTakeFirstOrThrow(),
     ctx.db
       .selectFrom("store_settings as ss")
-      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at"])
+      .select(["ss.version", "ss.paused_until", "ss.receipt_footer", "ss.updated_at", "ss.print_takeaway_receipt", "ss.print_shift_sales", "ss.print_table_checker", "ss.print_sold_out"])
       .where("ss.store_id", "=", ctx.device.storeId)
       .executeTakeFirst(),
     ctx.db
@@ -72,7 +74,7 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
   ]);
   const merchant = await ctx.db
     .selectFrom("merchant_settings")
-    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item"])
+    .select(["receipt_footer", "allow_item_notes", "max_qty_per_item", "print_takeaway_receipt", "print_shift_sales", "print_table_checker", "print_sold_out"])
     .where("merchant_id", "=", ctx.device.merchantId)
     .executeTakeFirstOrThrow();
   return {
@@ -88,6 +90,8 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
     receiptFooter: own?.receipt_footer ?? merchant.receipt_footer,
     allowItemNotes: merchant.allow_item_notes,
     maxModifierDepth: settings.max_modifier_depth,
+    // What Counter prints by itself, from Studio (#122).
+    printing: resolvePrintSettings(own, merchant),
     channels: channels.map((c) => ({ channel: c.channel, isEnabled: c.is_enabled, paymentTiming: c.payment_timing, dineInMode: c.dine_in_mode })),
     updatedAt: own?.updated_at ?? null,
   };
@@ -109,6 +113,8 @@ export async function updateStoreConfig(
     set.is_paused = input.isPaused;
     // Resuming clears the timer; pausing without one pauses until someone resumes.
     set.paused_until = input.isPaused ? (input.pausedUntil ?? null) : null;
+    // The Counter has no field for the guest note, so a note set in Studio for an earlier pause is dropped.
+    set.pause_message = null;
   }
   if (input.receiptFooter !== undefined) set.receipt_footer = input.receiptFooter;
   if (!Object.keys(set).length) return getStoreConfig(ctx);
@@ -118,41 +124,77 @@ export async function updateStoreConfig(
   return getStoreConfig(ctx);
 }
 
-/** Marks a dish sold out (or back) at this store, on the given channels or on every channel the store sells on. */
-export async function setDishAvailability(ctx: CounterContext, input: { dishId: string; isAvailable: boolean; channels?: string[] }) {
+/**
+ * Marks a dish sold out (or back) at this store, on the given channels or on every channel the store
+ * sells on. Runs in one transaction that holds the dish row: two devices (or Counter and Studio, which
+ * takes the same lock) changing the same dish wait for each other, so the second reads what the first
+ * wrote and only real changes print a notice.
+ */
+export async function setDishAvailability(ctx: CounterContext, input: DishAvailabilityInput) {
   requirePermission(ctx.actor, "menu.availability");
+  // Commands already run in a transaction (applyCommand); a direct call gets its own.
+  return ctx.db.isTransaction ? applyDishAvailability(ctx, input) : ctx.db.transaction().execute((trx) => applyDishAvailability({ ...ctx, db: trx }, input));
+}
+
+interface DishAvailabilityInput {
+  dishId: string;
+  isAvailable: boolean;
+  channels?: string[];
+}
+
+async function applyDishAvailability(ctx: CounterContext, input: DishAvailabilityInput) {
   const dish = await ctx.db
     .selectFrom("dishes")
     .select(["id", "name"])
     .where("id", "=", input.dishId)
     .where("merchant_id", "=", ctx.device.merchantId)
     .where("deleted_at", "is", null)
+    .forUpdate()
     .executeTakeFirst();
   if (!dish) throw notFound("Menu");
 
-  const storeChannels = (
-    await ctx.db.selectFrom("store_channels").select("channel").where("store_id", "=", ctx.device.storeId).execute()
-  ).map((row) => row.channel);
-  const channels = input.channels ?? storeChannels;
+  const storeChannels = await ctx.db.selectFrom("store_channels").select(["channel", "is_enabled"]).where("store_id", "=", ctx.device.storeId).execute();
+  const channels = input.channels ?? storeChannels.map((row) => row.channel);
   for (const channel of channels) {
-    if (!storeChannels.includes(channel)) throw new CounterError("unprocessable", `Channel ${channel} tidak ada di toko ini.`, { channel });
+    if (!storeChannels.some((row) => row.channel === channel)) throw new CounterError("unprocessable", `Channel ${channel} tidak ada di toko ini.`, { channel });
   }
-  const before = await ctx.db
+  // Read under the dish lock, so it is what the last writer committed. A channel without a row is
+  // available; a channel whose value does not change prints nothing.
+  const rows = await ctx.db
     .selectFrom("store_dish_prices")
     .select(["channel", "is_available"])
     .where("store_id", "=", ctx.device.storeId)
     .where("dish_id", "=", dish.id)
+    .where("channel", "in", channels)
     .execute();
-  for (const channel of channels) {
-    await ctx.db
-      .insertInto("store_dish_prices")
-      .values({ store_id: ctx.device.storeId, dish_id: dish.id, channel, is_available: input.isAvailable })
-      .onConflict((oc) => oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ is_available: input.isAvailable }))
-      .execute();
-  }
+  const before = channels.map((channel) => ({ channel, is_available: rows.find((row) => row.channel === channel)?.is_available ?? true }));
+  await ctx.db
+    .insertInto("store_dish_prices")
+    .values(channels.map((channel) => ({ store_id: ctx.device.storeId, dish_id: dish.id, channel, is_available: input.isAvailable })))
+    .onConflict((oc) => oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ is_available: input.isAvailable }))
+    .execute();
+  // Studio offers only enabled channels, so the notice counts only those: "every channel" means the
+  // same set from either app (#134).
+  const enabled = storeChannels.filter((row) => row.is_enabled).map((row) => row.channel);
+  const changes = before
+    .filter((row) => row.is_available !== input.isAvailable && enabled.includes(row.channel))
+    .map((row) => ({ channel: row.channel, isAvailable: input.isAvailable }));
   await bumpStoreVersion(ctx);
   await audit(ctx, "store_dish_prices", dish.id, before, { channels, isAvailable: input.isAvailable });
-  return { dishId: dish.id, name: dish.name, isAvailable: input.isAvailable, channels };
+  const printJobs = ctx.offline
+    ? []
+    : await queueAvailabilityNotices(ctx.db, {
+        merchantId: ctx.device.merchantId,
+        storeId: ctx.device.storeId,
+        dishName: dish.name,
+        changes,
+        storeChannels: enabled,
+        membershipId: ctx.actor.membershipId,
+        deviceId: ctx.device.id,
+        via: "counter",
+        at: ctx.at,
+      });
+  return { dishId: dish.id, name: dish.name, isAvailable: input.isAvailable, channels, printJobs };
 }
 
 export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {

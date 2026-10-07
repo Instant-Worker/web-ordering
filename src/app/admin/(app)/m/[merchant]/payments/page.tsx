@@ -1,6 +1,7 @@
 import { Banknote, Building2, CreditCard, KeyRound, QrCode, RotateCcw, Store, Wallet } from "lucide-react";
 import { headers } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { MethodOrderEditor } from "@/components/admin/MethodOrderEditor";
 import { StorePaymentEditor } from "@/components/admin/StorePaymentEditor";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -11,8 +12,10 @@ import { secretsConfigured } from "@/server/payments/secrets";
 import { getMerchantMethods, getStoreMethods, listCatalog, type MerchantMethod } from "@/server/payments/methods";
 import { listPendingRefunds } from "@/server/payments/refunds";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { paymentChannelOf } from "@/server/order/menu";
 import { listStores } from "@/server/stores/config";
-import { markRefundedAction, saveMerchantMethodsAction, saveMidtransAccountAction, saveStoreMethodsAction } from "./actions";
+import { listCheckoutOrders } from "@/server/stores/payment-order";
+import { markRefundedAction, saveMerchantMethodsAction, saveMethodOrderAction, saveMidtransAccountAction, saveStoreMethodsAction } from "./actions";
 
 export const metadata = { title: "Pembayaran · Servana Studio" };
 
@@ -23,6 +26,8 @@ const GROUPS = [
   { type: "card", title: "Kartu", icon: CreditCard },
   { type: "cash", title: "Di kasir", icon: Banknote },
 ] as const;
+
+const CHANNEL_LABELS = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" } as const;
 
 function feeSummary(method: MerchantMethod | undefined): string {
   if (!method || (method.feePercent === "0" && method.feeFixed === 0)) return "belum diisi";
@@ -54,7 +59,20 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
   const canManageGateway = hasPermission(access, "integration.manage");
   const canEditGateway = canEditAll && canManageGateway;
   const enabledMethods = catalog.filter((m) => byCode.get(m.code)?.isEnabled).map((m) => ({ code: m.code, name: m.name }));
-  const storeLists = await Promise.all(stores.filter((s) => s.isActive).map(async (s) => ({ store: s, own: await getStoreMethods(db, access.merchantId, s.id) })));
+  const activeStores = stores.filter((s) => s.isActive);
+  const [storeLists, checkoutOrders] = await Promise.all([
+    Promise.all(activeStores.map(async (s) => ({ store: s, own: await getStoreMethods(db, access.merchantId, s.id) }))),
+    listCheckoutOrders(db, access.merchantId, activeStores.map((s) => s.id)),
+  ]);
+  const catalogName = new Map(catalog.map((m) => [m.code, m.name]));
+  // Only methods with a place on the guest checkout can be ordered there; cash and EDC are Counter's.
+  const orderChannels = (storeId: string) =>
+    (checkoutOrders.get(storeId) ?? []).map((c) => ({
+      channel: c.channel,
+      label: CHANNEL_LABELS[c.channel],
+      custom: c.custom,
+      methods: c.codes.filter((code) => paymentChannelOf[code]).map((code) => ({ code, name: catalogName.get(code) ?? code })),
+    }));
   const gatewayConnected = Boolean(account?.enabled && account.serverKeyHint);
   const origin = publicOrigin((name) => requestHeaders.get(name), new URL("https://localhost"));
   const notificationUrl = `${origin ?? ""}/api/payments/midtrans/notification`;
@@ -306,6 +324,15 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                 methods={enabledMethods}
                 own={own}
               />
+              <section className="studio-method-order-section" aria-labelledby={`urutan-${store.id}`}>
+                <h4 id={`urutan-${store.id}`}>Urutan di checkout Servana Order</h4>
+                <p className="admin-muted">
+                  Atur per channel. Daftar ini memuat metode yang aktif di toko dan channel ini. Semua virtual account tampil
+                  sebagai satu pilihan, di posisi VA paling atas. Saat checkout, tamu tidak melihat metode yang tidak bisa diproses
+                  payment gateway atau yang batas nominalnya tidak cocok dengan total pesanannya.
+                </p>
+                <MethodOrderEditor action={saveMethodOrderAction.bind(null, slug)} storeId={store.id} storeName={store.name} channels={orderChannels(store.id)} />
+              </section>
             </article>
           ))}
         </div>

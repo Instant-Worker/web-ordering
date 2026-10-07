@@ -10,11 +10,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
+import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
+import { fetchLoyalty, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { setTelemetryContext, track } from "@/lib/telemetry/browser";
 import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
 
@@ -29,6 +30,8 @@ interface OrderContextValue {
   entry: OrderEntry;
   /** Why guests cannot order right now (e-menu, paused, closed), or null when they can. */
   orderingBlock: OrderingBlock | null;
+  /** The merchant's own note with a pause or closed day, shown as written in both languages. */
+  storeMessage: string | null;
   locale: Locale;
   copy: OrderingCopy;
   setLocale: (locale: Locale) => void;
@@ -58,6 +61,15 @@ interface OrderContextValue {
    */
   placeOrder: (input: PlaceOrderInput) => Promise<OrderResult<PlacedOrder>>;
   clearPlacedOrder: () => void;
+  /** The guest's points and vouchers (ADR-035); null until read, or when this store has no points. */
+  loyalty: LoyaltyView | null;
+  setLoyalty: (view: LoyaltyView | null) => void;
+  /** The voucher code the guest chose for this order. The server prices it and may refuse it. */
+  voucherCode: string | null;
+  setVoucherCode: (code: string | null) => void;
+  /** Opens or closes the points sheet. */
+  loyaltyOpen: boolean;
+  setLoyaltyOpen: (open: boolean) => void;
   /** Empties the cart once an order paid online first is paid. */
   clearCart: () => void;
   /** Starts a new checkout for the same cart (after a payment that failed or ran out of time), so it becomes a new order. */
@@ -257,7 +269,25 @@ export function OrderProvider({
   const clearDemoOrder = useCallback(() => setDemoOrder(null), []);
 
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null);
-  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart, name or phone gets a new one.
+  const [loyalty, setLoyalty] = useState<LoyaltyView | null>(null);
+  const [voucherCode, setVoucherCode] = useState<string | null>(null);
+  const [loyaltyOpen, setLoyaltyOpen] = useState(false);
+
+  // Points are read once per page load. A merchant without a saved, active points programme, one whose
+  // programme asks for a WhatsApp code that cannot be sent, or a page without a database (the demo)
+  // answers `available: false` or an error, and the points button and voucher field stay hidden.
+  useEffect(() => {
+    let live = true;
+    void fetchLoyalty(tenant.slug).then((result) => {
+      if (live && result.ok) setLoyalty(result.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [tenant.slug]);
+  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart gets a
+  // new one. The name, phone and voucher are payload: changing them after a lost answer returns the order
+  // already placed, never a second one.
   const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const placeOrder = useCallback(async (input: PlaceOrderInput) => {
@@ -273,24 +303,28 @@ export function OrderProvider({
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       expectedGrandTotal: input.expectedGrandTotal,
+      voucherCode,
       paymentChannel: input.paymentChannel,
     });
     if (result.ok) {
       setPlacedOrder(result.value);
-      // Waiting for payment: the same key brings this order back if the guest pays it later, and the cart stays.
+      // Waiting for payment: the same key brings this order back if the guest pays it later, and the
+      // cart and its voucher stay, so a retry prices the same order again.
       if (result.value.status !== "pending_payment") {
         attemptRef.current = null;
+        setVoucherCode(null);
         setCart((current) => ({ ...current, lines: [] }));
         setLastAddedMenuItemId(null);
       }
     }
     return result;
-  }, [cart.lines, cart.serviceMode, tenant.serviceModes, tenant.slug]);
+  }, [cart.lines, cart.serviceMode, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 
   const clearCart = useCallback(() => {
     attemptRef.current = null;
+    setVoucherCode(null);
     setCart((current) => (current.lines.length ? { ...current, lines: [] } : current));
     setLastAddedMenuItemId(null);
   }, []);
@@ -302,15 +336,17 @@ export function OrderProvider({
 
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
+  const storeMessage = orderingMessage(ordering);
 
   const value = useMemo(
     () => ({
-      tenant, menu, entry, orderingBlock: block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
+      loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
+    [tenant, menu, entry, block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -351,6 +387,7 @@ export function OrderPreviewProvider({
       menu,
       entry,
       orderingBlock: orderingBlock(ordering),
+      storeMessage: orderingMessage(ordering),
       locale,
       copy: getOrderingCopy(locale),
       setLocale: onLocaleChange,
@@ -374,6 +411,13 @@ export function OrderPreviewProvider({
       clearPlacedOrder: noop,
       clearCart: noop,
       restartCheckout: noop,
+      // The preview has no guest, so no points or vouchers (ADR-035).
+      loyalty: null,
+      setLoyalty: noop,
+      voucherCode: null,
+      setVoucherCode: noop,
+      loyaltyOpen: false,
+      setLoyaltyOpen: noop,
     }),
     [tenant, menu, entry, ordering, locale, onLocaleChange, serviceMode, onServiceModeChange],
   );

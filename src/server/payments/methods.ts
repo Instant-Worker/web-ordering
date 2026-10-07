@@ -173,7 +173,6 @@ async function checkStoreCoverage(db: Db, storeId: string, storeName: string, me
 export async function checkMerchantCoverage(db: Db, merchantId: string): Promise<void> {
   const merchant = await getMerchantMethods(db, merchantId);
   const rule = await payFirstRule(db, merchantId);
-  const enabled = new Set(merchant.filter((m) => m.isEnabled).map((m) => m.code));
   const stores = await db
     .selectFrom("stores")
     .select(["id", "name"])
@@ -183,9 +182,22 @@ export async function checkMerchantCoverage(db: Db, merchantId: string): Promise
     .execute();
   for (const store of stores) {
     const own = await getStoreMethods(db, merchantId, store.id);
-    const offered = own ? own.map((m) => ({ ...m, isEnabled: m.isEnabled && enabled.has(m.code) })) : merchantAsStore(merchant);
-    await checkStoreCoverage(db, store.id, store.name, offered, rule);
+    await checkStoreCoverage(db, store.id, store.name, offeredMethods(merchant, own), rule);
   }
+}
+
+/** Checks one store against what it offers now, after its channels or its own list changed elsewhere (a copy from another store). */
+export async function checkStoreMethodsCoverage(db: Db, merchantId: string, store: { id: string; name: string }): Promise<void> {
+  const merchant = await getMerchantMethods(db, merchantId);
+  const own = await getStoreMethods(db, merchantId, store.id);
+  await checkStoreCoverage(db, store.id, store.name, offeredMethods(merchant, own), await payFirstRule(db, merchantId));
+}
+
+/** A store's own list, less the methods the merchant has switched off, or the merchant's list. */
+function offeredMethods(merchant: MerchantMethod[], own: StoreMethod[] | null): StoreMethod[] {
+  if (!own) return merchantAsStore(merchant);
+  const enabled = new Set(merchant.filter((m) => m.isEnabled).map((m) => m.code));
+  return own.map((m) => ({ ...m, isEnabled: m.isEnabled && enabled.has(m.code) }));
 }
 
 function merchantAsStore(methods: MerchantMethod[]): StoreMethod[] {

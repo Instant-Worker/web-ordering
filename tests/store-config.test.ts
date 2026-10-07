@@ -77,6 +77,10 @@ describe("setting fields", () => {
     receipt_channel: "whatsapp",
     receipt_footer: null,
     notify_sound: true,
+    print_takeaway_receipt: true,
+    print_shift_sales: true,
+    print_table_checker: false,
+    print_sold_out: false,
   };
 
   it("checks combinations across settings", () => {
@@ -341,14 +345,14 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
 
   it("pauses a store until a time, and refuses a pause in the past or longer than a week", async () => {
     const now = new Date("2026-09-28T10:00:00Z");
-    await config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T12:00:00Z"), now);
+    await config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T12:00:00Z"), null, now);
     const paused = await config.getStoreSettings(db, owner.merchantId, mainStore);
     expect(paused.isPaused).toBe(true);
     expect(config.isPausedNow(paused.isPaused, paused.pausedUntil, now)).toBe(true);
     expect(config.isPausedNow(paused.isPaused, paused.pausedUntil, new Date("2026-09-28T12:00:01Z"))).toBe(false);
-    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T09:00:00Z"), now)).rejects.toThrow(/masa depan/);
-    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-10-06T10:00:00Z"), now)).rejects.toThrow(/7 hari/);
-    await config.setStorePause(db, owner, mainStore, false, null, now);
+    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T09:00:00Z"), null, now)).rejects.toThrow(/masa depan/);
+    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-10-06T10:00:00Z"), null, now)).rejects.toThrow(/7 hari/);
+    await config.setStorePause(db, owner, mainStore, false, null, null, now);
     expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).isPaused).toBe(false);
     // A pause keeps the overrides saved before it.
     expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).overrides.business_day_cutoff).toBe("03:30");
@@ -399,16 +403,16 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   });
 
   it("adds and removes closure dates", async () => {
-    await config.addStoreClosure(db, owner, mainStore, "2026-12-25", "Natal", "2026-09-28");
-    await config.addStoreClosure(db, owner, mainStore, "2026-10-01", null, "2026-09-28");
-    await expect(config.addStoreClosure(db, owner, mainStore, "2026-12-25", null, "2026-09-28")).rejects.toThrow(/sudah/);
-    await expect(config.addStoreClosure(db, owner, mainStore, "2026-09-27", null, "2026-09-28")).rejects.toThrow(/masa lalu/);
-    await expect(config.addStoreClosure(db, owner, mainStore, "2026-02-30x", null, "2026-09-28")).rejects.toThrow(/tidak valid/);
+    await config.addStoreClosure(db, owner, mainStore, "2026-12-25", "Natal", null, "2026-09-28");
+    await config.addStoreClosure(db, owner, mainStore, "2026-10-01", null, null, "2026-09-28");
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-12-25", null, null, "2026-09-28")).rejects.toThrow(/sudah/);
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-09-27", null, null, "2026-09-28")).rejects.toThrow(/masa lalu/);
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-02-30x", null, null, "2026-09-28")).rejects.toThrow(/tidak valid/);
     expect(await config.getStoreClosures(db, mainStore)).toEqual([
-      { date: "2026-10-01", reason: null },
-      { date: "2026-12-25", reason: "Natal" },
+      { date: "2026-10-01", reason: null, guestMessage: null },
+      { date: "2026-12-25", reason: "Natal", guestMessage: null },
     ]);
-    expect(await config.getStoreClosures(db, mainStore, "2026-10-02")).toEqual([{ date: "2026-12-25", reason: "Natal" }]);
+    expect(await config.getStoreClosures(db, mainStore, "2026-10-02")).toEqual([{ date: "2026-12-25", reason: "Natal", guestMessage: null }]);
     await config.removeStoreClosure(db, owner, mainStore, "2026-10-01");
     await expect(config.removeStoreClosure(db, owner, mainStore, "2026-10-01")).rejects.toThrow(/tidak ditemukan/);
   });
@@ -432,5 +436,44 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     await expect(tables.rotateTableQr(db, other, first.id)).rejects.toThrow(/tidak ditemukan/);
     expect(() => tables.parseTableInput({ code: "", area: "", capacity: "", isActive: true })).toThrow();
     expect(() => tables.parseTableInput({ code: "1", area: "", capacity: "0", isActive: true })).toThrow(/Kapasitas/);
+  });
+
+  it("saves what Counter prints as a merchant default with a store override, per merchant (#122)", async () => {
+    const { loadPrintSettings } = await import("@/server/printing/settings");
+    const otherStore = { id: await config.createStore(db, other, config.parseStoreInput({ code: "PRN", name: "Lain", address: "", phone: "", timezone: "", isActive: true })) };
+    // New columns keep what Counter did before: both on.
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+
+    await config.saveMerchantSettings(db, owner, { print_takeaway_receipt: false });
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    expect(await loadPrintSettings(db, owner.merchantId, mainStore)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    // The other merchant's default is its own.
+    expect(await loadPrintSettings(db, other.merchantId, otherStore.id)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+
+    const before = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { print_takeaway_receipt: true, print_shift_sales: false }, before.version);
+    const saved = await config.getStoreSettings(db, owner.merchantId, kemang);
+    expect(saved.overrides).toMatchObject({ print_takeaway_receipt: true, print_shift_sales: false });
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: true, shiftSalesInfo: false, tableChecker: false, soldOutNotice: false });
+    expect(await loadPrintSettings(db, owner.merchantId, mainStore)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+
+    // A store of another merchant is not read through this merchant.
+    await expect(loadPrintSettings(db, owner.merchantId, otherStore.id)).rejects.toThrow();
+    expect(parseSetting(field("print_shift_sales"), "maybe").ok).toBe(false);
+
+    await config.saveStoreSettings(db, owner, kemang, { print_takeaway_receipt: null, print_shift_sales: null }, saved.version);
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: false, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    await config.saveMerchantSettings(db, owner, { print_takeaway_receipt: true });
+
+    // Table Checker and sold-out notices start off; a merchant default and a store override turn them on.
+    await config.saveMerchantSettings(db, owner, { print_sold_out: true });
+    const next = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { print_table_checker: true }, next.version);
+    expect(await loadPrintSettings(db, owner.merchantId, kemang)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: true, soldOutNotice: true });
+    expect(await loadPrintSettings(db, owner.merchantId, mainStore)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: true });
+    expect(await loadPrintSettings(db, other.merchantId, otherStore.id)).toEqual({ takeawayReceipt: true, shiftSalesInfo: true, tableChecker: false, soldOutNotice: false });
+    const last = await config.getStoreSettings(db, owner.merchantId, kemang);
+    await config.saveStoreSettings(db, owner, kemang, { print_table_checker: null }, last.version);
+    await config.saveMerchantSettings(db, owner, { print_sold_out: false });
   });
 });
