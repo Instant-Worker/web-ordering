@@ -21,7 +21,7 @@ export function requireAllStores(scope: StoreScope, what: string): void {
   if (scope) throw new CrmError(`${LIMITED_TO_STORES}, jadi tidak bisa mengubah ${what} untuk semua toko.`, "store_scope");
 }
 
-type CustomerEb = ExpressionBuilder<CrmTables & { c: CrmTables["crm_customers"] }, "c">;
+export type CustomerEb = ExpressionBuilder<CrmTables & { c: CrmTables["crm_customers"] }, "c">;
 
 /** Customer `c` has an order at one of the scope's stores. Always true for a null scope. */
 export function customerInScope(scope: StoreScope) {

@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
+import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
@@ -29,6 +29,8 @@ interface OrderContextValue {
   entry: OrderEntry;
   /** Why guests cannot order right now (e-menu, paused, closed), or null when they can. */
   orderingBlock: OrderingBlock | null;
+  /** The merchant's own note with a pause or closed day, shown as written in both languages. */
+  storeMessage: string | null;
   locale: Locale;
   copy: OrderingCopy;
   setLocale: (locale: Locale) => void;
@@ -302,17 +304,83 @@ export function OrderProvider({
 
   const copy = getOrderingCopy(locale);
   const block = orderingBlock(ordering);
+  const storeMessage = orderingMessage(ordering);
 
   const value = useMemo(
     () => ({
-      tenant, menu, entry, orderingBlock: block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
     }),
-    [tenant, menu, entry, block, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
+    [tenant, menu, entry, block, storeMessage, locale, copy, setLocale, cart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout],
   );
 
+  return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
+}
+
+const noop = () => {};
+const PREVIEW_ORDER_REFUSED: OrderResult<PlacedOrder> = { ok: false, error: { code: "other", message: "Pratinjau tidak mengirim pesanan." } };
+
+/**
+ * Serves the guest components to Servana Studio's previews without a guest session: no cart in
+ * storage, no telemetry, nothing sent. The preview owns the language and service mode, so the real
+ * language toggle and service chip still work inside it.
+ */
+export function OrderPreviewProvider({
+  tenant,
+  menu,
+  entry,
+  ordering,
+  locale,
+  onLocaleChange,
+  serviceMode,
+  onServiceModeChange,
+  children,
+}: {
+  tenant: TenantConfig;
+  menu: MenuSnapshot;
+  entry: OrderEntry;
+  ordering: OrderingAvailability;
+  locale: Locale;
+  onLocaleChange: (locale: Locale) => void;
+  serviceMode: ServiceMode | null;
+  onServiceModeChange: (serviceMode: ServiceMode) => void;
+  children: ReactNode;
+}) {
+  const value = useMemo<OrderContextValue>(
+    () => ({
+      tenant,
+      menu,
+      entry,
+      orderingBlock: orderingBlock(ordering),
+      storeMessage: orderingMessage(ordering),
+      locale,
+      copy: getOrderingCopy(locale),
+      setLocale: onLocaleChange,
+      cart: { tenantId: tenant.id, serviceMode, lines: [] },
+      setServiceMode: onServiceModeChange,
+      addCartLine: noop,
+      quickAdd: noop,
+      quickRemove: noop,
+      lastAddedMenuItemId: null,
+      clearLastAdded: noop,
+      updateLineQuantity: noop,
+      removeLine: noop,
+      toastMessage: null,
+      showToast: noop,
+      dismissToast: noop,
+      demoOrder: null,
+      completeDemoPayment: () => null,
+      clearDemoOrder: noop,
+      placedOrder: null,
+      placeOrder: async () => PREVIEW_ORDER_REFUSED,
+      clearPlacedOrder: noop,
+      clearCart: noop,
+      restartCheckout: noop,
+    }),
+    [tenant, menu, entry, ordering, locale, onLocaleChange, serviceMode, onServiceModeChange],
+  );
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
 }
 

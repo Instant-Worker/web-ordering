@@ -101,6 +101,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, or owes more than the payment, so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
 | `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
+| `order.feedback_submitted` | `order_id`, `merchant_slug`, `rating` | A guest rated a completed order from its status page (ADR-041). The comment and contact details are never sent. |
 
 ## Public site (browser)
 
@@ -141,6 +142,7 @@ Studio form actions, each sent as `studio.<action>`:
 - menu: `suggested_group_added`, `store_prices_saved`
 - menu: `dish_photo_uploaded`, `dish_photo_made_primary`, `dish_photo_deleted`
 - menu: `featured_dishes_saved`, `dish_pairings_saved`, `menu_schedule_saved`
+- menu: `menu_tag_created`, `menu_tag_updated`, `menu_tag_moved`, `menu_tag_deleted`, `dish_tags_saved`
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
@@ -166,6 +168,13 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `campaign_saved`, `campaign_scheduled`, `campaign_cancelled`
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
+- `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
+
+Downloads from the CRM "Laporan" tab:
+
+| Event | Properties | When |
+| --- | --- | --- |
+| `crm.report_exported` | `merchant_id`, `role`, `report` (`members`, `points`), `rows`, `full_contact` | A staff member downloaded the member report or the point ledger as CSV. The rows themselves are not sent. |
 
 Background work:
 

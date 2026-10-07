@@ -356,14 +356,14 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
 
   it("pauses a store until a time, and refuses a pause in the past or longer than a week", async () => {
     const now = new Date("2026-09-28T10:00:00Z");
-    await config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T12:00:00Z"), now);
+    await config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T12:00:00Z"), null, now);
     const paused = await config.getStoreSettings(db, owner.merchantId, mainStore);
     expect(paused.isPaused).toBe(true);
     expect(config.isPausedNow(paused.isPaused, paused.pausedUntil, now)).toBe(true);
     expect(config.isPausedNow(paused.isPaused, paused.pausedUntil, new Date("2026-09-28T12:00:01Z"))).toBe(false);
-    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T09:00:00Z"), now)).rejects.toThrow(/masa depan/);
-    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-10-06T10:00:00Z"), now)).rejects.toThrow(/7 hari/);
-    await config.setStorePause(db, owner, mainStore, false, null, now);
+    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-09-28T09:00:00Z"), null, now)).rejects.toThrow(/masa depan/);
+    await expect(config.setStorePause(db, owner, mainStore, true, new Date("2026-10-06T10:00:00Z"), null, now)).rejects.toThrow(/7 hari/);
+    await config.setStorePause(db, owner, mainStore, false, null, null, now);
     expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).isPaused).toBe(false);
     // A pause keeps the overrides saved before it.
     expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).overrides.business_day_cutoff).toBe("03:30");
@@ -430,16 +430,16 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   });
 
   it("adds and removes closure dates", async () => {
-    await config.addStoreClosure(db, owner, mainStore, "2026-12-25", "Natal", "2026-09-28");
-    await config.addStoreClosure(db, owner, mainStore, "2026-10-01", null, "2026-09-28");
-    await expect(config.addStoreClosure(db, owner, mainStore, "2026-12-25", null, "2026-09-28")).rejects.toThrow(/sudah/);
-    await expect(config.addStoreClosure(db, owner, mainStore, "2026-09-27", null, "2026-09-28")).rejects.toThrow(/masa lalu/);
-    await expect(config.addStoreClosure(db, owner, mainStore, "2026-02-30x", null, "2026-09-28")).rejects.toThrow(/tidak valid/);
+    await config.addStoreClosure(db, owner, mainStore, "2026-12-25", "Natal", null, "2026-09-28");
+    await config.addStoreClosure(db, owner, mainStore, "2026-10-01", null, null, "2026-09-28");
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-12-25", null, null, "2026-09-28")).rejects.toThrow(/sudah/);
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-09-27", null, null, "2026-09-28")).rejects.toThrow(/masa lalu/);
+    await expect(config.addStoreClosure(db, owner, mainStore, "2026-02-30x", null, null, "2026-09-28")).rejects.toThrow(/tidak valid/);
     expect(await config.getStoreClosures(db, mainStore)).toEqual([
-      { date: "2026-10-01", reason: null },
-      { date: "2026-12-25", reason: "Natal" },
+      { date: "2026-10-01", reason: null, guestMessage: null },
+      { date: "2026-12-25", reason: "Natal", guestMessage: null },
     ]);
-    expect(await config.getStoreClosures(db, mainStore, "2026-10-02")).toEqual([{ date: "2026-12-25", reason: "Natal" }]);
+    expect(await config.getStoreClosures(db, mainStore, "2026-10-02")).toEqual([{ date: "2026-12-25", reason: "Natal", guestMessage: null }]);
     await config.removeStoreClosure(db, owner, mainStore, "2026-10-01");
     await expect(config.removeStoreClosure(db, owner, mainStore, "2026-10-01")).rejects.toThrow(/tidak ditemukan/);
   });
