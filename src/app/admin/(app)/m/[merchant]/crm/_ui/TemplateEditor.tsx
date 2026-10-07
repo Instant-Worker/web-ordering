@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 
 interface Variable {
   key: string;
@@ -8,26 +8,51 @@ interface Variable {
   example: string;
 }
 
+interface DraftState {
+  error?: string;
+  subject?: string | null;
+  body?: string;
+  at?: number;
+}
+
 /**
  * The message body with its variables as buttons and a live preview, so staff see what a customer
- * will read while they type. The preview fills each {{variable}} with an example value.
+ * will read while they type. The preview fills each {{variable}} with an example value. With
+ * `draftAction`, staff can describe the message and have AI write a first draft into the editor;
+ * nothing is saved until they press save.
  */
 export function TemplateEditor({
   variables,
   defaultBody,
   defaultChannel,
   defaultSubject = "",
+  draftAction,
 }: {
   variables: readonly Variable[];
   defaultBody: string;
   defaultChannel: "whatsapp" | "email";
   defaultSubject?: string;
+  draftAction?: (state: DraftState, formData: FormData) => Promise<DraftState>;
 }) {
   const [body, setBody] = useState(defaultBody);
+  const [subject, setSubject] = useState(defaultSubject);
   const [channel, setChannel] = useState(defaultChannel);
   const area = useRef<HTMLTextAreaElement>(null);
   const examples = new Map(variables.map((v) => [v.key, v.example]));
   const preview = body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (match, key: string) => examples.get(key) ?? match);
+  const [draft, runDraft, drafting] = useActionState<DraftState, FormData>(draftAction ?? (async (state) => state), {});
+  const briefId = useId();
+
+  useEffect(() => {
+    if (!draft.body) return;
+    // A fresh draft replaces what is in the editor; staff still review it before saving.
+    const frame = requestAnimationFrame(() => {
+      setBody(draft.body!);
+      if (draft.subject) setSubject(draft.subject);
+      area.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [draft.at, draft.body, draft.subject]);
 
   const insert = (key: string) => {
     const el = area.current;
@@ -53,10 +78,35 @@ export function TemplateEditor({
             <option value="email">Email</option>
           </select>
         </label>
+        {draftAction && (
+          <div className="admin-ai" style={{ display: "grid", gap: 4 }}>
+            <label htmlFor={briefId} style={{ fontWeight: 600, fontSize: "0.88rem" }}>
+              Minta draf ke AI <small className="admin-muted">(opsional)</small>
+            </label>
+            <textarea id={briefId} name="brief" rows={2} maxLength={500} placeholder="Contoh: ingatkan poin yang akan hangus bulan ini" />
+            {/* Sends this form's channel, purpose and brief to the draft action only; the template is not saved. */}
+            <button
+              type="button"
+              className="admin-button admin-button-quiet"
+              disabled={drafting}
+              onClick={(event) => {
+                const form = event.currentTarget.form;
+                if (!form) return;
+                const formData = new FormData(form);
+                startTransition(() => runDraft(formData));
+              }}
+            >
+              {drafting ? "AI sedang menulis…" : "Tulis draf dengan AI"}
+            </button>
+            <p role="status" aria-live="polite" className={draft.error ? "admin-error" : "admin-muted"} style={{ margin: 0 }}>
+              {draft.error ?? (draft.body ? "Draf dari AI. Periksa isinya, ubah bila perlu, lalu simpan." : "")}
+            </p>
+          </div>
+        )}
         {channel === "email" && (
           <label style={{ display: "grid", gap: 4 }}>
             <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>Subjek email</span>
-            <input name="subject" maxLength={120} required defaultValue={defaultSubject} />
+            <input name="subject" maxLength={120} required value={subject} onChange={(e) => setSubject(e.target.value)} />
           </label>
         )}
         <label style={{ display: "grid", gap: 4 }}>
