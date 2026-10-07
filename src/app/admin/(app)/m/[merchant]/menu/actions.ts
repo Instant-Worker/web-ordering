@@ -43,6 +43,7 @@ import {
   parseCounterColor,
   parseName,
   parseOpenPriceRange,
+  readEnglishField,
   parseOptionalText,
   parseRupiah,
   parseSelectionRange,
@@ -68,6 +69,11 @@ class InputError extends Error {}
 function take<T>(parsed: Parsed<T>): T {
   if (!parsed.ok) throw new InputError(parsed.error);
   return parsed.value;
+}
+
+/** An optional English field; keep and clear rules are in `readEnglishField`. */
+function english(formData: FormData, name: string, label: string, max?: number): string | null | undefined {
+  return take(readEnglishField(formData, name, label, max));
 }
 
 /**
@@ -112,6 +118,8 @@ function readDishInput(formData: FormData): { input: DishInput; categoryIds: str
     input: {
       name: take(parseName(field(formData, "name"), "Nama dish")),
       description: take(parseOptionalText(field(formData, "description"), DESCRIPTION_MAX_LENGTH, "Deskripsi")),
+      nameEn: english(formData, "nameEn", "Nama (English)"),
+      descriptionEn: english(formData, "descriptionEn", "Deskripsi (English)", DESCRIPTION_MAX_LENGTH),
       kind,
       basePrice: take(parseRupiah(field(formData, "basePrice"))),
       sku: take(parseCode(field(formData, "sku"), "SKU")),
@@ -139,7 +147,8 @@ export async function createCategoryAction(slug: string, _prev: ActionState, for
 export async function renameCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("category_renamed", slug, "menu.write", async ({ actor }) => {
     const name = take(parseName(field(formData, "name"), "Nama kategori"));
-    await renameCategory(getDb(), actor, id(formData, "categoryId"), name);
+    const nameEn = english(formData, "nameEn", "Nama kategori (English)");
+    await renameCategory(getDb(), actor, id(formData, "categoryId"), name, nameEn);
   });
 }
 
@@ -204,6 +213,7 @@ function readGroupInput(formData: FormData) {
   const range = take(parseSelectionRange(field(formData, "minSelect"), field(formData, "maxSelect")));
   return {
     name: take(parseName(field(formData, "name"), "Nama grup")),
+    nameEn: english(formData, "nameEn", "Nama grup (English)"),
     minSelect: range.min,
     maxSelect: range.max,
   };
@@ -267,6 +277,7 @@ function readOptionInput(formData: FormData) {
     priceDelta: priceText.trim() === "" ? 0 : take(parseRupiah(priceText, { allowNegative: true })),
     isDefault: formData.get("isDefault") === "on",
     maxQty: take(parseMaxQty(field(formData, "maxQty"))),
+    childNameEn: english(formData, "childNameEn", "Nama pilihan (English)"),
   };
 }
 
@@ -283,9 +294,18 @@ export async function addOptionAction(slug: string, _prev: ActionState, formData
     if (existingDishId && newName.trim()) {
       throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru, jangan keduanya.");
     } else if (existingDishId) {
+      if (field(formData, "newNameEn").trim()) {
+        throw new InputError("Nama English di sini untuk pilihan baru. Untuk dish yang sudah ada, isi nama English di halaman dish itu.");
+      }
       child = { existingDishId };
     } else if (newName.trim()) {
-      child = { newModifier: { name: take(parseName(newName, "Nama pilihan")), basePrice: 0 } };
+      child = {
+        newModifier: {
+          name: take(parseName(newName, "Nama pilihan")),
+          nameEn: english(formData, "newNameEn", "Nama pilihan (English)"),
+          basePrice: 0,
+        },
+      };
     } else {
       throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru.");
     }

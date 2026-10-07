@@ -401,6 +401,33 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(await getGuestOrder(db, randomUUID(), placed.id)).toBeNull();
   });
 
+  it("names a placed order in English for a guest on EN, while the order keeps its Indonesian names", async () => {
+    const childOf = async (optionId: string) =>
+      (await db.selectFrom("customization_options").select("child_dish_id").where("id", "=", optionId).executeTakeFirstOrThrow()).child_dish_id;
+    const oat = await childOf(option["Oat milk"]);
+    await db.updateTable("dishes").set({ name_en: "Palm Sugar Latte" }).where("id", "=", dish["Kopi Susu Gula Aren"]).execute();
+    await db.updateTable("dishes").set({ name_en: "Oat milk (vegan)" }).where("id", "=", oat).execute();
+    try {
+      const items = [kopi(1), plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items }, NOON);
+      const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(items, quote.grandTotal), NOON);
+
+      const seen = (await getGuestOrder(db, MERCHANT, placed.id))!;
+      expect(seen.items[0]).toMatchObject({
+        name: "Kopi Susu Gula Aren",
+        options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"],
+        // Per field: options without English keep their saved name.
+        en: { name: "Palm Sugar Latte", options: ["Less sugar", "Oat milk (vegan)", "Extra shot", "Extra oat"] },
+      });
+      expect(seen.items[1]).toMatchObject({ name: "Ice Americano", en: null });
+      const snapshots = await db.selectFrom("order_items").select("name_snapshot").where("order_id", "=", placed.id).execute();
+      expect(snapshots.map((row) => row.name_snapshot)).not.toContain("Palm Sugar Latte");
+      expect(snapshots.map((row) => row.name_snapshot)).toContain("Kopi Susu Gula Aren");
+    } finally {
+      await db.updateTable("dishes").set({ name_en: null }).where("id", "in", [dish["Kopi Susu Gula Aren"], oat]).execute();
+    }
+  });
+
   it("keeps the guest's phone number as E.164 so CRM can credit the points, and refuses one that is not a number", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
     const input = { idempotencyKey: randomUUID(), channel: "takeaway", items: [plainItem("Ice Americano")], expectedGrandTotal: quote.grandTotal };

@@ -17,11 +17,14 @@ import {
   getMenuOverview,
   moveCategory,
   removeOption,
+  renameCategory,
   updateDish,
+  updateGroup,
   updateOption,
   type Actor,
   type DishInput,
 } from "@/server/menu/service";
+import { readEnglishField } from "@/server/menu/validation";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -213,5 +216,124 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     await expect(
       addGroupWithOptions(db, actor, soda, { name: "x", minSelect: 0, maxSelect: 1, options: [{ name: "a", priceDelta: 0 }] }),
     ).rejects.toThrow(MenuError);
+  });
+
+  it("saves English names and descriptions beside the Indonesian ones, and reports dishes without English", async () => {
+    const category = await createCategory(db, actor, "Kopi Susu");
+    await renameCategory(db, actor, category, "Kopi Susu", "Milk Coffee");
+    const latte = await createDish(
+      db,
+      actor,
+      dish("Es Kopi Susu Gula Aren", { nameEn: "Iced Palm Sugar Latte", descriptionEn: "Espresso, fresh milk, palm sugar." }),
+      [category],
+    );
+    const plain = await createDish(db, actor, dish("Kopi Tubruk"), [category]);
+    const group = await createGroup(db, actor, latte, { name: "Ukuran", nameEn: "Size", minSelect: 1, maxSelect: 1 });
+    await addOption(db, actor, group, { newModifier: { name: "Besar", nameEn: "Large", basePrice: 0 } }, option);
+    await addOption(db, actor, group, { newModifier: { name: "Sedang", basePrice: 0 } }, option);
+
+    const detail = (await getDishDetail(db, actor.merchantId, latte))!;
+    expect(detail).toMatchObject({ name: "Es Kopi Susu Gula Aren", nameEn: "Iced Palm Sugar Latte", descriptionEn: "Espresso, fresh milk, palm sugar." });
+    expect(detail.groups[0]).toMatchObject({ name: "Ukuran", nameEn: "Size" });
+    expect(detail.groups[0].options.map((o) => [o.childName, o.childNameEn])).toEqual([
+      ["Besar", "Large"],
+      ["Sedang", null],
+    ]);
+
+    const overview = await getMenuOverview(db, actor.merchantId);
+    const listed = overview.categories.find((c) => c.id === category)!;
+    expect(listed.nameEn).toBe("Milk Coffee");
+    expect(listed.dishes.map((d) => [d.name, d.hasEnglish])).toEqual([
+      ["Es Kopi Susu Gula Aren", true],
+      ["Kopi Tubruk", false],
+    ]);
+    expect(plain).toBeTruthy();
+  });
+
+  it("keeps English fields that a save does not send, and clears them when sent empty", async () => {
+    const tea = await createDish(db, actor, dish("Teh Tarik", { nameEn: "Pulled Tea", descriptionEn: "Black tea, condensed milk." }), []);
+    await updateDish(db, actor, tea, dish("Teh Tarik Panas"), [], noPrice);
+    expect(await getDishDetail(db, actor.merchantId, tea)).toMatchObject({ name: "Teh Tarik Panas", nameEn: "Pulled Tea" });
+    await updateDish(db, actor, tea, dish("Teh Tarik Panas", { nameEn: null, descriptionEn: "Hot black tea." }), [], noPrice);
+    expect(await getDishDetail(db, actor.merchantId, tea)).toMatchObject({ nameEn: null, descriptionEn: "Hot black tea." });
+
+    const group = await createGroup(db, actor, tea, { name: "Gula", nameEn: "Sugar", minSelect: 0, maxSelect: 1 });
+    await updateGroup(db, actor, group, { name: "Level gula", minSelect: 0, maxSelect: 1 });
+    expect((await getDishDetail(db, actor.merchantId, tea))!.groups[0]).toMatchObject({ name: "Level gula", nameEn: "Sugar" });
+    await updateGroup(db, actor, group, { name: "Level gula", nameEn: "Sugar level", minSelect: 0, maxSelect: 1 });
+
+    const optionId = await addOption(db, actor, group, { newModifier: { name: "Sedikit", basePrice: 0 } }, option);
+    await updateOption(db, actor, optionId, { ...option, childNameEn: "Less sugar" }, noPrice);
+    const options = (await getDishDetail(db, actor.merchantId, tea))!.groups[0].options;
+    expect(options[0]).toMatchObject({ childName: "Sedikit", childNameEn: "Less sugar" });
+    // The option's English name lives on its dish, so it shows on that dish's own page too.
+    expect(await getDishDetail(db, actor.merchantId, options[0].childDishId)).toMatchObject({ nameEn: "Less sugar" });
+    const dishAudit = () =>
+      db.selectFrom("settings_audit_log").select(["old_value", "new_value"]).where("record_id", "=", options[0].childDishId).orderBy("id").execute();
+    const logged = await dishAudit();
+    await updateOption(db, actor, optionId, { ...option, childNameEn: "Less sugar" }, noPrice);
+    expect(await dishAudit()).toHaveLength(logged.length);
+    expect(logged.at(-1)).toMatchObject({ old_value: { nameEn: null }, new_value: { nameEn: "Less sugar" } });
+  });
+
+  it("keeps another merchant away from English fields", async () => {
+    const mine = await createDish(db, actor, dish("Pisang Goreng", { nameEn: "Banana Fritters" }), []);
+    const category = await createCategory(db, actor, "Camilan");
+    const group = await createGroup(db, actor, mine, { name: "Saus", nameEn: "Sauce", minSelect: 0, maxSelect: 1 });
+    const optionId = await addOption(db, actor, group, { newModifier: { name: "Keju", nameEn: "Cheese", basePrice: 0 } }, option);
+
+    await expect(updateDish(db, other, mine, dish("Pisang Goreng", { nameEn: "Hijacked" }), [], noPrice)).rejects.toThrow(MenuError);
+    await expect(renameCategory(db, other, category, "Camilan", "Hijacked")).rejects.toThrow(MenuError);
+    await expect(updateGroup(db, other, group, { name: "Saus", nameEn: "Hijacked", minSelect: 0, maxSelect: 1 })).rejects.toThrow(MenuError);
+    await expect(updateOption(db, other, optionId, { ...option, childNameEn: "Hijacked" }, noPrice)).rejects.toThrow(MenuError);
+
+    const detail = (await getDishDetail(db, actor.merchantId, mine))!;
+    expect(detail.nameEn).toBe("Banana Fritters");
+    expect(detail.groups[0].nameEn).toBe("Sauce");
+    expect(detail.groups[0].options[0].childNameEn).toBe("Cheese");
+    expect((await getMenuOverview(db, actor.merchantId)).categories.find((c) => c.id === category)?.nameEn).toBeNull();
+  });
+
+  // What a Studio form posts: the English field and, beside it, what the form showed (`<name>Shown`).
+  const studioForm = (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  };
+  const englishFrom = (form: FormData, name: string) => {
+    const parsed = readEnglishField(form, name, "Nama (English)");
+    if (!parsed.ok) throw new Error(parsed.error);
+    return parsed.value;
+  };
+
+  it("keeps an option dish's English name when an option form is saved without touching it, from any parent", async () => {
+    const cheese = await createDish(db, actor, dish("Keju Parut", { kind: "modifier", nameEn: "Grated Cheese" }), []);
+    const toast = await createDish(db, actor, dish("Roti Bakar Coklat"), []);
+    const fries = await createDish(db, actor, dish("Kentang Goreng"), []);
+    const onToast = await addOption(db, actor, await createGroup(db, actor, toast, { name: "Topping", minSelect: 0, maxSelect: 1 }), { existingDishId: cheese }, option);
+    const onFries = await addOption(db, actor, await createGroup(db, actor, fries, { name: "Taburan", minSelect: 0, maxSelect: 1 }), { existingDishId: cheese }, option);
+    const englishOfCheese = async () => (await getDishDetail(db, actor.merchantId, cheese))!.nameEn;
+
+    // A form rendered before the English name was saved posts the field empty, and the marker empty too.
+    await updateOption(db, actor, onFries, { ...option, maxQty: 2, childNameEn: englishFrom(studioForm({ childNameEn: "", childNameEnShown: "" }), "childNameEn") }, noPrice);
+    expect(await englishOfCheese()).toBe("Grated Cheese");
+    // A form that showed the name and was saved as it was.
+    await updateOption(db, actor, onToast, { ...option, childNameEn: englishFrom(studioForm({ childNameEn: "Grated Cheese", childNameEnShown: "Grated Cheese" }), "childNameEn") }, noPrice);
+    expect(await englishOfCheese()).toBe("Grated Cheese");
+    // Emptying the field the form showed filled is the way to remove it.
+    await updateOption(db, actor, onToast, { ...option, childNameEn: englishFrom(studioForm({ childNameEn: "", childNameEnShown: "Grated Cheese" }), "childNameEn") }, noPrice);
+    expect(await englishOfCheese()).toBeNull();
+  });
+
+  it("clears a dish's English name when the merchant empties the field, and keeps it when the field is left as shown", async () => {
+    const soup = await createDish(db, actor, dish("Sop Buntut", { nameEn: "Oxtail Soup", descriptionEn: "Beef oxtail broth." }), []);
+    const save = (fields: Record<string, string>) => {
+      const form = studioForm(fields);
+      return updateDish(db, actor, soup, dish("Sop Buntut", { nameEn: englishFrom(form, "nameEn"), descriptionEn: englishFrom(form, "descriptionEn") }), [], noPrice);
+    };
+    await save({ nameEn: "Oxtail Soup", nameEnShown: "Oxtail Soup", descriptionEn: "Beef oxtail broth.", descriptionEnShown: "Beef oxtail broth." });
+    expect(await getDishDetail(db, actor.merchantId, soup)).toMatchObject({ nameEn: "Oxtail Soup", descriptionEn: "Beef oxtail broth." });
+    await save({ nameEn: "", nameEnShown: "Oxtail Soup", descriptionEn: "Beef oxtail broth.", descriptionEnShown: "Beef oxtail broth." });
+    expect(await getDishDetail(db, actor.merchantId, soup)).toMatchObject({ nameEn: null, descriptionEn: "Beef oxtail broth." });
   });
 });

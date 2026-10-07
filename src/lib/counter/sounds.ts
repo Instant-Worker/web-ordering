@@ -19,6 +19,8 @@ export interface SoundSettings {
   /** Play a chime when a guest's order arrives (Servana Order, QR, kiosk). */
   orderEnabled: boolean;
   orderSound: OrderSound;
+  /** Ring when a guest calls a waiter or asks for the bill from the table; its own sound, not an order chime. */
+  serviceEnabled: boolean;
   /** Sound an alarm while the internet is down. */
   offlineAlarm: boolean;
   /** 0 to 1. */
@@ -35,6 +37,7 @@ export interface SoundSettings {
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   orderEnabled: true,
   orderSound: "tring",
+  serviceEnabled: true,
   offlineAlarm: true,
   volume: 0.8,
   autoPrintIncoming: true,
@@ -54,6 +57,7 @@ export function readSoundSettings(storage: Pick<Storage, "getItem"> | null): Sou
     return {
       orderEnabled: typeof raw.orderEnabled === "boolean" ? raw.orderEnabled : DEFAULT_SOUND_SETTINGS.orderEnabled,
       orderSound: isOrderSound(raw.orderSound) ? raw.orderSound : DEFAULT_SOUND_SETTINGS.orderSound,
+      serviceEnabled: typeof raw.serviceEnabled === "boolean" ? raw.serviceEnabled : DEFAULT_SOUND_SETTINGS.serviceEnabled,
       offlineAlarm: typeof raw.offlineAlarm === "boolean" ? raw.offlineAlarm : DEFAULT_SOUND_SETTINGS.offlineAlarm,
       volume: typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : DEFAULT_SOUND_SETTINGS.volume,
       autoPrintIncoming: typeof raw.autoPrintIncoming === "boolean" ? raw.autoPrintIncoming : DEFAULT_SOUND_SETTINGS.autoPrintIncoming,
@@ -86,7 +90,10 @@ interface Note {
   vibrato?: number;
 }
 
-const SCORES: Record<OrderSound | "offline", Note[]> = {
+/** Sounds that are not a choice of order chime: a table calling, and the internet alarm. */
+export type SystemSound = "service" | "offline";
+
+const SCORES: Record<OrderSound | SystemSound, Note[]> = {
   // Two bright bells, like a cash register.
   tring: [
     { at: 0, dur: 0.5, from: 1318.5, wave: "sine", gain: 0.9 },
@@ -121,6 +128,11 @@ const SCORES: Record<OrderSound | "offline", Note[]> = {
     { at: 0.22, dur: 0.3, from: 784, wave: "sine" },
     { at: 0.33, dur: 0.6, from: 1046.5, wave: "sine" },
   ],
+  // A hand bell rung three times, high and short: someone at a table wants staff, not a new order.
+  service: [0, 0.22, 0.44].flatMap((at, i) => [
+    { at, dur: 0.32, from: i === 2 ? 2349.3 : 2093, wave: "sine" as OscillatorType, gain: 0.8 },
+    { at, dur: 0.18, from: i === 2 ? 4698.6 : 4186, wave: "sine" as OscillatorType, gain: 0.18 },
+  ]),
   // Falling two-tone, three times: clearly not an order.
   offline: [0, 0.5, 1].flatMap((at) => [
     { at, dur: 0.22, from: 880, wave: "square" as OscillatorType, gain: 0.35, filter: 2400 },
@@ -147,7 +159,7 @@ export function unlockAudio(): void {
   if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => undefined);
 }
 
-export function playSound(name: OrderSound | "offline", volume: number): void {
+export function playSound(name: OrderSound | SystemSound, volume: number): void {
   const ctx = audio();
   if (!ctx || volume <= 0) return;
   if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
@@ -212,4 +224,18 @@ export function holdsIncoming(settings: Pick<SoundSettings, "autoPrintIncoming" 
   if (!settings.autoPrintIncoming) return true;
   if (!settings.autoPrintSince || !createdAt) return false;
   return new Date(createdAt).getTime() < settings.autoPrintSince;
+}
+
+/**
+ * Which table requests are new since the last look, counting a guest asking again as new. The first
+ * look only learns what is open, so opening the app does not ring for every waiting table.
+ */
+export function newServiceRequests(
+  known: ReadonlySet<string> | null,
+  rows: readonly { id: string; requestCount: number }[],
+): { known: Set<string>; fresh: string[] } {
+  const keys = rows.map((r) => `${r.id}:${r.requestCount}`);
+  const next = new Set(keys);
+  if (!known) return { known: next, fresh: [] };
+  return { known: next, fresh: rows.filter((_, i) => !known.has(keys[i])).map((r) => r.id) };
 }

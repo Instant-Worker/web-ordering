@@ -97,6 +97,11 @@ function OptionRow({
           )}
           <span className="admin-muted">
             {" "}
+            {option.childNameEn && (
+              <>
+                · EN: <span lang="en">{option.childNameEn}</span>{" "}
+              </>
+            )}
             · {extraPrice(option.priceDelta)}
             {option.isDefault && " · langsung terpilih"}
             {option.maxQty > 1 && ` · bisa sampai ${option.maxQty}×`}
@@ -119,6 +124,22 @@ function OptionRow({
             className="admin-form admin-form-grid"
           >
             <input type="hidden" name="optionId" value={option.id} />
+            <input type="hidden" name="childNameEnShown" value={option.childNameEn ?? ""} />
+            <label htmlFor={`name-en-${option.id}`}>Nama (English)</label>
+            <input
+              id={`name-en-${option.id}`}
+              name="childNameEn"
+              defaultValue={option.childNameEn ?? ""}
+              maxLength={120}
+              autoComplete="off"
+              lang="en"
+              aria-describedby={`name-en-hint-${option.id}`}
+            />
+            <p id={`name-en-hint-${option.id}`} className="admin-muted admin-span">
+              Untuk tamu yang memilih EN. Ini nama English dish {label} sendiri,
+              jadi berlaku di semua tempat {label} tampil. Kosongkan untuk
+              menghapusnya; kalau tidak diubah, nama yang tersimpan tetap.
+            </p>
             <label htmlFor={`delta-${option.id}`}>Tambahan harga (Rp)</label>
             <input
               id={`delta-${option.id}`}
@@ -228,7 +249,14 @@ function GroupCard({
       <div className="admin-panel-head">
         <h3 id={`group-${group.id}`}>
           {group.name}{" "}
-          <span className="admin-muted">· {selectionRule(group)}</span>
+          <span className="admin-muted">
+            {group.nameEn && (
+              <>
+                · EN: <span lang="en">{group.nameEn}</span>{" "}
+              </>
+            )}
+            · {selectionRule(group)}
+          </span>
         </h3>
         {permissions.canWrite && (
           <ActionForm
@@ -302,6 +330,17 @@ function GroupCard({
                 maxLength={120}
                 autoComplete="off"
                 placeholder="Contoh: Extra shot"
+              />
+              <label htmlFor={`new-option-name-en-${group.id}`}>
+                Nama pilihan (English)
+              </label>
+              <input
+                id={`new-option-name-en-${group.id}`}
+                name="newNameEn"
+                maxLength={120}
+                autoComplete="off"
+                lang="en"
+                placeholder="Opsional"
               />
               <label htmlFor={`new-option-delta-${group.id}`}>
                 Tambahan harga (Rp)
@@ -398,6 +437,22 @@ function GroupFields({
         autoComplete="off"
         placeholder={group ? undefined : "Contoh: Level gula"}
       />
+      <label htmlFor={`${idPrefix}-name-en`}>Nama grup (English)</label>
+      <input type="hidden" name="nameEnShown" value={group?.nameEn ?? ""} />
+      <input
+        id={`${idPrefix}-name-en`}
+        name="nameEn"
+        defaultValue={group?.nameEn ?? ""}
+        maxLength={120}
+        autoComplete="off"
+        lang="en"
+        placeholder="Opsional"
+      />
+      {group?.nameEn && (
+        <p className="admin-muted admin-span">
+          Kosongkan untuk menghapus nama English yang tersimpan.
+        </p>
+      )}
       <SelectionRuleFields
         min={group?.minSelect ?? 1}
         max={group?.maxSelect ?? 1}
@@ -745,6 +800,47 @@ export default async function DishPage({
                 textareaId="dish-description"
               />
             )}
+            <details
+              className="admin-details admin-span studio-english"
+              open={Boolean(dish.nameEn || dish.descriptionEn) || undefined}
+            >
+              <summary>
+                Bahasa Inggris (opsional)
+                {!dish.nameEn && (
+                  <span className="admin-badge studio-badge-todo">
+                    Belum ada nama English
+                  </span>
+                )}
+              </summary>
+              <p className="admin-muted">
+                Tampil untuk tamu yang memilih EN di menu. Kolom yang kosong
+                memakai Nama atau Deskripsi di atas. Struk, kasir, dan POS tetap
+                memakai Nama di atas. Kosongkan kolom untuk menghapus teks
+                English yang tersimpan.
+              </p>
+              <input type="hidden" name="nameEnShown" value={dish.nameEn ?? ""} />
+              <input type="hidden" name="descriptionEnShown" value={dish.descriptionEn ?? ""} />
+              <div className="admin-form-grid">
+                <label htmlFor="dish-name-en">Nama (English)</label>
+                <input
+                  id="dish-name-en"
+                  name="nameEn"
+                  defaultValue={dish.nameEn ?? ""}
+                  maxLength={120}
+                  autoComplete="off"
+                  lang="en"
+                />
+                <label htmlFor="dish-description-en">Deskripsi (English)</label>
+                <textarea
+                  id="dish-description-en"
+                  name="descriptionEn"
+                  defaultValue={dish.descriptionEn ?? ""}
+                  rows={3}
+                  maxLength={1000}
+                  lang="en"
+                />
+              </div>
+            </details>
             <label htmlFor="dish-price">
               {dish.kind === "item" ? "Harga jual (Rp)" : "Harga sendiri (Rp)"}
             </label>

@@ -48,6 +48,7 @@ Reads:
 | `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
 | `GET tables` | Tables with their open bill, if any. |
 | `GET table-sessions/:id` | A table's bill with its orders and payments. |
+| `GET service-requests` | Guests' open requests from their tables (`call_waiter`, `request_bill`), oldest first, with the table and `requestCount` (ADR-040). |
 | `GET shifts/current`, `GET shifts/:id` | Shift report with expected cash, payments per method and order totals. |
 | `GET kitchen/items?status=queued,preparing` | Items the kitchen still has to finish, oldest first. |
 | `GET stock`, `GET stock/:dishId/movements` | Stock on hand per tracked dish, and its movements. |
@@ -75,6 +76,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST table-sessions/:id/move` | `table_session.move` | `{ toTableId }` | `table.manage` |
 | `POST table-sessions/:id/bill` | `table_session.request_bill` | `{ print? }` | `table.manage` |
 | `POST table-sessions/:id/close` | `table_session.close` | `{ reason? }` | `table.manage` |
+| `POST service-requests/:id/done` | `service_request.resolve` | none; online only | `table.manage` |
 | `POST kitchen/items/status` | `kitchen.update` | `{ itemIds, status: preparing\|ready\|served }` | `order.kitchen` |
 | `POST stock/movements` | `stock.movement` | `{ id, dishId, type: stock_in\|stock_out\|waste\|adjustment, qty, reason?, unitCost? }` | `stock.manage` |
 | `POST stock/counts` | `stock.count` | `{ id, dishId, countedQty, reason? }` | `stock.manage` |
@@ -165,7 +167,7 @@ Each job goes through these steps, so it is printed once and never lost:
 A signed-in device keeps a WebSocket open at `/api/counter/v1/live` (ADR-027, `src/lib/counter/live-protocol.ts`). It only says that something changed; the device reads the change through the endpoints above.
 
 1. Open the socket and send `{ "type": "auth", "deviceToken", "sessionToken" }` within 5 seconds. The server answers `{ "type": "ready", "heartbeatMs" }`, or closes with code `4401` when either token is not valid (sign in again; the app waits 30 seconds before trying the socket again).
-2. Events: `{ "type": "event", "topic" }` with `print` (read `GET print-jobs`), `orders` (read the orders on screen), `tables` (read `sync/pull`), or `resync` (the server may have missed changes: read everything). The app reads everything after every `ready` too.
+2. Events: `{ "type": "event", "topic" }` with `print` (read `GET print-jobs`), `orders` (read the orders on screen), `tables` (read `sync/pull`), `service` (read `GET service-requests`), or `resync` (the server may have missed changes: read everything). The app reads everything after every `ready` too.
 3. Send `{ "type": "ping" }` every `heartbeatMs`; the server answers `{ "type": "pong" }`. Either side drops a connection that stays silent for two intervals. The server checks the session again every minute and closes the socket of a signed-out cashier or a disabled device.
 
 While the socket is down the app reads `print-jobs` every second, and every 15 seconds while it is up. The order and table screens read again with each snapshot poll: every 30 seconds while the socket is down, every 60 seconds while it is up. It reconnects after 1, 2, 5 and 10 seconds, then every 20 seconds, and at once when the network comes back.
@@ -195,7 +197,7 @@ Offline rules:
 
 - An offline order carries the prices the device charged: `unitPrice` on every item and option, plus `offline: { orderSeq, charges, roundingAmount, grandTotal }` worked out with the snapshot's `pricing` for the channel. The server keeps the item prices, but prices the charges and the rounding itself, with the store's charge rules for the channel; the charges the device sent are not stored. When the device's `grandTotal` differs from that total, the order is refused (`unprocessable`, `details.reason` `offline_total_mismatch`, with both breakdowns) and waits in `sync/rejects`. The server also records how far the current menu would differ (`offlinePriceDiff`). Its number is `<device code>-<orderSeq>`, e.g. `POS-01-0012`.
 - Offline `order.create`, `payment.create` and `cash_movement.create` carry `shiftId`, the shift the device was in. The work is filed under that shift even when it was closed before the command arrived; a closed shift's expected cash is worked out again to include late cash. A shift of another device or store is refused (`not_found`). Without `shiftId` the work goes to the shift open now.
-- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, itemIds?, ..., isReprint, status, errorCode? }`. A kitchen ticket needs `orderId` and `itemIds`, the top-level items it carried; only those count as sent to the kitchen.
+- Online-only: `print.kitchen`, `print.document`, `store.update`, `stock.settings`, `printer.save`, `printer.routes`, `day.close`, `service_request.resolve`. Offline prints are recorded with `print.record` `{ id, printerId, type, orderId?, itemIds?, ..., isReprint, status, errorCode? }`. A kitchen ticket needs `orderId` and `itemIds`, the top-level items it carried; only those count as sent to the kitchen.
 - A command is accepted only if its cashier had a live session on this device at `deviceCreatedAt`, and the device clock is at most 10 minutes ahead of the server and at most 30 days behind it (`reason` `clock_ahead` or `clock_behind`).
 - Offline payments are cash or standalone EDC only (ADR-014).
 

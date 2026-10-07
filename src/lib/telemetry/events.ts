@@ -208,6 +208,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "table_session.move": "counter.table_moved",
   "table_session.request_bill": "counter.bill_requested",
   "table_session.close": "counter.table_closed",
+  "service_request.resolve": "counter.service_request_resolved",
   "kitchen.update": "counter.kitchen_status_changed",
   "stock.movement": "counter.stock_moved",
   "stock.count": "counter.stock_counted",
