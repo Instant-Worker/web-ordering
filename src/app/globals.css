@@ -2152,6 +2152,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .win-scratch { position: relative; width: 100%; min-height: 176px; margin-top: 6px; border: 1px dashed color-mix(in srgb, var(--tenant-primary) 40%, #ded6ce); border-radius: 16px; overflow: hidden; background: var(--brand-primary-soft, #f9e4d6); }
 .win-scratch[data-phase="revealed"] { border-style: solid; background: white; }
 .win-scratch__face { min-height: 176px; padding: 16px; display: grid; place-items: center; }
+.win-scratch__placeholder { color: var(--tenant-primary); opacity: .35; }
 .win-scratch__cover { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--tenant-primary); --scratch-ink: var(--brand-on-primary, #fff); font-family: var(--font-ui), system-ui, sans-serif; cursor: grab; touch-action: none; transition: opacity var(--motion-slow) var(--ease-exit); }
 .win-scratch__cover--leaving { opacity: 0; pointer-events: none; }
 .win-result { width: 100%; display: grid; gap: 6px; justify-items: center; }

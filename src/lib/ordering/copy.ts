@@ -1,3 +1,4 @@
+import type { WinErrorCode } from "@/lib/ordering/win-campaign";
 import type { PaymentChannel, ServiceMode } from "@/types/ordering";
 
 export type Locale = "id" | "en";
@@ -298,6 +299,7 @@ const id = {
     voucherCode: "Kode voucher",
     validUntil: (date: string) => `Berlaku sampai ${date}.`,
     savedToPhone: "Hadiah tercatat di nomor HP pesanan ini.",
+    pointsCredited: "Poin sudah masuk ke akun member dengan nomor HP pesanan ini.",
     claimLead: "Isi nomor HP untuk menerima hadiahnya. Nomor ini jadi akun member-mu.",
     claimLabel: "Nomor HP",
     claimButton: "Klaim hadiah",
@@ -305,15 +307,17 @@ const id = {
     lostTitle: "Belum beruntung kali ini",
     lostBody: "Terima kasih sudah memesan.",
     errors: {
+      invalid: "Permintaan tidak bisa dibaca. Muat ulang halaman, lalu coba lagi.",
+      not_found: "Hadiah untuk pesanan ini tidak ditemukan. Muat ulang halaman.",
       invalid_contact: "Nomor HP belum benar. Contoh: 0812 3456 7890.",
       order_not_paid: "Pesanan ini dibatalkan, jadi hadiahnya tidak bisa diklaim.",
       program_inactive: "Hadiah belum bisa diberikan sekarang. Hadiahmu tetap tercatat, coba lagi nanti.",
       program_ended: "Hadiah belum bisa diberikan sekarang. Hadiahmu tetap tercatat untuk pesanan ini.",
-      not_eligible: "Pesanan ini tidak ikut undian.",
+      not_eligible: "Undian ini sudah tidak berjalan untuk pesananmu.",
       rate_limited: "Sedang ramai. Coba lagi sebentar lagi.",
       network: "Koneksi terputus. Coba lagi; hasil undianmu tidak berubah.",
       other: "Belum berhasil. Coba lagi; hasil undianmu tidak berubah.",
-    } as Record<string, string>,
+    } satisfies Record<WinErrorCode, string>,
   },
   /** Dish labels the merchant wrote in Studio (#121); the label names themselves are never translated here. */
   tags: {
@@ -606,6 +610,7 @@ const en: OrderingCopy = {
     voucherCode: "Voucher code",
     validUntil: (date) => `Valid until ${date}.`,
     savedToPhone: "The prize is saved to this order's phone number.",
+    pointsCredited: "The points are in the member account for this order's phone number.",
     claimLead: "Enter your phone number to receive the prize. It becomes your member account.",
     claimLabel: "Phone number",
     claimButton: "Claim prize",
@@ -613,11 +618,13 @@ const en: OrderingCopy = {
     lostTitle: "Not this time",
     lostBody: "Thanks for your order.",
     errors: {
+      invalid: "That request couldn't be read. Reload the page and try again.",
+      not_found: "No prize was found for this order. Reload the page.",
       invalid_contact: "That phone number doesn't look right. Example: 0812 3456 7890.",
       order_not_paid: "This order was cancelled, so its prize can't be claimed.",
       program_inactive: "The prize can't be given right now. Your win is kept; try again later.",
       program_ended: "The prize can't be given right now. Your win stays recorded for this order.",
-      not_eligible: "This order isn't part of the draw.",
+      not_eligible: "This draw is no longer running for your order.",
       rate_limited: "It's busy right now. Try again in a moment.",
       network: "Connection lost. Try again; your result won't change.",
       other: "That didn't work. Try again; your result won't change.",
