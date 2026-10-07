@@ -1331,6 +1331,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         // A change on the switched-off channel alone prints nothing.
         expect(data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false, channels: ["delivery"] } })).printJobs).toEqual([]);
       } finally {
+        // The notices stay queued on the kitchen printers otherwise, and later tests drain those queues.
+        await db.updateTable("print_jobs").set({ status: "cancelled" }).where("store_id", "=", STORE).where("type", "=", "availability_notice").execute();
         await db.deleteFrom("store_dish_prices").where("store_id", "=", STORE).where("channel", "=", "delivery").execute();
         await db.deleteFrom("store_channels").where("store_id", "=", STORE).where("channel", "=", "delivery").execute();
         await setPrinting({ print_table_checker: null, print_sold_out: null });
