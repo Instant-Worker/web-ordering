@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nostroMenuGroups } from "@/lib/catalog/fixture";
@@ -414,5 +414,197 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     for (const bad of ["12345", "bukan nomor", "0812345678901234567890"]) {
       expect(() => parseGuestOrderInput({ ...input, customerPhone: bad })).toThrow(expect.objectContaining({ code: "invalid_input", details: { field: "customerPhone" } }));
     }
+  });
+
+  describe("order forms and order modes (ADR-038)", () => {
+    // RSPI Bintaro's room service as ESB's "Room Service Nostro Cafe" asks it: a room, a bed, and a wing.
+    const roomFields = [
+      { id: "room", label: "Nomor kamar", labelEn: "Room number", type: "number", required: true },
+      { id: "bed", label: "Nomor bed", labelEn: "Bed number", type: "text", required: false },
+      { id: "wing", label: "Gedung", type: "choice", required: true, options: [{ id: "a", label: "Gedung A" }, { id: "b", label: "Gedung B" }] },
+    ];
+    let templateId: string;
+    let modeId: string;
+    let otherModeId: string;
+    const modeEntry = (id: string, storeCode = "TBT") => ({ kind: "mode", storeCode, modeId: id }) as const;
+    const withAnswers = (items: GuestItemInput[], total: number, formAnswers: unknown, channel: "dine_in" | "takeaway" = "takeaway") =>
+      parseGuestOrderInput({ idempotencyKey: randomUUID(), channel, items, expectedGrandTotal: total, formAnswers });
+    const ordersCount = async () =>
+      Number((await db.selectFrom("orders").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow()).n);
+
+    beforeAll(async () => {
+      templateId = (
+        await db.insertInto("form_templates").values({ merchant_id: MERCHANT, name: "Room Service", fields: JSON.stringify(roomFields) }).returning("id").executeTakeFirstOrThrow()
+      ).id;
+      modeId = (
+        await db
+          .insertInto("store_order_modes")
+          .values({ merchant_id: MERCHANT, store_id: STORE, name: "Room Service", base_channel: "takeaway", form_template_id: templateId })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+      // Another merchant with its own room-service mode, to try its id on Nostro's link.
+      const other = await db.insertInto("merchants").values({ name: "Kopi Lain", slug: "kopi-lain" }).returning("id").executeTakeFirstOrThrow();
+      await db.insertInto("merchant_settings").values({ merchant_id: other.id }).execute();
+      const otherStore = await db.insertInto("stores").values({ merchant_id: other.id, code: "TBT", name: "Kopi Lain Tebet" }).returning("id").executeTakeFirstOrThrow();
+      await db.insertInto("store_channels").values({ store_id: otherStore.id, channel: "takeaway", payment_timing: "pay_at_counter" }).execute();
+      const otherTemplate = await db
+        .insertInto("form_templates")
+        .values({ merchant_id: other.id, name: "Kamar", fields: JSON.stringify(roomFields.slice(0, 1)) })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      otherModeId = (
+        await db
+          .insertInto("store_order_modes")
+          .values({ merchant_id: other.id, store_id: otherStore.id, name: "Kamar", base_channel: "takeaway", form_template_id: otherTemplate.id })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    });
+
+    beforeEach(async () => {
+      await db.updateTable("store_order_modes").set({ is_enabled: true }).where("id", "=", modeId).execute();
+      await db.updateTable("form_templates").set({ fields: JSON.stringify(roomFields) }).where("id", "=", templateId).execute();
+    });
+
+    it("saves the room-service answers on the order as label and value, on the mode's base channel", async () => {
+      const items = [plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", modeEntry(modeId), { channel: "takeaway", items }, NOON);
+      const { order: placed } = await placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, { room: " 1205 ", bed: "B", wing: "b" }), NOON);
+      expect(placed).toMatchObject({ status: "placed", channel: "takeaway" });
+
+      const row = await db.selectFrom("orders").select(["channel", "order_mode_id", "order_mode_name", "form_answers"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
+      expect(row).toEqual({
+        channel: "takeaway",
+        order_mode_id: modeId,
+        order_mode_name: "Room Service",
+        form_answers: [
+          { fieldId: "room", label: "Nomor kamar", value: "1205" },
+          { fieldId: "bed", label: "Nomor bed", value: "B" },
+          { fieldId: "wing", label: "Gedung", value: "Gedung B" },
+        ],
+      });
+
+      // Renaming a question later does not rewrite the order, and deleting the mode keeps its name on it.
+      await db
+        .updateTable("form_templates")
+        .set({ fields: JSON.stringify([{ ...roomFields[0], label: "Kamar pasien" }, ...roomFields.slice(1)]) })
+        .where("id", "=", templateId)
+        .execute();
+      const after = await db.selectFrom("orders").select(["form_answers"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
+      expect(after.form_answers).toEqual(row.form_answers);
+
+      // The kitchen ticket names the mode and carries the answers; Counter's order detail shows them.
+      const answers = [{ label: "Nomor kamar", value: "1205" }, { label: "Nomor bed", value: "B" }, { label: "Gedung", value: "Gedung B" }];
+      const ticket = await db.selectFrom("print_jobs").select("document").where("order_id", "=", placed.id).executeTakeFirstOrThrow();
+      expect(ticket.document).toMatchObject({ modeName: "Room Service", formAnswers: answers });
+      const { getOrder } = await import("@/server/counter/orders");
+      expect(await getOrder(db, STORE, placed.id)).toMatchObject({ channel: "takeaway", modeName: "Room Service", formAnswers: answers });
+
+      // Deleting the mode clears the link to it, but the order keeps the mode's name.
+      await db.deleteFrom("store_order_modes").where("id", "=", modeId).execute();
+      expect(await db.selectFrom("orders").select(["order_mode_id", "order_mode_name"]).where("id", "=", placed.id).executeTakeFirstOrThrow()).toEqual({
+        order_mode_id: null,
+        order_mode_name: "Room Service",
+      });
+      // The tests after this one use the mode again.
+      modeId = (
+        await db
+          .insertInto("store_order_modes")
+          .values({ merchant_id: MERCHANT, store_id: STORE, name: "Room Service", base_channel: "takeaway", form_template_id: templateId })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    });
+
+    it("refuses the order when the attached form cannot be read, instead of skipping its questions (fail closed)", async () => {
+      const items = [plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", modeEntry(modeId), { channel: "takeaway", items }, NOON);
+      const before = await ordersCount();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        // An empty list of questions cannot be stored at all.
+        await expect(db.updateTable("form_templates").set({ fields: JSON.stringify([]) }).where("id", "=", templateId).execute()).rejects.toMatchObject({
+          code: "23514",
+        });
+        // Forced past the CHECK (as a hand edit or a bad restore could), an empty form still does not let the order through.
+        await sql`ALTER TABLE form_templates DROP CONSTRAINT form_templates_fields_check`.execute(db);
+        try {
+          await db.updateTable("form_templates").set({ fields: JSON.stringify([]) }).where("id", "=", templateId).execute();
+          const forced = await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, {}), NOON));
+          expect(forced).toMatchObject({ code: "form_unavailable", status: 503 });
+        } finally {
+          await db.updateTable("form_templates").set({ fields: JSON.stringify(roomFields) }).where("id", "=", templateId).execute();
+          await sql`ALTER TABLE form_templates ADD CONSTRAINT form_templates_fields_check CHECK (jsonb_typeof(fields) = 'array' AND jsonb_array_length(fields) > 0)`.execute(db);
+        }
+        // Stored fields that no longer pass the rules: refused the same way, even with the room filled in.
+        await db
+          .updateTable("form_templates")
+          .set({ fields: JSON.stringify([{ id: "room", label: "Nomor kamar", type: "phone", required: true }]) })
+          .where("id", "=", templateId)
+          .execute();
+        const error = await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, { room: "1205" }), NOON));
+        expect(error).toMatchObject({ code: "form_unavailable", status: 503 });
+        expect(await ordersCount()).toBe(before);
+        expect(logged).toHaveBeenCalledWith(expect.stringContaining(`order form ${templateId} cannot be read`));
+        // The guest page still opens; it shows no questions, and placing is what refuses.
+        const { loadOrderPage } = await import("@/server/order/menu");
+        const page = await loadOrderPage(db, "nostro-cafe", modeEntry(modeId));
+        expect(page?.tenant.forms).toEqual({});
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("refuses missing, wrongly typed, unknown-choice and too-long answers, and saves nothing", async () => {
+      const items = [plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", modeEntry(modeId), { channel: "takeaway", items }, NOON);
+      const before = await ordersCount();
+      const cases: [unknown, string][] = [
+        [{ wing: "a" }, "room"],
+        [{}, "room"],
+        [{ room: "dua belas", wing: "a" }, "room"],
+        [{ room: "12", wing: "c" }, "wing"],
+        [{ room: "12", wing: "a", bed: "x".repeat(81) }, "bed"],
+      ];
+      for (const [answers, fieldId] of cases) {
+        const error = await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, answers), NOON));
+        expect(error).toMatchObject({ code: "invalid_form", status: 422, details: { fieldId } });
+      }
+      expect(await ordersCount()).toBe(before);
+      // Not an object of text: refused while reading the request.
+      expect(() => withAnswers(items, quote.grandTotal, ["1205"])).toThrow(expect.objectContaining({ code: "invalid_input", details: { field: "formAnswers" } }));
+    });
+
+    it("refuses a mode link that was switched off or belongs to another merchant, instead of ordering without the room", async () => {
+      const items = [plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items }, NOON);
+      const answers = { room: "1205", wing: "a" };
+      await db.updateTable("store_order_modes").set({ is_enabled: false }).where("id", "=", modeId).execute();
+      expect((await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), withAnswers(items, quote.grandTotal, answers), NOON))).code).toBe("mode_unavailable");
+      expect((await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(otherModeId), withAnswers(items, quote.grandTotal, answers), NOON))).code).toBe("mode_unavailable");
+      // Nostro's mode id on the other merchant's link (same store code) is not theirs either.
+      expect((await errorOf(placeGuestOrder(db, "kopi-lain", modeEntry(modeId), withAnswers(items, quote.grandTotal, answers), NOON))).code).toBe("mode_unavailable");
+    });
+
+    it("asks a channel's own form on a table QR, and nothing on a channel without one", async () => {
+      const items = [plainItem("Ice Americano")];
+      const cart = { channel: "dine_in" as const, items };
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+      await setChannel("dine_in", { payment_timing: "pay_at_counter" });
+      await db.updateTable("store_channels").set({ form_template_id: templateId }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
+      try {
+        const missing = await errorOf(placeGuestOrder(db, "nostro-cafe", TABLE_1, withAnswers(items, quote.grandTotal, {}, "dine_in"), NOON));
+        expect(missing.code).toBe("invalid_form");
+        const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TABLE_1, withAnswers(items, quote.grandTotal, { room: "7", wing: "a" }, "dine_in"), NOON);
+        const row = await db.selectFrom("orders").select(["order_mode_id", "order_mode_name", "form_answers"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
+        expect(row).toEqual({ order_mode_id: null, order_mode_name: null, form_answers: [{ fieldId: "room", label: "Nomor kamar", value: "7" }, { fieldId: "wing", label: "Gedung", value: "Gedung A" }] });
+      } finally {
+        await db.updateTable("store_channels").set({ form_template_id: null }).where("store_id", "=", STORE).execute();
+      }
+      // Takeaway has no form: answers sent anyway are ignored and nothing is stored.
+      const { order: plain } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, withAnswers(items, (await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items }, NOON)).grandTotal, { room: "9" }), NOON);
+      expect((await db.selectFrom("orders").select("form_answers").where("id", "=", plain.id).executeTakeFirstOrThrow()).form_answers).toBeNull();
+    });
   });
 });

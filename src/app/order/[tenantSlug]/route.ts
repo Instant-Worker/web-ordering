@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { encodeEntryRequest, parseEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE, entryCookiePath } from "@/server/order/page-data";
 
-const ENTRY_PARAMS = ["t", "store", "channel"];
+const ENTRY_PARAMS = ["t", "store", "channel", "mode"];
 
 /**
  * Where table QR codes and takeaway links land. The link's table or store is kept in a cookie so every

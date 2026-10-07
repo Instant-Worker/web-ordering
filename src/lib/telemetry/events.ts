@@ -159,6 +159,8 @@ export const STUDIO_ACTIONS = [
   "tables_added", "table_qr_rotated", "store_setup_copied",
   // reservations
   "reservation_settings_saved", "reservation_hours_saved",
+  // order forms and order modes (ADR-038)
+  "form_template_saved", "form_template_deleted", "order_mode_saved", "order_mode_deleted",
   // POS
   "pos_menu_push_requested",
   // devices and printers

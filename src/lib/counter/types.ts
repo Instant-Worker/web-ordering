@@ -138,6 +138,10 @@ export interface OrderView {
   table: { id: string; code: string } | null;
   tableSessionId: string | null;
   customerName: string | null;
+  /** The store's order mode the guest used, such as "Room Service" (ADR-038). */
+  modeName?: string | null;
+  /** The guest's answers to the order form, as saved on the order. */
+  formAnswers?: { label: string; value: string }[];
   subtotal: number;
   discountTotal: number;
   chargeTotal: number;

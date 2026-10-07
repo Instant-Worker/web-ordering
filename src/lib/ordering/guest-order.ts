@@ -84,6 +84,8 @@ export function sendOrder(
     /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
     scheduledFor?: string;
     voucherCode?: string | null;
+    /** Answers to the channel's or order mode's form, by field id (ADR-038); the server checks them. */
+    formAnswers?: Record<string, string>;
   },
 ) {
   return post<PlacedOrder>(
@@ -98,6 +100,7 @@ export function sendOrder(
       voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
       scheduledFor: input.scheduledFor,
+      formAnswers: input.formAnswers,
     },
     (json) => json.order as PlacedOrder,
   );
