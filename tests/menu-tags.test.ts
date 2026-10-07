@@ -286,7 +286,8 @@ describe.skipIf(!testDatabaseUrl)("dish labels against PostgreSQL", () => {
       Number(
         (
           await gate.query<{ n: string }>(
-            "SELECT count(*)::text AS n FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid() AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            // Row waits are on a transaction id, which pg_locks lists with no database, so match the backend's.
+            "SELECT count(*)::text AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND l.pid <> pg_backend_pid() AND a.datname = current_database()",
           )
         ).rows[0].n,
       );
