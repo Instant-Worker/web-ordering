@@ -143,9 +143,13 @@ describe.skipIf(!testDatabaseUrl)("guest page layout against PostgreSQL", () => 
     expect(brandLink).toMatchObject({ needsStoreChoice: true, landing: "welcome", tenant: { backUrl: "https://nostro.co.id/" } });
     const tableLink = await loadOrderPage(db, "nostro", { kind: "table", qrToken: "nostro-meja-7" });
     expect(tableLink?.landing).toBe("menu");
-    // A row written before the check existed, or by hand, still never reaches a guest as a link.
-    // The constraint only checks the scheme and length, so a host-less address can still be written by hand.
-    await db.updateTable("store_settings").set({ back_url: "https://localhost" }).where("store_id", "=", lainStore).execute();
+    // The database refuses a host-less address outright.
+    await expect(
+      db.updateTable("store_settings").set({ back_url: "https://localhost" }).where("store_id", "=", lainStore).execute(),
+    ).rejects.toThrow(/store_settings_back_url_check/);
+    // What a pattern cannot judge (a port out of range) can still be written by hand, and still never
+    // reaches a guest as a link.
+    await db.updateTable("store_settings").set({ back_url: "https://warunglain.id:99999/" }).where("store_id", "=", lainStore).execute();
     expect((await loadOrderPage(db, "warung-lain", { kind: "none" }))?.tenant.backUrl).toBeNull();
   });
 });

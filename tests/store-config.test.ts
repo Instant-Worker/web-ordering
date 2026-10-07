@@ -415,6 +415,16 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     await expect(
       db.updateTable("merchant_settings").set({ back_url: `https://x.id/${"a".repeat(300)}` }).where("merchant_id", "=", other.merchantId).execute(),
     ).rejects.toThrow(/check constraint/);
+    // The check follows the app's rule as far as a pattern can: a host with a dot, no login, no space,
+    // lower-case https. For the store override as much as for the merchant.
+    for (const value of ["https://localhost", "https://user:pass@nostro.co.id/", "https://nostro.co.id/a b", "HTTPS://nostro.co.id"]) {
+      await expect(
+        db.updateTable("merchant_settings").set({ back_url: value }).where("merchant_id", "=", other.merchantId).execute(),
+      ).rejects.toThrow(/merchant_settings_back_url_check/);
+      await expect(
+        db.insertInto("store_settings").values({ store_id: kemang, back_url: value }).onConflict((oc) => oc.column("store_id").doUpdateSet({ back_url: value })).execute(),
+      ).rejects.toThrow(/store_settings_back_url_check/);
+    }
     // Leave the merchant as the other tests expect it.
     await config.saveMerchantSettings(db, owner, { guest_landing: "menu", back_url: null });
     const reset = await config.getStoreSettings(db, owner.merchantId, kemang);
