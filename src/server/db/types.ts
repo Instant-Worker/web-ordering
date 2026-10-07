@@ -1049,10 +1049,12 @@ export interface MerchantSettings {
   accept_timeout_min: Generated<number>;
   allow_guest: Generated<boolean>;
   allow_item_notes: Generated<boolean>;
+  back_url: string | null;
   business_day_cutoff: Generated<string>;
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
   extra: Generated<Json>;
+  guest_landing: Generated<string>;
   last_order_before_close_min: Generated<number>;
   max_modifier_depth: Generated<number>;
   max_orders_per_slot: number | null;
@@ -1644,10 +1646,12 @@ export interface StoreSettings {
   accept_timeout_min: number | null;
   allow_guest: boolean | null;
   allow_item_notes: boolean | null;
+  back_url: string | null;
   business_day_cutoff: string | null;
   customer_can_cancel: boolean | null;
   default_prep_min: number | null;
   extra: Generated<Json>;
+  guest_landing: string | null;
   is_paused: Generated<boolean>;
   last_order_before_close_min: number | null;
   max_orders_per_slot: number | null;

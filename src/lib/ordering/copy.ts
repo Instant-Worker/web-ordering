@@ -29,6 +29,11 @@ const id = {
   recommended: "Rekomendasi",
   greeting: (salutation: string) => `Halo, ${salutation}! Mau pesan apa hari ini?`,
   findUs: "Temukan kami",
+  backTo: (host: string) => `Kembali ke ${host}`,
+  welcome: {
+    viewMenu: "Lihat menu",
+    chooseStore: "Pilih store",
+  },
   brandLink: {
     instagram: "Instagram",
     tiktok: "TikTok",
@@ -464,6 +469,11 @@ const en: OrderingCopy = {
   recommended: "Recommended",
   greeting: (salutation) => `Hi, ${salutation}! What would you like today?`,
   findUs: "Find us",
+  backTo: (host) => `Back to ${host}`,
+  welcome: {
+    viewMenu: "See the menu",
+    chooseStore: "Choose a store",
+  },
   brandLink: {
     instagram: "Instagram",
     tiktok: "TikTok",

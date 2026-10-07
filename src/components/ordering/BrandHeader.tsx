@@ -1,12 +1,29 @@
 "use client";
 
 import type { ComponentType, CSSProperties } from "react";
-import { ArrowUpRight, ChevronDown, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
+import { backLink } from "@/lib/ordering/back-link";
 import { LoyaltyButton } from "./LoyaltySheet";
 import { LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { TenantMark } from "./TenantMark";
+
+/**
+ * "Kembali ke <host>": the merchant's Back URL from Studio, for guests who came from its own site.
+ * Opens in the same tab, like a browser's back. Nothing when the merchant has not set one.
+ */
+export function BackLink() {
+  const { tenant, copy } = useOrder();
+  const link = backLink(tenant.backUrl);
+  if (!link) return null;
+  return (
+    <a className="back-link" href={link.href}>
+      <ArrowLeft size={16} aria-hidden />
+      <span>{copy.backTo(link.host)}</span>
+    </a>
+  );
+}
 
 /**
  * The top of the menu, dressed in the merchant's brand from Servana Studio: the store's cover photo
@@ -21,6 +38,7 @@ export function MenuHeader() {
 
   return (
     <header className={coverUrl ? "menu-header menu-header--cover" : "menu-header"}>
+      <BackLink />
       {coverUrl ? (
         <div className="menu-header__cover" aria-hidden="true">
           {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}

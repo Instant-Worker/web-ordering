@@ -49,6 +49,7 @@ button:not(:disabled):active {
 }
 
 button:focus-visible,
+a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 fieldset:focus-visible {
@@ -2959,6 +2960,221 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 
 .store-switch:hover {
   text-decoration-color: currentColor;
+}
+
+/* "Kembali ke <host>": the merchant's Back URL, a pill at the top of the guest pages. */
+.back-link {
+  max-width: min(100%, 300px);
+  min-height: 44px;
+  padding: 0 14px 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--tenant-ink);
+  background: white;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard);
+}
+
+.back-link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.back-link svg {
+  flex: 0 0 auto;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.back-link:hover {
+  border-color: var(--brand-primary, var(--tenant-primary));
+}
+
+.back-link:hover svg {
+  transform: translateX(-2px);
+}
+
+.back-link:active {
+  transform: scale(0.98);
+}
+
+.menu-header > .back-link,
+.store-picker > .back-link {
+  margin-bottom: 12px;
+}
+
+/* Over a cover photo it sits in the top corner, opposite the language toggle. */
+.menu-header--cover > .back-link {
+  position: absolute;
+  z-index: 1;
+  top: max(12px, env(safe-area-inset-top));
+  left: 16px;
+  max-width: calc(100% - 140px);
+  margin: 0;
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 16%);
+}
+
+/* Welcome page: what a merchant or store link opens first when Studio asks for it. */
+.welcome {
+  position: relative;
+  min-height: 100dvh;
+  padding: 0 16px 40px;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, var(--brand-primary-soft, var(--tenant-surface)), var(--tenant-surface) 60%);
+}
+
+.welcome--cover {
+  background: var(--tenant-surface);
+}
+
+.welcome__cover {
+  position: relative;
+  height: clamp(220px, 62vw, 300px);
+  margin: 0 -16px;
+  overflow: hidden;
+  background: var(--brand-secondary, var(--tenant-primary-strong));
+}
+
+.welcome__cover img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  animation: hero-settle var(--motion-slow) var(--ease-enter) both;
+}
+
+.welcome__cover::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background:
+    linear-gradient(180deg, rgb(0 0 0 / 28%), transparent 38%),
+    linear-gradient(0deg, var(--tenant-surface), transparent 40%);
+}
+
+.welcome__top {
+  padding-top: max(12px, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.welcome__top > .language-toggle {
+  margin-left: auto;
+}
+
+.welcome--cover .welcome__top {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 16px;
+  left: 16px;
+}
+
+.welcome--cover .welcome__top > * {
+  box-shadow: 0 6px 16px rgb(0 0 0 / 16%);
+}
+
+.welcome--cover .back-link {
+  max-width: calc(100% - 100px);
+  border-color: transparent;
+}
+
+.welcome__body {
+  padding-top: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  animation: rise-in var(--motion-slow) var(--ease-enter) both;
+}
+
+/* Without a photo the brand sits in the middle of the first screen rather than under an empty top. */
+.welcome:not(.welcome--cover) .welcome__body {
+  margin-block: auto;
+  padding-top: 24px;
+}
+
+.welcome--cover .welcome__body {
+  margin-top: -52px;
+  padding-top: 0;
+}
+
+.welcome .tenant-mark__word {
+  display: none;
+}
+
+.welcome .tenant-mark__icon {
+  width: 88px;
+  height: 88px;
+}
+
+.welcome--cover .tenant-mark__icon {
+  border: 3px solid var(--tenant-surface);
+  box-shadow: 0 10px 24px rgb(24 16 12 / 18%);
+}
+
+.welcome__title {
+  margin-top: 8px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.9rem;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.welcome__tagline {
+  max-width: 32ch;
+  color: var(--tenant-muted-ink);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.welcome__store {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--tenant-ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.welcome__greeting {
+  align-self: center;
+}
+
+.welcome .store-notice {
+  margin: 20px 0 0;
+}
+
+/* The one way on stays in thumb reach, at the bottom of the first screen. */
+.welcome__action {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 24px 0 max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, var(--tenant-surface) 70%, transparent);
+  animation: rise-in var(--motion-slow) calc(var(--motion-stagger) * 3) var(--ease-enter) both;
+}
+
+.welcome__cta {
+  width: 100%;
+  text-decoration: none;
+}
+
+.welcome .brand-footer {
+  margin: 8px 0 0;
 }
 
 /* Table service: call a waiter, ask for the bill, read the table's open bill (issue #103). */

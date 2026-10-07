@@ -26,8 +26,9 @@ interface SettingsFormProps {
 }
 
 function describe(field: SettingField, value: SettingValue): string {
-  if (value === null || value === "") return "Tidak dibatasi";
   const kind = field.kind;
+  if ((value === null || value === "") && kind.type === "url") return "Tidak ada";
+  if (value === null || value === "") return "Tidak dibatasi";
   if (kind.type === "bool") return value ? "Ya" : "Tidak";
   if (kind.type === "enum") return kind.options.find((option) => option.value === value)?.label ?? String(value);
   if (kind.type === "int" && kind.unit) return `${value} ${kind.unit}`;
@@ -97,6 +98,23 @@ function Control({ field, value, disabled }: { field: SettingField; value: Setti
   }
   if (kind.type === "time") {
     return <input id={id} name={field.key} type="time" defaultValue={String(value ?? "")} disabled={disabled} />;
+  }
+  if (kind.type === "url") {
+    // The server checks it again; type="url" only helps the phone keyboard and catches typos early.
+    return (
+      <input
+        id={id}
+        name={field.key}
+        type="url"
+        inputMode="url"
+        maxLength={kind.max}
+        defaultValue={String(value ?? "")}
+        placeholder="https://"
+        autoComplete="url"
+        spellCheck={false}
+        disabled={disabled}
+      />
+    );
   }
   return field.kind.type === "text" && field.kind.max > 60 ? (
     <textarea id={id} name={field.key} maxLength={field.kind.max} rows={2} defaultValue={String(value ?? "")} disabled={disabled} />
