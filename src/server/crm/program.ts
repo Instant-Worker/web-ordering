@@ -57,8 +57,8 @@ function toProgram(row: ProgramRow): Program {
   };
 }
 
-/** The column defaults of crm_programs (migration 0020), for a merchant whose programme was never saved. */
-export const PROGRAM_DEFAULTS: Omit<Program, "merchantId"> = {
+/** The programme the table's column defaults create (db/migrations/0020_crm.sql); a test keeps the two equal. */
+export const DEFAULT_PROGRAM: Readonly<Omit<Program, "merchantId">> = {
   isActive: true,
   spendPerPoint: 10_000,
   pointValue: 100,
@@ -79,14 +79,14 @@ export async function readSavedProgram(db: CrmConn, merchantId: string): Promise
   return row ? toProgram(row) : null;
 }
 
-/**
- * The merchant's programme without creating it: the defaults when it was never saved. For guest pages,
- * which must not write a programme for every merchant whose menu is opened.
- */
-export async function readProgram(db: CrmConn, merchantId: string): Promise<Program> {
+/** The merchant's programme, or null before CRM first needed one. Never writes, so pages can read it. */
+export async function readProgram(db: CrmConn, merchantId: string): Promise<Program | null> {
   const row = await db.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).executeTakeFirst();
-  return row ? toProgram(row) : { merchantId, ...PROGRAM_DEFAULTS };
+  return row ? toProgram(row) : null;
 }
+
+/** The column defaults under the name guest ordering uses (ADR-035); the same object as DEFAULT_PROGRAM. */
+export const PROGRAM_DEFAULTS = DEFAULT_PROGRAM;
 
 /**
  * The merchant's programme, created with defaults and three tiers the first time CRM needs it, so a

@@ -37,3 +37,25 @@ export function formatPhone(phone: string): string {
   const national = `0${phone.slice(3)}`;
   return national.replace(/^(\d{4})(\d{4})(\d+)$/, "$1-$2-$3");
 }
+
+/** "rani.putri@gmail.com" → "ra***@gmail.com"; a one- or two-letter name keeps only its first letter. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "***";
+  const local = email.slice(0, at);
+  return `${local.slice(0, local.length > 2 ? 2 : 1)}***${email.slice(at)}`;
+}
+
+/**
+ * The contact a report shows for a customer: the phone number, or the email when there is none.
+ * Masked unless `full`. An Indonesian number keeps the national form staff read ("0812-****-7890"),
+ * which also keeps a spreadsheet from reading a leading "+" as a formula.
+ */
+export function reportContact(phone: string | null, email: string | null, full: boolean): string {
+  if (phone) {
+    if (full) return formatPhone(phone);
+    return phone.startsWith("+62") ? maskPhone(phone).replace(/^\+62 /, "0") : maskPhone(phone);
+  }
+  if (email) return full ? email : maskEmail(email);
+  return "";
+}

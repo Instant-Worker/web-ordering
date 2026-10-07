@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { counterLivePort } from "./src/lib/counter/live-port";
+import { handleSourceMapUploadError } from "./src/lib/telemetry/source-map-upload";
 
 /**
  * Where dish photos are served from (see readS3Config), so guest pages can resize them for each
@@ -63,4 +64,6 @@ export default withSentryConfig(nextConfig, {
   widenClientFileUpload: true,
   // No tunnelRoute: its rewrite forwards to any Sentry org. src/app/monitoring/route.ts forwards to ours only.
   sourcemaps: { disable: !sentryAuthToken, deleteSourcemapsAfterUpload: true },
+  // A rejected token fails the build; a Sentry outage only warns (src/lib/telemetry/source-map-upload.ts).
+  errorHandler: handleSourceMapUploadError,
 });

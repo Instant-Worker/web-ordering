@@ -1,9 +1,10 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
+import { releaseOption, serverPostHogSettings, serverSentrySettings, sampleRate } from "@/lib/telemetry/config";
 import { COUNTER_COMMAND_EVENTS, CRM_ACTIONS, STUDIO_ACTIONS, counterCommandEvent, serviceOf } from "@/lib/telemetry/events";
 import { FEATURE_FLAGS, resolveFlag } from "@/lib/telemetry/flags";
+import { handleSourceMapUploadError, isTransientSentryError } from "@/lib/telemetry/source-map-upload";
 import { REDACTED, scrubProperties, scrubSentryEvent, scrubText, scrubUrl } from "@/lib/telemetry/scrub";
 import { COMMANDS } from "@/server/counter/commands";
 import { commandDetails } from "@/server/telemetry/counter";
@@ -186,6 +187,89 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
       tracesSampleRate: 0.1,
     });
     expect(sampleRate("0.25", 0.1)).toBe(0.25);
+  });
+
+  it("leaves the build's injected release in place when no release is configured", () => {
+    // @sentry/nextjs builds its defaults with the injected release, then spreads our options over them.
+    const injected = { release: "4002cbd" };
+    const unset = serverSentrySettings({ NODE_ENV: "test", NEXT_PUBLIC_SENTRY_DSN: "https://k@o.ingest.sentry.io/1" });
+    expect(unset?.release).toBeUndefined();
+    expect(releaseOption(unset?.release)).not.toHaveProperty("release");
+    expect({ ...injected, ...releaseOption(unset?.release) }.release).toBe("4002cbd");
+    expect({ ...injected, ...releaseOption(" v2 ".trim()) }.release).toBe("v2");
+  });
+
+  // The `sentry` SDK's error shapes, as its dist builds them (pinned below against the installed SDK).
+  const sentryError = (message: string) => Object.assign(new Error(message), { name: "SentryError", exitCode: 30 });
+  const apiError = (message: string, status: number, detail = "") => Object.assign(new Error(message), { name: "ApiError", status, detail });
+
+  it("fails the build when Sentry refuses the upload but only warns when Sentry is unreachable", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const refused of [
+      // What a bogus token got back from sentry.io through the SDK's release call.
+      sentryError("Failed to create release: 401 Unauthorized"),
+      apiError("Chunk upload failed: 403 Forbidden", 403),
+      // A status given as a string, as some fetch wrappers do.
+      Object.assign(new Error("forbidden"), { status: "403" }),
+      // A token that authenticates but may not create the release.
+      sentryError("Failed to create release: 400 Bad Request"),
+      Object.assign(new Error("Unprocessable"), { statusCode: 422 }),
+      // Sentry answered and refused the bundle; the SDK reports it as a 500 it never received.
+      apiError("Artifact bundle assembly failed", 500, "Unknown error"),
+      // A number elsewhere in the message is not a status.
+      new Error("Unexpected page in artifacts?cursor=2: 500 entries"),
+      // An answer the SDK could not read is not an outage, even with status 0.
+      apiError("Failed to list organizations: unexpected response format", 0),
+      // Not an outage either: the SDK's own fail-hard cases stay fatal with a handler installed.
+      new Error("Options were not set correctly. See output above for more details."),
+      new Error("Failed to delete source maps: EACCES"),
+    ]) {
+      expect(isTransientSentryError(refused)).toBe(false);
+      expect(() => handleSourceMapUploadError(refused)).toThrow(refused);
+    }
+    const outages = [
+      sentryError("Failed to create release: Network error"),
+      // The transport's no-answer errors carry status 0.
+      apiError("Failed to upload chunks: Network error", 0, "Unable to reach Sentry API. Cause: ECONNRESET"),
+      apiError("Cannot connect to Sentry at https://sentry.io", 0, "Check your network connection and SENTRY_URL configuration"),
+      apiError("TLS certificate error connecting to https://sentry.io", 0),
+      new Error("fetch failed"),
+      // A port after a colon is not a status.
+      new Error("connect ECONNREFUSED o1.ingest.de.sentry.io:443"),
+      new Error("getaddrinfo EAI_AGAIN sentry.io:443"),
+      new Error("connect ENETUNREACH 2a05:d014::1:443"),
+      Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      // A wrapper that stamps a 4xx on a no-answer error does not turn it into a refusal.
+      Object.assign(new Error("Failed to create release: Network error"), { status: 401 }),
+      apiError("Bad Gateway", 502),
+      Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
+      apiError("Artifact bundle assembly timed out", 408),
+      sentryError("Failed to create release: 503 Service Unavailable"),
+      // A 5xx with an empty reason phrase.
+      new Error("Chunk upload failed: 503 "),
+    ];
+    for (const outage of outages) {
+      expect(isTransientSentryError(outage)).toBe(true);
+      expect(() => handleSourceMapUploadError(outage)).not.toThrow();
+    }
+    expect(warn).toHaveBeenCalledTimes(outages.length);
+    warn.mockRestore();
+  });
+
+  it("matches the error shapes the installed sentry SDK actually throws", async () => {
+    // If an SDK upgrade rewords these, the shapes above no longer prove anything: re-pin them.
+    const dist = await readFile(path.join(root, "node_modules/sentry/dist/index.cjs"), "utf8");
+    for (const thrown of [
+      'new be("Artifact bundle assembly failed",500,',
+      "new be(`${n}: Network error`,0,",
+      "new be(`Cannot connect to Sentry at ${df()}`,0,",
+      "new be(`TLS certificate error connecting to ${df()}`,0,",
+      'new be("Failed to list organizations: unexpected response format",0,',
+      'Mn(r,"Failed to create release")',
+      'this.name="ApiError",this.status=n,this.detail=r',
+    ]) {
+      expect(dist, thrown).toContain(thrown);
+    }
   });
 
   it("answers flags with their defaults when PostHog is off, and honours overrides in tests", async () => {

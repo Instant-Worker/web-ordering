@@ -51,6 +51,7 @@ export type GuestOrderErrorCode =
   | "paused"
   | "channel_unavailable"
   | "table_unavailable"
+  | "store_unavailable"
   | "online_payment_unavailable"
   | "payment_method_unavailable"
   | "payment_unavailable"
@@ -70,6 +71,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   paused: 409,
   channel_unavailable: 409,
   table_unavailable: 409,
+  store_unavailable: 409,
   online_payment_unavailable: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
@@ -505,6 +507,10 @@ export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest
   if (entryRequest.kind === "table" && !entry.table) {
     throw new GuestOrderError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
   }
+  // A picked store that has since closed for good falls back too; the order must not go to another branch.
+  if (entry.staleChoice) {
+    throw new GuestOrderError("store_unavailable", "Toko ini sudah tidak aktif. Pilih toko lain.");
+  }
   return entry;
 }
 
@@ -536,9 +542,11 @@ async function prepareGuestOrder(
   ]);
   if (ordering.mode === "view_only") throw new GuestOrderError("view_only", "Menu ini hanya untuk dilihat. Pesan langsung ke kasir.");
   if (!ordering.open) {
+    // The merchant's note for guests rides along, so checkout can show it with the refusal.
+    const note = ordering.message ? { message: ordering.message } : {};
     throw ordering.reason === "paused"
-      ? new GuestOrderError("paused", "Toko sedang tidak menerima pesanan online.")
-      : new GuestOrderError("closed", "Toko sedang tutup.", { reason: ordering.reason });
+      ? new GuestOrderError("paused", "Toko sedang tidak menerima pesanan online.", ordering.message ? note : undefined)
+      : new GuestOrderError("closed", "Toko sedang tutup.", { reason: ordering.reason, ...note });
   }
   const channel = channels.find((c) => c.channel === cart.channel);
   if (!channel?.isEnabled) throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });

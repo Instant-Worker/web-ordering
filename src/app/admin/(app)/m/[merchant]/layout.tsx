@@ -10,6 +10,7 @@ import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
 import { listStores } from "@/server/stores/config";
+import { storeReach } from "@/server/stores/reach";
 
 export default async function MerchantLayout({
   children,
@@ -18,11 +19,15 @@ export default async function MerchantLayout({
   const { merchant: slug } = await params;
   const { user, access } = await requireMerchant(slug);
   const base = `/admin/m/${slug}`;
-  const items: StudioNavItem[] = [{ href: `${base}/setup`, label: "Mulai", icon: "setup" }];
+  const items: StudioNavItem[] = [];
+  // The home page shows the performance card to staff who may read sales; everyone else is sent on.
+  if (hasPermission(access, "report.read")) items.push({ href: base, label: "Ringkasan", icon: "home" });
+  items.push({ href: `${base}/setup`, label: "Mulai", icon: "setup" });
   if (hasPermission(access, "menu.read")) items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
   if (hasPermission(access, "stock.manage")) items.push({ href: `${base}/stock`, label: "Stok", icon: "stock" });
   if (hasPermission(access, "store.read")) {
     items.push({ href: `${base}/stores`, label: "Toko", icon: "stores" });
+    items.push({ href: `${base}/closures`, label: "Penutupan", icon: "closures" });
     items.push({ href: `${base}/settings`, label: "Pengaturan", icon: "settings" });
   }
   if (hasPermission(access, "payment.config")) items.push({ href: `${base}/payments`, label: "Pembayaran", icon: "payments" });
@@ -31,16 +36,42 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/brand`, label: "Brand", icon: "brand" });
     items.push({ href: `${base}/receipt`, label: "Struk", icon: "receipt" });
   }
+  if (hasPermission(access, "report.read")) {
+    items.push({ href: `${base}/orders`, label: "Order", icon: "orders" });
+    items.push({ href: `${base}/sales`, label: "Laporan", icon: "reports" });
+  }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
   if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });
   items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
 
   const db = getDb();
-  const [brand, merchants, stores] = await Promise.all([
+  const [brand, merchants, stores, reach] = await Promise.all([
     getBrand(db, access.merchantId),
     getMerchantAccess(user),
     hasPermission(access, "store.read") ? listStores(db, access.merchantId, access.membershipId) : Promise.resolve([]),
+    storeReach(access.merchantId, access.membershipId),
   ]);
+  // Staff limited to some stores see which ones under their role, so a store login names its store. The
+  // store list already holds those stores when the login may read them; only without it ask for the names.
+  const reachNames =
+    reach === null || reach.size === 0
+      ? []
+      : stores.length
+        ? stores
+            .filter((store) => reach.has(store.id))
+            .map((store) => store.name)
+            .sort((a, b) => a.localeCompare(b, "id"))
+        : (
+            await db
+              .selectFrom("stores")
+              .select("name")
+              .where("merchant_id", "=", access.merchantId)
+              .where("id", "in", [...reach])
+              .where("deleted_at", "is", null)
+              .orderBy("name")
+              .execute()
+          ).map((store) => store.name);
+  const roleName = access.roleName ?? "Admin platform";
   // The merchant's pages wear its brand colour; Studio's own header keeps Servana's (ADR-023).
   const style = brand
     ? ({
@@ -57,7 +88,7 @@ export default async function MerchantLayout({
       <StudioNav
         merchantName={brand?.name ?? access.merchantName}
         logoUrl={brand?.markUrl ?? null}
-        roleName={access.roleName ?? "Admin platform"}
+        roleName={reachNames.length ? `${roleName} · ${reachNames.join(", ")}` : roleName}
         items={items}
         switcher={
           <MerchantSwitcher

@@ -2116,6 +2116,30 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .success-screen--empty h1 { margin-top: 15px; }
 .success-screen--empty p { max-width: 330px; margin: 12px 0 26px; color: var(--tenant-muted-ink); }
 
+/* Guest feedback on a completed order (ADR-041). Stars wear the merchant's primary colour. */
+.feedback-card { width: min(100%, 440px); margin: 0 0 22px; padding: 20px 18px; border: 1px solid #ebe4dd; border-radius: 20px; text-align: left; background: white; box-shadow: var(--shadow-soft); animation: rise-in var(--motion-emphasis) var(--ease-enter) both; }
+.feedback-card h2 { font-family: var(--font-display), Georgia, serif; font-size: 1.3rem; line-height: 1.15; letter-spacing: -.02em; outline-offset: 4px; }
+.feedback-card__lead, .feedback-card--thanks p { margin-top: 6px; color: var(--tenant-muted-ink); font-size: .86rem; line-height: 1.5; }
+.feedback-stars { margin: 14px 0 0; padding: 0; border: 0; display: flex; justify-content: space-between; gap: 4px; }
+.feedback-star { flex: 1; min-height: 52px; display: grid; place-items: center; border-radius: 14px; color: #8f8379; cursor: pointer; transition: color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard); }
+.feedback-star:active { transform: scale(.92); }
+.feedback-star[data-on] { color: var(--tenant-primary); }
+.feedback-star[data-on] svg { fill: currentColor; animation: stepper-in var(--motion-base) var(--ease-pop); }
+.feedback-star:has(input:focus-visible), .feedback-contact__choices label:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--focus) 70%, white); outline-offset: 2px; }
+.feedback-card__name { min-height: 1.3em; margin-top: 4px; color: var(--tenant-primary-strong); font-size: .84rem; font-weight: 800; text-align: center; }
+.feedback-card__more { animation: rise-in var(--motion-base) var(--ease-enter) both; }
+.feedback-field small { color: var(--tenant-muted-ink); font-size: .76rem; font-weight: 500; }
+.feedback-field textarea { min-height: 92px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 13px; color: inherit; background: white; font: inherit; font-size: 1rem; font-weight: 500; resize: vertical; transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard); }
+.feedback-field textarea:focus-visible { border-color: var(--tenant-primary); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--tenant-primary) 22%, transparent); }
+.feedback-contact { margin: 18px 0 0; padding: 0; border: 0; }
+.feedback-contact legend { padding: 0; font-size: .8rem; font-weight: 750; }
+.feedback-contact__choices { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.feedback-contact__choices label { min-height: 44px; padding: 0 8px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 12px; font-size: .82rem; font-weight: 700; text-align: center; cursor: pointer; transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard); }
+.feedback-contact__choices label[data-on] { border-color: var(--tenant-primary); color: var(--tenant-primary-strong); background: color-mix(in srgb, var(--tenant-primary) 9%, white); }
+.feedback-card__submit, .feedback-card__review { width: 100%; margin-top: 16px; text-decoration: none; }
+.feedback-card--thanks, .feedback-card__closed { text-align: center; }
+.feedback-card__closed { color: var(--tenant-muted-ink); font-size: .88rem; line-height: 1.5; }
+
 @keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in-soft { from { opacity: 0; } to { opacity: 1; } }
 @keyframes count-pop { 0% { transform: translateY(-40%) scale(.7); opacity: 0; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
@@ -2336,8 +2360,217 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   line-height: 1.4;
 }
 
+/* The merchant's note: its own line, a touch stronger than the standard body text. */
+.store-notice__message {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .store-notice--compact {
   margin: 12px 16px 0;
+}
+
+/* Store picker: where the merchant's own link lands when it has several stores. */
+.store-picker {
+  padding: 20px 16px 40px;
+}
+
+.store-picker__header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.store-picker__title {
+  margin: 22px 0 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.45rem;
+  letter-spacing: -0.02em;
+}
+
+.store-picker__lead {
+  margin: 4px 0 16px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.92rem;
+}
+
+.store-picker__locate {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--brand-primary, var(--tenant-primary));
+  border-radius: 999px;
+  color: var(--brand-primary-text, var(--tenant-primary-strong));
+  background: var(--tenant-surface);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard);
+}
+
+.store-picker__locate:hover {
+  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 8%, var(--tenant-surface));
+}
+
+.store-picker__locate:active {
+  transform: scale(0.98);
+}
+
+.store-picker__locate:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.store-picker__status {
+  min-height: 1.2em;
+  margin: 8px 2px 10px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+}
+
+.store-picker__list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.store-picker__list > li {
+  animation: rise-in var(--motion-emphasis) calc(var(--motion-stagger) * var(--i, 0)) var(--ease-enter) both;
+}
+
+.store-card {
+  min-height: 76px;
+  padding: 10px 12px 10px 10px;
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: inherit;
+  background: var(--tenant-surface);
+  text-decoration: none;
+  transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.store-card:hover,
+.store-card[aria-current="true"] {
+  border-color: var(--brand-primary, var(--tenant-primary));
+}
+
+.store-card:hover {
+  box-shadow: 0 6px 18px rgb(33 28 24 / 8%);
+}
+
+.store-card:active {
+  transform: scale(0.985);
+}
+
+.store-card__cover,
+.store-card__pin {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+}
+
+.store-card__cover {
+  object-fit: cover;
+}
+
+.store-card__pin {
+  display: grid;
+  place-items: center;
+  color: var(--brand-primary-text, var(--tenant-primary-strong));
+  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 12%, var(--tenant-surface));
+}
+
+.store-card__body {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.store-card__body strong {
+  font-size: 0.98rem;
+}
+
+.store-card__body small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.store-card__meta {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.76rem;
+}
+
+.store-card__state {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: #f1ece6;
+}
+
+.store-card__state--order {
+  color: #1f6b3a;
+  background: #e3f3e8;
+}
+
+.store-card__state--closed {
+  color: #8a3a1c;
+  background: #fbe9e1;
+}
+
+.store-card__state--menu {
+  color: #4a4038;
+  background: #efe9e2;
+}
+
+.store-card__chevron {
+  color: var(--tenant-muted-ink);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.store-card:hover .store-card__chevron {
+  transform: translateX(2px);
+}
+
+.store-switch {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--tenant-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--tenant-ink) 30%, transparent);
+  text-underline-offset: 3px;
+}
+
+.store-switch:hover {
+  text-decoration-color: currentColor;
 }
 
 /* The shared reduced-motion rule lives in motion.css. */
@@ -2345,6 +2578,79 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   .route-curtain {
     display: none;
   }
+}
+
+/* Dish labels (#121). Colours come from the fixed palette in src/lib/menu/tag-palette.ts, set inline. */
+.menu-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dish-tags {
+  margin: 4px 0 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.item-sheet__header .dish-tags {
+  margin: 0;
+}
+
+.tag-filter {
+  margin: 0 -16px 8px;
+  padding: 0 16px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tag-filter::-webkit-scrollbar {
+  display: none;
+}
+
+.tag-filter__chip {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  color: var(--tenant-ink);
+  background: var(--tenant-surface);
+  font-size: 0.8rem;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+}
+
+.tag-filter__chip[aria-pressed="true"] {
+  border-color: var(--tenant-ink);
+}
+
+.tag-filter__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.menu-results__count--tag {
+  padding: 14px 16px 0;
+}
+
+.menu-results__count--tag:empty {
+  padding: 0;
 }
 
 /* Guest points and vouchers (ADR-035) */

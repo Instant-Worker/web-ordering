@@ -720,9 +720,16 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   it("pauses online orders and marks a dish sold out, with an audit trail and a new config version", async () => {
     expect((await call("PATCH", "store-config", { body: { isPaused: true } })).status).toBe(403);
     const before = data(await call("GET", "store-config")).version;
+    // A guest note left from a Studio pause does not come back with a Counter pause.
+    await db
+      .insertInto("store_settings")
+      .values({ store_id: STORE, pause_message: "Catatan lama dari Studio" })
+      .onConflict((oc) => oc.column("store_id").doUpdateSet({ pause_message: "Catatan lama dari Studio" }))
+      .execute();
     const paused = data(await call("PATCH", "store-config", { session: budi, body: { isPaused: true, receiptFooter: "Terima kasih, sampai jumpa lagi." } }));
     expect(paused).toMatchObject({ isPaused: true, receiptFooter: "Terima kasih, sampai jumpa lagi." });
     expect(paused.version).toBeGreaterThan(before);
+    expect((await db.selectFrom("store_settings").select("pause_message").where("store_id", "=", STORE).executeTakeFirstOrThrow()).pause_message).toBeNull();
     data(await call("PATCH", "store-config", { session: budi, body: { isPaused: false } }));
 
     const soldOut = data(await call("POST", `dishes/${dish["Chicken Mentai"]}/availability`, { body: { isAvailable: false } }));

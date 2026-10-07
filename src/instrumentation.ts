@@ -13,7 +13,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
-import { SENTRY_DATA_COLLECTION, serverSentrySettings } from "@/lib/telemetry/config";
+import { SENTRY_DATA_COLLECTION, releaseOption, serverSentrySettings } from "@/lib/telemetry/config";
 import { scrubSentryEvent } from "@/lib/telemetry/scrub";
 
 function startSentry() {
@@ -22,7 +22,7 @@ function startSentry() {
   Sentry.init({
     dsn: settings.dsn,
     environment: settings.environment,
-    release: settings.release,
+    ...releaseOption(settings.release),
     tracesSampleRate: settings.tracesSampleRate,
     dataCollection: SENTRY_DATA_COLLECTION,
     initialScope: { tags: { runtime: process.env.NEXT_RUNTIME ?? "nodejs" } },

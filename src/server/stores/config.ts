@@ -1,5 +1,7 @@
 import "server-only";
+import { channelComboProblem } from "@/lib/stores/channel-rules";
 import { isPausedNow } from "@/lib/stores/pause";
+import { normalizeGuestMessage } from "@/lib/stores/guest-message";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
@@ -246,6 +248,8 @@ export interface StoreSettings {
   effective: SettingValues;
   isPaused: boolean;
   pausedUntil: Date | null;
+  /** The note guests see while the store is paused. */
+  pauseMessage: string | null;
   version: number;
 }
 
@@ -253,7 +257,7 @@ export async function getStoreSettings(db: Db, merchantId: string, storeId: stri
   const merchant = await getMerchantSettings(db, merchantId);
   const row = await db
     .selectFrom("store_settings")
-    .select([...STORE_COLUMNS, "is_paused", "paused_until", "version"])
+    .select([...STORE_COLUMNS, "is_paused", "paused_until", "pause_message", "version"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
   const overrides: Partial<Record<SettingKey, SettingValue>> = {};
@@ -269,6 +273,7 @@ export async function getStoreSettings(db: Db, merchantId: string, storeId: stri
     effective: mergeSettings(merchant, overrides),
     isPaused: row?.is_paused ?? false,
     pausedUntil: row?.paused_until ?? null,
+    pauseMessage: row?.pause_message ?? null,
     version: row?.version ?? 0,
   };
 }
@@ -368,30 +373,42 @@ async function writeStoreSettings(
     .execute();
 }
 
-/** Stops or resumes guest orders at one store. `until` resumes it automatically. */
+/** Checks the note for guests; throws StoreConfigError when it is too long or unreadable. */
+function guestMessage(raw: string | null): string | null {
+  const parsed = normalizeGuestMessage(raw);
+  if (!parsed.ok) throw new StoreConfigError(parsed.error);
+  return parsed.value;
+}
+
+/**
+ * Stops or resumes guest orders at one store. `until` resumes it automatically. `message` is shown to
+ * guests while paused; resuming clears it so it never returns with a later pause.
+ */
 export async function setStorePause(
   db: Kysely<DB>,
   actor: Actor,
   storeId: string,
   paused: boolean,
   until: Date | null,
+  message: string | null,
   now: Date = new Date(),
 ): Promise<void> {
   if (paused && until && until <= now) throw new StoreConfigError("Waktu buka lagi harus di masa depan.");
   if (paused && until && until.getTime() - now.getTime() > 7 * 24 * 3600 * 1000) {
     throw new StoreConfigError("Jeda paling lama 7 hari. Untuk libur panjang, pakai tanggal tutup.");
   }
+  const after = { is_paused: paused, paused_until: paused ? until : null, pause_message: paused ? guestMessage(message) : null };
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
     const current = await getStoreSettings(trx, actor.merchantId, storeId);
-    await writeStoreSettings(trx, actor, storeId, { is_paused: paused, paused_until: paused ? until : null }, current.version);
+    await writeStoreSettings(trx, actor, storeId, after, current.version);
     await audit(
       trx,
       actor,
       "store_settings",
       storeId,
-      { is_paused: current.isPaused, paused_until: current.pausedUntil },
-      { is_paused: paused, paused_until: paused ? until : null },
+      { is_paused: current.isPaused, paused_until: current.pausedUntil, pause_message: current.pauseMessage },
+      after,
     );
   });
 }
@@ -437,19 +454,9 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
 /** Checks a channel's settings; throws StoreConfigError with the first problem. */
 export function checkChannel(config: ChannelConfig): void {
   if (!OWN_CHANNELS.includes(config.channel)) throw new StoreConfigError("Channel tidak dikenal.");
-  if (!["pay_per_order", "pay_at_counter", "open_bill"].includes(config.paymentTiming)) {
-    throw new StoreConfigError("Cara bayar tidak dikenal.");
-  }
-  if (config.paymentTiming === "open_bill" && config.channel !== "dine_in") {
-    throw new StoreConfigError("Open bill hanya untuk makan di tempat.");
-  }
-  if (config.channel === "dine_in" && config.dineInMode !== "table_qr" && config.dineInMode !== "counter") {
-    throw new StoreConfigError("Pilih cara tamu makan di tempat memesan.");
-  }
-  if (config.channel !== "dine_in" && config.dineInMode !== null) throw new StoreConfigError("Mode meja hanya untuk makan di tempat.");
-  if (config.paymentTiming === "open_bill" && config.dineInMode !== "table_qr") {
-    throw new StoreConfigError("Open bill butuh QR meja, supaya pesanan tercatat per meja.");
-  }
+  // The pay-mode and dine-in-mode rules are shared with the Studio store preview.
+  const combo = channelComboProblem(config);
+  if (combo) throw new StoreConfigError(combo);
   if (!Number.isInteger(config.minOrderAmount) || config.minOrderAmount < 0 || config.minOrderAmount > PRICE_MAX_RUPIAH) {
     throw new StoreConfigError("Minimal pesanan tidak valid.");
   }
@@ -509,17 +516,20 @@ export async function saveStoreHours(db: Kysely<DB>, actor: Actor, storeId: stri
 
 export interface Closure {
   date: string;
+  /** A note for staff; guests never see it. */
   reason: string | null;
+  /** The note guests see on that day. */
+  guestMessage: string | null;
 }
 
 export async function getStoreClosures(db: Db, storeId: string, fromDate?: string): Promise<Closure[]> {
-  let query = db.selectFrom("store_closures").select(["closed_on", "reason"]).where("store_id", "=", storeId);
+  let query = db.selectFrom("store_closures").select(["closed_on", "reason", "guest_message"]).where("store_id", "=", storeId);
   if (fromDate) query = query.where("closed_on", ">=", fromDate as unknown as Date);
   const rows = await query.orderBy("closed_on").execute();
-  return rows.map((row) => ({ date: toDateString(row.closed_on), reason: row.reason }));
+  return rows.map((row) => ({ date: toDateString(row.closed_on), reason: row.reason, guestMessage: row.guest_message }));
 }
 
-function toDateString(value: Date | string): string {
+export function toDateString(value: Date | string): string {
   if (typeof value === "string") return value.slice(0, 10);
   // pg returns DATE as a local-midnight Date; format it back without shifting the day.
   const y = value.getFullYear();
@@ -536,21 +546,23 @@ export async function addStoreClosure(
   storeId: string,
   date: string,
   reason: string | null,
+  message: string | null,
   today: string,
 ): Promise<void> {
   if (!DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new StoreConfigError("Tanggal tidak valid.");
   if (date < today) throw new StoreConfigError("Tanggal tutup tidak boleh di masa lalu.");
   if (reason && reason.length > 120) throw new StoreConfigError("Alasan maksimal 120 karakter.");
+  const guest = guestMessage(message);
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
     const inserted = await trx
       .insertInto("store_closures")
-      .values({ store_id: storeId, closed_on: date as unknown as Date, reason })
+      .values({ store_id: storeId, closed_on: date as unknown as Date, reason, guest_message: guest })
       .onConflict((oc) => oc.columns(["store_id", "closed_on"]).doNothing())
       .returning("closed_on")
       .executeTakeFirst();
     if (!inserted) throw new StoreConfigError("Tanggal itu sudah ditandai tutup.");
-    await audit(trx, actor, "store_closures", storeId, undefined, { date, reason });
+    await audit(trx, actor, "store_closures", storeId, undefined, { date, reason, guestMessage: guest });
   });
 }
 
@@ -562,9 +574,9 @@ export async function removeStoreClosure(db: Kysely<DB>, actor: Actor, storeId: 
       .deleteFrom("store_closures")
       .where("store_id", "=", storeId)
       .where("closed_on", "=", date as unknown as Date)
-      .returning("reason")
+      .returning(["reason", "guest_message"])
       .executeTakeFirst();
     if (!removed) throw new StoreConfigError("Tanggal tutup tidak ditemukan.");
-    await audit(trx, actor, "store_closures", storeId, { date, reason: removed.reason }, undefined);
+    await audit(trx, actor, "store_closures", storeId, { date, reason: removed.reason, guestMessage: removed.guest_message }, undefined);
   });
 }

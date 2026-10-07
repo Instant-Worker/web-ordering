@@ -721,6 +721,12 @@ export interface DishImages {
   url: string;
 }
 
+export interface DishTags {
+  dish_id: string;
+  merchant_id: string;
+  tag_id: string;
+}
+
 export interface EffectiveStoreSettings {
   accept_mode: string | null;
   accept_timeout_min: number | null;
@@ -897,6 +903,16 @@ export interface MenuSchedules {
   store_id: string | null;
 }
 
+export interface MenuTags {
+  color: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  name_en: string | null;
+  sort_order: Generated<number>;
+}
+
 export interface MerchantBrand {
   accent_color: Generated<string>;
   brand_name: string | null;
@@ -920,6 +936,13 @@ export interface MerchantBrand {
   version: Generated<number>;
   website_url: string | null;
   whatsapp: string | null;
+}
+
+export interface MerchantFeedbackSettings {
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
+  public_review_url: string | null;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface MerchantPaymentMethods {
@@ -1020,6 +1043,18 @@ export interface OrderDiscounts {
   promotion_id: string | null;
   reason: string | null;
   table_session_id: string | null;
+}
+
+export interface OrderFeedback {
+  comment: string | null;
+  contact_channel: string | null;
+  contact_value: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  order_id: string;
+  rating: number;
+  store_id: string;
 }
 
 export interface OrderingDevices {
@@ -1417,6 +1452,7 @@ export interface StoreChannels {
 
 export interface StoreClosures {
   closed_on: Timestamp;
+  guest_message: string | null;
   reason: string | null;
   store_id: string;
 }
@@ -1488,6 +1524,7 @@ export interface StoreSettings {
   max_qty_per_item: number | null;
   notify_sound: boolean | null;
   order_number_mode: string | null;
+  pause_message: string | null;
   paused_until: Timestamp | null;
   payment_timeout_min: number | null;
   queue_prefix: string | null;
@@ -1635,6 +1672,7 @@ export interface DB {
   device_sync_runs: DeviceSyncRuns;
   dining_tables: DiningTables;
   dish_images: DishImages;
+  dish_tags: DishTags;
   dishes: Dishes;
   effective_store_settings: EffectiveStoreSettings;
   event_outbox: EventOutbox;
@@ -1649,7 +1687,9 @@ export interface DB {
   membership_stores: MembershipStores;
   memberships: Memberships;
   menu_schedules: MenuSchedules;
+  menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
+  merchant_feedback_settings: MerchantFeedbackSettings;
   merchant_payment_methods: MerchantPaymentMethods;
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
@@ -1657,6 +1697,7 @@ export interface DB {
   option_price_overrides: OptionPriceOverrides;
   order_charges: OrderCharges;
   order_discounts: OrderDiscounts;
+  order_feedback: OrderFeedback;
   order_items: OrderItems;
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;

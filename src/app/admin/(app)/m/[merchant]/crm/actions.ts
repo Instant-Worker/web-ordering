@@ -11,6 +11,7 @@ import { ORDER_SOURCES, type OrderSource } from "@/server/crm/contracts";
 import { eraseCustomer, recordConsent, updateProfile } from "@/server/crm/customers";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
+import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
 import {
   cancelCampaign,
   parseProviderVariables,
@@ -110,7 +111,7 @@ async function run(action: CrmAction, slug: string, permission: string, change: 
     const storeScope = await crmStoreScope(merchantId, context.access.membershipId);
     destination = await change({ ...context, crm: crmDb(getDb()), merchantId, storeScope });
   } catch (error) {
-    if (error instanceof InputError || error instanceof CrmError) {
+    if (error instanceof InputError || error instanceof CrmError || error instanceof FeedbackError) {
       trackStaffActionRejected(action, context, error instanceof CrmError ? "rule" : "input");
       return { error: error.message };
     }
@@ -161,6 +162,16 @@ export async function saveTiersAction(slug: string, _prev: ActionState, formData
       merchantId,
       tiers.map((tier) => ({ id: tier.id, name: tier.name, minSpend: tier.minSpend, earnMultiplier: tier.earnMultiplier, benefits: tier.benefits, color: tier.color })),
     );
+  });
+}
+
+// ---------------------------------------------------------------- Guest feedback
+
+/** The guest feedback switch and public review link apply to every store (ADR-041). */
+export async function saveFeedbackSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("feedback_settings_saved", slug, "crm.write", async ({ merchantId, storeScope }) => {
+    requireAllStores(storeScope, "pengaturan feedback");
+    await saveFeedbackSettings(getDb(), merchantId, { enabled: checked(formData, "isEnabled"), reviewUrl: parseReviewUrl(text(formData, "reviewUrl")) });
   });
 }
 

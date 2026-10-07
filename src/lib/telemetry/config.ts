@@ -60,6 +60,15 @@ export function serverSentrySettings(env: NodeJS.ProcessEnv = process.env): Sent
   };
 }
 
+/**
+ * The `release` option for Sentry.init. Unset means no key at all: the SDK spreads our options over the
+ * release the build plugin injected, so `release: undefined` would erase it and events would carry no
+ * release to match the uploaded source maps against.
+ */
+export function releaseOption(release: string | undefined): { release?: string } {
+  return release ? { release } : {};
+}
+
 /** PostHog in the browser. The project key is public by design; it can only send events. */
 export function browserPostHogSettings(): PostHogSettings | null {
   const key = clean(process.env.NEXT_PUBLIC_POSTHOG_KEY);

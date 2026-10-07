@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { sql } from "kysely";
 import { resolveCustomerId, getCustomer } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
-import { readProgram } from "./program";
+import { DEFAULT_PROGRAM, readProgram } from "./program";
 import type { ProviderLog } from "./sender";
 import type { DiscountType } from "./vouchers";
 
@@ -272,7 +272,7 @@ const atStore = (storeIds: string[] | null, storeId: string) => !storeIds || sto
  */
 export async function guestLoyalty(db: CrmConn, input: { merchantId: string; storeId: string; phone: string; now: Date }): Promise<GuestLoyalty> {
   const { merchantId, storeId, now } = input;
-  const program = await readProgram(db, merchantId);
+  const program = (await readProgram(db, merchantId)) ?? { merchantId, ...DEFAULT_PROGRAM };
   const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified };
   const customerId = await memberIdForPhone(db, merchantId, input.phone);
   if (!customerId) return { ...base, member: null };

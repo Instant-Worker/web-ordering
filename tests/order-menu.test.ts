@@ -11,6 +11,8 @@ vi.mock("server-only", () => ({}));
 const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadOrderPage, parseEntryRequest, readTheme } = await import(
   "@/server/order/menu"
 );
+const { listGuestStores } = await import("@/server/order/stores");
+const { quoteGuestOrder } = await import("@/server/order/place");
 
 describe("guest entry links", () => {
   it("reads a table QR and a takeaway link", () => {
@@ -23,16 +25,24 @@ describe("guest entry links", () => {
   });
 
   it("treats anything else as the plain menu link", () => {
-    for (const query of ["", "t=", "t=a:b", "store=UTAMA", "store=UTAMA&channel=delivery", "store=a%3Ab&channel=takeaway"]) {
+    for (const query of ["", "t=", "t=a:b", "store=", "store=UTAMA&channel=delivery", "store=a%3Ab&channel=takeaway", "store=a%3Ab"]) {
       expect(parseEntryRequest(new URLSearchParams(query))).toEqual({ kind: "none" });
     }
+  });
+
+  it("reads a store the guest picked on the merchant's link", () => {
+    expect(parseEntryRequest(new URLSearchParams("store=UTAMA"))).toEqual({ kind: "chosen", storeCode: "UTAMA" });
   });
 
   it("round-trips through the cookie and re-checks what comes back", () => {
     const table = parseEntryRequest(new URLSearchParams("t=tok"));
     const store = parseEntryRequest(new URLSearchParams("store=UTAMA&channel=takeaway"));
+    const chosen = parseEntryRequest(new URLSearchParams("store=UTAMA"));
     expect(decodeEntryRequest(encodeEntryRequest(table)!)).toEqual(table);
     expect(decodeEntryRequest(encodeEntryRequest(store)!)).toEqual(store);
+    expect(encodeEntryRequest(chosen)).toBe("c:UTAMA");
+    expect(decodeEntryRequest("c:UTAMA")).toEqual(chosen);
+    expect(decodeEntryRequest("c:UTAMA:takeaway")).toEqual({ kind: "none" });
     expect(encodeEntryRequest({ kind: "none" })).toBeNull();
     expect(decodeEntryRequest("s:UTAMA:dine_in")).toEqual({ kind: "none" });
     expect(decodeEntryRequest("x:whatever")).toEqual({ kind: "none" });
@@ -219,7 +229,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
 
   it("opens a table QR as dine in at that table with the dine-in menu", async () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
-    expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: { id: expect.any(String), code: "7", area: "Teras" } });
+    expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: { id: expect.any(String), code: "7", area: "Teras" }, canSwitchStore: false });
+    expect(page?.needsStoreChoice).toBe(false);
     expect(page?.tenant).toMatchObject({
       id: merchantId,
       slug: "kopi-senja",
@@ -337,9 +348,73 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
   it("falls back to the plain menu for a switched-off, unknown or other merchant's table", async () => {
     for (const qrToken of ["table-8-off", "nope", "other-merchant"]) {
       const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken });
-      expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: null });
+      expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: null, canSwitchStore: true });
       // The first store needs a table QR for dine in, so the plain link offers takeaway only.
       expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+    }
+  });
+
+  it("asks the merchant's own link to pick a store when there are several, and opens the picked one", async () => {
+    const plain = await loadOrderPage(db, "kopi-senja", { kind: "none" });
+    expect(plain?.needsStoreChoice).toBe(true);
+
+    const picked = await loadOrderPage(db, "kopi-senja", { kind: "chosen", storeCode: "B2" });
+    expect(picked?.needsStoreChoice).toBe(false);
+    expect(picked?.entry).toEqual({ storeId: otherStoreId, storeCode: "B2", table: null, canSwitchStore: true });
+    expect(picked?.tenant.locationName).toBe("Senja Kemang");
+    // Kemang takes dine-in orders at the counter and has takeaway off, as on the plain link.
+    expect(picked?.tenant.serviceModes).toEqual(["DINE_IN"]);
+
+    expect(picked?.staleChoice).toBe(false);
+
+    // A code the merchant does not have, or a store that was turned off since, is not swapped for another
+    // branch: the page sends the guest back to choose, and an order on that pick is refused.
+    const unknown = await loadOrderPage(db, "warung-b", { kind: "chosen", storeCode: "B2" });
+    expect(unknown?.staleChoice).toBe(true);
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", otherStoreId).execute();
+    try {
+      const closed = await loadOrderPage(db, "kopi-senja", { kind: "chosen", storeCode: "B2" });
+      expect(closed?.staleChoice).toBe(true);
+      expect(closed?.entry.canSwitchStore).toBe(false);
+      await expect(
+        quoteGuestOrder(db, "kopi-senja", { kind: "chosen", storeCode: "B2" }, { channel: "dine_in", items: [] }),
+      ).rejects.toMatchObject({ code: "store_unavailable" });
+    } finally {
+      await db.updateTable("stores").set({ is_active: true }).where("id", "=", otherStoreId).execute();
+    }
+  });
+
+  it("does not ask a merchant with one store to pick", async () => {
+    const page = await loadOrderPage(db, "warung-b", { kind: "none" });
+    expect(page?.needsStoreChoice).toBe(false);
+    expect(page?.entry.canSwitchStore).toBe(false);
+  });
+
+  it("lists the merchant's active stores for the picker, with where they are and whether they take orders now", async () => {
+    await db.updateTable("stores").set({ address: "Jl. Tebet Raya 1", lat: "-6.226000", lng: "106.853000" }).where("id", "=", storeId).execute();
+    await db.insertInto("store_settings").values({ store_id: otherStoreId, web_ordering_mode: "view_only" }).execute();
+    try {
+      const stores = await listGuestStores(db, merchantId);
+      expect(stores).toEqual([
+        { code: "B2", name: "Senja Kemang", address: null, lat: null, lng: null, coverUrl: null, state: "menu" },
+        { code: "A1", name: "Senja Tebet", address: "Jl. Tebet Raya 1", lat: -6.226, lng: 106.853, coverUrl: null, state: expect.stringMatching(/^(order|closed)$/) },
+      ]);
+    } finally {
+      await db.updateTable("stores").set({ address: null, lat: null, lng: null }).where("id", "=", storeId).execute();
+      await db.deleteFrom("store_settings").where("store_id", "=", otherStoreId).execute();
+    }
+  });
+
+  it("shows a store whose only channel is table QR dine in as a menu, priced for dine in", async () => {
+    await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", storeId).where("channel", "=", "takeaway").execute();
+    try {
+      const stores = await listGuestStores(db, merchantId);
+      expect(stores.find((store) => store.code === "A1")?.state).toBe("menu");
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "chosen", storeCode: "A1" });
+      expect(page?.tenant.serviceModes).toEqual([]);
+      expect(page?.menu.id).toBe(`db:${storeId}:dine_in`);
+    } finally {
+      await db.updateTable("store_channels").set({ is_enabled: true }).where("store_id", "=", storeId).where("channel", "=", "takeaway").execute();
     }
   });
 

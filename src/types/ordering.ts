@@ -1,3 +1,5 @@
+import type { TagColor } from "@/lib/menu/tag-palette";
+
 export type ServiceMode = "DINE_IN" | "TAKEAWAY";
 
 export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT";
@@ -65,6 +67,8 @@ export interface OrderEntry {
   storeId: string;
   storeCode: string;
   table: { id: string; code: string; area: string | null } | null;
+  /** The merchant's own link at a merchant with several stores, so the guest may pick another store. */
+  canSwitchStore?: boolean;
 }
 
 /** Whether guests can order at the store right now. The menu is shown either way. */
@@ -73,6 +77,8 @@ export interface OrderingAvailability {
   mode: "order" | "view_only";
   open: boolean;
   reason?: "closed_day" | "outside_hours" | "paused";
+  /** The merchant's own note while the store is paused or closed today, shown as written in both languages. */
+  message?: string;
 }
 
 export interface ModifierOption {
@@ -110,6 +116,17 @@ export interface MenuItem {
   available: boolean;
   stockLabel?: string;
   modifierGroups: ModifierGroup[];
+  /** The merchant's labels on this dish (ids in `MenuSnapshot.tags`), at most 3. Absent on the fixture menu. */
+  tagIds?: string[];
+}
+
+/** A dish label written by the merchant in Studio, such as "Pedas" (#121). */
+export interface MenuTag {
+  id: string;
+  name: string;
+  nameEn: string | null;
+  /** A key of `TAG_PALETTE` in `src/lib/menu/tag-palette.ts`. */
+  color: TagColor;
 }
 
 export interface MenuCategory {
@@ -136,6 +153,8 @@ export interface MenuSnapshot {
   /** Dishes the store wants shown first. Set by the merchant, never inferred. */
   featuredMenuItemIds: string[];
   pairingRules: PairingRule[];
+  /** Labels on at least one dish of this menu, in the merchant's order. Absent on the fixture menu. */
+  tags?: MenuTag[];
 }
 
 export interface SelectedModifierOption {
