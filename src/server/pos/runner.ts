@@ -3,6 +3,7 @@ import type { DB } from "@/server/db/types";
 import { PosConfigError, posTargetFor, type PosIntegrationRow, type PosTarget } from "./factory";
 import { dueNow, duePushJobs, runOrderPushJob, type JobOutcome } from "./jobs";
 import { PUSH_MENU, dueMenuJobs, runMenuPushJob } from "./menu-jobs";
+import { releaseScheduledKitchenTickets } from "@/server/counter/printing";
 
 /*
  * One pass of POS background work: every due order push and menu push, each run with the adapter
@@ -18,6 +19,8 @@ import { PUSH_MENU, dueMenuJobs, runMenuPushJob } from "./menu-jobs";
 export interface PosTickReport {
   orders: Record<JobOutcome, number>;
   menus: Record<JobOutcome, number>;
+  /** Scheduled orders whose kitchen tickets this pass released (ADR-043). */
+  kitchen: { released: number };
   /** Integrations whose due jobs were left queued: paused, or set up wrongly (then also in `errors`). */
   held: string[];
   errors: { integrationId: string | null; jobId: string | null; message: string }[];
@@ -45,7 +48,12 @@ async function inBatches<T>(items: T[], size: number, work: (item: T) => Promise
 
 export async function runPosTick(db: Kysely<DB>, options: PosTickOptions = {}): Promise<PosTickReport> {
   const { now, limit = 20, concurrency = 4, targetFor = (row) => posTargetFor(row) } = options;
-  const report: PosTickReport = { orders: emptyCounts(), menus: emptyCounts(), held: [], errors: [], warnings: [] };
+  const report: PosTickReport = { orders: emptyCounts(), menus: emptyCounts(), kitchen: { released: 0 }, held: [], errors: [], warnings: [] };
+
+  // Scheduled orders reach the kitchen on this tick too, POS or not; their POS jobs are simply due then.
+  const kitchen = await releaseScheduledKitchenTickets(db, now ?? new Date());
+  report.kitchen.released = kitchen.released.length;
+  for (const failure of kitchen.errors) report.errors.push({ integrationId: null, jobId: null, message: `kitchen release ${failure.orderId}: ${failure.message}` });
 
   // The POS integrations with work due. Each one's adapter is chosen once per pass, before any job is
   // taken, so jobs held back for one integration never use up the pass's limit for the others.

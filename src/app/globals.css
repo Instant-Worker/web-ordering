@@ -630,6 +630,127 @@ button.service-chip:active .service-chip__swap {
   transform: scaleX(1);
 }
 
+/* Promo banners from Studio (#100): one slide per screen width, swiped or moved by the dots. */
+.banner-carousel {
+  padding: 4px 0 10px;
+  animation: motion-fade-in var(--motion-slow) var(--ease-enter) both;
+}
+
+.banner-carousel__track {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.banner-carousel__track::-webkit-scrollbar {
+  display: none;
+}
+
+.banner-slide {
+  flex: 0 0 100%;
+  padding: 0 16px;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.banner-slide__open,
+.banner-slide__frame {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  background: var(--brand-primary-soft, var(--tenant-surface));
+  box-shadow: 0 10px 24px -18px rgb(33 28 24 / 55%);
+}
+
+.banner-slide__open {
+  cursor: pointer;
+  transition: transform var(--motion-press) var(--ease-standard);
+}
+
+.banner-slide__open:active {
+  transform: scale(0.985);
+}
+
+.banner-slide__open:focus-visible {
+  outline-offset: 3px;
+}
+
+.banner-slide img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  user-select: none;
+}
+
+.banner-carousel__controls {
+  margin-top: 6px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.banner-carousel__dots {
+  display: flex;
+  align-items: center;
+}
+
+/* The visible dot is small; the 24px button around it keeps it tappable. */
+.banner-carousel__dot {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.banner-carousel__dot::before {
+  width: 20px;
+  height: 7px;
+  content: "";
+  border-radius: 999px;
+  background: #b4aaa0;
+  transform: scaleX(0.35);
+  transition:
+    transform var(--motion-base) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.banner-carousel__dot[aria-current="true"]::before {
+  background: var(--brand-primary-text, var(--tenant-primary));
+  transform: none;
+}
+
+.banner-carousel__pause {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #6f675f;
+  background: transparent;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.banner-carousel__pause:hover {
+  color: var(--tenant-primary-strong);
+}
+
 .featured-section {
   padding: 20px 0 6px;
 }
@@ -728,7 +849,7 @@ button.service-chip:active .service-chip__swap {
   -webkit-line-clamp: 2;
 }
 
-.featured-card__copy span {
+.featured-card__copy > span {
   font-size: 0.86rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -883,6 +1004,30 @@ button.service-chip:active .service-chip__swap {
   background: var(--brand-primary-soft, #fbeedb);
   font-size: 0.68rem;
   font-weight: 800;
+}
+
+/* A running promo (ADR-044): the special price first, the menu price struck through after it. */
+.dish-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.dish-price__was {
+  color: var(--tenant-muted-ink);
+  font-size: 0.78em;
+  font-weight: 600;
+}
+
+.dish-tag--promo {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--brand-primary-strong, #7c4410);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dish-tag--sold-out {
@@ -1697,6 +1842,11 @@ button.service-chip:active .service-chip__swap {
 }
 
 
+.cart-summary > .cart-summary__discount {
+  color: var(--success);
+  font-weight: 700;
+}
+
 .cart-summary > p {
   color: var(--tenant-muted-ink);
   font-size: 0.76rem;
@@ -1816,6 +1966,105 @@ button.service-chip:active .service-chip__swap {
   line-height: 1.45;
 }
 
+/* Pickup time for a scheduled takeaway order (ADR-043): day chips scroll sideways, times sit in a grid. */
+.pickup-picker {
+  margin-top: 15px;
+  display: grid;
+  gap: 14px;
+}
+
+.pickup-picker fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pickup-picker legend {
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.pickup-days__row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.pickup-days__row::-webkit-scrollbar { display: none; }
+
+.pickup-times__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+}
+
+.pickup-chip {
+  position: relative;
+  display: block;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.pickup-chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pickup-chip > span {
+  min-height: 44px;
+  padding: 8px 10px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e5ded7;
+  border-radius: 12px;
+  background: white;
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.pickup-chip--day > span {
+  min-width: 92px;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.pickup-chip--day small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.pickup-chip input:checked + span {
+  border-color: var(--brand-primary, var(--tenant-primary));
+  box-shadow: inset 0 0 0 1px var(--brand-primary, var(--tenant-primary));
+  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 8%, white);
+}
+
+.pickup-chip input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 55%, white);
+  outline-offset: 2px;
+}
+
+.success-screen__pickup {
+  margin-top: 14px;
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 9%, white);
+}
+
 /* Pay at the counter or on the table's bill: no payment step, the order goes to the kitchen. */
 .pay-counter-card {
   margin-top: 14px;
@@ -1917,6 +2166,35 @@ button.service-chip:active .service-chip__swap {
 
 .checkout-bill__rows dd {
   margin: 0;
+}
+
+.checkout-bill__rows .checkout-bill__discount {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.promo-savings,
+.cart-summary > .promo-savings {
+  margin-top: 10px;
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--success);
+  background: #e6f6ed;
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cart-summary > .promo-savings {
+  margin-top: 0;
+}
+
+.checkout-bill__member-note {
+  margin-top: 10px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
 }
 
 .checkout-bill__rows .checkout-bill__total {
@@ -2094,6 +2372,9 @@ html[data-route-transition="leaving"] .route-curtain { animation: route-cover va
 html[data-route-transition="leaving"] .route-curtain__mark { animation: route-mark-in var(--motion-fast) var(--motion-stagger) var(--ease-enter) forwards; }
 html[data-route-transition="entering"] .route-curtain { transform: translateY(0); animation: route-reveal var(--motion-slow) var(--ease-travel) forwards; }
 html[data-route-transition="entering"] .route-curtain__mark { opacity: 1; transform: translateY(0) scale(1); animation: route-mark-out var(--motion-base) var(--motion-stagger) var(--ease-exit) forwards; }
+/* A page in another brand than the layout's draws its own curtain (ADR-049); the layout's steps aside, and its wrapper is never transformed, which would pin the fixed curtain to it. */
+.app-shell:has(.route-curtain[data-scope="page"]) > .route-curtain:not([data-scope="page"]) { display: none; }
+html[data-route-transition="leaving"] .app-shell > :has(.route-curtain[data-scope="page"]) { opacity: 1; transform: none; }
 html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacity: .94; transform: scale(.997); transition: opacity var(--motion-press) var(--ease-exit), transform var(--motion-press) var(--ease-exit); }
 
 .success-screen { min-height: 100dvh; padding: max(80px, env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle at top, var(--brand-primary-soft, #f9e4d6), transparent 42%), #fffdfb; }
@@ -2554,6 +2835,113 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 
 .store-card:hover .store-card__chevron {
   transform: translateX(2px);
+}
+
+/* Brand picker (ADR-049): each card sets its own brand's --brand-* variables. */
+.brand-picker__notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: #8a3a1c;
+  background: #fbe9e1;
+  font-size: 0.86rem;
+}
+
+.brand-card {
+  min-height: 88px;
+  padding: 12px 12px 12px 14px;
+  display: grid;
+  grid-template-columns: 60px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-left: 6px solid var(--brand-primary, var(--tenant-primary));
+  border-radius: 16px;
+  color: inherit;
+  background: var(--tenant-surface);
+  text-decoration: none;
+  transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.brand-card:hover,
+.brand-card[aria-current="true"] {
+  border-color: var(--brand-primary, var(--tenant-primary));
+}
+
+.brand-card:hover {
+  box-shadow: 0 6px 18px rgb(33 28 24 / 8%);
+}
+
+.brand-card:active {
+  transform: scale(0.985);
+}
+
+.brand-card:focus-visible,
+.brand-back:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: 3px;
+}
+
+.brand-card__mark {
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 14px;
+  color: var(--brand-on-primary, #fff);
+  background: var(--brand-primary, var(--tenant-primary));
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.brand-card__mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--tenant-surface);
+}
+
+.brand-card__body {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.brand-card__body strong {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.12rem;
+  letter-spacing: -0.01em;
+}
+
+.brand-card__body small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.brand-card__meta {
+  margin-top: 4px;
+  color: var(--brand-primary-text, var(--tenant-primary-strong));
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.brand-card:hover .store-card__chevron {
+  transform: translateX(2px);
+}
+
+.brand-back {
+  min-height: 44px;
+  margin: 12px 16px -8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--tenant-ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .store-switch {

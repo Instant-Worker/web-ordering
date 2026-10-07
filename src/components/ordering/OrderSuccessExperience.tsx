@@ -1,10 +1,11 @@
 "use client";
 
-import { CheckCircle2, ChevronRight, ReceiptText } from "lucide-react";
+import { CalendarClock, CheckCircle2, ChevronRight, ReceiptText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
+import { formatPickup } from "@/lib/ordering/pickup";
 import type { PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
 import { OrderFeedback } from "./OrderFeedback";
@@ -18,7 +19,7 @@ const POLL_MS = 10_000;
 
 /** A real order: its number for the cashier, and its status, refreshed while the guest waits. */
 export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
-  const { clearPlacedOrder, tenant, copy } = useOrder();
+  const { clearPlacedOrder, tenant, copy, locale } = useOrder();
   const router = useMotionRouter();
   const [order, setOrder] = useState(initial);
 
@@ -45,6 +46,12 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <p className="success-screen__lead">
         {order.paymentStatus === "paid" ? copy.orderReceivedPaid : onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}
       </p>
+      {order.pickup ? (
+        <p className="success-screen__pickup">
+          <CalendarClock size={19} aria-hidden="true" />
+          <strong>{copy.pickup.at(formatPickup(order.pickup.at, order.pickup.timeZone, locale))}</strong>
+        </p>
+      ) : null}
       <section className="success-card" aria-label={copy.yourItems}>
         <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
@@ -53,7 +60,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
-        {order.discounts?.map((discount) => <div key={discount.name}><span>{copy.discountRow(discount.name)}</span><strong>−{formatIdr(discount.amount)}</strong></div>)}
+        {order.discounts?.map((discount, index) => <div key={`${index}-${discount.name}`}><span>{discount.code ? copy.discountRow(discount.name) : discount.name}</span><strong>−{formatIdr(discount.amount)}</strong></div>)}
         <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}

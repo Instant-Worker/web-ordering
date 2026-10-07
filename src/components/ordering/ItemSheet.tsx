@@ -11,6 +11,7 @@ import { guestRuleHint } from "@/lib/menu/selection-rule";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import type { MenuItem, MenuSnapshot } from "@/types/ordering";
+import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
@@ -42,6 +43,8 @@ export function ItemSheet({
   const unitPrice =
     item.priceRupiah +
     selectedModifierOptions.reduce((total, option) => total + option.priceDeltaRupiah, 0);
+  // A special price replaces the dish's own price per portion; customizations keep theirs (ADR-044).
+  const promoSaving = item.available && item.promo?.priceRupiah != null ? item.priceRupiah - item.promo.priceRupiah : 0;
 
   const { closing, close } = useExit(onClose, motionDuration.base);
   const closeRef = useRef(close);
@@ -135,7 +138,9 @@ export function ItemSheet({
             ) : null}
             <h2 id="item-sheet-title">{item.name}</h2>
             <DishTagList menu={menu} menuItem={item} />
-            <p>{formatIdr(item.priceRupiah)}</p>
+            <p>
+              <DishPrice menuItem={item} />
+            </p>
           </header>
 
           {item.description ? <p className="item-sheet__description">{item.description}</p> : null}
@@ -220,7 +225,7 @@ export function ItemSheet({
             onIncrease={() => setQuantity((current) => current + 1)}
           />
           <button className="primary-button" type="button" onClick={addItem} disabled={!item.available || Boolean(orderingBlock)}>
-            {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr(unitPrice * quantity))}
+            {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr((unitPrice - promoSaving) * quantity))}
           </button>
         </footer>
       </section>

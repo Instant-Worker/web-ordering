@@ -31,5 +31,7 @@ export function printsKitchen(role: string): boolean {
 /** Whether a printer with this role can take a job of this type, e.g. when a cashier moves a job. */
 export function canPrintJob(role: string, jobType: string): boolean {
   if (jobType === "kitchen_ticket" || jobType === "void_ticket") return printsKitchen(role);
+  // A sold-out notice goes to the kitchen, or to the receipt printer where there is no kitchen printer.
+  if (jobType === "availability_notice") return printsKitchen(role) || printsReceipts(role);
   return printsReceipts(role);
 }

@@ -48,10 +48,24 @@ async function post<T>(url: string, body: unknown, pick: (json: Record<string, u
   return { ok: true, value: pick(json) };
 }
 
-export function requestQuote(merchantSlug: string, serviceMode: ServiceMode, lines: readonly CartLine[], voucherCode: string | null = null) {
+/**
+ * The server's price for the cart. With the guest's phone, member and per-guest promos are priced too
+ * (ADR-044); with a voucher code, the member's voucher takes the bill promo's place (ADR-035).
+ */
+export function requestQuote(
+  merchantSlug: string,
+  serviceMode: ServiceMode,
+  lines: readonly CartLine[],
+  options: { customerPhone?: string | null; voucherCode?: string | null } = {},
+) {
   return post<OrderQuote>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
-    { channel: channelOf[serviceMode], items: cartItems(lines), voucherCode: voucherCode ?? undefined },
+    {
+      channel: channelOf[serviceMode],
+      items: cartItems(lines),
+      ...(options.customerPhone ? { customerPhone: options.customerPhone } : {}),
+      voucherCode: options.voucherCode ?? undefined,
+    },
     (json) => json.quote as OrderQuote,
   );
 }
@@ -67,6 +81,8 @@ export function sendOrder(
     expectedGrandTotal: number;
     /** Only for an order paid online first. */
     paymentChannel?: PaymentChannel;
+    /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
+    scheduledFor?: string;
     voucherCode?: string | null;
   },
 ) {
@@ -81,6 +97,7 @@ export function sendOrder(
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
+      scheduledFor: input.scheduledFor,
     },
     (json) => json.order as PlacedOrder,
   );

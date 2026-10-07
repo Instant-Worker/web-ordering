@@ -5,11 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  BadgePercent,
   Boxes,
   Building2,
   CalendarX,
   ChartColumn,
   ClipboardList,
+  GalleryHorizontal,
   LayoutGrid,
   Palette,
   Percent,
@@ -29,6 +31,7 @@ import {
 const ICONS = {
   setup: Rocket,
   menu: UtensilsCrossed,
+  banners: GalleryHorizontal,
   stock: Boxes,
   stores: Store,
   closures: CalendarX,
@@ -36,6 +39,7 @@ const ICONS = {
   qr: QrCode,
   payments: Wallet,
   charges: Percent,
+  promotions: BadgePercent,
   brand: Palette,
   staff: UserCog,
   receipt: Receipt,

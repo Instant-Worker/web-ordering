@@ -1,6 +1,8 @@
 import { sql, type Kysely } from "kysely";
-import type { DB } from "@/server/db/types";
+
+import type { DB, Json } from "@/server/db/types";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
+import { scheduleForStore } from "@/server/order/schedule";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
@@ -12,7 +14,7 @@ import {
 } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { lockKey, requirePermission } from "./auth";
-import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog } from "./catalog";
+import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
 import { notFullyRefunded } from "@/server/payments/settlement";
@@ -43,6 +45,7 @@ export interface ItemInput {
   dishId: string;
   qty: number;
   note?: string;
+  /** The price the device charged for one unit, sent offline; and for an open-price dish, the price the cashier typed. */
   unitPrice?: number;
   options?: OptionInput[];
 }
@@ -91,6 +94,11 @@ export interface CreateOrderInput {
   offline?: OfflineTotalsInput;
   /** The shift the sale was made in. Offline it may have been closed before the sale reached the server. */
   shiftId?: string;
+  /**
+   * Pickup time of a scheduled takeaway order (ADR-043), one of the store's offered slots. The kitchen
+   * ticket and POS push then wait until the store's kitchen lead before it, as for a guest's order.
+   */
+  scheduledFor?: Date;
 }
 
 export interface OrderLine {
@@ -110,20 +118,30 @@ export interface OrderLine {
   note: string | null;
   sortOrder: number;
   taxCategoryId: string | null;
+  /** An open-price dish's range when sold: the unit price is the one the cashier typed. Null otherwise. */
+  openPrice: { min: number; max: number } | null;
 }
 
+/** An open-price line whose price lies outside the dish's range: only an offline sale can have one. */
+export const outsideOpenPrice = (unitPrice: number, range: { min: number; max: number } | null) =>
+  range !== null && (unitPrice < range.min || unitPrice > range.max);
+
 export const COUNTER_CHANNELS = ["dine_in", "takeaway"] as const;
+
+const idr = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;
 
 /**
  * Checks the items against the menu (customization eligibility, min/max per group, max qty per
  * option, depth) and returns one line per order item row, parents first. Online, every dish and
  * option must be sellable now; offline, the sale already happened, so only the structure is checked.
+ * An open-price dish takes the price the cashier typed, checked against its range online; where open
+ * prices are not allowed (Servana Order), the dish is refused.
  */
 export function buildOrderLines(
   catalog: Catalog,
   channel: string,
   items: readonly ItemInput[],
-  opts: { offline: boolean; maxDepth: number; allowNotes: boolean },
+  opts: { offline: boolean; maxDepth: number; allowNotes: boolean; allowOpenPrice: boolean },
 ): OrderLine[] {
   const lines: OrderLine[] = [];
   const seenIds = new Set<string>();
@@ -141,6 +159,18 @@ export function buildOrderLines(
     if (!opts.offline) return serverPrice;
     if (devicePrice === undefined) throw problem("Pesanan offline wajib menyertakan harga dari perangkat.", { lineId });
     return devicePrice;
+  };
+  const typedPrice = (dish: CatalogDish, range: { min: number; max: number }, item: ItemInput) => {
+    const details = { lineId: item.id, dishId: dish.id };
+    const price = item.unitPrice;
+    if (price === undefined) throw problem(`Isi harga ${dish.name}.`, details);
+    if (!Number.isSafeInteger(price) || price < 0) throw problem(`Harga ${dish.name} harus rupiah bulat.`, details);
+    // Offline the sale already happened at this price, as with every other dish's price: it is kept,
+    // and `createOrder` flags a price outside the range for the manager.
+    if (!opts.offline && outsideOpenPrice(price, range)) {
+      throw problem(`Harga ${dish.name} antara ${idr(range.min)} dan ${idr(range.max)}.`, { ...details, ...range, unitPrice: price });
+    }
+    return price;
   };
 
   const addOptions = (parent: OrderLine, parentUnits: number, selections: readonly OptionInput[], depth: number) => {
@@ -189,6 +219,7 @@ export function buildOrderLines(
         note: note(selection.note),
         sortOrder: index,
         taxCategoryId: child.taxCategoryId,
+        openPrice: null,
       };
       lines.push(line);
       addOptions(line, qty, selection.options ?? [], depth + 1);
@@ -209,12 +240,15 @@ export function buildOrderLines(
   for (const [index, item] of items.entries()) {
     const dish = catalog.dishes.get(item.dishId);
     if (!dish || dish.kind !== "item") throw problem("Menu ini tidak ditemukan.", { lineId: item.id, dishId: item.dishId });
+    if (dish.openPrice && !opts.allowOpenPrice) {
+      throw new CounterError("unavailable", `${dish.name} hanya dijual di kasir.`, { lineId: item.id, dishId: dish.id });
+    }
     if (!opts.offline && !isDishAvailable(dish, channel)) {
       throw new CounterError("unavailable", `${dish.name} sedang tidak tersedia.`, { lineId: item.id, dishId: dish.id });
     }
     claimLineId(item.id);
-    const serverUnitPrice = dishPrice(dish, channel);
-    const unitPrice = unitPriceOf(serverUnitPrice, item.unitPrice, item.id);
+    const serverUnitPrice = dish.openPrice ? typedPrice(dish, dish.openPrice, item) : dishPrice(dish, channel);
+    const unitPrice = dish.openPrice ? serverUnitPrice : unitPriceOf(serverUnitPrice, item.unitPrice, item.id);
     const line: OrderLine = {
       id: item.id,
       parentId: null,
@@ -232,6 +266,7 @@ export function buildOrderLines(
       note: note(item.note),
       sortOrder: index,
       taxCategoryId: dish.taxCategoryId,
+      openPrice: dish.openPrice,
     };
     lines.push(line);
     addOptions(line, item.qty, item.options ?? [], 1);
@@ -319,6 +354,22 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   }
   await checkChannel(ctx, input.channel);
   const shift = await requireShift(ctx, input.shiftId);
+  if (input.scheduledFor !== undefined && (ctx.offline || input.tableSessionId)) {
+    throw new CounterError("invalid_input", "Jam ambil hanya untuk pesanan bawa pulang yang dibuat online.", { field: "scheduledFor" });
+  }
+  // The same check as guest checkout: a pickup time is one of the slots offered now, or the order is refused.
+  const pickup = await scheduleForStore(db, device.storeId, input.channel, input.scheduledFor ?? null, ctx.at);
+  if (!pickup.ok) {
+    throw new CounterError(
+      "unprocessable",
+      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak aktif untuk channel ini di toko ini.",
+      {
+        reason: pickup.reason,
+        scheduledFor: input.scheduledFor?.toISOString(),
+        slots: pickup.slots.map((slot) => ({ at: slot.at.toISOString(), date: slot.date, time: slot.time })),
+      },
+    );
+  }
 
   let tableId: string | null = null;
   if (input.tableSessionId) {
@@ -347,7 +398,9 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     offline: ctx.offline,
     maxDepth: runtime.maxModifierDepth,
     allowNotes: runtime.allowItemNotes,
+    allowOpenPrice: true,
   });
+  if (lines.some((line) => line.openPrice)) requirePermission(ctx.actor, "order.open_price");
 
   const pricing = await loadStorePricing(db, device.merchantId, device.storeId, input.channel);
   const serverSubtotal = lines.reduce((sum, line) => sum + line.serverUnitPrice * line.qty, 0);
@@ -404,6 +457,9 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       created_by: ctx.actor.membershipId,
       shift_id: shift.id,
       guest_count: input.guestCount ?? null,
+      // Business date stays the day it was taken (ADR-043); the kitchen and POS wait until the release time.
+      scheduled_at: pickup.schedule?.at ?? null,
+      kitchen_release_at: pickup.schedule?.releaseAt ?? null,
       device_created_at: ctx.offline ? ctx.at : null,
       synced_at: ctx.offline ? ctx.now : null,
       offline_price_diff: input.offline ? serverTotals.grandTotal - totals.grandTotal : null,
@@ -436,6 +492,8 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
         note: line.note,
         sort_order: line.sortOrder,
         tax_category_id_snapshot: line.taxCategoryId,
+        open_price_min: line.openPrice?.min ?? null,
+        open_price_max: line.openPrice?.max ?? null,
       })),
     )
     .execute()
@@ -444,6 +502,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       throw error;
     });
 
+  await flagOutsideOpenPrices(ctx, input.id, number.orderNo, lines);
   await insertCharges(db, input.id, totals.charges);
   if (discounts.length) {
     await db
@@ -469,6 +528,36 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
   await enqueueOrderPush(db, input.id);
   return getOrder(db, device.storeId, input.id);
+}
+
+/**
+ * An offline order synced with an open-price line outside the dish's range is kept as charged (the
+ * guest already paid it) and written to `settings_audit_log` for the manager; the order line keeps
+ * the range, so the order view marks the line too.
+ */
+async function flagOutsideOpenPrices(ctx: CounterContext, orderId: string, orderNo: string, lines: readonly OrderLine[]) {
+  const outside = lines.filter((line) => outsideOpenPrice(line.unitPrice, line.openPrice));
+  if (!outside.length) return;
+  const newValue = {
+    reason: "open_price_out_of_range",
+    orderNo,
+    lines: outside.map((line) => ({ itemId: line.id, dishId: line.dishId, name: line.name, unitPrice: line.unitPrice, ...line.openPrice })),
+  };
+  await ctx.db
+    .insertInto("settings_audit_log")
+    .values({
+      merchant_id: ctx.device.merchantId,
+      store_id: ctx.device.storeId,
+      table_name: "orders",
+      record_id: orderId,
+      changed_by: ctx.actor.membershipId,
+      changed_via: "system",
+      device_id: ctx.device.id,
+      old_value: null,
+      new_value: JSON.stringify(newValue) as unknown as Json,
+      created_at: ctx.now,
+    })
+    .execute();
 }
 
 async function insertCharges(db: Kysely<DB>, orderId: string, charges: readonly AppliedCharge[]) {
@@ -511,11 +600,11 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
   const [lines, discounts, charges] = await Promise.all([
     db
       .selectFrom("order_items")
-      .select(["line_total", "tax_category_id_snapshot"])
+      .select(["id", "line_total", "tax_category_id_snapshot"])
       .where("order_id", "=", orderId)
       .where("voided_at", "is", null)
       .execute(),
-    db.selectFrom("order_discounts").select("amount").where("order_id", "=", orderId).execute(),
+    db.selectFrom("order_discounts").select(["amount", "order_item_id"]).where("order_id", "=", orderId).execute(),
     db
       .selectFrom("order_charges")
       .select(["charge_rule_id", "type", "code", "name", "sequence", "base", "rate", "fixed_amount", "is_inclusive", "exempt_tax_category_ids", "rounding"])
@@ -525,9 +614,16 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
   // Every order carries the rounding it was sold with (NOT NULL, filled on insert by migration 0021).
   const rounding = order.rounding_mode as TotalRounding;
 
+  // A dish promo stays on its line (ADR-044) and goes when that line is voided; other discounts are on the bill.
+  const lineDiscount = new Map<string, number>();
+  for (const d of discounts) if (d.order_item_id) lineDiscount.set(d.order_item_id, (lineDiscount.get(d.order_item_id) ?? 0) + Number(d.amount));
   const totals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: Number(line.line_total), taxCategoryId: line.tax_category_id_snapshot })),
-    discount: discounts.reduce((sum, d) => sum + Number(d.amount), 0),
+    lines: lines.map((line) => ({
+      lineTotal: Number(line.line_total),
+      taxCategoryId: line.tax_category_id_snapshot,
+      discount: Math.min(lineDiscount.get(line.id) ?? 0, Number(line.line_total)),
+    })),
+    discount: discounts.filter((d) => !d.order_item_id).reduce((sum, d) => sum + Number(d.amount), 0),
     rules: charges.map((charge) => ({
       ruleId: charge.charge_rule_id,
       type: charge.type,
@@ -785,6 +881,9 @@ export interface OrderItemView {
   kitchenStatus: string | null;
   voided: boolean;
   voidReason: string | null;
+  /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
+  openPrice: { min: number; max: number } | null;
+  outsideOpenPrice: boolean;
   options: OrderItemView[];
 }
 
@@ -813,6 +912,9 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
       "o.rounding_amount",
       "o.grand_total",
       "o.placed_at",
+      "o.scheduled_at",
+      "o.kitchen_release_at",
+      "o.kitchen_released_at",
       "o.paid_at",
       "o.completed_at",
       "o.cancel_reason",
@@ -842,6 +944,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
   const nodes = new Map<string, OrderItemView>();
   const roots: OrderItemView[] = [];
   for (const row of items) {
+    const openPrice =
+      row.open_price_min === null || row.open_price_max === null ? null : { min: Number(row.open_price_min), max: Number(row.open_price_max) };
     const node: OrderItemView = {
       id: row.id,
       dishId: row.dish_id,
@@ -855,6 +959,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
       kitchenStatus: row.kitchen_status,
       voided: row.voided_at !== null,
       voidReason: row.void_reason,
+      openPrice,
+      outsideOpenPrice: outsideOpenPrice(Number(row.unit_price), openPrice),
       options: [],
     };
     nodes.set(row.id, node);
@@ -885,6 +991,10 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
     paidTotal,
     outstanding: order.table_session_id ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
     placedAt: order.placed_at,
+    /** Pickup time of a scheduled takeaway order (ADR-043); null = as soon as ready. */
+    scheduledAt: order.scheduled_at,
+    /** When its kitchen ticket and POS push go; null once released or when not scheduled. */
+    kitchenHeldUntil: order.kitchen_release_at && !order.kitchen_released_at ? order.kitchen_release_at : null,
     paidAt: order.paid_at,
     completedAt: order.completed_at,
     cancelReason: order.cancel_reason,
@@ -917,10 +1027,13 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
 
 export type OrderView = Awaited<ReturnType<typeof getOrder>>;
 
-/** Orders of the store's current business date that still need the cashier: unpaid, or not yet served. */
+/**
+ * Orders of the store's current business date that still need the cashier (unpaid, or not yet served),
+ * every order of the date, or the scheduled ones still to be picked up, soonest pickup first (ADR-043).
+ */
 export async function listOrders(
   ctx: Pick<CounterContext, "db" | "device" | "now">,
-  filter: { scope: "open" | "today"; businessDate?: string },
+  filter: { scope: "open" | "today" | "scheduled"; businessDate?: string },
 ) {
   const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
   const date = filter.businessDate ?? businessDate(runtime, ctx.now);
@@ -940,9 +1053,19 @@ export async function listOrders(
       "o.customer_name",
       "o.grand_total",
       "o.placed_at",
+      "o.scheduled_at",
     ])
     .where("o.store_id", "=", ctx.device.storeId)
     .where("o.merchant_id", "=", ctx.device.merchantId);
+  if (filter.scope === "scheduled") {
+    const rows = await query
+      .where("o.scheduled_at", "is not", null)
+      .where("o.status", "not in", ["cancelled", "expired", "refunded", "completed"])
+      .orderBy("o.scheduled_at")
+      .limit(500)
+      .execute();
+    return rows.map(orderRow);
+  }
   if (filter.scope === "open") {
     // Open orders from earlier days stay visible until someone settles them.
     query = query
@@ -952,7 +1075,25 @@ export async function listOrders(
     query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
   }
   const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
-  return rows.map((row) => ({
+  return rows.map(orderRow);
+}
+
+function orderRow(row: {
+  id: string;
+  order_no: string;
+  queue_number: string | null;
+  channel: string;
+  source: string;
+  status: string;
+  payment_status: string;
+  table_code: string | null;
+  table_session_id: string | null;
+  customer_name: string | null;
+  grand_total: string | number | bigint;
+  placed_at: Date;
+  scheduled_at: Date | null;
+}) {
+  return {
     id: row.id,
     orderNo: row.order_no,
     queueNumber: row.queue_number,
@@ -965,5 +1106,6 @@ export async function listOrders(
     customerName: row.customer_name,
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
-  }));
+    scheduledAt: row.scheduled_at,
+  };
 }

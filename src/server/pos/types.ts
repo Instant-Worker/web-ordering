@@ -92,6 +92,13 @@ export interface PosOrderLine {
   modifiers: PosOrderModifier[];
 }
 
+export interface PosOrderDiscount {
+  promotionId: string | null;
+  name: string;
+  amount: number;
+  lineRef: string | null;
+}
+
 export interface PosOrderSubmission {
   /** Our order id; also the idempotency key, so a retry never creates a second POS order. */
   orderId: string;
@@ -105,6 +112,11 @@ export interface PosOrderSubmission {
   lines: PosOrderLine[];
   subtotal: number;
   discountTotal: number;
+  /**
+   * Each discount as recorded on the order: a promo (with its id) or a cashier's discount, and the
+   * dish line it belongs to (`lineRef`, our order item id), or null for the whole order.
+   */
+  discounts: PosOrderDiscount[];
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;

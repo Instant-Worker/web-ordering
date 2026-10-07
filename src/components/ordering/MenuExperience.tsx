@@ -8,7 +8,9 @@ import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import { filterByTag, tagName } from "@/lib/ordering/tags";
 import { track } from "@/lib/telemetry/browser";
 import type { DishOpenSource } from "@/lib/telemetry/events";
-import type { MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
+import type { GuestBanner, MenuCategory, MenuItem, MenuSnapshot } from "@/types/ordering";
+import { BannerCarousel } from "./BannerCarousel";
+import { DishPrice } from "./DishPrice";
 import { ItemSheet } from "./ItemSheet";
 import { DishTagList, TagFilter } from "./DishTags";
 import { AnimatedRupiah, useExit } from "./motion";
@@ -37,7 +39,10 @@ function sectionId(category: MenuCategory) {
   return `menu-section-${category.id}`;
 }
 
-export function MenuExperience({ reservationHref = null }: { reservationHref?: string | null } = {}) {
+export function MenuExperience({
+  banners = [],
+  reservationHref = null,
+}: { banners?: GuestBanner[]; reservationHref?: string | null } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -90,6 +95,19 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
   const openFromSearch = useCallback((menuItem: MenuItem) => openItem(menuItem, "search"), [openItem]);
   const openFeatured = useCallback((menuItem: MenuItem) => openItem(menuItem, "featured"), [openItem]);
   const openPairing = useCallback((menuItem: MenuItem) => openItem(menuItem, "pairing"), [openItem]);
+  const openFromBanner = useCallback((menuItem: MenuItem) => openItem(menuItem, "banner"), [openItem]);
+  const sectionIds = useMemo(() => new Set(sections.map((section) => section.category.id)), [sections]);
+  // A category banner leaves any search first, then scrolls once the sections are back on the page.
+  const openCategory = useCallback((categoryId: string) => {
+    setSearch("");
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() =>
+        document
+          .getElementById(`menu-section-${categoryId}`)
+          ?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" }),
+      ),
+    );
+  }, []);
 
   // A search counts once the guest stops typing; only its length and result count are sent.
   const resultCount = searchResults.length;
@@ -121,6 +139,7 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
     <div className="menu-screen">
       <MenuHeader reservationHref={reservationHref} />
       <StoreNotice />
+      <BannerCarousel banners={banners} menu={menu} categoryIds={sectionIds} onOpenDish={openFromBanner} onOpenCategory={openCategory} />
 
       <div className="menu-sticky">
         <label className="search-field">
@@ -192,7 +211,7 @@ export function MenuExperience({ reservationHref = null }: { reservationHref?: s
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
-                        <span>{formatIdr(menuItem.priceRupiah)}</span>
+                        <DishPrice menuItem={menuItem} />
                       </span>
                     </button>
                     <div className="featured-card__action">
@@ -318,7 +337,7 @@ function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuIt
           <DishTagList menu={menu} menuItem={menuItem} />
           {menuItem.description ? <small>{menuItem.description}</small> : null}
           <span className="dish-row__meta">
-            <span className="dish-row__price">{formatIdr(menuItem.priceRupiah)}</span>
+            <DishPrice menuItem={menuItem} className="dish-row__price" />
             {!menuItem.available ? (
               <span className="dish-tag dish-tag--sold-out">{copy.soldOut}</span>
             ) : menuItem.stockLabel ? (
