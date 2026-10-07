@@ -1946,11 +1946,18 @@ details[open] > :not(summary) {
 }
 
 .studio-method-order-list {
+  /* The drag code reads rows' offsetTop; anchored here it counts from the list. */
+  position: relative;
   display: grid;
   gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Wraps the reset button only to hear its click; adds no box of its own. */
+.studio-order-reset {
+  display: contents;
 }
 
 .studio-method-order-row {

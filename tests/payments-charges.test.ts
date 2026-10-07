@@ -4,7 +4,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { applyMethodOrder, offeredMethodCodes } from "@/lib/stores/method-order";
+import { applyMethodOrder, keepLocalOrder, offeredMethodCodes, sameMethodOrder } from "@/lib/stores/method-order";
 
 vi.mock("server-only", () => ({}));
 
@@ -93,6 +93,22 @@ describe("payment and charge parsing", () => {
       "va_bca",
       "va_bni",
     ]);
+  });
+
+  it("keeps an unsaved arrangement when Studio reloads the list (#134 review)", () => {
+    const row = (code: string, name = code) => ({ code, name });
+    const local = [row("va_bca"), row("qris"), row("gopay")];
+    // gopay is gone, cash is new, qris has a new name: the merchant's order stays, new methods last.
+    expect(keepLocalOrder(local, [row("cash_at_counter"), row("gopay"), row("qris", "QRIS"), row("va_bca")]).map((r) => [r.code, r.name])).toEqual([
+      ["va_bca", "va_bca"],
+      ["qris", "QRIS"],
+      ["gopay", "gopay"],
+      ["cash_at_counter", "cash_at_counter"],
+    ]);
+    expect(keepLocalOrder(local, [row("qris"), row("cash_at_counter")]).map((r) => r.code)).toEqual(["qris", "cash_at_counter"]);
+    expect(sameMethodOrder(local, [row("va_bca"), row("qris"), row("gopay")])).toBe(true);
+    expect(sameMethodOrder(local, [row("qris"), row("va_bca"), row("gopay")])).toBe(false);
+    expect(sameMethodOrder(local, local.slice(1))).toBe(false);
   });
 
   it("merges store versions into the merchant order", () => {
@@ -252,6 +268,11 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
 
   it("orders checkout methods per store and channel, as Servana Order reads them (#122)", async () => {
     const offers = async (store: string, channel: "dine_in" | "takeaway") => (await loadMethodOffers(db, owner.merchantId, store, channel)).map((o) => o.code);
+    // Its own fixtures, so it passes alone (`-t`) and whatever the tests above leave behind: the
+    // merchant's methods with ovo off, Tebet following the merchant, Kemang with QRIS only.
+    await payments.saveMerchantMethods(db, owner, [method("qris"), method("gopay"), method("va_bca"), method("cash_at_counter"), method("ovo", { isEnabled: false })]);
+    await payments.saveStoreMethods(db, owner, kemang, [{ code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null }]);
+    await payments.saveStoreMethods(db, owner, tebet, null);
     const byCode = ["cash_at_counter", "gopay", "qris", "va_bca"];
     expect(await offers(tebet, "takeaway")).toEqual(byCode);
 
@@ -286,6 +307,14 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
 
     const audits = await db.selectFrom("settings_audit_log").select(["new_value"]).where("table_name", "=", "store_channels").where("record_id", "=", tebet).execute();
     expect(audits.map((a) => a.new_value)).toContainEqual({ channel: "takeaway", paymentMethodOrder: ["va_bca", "ovo", "qris"] });
+
+    // The database backs the same contract as the save: 1 to 30 codes, none empty, null or overlong.
+    const raw = (order: (string | null)[]) =>
+      db.updateTable("store_channels").set({ payment_method_order: order as string[] }).where("store_id", "=", tebet).where("channel", "=", "takeaway").execute();
+    for (const bad of [[], ["qris", ""], ["qris", null], ["x".repeat(65)], Array.from({ length: 31 }, (_, i) => `m${i}`)]) {
+      await expect(raw(bad), JSON.stringify(bad).slice(0, 40)).rejects.toThrow(/check constraint/);
+    }
+    await raw(["x".repeat(64), "qris"]);
 
     await save(owner, "takeaway", null);
     expect(await offers(tebet, "takeaway")).toEqual(byCode);

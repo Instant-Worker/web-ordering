@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 import { motionDuration, motionEasing, prefersReducedMotion } from "@/lib/motion";
+import { keepLocalOrder, sameMethodOrder } from "@/lib/stores/method-order";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -61,12 +62,19 @@ function ChannelOrder({ action, storeId, storeName, channel, disabled }: { actio
   const items = useRef(new Map<string, HTMLLIElement>());
   const positions = useRef(new Map<string, number>());
 
-  // A save reloads the props; what is on screen is then the saved order.
-  const revision = channel.methods.map((m) => m.code).join() + String(channel.custom);
+  // Whether the merchant moved rows since the list last matched the props. Any save on the page reloads
+  // the props (another channel's save too), so an unsaved arrangement is kept: the new list is merged
+  // into it. Nothing changes under a row being dragged; the merge runs when the drag ends. A save of
+  // this channel brings back the order on screen, which ends the unsaved state; "Pakai urutan bawaan"
+  // drops it on purpose.
+  const [dirty, setDirty] = useState(false);
+  const revision = `${channel.channel}:${channel.methods.map((m) => m.code).join()}:${channel.custom}`;
   const [seen, setSeen] = useState(revision);
-  if (seen !== revision) {
+  if (seen !== revision && dragging === null) {
     setSeen(revision);
-    setRows(channel.methods);
+    const next = dirty ? keepLocalOrder(rows, channel.methods) : channel.methods;
+    setRows(next);
+    if (sameMethodOrder(next, channel.methods)) setDirty(false);
   }
 
   // Rows slide to their new place (FLIP), unless the viewer asked for less motion.
@@ -95,11 +103,14 @@ function ChannelOrder({ action, storeId, storeName, channel, disabled }: { actio
     const [row] = next.splice(from, 1);
     next.splice(to, 0, row);
     setRows(next);
+    setDirty(true);
     setAnnounce({ text: `${row.name} dipindah ke posisi ${to + 1} dari ${next.length}.` });
   }
 
   // Dragging by the handle: the row follows the pointer among the other rows. Positions come from
-  // layout (offsetTop), so rows still sliding into place do not confuse it.
+  // layout (offsetTop, which ignores the FLIP transform), so rows still sliding into place do not
+  // confuse it. The list is `position: relative`, so offsetTop counts from the list's padding edge;
+  // the pointer is measured from the same edge (border box top plus clientTop).
   function startDrag(code: string, event: ReactPointerEvent<HTMLButtonElement>) {
     if (disabled || event.button !== 0) return;
     event.preventDefault();
@@ -107,14 +118,15 @@ function ChannelOrder({ action, storeId, storeName, channel, disabled }: { actio
     const onMove = (e: PointerEvent) => {
       const list = listRef.current;
       if (!list) return;
-      const y = e.clientY - list.getBoundingClientRect().top;
+      const y = e.clientY - list.getBoundingClientRect().top - list.clientTop;
       setRows((current) => {
         const from = current.findIndex((r) => r.code === code);
+        if (from < 0) return current;
         let to = 0;
         current.forEach((r, i) => {
           if (r.code === code) return;
           const el = items.current.get(r.code);
-          if (el && y > el.offsetTop + el.offsetHeight / 2) to = i < from ? i + 1 : i;
+          if (el && el.offsetParent === list && y > el.offsetTop + el.offsetHeight / 2) to = i < from ? i + 1 : i;
         });
         if (to === from) return current;
         const next = [...current];
@@ -128,6 +140,7 @@ function ChannelOrder({ action, storeId, storeName, channel, disabled }: { actio
       window.removeEventListener("pointerup", onEnd);
       window.removeEventListener("pointercancel", onEnd);
       setDragging(null);
+      setDirty(true);
       setAnnounce({ dropped: code });
     };
     window.addEventListener("pointermove", onMove);
@@ -213,9 +226,12 @@ function ChannelOrder({ action, storeId, storeName, channel, disabled }: { actio
         <div className="studio-form-actions">
           <SubmitButton aria-label={`Simpan urutan ${label} di ${storeName}`}>Simpan urutan</SubmitButton>
           {channel.custom && (
-            <SubmitButton variant="quiet" name="reset" value="1" aria-label={`Kembalikan urutan ${label} di ${storeName} ke urutan bawaan`}>
-              Pakai urutan bawaan
-            </SubmitButton>
+            // The default order replaces whatever is on screen, moved or not.
+            <span className="studio-order-reset" onClickCapture={() => setDirty(false)}>
+              <SubmitButton variant="quiet" name="reset" value="1" aria-label={`Kembalikan urutan ${label} di ${storeName} ke urutan bawaan`}>
+                Pakai urutan bawaan
+              </SubmitButton>
+            </span>
           )}
         </div>
       )}

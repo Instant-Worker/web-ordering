@@ -37,3 +37,18 @@ export function offeredMethodCodes(input: {
     : input.merchantCodes;
   return applyMethodOrder(codes, input.order).filter((code) => active.has(code));
 }
+
+/**
+ * Studio's order editor, when the page reloads while the merchant has moved rows without saving: the
+ * fresh rows (names, methods added or gone) in the merchant's unsaved order, new methods last.
+ */
+export function keepLocalOrder<T extends { code: string }>(local: readonly { code: string }[], fresh: readonly T[]): T[] {
+  const byCode = new Map(fresh.map((row) => [row.code, row]));
+  return applyMethodOrder(
+    fresh.map((row) => row.code),
+    local.map((row) => row.code),
+  ).map((code) => byCode.get(code)!);
+}
+
+export const sameMethodOrder = (a: readonly { code: string }[], b: readonly { code: string }[]) =>
+  a.length === b.length && a.every((row, i) => row.code === b[i].code);
