@@ -2422,6 +2422,36 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .feedback-card--thanks, .feedback-card__closed { text-align: center; }
 .feedback-card__closed { color: var(--tenant-muted-ink); font-size: .88rem; line-height: 1.5; }
 
+/* Prize campaign on a paid order (ADR-048): Direct Win result or a Scratch & Win card. */
+.win-card { width: min(100%, 440px); margin: 0 0 26px; padding: 18px; border: 1px solid color-mix(in srgb, var(--tenant-primary) 28%, #ebe4dd); border-radius: 20px; display: grid; gap: 8px; justify-items: center; text-align: center; background: white; box-shadow: var(--shadow-soft); animation: motion-rise-in var(--motion-slow) var(--ease-enter) both; }
+.win-card .eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--brand-primary-text, var(--tenant-primary)); }
+.win-card h2 { font-family: var(--font-display), Georgia, serif; font-size: 1.35rem; letter-spacing: -.02em; }
+.win-card__prize { color: var(--tenant-muted-ink); font-size: .9rem; }
+.win-card__hint { color: var(--tenant-muted-ink); font-size: .8rem; }
+.win-card > .secondary-button { width: 100%; }
+.win-card .checkout-alert { width: 100%; text-align: left; }
+.win-direct { width: 100%; animation: motion-pop-in var(--motion-slow) var(--ease-pop) both; }
+.win-scratch { position: relative; width: 100%; min-height: 176px; margin-top: 6px; border: 1px dashed color-mix(in srgb, var(--tenant-primary) 40%, #ded6ce); border-radius: 16px; overflow: hidden; background: var(--brand-primary-soft, #f9e4d6); }
+.win-scratch[data-phase="revealed"] { border-style: solid; background: white; }
+.win-scratch__face { min-height: 176px; padding: 16px; display: grid; place-items: center; }
+.win-scratch__placeholder { color: var(--tenant-primary); opacity: .35; }
+.win-scratch__cover { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--tenant-primary); --scratch-ink: var(--brand-on-primary, #fff); font-family: var(--font-ui), system-ui, sans-serif; cursor: grab; touch-action: none; transition: opacity var(--motion-slow) var(--ease-exit); }
+.win-scratch__cover--leaving { opacity: 0; pointer-events: none; }
+.win-result { width: 100%; display: grid; gap: 6px; justify-items: center; }
+.win-result strong { font-size: 1.05rem; }
+.win-result p { color: var(--tenant-muted-ink); font-size: .88rem; line-height: 1.45; }
+.win-result--won > svg { color: var(--brand-accent, var(--tenant-primary)); }
+.win-result--won strong { color: var(--brand-primary-text, var(--tenant-primary-strong)); }
+.win-result--lost strong { color: var(--tenant-ink); }
+.win-result__code { margin-top: 4px; padding: 10px 14px; border-radius: 12px; display: grid; gap: 2px; background: var(--brand-primary-soft, #f9e4d6); }
+.win-result__code span, .win-result__code small { font-size: .74rem; }
+.win-result__code code { color: var(--tenant-ink); font-size: 1.25rem; font-weight: 800; letter-spacing: .12em; }
+.win-result__note { font-size: .8rem; }
+.win-claim { width: 100%; display: grid; gap: 4px; text-align: left; }
+.win-claim .text-field { margin-top: 6px; }
+.win-claim__error { min-height: 1em; color: var(--danger); font-size: .78rem; }
+.win-claim .primary-button { width: 100%; }
+
 @keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in-soft { from { opacity: 0; } to { opacity: 1; } }
 @keyframes count-pop { 0% { transform: translateY(-40%) scale(.7); opacity: 0; } 100% { transform: translateY(0) scale(1); opacity: 1; } }

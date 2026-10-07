@@ -188,6 +188,7 @@ export const CRM_ACTIONS = [
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
   "feedback_settings_saved",
+  "win_campaign_saved",
 ] as const;
 export type CrmAction = (typeof CRM_ACTIONS)[number];
 type CrmActionEvents = { [A in CrmAction as `crm.${A}`]: StaffActionProps };

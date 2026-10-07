@@ -19,6 +19,7 @@ export type RateKind =
   | "guest_feedback_ip"
   | "payment_notification_ip"
   | "payment_notification_order"
+  | "win_campaign_ip"
   | "table_service_ip"
   | "table_service_table"
   | "table_service_read_ip"
@@ -67,6 +68,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above
   // a busy lunch rush.
   if (kind === "guest_order_store") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // Draws and prize claims from status pages: each order plays once, so this only stops a flood from one address.
+  if (kind === "win_campaign_ip") return { limit: 600, windowMs: 10 * 60 * 1000 };
   // A guest calling a waiter or asking for the bill: a table asks a few times a meal, and a repeat while
   // a request is still open only adds to it, so more than this in 10 minutes is someone pressing for fun.
   if (kind === "table_service_table") return { limit: 6, windowMs: 10 * 60 * 1000 };

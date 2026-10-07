@@ -11,6 +11,7 @@ export default async function CrmLayout({ children, params }: Readonly<{ childre
     { href: `${base}/customers`, label: "Pelanggan" },
     { href: `${base}/program`, label: "Poin & tier" },
     { href: `${base}/vouchers`, label: "Voucher" },
+    { href: `${base}/win-campaigns`, label: "Hadiah order" },
     { href: `${base}/segments`, label: "Segmen" },
     { href: `${base}/messages`, label: "Pesan" },
     { href: `${base}/recommendations`, label: "Rekomendasi" },
