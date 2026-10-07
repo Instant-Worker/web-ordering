@@ -85,6 +85,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | tier | tier | A member level (such as Silver, Gold) reached by spend within the tier window, with its own points multiplier. | `crm_tiers` | level, rank |
 | voucher program | program voucher | A discount or free dish that can be issued to members, sent in a campaign or bought with points. | `crm_voucher_programs` | promo |
 | voucher | voucher | One member's code from a voucher program, valid until its expiry. | `crm_vouchers` | coupon |
+| reward | hadiah | A voucher program a member can buy with points. | `crm_voucher_programs.points_cost` | |
+| guest session | sesi tamu | A browser signed in to Servana Order with a phone number, to see and use that member's points and vouchers (ADR-035). | `crm_guest_sessions` | login, account |
+| verification code | kode verifikasi | A 6-digit code sent by WhatsApp to prove a guest owns the number. | `crm_phone_otps` | OTP (in guest copy) |
 | segment | segmen | A saved group of members defined by rules (spend, orders, recency, tier, store, source). | `crm_segments` | audience list |
 | campaign | kampanye | A one-off WhatsApp or email promo to a segment, with a holdout share to measure lift. | `crm_campaigns` | blast, broadcast |
 | automation | otomasi | A message sent on an event: first order, tier upgrade, birthday, inactivity, points about to expire. | `crm_automations` | trigger, flow |
