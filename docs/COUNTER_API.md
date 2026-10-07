@@ -43,7 +43,7 @@ Reads:
 | `GET me` | Device, store, merchant, brand (name, logos, palette, display font, social links; ADR-023), cashier and permissions. |
 | `GET sync/pull?cursor=` | Offline snapshot: store config, brand, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
 | `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
-| `GET orders?scope=open\|today&date=` | Open orders (any earlier day included) or one business day. |
+| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. |
 | `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`. |
 | `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
 | `GET tables` | Tables with their open bill, if any. |
@@ -53,6 +53,7 @@ Reads:
 | `GET stock`, `GET stock/:dishId/movements` | Stock on hand per tracked dish, and its movements. |
 | `GET print-jobs` | Jobs for printers this device drives that are not finished: `queued`, `printing`, `failed`, `uncertain`. |
 | `GET store-config`, `GET printers` | Store settings and printers. |
+| `GET pickup-slots` | Takeaway pickup slots the store offers now (ADR-043): `{ enabled, timeZone, slots: [{ at, date, time }] }`; `slots` is empty when pre-order is off. `at` is what `order.create` takes as `scheduledFor`. |
 | `GET reports/day?date=` | The day's report as it would be if closed now; nothing is saved. Needs `report.read`. |
 | `GET day-closings/:date` | The current closed report for a date, or `null`. |
 
@@ -119,6 +120,8 @@ Writes (each is a command; the command type is what a sync push uses):
 `customerPhone` is optional. It is stored in E.164 (`+6281234567890`), and CRM credits the order's points to the member with that number. A value that is not a phone number is `invalid_input`. An option's `qty` is per unit of the line above it. The answer is `{ order, printJobs, unroutedItemIds }`: the kitchen tickets were already routed and queued (turn off with `printKitchen: false`). An order needs an open shift on the device. `shiftId` is optional online; when sent it must be the shift open on the device (`shift_closed` otherwise).
 
 An open-price dish (the snapshot's dish has `openPrice: { min, max }`) needs `unitPrice` on its item: the whole-rupiah price the cashier typed for one unit. Online it must lie within the range (`unprocessable` otherwise, with `min`, `max` and `unitPrice` in `details`), and the cashier needs `order.open_price`. Offline (sync) the price must still be a whole rupiah and the cashier still needs the permission, but a price outside the range is kept as charged, because the sale already happened: the order item keeps the range (`openPrice` on the item, `outsideOpenPrice: true`), Counter's order screen marks the line for the manager, and a `settings_audit_log` row (`table_name` `orders`, `changed_via` `system`, `new_value.reason` `open_price_out_of_range`) lists the lines. That price is the line's price in the totals, on the receipt and in the POS order push. The ESB menu push does not carry the range: ESB's field for it is not known and the menu payload has no free-text field, so the dish goes with its base price (ASSUMPTION in `toEsbMenu`). A fixed-price dish ignores `unitPrice` online. Servana Order never shows or accepts an open-price dish. The snapshot's `buttonColor` is the dish's tile colour (`#rrggbb` or null); the app picks white or near-black text for it (`src/lib/counter/button-color.ts`).
+
+`scheduledFor` (optional, ISO 8601 with zone) makes a takeaway order a scheduled pickup (ADR-043). It must equal one of the slots from `GET pickup-slots` at the time of the call; the order then keeps the business date it was taken on, and its kitchen tickets and POS push wait until the store's kitchen lead before pickup (`printJobs` comes back empty). A time that is no longer offered is `unprocessable` with `details.reason = slot_gone`; a time on dine in, or when the store's pre-order is off, is `unprocessable` with `not_offered`. Both carry `details.slots`, the slots open now. It is `invalid_input` with a table session and offline, where slots cannot be checked.
 
 ### Payments and split bill
 

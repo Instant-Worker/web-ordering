@@ -746,6 +746,52 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await getGuestOrder(db, MERCHANT, order.id)).toMatchObject({ paymentStatus: "paid", payment: { status: "paid", token: null } });
   });
 
+  it("takes payment for a scheduled order at checkout, holds its POS push until pickup, and re-checks the slot before a new payment (ADR-043)", async () => {
+    await db
+      .updateTable("store_channels")
+      .set({ allow_scheduled: true, max_days_ahead: 1, preorder_slot_min: 30, preorder_lead_min: 30, preorder_kitchen_min: 30 })
+      .where("store_id", "=", STORE)
+      .where("channel", "=", "takeaway")
+      .execute();
+    try {
+      // Saturday noon; pickup at 14:00, so the kitchen and POS get it at 13:30.
+      const pickup = "2026-09-26T07:00:00.000Z";
+      const release = new Date("2026-09-26T06:30:00.000Z");
+      const scheduled = async (key: string, at: Date) => {
+        const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, at);
+        expect(quote.preorder?.slots.some((slot) => slot.at === pickup)).toBe(true);
+        const input = parseGuestOrderInput({ idempotencyKey: key, channel: "takeaway", items: cart(), expectedGrandTotal: quote.grandTotal, paymentChannel: "QRIS", scheduledFor: pickup });
+        return placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, at, options());
+      };
+
+      const { order } = await scheduled(randomUUID(), NOON);
+      expect(order).toMatchObject({ status: "pending_payment", paymentStatus: "pending", pickup: { at: new Date(pickup) } });
+      expect(await jobsOf(order.id)).toEqual([]);
+      midtrans.set(order.payment!.paymentId, order.grandTotal, "settlement");
+      await handleMidtransNotification(db, notification(order.payment!.paymentId, order.grandTotal, "settlement"), deps(), NOON);
+      expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+      // Paid now; the push is queued but due only at the release time.
+      const [job] = await jobsOf(order.id);
+      expect(job.next_run_at.toISOString()).toBe(release.toISOString());
+      expect(await runOrderPushJob(db, job.id, new EsbPosAdapter(new FixtureEsbTransport()), NOON)).toBe("skipped");
+      expect(await runOrderPushJob(db, job.id, new EsbPosAdapter(new FixtureEsbTransport()), release)).not.toBe("skipped");
+
+      // Snap failed at checkout; by the time the guest taps again, 14:00 is inside the 30-minute lead.
+      midtrans.snapFailures.push({ status: 503, body: { error_messages: ["Service unavailable"] } });
+      const key = randomUUID();
+      const failed = (await scheduled(key, NOON).catch((e) => e)) as InstanceType<typeof GuestOrderError>;
+      expect(failed.code).toBe("payment_unavailable");
+      const late = new Date("2026-09-26T13:45:00+07:00");
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, late);
+      const retry = parseGuestOrderInput({ idempotencyKey: key, channel: "takeaway", items: cart(), expectedGrandTotal: quote.grandTotal, paymentChannel: "QRIS", scheduledFor: pickup });
+      const refused = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, retry, late, options()).catch((e) => e);
+      expect(refused).toMatchObject({ code: "slot_unavailable" });
+      expect((await paymentsOf(failed.details!.orderId as string)).map((p) => p.status)).toEqual(["failed"]);
+    } finally {
+      await db.updateTable("store_channels").set({ allow_scheduled: false }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
+    }
+  });
+
   it("answers a notification for a payment it does not know without touching anything", async () => {
     expect(await handleMidtransNotification(db, notification("payment_notif_test_G000_1", 10_000, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "unknown_payment" });
     expect(await handleMidtransNotification(db, notification(randomUUID(), 10_000, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "unknown_payment" });

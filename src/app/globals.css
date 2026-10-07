@@ -1937,6 +1937,105 @@ button.service-chip:active .service-chip__swap {
   line-height: 1.45;
 }
 
+/* Pickup time for a scheduled takeaway order (ADR-043): day chips scroll sideways, times sit in a grid. */
+.pickup-picker {
+  margin-top: 15px;
+  display: grid;
+  gap: 14px;
+}
+
+.pickup-picker fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pickup-picker legend {
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.pickup-days__row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.pickup-days__row::-webkit-scrollbar { display: none; }
+
+.pickup-times__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+}
+
+.pickup-chip {
+  position: relative;
+  display: block;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.pickup-chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pickup-chip > span {
+  min-height: 44px;
+  padding: 8px 10px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e5ded7;
+  border-radius: 12px;
+  background: white;
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.pickup-chip--day > span {
+  min-width: 92px;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.pickup-chip--day small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.pickup-chip input:checked + span {
+  border-color: var(--brand-primary, var(--tenant-primary));
+  box-shadow: inset 0 0 0 1px var(--brand-primary, var(--tenant-primary));
+  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 8%, white);
+}
+
+.pickup-chip input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 55%, white);
+  outline-offset: 2px;
+}
+
+.success-screen__pickup {
+  margin-top: 14px;
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 9%, white);
+}
+
 /* Pay at the counter or on the table's bill: no payment step, the order goes to the kitchen. */
 .pay-counter-card {
   margin-top: 14px;
