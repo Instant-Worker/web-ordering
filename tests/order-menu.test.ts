@@ -12,6 +12,7 @@ const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadOrderPage, par
   "@/server/order/menu"
 );
 const { listGuestStores } = await import("@/server/order/stores");
+const { localizeMenu } = await import("@/lib/ordering/menu-locale");
 const { quoteGuestOrder } = await import("@/server/order/place");
 
 describe("guest entry links", () => {
@@ -568,6 +569,47 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(page?.menu.menuItems.find((item) => item.name === "Mie Ayam")).toMatchObject({ available: true, priceRupiah: 28000 });
     } finally {
       await db.updateTable("stores").set({ is_active: true }).where("id", "=", storeId).execute();
+    }
+  });
+
+  it("carries the merchant's English beside the Indonesian, so EN shows it per field and ID is unchanged", async () => {
+    const warung = await db.selectFrom("merchants").select("id").where("slug", "=", "warung-b").executeTakeFirstOrThrow();
+    await db.updateTable("dishes").set({ name_en: "Iced Coffee", description_en: "Cold brew." }).where("id", "=", ids["Es Kopi"]).execute();
+    await db.updateTable("dishes").set({ name_en: "Oat milk (EN)" }).where("id", "=", ids["Oat Milk"]).execute();
+    await db.updateTable("categories").set({ name_en: "Food" }).where("id", "=", ids.food).execute();
+    await db.updateTable("customization_groups").set({ name_en: "Milk" }).where("parent_dish_id", "=", ids["Es Kopi"]).execute();
+    // Another merchant's dish and category, named exactly like this merchant's, must never reach this menu.
+    const theirCategory = await db.insertInto("categories").values({ merchant_id: warung.id, name: "Makanan", name_en: "Food" }).returning("id").executeTakeFirstOrThrow();
+    const theirDish = await db.insertInto("dishes").values({ merchant_id: warung.id, name: "Es Kopi", name_en: "Iced Coffee", base_price: 5000 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("category_dishes").values({ category_id: theirCategory.id, dish_id: theirDish.id }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+      const menu = page!.menu;
+      const kopi = menu.menuItems.find((item) => item.id === ids["Es Kopi"])!;
+      expect(kopi).toMatchObject({ name: "Es Kopi", nameEn: "Iced Coffee", descriptionEn: "Cold brew." });
+      expect(kopi.modifierGroups[0]).toMatchObject({ name: "Susu", nameEn: "Milk" });
+      expect(menu.menuItems.find((item) => item.name === "Mie Ayam")?.nameEn).toBeUndefined();
+      expect(menu.menuItems.map((item) => item.id)).not.toContain(theirDish.id);
+      expect(menu.categories.map((category) => category.id)).not.toContain(theirCategory.id);
+
+      const en = localizeMenu(menu, "en");
+      expect(en.categories.map((c) => c.name)).toEqual(["All", "Food"]);
+      expect(en.menuItems.map((item) => item.name)).toEqual(["Croissant", "Mie Ayam", "Nasi Goreng", "Iced Coffee"]);
+      expect(en.menuItems.find((item) => item.id === ids["Es Kopi"])!.modifierGroups[0].modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])).toEqual([
+        ["Gula Aren", 0],
+        ["Oat milk (EN)", 4000],
+      ]);
+      expect(localizeMenu(menu, "id").menuItems.map((item) => item.name)).toEqual(["Croissant", "Mie Ayam", "Nasi Goreng", "Es Kopi"]);
+
+      const theirs = await loadOrderPage(db, "warung-b", { kind: "table", qrToken: "other-merchant" });
+      expect(localizeMenu(theirs!.menu, "en").menuItems.map((item) => [item.id, item.name])).toEqual([[theirDish.id, "Iced Coffee"]]);
+    } finally {
+      await db.deleteFrom("category_dishes").where("dish_id", "=", theirDish.id).execute();
+      await db.deleteFrom("dishes").where("id", "=", theirDish.id).execute();
+      await db.deleteFrom("categories").where("id", "=", theirCategory.id).execute();
+      await db.updateTable("dishes").set({ name_en: null, description_en: null }).where("merchant_id", "=", merchantId).execute();
+      await db.updateTable("categories").set({ name_en: null }).where("merchant_id", "=", merchantId).execute();
+      await db.updateTable("customization_groups").set({ name_en: null }).where("merchant_id", "=", merchantId).execute();
     }
   });
 });
