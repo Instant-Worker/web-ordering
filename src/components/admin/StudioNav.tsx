@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  BadgePercent,
   Boxes,
   Building2,
   CalendarX,
@@ -38,6 +39,7 @@ const ICONS = {
   qr: QrCode,
   payments: Wallet,
   charges: Percent,
+  promotions: BadgePercent,
   brand: Palette,
   staff: UserCog,
   receipt: Receipt,

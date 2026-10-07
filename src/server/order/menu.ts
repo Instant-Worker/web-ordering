@@ -8,6 +8,8 @@ import { loadMenuTags } from "@/server/menu/tags";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
+import { dishBadges } from "@/server/promotions/engine";
+import { loadLivePromotions, type LivePromotions } from "@/server/promotions/runtime";
 import { storeOrderingState, type OrderingState } from "@/server/stores/availability";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import { offeredMethodCodes } from "@/lib/stores/method-order";
@@ -332,6 +334,8 @@ export async function loadMenuSnapshot(
   storeId: string,
   channel: GuestChannel,
   now: Date = new Date(),
+  /** The merchant's live promos, loaded once per page; without them no dish shows a promo. */
+  promotions: LivePromotions | null = null,
 ): Promise<MenuSnapshot> {
   const [settings, store, schedules, featured, pairings] = await Promise.all([
     db.selectFrom("effective_store_settings").select("sold_out_display").where("store_id", "=", storeId).executeTakeFirst(),
@@ -461,6 +465,17 @@ export async function loadMenuSnapshot(
     groupsByDish.set(group.parent_dish_id, list);
   }
   const photoByDish = new Map(photos.map((photo) => [photo.dish_id, photo]));
+  // Every category a dish is in, as checkout matches promo targets, not only the one it is shown under.
+  const categoriesOf = new Map<string, string[]>();
+  for (const row of dishRows) categoriesOf.set(row.id, [...(categoriesOf.get(row.id) ?? []), row.categoryId]);
+  const badges = promotions
+    ? dishBadges(
+        promotions.rules,
+        dishes.map((row) => ({ id: row.id, categoryIds: categoriesOf.get(row.id) ?? [], price: Number(row.price ?? row.base_price) })),
+        { storeId, channel, clock },
+        promotions.usage,
+      )
+    : new Map();
 
   const categories: MenuCategory[] = [];
   const menuItems: MenuItem[] = [];
@@ -493,6 +508,7 @@ export async function loadMenuSnapshot(
       animationVariant: variants[index % variants.length],
       available,
       modifierGroups,
+      promo: badges.has(row.id) ? { name: badges.get(row.id)!.name, priceRupiah: badges.get(row.id)!.price } : undefined,
       tagIds: labels.byDish.get(row.id) ?? [],
     });
   }
@@ -574,10 +590,14 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
 
   const now = new Date();
   // The merchant's own gateway account (ADR-034); without one, checkout for pay-first channels is the demo.
-  const [gateway, payFirst] = await Promise.all([getPublicGateway(db, merchant.id), payFirstRule(db, merchant.id)]);
+  const [gateway, payFirst, promotions] = await Promise.all([
+    getPublicGateway(db, merchant.id),
+    payFirstRule(db, merchant.id),
+    loadLivePromotions(db, merchant.id),
+  ]);
   const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
   const [menuList, payment, storeState, brand, store, channelRows, layout] = await Promise.all([
-    Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now))),
+    Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the page runs the demo checkout, which never places an order.
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),

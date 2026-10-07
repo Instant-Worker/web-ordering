@@ -600,11 +600,11 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
   const [lines, discounts, charges] = await Promise.all([
     db
       .selectFrom("order_items")
-      .select(["line_total", "tax_category_id_snapshot"])
+      .select(["id", "line_total", "tax_category_id_snapshot"])
       .where("order_id", "=", orderId)
       .where("voided_at", "is", null)
       .execute(),
-    db.selectFrom("order_discounts").select("amount").where("order_id", "=", orderId).execute(),
+    db.selectFrom("order_discounts").select(["amount", "order_item_id"]).where("order_id", "=", orderId).execute(),
     db
       .selectFrom("order_charges")
       .select(["charge_rule_id", "type", "code", "name", "sequence", "base", "rate", "fixed_amount", "is_inclusive", "exempt_tax_category_ids", "rounding"])
@@ -614,9 +614,16 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
   // Every order carries the rounding it was sold with (NOT NULL, filled on insert by migration 0021).
   const rounding = order.rounding_mode as TotalRounding;
 
+  // A dish promo stays on its line (ADR-044) and goes when that line is voided; other discounts are on the bill.
+  const lineDiscount = new Map<string, number>();
+  for (const d of discounts) if (d.order_item_id) lineDiscount.set(d.order_item_id, (lineDiscount.get(d.order_item_id) ?? 0) + Number(d.amount));
   const totals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: Number(line.line_total), taxCategoryId: line.tax_category_id_snapshot })),
-    discount: discounts.reduce((sum, d) => sum + Number(d.amount), 0),
+    lines: lines.map((line) => ({
+      lineTotal: Number(line.line_total),
+      taxCategoryId: line.tax_category_id_snapshot,
+      discount: Math.min(lineDiscount.get(line.id) ?? 0, Number(line.line_total)),
+    })),
+    discount: discounts.filter((d) => !d.order_item_id).reduce((sum, d) => sum + Number(d.amount), 0),
     rules: charges.map((charge) => ({
       ruleId: charge.charge_rule_id,
       type: charge.type,

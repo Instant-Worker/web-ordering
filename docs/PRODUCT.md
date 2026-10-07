@@ -40,7 +40,7 @@ Each merchant needs: identity/theme, domains, stores, channels, operating hours,
 ## Non-goals for the first release
 
 - Replacing ESB POS, kitchen display, inventory, or accounting.
-- Native customer apps, customer accounts/loyalty, delivery dispatch, and promotions. (Servana Studio for menu and store configuration, and Servana Counter for cashiers, are in scope; see ADR-007.)
+- Native customer apps, customer accounts/loyalty, and delivery dispatch. (Servana Studio for menu and store configuration, and Servana Counter for cashiers, are in scope; see ADR-007. Automatic promotions were added at the owner's request; see ADR-044.)
 - Storing raw card data or acting as a payment processor.
 - Inventing menu facts. Menu content comes from the merchant through Servana Studio.
 
