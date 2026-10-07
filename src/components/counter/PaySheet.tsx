@@ -25,6 +25,8 @@ interface PaymentAnswer {
   tableSession: { outstanding: number } | null;
   /** Why the receipt did not print, when it was asked for and could not be. */
   printError: string | null;
+  /** The store prints no receipt for takeaway (Studio); absent on older servers. */
+  printSkipped?: "takeaway_receipt_off";
 }
 
 interface Pending {
@@ -57,7 +59,7 @@ export function PaySheet({
   const [tenderedText, setTenderedText] = useState("");
   const [reference, setReference] = useState("");
   const [paid, setPaid] = useState<{ id: string; name: string; amount: number }[]>([]);
-  const [finished, setFinished] = useState<{ change: number; printError: string | null } | null>(null);
+  const [finished, setFinished] = useState<{ change: number; printError: string | null; printSkipped: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Pending | null>(null);
@@ -92,7 +94,7 @@ export function PaySheet({
       setTenderedText("");
       setReference("");
       if (left === 0) {
-        setFinished({ change: answer.payment.change ?? 0, printError: answer.printError ?? null });
+        setFinished({ change: answer.payment.change ?? 0, printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off" });
       } else {
         setSplit(true);
         notify("success", `${rupiah(answer.payment.amount)} diterima. Sisa ${rupiah(left)}.`);
@@ -166,6 +168,8 @@ export function PaySheet({
             <p className="c-error" role="alert">
               Struk tidak tercetak: {finished.printError} Cetak dari menu Pesanan setelah printer siap.
             </p>
+          ) : finished.printSkipped ? (
+            <p>Struk bawa pulang tidak dicetak, sesuai pengaturan toko. Kalau tamu minta, cetak dari menu Pesanan.</p>
           ) : (
             <p>Struk dikirim ke printer kasir.</p>
           )}

@@ -1913,6 +1913,118 @@ details[open] > :not(summary) {
   gap: 4px;
 }
 
+/* Payment-method order per channel (#122) */
+.studio-method-order-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.studio-method-order-section h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.studio-method-order-section > p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.studio-method-order {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-method-order-form {
+  gap: 10px;
+}
+
+.studio-method-order-form > p.admin-muted {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.studio-method-order-list {
+  /* The drag code reads rows' offsetTop; anchored here it counts from the list. */
+  position: relative;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Wraps the reset button only to hear its click; adds no box of its own. */
+.studio-order-reset {
+  display: contents;
+}
+
+.studio-method-order-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+  transition: box-shadow var(--studio-fast) var(--ease-standard);
+}
+
+.studio-method-order-row[data-dragging] {
+  position: relative;
+  z-index: 1;
+  border-color: var(--studio-primary);
+  box-shadow: var(--studio-shadow-md);
+}
+
+.studio-method-order-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.studio-method-order-row[data-dragging] .studio-method-order-handle {
+  cursor: grabbing;
+}
+
+.studio-method-order-handle:hover:not(:disabled) {
+  background: var(--studio-sunken);
+  color: var(--studio-ink);
+}
+
+.studio-method-order-handle:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.studio-method-order-rank {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-method-order-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
 .studio-order-buttons .studio-inline-form {
   gap: 4px;
 }

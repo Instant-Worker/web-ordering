@@ -10,6 +10,7 @@ import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
 import { getStoreBrand } from "@/server/brand/read";
 import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
+import { loadPrintSettings } from "@/server/printing/settings";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
@@ -18,7 +19,12 @@ import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/st
  * USB or a built-in one), then reports printed or failed.
  */
 
-export type PrintKind = "receipt" | "kitchen_ticket" | "bill" | "table_qr" | "shift_report";
+/**
+ * Documents a device may ask for by kind. `availability_notice` is missing on purpose: the server
+ * queues it when availability changes and no one requests it, so never validate stored job types
+ * against this list (PRINT_DOCUMENT_KINDS and the DB check hold every type).
+ */
+export type PrintKind = "receipt" | "kitchen_ticket" | "bill" | "table_qr" | "shift_report" | "table_checker";
 
 interface PrinterRow {
   id: string;
@@ -136,7 +142,7 @@ const originOf = (ctx: CounterContext): JobOrigin => ({
 });
 
 /** Job types printed once per request of a document, as opposed to kitchen and void tickets, which print per item. */
-const DOCUMENT_JOBS = new Set(["receipt", "bill", "table_qr", "shift_report"]);
+const DOCUMENT_JOBS = new Set(["receipt", "bill", "table_qr", "shift_report", "table_checker"]);
 
 /**
  * The same document, word for word, for the same printer, not printed yet: a double tap, two tills
@@ -361,6 +367,8 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
   }
   const sending = new Set(routed);
   const printers = await storePrinters(origin.db, origin.storeId);
+  // The Table Checker rides on the first kitchen send of a table order (#122).
+  const checker = !reprint && sending.size && order.table ? await firstTableChecker(origin, order, printers) : null;
 
   const jobs: PrintJobView[] = [];
   for (const [printerId, itemIds] of byPrinter) {
@@ -388,7 +396,111 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
       }),
     );
   }
+  if (checker) jobs.push(checker);
   return { jobs, unroutedItemIds: unrouted };
+}
+
+/**
+ * Where a Table Checker or a sold-out notice without a kitchen printer goes: the asking device's own
+ * receipt printer, else a receipt printer nobody holds, else a receipt printer another device holds
+ * (Bluetooth or USB). That job waits until the holding device next pulls its jobs, which beats no
+ * paper in a store whose only receipt printer is held. A Studio change has no asking device, so in
+ * such a store it always lands there.
+ */
+function storeReceiptPrinter(printers: readonly PrinterRow[], deviceId: string | null): PrinterRow | null {
+  const receipt = printers.filter((p) => printsReceipts(p.role));
+  return (deviceId ? receipt.find((p) => p.device_id === deviceId) : undefined) ?? receipt.find((p) => p.device_id === null) ?? receipt[0] ?? null;
+}
+
+async function storeMerchantId(db: Kysely<DB>, storeId: string): Promise<string> {
+  return (await db.selectFrom("stores").select("merchant_id").where("id", "=", storeId).executeTakeFirstOrThrow()).merchant_id;
+}
+
+function tableCheckerDocument(order: OrderView, reprint: boolean) {
+  return {
+    kind: "table_checker",
+    reprint,
+    orderNo: order.orderNo,
+    queueNumber: order.queueNumber,
+    tableCode: order.table!.code,
+    customerName: order.customerName,
+    placedAt: order.placedAt,
+    orderNote: order.notes,
+    items: kitchenLines(order.items.filter((item) => !item.voided).map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
+  };
+}
+
+/**
+ * The one automatic Table Checker of a table order, when the store prints them. Each order gets one:
+ * the advisory lock makes two sends of the same order wait for each other, and the second finds the
+ * first job. A reprint is asked for by a person (`print.document`).
+ */
+async function firstTableChecker(origin: JobOrigin, order: OrderView, printers: readonly PrinterRow[]): Promise<PrintJobView | null> {
+  const { tableChecker } = await loadPrintSettings(origin.db, await storeMerchantId(origin.db, origin.storeId), origin.storeId);
+  if (!tableChecker) return null;
+  const printer = storeReceiptPrinter(printers, origin.deviceId);
+  if (!printer) return null;
+  await sql`SELECT pg_advisory_xact_lock(hashtext(${`table_checker|${order.id}`}))`.execute(origin.db);
+  const earlier = await origin.db
+    .selectFrom("print_jobs")
+    .select("id")
+    .where("store_id", "=", origin.storeId)
+    .where("order_id", "=", order.id)
+    .where("type", "=", "table_checker")
+    .where("is_reprint", "=", false)
+    .executeTakeFirst();
+  if (earlier) return null;
+  return insertJob(origin, printer, { type: "table_checker", orderId: order.id, isReprint: false, document: tableCheckerDocument(order, false) });
+}
+
+/**
+ * Notices for a dish marked sold out or available again at one store (#122), when the store prints
+ * them: one per kitchen printer, or on the receipt printer when the store has no kitchen printer.
+ * `changes` holds only the channels whose availability really changed; none means no paper.
+ */
+export async function queueAvailabilityNotices(
+  db: Kysely<DB>,
+  input: {
+    merchantId: string;
+    storeId: string;
+    dishName: string;
+    changes: readonly { channel: string; isAvailable: boolean }[];
+    /** Every channel of the store, so a change on all of them names none. */
+    storeChannels: readonly string[];
+    membershipId: string | null;
+    deviceId: string | null;
+    via: "counter" | "studio";
+    at: Date;
+  },
+): Promise<PrintJobView[]> {
+  if (!input.changes.length) return [];
+  const store = await db.selectFrom("stores").select("name").where("id", "=", input.storeId).where("merchant_id", "=", input.merchantId).executeTakeFirst();
+  if (!store) throw notFound("Toko");
+  if (!(await loadPrintSettings(db, input.merchantId, input.storeId)).soldOutNotice) return [];
+  const printers = await storePrinters(db, input.storeId);
+  const kitchen = printers.filter((p) => printsKitchen(p.role));
+  const fallback = storeReceiptPrinter(printers, input.deviceId);
+  const targets = kitchen.length ? kitchen : fallback ? [fallback] : [];
+  const origin: JobOrigin = { db, storeId: input.storeId, deviceId: input.deviceId, membershipId: input.membershipId, at: input.at };
+  const changedBy = await cashierName(db, input.membershipId);
+  const jobs: PrintJobView[] = [];
+  for (const available of [false, true]) {
+    const channels = input.changes.filter((c) => c.isAvailable === available).map((c) => c.channel);
+    if (!channels.length) continue;
+    const all = input.storeChannels.every((c) => channels.includes(c));
+    const document = {
+      kind: "availability_notice",
+      available,
+      dishName: input.dishName,
+      storeName: store.name,
+      channels: all ? null : channels,
+      changedAt: input.at.toISOString(),
+      changedBy,
+      via: input.via,
+    };
+    for (const printer of targets) jobs.push(await insertJob(origin, printer, { type: "availability_notice", isReprint: false, document }));
+  }
+  return jobs;
 }
 
 /** Tells each kitchen station that already had the items that they were voided. */
@@ -439,6 +551,13 @@ export async function printDocument(
     const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"));
     const printer = await receiptPrinter(ctx, input.printerId);
     return insertJob(ctx, printer, { type: "receipt", orderId: order.id, isReprint: reprint, document: await receiptDocument(ctx, order, reprint) });
+  }
+
+  if (input.kind === "table_checker") {
+    const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"));
+    if (!order.table) throw new CounterError("unprocessable", "Table Checker hanya untuk pesanan meja.", { reason: "no_table" });
+    const printer = await receiptPrinter(ctx, input.printerId);
+    return insertJob(ctx, printer, { type: "table_checker", orderId: order.id, isReprint: reprint, document: tableCheckerDocument(order, reprint) });
   }
 
   if (input.kind === "bill") {
@@ -507,11 +626,15 @@ export async function printDocument(
 
   const shift = await shiftSummary(ctx.db, ctx.device.storeId, need(input.shiftId, "shiftId"));
   const printer = await receiptPrinter(ctx, input.printerId);
+  // Studio decides whether the paper carries the sales section (#122). The figures stay in the job's
+  // document, which is the record of the shift; the layout leaves the section out. `salesInfo` is
+  // written only when off, so a report with sales keeps the shape it had before #122.
+  const { shiftSalesInfo } = await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId);
   return insertJob(ctx, printer, {
     type: "shift_report",
     shiftId: shift.id,
     isReprint: reprint,
-    document: { kind: "shift_report", ...(await header(ctx)), reprint, shift },
+    document: { kind: "shift_report", ...(await header(ctx)), reprint, ...(shiftSalesInfo ? {} : { salesInfo: false }), shift },
   });
 }
 

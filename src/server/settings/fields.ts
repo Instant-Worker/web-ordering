@@ -21,7 +21,7 @@ export interface SettingField {
   merchantOnly?: boolean;
 }
 
-export type SettingGroup = "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt";
+export type SettingGroup = "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "printing";
 
 export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "menu", title: "Menu untuk tamu" },
@@ -31,6 +31,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "schedule", title: "Waktu dan kapasitas" },
   { id: "numbering", title: "Nomor pesanan" },
   { id: "receipt", title: "Struk" },
+  { id: "printing", title: "Cetak di Servana Counter" },
 ];
 
 export const SETTING_KEYS = [
@@ -61,6 +62,10 @@ export const SETTING_KEYS = [
   "receipt_channel",
   "receipt_footer",
   "notify_sound",
+  "print_takeaway_receipt",
+  "print_shift_sales",
+  "print_table_checker",
+  "print_sold_out",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -218,6 +223,34 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   },
   { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
   { key: "notify_sound", label: "Bunyi saat pesanan masuk", group: "receipt", kind: yes },
+  {
+    key: "print_takeaway_receipt",
+    label: "Cetak struk untuk pesanan bawa pulang",
+    help: "Struk tercetak otomatis saat kasir menerima pembayaran yang melunasi pesanan. Kalau mati, kasir tetap bisa mencetaknya dari menu Pesanan.",
+    group: "printing",
+    kind: yes,
+  },
+  {
+    key: "print_shift_sales",
+    label: "Cetak info penjualan di laporan shift",
+    help: "Jumlah pesanan, total penjualan, diskon dan rincian per metode bayar. Kalau mati, laporan yang dicetak saat tutup shift hanya memuat hitungan kas laci, termasuk penjualan tunai.",
+    group: "printing",
+    kind: yes,
+  },
+  {
+    key: "print_table_checker",
+    label: "Cetak Table Checker",
+    help: "Untuk pesanan meja: daftar dish dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
+    group: "printing",
+    kind: yes,
+  },
+  {
+    key: "print_sold_out",
+    label: "Cetak saat dish habis",
+    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai dish habis atau tersedia lagi, dari Counter maupun Studio.",
+    group: "printing",
+    kind: yes,
+  },
 ];
 
 export const FIELD_BY_KEY = new Map(SETTING_FIELDS.map((field) => [field.key, field]));
