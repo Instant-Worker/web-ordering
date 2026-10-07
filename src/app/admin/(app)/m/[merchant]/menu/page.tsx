@@ -30,7 +30,11 @@ function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
         <span className="admin-muted">
           {[
             // A modifier's price lives on each option that offers it, so its own base price says nothing here.
-            dish.kind === "item" ? formatIdr(dish.basePrice) : null,
+            dish.kind !== "item"
+              ? null
+              : dish.openPrice
+                ? `Harga terbuka ${formatIdr(dish.openPrice.min)}–${formatIdr(dish.openPrice.max)}, khusus kasir`
+                : formatIdr(dish.basePrice),
             dish.groupCount > 0 ? `${dish.groupCount} grup kustomisasi` : null,
           ]
             .filter(Boolean)

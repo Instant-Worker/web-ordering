@@ -131,7 +131,8 @@ function CashMovement() {
 }
 
 function CloseShift({ shift }: { shift: ShiftSummary }) {
-  const { client, attempt, notify, refresh, syncPrints } = useCounter();
+  const { client, attempt, notify, refresh, syncPrints, snapshot } = useCounter();
+  const salesOnPaper = snapshot?.config?.printing?.shiftSalesInfo !== false;
   const [text, setText] = useState("");
   const [note, setNote] = useState("");
   const [print, setPrint] = useState(true);
@@ -191,6 +192,7 @@ function CloseShift({ shift }: { shift: ShiftSummary }) {
         <input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} />
         Cetak laporan shift
       </label>
+      {print && !salesOnPaper ? <p className="c-muted">Laporan hanya memuat hitungan kas laci, sesuai pengaturan toko.</p> : null}
       {confirming ? (
         <div className="c-confirm" role="alert">
           <p>Tutup shift dengan kas {rupiah(counted)}? Setelah ditutup, penjualan baru butuh shift baru.</p>
