@@ -1,6 +1,6 @@
 import { sql, type Kysely } from "kysely";
 
-import type { DB } from "@/server/db/types";
+import type { DB, Json } from "@/server/db/types";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
