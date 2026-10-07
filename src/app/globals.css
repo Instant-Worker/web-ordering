@@ -2992,6 +2992,326 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   text-decoration-color: currentColor;
 }
 
+/* Table reservations (ADR-046): booking page and the guest's reservation behind its link. */
+
+.reservation-chip {
+  text-decoration: none;
+}
+
+.reservation-chip:hover {
+  background: color-mix(in srgb, var(--tenant-primary) 13%, white);
+}
+
+.reservation-screen {
+  padding-bottom: 180px;
+}
+
+.reservation-store {
+  margin: 14px 16px 0;
+  color: var(--tenant-muted-ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.reservation-heading {
+  font-size: 1.02rem;
+  letter-spacing: -0.015em;
+}
+
+.reservation-hint {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.reservation-hint:empty {
+  display: none;
+}
+
+.reservation-stepper {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+  gap: 12px;
+}
+
+.reservation-stepper .icon-button {
+  width: 48px;
+  height: 48px;
+  color: var(--tenant-primary-strong);
+}
+
+.reservation-stepper .icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.reservation-stepper__value {
+  text-align: center;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reservation-dates {
+  margin: 14px -18px 0;
+  padding: 2px 18px 6px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  list-style: none;
+}
+
+.reservation-dates > li {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  animation: rise-in var(--motion-base) calc(var(--motion-stagger) * var(--i, 0)) var(--ease-enter) both;
+}
+
+.reservation-date {
+  min-width: 72px;
+  min-height: 72px;
+  padding: 8px 10px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  border: 1px solid #e5ded7;
+  border-radius: 14px;
+  color: inherit;
+  background: white;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), transform var(--motion-press) var(--ease-standard);
+}
+
+.reservation-date span,
+.reservation-date small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.72rem;
+}
+
+.reservation-date strong {
+  font-size: 0.92rem;
+}
+
+.reservation-date:active {
+  transform: scale(0.97);
+}
+
+.reservation-date[aria-pressed="true"] {
+  border-color: var(--tenant-primary);
+  box-shadow: inset 0 0 0 1px var(--tenant-primary);
+  background: color-mix(in srgb, var(--tenant-primary) 7%, white);
+}
+
+.reservation-date:disabled {
+  cursor: not-allowed;
+  background: #f7f5f2;
+  opacity: 0.7;
+}
+
+.reservation-date:focus-visible,
+.reservation-time input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--tenant-primary) 45%, white);
+  outline-offset: 2px;
+}
+
+.reservation-times {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.reservation-time {
+  position: relative;
+  animation: rise-in var(--motion-base) calc(var(--motion-stagger) * var(--i, 0)) var(--ease-enter) both;
+}
+
+.reservation-time input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.reservation-time input:disabled {
+  cursor: not-allowed;
+}
+
+.reservation-time span {
+  min-height: 52px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  border: 1px solid #e5ded7;
+  border-radius: 13px;
+  font-size: 0.95rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+}
+
+.reservation-time small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.reservation-time input:checked + span {
+  border-color: var(--tenant-primary);
+  color: white;
+  background: var(--tenant-primary);
+}
+
+.reservation-time input:disabled + span {
+  color: var(--tenant-muted-ink);
+  background: #f7f5f2;
+  text-decoration: line-through;
+}
+
+.reservation-time input:disabled + span small {
+  text-decoration: none;
+}
+
+.reservation-closed {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  color: var(--tenant-ink);
+}
+
+.reservation-closed p {
+  color: var(--tenant-muted-ink);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.reservation-banner {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 12px;
+  color: #1f6b3a;
+  background: #e8f5ec;
+  animation: rise-in var(--motion-emphasis) var(--ease-enter);
+}
+
+.reservation-banner h2 {
+  font-size: 1.05rem;
+}
+
+.reservation-banner p {
+  margin-top: 4px;
+  color: var(--tenant-ink);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.reservation-ticket__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.reservation-ticket__head h2 {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.45rem;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.reservation-status {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.reservation-status--booked {
+  color: #1f6b3a;
+  background: #e3f3e8;
+}
+
+.reservation-status--arrived {
+  color: #1d4f7a;
+  background: #e2eef9;
+}
+
+.reservation-status--no_show,
+.reservation-status--cancelled {
+  color: #8a3a1c;
+  background: #fbe9e1;
+}
+
+.reservation-ticket__rows {
+  margin-top: 14px;
+  border-top: 1px solid #ebe5df;
+}
+
+.reservation-ticket__rows > div {
+  padding: 11px 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px dashed #ded8d1;
+  font-size: 0.86rem;
+}
+
+.reservation-ticket__rows dt {
+  color: var(--tenant-muted-ink);
+}
+
+.reservation-ticket__rows dd {
+  font-weight: 700;
+  text-align: right;
+}
+
+.reservation-copy,
+.reservation-cancel {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.reservation-actions {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.reservation-danger {
+  background: var(--danger);
+  box-shadow: none;
+}
+
+.reservation-danger:hover {
+  background: color-mix(in srgb, var(--danger) 85%, black);
+}
+
+.reservation-again {
+  margin-top: 16px;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--tenant-primary-strong);
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.reservation-again:first-child {
+  margin-top: 0;
+}
+
 /* "Kembali ke <host>": the merchant's Back URL, a pill at the top of the guest pages. */
 .back-link {
   max-width: min(100%, 300px);

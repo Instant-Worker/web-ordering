@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BedDouble, CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { BedDouble, CalendarClock, CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { HoursEditor } from "@/components/admin/HoursEditor";
@@ -25,6 +25,7 @@ import {
 import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
 import { countStoreHardware } from "@/server/stores/devices";
+import { storeTakesReservations } from "@/server/reservations/book";
 import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
 import { listFormTemplates, listOrderModes, type OrderMode } from "@/server/stores/forms";
 import { orderModeUrl } from "@/server/stores/qr";
@@ -387,7 +388,7 @@ export default async function StorePage({
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, qr, devices, pos, templateRows, modes, baseUrl, copySources] = await Promise.all([
+  const [settings, channels, hours, closures, qr, devices, pos, reservations, templateRows, modes, baseUrl, copySources] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
@@ -395,6 +396,7 @@ export default async function StorePage({
     listStoreQr(db, access.merchantId, access.membershipId),
     countStoreHardware(db, storeId),
     storePosPanel(db, access.merchantId, storeId),
+    storeTakesReservations(db, access.merchantId, storeId),
     listFormTemplates(db, access.merchantId),
     listOrderModes(db, access.merchantId, storeId),
     orderBaseUrl(),
@@ -741,7 +743,7 @@ export default async function StorePage({
         )}
       </section>
 
-      <section id="perangkat" className="studio-section studio-section-plain" aria-label="Perangkat dan printer">
+      <section id="perangkat" className="studio-section studio-section-plain studio-store-links" aria-label="Perangkat, printer dan reservasi">
         <Link href={`${base}/${storeId}/devices`} className="studio-store-link">
           <span className="studio-icon-tile" aria-hidden="true"><Printer size={20} /></span>
           <span>
@@ -749,6 +751,14 @@ export default async function StorePage({
             <span className="studio-device-meta">
               {devices.total === 0 ? "Pasang tablet kasir dan printer" : `${devices.active} dari ${devices.total} perangkat aktif · ${devices.printers} printer`}
             </span>
+          </span>
+          <span aria-hidden="true"><ChevronRight size={20} /></span>
+        </Link>
+        <Link href={`${base}/${storeId}/reservations`} className="studio-store-link">
+          <span className="studio-icon-tile" aria-hidden="true"><CalendarClock size={20} /></span>
+          <span>
+            <strong>Reservasi meja</strong>
+            <span className="studio-device-meta">{reservations ? "Menerima reservasi online" : "Belum aktif"}</span>
           </span>
           <span aria-hidden="true"><ChevronRight size={20} /></span>
         </Link>

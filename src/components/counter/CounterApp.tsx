@@ -10,16 +10,18 @@ import { OrdersScreen } from "./OrdersScreen";
 import { PosScreen } from "./PosScreen";
 import { jobLabel } from "./PrintCenter";
 import { ShiftScreen } from "./ShiftScreen";
-import { IconAlert, IconOrders, IconRefresh, IconSell, IconSettings, IconShift, IconWifiOff } from "./icons";
+import { IconAlert, IconCalendar, IconOrders, IconRefresh, IconSell, IconSettings, IconShift, IconWifiOff } from "./icons";
+import { ReservationsScreen } from "./ReservationsScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { ServiceRequests } from "./ServiceRequests";
 import { PULL_THRESHOLD, usePullToRefresh } from "./usePullToRefresh";
 
-type Tab = "sell" | "orders" | "shift" | "settings";
+type Tab = "sell" | "orders" | "reservations" | "shift" | "settings";
 
 const TABS: { id: Tab; label: string; title: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
   { id: "sell", label: "Jual", title: "Jual", icon: IconSell },
   { id: "orders", label: "Pesanan", title: "Pesanan", icon: IconOrders },
+  { id: "reservations", label: "Reservasi", title: "Reservasi", icon: IconCalendar },
   { id: "shift", label: "Shift", title: "Shift", icon: IconShift },
   { id: "settings", label: "Pengaturan", title: "Pengaturan", icon: IconSettings },
 ];
@@ -61,7 +63,7 @@ function Root() {
 }
 
 function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: string | null }) {
-  const { snapshot, online, live, alerts, reloadAll, refresh } = useCounter();
+  const { snapshot, online, live, alerts, reloadAll, refresh, reservations } = useCounter();
   const [tab, setTab] = useState<Tab>("sell");
   const screenRef = useRef<HTMLElement | null>(null);
   const { pull, refreshing } = usePullToRefresh(screenRef, reloadAll, tab);
@@ -79,7 +81,10 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
   };
   if (!snapshot) return null;
 
-  const tabs = TABS;
+  // The reservations tab appears once the store takes them, or still has bookings to work through.
+  const hasReservations = Boolean(reservations && (reservations.enabled || reservations.today.length || reservations.upcoming.length));
+  const tabs = hasReservations ? TABS : TABS.filter((t) => t.id !== "reservations");
+  const waiting = reservations?.today.filter((r) => r.status === "booked").length ?? 0;
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   const urgent = alerts.filter((a) => a.kind !== "warning");
   const top = alerts[0];
@@ -100,6 +105,11 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           <button key={t.id} type="button" className="c-rail-item" aria-current={t.id === current.id ? "page" : undefined} onClick={() => openTab(t.id)}>
             <t.icon />
             {t.label}
+            {t.id === "reservations" && waiting ? (
+              <span className="c-badge c-badge-warn" aria-label={`${waiting} reservasi hari ini belum datang`}>
+                {waiting}
+              </span>
+            ) : null}
             {t.id === "settings" && alerts.length ? (
               <span className={`c-badge${urgent.length ? "" : " c-badge-warn"}`} aria-label={`${alerts.length} masalah cetak`}>
                 {alerts.length}
@@ -161,6 +171,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
         <main className="c-screen" key={current.id} ref={screenRef}>
           {current.id === "sell" ? snapshot.shift ? <PosScreen /> : <OpenShiftScreen /> : null}
           {current.id === "orders" ? <OrdersScreen /> : null}
+          {current.id === "reservations" ? <ReservationsScreen /> : null}
           {current.id === "shift" ? <ShiftScreen /> : null}
           {current.id === "settings" ? <SettingsScreen /> : null}
         </main>

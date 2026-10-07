@@ -157,6 +157,8 @@ export const STUDIO_ACTIONS = [
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated", "store_setup_copied",
+  // reservations
+  "reservation_settings_saved", "reservation_hours_saved",
   // order forms and order modes (ADR-038)
   "form_template_saved", "form_template_deleted", "order_mode_saved", "order_mode_deleted",
   // POS
@@ -208,6 +210,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "table_session.move": "counter.table_moved",
   "table_session.request_bill": "counter.bill_requested",
   "table_session.close": "counter.table_closed",
+  "reservation.mark": "counter.reservation_marked",
   "service_request.resolve": "counter.service_request_resolved",
   "kitchen.update": "counter.kitchen_status_changed",
   "stock.movement": "counter.stock_moved",
@@ -235,7 +238,7 @@ interface CounterDeviceProps {
 }
 
 /** Counter tabs, plus the pairing and sign-in gates. */
-export type CounterScreen = "sell" | "orders" | "tables" | "prints" | "shift" | "settings" | "pair" | "signin";
+export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "signin";
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };

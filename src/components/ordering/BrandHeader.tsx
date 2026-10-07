@@ -1,7 +1,8 @@
 "use client";
 
 import type { ComponentType, CSSProperties } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronDown, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, Globe, Instagram, MapPin, MessageCircle, Music2 } from "lucide-react";
+import { reservationCopy } from "@/lib/ordering/reservation-copy";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
 import { backLink } from "@/lib/ordering/back-link";
 import { LoyaltyButton } from "./LoyaltySheet";
@@ -28,10 +29,11 @@ export function BackLink() {
 /**
  * The top of the menu, dressed in the merchant's brand from Servana Studio: the store's cover photo
  * when there is one, the logo, the name in the brand's display font, the tagline and the greeting.
- * Without a cover it stays a compact row on a soft wash of the brand colour.
+ * Without a cover it stays a compact row on a soft wash of the brand colour. A store that takes table
+ * reservations gets a link to book one.
  */
-export function MenuHeader() {
-  const { tenant, copy, entry } = useOrder();
+export function MenuHeader({ reservationHref = null }: { reservationHref?: string | null }) {
+  const { tenant, copy, entry, locale } = useOrder();
   const brand = tenant.brand;
   const coverUrl = brand?.coverUrl ?? null;
   const markUrl = brand?.markUrl ?? brand?.logoUrl ?? null;
@@ -71,6 +73,12 @@ export function MenuHeader() {
               <span>{tenant.locationName}</span>
             )}
             <ServiceModeChip />
+            {reservationHref ? (
+              <a className="service-chip reservation-chip" href={reservationHref}>
+                <CalendarClock size={14} aria-hidden="true" />
+                {reservationCopy(locale).menuLink}
+              </a>
+            ) : null}
             <LoyaltyButton />
           </span>
         </div>

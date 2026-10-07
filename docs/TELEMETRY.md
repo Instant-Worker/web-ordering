@@ -152,6 +152,7 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `store_setup_copied`
+- reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
 - POS: `pos_menu_push_requested`
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
@@ -212,6 +213,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `table_session.move` | `counter.table_moved` |
 | `table_session.request_bill` | `counter.bill_requested` |
 | `table_session.close` | `counter.table_closed` |
+| `reservation.mark` | `counter.reservation_marked` |
 | `service_request.resolve` | `counter.service_request_resolved` |
 | `kitchen.update` | `counter.kitchen_status_changed` |
 | `stock.movement` | `counter.stock_moved` |
@@ -238,7 +240,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
 | `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |
 | `counter.sync_pushed` | `merchant_id`, `store_id`, `device_id`, `commands`, `applied`, `rejected`, `app_version` | An offline queue was sent to the server. |
-| `counter.screen_viewed` | `screen` (`sell`, `orders`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
+| `counter.screen_viewed` | `screen` (`sell`, `orders`, `reservations`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
 | `counter.connection_changed` | `online` | The app went offline or came back (browser). |
 
 Command events are keyed by the cashier's user id. The Counter browser code tags its events with the merchant, store and device but does not identify the cashier, since the snapshot carries only a membership id.

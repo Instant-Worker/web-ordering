@@ -16,6 +16,7 @@ import { getStoreConfig, listPrinters } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
 import { listServiceRequests } from "./service-requests";
 import { getTableSession, listTables } from "./tables";
+import { listCounterReservations } from "@/server/reservations/counter";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
 import { clientIp } from "@/server/http/client-ip";
@@ -183,6 +184,8 @@ route("POST", "table-sessions/:id/move", command("table_session.move", (body, [i
 route("POST", "table-sessions/:id/bill", command("table_session.request_bill", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/close", command("table_session.close", (body, [id]) => ({ ...body, tableSessionId: id })));
 
+route("GET", "reservations", async (env, _params, { device }) => ok(await listCounterReservations({ db: env.db, device, now: env.now })));
+route("POST", "reservations/:id/mark", command("reservation.mark", (body, [id]) => ({ ...body, reservationId: id })));
 route("GET", "service-requests", async (env, _params, { device }) => ok(await listServiceRequests({ db: env.db, device })));
 route("POST", "service-requests/:id/done", command("service_request.resolve", (_body, [id]) => ({ requestId: id })));
 

@@ -21,6 +21,7 @@ import {
 } from "@/lib/counter/sounds";
 import type { LiveTopic } from "@/lib/counter/live-protocol";
 import { spoolerApi } from "@/lib/counter/print-api";
+import { reservationChanges, reservationNotice, type ReservationList, type ReservationStatus } from "@/lib/counter/reservations";
 import { LocalJournal, readSecret, writeSecret } from "@/lib/counter/storage";
 import type { ServiceRequestView, Snapshot } from "@/lib/counter/types";
 import { forgetStaff, reportError, setTelemetryContext, track } from "@/lib/telemetry/browser";
@@ -75,6 +76,10 @@ interface CounterState {
   reloadAll(): Promise<void>;
   sounds: SoundSettings;
   setSounds(settings: SoundSettings): void;
+  /** The store's reservations for today and the next days (ADR-046); null until read or while signed out. */
+  reservations: ReservationList | null;
+  /** Marks a guest arrived or no-show; every till's list follows through the live topic. */
+  markReservation(id: string, outcome: "arrived" | "no_show"): Promise<boolean>;
   /** Guests' open requests from their tables (call a waiter, bring the bill), oldest first. */
   serviceRequests: ServiceRequestView[];
   /** Marks a table request done; it leaves every till's list. */
@@ -115,6 +120,9 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(true);
   const [live, setLive] = useState<LiveState>("down");
   const [storeVersion, setStoreVersion] = useState(0);
+  const [reservationVersion, setReservationVersion] = useState(0);
+  const [reservations, setReservations] = useState<ReservationList | null>(null);
+  const knownReservations = useRef<Map<string, ReservationStatus> | null>(null);
   const [serviceVersion, setServiceVersion] = useState(0);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestView[]>([]);
   const knownRequests = useRef<Set<string> | null>(null);
@@ -276,6 +284,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     const snapshots = window.setInterval(() => {
       void refresh().catch(() => undefined);
       setStoreVersion((v) => v + 1);
+      setReservationVersion((v) => v + 1);
       setServiceVersion((v) => v + 1);
     }, up ? SNAPSHOT_POLL_LIVE_MS : SNAPSHOT_POLL_DOWN_MS);
     return () => {
@@ -299,6 +308,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
         void refresh().catch(() => undefined);
         setStoreVersion((v) => v + 1);
       }
+      if (all || topics.has("reservations")) setReservationVersion((v) => v + 1);
       if (all || topics.has("service")) setServiceVersion((v) => v + 1);
     };
     const connection = new CounterLive({
@@ -355,6 +365,32 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [phase, storeVersion, client, notify]);
+
+  // Reservations: read them whenever they change, and tell the till about new and guest-cancelled ones.
+  useEffect(() => {
+    if (phase !== "ready") {
+      knownReservations.current = null;
+      return;
+    }
+    let cancelled = false;
+    client
+      .get<ReservationList>("reservations")
+      .then((list) => {
+        if (cancelled) return;
+        setReservations(list);
+        const change = reservationChanges(knownReservations.current, [...list.today, ...list.upcoming]);
+        knownReservations.current = change.known;
+        const text = reservationNotice(change, list.date);
+        if (!text) return;
+        notify("info", text);
+        const settings = soundsRef.current;
+        if (change.added.length && settings.orderEnabled) playSound(settings.orderSound, settings.volume);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, reservationVersion, client, notify]);
 
   // Guests calling from their tables: read the open requests whenever they change, and ring for new ones.
   useEffect(() => {
@@ -454,7 +490,15 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     async reloadAll() {
       await Promise.all([refresh().catch(() => undefined), printSyncRef.current?.().catch(() => undefined)]);
       setStoreVersion((v) => v + 1);
+      setReservationVersion((v) => v + 1);
       setServiceVersion((v) => v + 1);
+    },
+    // A signed-out till shows no guest's booking, even the ones it read before.
+    reservations: phase === "ready" ? reservations : null,
+    async markReservation(id, outcome) {
+      const done = await attempt(() => client.send("POST", `reservations/${id}/mark`, { outcome }));
+      setReservationVersion((v) => v + 1);
+      return done !== undefined;
     },
     // A signed-out till shows no table's requests, even the ones it read before.
     serviceRequests: phase === "ready" ? serviceRequests : [],

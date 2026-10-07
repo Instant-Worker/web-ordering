@@ -40,7 +40,10 @@ function sectionId(category: MenuCategory) {
   return `menu-section-${category.id}`;
 }
 
-export function MenuExperience({ banners = [] }: { banners?: GuestBanner[] }) {
+export function MenuExperience({
+  banners = [],
+  reservationHref = null,
+}: { banners?: GuestBanner[]; reservationHref?: string | null } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -118,7 +121,7 @@ export function MenuExperience({ banners = [] }: { banners?: GuestBanner[] }) {
   if (!menu || menu.menuItems.length === 0) {
     return (
       <div className="menu-screen">
-        <MenuHeader />
+        <MenuHeader reservationHref={reservationHref} />
         <StoreNotice />
         <TableServicePanel />
         <div className="empty-state" role="status">
@@ -136,7 +139,7 @@ export function MenuExperience({ banners = [] }: { banners?: GuestBanner[] }) {
 
   return (
     <div className="menu-screen">
-      <MenuHeader />
+      <MenuHeader reservationHref={reservationHref} />
       <StoreNotice />
       <TableServicePanel />
       <BannerCarousel banners={banners} menu={menu} categoryIds={sectionIds} onOpenDish={openFromBanner} onOpenCategory={openCategory} />

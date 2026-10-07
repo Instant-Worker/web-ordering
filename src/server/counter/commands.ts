@@ -47,6 +47,7 @@ import { recordStockCount, recordStockMovement, updateStockSettings } from "./st
 import { savePrinter, setDishAvailability, setPrintRoutes, updateStoreConfig } from "./store-config";
 import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
+import { markReservation } from "@/server/reservations/counter";
 
 /*
  * Every write on Counter is a command with a device-generated id (ADR-017). Online, the endpoint turns
@@ -262,6 +263,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "table_sessions",
     recordId: (i) => i.tableSessionId,
     run: closeTableSession,
+  }),
+  "reservation.mark": define(object({ reservationId: uuid, outcome: oneOf(["arrived", "no_show"] as const) }), {
+    onlineOnly: true,
+    table: "reservations",
+    recordId: (i) => i.reservationId,
+    run: markReservation,
   }),
   "service_request.resolve": define(object({ requestId: uuid }), {
     onlineOnly: true,
