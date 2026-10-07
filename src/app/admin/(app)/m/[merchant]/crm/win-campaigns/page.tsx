@@ -6,7 +6,7 @@ import { getDb } from "@/server/db/client";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { ensureProgram } from "@/server/crm/program";
-import { listVoucherPrograms } from "@/server/crm/vouchers";
+import { getVoucherProgram, listVoucherPrograms } from "@/server/crm/vouchers";
 import {
   bpToPercentText,
   DRAW_WINDOW_HOURS,
@@ -171,7 +171,8 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
   const crm = crmDb(getDb());
   const [campaigns, vouchers, loyalty, menu, storeNames] = await Promise.all([
     listWinCampaigns(crm, access.merchantId, storeScope),
-    listVoucherPrograms(crm, access.merchantId),
+    // Staff limited to some stores see the voucher programmes valid there, as on the other CRM pages.
+    listVoucherPrograms(crm, access.merchantId, storeScope),
     ensureProgram(crm, access.merchantId),
     loadMenuIndex(getDb(), access.merchantId),
     loadStoreNames(getDb(), access.merchantId),
@@ -180,7 +181,13 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const stores = [...storeNames.entries()];
   const dishName = new Map(menu.dishes.map((d) => [d.id, d.name]));
-  const voucherById = new Map(vouchers.map((v) => [v.id, v]));
+  const voucherById = new Map<string, { id: string; name: string; isActive: boolean; endsAt: Date | null }>(vouchers.map((v) => [v.id, v]));
+  // A campaign listed here runs at the staff member's stores, and its guests there see its prize, so
+  // its own voucher is named even when the programme is set for other stores.
+  const missing = [...new Set(campaigns.flatMap((c) => (c.voucherProgramId && !voucherById.has(c.voucherProgramId) ? [c.voucherProgramId] : [])))];
+  for (const program of await Promise.all(missing.map((id) => getVoucherProgram(crm, access.merchantId, id)))) {
+    if (program) voucherById.set(program.id, program);
+  }
   const now = new Date();
 
   return (
@@ -260,7 +267,14 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
               </summary>
               <div className="crm-details-body">
                 {blocker && <p className="crm-hint">{blocker} Tamu tidak melihat kampanye ini sampai hadiahnya bisa diberikan.</p>}
-                <CampaignForm slug={slug} campaign={c} stores={stores} dishes={menu.dishes} vouchers={vouchers} disabled={!canWrite} />
+                <CampaignForm
+                  slug={slug}
+                  campaign={c}
+                  stores={stores}
+                  dishes={menu.dishes}
+                  vouchers={voucher && !vouchers.some((v) => v.id === voucher.id) ? [...vouchers, voucher] : vouchers}
+                  disabled={!canWrite}
+                />
               </div>
             </details>
           );
