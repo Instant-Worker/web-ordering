@@ -16,7 +16,7 @@ import { getStoreConfig, listPrinters } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
 import { getTableSession, listTables } from "./tables";
 import { businessDate, loadStoreRuntime } from "./context";
-import { brandForDevice, getBrand } from "@/server/brand/read";
+import { brandForDevice, getStoreBrand } from "@/server/brand/read";
 import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
@@ -120,7 +120,7 @@ const routes: { method: string; pattern: string[]; handler: Handler }[] = [];
 const route = (method: string, path: string, handler: Handler) => routes.push({ method, pattern: path.split("/"), handler });
 
 route("GET", "me", async (env, _params, { device, actor }) => {
-  const brand = await getBrand(env.db, device.merchantId);
+  const brand = await getStoreBrand(env.db, device.merchantId, device.storeId);
   return ok({
     device: { id: device.id, code: device.code, name: device.name },
     store: { id: device.storeId, code: device.storeCode, name: device.storeName },

@@ -27,6 +27,33 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface Brands {
+  accent_color: Generated<string>;
+  brand_name: string;
+  created_at: Generated<Timestamp>;
+  display_font: Generated<string>;
+  guest_salutation: string | null;
+  id: Generated<string>;
+  instagram: string | null;
+  logo_key: string | null;
+  logo_url: string | null;
+  maps_url: string | null;
+  mark_key: string | null;
+  mark_url: string | null;
+  merchant_id: string;
+  primary_color: Generated<string>;
+  receipt_header: string | null;
+  receipt_logo_key: string | null;
+  receipt_logo_url: string | null;
+  secondary_color: Generated<string>;
+  tagline: string | null;
+  tiktok: string | null;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  website_url: string | null;
+  whatsapp: string | null;
+}
+
 export interface CashierShifts {
   business_date: Timestamp | null;
   cash_difference: Generated<Int8 | null>;
@@ -892,6 +919,32 @@ export interface MembershipStores {
   store_id: string;
 }
 
+export interface MenuBanners {
+  all_stores: Generated<boolean>;
+  created_at: Generated<Timestamp>;
+  ends_at: Timestamp | null;
+  id: Generated<string>;
+  image_height: number;
+  image_key: string;
+  image_url: string;
+  image_width: number;
+  is_active: Generated<boolean>;
+  link_category_id: string | null;
+  link_dish_id: string | null;
+  link_kind: string | null;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  starts_at: Timestamp;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface MenuBannerStores {
+  banner_id: string;
+  merchant_id: string;
+  store_id: string;
+}
+
 export interface MenuSchedules {
   always_on: Generated<boolean>;
   category_id: string | null;
@@ -1498,6 +1551,7 @@ export interface StoreQueueCounters {
 
 export interface Stores {
   address: string | null;
+  brand_id: string | null;
   code: string;
   cover_key: string | null;
   cover_url: string | null;
@@ -1626,6 +1680,7 @@ export interface WebhookEvents {
 }
 
 export interface DB {
+  brands: Brands;
   cash_movements: CashMovements;
   cashier_shifts: CashierShifts;
   categories: Categories;
@@ -1691,6 +1746,8 @@ export interface DB {
   login_attempts: LoginAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
+  menu_banner_stores: MenuBannerStores;
+  menu_banners: MenuBanners;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
