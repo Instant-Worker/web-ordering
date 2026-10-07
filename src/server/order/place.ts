@@ -32,6 +32,8 @@ import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { checkPickup } from "./preorder";
+import { pickupSlots } from "./schedule";
 
 /*
  * Orders guests place from Servana Order (a table QR, a takeaway link or the plain menu link). The
@@ -65,6 +67,7 @@ export type GuestOrderErrorCode =
   | "invalid_choice"
   | "below_minimum"
   | "price_changed"
+  | "slot_unavailable"
   | "voucher_unavailable"
   | "rate_limited";
 
@@ -88,6 +91,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   invalid_choice: 422,
   below_minimum: 422,
   price_changed: 409,
+  slot_unavailable: 409,
   voucher_unavailable: 409,
   rate_limited: 429,
 };
@@ -138,6 +142,8 @@ export interface GuestOrderInput {
   paymentChannel: PaymentChannel | null;
   /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
   formAnswers: Record<string, string>;
+  /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
+  scheduledFor: Date | null;
 }
 
 export const GUEST_LIMITS = { items: 40, qty: 50, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
@@ -223,6 +229,7 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     voucherCode: optionalVoucherCode(raw.voucherCode),
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
     formAnswers: answerInput(raw.formAnswers),
+    scheduledFor: optionalInstant(raw.scheduledFor),
   };
 }
 
@@ -233,6 +240,15 @@ function answerInput(value: unknown): Record<string, string> {
     if (error instanceof FormRuleError) throw invalid(error.message, "formAnswers");
     throw error;
   }
+}
+
+/** An ISO instant as the quote's slots carry it. Whether it is a slot is decided against the store, later. */
+function optionalInstant(value: unknown): Date | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.length > 40 || !/^\d{4}-\d{2}-\d{2}T/.test(value)) throw invalid("Jam ambil tidak valid.", "scheduledFor");
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) throw invalid("Jam ambil tidak valid.", "scheduledFor");
+  return at;
 }
 
 const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT"];
@@ -404,6 +420,8 @@ export interface PlacedGuestOrder {
   charges: { name: string; amount: number; isInclusive: boolean }[];
   items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
   placedAt: Date;
+  /** The pickup time of a scheduled order, with the store's zone to show it in; null = as soon as ready. */
+  pickup: { at: Date; timeZone: string } | null;
   /** The newest online payment, for an order paid online first; null otherwise. */
   payment: GuestPaymentSession | null;
 }
@@ -413,11 +431,14 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    .innerJoin("stores as s", "s.id", "o.store_id")
     .select([
       "o.id",
       "o.order_no",
       "o.queue_number",
       "o.channel",
+      "o.scheduled_at",
+      "s.timezone",
       "t.code as table_code",
       "o.status",
       "o.payment_status",
@@ -477,6 +498,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
         };
       }),
     placedAt: order.placed_at,
+    pickup: order.scheduled_at ? { at: order.scheduled_at, timeZone: order.timezone } : null,
     payment,
   };
 }
@@ -504,6 +526,8 @@ export interface GuestQuote {
   /** How this order is paid: at the counter, on the table's open bill, or online before the kitchen sees it. */
   payment: "counter" | "bill" | "online";
   minOrderAmount: number;
+  /** Pickup slots when this store takes scheduled takeaway orders (ADR-043); null otherwise. */
+  preorder: { timeZone: string; slots: { at: string; date: string; time: string }[] } | null;
 }
 
 /** The active merchant behind a guest link. */
@@ -553,6 +577,7 @@ async function prepareGuestOrder(
   onVoucherRefused: "quote" | "throw",
   /** An order already saved with this cart, whose own voucher hold must not count against the voucher's limits. */
   savedOrderId: string | null = null,
+  scheduledFor: Date | null = null,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -574,6 +599,18 @@ async function prepareGuestOrder(
   }
   const channel = channels.find((c) => c.channel === cart.channel);
   if (!channel?.isEnabled) throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });
+  // A scheduled pickup is valid only when it is one of the slots computed here, never because the browser sent it.
+  const preorder = cart.channel === "takeaway" && channel.preorder?.enabled ? channel.preorder : null;
+  const slots = preorder ? await pickupSlots(db, storeId, store.timezone, preorder, now) : [];
+  // A pickup time when pre-order is off, or on dine in, is refused; it never falls back to an order for now.
+  const pickup = checkPickup(scheduledFor, preorder, slots);
+  if (!pickup.ok) {
+    throw new GuestOrderError(
+      "slot_unavailable",
+      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak tersedia untuk cara pesan ini.",
+      { scheduledFor: scheduledFor?.toISOString(), reason: pickup.reason },
+    );
+  }
   const timing: PaymentTiming = channel.paymentTiming;
   // Paid online first needs the merchant's own gateway account; without one nothing may reach the kitchen unpaid.
   const online = timing === "pay_per_order";
@@ -634,13 +671,16 @@ async function prepareGuestOrder(
     grandTotal: totals.grandTotal,
     payment: online ? "online" : onBill ? "bill" : "counter",
     minOrderAmount: channel.minOrderAmount,
+    preorder: preorder
+      ? { timeZone: store.timezone, slots: slots.map((slot) => ({ at: slot.at.toISOString(), date: slot.date, time: slot.time })) }
+      : null,
   };
   if (totals.subtotal < channel.minOrderAmount) {
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
   }
   // The order mode's form, else the channel's own (ADR-038).
   const formTemplateId = entry.mode?.formTemplateId ?? channel.formTemplateId;
-  return { catalog, runtime, lines, totals, quote, onBill, online, voucher, formTemplateId };
+  return { catalog, runtime, lines, totals, quote, onBill, online, voucher, schedule: pickup.schedule, formTemplateId };
 }
 
 const FORM_UNAVAILABLE = "Form pesanan toko ini sedang bermasalah, jadi pesanan belum bisa dikirim. Minta bantuan staf.";
@@ -960,8 +1000,10 @@ async function resumeOnlineOrder(
   const order = (await getGuestOrder(db, merchantId, orderId))!;
   if (order.status !== "pending_payment" || (order.payment?.status === "pending" && order.payment.token)) return order;
   // The voucher is priced again for the new payment, not counting the hold this order already has.
+  // The slot saved on the order is checked again before a new payment opens: a pickup time that has
+  // passed (or fell inside the lead time) since is refused rather than charged.
   const member = input.voucherCode ? await guestMember(db, merchantId, options.memberToken, now) : null;
-  const { lines, totals, quote, online } = await prepareGuestOrder(db, merchantId, entry, input, member, now, "throw", orderId);
+  const { lines, totals, quote, online } = await prepareGuestOrder(db, merchantId, entry, input, member, now, "throw", orderId, order.pickup?.at ?? null);
   if (!online) return order;
   if (totals.grandTotal !== order.grandTotal || totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
@@ -1014,7 +1056,7 @@ export async function placeGuestOrder(
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
   const member = await guestMember(db, merchant.id, options.memberToken, now);
-  const { catalog, runtime, lines, totals, quote, onBill, online, voucher, formTemplateId } = await prepareGuestOrder(db, merchant.id, entry, input, member, now, "throw");
+  const { catalog, runtime, lines, totals, quote, onBill, online, voucher, schedule, formTemplateId } = await prepareGuestOrder(db, merchant.id, entry, input, member, now, "throw", null, input.scheduledFor);
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   if (totals.grandTotal !== input.expectedGrandTotal) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
@@ -1082,6 +1124,9 @@ export async function placeGuestOrder(
           payment_status: paymentStatus,
           idempotency_key: input.idempotencyKey,
           placed_at: now,
+          // Business date stays the day it was placed (ADR-043); the kitchen and POS wait until the release time.
+          scheduled_at: schedule?.at ?? null,
+          kitchen_release_at: schedule?.releaseAt ?? null,
         })
         .execute();
       await trx

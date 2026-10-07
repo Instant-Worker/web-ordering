@@ -21,6 +21,7 @@ import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
 import { counterActor, deviceProps } from "@/server/telemetry/counter";
+import { takeawayPickupSlots } from "@/server/order/schedule";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
@@ -158,7 +159,8 @@ route("POST", "sync/push", async (env, _params, { device, actor }) => {
 route("GET", "sync/rejects", async (env, _params, { device }) => ok(await listOpenRejects(env.db, device)));
 
 route("GET", "orders", async (env, _params, { device }) => {
-  const scope = env.url.searchParams.get("scope") === "today" ? "today" : "open";
+  const asked = env.url.searchParams.get("scope");
+  const scope = asked === "today" || asked === "scheduled" ? asked : "open";
   const day = env.url.searchParams.get("date");
   return ok(await listOrders({ db: env.db, device, now: env.now }, { scope, businessDate: day ? parse(date, day) : undefined }));
 });
@@ -207,6 +209,8 @@ route("POST", "print-jobs/:id/resolve", command("print.resolve", (body, [id]) =>
 
 route("GET", "store-config", async (env, _params, { device }) => ok(await getStoreConfig({ db: env.db, device })));
 route("PATCH", "store-config", command("store.update"));
+// Scheduled takeaway (ADR-043): the slots a cashier may give as `scheduledFor` on order.create.
+route("GET", "pickup-slots", async (env, _params, { device }) => ok(await takeawayPickupSlots(env.db, device.storeId, env.now)));
 route("POST", "dishes/:id/availability", command("dish.availability", (body, [id]) => ({ ...body, dishId: id })));
 route("GET", "printers", async (env, _params, { device }) => ok(await listPrinters({ db: env.db, device })));
 route("PUT", "printers/:id", command("printer.save", (body, [id]) => ({ ...body, id })));

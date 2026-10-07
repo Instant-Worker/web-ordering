@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { formatIdr } from "@/lib/ordering/cart";
 import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
+import { formatPickup } from "@/lib/ordering/pickup";
 import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
@@ -115,6 +116,7 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         <section className="success-card" aria-label={copy.yourItems}>
           <div><span>{copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
           {deadline ? <div><span>{copy.orderStatusLabel}</span><strong>{copy.payBefore(deadline)}</strong></div> : null}
+          {order.pickup ? <div><span>{copy.pickup.label}</span><strong>{formatPickup(order.pickup.at, order.pickup.timeZone, locale)}</strong></div> : null}
         </section>
         {pageFailed ? <p className="checkout-alert" role="alert">{copy.paymentPageFailed}</p> : null}
         {payment?.token && tenant.onlinePayment ? (

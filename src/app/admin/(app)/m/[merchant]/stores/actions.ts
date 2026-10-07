@@ -31,13 +31,22 @@ import {
 } from "@/server/stores/config";
 import { localClock, type HoursRange } from "@/server/stores/hours";
 import { deleteFormTemplate, deleteOrderMode, saveFormTemplate, saveOrderMode } from "@/server/stores/forms";
+import { parsePreorderForm } from "@/server/order/preorder";
 import { StoreError, parseTableInput, updateTable } from "@/server/stores/tables";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { StudioAction } from "@/lib/telemetry/events";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
-class InputError extends Error {}
+class InputError extends Error {
+  /** The form field the message is about, so the form shows it there. */
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
 
 function storeId(formData: FormData): string {
   const value = field(formData, "storeId");
@@ -76,7 +85,7 @@ async function run(
   } catch (error) {
     if (error instanceof InputError || error instanceof StoreConfigError || error instanceof StoreError || error instanceof MenuPushError || error instanceof StoreCopyError) {
       trackStaffActionRejected(action, context, error instanceof InputError ? "input" : "rule");
-      return { error: error.message };
+      return error instanceof InputError && error.field ? { error: error.message, field: error.field } : { error: error.message };
     }
     if (error instanceof StoreAccessError) {
       trackStaffActionRejected(action, context, "input");
@@ -116,6 +125,14 @@ export async function updateStoreAction(slug: string, _prev: ActionState, formDa
 
 // ---------------------------------------------------------------- channels
 
+/** The pre-order fields, each checked against its own range; a refusal is shown on its field. */
+function readPreorder(formData: FormData) {
+  const parsed = parsePreorderForm((name) => (formData.get(name) === null ? null : field(formData, name)));
+  // The slot radios have no field message of their own; a bad slot shows at the top of the form.
+  if (!parsed.ok) throw new InputError(parsed.message, parsed.field === "preorderSlot" ? undefined : parsed.field);
+  return parsed.settings;
+}
+
 export async function saveChannelAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("channel_saved", slug, "store.write", async (actor) => {
     const channel = field(formData, "channel") as OwnChannel;
@@ -129,6 +146,7 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
       dineInMode: channel === "dine_in" ? (field(formData, "dineInMode") as DineInMode) : null,
       minOrderAmount: Number(minText),
       formTemplateId: optionalId(formData, "formTemplateId", "Form tidak ditemukan. Muat ulang halaman."),
+      preorder: channel === "takeaway" ? readPreorder(formData) : null,
     });
   });
 }
