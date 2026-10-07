@@ -214,6 +214,9 @@ export interface PlacedOrder {
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
+  /** Discounts on the order, such as a member's voucher (ADR-035). Older answers may omit them. */
+  discountTotal?: number;
+  discounts?: { name: string; code: string | null; amount: number }[];
   charges: { name: string; amount: number; isInclusive: boolean }[];
   items: { name: string; qty: number; lineTotal: number; options: string[]; note: string | null }[];
   placedAt: string;
@@ -234,9 +237,24 @@ export interface OrderPayment {
 /** The server's price for the cart, shown at checkout before the order is sent. */
 export interface OrderQuote {
   subtotal: number;
+  /** The member's voucher, priced by the server; null without one. */
+  discount?: { code: string; name: string; amount: number } | null;
+  /** Why the voucher asked for does not apply; the quote is then without it. */
+  voucherError?: { code: string; message: string } | null;
   charges: { name: string; amount: number; isInclusive: boolean }[];
   roundingAmount: number;
   grandTotal: number;
   payment: "counter" | "bill" | "online";
   minOrderAmount: number;
+}
+
+/**
+ * A promo banner running at the guest's store now (ADR-039). The server sends only banners inside
+ * their schedule; the link is a dish or category id from the same menu, or null.
+ */
+export interface GuestBanner {
+  id: string;
+  name: string;
+  imageUrl: string;
+  link: { kind: "dish" | "category"; id: string } | null;
 }

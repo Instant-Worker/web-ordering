@@ -444,8 +444,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     try {
       const stores = await listGuestStores(db, merchantId);
       expect(stores).toEqual([
-        { code: "B2", name: "Senja Kemang", address: null, lat: null, lng: null, coverUrl: null, state: "menu" },
-        { code: "A1", name: "Senja Tebet", address: "Jl. Tebet Raya 1", lat: -6.226, lng: 106.853, coverUrl: null, state: expect.stringMatching(/^(order|closed)$/) },
+        { code: "B2", name: "Senja Kemang", address: null, lat: null, lng: null, coverUrl: null, brandId: null, state: "menu" },
+        { code: "A1", name: "Senja Tebet", address: "Jl. Tebet Raya 1", lat: -6.226, lng: 106.853, coverUrl: null, brandId: null, state: expect.stringMatching(/^(order|closed)$/) },
       ]);
     } finally {
       await db.updateTable("stores").set({ address: null, lat: null, lng: null }).where("id", "=", storeId).execute();
@@ -498,6 +498,25 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(takeaway!.tenant.paymentChannels).toEqual(["VIRTUAL_ACCOUNT", "QRIS"]);
     } finally {
       await db.deleteFrom("store_payment_methods").where("store_id", "=", storeId).execute();
+    }
+  });
+
+  it("shows payment methods in the order Studio set for the channel (#122)", async () => {
+    const page = (channel: "takeaway" | "dine_in") =>
+      channel === "takeaway"
+        ? loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" })
+        : loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const before = { takeaway: (await page("takeaway"))!.tenant.paymentChannels, dineIn: (await page("dine_in"))!.tenant.paymentChannels };
+    expect(before.takeaway.indexOf("QRIS")).toBeLessThan(before.takeaway.indexOf("VIRTUAL_ACCOUNT"));
+    await db.updateTable("store_channels").set({ payment_method_order: ["va_bni", "qris"] }).where("store_id", "=", storeId).where("channel", "=", "takeaway").execute();
+    try {
+      const after = (await page("takeaway"))!.tenant.paymentChannels;
+      expect(after.slice(0, 2)).toEqual(["VIRTUAL_ACCOUNT", "QRIS"]);
+      expect([...after].sort()).toEqual([...before.takeaway].sort());
+      // The other channel keeps its own order.
+      expect((await page("dine_in"))!.tenant.paymentChannels).toEqual(before.dineIn);
+    } finally {
+      await db.updateTable("store_channels").set({ payment_method_order: null }).where("store_id", "=", storeId).execute();
     }
   });
 

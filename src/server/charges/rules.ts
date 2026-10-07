@@ -57,7 +57,8 @@ export interface ChargeInput {
 
 const RATE = /^(\d{1,3})(?:[.,](\d{1,3}))?$/;
 
-function canonicalRate(value: string): string {
+/** A percent as text without trailing zeros: "7.500" reads "7.5", "10.000" reads "10". */
+export function canonicalRate(value: string): string {
   const [whole, fraction = ""] = value.split(".");
   const trimmed = fraction.replace(/0+$/, "");
   return trimmed ? `${Number(whole)}.${trimmed}` : String(Number(whole));
@@ -321,7 +322,7 @@ export async function saveStoreChargeOverride(
 }
 
 // charge_rules_uq is an expression index; ON CONFLICT has to name its exact expression list.
-const sqlConflictTarget = sql`merchant_id, code, coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid)`;
+export const sqlConflictTarget = sql`merchant_id, code, coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid)`;
 
 // ---------------------------------------------------------------- rounding of the total
 

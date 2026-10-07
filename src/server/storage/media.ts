@@ -1,7 +1,7 @@
 /**
  * Keys Servana writes, all under `merchants/<id>/`: dish photos (`dishes/<dish>/<uuid>.webp`, plus
- * `<uuid>.still.webp` for the still frame of an animated photo), brand images (`brand/<uuid>.<ext>`)
- * and store covers (`stores/<store>/<uuid>.<ext>`). Segments are plain `[A-Za-z0-9_-]` at any depth;
+ * `<uuid>.still.webp` for the still frame of an animated photo), brand images (`brand/<uuid>.<ext>`),
+ * store covers (`stores/<store>/<uuid>.<ext>`) and promo banners (`banners/<uuid>.webp`). Segments are plain `[A-Za-z0-9_-]` at any depth;
  * the only dot allowed before the extension is the `.still` suffix, so no segment can be `.` or `..`.
  * Extensions are matched in lowercase because every writer produces them in lowercase.
  */
