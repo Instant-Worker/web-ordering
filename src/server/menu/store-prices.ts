@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { queueAvailabilityNotices } from "@/server/counter/printing";
 import { MenuError, type Actor } from "./service";
 
 /** One store and channel where a dish can be sold. No saved row means base price and available. */
@@ -90,7 +91,7 @@ export async function saveDishStorePrices(
   await db.transaction().execute(async (trx) => {
     const dish = await trx
       .selectFrom("dishes")
-      .select("id")
+      .select(["id", "name"])
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", dishId)
       .where("deleted_at", "is", null)
@@ -101,6 +102,7 @@ export async function saveDishStorePrices(
     // Only the stores this staff member may manage are loaded, so a row for any other store is refused below.
     const current = await getDishStorePrices(trx, actor.merchantId, dishId, actor.membershipId);
     const byKey = new Map(current.map((row) => [`${row.storeId}:${row.channel}`, row]));
+    const availability = new Map<string, { channel: string; isAvailable: boolean }[]>();
 
     for (const row of input) {
       const before = byKey.get(`${row.storeId}:${row.channel}`);
@@ -112,6 +114,9 @@ export async function saveDishStorePrices(
       if (priceChanged && !canChangePrice) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
       if (availabilityChanged && !canChangeAvailability) {
         throw new MenuError("Akun Anda tidak punya izin mengubah ketersediaan.");
+      }
+      if (availabilityChanged) {
+        availability.set(row.storeId, [...(availability.get(row.storeId) ?? []), { channel: row.channel, isAvailable: row.isAvailable }]);
       }
 
       if (row.price === null && row.isAvailable) {
@@ -149,6 +154,21 @@ export async function saveDishStorePrices(
           new_value: JSON.stringify({ price: row.price, isAvailable: row.isAvailable }),
         })
         .execute();
+    }
+    // Counter prints a notice at each store whose availability changed, when the store asks for it (#122).
+    const at = new Date();
+    for (const [storeId, changes] of availability) {
+      await queueAvailabilityNotices(trx, {
+        merchantId: actor.merchantId,
+        storeId,
+        dishName: dish.name,
+        changes,
+        storeChannels: current.filter((r) => r.storeId === storeId).map((r) => r.channel),
+        membershipId: actor.membershipId,
+        deviceId: null,
+        via: "studio",
+        at,
+      });
     }
   });
 }

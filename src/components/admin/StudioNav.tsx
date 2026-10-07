@@ -11,6 +11,7 @@ import {
   CalendarX,
   ChartColumn,
   ClipboardList,
+  GalleryHorizontal,
   LayoutGrid,
   Palette,
   Percent,
@@ -30,6 +31,7 @@ import {
 const ICONS = {
   setup: Rocket,
   menu: UtensilsCrossed,
+  banners: GalleryHorizontal,
   stock: Boxes,
   stores: Store,
   closures: CalendarX,

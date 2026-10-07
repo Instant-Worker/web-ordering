@@ -1,3 +1,4 @@
+import { formatRupiah } from "@/lib/printing/layout";
 import { computeOrderTotals, percentOf, type OrderTotals } from "@/server/pricing/order-pricing";
 import type { Channel, Snapshot, SnapshotDish, SnapshotGroup } from "./types";
 
@@ -20,6 +21,8 @@ export interface CartLine {
   qty: number;
   note: string;
   picks: OptionPick[];
+  /** The price the cashier typed for one unit of an open-price dish. */
+  price?: number;
 }
 
 export interface MenuIndex {
@@ -43,11 +46,26 @@ export function canSell(dish: SnapshotDish, channel: Channel): boolean {
   return !dish.soldOut && Boolean(dish.available[channel]) && dishPriceFor(dish, channel) !== null;
 }
 
-/** Price of one unit of a line: the dish plus its options, each option counted per unit of its parent. */
-export function unitPrice(index: MenuIndex, dishId: string, picks: readonly OptionPick[], channel: Channel): number {
+/** Price of one unit of a line: the dish (or the price typed for an open-price dish) plus its options, each option counted per unit of its parent. */
+export function unitPrice(index: MenuIndex, dishId: string, picks: readonly OptionPick[], channel: Channel, typed?: number): number {
+  return basePrice(index, dishId, channel, typed) + picksPrice(index, picks, channel);
+}
+
+function basePrice(index: MenuIndex, dishId: string, channel: Channel, typed: number | undefined): number {
   const dish = index.dishes.get(dishId);
-  const base = dish ? (dishPriceFor(dish, channel) ?? 0) : 0;
-  return base + picksPrice(index, picks, channel);
+  if (!dish) return 0;
+  return dish.openPrice ? (typed ?? 0) : (dishPriceFor(dish, channel) ?? 0);
+}
+
+/** What is wrong with the price typed for an open-price dish, the way the server checks it; null when it is fine. */
+export function openPriceProblem(dish: SnapshotDish, typed: number | null): string | null {
+  if (!dish.openPrice) return null;
+  if (typed === null) return `Isi harga ${dish.name}.`;
+  const { min, max } = dish.openPrice;
+  if (!Number.isSafeInteger(typed) || typed < min || typed > max) {
+    return `Harga ${dish.name} antara Rp ${formatRupiah(min)} dan Rp ${formatRupiah(max)}.`;
+  }
+  return null;
 }
 
 function picksPrice(index: MenuIndex, picks: readonly OptionPick[], channel: Channel): number {
@@ -61,7 +79,7 @@ function picksPrice(index: MenuIndex, picks: readonly OptionPick[], channel: Cha
 }
 
 export function lineTotal(index: MenuIndex, line: CartLine, channel: Channel): number {
-  return line.qty * unitPrice(index, line.dishId, line.picks, channel);
+  return line.qty * unitPrice(index, line.dishId, line.picks, channel, line.price);
 }
 
 export interface PickProblem {
@@ -104,9 +122,12 @@ export function defaultPicks(index: MenuIndex, dishId: string): OptionPick[] {
   );
 }
 
-/** Two lines with the same dish, picks and note are one line with a bigger quantity. */
-export function sameLine(a: Pick<CartLine, "dishId" | "picks" | "note">, b: Pick<CartLine, "dishId" | "picks" | "note">): boolean {
-  return a.dishId === b.dishId && a.note.trim() === b.note.trim() && picksKey(a.picks) === picksKey(b.picks);
+/** Two lines with the same dish, picks, note and typed price are one line with a bigger quantity. */
+export function sameLine(
+  a: Pick<CartLine, "dishId" | "picks" | "note" | "price">,
+  b: Pick<CartLine, "dishId" | "picks" | "note" | "price">,
+): boolean {
+  return a.dishId === b.dishId && a.note.trim() === b.note.trim() && a.price === b.price && picksKey(a.picks) === picksKey(b.picks);
 }
 
 function picksKey(picks: readonly OptionPick[]): string {
@@ -147,16 +168,16 @@ export function cartTotals(
   channel: Channel,
   discount: CartDiscount | null,
 ): OrderTotals {
-  const priced = lines.flatMap((line) => pricedLines(index, line.dishId, line.qty, line.picks, channel));
+  const priced = lines.flatMap((line) => pricedLines(index, line.dishId, line.qty, line.picks, channel, line.price));
   const subtotal = priced.reduce((sum, l) => sum + l.lineTotal, 0);
   const pricing = snapshot.pricing[channel] ?? { rules: [], rounding: "none" as const };
   return computeOrderTotals({ lines: priced, discount: discountValue(discount, subtotal), rules: pricing.rules, rounding: pricing.rounding });
 }
 
 /** Every priced row the server stores, with its tax category, so exempt categories are honoured. */
-function pricedLines(index: MenuIndex, dishId: string, qty: number, picks: readonly OptionPick[], channel: Channel) {
+function pricedLines(index: MenuIndex, dishId: string, qty: number, picks: readonly OptionPick[], channel: Channel, typed?: number) {
   const dish = index.dishes.get(dishId);
-  const rows = [{ lineTotal: qty * (dish ? (dishPriceFor(dish, channel) ?? 0) : 0), taxCategoryId: dish?.taxCategoryId ?? null }];
+  const rows = [{ lineTotal: qty * basePrice(index, dishId, channel, typed), taxCategoryId: dish?.taxCategoryId ?? null }];
   for (const pick of picks) {
     const entry = index.options.get(pick.optionId);
     if (!entry) continue;
@@ -183,6 +204,7 @@ export function orderItems(lines: readonly CartLine[], newId: () => string) {
     id: newId(),
     dishId: line.dishId,
     qty: line.qty,
+    ...(line.price !== undefined ? { unitPrice: line.price } : {}),
     ...(line.note.trim() ? { note: line.note.trim() } : {}),
     ...(line.picks.length ? { options: options(line.picks) } : {}),
   }));

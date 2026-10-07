@@ -254,3 +254,14 @@ export interface OrderQuote {
   payment: "counter" | "bill" | "online";
   minOrderAmount: number;
 }
+
+/**
+ * A promo banner running at the guest's store now (ADR-039). The server sends only banners inside
+ * their schedule; the link is a dish or category id from the same menu, or null.
+ */
+export interface GuestBanner {
+  id: string;
+  name: string;
+  imageUrl: string;
+  link: { kind: "dish" | "category"; id: string } | null;
+}

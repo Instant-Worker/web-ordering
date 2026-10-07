@@ -17,6 +17,7 @@ import {
   type StoreMethod,
 } from "@/server/payments/methods";
 import { StoreAccessError } from "@/server/stores/access";
+import { METHOD_ORDER_MAX, PaymentOrderError, saveChannelMethodOrder } from "@/server/stores/payment-order";
 import { OWN_CHANNELS, type OwnChannel } from "@/server/stores/config";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { StudioAction } from "@/lib/telemetry/events";
@@ -38,7 +39,7 @@ async function run(action: StudioAction, slug: string, change: (actor: GatewayAc
     const actor: GatewayActor = { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions };
     await change(actor);
   } catch (error) {
-    if (error instanceof PaymentConfigError) {
+    if (error instanceof PaymentConfigError || error instanceof PaymentOrderError) {
       trackStaffActionRejected(action, context, "rule");
       return { error: error.message };
     }
@@ -111,6 +112,31 @@ export async function saveStoreMethodsAction(slug: string, _prev: ActionState, f
     const storeId = field(formData, "storeId");
     if (!isUuid(storeId)) throw new PaymentConfigError("Toko tidak ditemukan.");
     return saveStoreMethods(getDb(), actor, storeId, readStoreMethods(field(formData, "methods")));
+  });
+}
+
+/** Reads the order editor's JSON: null for the default order, or method codes in order. */
+function readMethodOrder(raw: string): string[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new PaymentOrderError("Urutan metode tidak terbaca. Muat ulang halaman.");
+  }
+  if (parsed === null) return null;
+  if (!Array.isArray(parsed) || parsed.length > METHOD_ORDER_MAX || !parsed.every((code) => typeof code === "string" && code.length <= 40)) {
+    throw new PaymentOrderError("Urutan metode tidak terbaca. Muat ulang halaman.");
+  }
+  return parsed;
+}
+
+/** The order Servana Order shows payment methods in, for one channel of one store. */
+export async function saveMethodOrderAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_payment_order_saved", slug, (actor) => {
+    const storeId = field(formData, "storeId");
+    if (!isUuid(storeId)) throw new PaymentOrderError("Toko tidak ditemukan.");
+    const order = formData.get("reset") === "1" ? null : readMethodOrder(field(formData, "order"));
+    return saveChannelMethodOrder(getDb(), actor, storeId, field(formData, "channel"), order);
   });
 }
 
