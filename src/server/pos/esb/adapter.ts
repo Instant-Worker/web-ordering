@@ -54,19 +54,31 @@ const statusMap: Record<string, PosOrderStatus> = {
 };
 
 /**
- * The order note sent to ESB: the guest's note, then each discount by name and amount (summed per
- * promotion, in the order given), so the cashier sees why the order costs less than its menu prices.
+ * The order note as ESB gets it: the order mode and the guest's form answers first, then the guest's
+ * own note, then each discount by name and amount (summed per promotion, in the order given), so the
+ * cashier sees why the order costs less than its menu prices. ASSUMPTION: ESB's OMS order has no field
+ * for a custom mode or its form (ESB's own "Custom Mode" and "Form Template" live in ESB's web ordering,
+ * not in a documented OMS field), so they are folded into the note the cashier and kitchen already read.
+ * Move them to their own fields once the OMS documentation names some. The note's length limit is
+ * unknown too, so nothing is cut here. A job queued before forms or promotions existed lacks those keys.
  */
-export function esbOrderNote(order: Pick<PosOrderSubmission, "note" | "discounts">): string | null {
+export function esbOrderNote(
+  order: Pick<PosOrderSubmission, "note"> & Partial<Pick<PosOrderSubmission, "orderMode" | "formAnswers" | "discounts">>,
+): string | null {
   const byPromotion = new Map<string, { name: string; amount: number }>();
-  for (const d of order.discounts) {
+  for (const d of order.discounts ?? []) {
     const key = d.promotionId ?? `manual:${d.name}`;
     const entry = byPromotion.get(key) ?? { name: d.name, amount: 0 };
     entry.amount += d.amount;
     byPromotion.set(key, entry);
   }
   const discounts = [...byPromotion.values()].map((d) => `${d.name} -Rp${d.amount.toLocaleString("id-ID")}`).join(", ");
-  const parts = [order.note, discounts ? `Diskon: ${discounts}` : null].filter((part): part is string => Boolean(part));
+  const parts = [
+    order.orderMode,
+    ...(order.formAnswers ?? []).map((answer) => `${answer.label}: ${answer.value}`),
+    order.note,
+    discounts ? `Diskon: ${discounts}` : null,
+  ].filter((part): part is string => Boolean(part?.trim()));
   return parts.length ? parts.join(" | ") : null;
 }
 

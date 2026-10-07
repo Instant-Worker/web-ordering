@@ -2968,6 +2968,95 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   }
 }
 
+/* Order forms (ADR-038): the merchant's questions at checkout, such as a room and bed number. */
+.order-form__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.order-form__label .status-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.order-form__choices {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 9px;
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.order-form__choices legend {
+  padding: 0;
+  margin-bottom: 9px;
+}
+
+.order-form__choices:focus-visible {
+  outline: 2px solid var(--tenant-primary);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.order-form__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.order-form__option {
+  position: relative;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: white;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.order-form__option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.order-form__option:has(input:checked) {
+  border-color: var(--tenant-primary);
+  background: var(--tenant-primary);
+  color: white;
+}
+
+.order-form__option:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tenant-primary) 30%, transparent);
+}
+
+.order-form__choices[aria-invalid="true"] .order-form__option {
+  border-color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-form__option {
+    transition: none;
+  }
+}
+
 /* Dish labels (#121). Colours come from the fixed palette in src/lib/menu/tag-palette.ts, set inline. */
 .menu-tag {
   display: inline-flex;

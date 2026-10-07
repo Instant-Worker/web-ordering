@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
+import { readFormAnswers } from "@/lib/ordering/forms";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { enqueueOrderPush } from "@/server/pos/jobs";
@@ -905,6 +906,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
       sql<string>`o.business_date::text`.as("business_date"),
       "o.customer_name",
       "o.notes",
+      "o.order_mode_name",
+      "o.form_answers",
       "o.guest_count",
       "o.subtotal",
       "o.discount_total",
@@ -982,6 +985,9 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
     businessDate: order.business_date,
     customerName: order.customer_name,
     notes: order.notes,
+    /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
+    modeName: order.order_mode_name,
+    formAnswers: readFormAnswers(order.form_answers).map(({ label, value }) => ({ label, value })),
     guestCount: order.guest_count,
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discount_total),
@@ -1051,6 +1057,7 @@ export async function listOrders(
       "t.code as table_code",
       "o.table_session_id",
       "o.customer_name",
+      "o.order_mode_name",
       "o.grand_total",
       "o.placed_at",
       "o.scheduled_at",
@@ -1089,6 +1096,7 @@ function orderRow(row: {
   table_code: string | null;
   table_session_id: string | null;
   customer_name: string | null;
+  order_mode_name: string | null;
   grand_total: string | number | bigint;
   placed_at: Date;
   scheduled_at: Date | null;
@@ -1104,6 +1112,7 @@ function orderRow(row: {
     tableCode: row.table_code,
     tableSessionId: row.table_session_id,
     customerName: row.customer_name,
+    modeName: row.order_mode_name,
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
     scheduledAt: row.scheduled_at,

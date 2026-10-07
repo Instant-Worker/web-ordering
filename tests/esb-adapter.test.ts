@@ -12,6 +12,8 @@ const order: PosOrderSubmission = {
   tableCode: "T05",
   customerName: "Rina",
   note: null,
+  orderMode: null,
+  formAnswers: [],
   lines: [
     {
       ref: "i1",
@@ -128,6 +130,41 @@ describe("ESB adapter (fixture transport)", () => {
     await expect(adapter.getOrderStatus(posOrderId)).resolves.toBe("ready");
     transport.setStatus(posOrderId, "SOMETHING_NEW");
     await expect(adapter.getOrderStatus(posOrderId)).resolves.toBe("unknown");
+  });
+
+  it("folds the order mode and the guest's form answers into the note, before the guest's own note", () => {
+    const roomService = {
+      ...order,
+      channel: "takeaway",
+      tableCode: null,
+      orderMode: "Room Service",
+      formAnswers: [
+        { label: "Nomor kamar", value: "1205" },
+        { label: "Nomor bed", value: "B" },
+      ],
+      note: "Tanpa sedotan",
+    };
+    expect(toEsbOrder(roomService)).toMatchObject({
+      visitPurpose: "takeaway",
+      notes: "Room Service | Nomor kamar: 1205 | Nomor bed: B | Tanpa sedotan",
+    });
+    expect(esbOrderNote({ orderMode: null, formAnswers: [{ label: "Nomor kamar", value: "7" }], note: null })).toBe("Nomor kamar: 7");
+    // An order without a mode or form sends its note as it was.
+    expect(toEsbOrder(order).notes).toBeNull();
+    expect(esbOrderNote({ orderMode: null, formAnswers: [], note: "Pedas" })).toBe("Pedas");
+    // A submission built before order forms existed (an older queued job) has no answers at all.
+    const older = { orderMode: null, note: "Pedas" } as unknown as Parameters<typeof esbOrderNote>[0];
+    expect(esbOrderNote(older)).toBe("Pedas");
+    expect(esbOrderNote({ ...older, note: null })).toBeNull();
+    // Mode and answers first, then the guest's note, then the discounts.
+    expect(
+      esbOrderNote({
+        orderMode: "Room Service",
+        formAnswers: [{ label: "Nomor kamar", value: "1205" }],
+        note: "Tanpa sedotan",
+        discounts: [{ promotionId: null, name: "Diskon kasir", amount: 2_000, lineRef: null }],
+      } as Parameters<typeof esbOrderNote>[0]),
+    ).toBe("Room Service | Nomor kamar: 1205 | Tanpa sedotan | Diskon: Diskon kasir -Rp2.000");
   });
 
   it("reports one level of customization", () => {
