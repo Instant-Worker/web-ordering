@@ -85,6 +85,10 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.order_sent` | `order_id`, `payment_status`, `item_count`, `total_rupiah` | The server accepted an order paid at the cashier or on a table's open bill. |
 | `order.order_failed` | `error_code` | The server refused the order (`closed`, `unavailable`, `price_changed`…) or could not be reached (`network`). |
 | `order.success_viewed` | `channel`, `total_rupiah`, `payment_status` | The confirmation page shows. `channel` is set for the demo payment, `payment_status` for a saved order. |
+| `order.loyalty_opened` | `signed_in` | The points sheet opens. |
+| `order.loyalty_signed_in` | `verified` | A guest signs in with their number, with a WhatsApp code (`verified: true`) or without one where the programme does not ask for it. The number and the code are never sent. |
+| `order.voucher_chosen` | `source` (`wallet`, `typed`) | A voucher is picked from the points sheet or typed at checkout. The code is never sent. |
+| `order.reward_redeemed` | `points_spent` | A guest trades points for a reward voucher. |
 
 Page views (`$pageview`, `$pageleave`) and, when autocapture is on in the PostHog project, masked clicks (`$autocapture`) are sent by PostHog itself.
 
@@ -125,7 +129,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.<action>` | `merchant_id`, `role` | A Studio form saved (list below). |
 | `studio.action_denied` | `merchant_id`, `role`, `action` | The staff member lacks the permission. |
 | `studio.action_rejected` | `merchant_id`, `role`, `action`, `reason` (`input`, `rule`, `storage`) | Invalid input, a business rule, or photo storage failed. The message shown to staff is not sent. |
-| `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
+| `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`, `draft_message`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
 | `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | An AI-read menu was saved. |
 | `studio.platform_action` | `action` (a `platform_audit_log` action, such as `merchant_created`) | A platform admin changed something in the platform console. |
@@ -147,7 +151,7 @@ Studio form actions, each sent as `studio.<action>`:
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
-- stores, channels, tables: `tables_added`, `table_qr_rotated`
+- stores, channels, tables: `tables_added`, `table_qr_rotated`, `store_setup_copied`
 - POS: `pos_menu_push_requested`
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
@@ -181,7 +185,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `nightly_merchants`, `failed_steps` | Each minute's tick finished. |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `status_checked`, `status_updated`, `nightly_merchants`, `failed_steps` | Each minute's tick finished. `waiting` counts messages kept queued until staff finish their set-up (a WhatsApp template without a Qontak template id); `status_checked` and `status_updated` count delivery statuses asked of the provider and changed. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 
 A failed maintenance step and a failed order relay also go to Sentry, tagged with the `step` or `job`.
@@ -262,7 +266,7 @@ Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when
 
 | Flag | Default | Effect |
 | --- | --- | --- |
-| `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions) and refuses their calls. Still needs `ANTHROPIC_API_KEY`. |
+| `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions, CRM message drafts) and refuses their calls. Still needs `ANTHROPIC_API_KEY` (outside production, CRM message drafts use a fake without it). |
 | `crm-background-jobs` | on | Off pauses the CRM minute tick for every merchant; queued work resumes when it is back on. Evaluated as `system:crm`. |
 | `payments-background-jobs` | on | Off pauses the online payment expiry sweep (`POST /api/internal/payments/tick`) for every merchant; overdue payments are swept when it is back on. Evaluated as `system:payments`. |
 | `pos-background-jobs` | on | Off pauses the POS minute tick (order and menu pushes) for every merchant; queued pushes resume when it is back on. Payment is never affected. Evaluated as `system:pos`. |

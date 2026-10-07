@@ -604,6 +604,18 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(discounted.discounts[0]).toMatchObject({ name: "Diskon 10%", amount: 10_500, reason: "Pelanggan tetap" });
     const row = await db.selectFrom("order_discounts").select("applied_by").where("order_id", "=", round1).executeTakeFirstOrThrow();
     expect(row.applied_by).toBe(user.budi.membershipId);
+
+    // A member's voucher from Servana Order is spent in CRM for this order (ADR-035), so the cashier
+    // cannot take its discount off; cancelling the order gives the voucher back instead.
+    const voucherDiscount = randomUUID();
+    await db
+      .insertInto("order_discounts")
+      .values({ id: voucherDiscount, order_id: round1, name: "Voucher uji", code: "UJI-1234", amount: 1, reason: "Voucher member", crm_voucher_redemption_id: randomUUID() })
+      .execute();
+    const refused = await call("DELETE", `orders/${round1}/discounts/${voucherDiscount}`, { session: budi });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({ code: "invalid_state" });
+    await db.deleteFrom("order_discounts").where("id", "=", voucherDiscount).execute();
   });
 
   it("voids an item with a reason, reprices the order and tells the kitchen", async () => {

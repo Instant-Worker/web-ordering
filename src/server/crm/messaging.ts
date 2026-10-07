@@ -4,15 +4,17 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { refreshSegment } from "./segments";
+import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
 /**
  * WhatsApp and email for CRM: templates, one-off campaigns to a segment, and automations that fire
  * on a customer's own events. CRM decides who gets what and records it in crm_messages; a
- * MessageSender delivers it. No real provider is wired yet, so without one messages stay queued.
+ * MessageSender delivers it (./sender, adapters in ./providers). A channel with no sender keeps its
+ * messages queued.
  */
 
-export type MessageChannel = "whatsapp" | "email";
+export type { MessageChannel } from "./sender";
 export type MessagePurpose = "transactional" | "marketing";
 export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
 
@@ -54,47 +56,9 @@ export function localDate(now: Date): { year: number; month: number; day: number
 
 // ---------------------------------------------------------------- Sender
 
-export interface OutgoingMessage {
-  id: string;
-  channel: MessageChannel;
-  to: string;
-  subject: string | null;
-  body: string;
-  providerTemplateName: string | null;
-}
-
-export interface SendResult {
-  providerMessageId: string;
-  /** Provider charge in rupiah, when the provider reports it. */
-  cost?: number;
-}
-
-/** The only door to WhatsApp and email providers. A real adapter implements this; CRM never calls a provider itself. */
-export interface MessageSender {
-  send(message: OutgoingMessage): Promise<SendResult>;
-}
-
-/** Records messages in memory. Used in tests and in development with CRM_MESSAGE_SENDER=fake. */
-export class FakeMessageSender implements MessageSender {
-  readonly sent: OutgoingMessage[] = [];
-  failNext = 0;
-  async send(message: OutgoingMessage): Promise<SendResult> {
-    if (this.failNext > 0) {
-      this.failNext--;
-      throw new Error("Fake provider refused the message");
-    }
-    this.sent.push(message);
-    return { providerMessageId: `fake-${message.id}`, cost: message.channel === "whatsapp" ? 350 : 0 };
-  }
-}
-
-let fakeSender: FakeMessageSender | null = null;
-/** The configured sender, or null when none is configured (messages then wait in the queue). */
-export function configuredSender(env: NodeJS.ProcessEnv = process.env): MessageSender | null {
-  // The fake would mark real members' messages as sent, so production never uses it.
-  if (env.CRM_MESSAGE_SENDER === "fake" && env.NODE_ENV !== "production") return (fakeSender ??= new FakeMessageSender());
-  return null;
-}
+export { ChannelSender, FakeMessageSender, ProviderError, ProviderNotConfigured } from "./sender";
+export type { DeliveryCheck, MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
+export { configuredSender, otpSendingAvailable, senderModes, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
 
 // ---------------------------------------------------------------- Templates
 
@@ -105,11 +69,17 @@ export interface Template {
   purpose: MessagePurpose;
   subject: string | null;
   body: string;
+  /** The provider's template for this one: the approved name for Meta, the template id for Qontak. */
   providerTemplateName: string | null;
+  /** The variables, in order, that fill the provider template's numbered body parameters (Qontak). */
+  providerVariables: string[] | null;
   approvalStatus: "draft" | "pending" | "approved" | "rejected";
 }
 
-export type TemplateInput = Omit<Template, "id" | "approvalStatus">;
+export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVariables"> & { providerVariables?: string[] | null };
+
+/** The most variables a provider template's body takes here. */
+const MAX_PROVIDER_VARIABLES = 10;
 
 export function validateTemplate(input: TemplateInput): void {
   if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama template wajib diisi, maksimal 80 karakter.");
@@ -120,6 +90,21 @@ export function validateTemplate(input: TemplateInput): void {
   if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
   const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
   if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
+  if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama template penyedia maksimal 80 karakter.");
+  const order = input.providerVariables ?? [];
+  if (order.length > MAX_PROVIDER_VARIABLES) throw new CrmError(`Urutan variabel maksimal ${MAX_PROVIDER_VARIABLES}.`);
+  const unknownOrder = order.filter((key) => !VARIABLE_KEYS.has(key));
+  if (unknownOrder.length) throw new CrmError(`Urutan variabel memuat variabel yang tidak dikenal: ${unknownOrder.join(", ")}.`);
+  if (new Set(order).size !== order.length) throw new CrmError("Urutan variabel tidak boleh memuat variabel yang sama dua kali.");
+}
+
+/** Staff type the order as "nama, poin" or "{{nama}} {{poin}}"; empty means the order of first use in the body. */
+export function parseProviderVariables(text: string): string[] | null {
+  const keys = text
+    .split(/[\s,;]+/)
+    .map((part) => part.replace(/[{}]/g, "").trim())
+    .filter(Boolean);
+  return keys.length ? keys : null;
 }
 
 const templateColumns = [
@@ -130,6 +115,7 @@ const templateColumns = [
   "subject",
   "body",
   "provider_template_name",
+  "provider_variables",
   "approval_status",
 ] as const;
 
@@ -141,6 +127,7 @@ type TemplateRow = {
   subject: string | null;
   body: string;
   provider_template_name: string | null;
+  provider_variables: string[] | null;
   approval_status: string;
 };
 
@@ -153,6 +140,7 @@ function toTemplate(row: TemplateRow): Template {
     subject: row.subject,
     body: row.body,
     providerTemplateName: row.provider_template_name,
+    providerVariables: row.provider_variables,
     approvalStatus: row.approval_status as Template["approvalStatus"],
   };
 }
@@ -180,7 +168,8 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
     purpose: input.purpose,
     subject: input.channel === "email" ? input.subject!.trim() : null,
     body: input.body.trim(),
-    provider_template_name: input.providerTemplateName?.trim() || null,
+    provider_template_name: input.channel === "whatsapp" ? input.providerTemplateName?.trim() || null : null,
+    provider_variables: input.channel === "whatsapp" && input.providerVariables?.length ? input.providerVariables : null,
   };
   if (id) {
     const row = await db
@@ -328,7 +317,12 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
           : program.name;
   }
   const body = renderTemplate(template.body, vars);
-  const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId });
+  // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
+  const used: Record<string, string> = {};
+  for (const key of [...templateVariables(`${template.subject ?? ""} ${template.body}`), ...(template.providerVariables ?? [])]) {
+    used[key] = vars[key as TemplateVariable] ?? "";
+  }
+  const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId, variables: JSON.stringify(used) });
   if (!ok) throw new Error("Message dedupe key taken inside the same transaction");
   return "queued";
 }
@@ -996,28 +990,51 @@ const MAX_ATTEMPTS = 5;
 
 /** How long a claimed message stays out of other workers' reach while it is being sent. */
 const SEND_LEASE_MS = 10 * 60_000;
+/** How long a message waiting for staff set-up (ProviderNotConfigured) waits before it is tried again. */
+const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
+
+/** The template variables stored with a message, or null when there are none or they are malformed. */
+function storedVariables(value: unknown): Record<string, string> | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const out: Record<string, string> = {};
+  for (const [key, text] of Object.entries(parsed as Record<string, unknown>)) if (typeof text === "string") out[key] = text;
+  return out;
+}
+
+const logJson = (log: ProviderLog | undefined) => (log ? JSON.stringify(log) : null);
 
 /**
  * Sends due messages through the sender. Messages are claimed in a short transaction (SKIP LOCKED,
  * then pushed back by a lease), so two workers never send the same one, and the provider is called
  * outside any transaction. Each outcome is written on its own, so one failed write never undoes the
  * others. A worker that dies mid-send leaves its messages to come back after the lease; the message
- * id goes to the provider as the idempotency key for that case.
+ * id goes to the provider as the idempotency key for that case. Only channels the sender delivers are
+ * claimed; the others wait in the queue. A provider that says a retry cannot help fails the message
+ * at once. The redacted request and response of the last attempt are kept on the message.
  */
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
   now: Date,
   limit = 100,
-): Promise<{ sent: number; failed: number }> {
-  if (!sender) return { sent: 0, failed: 0 };
+): Promise<{ sent: number; failed: number; waiting: number }> {
+  if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   const due = await inTransaction(db, async (trx) => {
     const rows = await trx
       .selectFrom("crm_messages as m")
       .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
-      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.attempts", "t.subject", "t.provider_template_name"])
+      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.variables", "m.attempts", "t.subject", "t.body as template_body", "t.provider_template_name", "t.provider_variables"])
       .where("m.status", "=", "queued")
       .where("m.send_after", "<=", now)
+      .where("m.channel", "in", [...sender.channels])
       .orderBy("m.send_after")
       .limit(limit)
       .forUpdate("m")
@@ -1035,6 +1052,7 @@ export async function dispatchDueMessages(
 
   let sent = 0;
   let failed = 0;
+  let waiting = 0;
   for (const message of due) {
     let result: SendResult;
     try {
@@ -1045,10 +1063,24 @@ export async function dispatchDueMessages(
         subject: message.subject,
         body: message.body ?? "",
         providerTemplateName: message.provider_template_name,
+        variables: storedVariables(message.variables),
+        // The template's order, else the order of first use in its body (the rendered body has no {{ }}).
+        providerVariables: message.provider_variables?.length ? message.provider_variables : templateVariables(message.template_body),
       });
     } catch (error) {
+      if (error instanceof ProviderNotConfigured) {
+        // Waiting for staff to finish the set-up: kept in the queue with the reason, no attempt used.
+        await db
+          .updateTable("crm_messages")
+          .set({ error: error.message.slice(0, 500), send_after: new Date(now.getTime() + NOT_CONFIGURED_RETRY_MS) })
+          .where("id", "=", message.id)
+          .where("status", "=", "queued")
+          .execute();
+        waiting++;
+        continue;
+      }
       const attempts = message.attempts + 1;
-      const giveUp = attempts >= MAX_ATTEMPTS;
+      const giveUp = attempts >= MAX_ATTEMPTS || (error instanceof ProviderError && !error.retryable);
       await db
         .updateTable("crm_messages")
         .set({
@@ -1056,6 +1088,7 @@ export async function dispatchDueMessages(
           attempts,
           error: error instanceof Error ? error.message.slice(0, 500) : "send failed",
           send_after: new Date(now.getTime() + 2 ** attempts * 60_000),
+          ...(error instanceof ProviderError && error.log ? { provider_log: logJson(error.log) } : {}),
         })
         .where("id", "=", message.id)
         .where("status", "=", "queued")
@@ -1063,7 +1096,7 @@ export async function dispatchDueMessages(
       if (giveUp) failed++;
       continue;
     }
-    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null } as const;
+    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null, provider_log: logJson(result.log) } as const;
     try {
       await db
         .updateTable("crm_messages")
@@ -1081,7 +1114,7 @@ export async function dispatchDueMessages(
     }
     sent++;
   }
-  return { sent, failed };
+  return { sent, failed, waiting };
 }
 
 const DELIVERY_ORDER = ["sent", "delivered", "read"] as const;
@@ -1107,6 +1140,88 @@ export async function recordDeliveryStatus(
   if (current === -1 || DELIVERY_ORDER.indexOf(input.status) <= current) return false;
   await db.updateTable("crm_messages").set({ status: input.status }).where("id", "=", row.id).execute();
   return true;
+}
+
+/** How long after sending a message's delivery status is still asked for. */
+const STATUS_SYNC_DAYS = 3;
+/** The longest wait between two status checks of one message, in minutes. */
+const STATUS_SYNC_MAX_WAIT_MINUTES = 360;
+
+/**
+ * Asks the provider where sent messages stand, for providers that are polled instead of calling back
+ * (Qontak). Each run takes a bounded batch of messages still "sent" or "delivered" within
+ * STATUS_SYNC_DAYS of sending, oldest check first; each message waits 1, 2, 4 ... minutes (at most
+ * 6 hours) between checks. Status only moves forward, and a failure keeps the provider's reason.
+ * Messages are claimed with SKIP LOCKED and a check timestamp, so two ticks never ask twice.
+ */
+export async function syncDeliveryStatuses(
+  db: CrmConn,
+  sender: MessageSender | null,
+  now: Date,
+  limit = 50,
+): Promise<{ checked: number; updated: number; errors: number }> {
+  const channels = sender?.statusChannels ?? [];
+  if (!sender?.checkStatus || channels.length === 0) return { checked: 0, updated: 0, errors: 0 };
+  const since = new Date(now.getTime() - STATUS_SYNC_DAYS * 86_400_000);
+  const due = await inTransaction(db, async (trx) => {
+    const rows = await trx
+      .selectFrom("crm_messages")
+      .select(["id", "merchant_id", "channel", "status", "provider_message_id", sql<string | null>`provider_log->>'provider'`.as("provider")])
+      .where("status", "in", ["sent", "delivered"])
+      .where("provider_message_id", "is not", null)
+      .where("channel", "in", [...channels])
+      .where("sent_at", ">", since)
+      .where(
+        sql<boolean>`coalesce(status_checked_at, sent_at) + least(power(2, status_checks), ${STATUS_SYNC_MAX_WAIT_MINUTES}) * interval '1 minute' <= ${now}`,
+      )
+      .orderBy(sql`coalesce(status_checked_at, sent_at)`)
+      .limit(limit)
+      .forUpdate()
+      .skipLocked()
+      .execute();
+    if (rows.length) {
+      await trx
+        .updateTable("crm_messages")
+        .set((eb) => ({ status_checked_at: now, status_checks: eb("status_checks", "+", 1) }))
+        .where("id", "in", rows.map((r) => r.id))
+        .execute();
+    }
+    return rows;
+  });
+
+  let updated = 0;
+  let errors = 0;
+  for (const row of due) {
+    try {
+      const check = await sender.checkStatus({ channel: row.channel as MessageChannel, providerMessageId: row.provider_message_id!, provider: row.provider });
+      if (!check || check.status === "pending") continue;
+      if (await applyDeliveryState(db, row, check.status, check.error ?? null)) updated++;
+    } catch (error) {
+      // Asked again after the backoff; a provider that keeps refusing stops being asked after STATUS_SYNC_DAYS.
+      errors++;
+      console.error(`delivery status check for CRM message ${row.id} failed`, error instanceof Error ? error.message : error);
+    }
+  }
+  return { checked: due.length, updated, errors };
+}
+
+/** Moves one message forward to a provider's state; a failure after delivery is ignored, as in recordDeliveryStatus. */
+async function applyDeliveryState(
+  db: CrmConn,
+  row: { id: string; merchant_id: string; status: string },
+  status: "sent" | "delivered" | "read" | "failed",
+  error: string | null,
+): Promise<boolean> {
+  const scoped = db.updateTable("crm_messages").where("merchant_id", "=", row.merchant_id).where("id", "=", row.id).where("status", "=", row.status);
+  if (status === "failed") {
+    if (row.status === "read" || row.status === "delivered") return false;
+    const result = await scoped.set({ status: "failed", error: (error || "Gagal terkirim menurut penyedia.").slice(0, 500) }).executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
+  }
+  const current = DELIVERY_ORDER.indexOf(row.status as (typeof DELIVERY_ORDER)[number]);
+  if (current === -1 || DELIVERY_ORDER.indexOf(status) <= current) return false;
+  const result = await scoped.set({ status }).executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
 }
 
 export async function listCustomerMessages(db: CrmConn, merchantId: string, customerId: string, limit = 30) {
