@@ -18,12 +18,12 @@ Enforced by: review only.
 **P6. The PR flow is automatic (ADR-060).** No person has to act between open and merge.
 
 1. **Open ready, not draft**, when the branch is finished and `npm run check` (or lint + typecheck for docs) passes. A draft is only for work you are still writing.
-2. **On open:** `Closes #N`, assignee `jamalbaharun-umk`, a `@codex review` comment, and GitHub auto-merge enabled (merge commit) once branch protection requires `servana-reviewer`.
+2. **On open:** `Closes #N`, assignee `jamalbaharun-umk`, a `@codex review` comment.
 3. **CI:** `CI Report` and `PR hygiene` run on every push.
 4. **Review:** Hermes reviews every push and sets the `servana-reviewer` status on the head plus one label: `review:approved` or `review:changes-requested`. Codex reviews when mentioned.
 5. **Changes requested:** the author fixes or answers every Hermes and Codex finding (minor and nit included): a reply on each finding naming the fix commit, or why not. Then the author pushes and, in one step, swaps the label `review:changes-requested` for `review:re-requested`.
 6. **Re-review:** Hermes's scanner picks up PRs labelled `review:re-requested`, reviews the new head, removes the label and sets `review:approved` or `review:changes-requested` again. Repeat until approved. A PR carries at most one of the three state labels (`review:changes-requested`, `review:re-requested`, `review:approved`) at a time.
-7. **Merge** when all of these hold on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, the latest Hermes review approved (`review:approved`), no merge conflict. Auto-merge does it; until it is on, the author thread or Hermes merges.
+7. **Merge** when all of these hold on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, the latest Hermes review approved (`review:approved`), no merge conflict. The `Auto merge` workflow (`.github/workflows/auto-merge.yml`) merges it and dispatches `CI` on `main`; nobody merges by hand.
 8. **After merge:** the merge deploys (ADR-032); the author checks `Deploy production` and the manual steps.
 
 `review:skip` is the owner's override only, with the reason in a comment.

@@ -23,7 +23,7 @@ Look at the whole PR on its current head, then work in this order:
 4. **Ask for the re-review.** Once the fix is pushed and every finding of the latest review has a reply, remove `review:changes-requested` and add `review:re-requested` (git.md P6). Loop until the latest Hermes review is APPROVED with no open blocking finding.
 5. **Ready.** A PR is opened ready (ADR-060); if an older one is still a draft, mark it ready.
 6. **Escalate** instead of guessing only when a finding needs the owner's judgement (a product call); risky paths need no separate owner approval (ADR-060).
-7. **Merge** only when P6 holds on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, latest Hermes review APPROVED (`review:approved`), no conflict. With auto-merge on, GitHub merges by itself; otherwise merge it yourself. After the merge, check the `Deploy production` job, tick the manual steps you own, and ask the owner for the rest.
+7. **Merge** only when P6 holds on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, latest Hermes review APPROVED (`review:approved`), no conflict. The `Auto merge` workflow merges it; do not merge by hand. If it has not merged, read that workflow's last run: it prints why each PR is waiting. After the merge, check the `Deploy production` job, tick the manual steps you own, and ask the owner for the rest.
 8. **Close the loop.** Comment on the issue with how it was fixed, then close it (P7).
 
 ## Pace
