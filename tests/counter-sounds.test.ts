@@ -10,7 +10,7 @@ describe("Counter sounds", () => {
   it("keeps the device's choice and falls back to the default for anything unreadable", () => {
     const storage = memory();
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
-    const mine = { orderEnabled: false, orderSound: "bebek" as const, serviceEnabled: false, offlineAlarm: true, volume: 0.3, autoPrintIncoming: false, autoPrintSince: 0 };
+    const mine = { orderEnabled: false, orderSound: "bebek" as const, serviceEnabled: false, offlineAlarm: true, volume: 0.3, autoPrintIncoming: false, autoPrintSince: 0, boardCooking: false };
     writeSoundSettings(storage, mine);
     expect(readSoundSettings(storage)).toEqual(mine);
     storage.setItem("servana.counter.sounds", JSON.stringify({ orderSound: "terompet", volume: 7 }));
@@ -20,6 +20,8 @@ describe("Counter sounds", () => {
     expect(readSoundSettings(storage)).toMatchObject({ orderEnabled: false, serviceEnabled: true });
     storage.setItem("servana.counter.sounds", JSON.stringify({ serviceEnabled: "ya" }));
     expect(readSoundSettings(storage).serviceEnabled).toBe(true);
+    storage.setItem("servana.counter.sounds", JSON.stringify({ boardCooking: false }));
+    expect(readSoundSettings(storage).boardCooking).toBe(false);
     storage.setItem("servana.counter.sounds", "{not json");
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
   });
@@ -33,6 +35,8 @@ describe("Counter sounds", () => {
       { id: "c", source: "console" },
     ]);
     expect(next.incoming).toBe(1);
+    // The ids feed the badge on Pesanan and the banner on Jual until the cashier opens the orders (#157).
+    expect(next.incomingIds).toEqual(["b"]);
     expect(newIncomingOrders(next.known, [{ id: "b", source: "web" }]).incoming).toBe(0);
   });
 
