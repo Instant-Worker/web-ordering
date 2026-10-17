@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  APPROVED_DISCOUNT_WEIGHT_PERCENT,
   DEFAULT_THRESHOLDS,
   FLAG_AT,
   formatThreshold,
@@ -10,6 +11,7 @@ import {
   scoreShift,
   SIGNALS,
   signalValue,
+  weightedDiscount,
   type Baselines,
   type ShiftMetrics,
   type Signal,
@@ -168,7 +170,12 @@ describe("the owner's warning thresholds", () => {
   it("counts voided dishes for the void threshold, not rupiah", () => {
     const shift = { ...quiet, voidAfterPrintCount: 6, voidAfterPrintValue: 228_000 };
     expect(scoreShift(shift, baselinesFrom(history, 2), new Set(), { ...DEFAULT_THRESHOLDS, void_after_print: 6 }).flagged).toBe(true);
-    expect(scoreShift(shift, baselinesFrom(history, 2), new Set(), { ...DEFAULT_THRESHOLDS, void_after_print: 7 }).flagged).toBe(false);
+    // Rp228.000 is over the large amount (Rp150.000), so it is judged under any item threshold (#191);
+    // the same six dishes worth Rp140.000 are not.
+    expect(scoreShift(shift, baselinesFrom(history, 2), new Set(), { ...DEFAULT_THRESHOLDS, void_after_print: 7 }).flagged).toBe(true);
+    const smaller = { ...shift, rungUp: 2_000_000, voidAfterPrintValue: 140_000 };
+    expect(scoreShift(smaller, baselinesFrom(history, 2), new Set(), { ...DEFAULT_THRESHOLDS, void_after_print: 6 }).flagged).toBe(true);
+    expect(scoreShift(smaller, baselinesFrom(history, 2), new Set(), { ...DEFAULT_THRESHOLDS, void_after_print: 7 }).flagged).toBe(false);
     expect(formatThreshold("void_after_print", 2)).toBe("2 item per shift");
     expect(formatThreshold("cash_difference", 20_000)).toBe("Rp20.000");
   });
@@ -203,5 +210,39 @@ describe("owner labels", () => {
     expect(scoreShift(shift, baselinesFrom(history, 1), new Set(["manual_discount"])).flagged).toBe(false);
     const larger = { ...quiet, manualDiscountCount: 6, manualDiscountValue: 400_000 };
     expect(scoreShift(larger, baselinesFrom(history, 1), new Set(["manual_discount"])).flagged).toBe(true);
+  });
+});
+
+describe("#191: voids counted in portions, large voids judged under the item threshold", () => {
+  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+
+  it("flags QA's 8× Nasi Goreng voided after the ticket at a store without history", () => {
+    const result = scoreShift({ ...quiet, rungUp: 396_000, subtotal: 220_000, voidAfterPrintCount: 8, voidAfterPrintValue: 176_000, cashDifference: -30_000 }, none);
+    expect(result.flagged).toBe(true);
+    expect(result.reasons.map((r) => r.signal)).toEqual(["void_after_print"]);
+  });
+
+  it("judges one void of a large amount even under the item threshold, and stays quiet on a small one", () => {
+    const one = { ...quiet, rungUp: 800_000, subtotal: 600_000, voidAfterPrintCount: 1, voidAfterPrintValue: 200_000 };
+    expect(scoreShift(one, none).reasons.map((r) => r.signal)).toEqual(["void_after_print"]);
+    expect(scoreShift({ ...one, voidAfterPrintValue: 40_000 }, none).reasons).toEqual([]);
+  });
+});
+
+describe("manual discounts a manager approved (#158 hook)", () => {
+  it("still count, at half their rupiah", () => {
+    const m = { ...quiet, manualDiscountCount: 2, manualDiscountValue: 160_000, manualDiscountApprovedValue: 100_000 };
+    expect(weightedDiscount(m)).toBe(110_000);
+    expect(weightedDiscount({ ...m, manualDiscountApprovedValue: undefined })).toBe(160_000);
+    expect(signalValue("manual_discount", m)).toBe(Math.round((110_000 * 10_000) / 3_200_000));
+    expect(APPROVED_DISCOUNT_WEIGHT_PERCENT).toBe(50);
+  });
+
+  it("names the approved part in the reason", () => {
+    const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+    const m = { ...quiet, subtotal: 400_000, manualDiscountCount: 2, manualDiscountValue: 400_000, manualDiscountApprovedValue: 100_000 };
+    const reason = scoreShift(m, none).reasons.find((r) => r.signal === "manual_discount")!;
+    expect(reason.text).toContain("Rp100.000 disetujui manajer, dihitung 50%");
+    expect(reason.amount).toBe(350_000);
   });
 });
