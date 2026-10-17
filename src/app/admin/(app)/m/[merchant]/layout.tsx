@@ -45,6 +45,7 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/orders`, label: "Order", icon: "orders" });
     items.push({ href: `${base}/sales`, label: "Laporan", icon: "reports" });
     items.push({ href: `${base}/anomalies`, label: "Shift kasir", icon: "anomalies" });
+    items.push({ href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary" });
   }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
   if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });

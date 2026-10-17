@@ -4,6 +4,7 @@ import { buildSummary } from "@/lib/owner-summary/content";
 import { FakeMessageSender } from "@/server/crm/sender";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts } from "@/server/owner-summary/facts";
+import { summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
   addRecipient,
@@ -244,5 +245,18 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const queued = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", sari.id).where("status", "=", "queued").execute();
     expect(queued).toHaveLength(0);
     await expect(removeRecipient(db, b.merchant, sari.id)).rejects.toThrow(/tidak ditemukan/);
+  });
+
+  it("previews exactly the message the job stored, and tells whether WhatsApp is really connected", async () => {
+    const preview = await summaryPreview(db, a.merchant, new Date("2026-10-15T16:00:00Z"), ENV);
+    const stored = await db.selectFrom("owner_summaries").select("body").where("merchant_id", "=", a.merchant).executeTakeFirstOrThrow();
+    expect(preview.date).toBe(DAY);
+    expect(preview.builtAt).not.toBeNull();
+    expect(preview.content.body).toBe(stored.body);
+    expect(whatsAppConnection({ NODE_ENV: "test" })).toMatchObject({ mode: "fake", connected: false });
+    expect(whatsAppConnection({ NODE_ENV: "production" })).toMatchObject({ mode: "off", connected: false });
+    const qontak = { NODE_ENV: "production", QONTAK_ACCESS_TOKEN: "t", QONTAK_CHANNEL_INTEGRATION_ID: "c" };
+    expect(whatsAppConnection(qontak)).toMatchObject({ mode: "live", templateReady: false, connected: false });
+    expect(whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x", OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" }).connected).toBe(true);
   });
 });
