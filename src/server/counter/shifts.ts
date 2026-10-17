@@ -174,7 +174,7 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     .executeTakeFirst();
   if (!shift) throw notFound("Shift");
 
-  const [methods, terminals, movements, orders] = await Promise.all([
+  const [methods, terminals, movements, orders, otherShift] = await Promise.all([
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
@@ -255,6 +255,25 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
           ),
       )
       .executeTakeFirstOrThrow(),
+    // Money this shift took for orders that count in another shift (taken there, or paid there first),
+    // so the screen can say why the cash is here while the order and the sale are not.
+    db
+      .selectFrom("payments as p")
+      .select([sql<number>`count(*)::int`.as("count"), sql<string>`coalesce(sum(p.amount), 0)`.as("amount")])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .where(
+        sql<boolean>`NOT EXISTS (
+          SELECT 1 FROM orders o
+          WHERE o.store_id = ${storeId}
+            AND ((p.order_id IS NOT NULL AND o.id = p.order_id) OR (p.table_session_id IS NOT NULL AND o.table_session_id = p.table_session_id))
+            AND (o.shift_id = ${shiftId} OR (o.shift_id IS NULL AND (
+              (p.order_id IS NOT NULL AND ${firstTillPayment("order_id")}) OR (p.table_session_id IS NOT NULL AND ${firstTillPayment("table_session_id")})
+            )))
+        )`,
+      )
+      .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
+      .executeTakeFirstOrThrow(),
   ]);
 
   const cashSales = methods.filter((m) => m.type === "cash").reduce((sum, m) => sum + Number(m.amount), 0);
@@ -287,6 +306,8 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     payments: methods.map((m) => ({ method: m.code, name: m.display_name, type: m.type, count: m.count, amount: Number(m.amount) })),
     /** Card payments per EDC machine; `terminalId` null holds card payments taken without one. */
     edcTerminals: terminals.map((t) => ({ terminalId: t.id, bank: t.bank, name: t.name, count: t.count, amount: Number(t.amount) })),
+    /** Payments this shift took for orders that count in another shift; already inside `payments`. */
+    otherShiftPayments: { count: otherShift.count, amount: Number(otherShift.amount) },
   };
 }
 

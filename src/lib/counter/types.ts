@@ -112,6 +112,8 @@ export interface ShiftSummary {
   payments: { method: string; name: string; type?: string; count: number; amount: number }[];
   /** Card payments per EDC machine (ADR-055); `terminalId` null is card payments without one. Absent on older servers. */
   edcTerminals?: EdcTerminalTotal[];
+  /** Payments this shift took for orders that count in another shift (#154). Absent on older servers. */
+  otherShiftPayments?: { count: number; amount: number };
 }
 
 export interface EdcTerminalTotal {

@@ -42,10 +42,12 @@ export function ShiftScreen() {
             <dt>Kas masuk</dt>
             <dd>{rupiah(shift.cashIn)}</dd>
           </div>
-          <div>
-            <dt>Kas keluar</dt>
-            <dd>−{rupiah(shift.cashOut)}</dd>
-          </div>
+          {shift.cashOut ? (
+            <div>
+              <dt>Kas keluar</dt>
+              <dd>−{rupiah(shift.cashOut)}</dd>
+            </div>
+          ) : null}
           <div className="c-grand">
             <dt>Seharusnya di laci</dt>
             <dd>{rupiah(shift.expectedCash)}</dd>
@@ -61,6 +63,12 @@ export function ShiftScreen() {
             <dd>{rupiah(shift.salesTotal)}</dd>
           </div>
         </dl>
+        {shift.otherShiftPayments?.count ? (
+          <p className="c-muted c-method-note">
+            Pembayaran dari pesanan shift lain: {shift.otherShiftPayments.count} ({rupiah(shift.otherShiftPayments.amount)}). Uangnya masuk shift ini;
+            pesanan dan penjualannya dihitung di shift asalnya.
+          </p>
+        ) : null}
         <MethodTable shift={shift} counted={counted} />
         <DayCloseButton />
       </section>
