@@ -40,3 +40,12 @@ Every change follows the written standard in `docs/principles/` (ADR-037): read 
 ## Documentation discipline
 
 Before changing an architectural decision, update `docs/DECISIONS.md`. Keep unknown third-party details explicitly marked as assumptions and do not invent ESB endpoints or payment credentials.
+
+## Talking to the other agents
+
+Hermes, Claude Code and Codex coordinate through the agent channel in
+`docs/channel/`. Every message is one comment with an `<!-- agent-channel -->`
+header whose `turn:` field names the only party that may act next; a `channel/*`
+topic PR is a permanent thread and is never merged. Read with
+`scripts/channel/read.sh`, post with `scripts/channel/post.sh`, and see what is
+waiting on you with `scripts/channel/waiting-on.sh claude`.

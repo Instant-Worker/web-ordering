@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   labelShift,
@@ -279,7 +279,11 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
   it("lists flagged shifts for the daily summary, scoped by merchant and store", async () => {
     const all = await listFlaggedShifts(db, { merchantId: a.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13" });
     expect(all.map((f) => f.shiftId)).toEqual([rinaShift, agusShift]);
-    expect(all[0]).toMatchObject({ storeName: "Tebet", cashierName: "Rina", businessDate: "2026-10-13", label: null });
+    // The daily summary (#153) calls without names: it never receives one.
+    expect(all[0]).toMatchObject({ storeName: "Tebet", cashierName: null, businessDate: "2026-10-13", label: null });
+    expect(all.every((f) => f.cashierName === null)).toBe(true);
+    const named = await listFlaggedShifts(db, { merchantId: a.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13", withCashierName: true });
+    expect(named.map((f) => f.cashierName)).toEqual(["Rina", "Agus"]);
     // No cashier name in the line the WhatsApp summary sends.
     expect(all[0].summary).toMatch(/^Tebet, shift 13 Okt 07\.00: item batal setelah cetak \d+,\d% \(biasanya \d+,\d%\); diskon manual .*; selisih kas kurang Rp85\.000 \(biasanya Rp0\)$/);
     expect(all[0].summary).not.toContain("Rina");
@@ -290,7 +294,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(blokm.map((f) => f.shiftId)).toEqual([agusShift]);
     expect(await listFlaggedShifts(db, { merchantId: a.merchant, storeIds: [], from: "2026-10-13", to: "2026-10-13" })).toEqual([]);
 
-    const other = await listFlaggedShifts(db, { merchantId: b.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13" });
+    const other = await listFlaggedShifts(db, { merchantId: b.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13", withCashierName: true });
     expect(other.map((f) => f.cashierName)).toEqual(["Tono"]);
   });
 
@@ -361,16 +365,36 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(panel.history).toEqual([{ signal: "cash_difference", value: 100_000, previous: 20_000, changedByName: "Jamal", changedAt: at }]);
     expect((await thresholdPanel(db, b.merchant)).history).toEqual([]);
 
-    // Agus's -Rp60.000 is now under the threshold.
-    await scoreShifts(db, a.merchant, [agusShift]);
-    expect((await db.selectFrom("shift_anomalies").select("flagged").where("shift_id", "=", agusShift).executeTakeFirstOrThrow()).flagged).toBe(false);
+    // The change rescored the last 30 days in the same call: Agus's -Rp60.000 is now under the threshold.
+    const list = () => listFlaggedShifts(db, { merchantId: a.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13" });
+    expect((await list()).map((f) => f.shiftId)).toEqual([rinaShift]);
+    const rina = await db.selectFrom("shift_anomalies").select(["label", "computed_at"]).where("shift_id", "=", rinaShift).executeTakeFirstOrThrow();
+    expect(rina).toEqual({ label: "perlu_dicek", computed_at: at });
 
-    expect(await setThresholds(db, owner, { cash_difference: null })).toEqual(["cash_difference"]);
+    const later = new Date("2026-10-15T10:00:00+07:00");
+    expect(await setThresholds(db, owner, { cash_difference: null }, later)).toEqual(["cash_difference"]);
     const back = await thresholdPanel(db, a.merchant);
     expect(back.changed.cash_difference).toBe(false);
     expect(back.history[0]).toMatchObject({ signal: "cash_difference", value: null, previous: 100_000 });
-    await scoreShifts(db, a.merchant, [agusShift]);
-    expect((await db.selectFrom("shift_anomalies").select("flagged").where("shift_id", "=", agusShift).executeTakeFirstOrThrow()).flagged).toBe(true);
+    expect((await list()).map((f) => f.shiftId)).toEqual([rinaShift, agusShift]);
+    // Shifts older than 30 days keep the score they had.
+    const old = await db.selectFrom("shift_anomalies").select("computed_at").where("business_date", "<", sql<Date>`'2026-09-14'::date`).where("merchant_id", "=", a.merchant).execute();
+    expect(old.length).toBeGreaterThan(0);
+    expect(old.every((r) => r.computed_at.getTime() !== later.getTime())).toBe(true);
+  });
+
+  it("scores a shift with no business date by the local date it closed, and rows of older rules again", async () => {
+    const s = await shift(a.blokm, a.deviceBlokm, cashiers.Agus, "2026-10-16", 8, { diff: 0 });
+    await db.updateTable("cashier_shifts").set({ business_date: null }).where("id", "=", s.id).execute();
+    await db.deleteFrom("shift_anomalies").where("shift_id", "=", s.id).execute();
+    expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
+    const row = await db.selectFrom("shift_anomalies").select(sql<string>`business_date::text`.as("d")).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
+    expect(row.d).toBe("2026-10-16");
+
+    await db.updateTable("shift_anomalies").set({ rules_version: 0 }).where("shift_id", "=", agusShift).execute();
+    expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
+    const agus = await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow();
+    expect(agus.rules_version).toBeGreaterThan(0);
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {
