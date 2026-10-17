@@ -147,7 +147,8 @@ export function DishPreviewLayout({ setup, children }: { setup: DishPreviewSetup
   return (
     <PreviewShell
       onRead={readForms}
-      lead="Berubah saat Anda mengisi, sebelum disimpan. Foto dan pilihan baru tampil setelah disimpan."
+      lead="Berubah saat Anda mengisi. Foto dan pilihan baru tampil setelah tersimpan."
+      tabs={{ edit: "Ubah item", guest: "Lihat seperti tamu" }}
       notes={dishNotes(draft)}
       controls={
         <>

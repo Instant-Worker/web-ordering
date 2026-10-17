@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { MERCHANT_SLUG, OWNER, STORE_ID } from "./env";
-import { counterApi, counterRp, counterTokens, crmTick, openSheet, rp, save, signInToStudio, studio } from "./helpers";
+import { autoSave, counterApi, counterRp, counterTokens, crmTick, openSheet, rp, save, signInToStudio, studio } from "./helpers";
 
 /*
  * One working day at Nostro Cafe Tebet, from set-up to loyalty points, through the real screens:
@@ -413,7 +413,7 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   await owner.getByRole("link", { name: /^Hot Americano Rp/ }).first().click();
   const detail = owner.getByRole("region", { name: "Info & harga" });
   await detail.getByLabel("Harga jual (Rp)").fill("27000");
-  await save(detail, "Simpan info & harga");
+  await autoSave(detail.getByLabel("Harga jual (Rp)"));
 
   // The guest is told before anything is sent, and sends with the new total: 27.000 + 2.700.
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();

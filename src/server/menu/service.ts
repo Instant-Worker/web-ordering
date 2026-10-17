@@ -611,6 +611,14 @@ export async function updateDish(
       if (!canChangePrice && toNumber(before.base_price) !== input.basePrice) {
         throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
       }
+      // The categories before the save go in the audit row too, so "Batalkan" can put them back.
+      const beforeCategories = await trx
+        .selectFrom("category_dishes as cd")
+        .innerJoin("categories as c", "c.id", "cd.category_id")
+        .select("cd.category_id")
+        .where("c.merchant_id", "=", actor.merchantId)
+        .where("cd.dish_id", "=", dishId)
+        .execute();
       await trx
         .updateTable("dishes")
         .set({
@@ -630,7 +638,7 @@ export async function updateDish(
         .where("id", "=", dishId)
         .execute();
       await replaceDishCategories(trx, actor.merchantId, dishId, input.kind === "item" ? categoryIds : []);
-      await audit(trx, actor, "dishes", dishId, before, { ...input, categoryIds });
+      await audit(trx, actor, "dishes", dishId, { ...before, categoryIds: beforeCategories.map((row) => row.category_id) }, { ...input, categoryIds });
     });
   } catch (error) {
     friendlyDbError(error);

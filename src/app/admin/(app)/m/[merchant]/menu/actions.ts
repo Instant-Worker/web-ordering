@@ -6,6 +6,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { undoLastDishChange } from "@/server/menu/history";
 import { getMenuAssistant } from "@/server/ai/anthropic";
 import { AI_LIMIT_MESSAGE, MenuAssistantError } from "@/server/ai/menu-assistant";
 import { consumeRate } from "@/server/limits";
@@ -246,6 +247,13 @@ export async function updateDishAction(slug: string, dishId: string, _prev: Acti
     await updateDish(getDb(), actor, dishId, input, categoryIds, {
       canChangePrice: hasPermission(access, "menu.price"),
     });
+  });
+}
+
+export async function undoDishChangeAction(slug: string, dishId: string, changeId: string) {
+  return run("dish_change_undone", slug, "menu.write", async ({ actor, access }) => {
+    if (!isUuid(dishId) || !/^\d{1,19}$/.test(changeId)) throw new InputError("Perubahan tidak ditemukan.");
+    await undoLastDishChange(getDb(), actor, dishId, changeId, { canChangePrice: hasPermission(access, "menu.price") });
   });
 }
 
