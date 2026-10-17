@@ -145,7 +145,7 @@ function readPreorder(formData: FormData) {
 }
 
 export async function saveChannelAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("channel_saved", slug, "store.write", async (actor) => {
+  return run("channel_saved", slug, "store.write", async (actor, can) => {
     const channel = field(formData, "channel") as OwnChannel;
     if (!OWN_CHANNELS.includes(channel)) throw new InputError("Channel tidak dikenal.");
     const minText = field(formData, "minOrderAmount").replace(/[.\s]/g, "") || "0";
@@ -160,7 +160,7 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
       requestBill: channel === "dine_in" && formData.get("requestBill") === "on",
       formTemplateId: optionalId(formData, "formTemplateId", "Form tidak ditemukan. Muat ulang halaman."),
       preorder: channel === "takeaway" ? readPreorder(formData) : null,
-    });
+    }, { mayConfigurePayments: can("payment.config") });
   });
 }
 
