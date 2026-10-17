@@ -74,11 +74,12 @@ test("Studio: a new Owner signs up and sets up a store for orders paid at the co
   const category = owner.locator("form", { has: owner.getByLabel("Kategori baru") });
   await category.getByLabel("Kategori baru").fill("Kopi");
   await save(category, "Tambah kategori");
-  await openSheet(owner, "Tambah dish");
-  await owner.getByLabel("Nama", { exact: true }).fill(DISH.name);
-  await owner.getByLabel("Harga dasar (Rp)").fill(String(DISH.price));
-  await owner.getByRole("group", { name: "Kategori" }).getByLabel("Kopi").check();
-  await owner.getByRole("button", { name: "Tambah dan atur detail" }).click();
+  await owner.getByRole("link", { name: "Tambah menu", exact: true }).click();
+  await owner.getByRole("textbox", { name: "Nama", exact: true }).fill(DISH.name);
+  await owner.getByRole("textbox", { name: "Harga", exact: true }).fill(String(DISH.price));
+  await owner.getByRole("group", { name: /Kategori/ }).getByRole("radio", { name: "Kopi" }).check({ force: true });
+  await owner.getByRole("button", { name: "Simpan dan tampilkan" }).click();
+  await owner.getByRole("link", { name: "Lengkapi di editor" }).click();
   await expect(owner).toHaveURL(/\/menu\/[0-9a-f-]{36}$/);
 
   // Both channels paid at the counter, with cash.

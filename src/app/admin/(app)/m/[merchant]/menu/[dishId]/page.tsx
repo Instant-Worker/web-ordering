@@ -17,6 +17,7 @@ import {
   listOptionCandidates,
   type CustomizationGroup,
   type CustomizationOption,
+  type DishDetail,
 } from "@/server/menu/service";
 import {
   getDishStorePrices,
@@ -27,6 +28,11 @@ import { PHOTOS_PER_DISH } from "@/server/menu/photo";
 import { listDishPhotos, type DishPhoto } from "@/server/menu/photos";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { HoursEditor } from "@/components/admin/HoursEditor";
+import { ReusableGroupPicker } from "@/components/admin/ReusableGroupPicker";
+import { listReusableGroups } from "@/server/menu/quick-add";
+import { DishPreviewLayout } from "@/components/admin/DishPreview";
+import { getGuestLook } from "@/server/brand/guest-look";
+import type { DishDraft } from "@/lib/menu/dish-preview";
 import { DishCounterFields } from "@/components/admin/DishCounterFields";
 import { OptionRowsField } from "@/components/admin/OptionRowsField";
 import { SelectionRuleFields } from "@/components/admin/SelectionRuleFields";
@@ -40,6 +46,7 @@ import { DishTagsPanel } from "../tags/DishTagsPanel";
 import {
   addOptionAction,
   addSuggestedGroupAction,
+  copyGroupsAction,
   aiDescribeAction,
   aiSuggestAction,
   createGroupAction,
@@ -59,6 +66,35 @@ import {
 } from "../actions";
 
 export const metadata = { title: "Dish · Servana Studio" };
+
+/** The saved dish as the guest preview starts from it. */
+function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null): DishDraft {
+  return {
+    id: dish.id,
+    merchantId,
+    name: dish.name,
+    nameEn: dish.nameEn,
+    description: dish.description,
+    descriptionEn: dish.descriptionEn,
+    price: dish.basePrice,
+    isActive: dish.isActive,
+    photoUrl,
+    groups: dish.groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      nameEn: group.nameEn,
+      minSelect: group.minSelect,
+      maxSelect: group.maxSelect,
+      options: group.options.map((option) => ({
+        id: option.id,
+        name: option.childName,
+        nameEn: option.childNameEn,
+        priceDelta: option.priceDelta,
+        isActive: option.childIsActive,
+      })),
+    })),
+  };
+}
 
 interface Permissions {
   canWrite: boolean;
@@ -709,11 +745,12 @@ export default async function DishPage({
   }
   if (!isUuid(dishId)) notFound();
   const db = getDb();
-  const [dish, overview, candidates, storePrices, photos, restricted] =
+  const [dish, overview, candidates, reusable, storePrices, photos, restricted] =
     await Promise.all([
       getDishDetail(db, access.merchantId, dishId),
       getMenuOverview(db, access.merchantId),
       listOptionCandidates(db, access.merchantId, dishId),
+      listReusableGroups(db, access.merchantId),
       getDishStorePrices(db, access.merchantId, dishId, access.membershipId),
       listDishPhotos(db, access.merchantId, dishId),
       accessibleStoreIds(db, access.merchantId, access.membershipId),
@@ -736,8 +773,17 @@ export default async function DishPage({
   const disabled = !permissions.canWrite;
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   const guestPrice = priceRange(dish.basePrice, dish.groups);
+  // Groups of other items only: one this item already carries is not offered again.
+  const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.dishIds.includes(dish.id)) : [];
+  // The guest phone beside the editor, for dishes guests order directly.
+  const look = dish.kind === "item" ? await getGuestLook(db, access.merchantId) : null;
+  const preview = look && {
+    merchantSlug: slug,
+    look,
+    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null),
+  };
 
-  return (
+  const body = (
     <>
       <nav aria-label="Lokasi" className="admin-breadcrumb">
         <Link href="/admin">Beranda</Link> /{" "}
@@ -998,8 +1044,19 @@ export default async function DishPage({
             addAction={addSuggestedGroupAction.bind(null, slug, dish.id)}
           />
         )}
-        {permissions.canWrite && (
+        {permissions.canWrite && reusableHere.length > 0 && (
           <details className="admin-details studio-new-group" open={dish.groups.length === 0}>
+            <summary>Pakai grup pilihan yang sudah ada</summary>
+            <ActionForm action={copyGroupsAction.bind(null, slug, dish.id)} resetOnSave className="admin-form">
+              <ReusableGroupPicker groups={reusableHere} />
+              <div>
+                <SubmitButton>Pakai grup yang dipilih</SubmitButton>
+              </div>
+            </ActionForm>
+          </details>
+        )}
+        {permissions.canWrite && (
+          <details className="admin-details studio-new-group" open={dish.groups.length === 0 && reusableHere.length === 0}>
             <summary>Tambah grup pilihan</summary>
             <ActionForm
               action={createGroupAction.bind(null, slug, dish.id)}
@@ -1156,4 +1213,5 @@ export default async function DishPage({
       )}
     </>
   );
+  return preview ? <DishPreviewLayout setup={preview}>{body}</DishPreviewLayout> : body;
 }

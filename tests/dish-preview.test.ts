@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { UNNAMED_DISH, applyDishForm, guestItem, type DishDraft } from "@/lib/menu/dish-preview";
+import { UNNAMED_DISH, applyDishForm, guestItem, quickAddDraft, type DishDraft } from "@/lib/menu/dish-preview";
+import type { ReusableGroup } from "@/lib/menu/reusable-groups";
 
 /** Kopi Susu Gula Aren as seeded, with a required sugar choice and an optional extra shot. */
 function kopiSusu(): DishDraft {
@@ -99,5 +100,33 @@ describe("applyDishForm", () => {
   it("ignores forms the preview does not show", () => {
     const draft = kopiSusu();
     expect(applyDishForm(draft, [["row", "s1:dine_in"], ["price:s1:dine_in", "1"]])).toEqual(draft);
+  });
+});
+
+describe("quickAddDraft", () => {
+  const sugar: ReusableGroup = {
+    id: "g-sugar",
+    name: "Level gula",
+    nameEn: null,
+    minSelect: 1,
+    maxSelect: 1,
+    dishIds: ["a", "b", "c", "d"],
+    options: [
+      { childDishId: "less", name: "Less sugar", nameEn: null, priceDelta: 0, isActive: true },
+      { childDishId: "normal", name: "Normal", nameEn: null, priceDelta: 0, isActive: true },
+    ],
+  };
+  const topping: ReusableGroup = { ...sugar, id: "g-topping", name: "Topping", minSelect: 0, maxSelect: 2, dishIds: ["a"] };
+
+  it("shows the typed name and price and only the picked groups", () => {
+    const draft = quickAddDraft("m1", [["name", "Es Teh"], ["basePrice", "8.000"], ["groupIds", "g-topping"]], [sugar, topping], "blob:x");
+    expect(draft).toMatchObject({ name: "Es Teh", price: 8000, photoUrl: "blob:x" });
+    expect(draft.groups.map((g) => g.name)).toEqual(["Topping"]);
+    expect(guestItem(draft).modifierGroups[0].modifierOptions.map((o) => o.id)).toEqual(["g-topping:less", "g-topping:normal"]);
+  });
+
+  it("reads an empty price as Rp0 and a broken one as unreadable", () => {
+    expect(quickAddDraft("m1", [["name", ""], ["basePrice", ""]], [], null).price).toBe(0);
+    expect(quickAddDraft("m1", [["basePrice", "8,5"]], [], null).price).toBeNull();
   });
 });

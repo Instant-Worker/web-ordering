@@ -6,7 +6,8 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { ProcessedPhoto } from "./photo";
 import { insertDishPhotoRow, putDishPhoto, removeDishPhotoFiles, type StoredDishPhoto } from "./photos";
-import { MenuError, audit, friendlyDbError, insertDish, type Actor } from "./service";
+import { storePosPanel } from "@/server/pos/menu-jobs";
+import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
 
@@ -52,8 +53,15 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
  * Copies groups of other menu dishes onto `dishId`, in the order given: the rule, the options with
  * the same child dishes, and each option's per-store prices. Every group must be the merchant's.
  */
-async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, groupIds: string[]): Promise<void> {
+async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, groupIds: string[], source: string): Promise<void> {
   if (groupIds.length === 0) return;
+  const last = await trx
+    .selectFrom("customization_groups")
+    .select((eb) => eb.fn.max("sort_order").as("max"))
+    .where("merchant_id", "=", actor.merchantId)
+    .where("parent_dish_id", "=", dishId)
+    .executeTakeFirst();
+  const start = (last?.max ?? -1) + 1;
   const sources = await trx
     .selectFrom("customization_groups as g")
     .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
@@ -65,17 +73,17 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
   const byId = new Map(sources.map((g) => [g.id, g]));
   for (const [index, sourceId] of groupIds.entries()) {
-    const source = byId.get(sourceId)!;
+    const original = byId.get(sourceId)!;
     const group = await trx
       .insertInto("customization_groups")
       .values({
         merchant_id: actor.merchantId,
         parent_dish_id: dishId,
-        name: source.name,
-        name_en: source.name_en,
-        min_select: source.min_select,
-        max_select: source.max_select,
-        sort_order: index,
+        name: original.name,
+        name_en: original.name_en,
+        min_select: original.min_select,
+        max_select: original.max_select,
+        sort_order: start + index,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -106,7 +114,7 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
         await trx.insertInto("option_price_overrides").values(prices.map((price) => ({ ...price, option_id: copy.id }))).execute();
       }
     }
-    await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source: "quick_add" });
+    await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source });
   }
 }
 
@@ -114,12 +122,22 @@ export interface QuickAddInput {
   name: string;
   basePrice: number;
   categoryIds: string[];
+  /** A category to add and put the dish in, for a merchant whose menu has none that fits yet. */
+  newCategoryName: string | null;
   /** Groups of other dishes to copy onto the new dish, in this order. */
   groupIds: string[];
   /** Already processed by `processDishPhoto`; null for a dish without a photo. */
   photo: ProcessedPhoto | null;
   tidy: boolean;
+  /**
+   * The form's own id, used as the new dish's id, so a second tap or a retry of the same form returns
+   * the dish the first one made instead of adding it twice.
+   */
+  requestId?: string;
 }
+
+const ownedDish = (db: Kysely<DB>, merchantId: string, dishId: string) =>
+  db.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId).where("id", "=", dishId).executeTakeFirst();
 
 /**
  * Adds a menu dish with its categories, copied customization groups and photo in one step. The photo
@@ -130,25 +148,126 @@ export async function quickAddDish(db: Kysely<DB>, storage: ObjectStorage | null
   if (new Set(input.groupIds).size !== input.groupIds.length) throw new MenuError("Grup yang sama dipilih dua kali.");
   if (input.groupIds.length > QUICK_ADD_MAX_GROUPS) throw new MenuError(`Pilih paling banyak ${QUICK_ADD_MAX_GROUPS} grup.`);
   if (input.photo && !storage) throw new MenuError("Upload foto belum diaktifkan di server ini.");
-  const dishId = randomUUID();
+  const dishId = input.requestId ?? randomUUID();
+  if (input.requestId && (await ownedDish(db, actor.merchantId, dishId))) return dishId;
   let stored: StoredDishPhoto | null = null;
   if (input.photo && storage) stored = await putDishPhoto(storage, actor.merchantId, dishId, input.photo);
   try {
     return await db.transaction().execute(async (trx) => {
+      const categoryIds = input.newCategoryName ? [...input.categoryIds, await insertCategory(trx, actor, input.newCategoryName)] : input.categoryIds;
       await insertDish(
         trx,
         actor,
         { name: input.name, description: null, kind: "item", basePrice: input.basePrice, sku: null, plu: null, isActive: true },
-        input.categoryIds,
+        categoryIds,
         dishId,
       );
-      await copyGroups(trx, actor, dishId, input.groupIds);
+      await copyGroups(trx, actor, dishId, input.groupIds, "quick_add");
       if (stored) await insertDishPhotoRow(trx, actor, dishId, stored, { tidy: input.tidy });
       return dishId;
     });
   } catch (error) {
     if (stored && storage) await removeDishPhotoFiles(storage, stored);
     if (error instanceof MenuError) throw error;
+    // Two taps that both got past the check above: the second one finds the first one's dish.
+    const pg = error as { code?: string; constraint?: string };
+    if (input.requestId && pg.code === "23505" && pg.constraint === "dishes_pkey") {
+      if (await ownedDish(db, actor.merchantId, dishId)) return dishId;
+      throw new MenuError("Form ini sudah kedaluwarsa. Muat ulang halaman.");
+    }
     friendlyDbError(error);
   }
+}
+
+/** "Pakai grup yang sudah ada" in the dish editor: copies groups of other dishes after the dish's own. */
+export async function copyGroupsToDish(db: Kysely<DB>, actor: Actor, dishId: string, groupIds: string[]): Promise<void> {
+  if (groupIds.length === 0) throw new MenuError("Pilih grup yang mau dipakai.");
+  if (new Set(groupIds).size !== groupIds.length) throw new MenuError("Grup yang sama dipilih dua kali.");
+  if (groupIds.length > QUICK_ADD_MAX_GROUPS) throw new MenuError(`Pilih paling banyak ${QUICK_ADD_MAX_GROUPS} grup.`);
+  try {
+    await db.transaction().execute(async (trx) => {
+      const dish = await trx
+        .selectFrom("dishes")
+        .select("id")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", dishId)
+        .where("deleted_at", "is", null)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!dish) throw new MenuError("Dish tidak ditemukan.");
+      await copyGroups(trx, actor, dishId, groupIds, "studio_reuse");
+    });
+  } catch (error) {
+    if (error instanceof MenuError) throw error;
+    friendlyDbError(error);
+  }
+}
+
+/** The category of the menu item added last, which quick add picks for the next one. */
+export async function lastUsedCategoryId(db: Kysely<DB>, merchantId: string): Promise<string | null> {
+  const row = await db
+    .selectFrom("category_dishes as cd")
+    .innerJoin("dishes as d", "d.id", "cd.dish_id")
+    .innerJoin("categories as c", (join) => join.onRef("c.id", "=", "cd.category_id").onRef("c.merchant_id", "=", "d.merchant_id"))
+    .select("cd.category_id")
+    .where("d.merchant_id", "=", merchantId)
+    .where("d.kind", "=", "item")
+    .where("d.deleted_at", "is", null)
+    .orderBy("d.created_at", "desc")
+    .orderBy("cd.sort_order", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.category_id ?? null;
+}
+
+/** "Batalkan, sembunyikan lagi" after a quick add: the item stays saved but guests no longer see it. */
+export async function hideDish(db: Kysely<DB>, actor: Actor, dishId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const dish = await trx
+      .updateTable("dishes")
+      .set({ is_active: false })
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .where("deleted_at", "is", null)
+      .returning("id")
+      .executeTakeFirst();
+    if (!dish) throw new MenuError("Menu tidak ditemukan.");
+    await audit(trx, actor, "dishes", dishId, { is_active: true }, { is_active: false, source: "quick_add_undo" });
+  });
+}
+
+export type NewItemPosState = "sent" | "waiting" | "retrying" | "not_sent";
+
+/**
+ * Whether a just-added item has reached each store's POS. Adding an item queues no menu push (staff
+ * send the menu from the store page), so this only reports the latest push against the item's
+ * creation time: sent after it, queued or retrying after it, or nothing since.
+ */
+export async function newItemPosStatus(
+  db: Kysely<DB>,
+  merchantId: string,
+  dishId: string,
+): Promise<{ storeId: string; storeName: string; provider: string; state: NewItemPosState }[]> {
+  const dish = await db.selectFrom("dishes").select("created_at").where("merchant_id", "=", merchantId).where("id", "=", dishId).executeTakeFirst();
+  if (!dish) return [];
+  const created = new Date(dish.created_at);
+  const stores = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute();
+  const rows = [];
+  for (const store of stores) {
+    const pos = await storePosPanel(db, merchantId, store.id);
+    if (!pos) continue;
+    const push = pos.latestMenuPush;
+    const after = push !== null && push.createdAt >= created;
+    const state: NewItemPosState = !after
+      ? "not_sent"
+      : push.status === "succeeded"
+        ? "sent"
+        : push.status === "failed"
+          ? "retrying"
+          : push.status === "dead"
+            ? "not_sent"
+            : "waiting";
+    rows.push({ storeId: store.id, storeName: store.name, provider: pos.providerName, state });
+  }
+  return rows;
 }

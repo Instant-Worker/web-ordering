@@ -5,6 +5,7 @@
  */
 import { parseRupiah } from "@/server/menu/validation";
 import type { MenuItem } from "@/types/ordering";
+import type { ReusableGroup } from "./reusable-groups";
 
 export interface PreviewOption {
   id: string;
@@ -42,7 +43,7 @@ export interface DishDraft {
 export type FormEntries = [name: string, value: string][];
 
 /** Shown in place of an empty name so the sheet keeps its shape. */
-export const UNNAMED_DISH = "Nama dish";
+export const UNNAMED_DISH = "Nama menu";
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
 
@@ -168,3 +169,27 @@ export function applyDishForm(draft: DishDraft, entries: FormEntries): DishDraft
 
 /** True when the preview would show the same thing for both drafts. */
 export const sameDishDraft = (a: DishDraft, b: DishDraft) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The quick-add form as a draft: name, price and the picked groups (`groupIds`, in the order shown). */
+export function quickAddDraft(merchantId: string, entries: FormEntries, groups: ReusableGroup[], photoUrl: string | null): DishDraft {
+  const fields = new Map(entries);
+  const picked = new Set(entries.filter(([key]) => key === "groupIds").map(([, value]) => value));
+  const price = parseRupiah(fields.get("basePrice") || "0");
+  return {
+    id: "quick-add",
+    merchantId,
+    name: fields.get("name") ?? "",
+    nameEn: null,
+    description: null,
+    descriptionEn: null,
+    price: price.ok ? price.value : null,
+    isActive: true,
+    photoUrl,
+    groups: groups
+      .filter((group) => picked.has(group.id))
+      .map((group) => ({
+        ...group,
+        options: group.options.map((option) => ({ ...option, id: `${group.id}:${option.childDishId}` })),
+      })),
+  };
+}

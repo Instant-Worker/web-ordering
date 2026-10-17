@@ -10,10 +10,10 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 
 vi.mock("server-only", () => ({}));
 
-const { MenuError, addGroupWithOptions, createCategory, createDish, getDishDetail } = await import("@/server/menu/service");
+const { MenuError, addDishesToCategory, addGroupWithOptions, createCategory, createDish, getDishDetail } = await import("@/server/menu/service");
 const { listDishPhotos } = await import("@/server/menu/photos");
 const { processDishPhoto } = await import("@/server/menu/photo");
-const { listReusableGroups, quickAddDish } = await import("@/server/menu/quick-add");
+const { copyGroupsToDish, hideDish, lastUsedCategoryId, listReusableGroups, newItemPosStatus, quickAddDish } = await import("@/server/menu/quick-add");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -56,7 +56,7 @@ describe("reusableGroups", () => {
       row("g3", "kopi", "Topping", [["boba", 5000]], [0, 2]),
       row("g4", "latte", "Level gula", sugar),
     ]);
-    expect(groups.map((g) => [g.id, g.dishCount])).toEqual([
+    expect(groups.map((g) => [g.id, g.dishIds.length])).toEqual([
       ["g1", 3],
       ["g3", 1],
     ]);
@@ -134,6 +134,7 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
       name: "Teh Tarik",
       basePrice: 15000,
       categoryIds: [category],
+      newCategoryName: null,
       groupIds: [topping, sugar],
       photo: await processDishPhoto(photo, { tidy: true }),
       tidy: true,
@@ -159,7 +160,7 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
 
     // Tea and Teh Tarik now carry the same groups, so the picker offers each once, used by both.
     const offered = await listReusableGroups(db, actor.merchantId);
-    expect(offered.map((g) => [g.name, g.dishCount])).toEqual([
+    expect(offered.map((g) => [g.name, g.dishIds.length])).toEqual([
       ["Level gula", 2],
       ["Topping", 2],
     ]);
@@ -176,6 +177,7 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
         name: "Kopi Curian",
         basePrice: 0,
         categoryIds: [],
+        newCategoryName: "Curian",
         groupIds: [theirGroup],
         photo: await processDishPhoto(photo, { tidy: false }),
         tidy: false,
@@ -184,17 +186,107 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
 
     const after = await db.selectFrom("dishes").select((eb) => eb.fn.countAll<string>().as("n")).where("merchant_id", "=", actor.merchantId).executeTakeFirstOrThrow();
     expect(after.n).toBe(before.n);
+    expect(await db.selectFrom("categories").select("id").where("name", "=", "Curian").execute()).toEqual([]);
     expect(storage.files.size).toBe(0);
     expect(await listReusableGroups(db, actor.merchantId)).not.toContainEqual(expect.objectContaining({ id: theirGroup }));
+  });
+
+  it("puts the dish in a new category typed in the same form", async () => {
+    const dishId = await quickAddDish(db, null, actor, { name: "Roti Bakar", basePrice: 12000, categoryIds: [], newCategoryName: "Roti", groupIds: [], photo: null, tidy: false });
+    const dish = await getDishDetail(db, actor.merchantId, dishId);
+    const category = await db.selectFrom("categories").select(["id", "merchant_id"]).where("name", "=", "Roti").executeTakeFirstOrThrow();
+    expect(category.merchant_id).toBe(actor.merchantId);
+    expect(dish!.categoryIds).toEqual([category.id]);
   });
 
   it("refuses a category of another merchant, and a photo when storage is off", async () => {
     const theirCategory = await createCategory(db, other, "Kopi B");
     await expect(
-      quickAddDish(db, null, actor, { name: "Kopi", basePrice: 0, categoryIds: [theirCategory], groupIds: [], photo: null, tidy: false }),
+      quickAddDish(db, null, actor, { name: "Kopi", basePrice: 0, categoryIds: [theirCategory], newCategoryName: null, groupIds: [], photo: null, tidy: false }),
     ).rejects.toThrow("Kategori tidak ditemukan.");
     await expect(
-      quickAddDish(db, null, actor, { name: "Kopi", basePrice: 0, categoryIds: [], groupIds: [], photo: await processDishPhoto(photo, { tidy: false }), tidy: false }),
+      quickAddDish(db, null, actor, { name: "Kopi", basePrice: 0, categoryIds: [], newCategoryName: null, groupIds: [], photo: await processDishPhoto(photo, { tidy: false }), tidy: false }),
     ).rejects.toThrow("Upload foto belum diaktifkan");
+  });
+
+  it("puts dishes that are in no category into one from the category card, once", async () => {
+    const category = await createCategory(db, actor, "Makanan");
+    const nasi = await createDish(db, actor, item("Nasi Goreng", 22000), []);
+    const mie = await createDish(db, actor, item("Mie Goreng", 20000), []);
+    await addDishesToCategory(db, actor, category, [nasi, mie]);
+    await addDishesToCategory(db, actor, category, [nasi]);
+    const rows = await db.selectFrom("category_dishes").select(["dish_id", "sort_order"]).where("category_id", "=", category).orderBy("sort_order").execute();
+    expect(rows.map((r) => r.dish_id)).toEqual([nasi, mie]);
+
+    const theirs = await createDish(db, other, item("Kopi B"), []);
+    await expect(addDishesToCategory(db, actor, category, [theirs])).rejects.toThrow(MenuError);
+    const theirCategory = await createCategory(db, other, "Lain");
+    await expect(addDishesToCategory(db, actor, theirCategory, [nasi])).rejects.toThrow("Kategori tidak ditemukan.");
+  });
+
+  it("makes one dish for a double tap or a retry of the same form", async () => {
+    const requestId = "5f0c2a8e-7d1b-4c3a-9e2f-1a2b3c4d5e6f";
+    const input = { name: "Es Jeruk", basePrice: 9000, categoryIds: [], newCategoryName: "Minuman Dobel", groupIds: [], photo: null, tidy: false, requestId };
+    const [a, b] = await Promise.all([quickAddDish(db, null, actor, input), quickAddDish(db, null, actor, input)]);
+    expect(await quickAddDish(db, null, actor, input)).toBe(requestId);
+    expect([a, b]).toEqual([requestId, requestId]);
+    const made = await db.selectFrom("dishes").select("id").where("merchant_id", "=", actor.merchantId).where("name", "=", "Es Jeruk").execute();
+    expect(made).toHaveLength(1);
+    expect(await db.selectFrom("categories").select("id").where("name", "=", "Minuman Dobel").execute()).toHaveLength(1);
+    // The same id from another merchant's form never reaches this merchant's dish.
+    await expect(quickAddDish(db, null, other, { ...input, newCategoryName: null })).rejects.toThrow(MenuError);
+  });
+
+  it("puts an existing group on a dish from the editor, after the dish's own groups", async () => {
+    const ayam = await createDish(db, actor, item("Ayam Krispi Original", 18000), []);
+    const saus = await addGroupWithOptions(db, actor, ayam, {
+      name: "Saus",
+      minSelect: 0,
+      maxSelect: 2,
+      options: [
+        { name: "Saus Keju", priceDelta: 3000 },
+        { name: "Sambal Bawang", priceDelta: 0 },
+      ],
+    });
+    const pedas = await createDish(db, actor, item("Ayam Krispi Pedas", 19000), []);
+    await addGroupWithOptions(db, actor, pedas, { name: "Bagian", minSelect: 1, maxSelect: 1, options: [{ name: "Dada", priceDelta: 0 }] });
+    await copyGroupsToDish(db, actor, pedas, [saus]);
+    const groups = (await getDishDetail(db, actor.merchantId, pedas))!.groups;
+    expect(groups.map((g) => [g.name, g.options.map((o) => [o.childName, o.priceDelta])])).toEqual([
+      ["Bagian", [["Dada", 0]]],
+      ["Saus", [["Saus Keju", 3000], ["Sambal Bawang", 0]]],
+    ]);
+    await expect(copyGroupsToDish(db, other, pedas, [saus])).rejects.toThrow("Dish tidak ditemukan.");
+  });
+
+  it("picks the category of the item added last, and hides a just-added item on undo", async () => {
+    const pastry = await createCategory(db, actor, "Pastry");
+    const id = await quickAddDish(db, null, actor, { name: "Beef Quiche", basePrice: 30000, categoryIds: [pastry], newCategoryName: null, groupIds: [], photo: null, tidy: false });
+    expect(await lastUsedCategoryId(db, actor.merchantId)).toBe(pastry);
+    expect(await lastUsedCategoryId(db, other.merchantId)).not.toBe(pastry);
+
+    await hideDish(db, actor, id);
+    expect((await getDishDetail(db, actor.merchantId, id))!.isActive).toBe(false);
+    await expect(hideDish(db, other, id)).rejects.toThrow("Menu tidak ditemukan.");
+  });
+
+  it("reports an item as not yet in the POS until a menu push made after it succeeds", async () => {
+    const id = await quickAddDish(db, null, actor, { name: "Croissant", basePrice: 25000, categoryIds: [], newCategoryName: "Pastry Uji", groupIds: [], photo: null, tidy: false });
+    expect(await newItemPosStatus(db, actor.merchantId, id)).toEqual([]);
+
+    const store = await db.insertInto("stores").values({ merchant_id: actor.merchantId, code: "TBT", name: "Tebet" }).returning("id").executeTakeFirstOrThrow();
+    const pos = await db.insertInto("integrations").values({ merchant_id: actor.merchantId, provider_code: "esb", status: "active", store_id: null }).returning("id").executeTakeFirstOrThrow();
+    const push = (status: string, minutes: number) =>
+      db
+        .insertInto("integration_jobs")
+        .values({ integration_id: pos.id, action: "push_menu", entity_type: "store", entity_id: store.id, status, created_at: new Date(Date.now() + minutes * 60_000) })
+        .execute();
+    await push("succeeded", -60);
+    expect((await newItemPosStatus(db, actor.merchantId, id)).map((r) => [r.storeName, r.state])).toEqual([["Tebet", "not_sent"]]);
+    await push("failed", 1);
+    expect((await newItemPosStatus(db, actor.merchantId, id))[0].state).toBe("retrying");
+    await push("succeeded", 2);
+    expect((await newItemPosStatus(db, actor.merchantId, id))[0].state).toBe("sent");
+    expect(await newItemPosStatus(db, other.merchantId, id)).toEqual([]);
   });
 });
