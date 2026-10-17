@@ -9,6 +9,7 @@ import { enqueueOrderPush } from "@/server/pos/jobs";
 import { promotionsOverLimit } from "@/server/promotions/runtime";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
+import { takeOrderIngredients } from "@/server/costing/deduction";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock } from "./settlement";
 
 export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
@@ -399,6 +400,8 @@ async function applyIn(
       const overNote = overLimit.length ? `; promo over its limit after a late payment: ${overLimit.map((name) => JSON.stringify(name)).join(", ")}` : "";
       await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}${overNote}`);
       await takeOrderStock(trx, payment.order_id);
+      // Ingredients of the order's recipes go with it, once per order item (ADR-051).
+      await takeOrderIngredients(trx, merchantId, payment.order_id);
       // Points and vouchers held at checkout become final with the payment, in this transaction and
       // under its locks (ADR-035). A payment flagged above for a refund in full returned before this.
       await commitOrderLoyalty(trx, merchantId, payment.order_id, now);
