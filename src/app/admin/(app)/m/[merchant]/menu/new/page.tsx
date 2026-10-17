@@ -23,6 +23,8 @@ function posLine(state: NewItemPosState, provider: string, store: string): strin
       return `Sedang dikirim ke ${provider} di ${store}.`;
     case "retrying":
       return `Belum terkirim ke ${provider} di ${store}, dicoba lagi otomatis.`;
+    case "off":
+      return `Tidak dikirim ke ${provider} di ${store}: item ini dimatikan di cabang ini.`;
     default:
       return `Belum dikirim ke ${provider} di ${store}. Kirim menu dari halaman cabang.`;
   }
@@ -61,7 +63,7 @@ export default async function QuickAddPage({
       <>
         {head}
         <section className="admin-panel studio-quick-done" aria-labelledby="quick-done-title">
-          <h2 id="quick-done-title" role="status">
+          <h2 id="quick-done-title">
             {addedDish.isActive ? `${addedDish.name} sudah tampil di menu tamu` : `${addedDish.name} disembunyikan dari menu tamu`}
           </h2>
           <p className="admin-muted">
@@ -74,7 +76,7 @@ export default async function QuickAddPage({
               {pos.map((row) => (
                 <li key={row.storeId} data-state={row.state}>
                   {posLine(row.state, row.provider, row.storeName)}{" "}
-                  {row.state === "not_sent" && <Link href={`/admin/m/${slug}/stores/${row.storeId}`}>Buka {row.storeName}</Link>}
+                  {(row.state === "not_sent" || row.state === "off") && <Link href={`/admin/m/${slug}/stores/${row.storeId}`}>Buka {row.storeName}</Link>}
                 </li>
               ))}
               <li>Di menu tamu Servana, item ini sudah tampil.</li>

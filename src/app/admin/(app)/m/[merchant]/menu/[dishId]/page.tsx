@@ -1077,7 +1077,7 @@ export default async function DishPage({
           <details className="admin-details studio-new-group" open={dish.groups.length === 0}>
             <summary>Pakai grup pilihan yang sudah ada</summary>
             <ActionForm action={copyGroupsAction.bind(null, slug, dish.id)} resetOnSave className="admin-form">
-              <ReusableGroupPicker groups={reusableHere} />
+              <ReusableGroupPicker groups={reusableHere} canPrice={permissions.canPrice} />
               <div>
                 <SubmitButton>Pakai grup yang dipilih</SubmitButton>
               </div>
