@@ -44,8 +44,13 @@ export interface GroupRow {
 }
 
 export interface ReusableGroup extends Omit<GroupRow, "dishId" | "sharedGroupId"> {
-  /** The menu dishes that carry this group. */
+  /**
+   * The menu dishes an edit to this group reaches: its shared group's items (ADR-056), or the one
+   * item of a group that is not shared yet. What the picker counts in "Dipakai di N item".
+   */
   dishIds: string[];
+  /** Every menu dish that already has this group or one exactly like it, so a picker can leave it out there. */
+  presentOn: string[];
 }
 
 /**
@@ -68,31 +73,40 @@ const signature = (group: GroupRow) =>
   ]);
 
 /**
- * One entry per distinct group, the most used first, then by name. Switched-off options are left out,
- * as on the guest menu, and a group left with nothing to pick (or fewer than it requires) is not
- * offered: copying it would make the new dish sold out from the start.
+ * One entry per shared group, and one per distinct group that is not shared yet, the most used
+ * first, then by name. A group that is not shared stands for itself only: look-alikes on other items
+ * are not linked to it, so they are not counted, and one exactly like a shared group is offered as
+ * that shared group. Switched-off options are left out, as on the guest menu, and a group left with
+ * nothing to pick (or fewer than it requires) is not offered: copying it would make the new dish
+ * sold out from the start.
  */
 export function reusableGroups(rows: GroupRow[]): ReusableGroup[] {
-  // Shared copies are kept the same, so they share a signature too. A shared group stands for its
-  // entry, so picking it joins that shared group instead of starting a second one.
-  const bySignature = new Map<string, { group: ReusableGroup; shared: boolean }>();
-  for (const all of rows) {
-    const row = { ...all, options: all.options.filter((option) => option.isActive) };
-    if (row.options.length === 0 || row.options.length < row.minSelect) continue;
-    const key = signature(row);
-    const { id, name, nameEn, minSelect, maxSelect, options } = row;
-    const found = bySignature.get(key);
+  const entries = new Map<string, ReusableGroup>();
+  // A signature that belongs to a shared group: an unshared look-alike is offered as that group.
+  const sharedBySignature = new Map<string, string>();
+  const offerable = rows
+    .map((all) => ({ ...all, options: all.options.filter((option) => option.isActive) }))
+    .filter((row) => row.options.length > 0 && row.options.length >= row.minSelect);
+  // Shared groups first, so a look-alike that is not shared finds the shared group it looks like.
+  const ordered = [...offerable.filter((row) => row.sharedGroupId !== null), ...offerable.filter((row) => row.sharedGroupId === null)];
+  for (const row of ordered) {
+    const shape = signature(row);
+    let key: string;
+    if (row.sharedGroupId !== null) {
+      key = `shared:${row.sharedGroupId}`;
+      if (!sharedBySignature.has(shape)) sharedBySignature.set(shape, key);
+    } else {
+      key = sharedBySignature.get(shape) ?? `own:${shape}`;
+    }
+    const found = entries.get(key);
     if (!found) {
-      bySignature.set(key, { group: { id, name, nameEn, minSelect, maxSelect, options, dishIds: [row.dishId] }, shared: row.sharedGroupId !== null });
+      const { id, name, nameEn, minSelect, maxSelect, options } = row;
+      entries.set(key, { id, name, nameEn, minSelect, maxSelect, options, dishIds: [row.dishId], presentOn: [row.dishId] });
       continue;
     }
-    if (!found.group.dishIds.includes(row.dishId)) found.group.dishIds.push(row.dishId);
-    if (!found.shared && row.sharedGroupId !== null) {
-      found.group.id = id;
-      found.shared = true;
-    }
+    // Only a member of the same shared group is reached by an edit; a look-alike just has it already.
+    if (row.sharedGroupId !== null && !found.dishIds.includes(row.dishId)) found.dishIds.push(row.dishId);
+    if (!found.presentOn.includes(row.dishId)) found.presentOn.push(row.dishId);
   }
-  return [...bySignature.values()]
-    .map((entry) => entry.group)
-    .sort((a, b) => b.dishIds.length - a.dishIds.length || a.name.localeCompare(b.name, "id"));
+  return [...entries.values()].sort((a, b) => b.dishIds.length - a.dishIds.length || a.name.localeCompare(b.name, "id"));
 }

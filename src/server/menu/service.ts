@@ -137,6 +137,11 @@ export function friendlyDbError(error: unknown): never {
   if (pg.code === "23505" && pg.constraint === "customization_options_group_id_child_dish_id_key") {
     throw new MenuError("Dish itu sudah ada di grup ini.");
   }
+  if (pg.code === "23503" && pg.constraint === "order_items_customization_option_id_fkey") {
+    throw new MenuError("Pilihan ini sudah ada di pesanan lama, jadi tidak bisa dihapus. Matikan dish pilihannya kalau tidak dijual lagi.");
+  }
+  // Two edits waited on each other; Postgres cancelled this one and nothing of it was saved.
+  if (pg.code === "40P01") throw new MenuError("Grup ini sedang diubah di tempat lain. Coba simpan lagi.");
   if (pg.code === "P0001" && pg.message?.startsWith("customization loop")) {
     throw new MenuError("Dish ini tidak bisa jadi pilihan di dalam dirinya sendiri, langsung maupun lewat pilihan lain.");
   }
@@ -670,6 +675,34 @@ export async function deleteDish(db: Kysely<DB>, actor: Actor, dishId: string): 
     // Featured lists and time windows would keep pointing at a dish nobody can order.
     await trx.deleteFrom("featured_dishes").where("merchant_id", "=", actor.merchantId).where("dish_id", "=", dishId).execute();
     await trx.deleteFrom("menu_schedules").where("dish_id", "=", dishId).execute();
+    // Its groups leave their shared groups (ADR-056) first, under the same family lock every group
+    // edit takes, so an edit elsewhere never reaches a deleted item and a family left with one item
+    // is that item's own again.
+    const families = await trx
+      .selectFrom("customization_groups")
+      .select("shared_group_id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("parent_dish_id", "=", dishId)
+      .where("shared_group_id", "is not", null)
+      .execute();
+    const sharedIds = [...new Set(families.map((g) => g.shared_group_id!))];
+    if (sharedIds.length > 0) {
+      await trx
+        .selectFrom("customization_groups")
+        .select("id")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("shared_group_id", "in", sharedIds)
+        .orderBy("id")
+        .forUpdate()
+        .execute();
+      await trx
+        .updateTable("customization_groups")
+        .set({ shared_group_id: null })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("parent_dish_id", "=", dishId)
+        .execute();
+      for (const sharedId of sharedIds) await clearLoneSharedGroup(trx, actor.merchantId, sharedId);
+    }
     // The dish's own choices go with it. An option already on a past order stays for that order's
     // history, and so does its group; every other option and empty group is removed.
     await trx
@@ -796,21 +829,35 @@ async function getOwnedGroup(trx: Transaction<DB>, merchantId: string, groupId: 
 // ---------------------------------------------------------------- shared groups (ADR-056)
 
 /**
- * The other groups kept the same as this one (same `shared_group_id`, same merchant), locked for the
- * edit. Empty for a group on one item only.
+ * Locks the group and every other group kept the same as it (same `shared_group_id`, same
+ * merchant) in one statement, ordered by id, and returns the group as locked plus the other ids.
+ * Every edit that touches a shared group calls this first, before any option row, so two staff
+ * editing two copies take the same locks in the same order and never deadlock.
  */
-async function sharedCopies(trx: Transaction<DB>, merchantId: string, group: { id: string; shared_group_id: string | null }): Promise<string[]> {
-  if (!group.shared_group_id) return [];
-  const rows = await trx
-    .selectFrom("customization_groups")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("shared_group_id", "=", group.shared_group_id)
-    .where("id", "!=", group.id)
-    .orderBy("id")
-    .forUpdate()
-    .execute();
-  return rows.map((row) => row.id);
+async function lockFamily(trx: Transaction<DB>, merchantId: string, groupId: string) {
+  // The id is read unlocked first; if it changed before the lock was taken, lock again.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const seen = await trx
+      .selectFrom("customization_groups")
+      .select("shared_group_id")
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", groupId)
+      .executeTakeFirst();
+    if (!seen) throw new MenuError("Grup kustomisasi tidak ditemukan.");
+    const rows = await trx
+      .selectFrom("customization_groups")
+      .select(["id", "parent_dish_id", "name", "name_en", "min_select", "max_select", "shared_group_id"])
+      .where("merchant_id", "=", merchantId)
+      .where((eb) => (seen.shared_group_id ? eb.or([eb("id", "=", groupId), eb("shared_group_id", "=", seen.shared_group_id)]) : eb("id", "=", groupId)))
+      .orderBy("id")
+      .forUpdate()
+      .execute();
+    const group = rows.find((row) => row.id === groupId);
+    if (!group) throw new MenuError("Grup kustomisasi tidak ditemukan.");
+    if (group.shared_group_id !== seen.shared_group_id) continue;
+    return { group, copies: rows.filter((row) => row.id !== groupId).map((row) => row.id) };
+  }
+  throw new MenuError("Grup ini sedang diubah di tempat lain. Coba simpan lagi.");
 }
 
 /** A shared group left on one item is that item's own again. */
@@ -829,13 +876,17 @@ async function clearLoneSharedGroup(trx: Transaction<DB>, merchantId: string, sh
 
 /** "Lepas dari grup bersama": this copy changes on its own from now on; the others stay linked. */
 export async function leaveSharedGroup(db: Kysely<DB>, actor: Actor, groupId: string): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const group = await getOwnedGroup(trx, actor.merchantId, groupId);
-    if (!group.shared_group_id) return;
-    await trx.updateTable("customization_groups").set({ shared_group_id: null }).where("merchant_id", "=", actor.merchantId).where("id", "=", groupId).execute();
-    await clearLoneSharedGroup(trx, actor.merchantId, group.shared_group_id);
-    await audit(trx, actor, "customization_groups", groupId, { sharedGroupId: group.shared_group_id }, { sharedGroupId: null });
-  });
+  try {
+    await db.transaction().execute(async (trx) => {
+      const { group } = await lockFamily(trx, actor.merchantId, groupId);
+      if (!group.shared_group_id) return;
+      await trx.updateTable("customization_groups").set({ shared_group_id: null }).where("merchant_id", "=", actor.merchantId).where("id", "=", groupId).execute();
+      await clearLoneSharedGroup(trx, actor.merchantId, group.shared_group_id);
+      await audit(trx, actor, "customization_groups", groupId, { sharedGroupId: group.shared_group_id }, { sharedGroupId: null });
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
 }
 
 /** The options of `groupIds` whose option dish is `childDishId`: the same option on each shared copy. */
@@ -886,31 +937,38 @@ export async function createGroup(db: Kysely<DB>, actor: Actor, dishId: string, 
 }
 
 export async function updateGroup(db: Kysely<DB>, actor: Actor, groupId: string, input: GroupInput): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const before = await getOwnedGroup(trx, actor.merchantId, groupId);
-    const copies = await sharedCopies(trx, actor.merchantId, before);
-    await trx
-      .updateTable("customization_groups")
-      .set({ name: input.name, name_en: input.nameEn, min_select: input.minSelect, max_select: input.maxSelect })
-      .where("merchant_id", "=", actor.merchantId)
-      .where("id", "in", [groupId, ...copies])
-      .execute();
-    await audit(trx, actor, "customization_groups", groupId, before, copies.length ? { ...input, sharedWith: copies } : input);
-  });
+  try {
+    await db.transaction().execute(async (trx) => {
+      const { group: before, copies } = await lockFamily(trx, actor.merchantId, groupId);
+      await trx
+        .updateTable("customization_groups")
+        .set({ name: input.name, name_en: input.nameEn, min_select: input.minSelect, max_select: input.maxSelect })
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "in", [groupId, ...copies])
+        .execute();
+      await audit(trx, actor, "customization_groups", groupId, before, copies.length ? { ...input, sharedWith: copies } : input);
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
 }
 
 export async function deleteGroup(db: Kysely<DB>, actor: Actor, groupId: string): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const before = await getOwnedGroup(trx, actor.merchantId, groupId);
-    await trx
-      .deleteFrom("customization_groups")
-      .where("merchant_id", "=", actor.merchantId)
-      .where("id", "=", groupId)
-      .execute();
-    // Only this item loses the group; its shared copies stay on the other items.
-    await clearLoneSharedGroup(trx, actor.merchantId, before.shared_group_id);
-    await audit(trx, actor, "customization_groups", groupId, before, undefined);
-  });
+  try {
+    await db.transaction().execute(async (trx) => {
+      const { group: before } = await lockFamily(trx, actor.merchantId, groupId);
+      await trx
+        .deleteFrom("customization_groups")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", groupId)
+        .execute();
+      // Only this item loses the group; its shared copies stay on the other items.
+      await clearLoneSharedGroup(trx, actor.merchantId, before.shared_group_id);
+      await audit(trx, actor, "customization_groups", groupId, before, undefined);
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
 }
 
 export async function moveGroup(db: Kysely<DB>, actor: Actor, groupId: string, direction: "up" | "down"): Promise<void> {
@@ -997,7 +1055,8 @@ export async function addOption(
 ): Promise<string> {
   try {
     return await db.transaction().execute(async (trx) => {
-      const group = await getOwnedGroup(trx, actor.merchantId, groupId);
+      // The family lock also orders the sort_order reads below: no other edit adds to these groups meanwhile.
+      const { copies } = await lockFamily(trx, actor.merchantId, groupId);
       let childDishId: string;
       if ("existingDishId" in child) {
         await assertDishOwned(trx, actor.merchantId, child.existingDishId);
@@ -1041,7 +1100,6 @@ export async function addOption(
       if (input.isDefault) await applyDefault(trx, actor.merchantId, groupId, row.id);
       await audit(trx, actor, "customization_options", row.id, undefined, { groupId, childDishId, ...input });
       // The same option goes on every shared copy that does not offer that dish yet.
-      const copies = await sharedCopies(trx, actor.merchantId, group);
       const already = new Set((await sameOptionOn(trx, actor.merchantId, copies, childDishId)).map((o) => o.group_id));
       for (const copyId of copies.filter((id) => !already.has(id))) {
         const lastOnCopy = await trx
@@ -1091,103 +1149,115 @@ export async function updateOption(
   input: OptionInput,
   { canChangePrice }: { canChangePrice: boolean },
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const before = await getOwnedOption(trx, actor.merchantId, optionId);
-    if (!canChangePrice && toNumber(before.price_delta) !== input.priceDelta) {
-      throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
-    }
-    const group = await getOwnedGroup(trx, actor.merchantId, before.group_id);
-    const same = await sameOptionOn(trx, actor.merchantId, await sharedCopies(trx, actor.merchantId, group), before.child_dish_id);
-    await trx
-      .updateTable("customization_options")
-      .set({ price_delta: input.priceDelta, is_default: input.isDefault, max_qty: input.maxQty })
-      .where("merchant_id", "=", actor.merchantId)
-      .where("id", "in", [optionId, ...same.map((o) => o.id)])
-      .execute();
-    if (input.isDefault) for (const o of same) await applyDefault(trx, actor.merchantId, o.group_id, o.id);
-    if (input.childNameEn !== undefined) {
-      const child = await trx
-        .selectFrom("dishes")
-        .select("name_en")
+  try {
+    await db.transaction().execute(async (trx) => {
+      const before = await getOwnedOption(trx, actor.merchantId, optionId);
+      if (!canChangePrice && toNumber(before.price_delta) !== input.priceDelta) {
+        throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+      }
+      const { copies } = await lockFamily(trx, actor.merchantId, before.group_id);
+      const same = await sameOptionOn(trx, actor.merchantId, copies, before.child_dish_id);
+      await trx
+        .updateTable("customization_options")
+        .set({ price_delta: input.priceDelta, is_default: input.isDefault, max_qty: input.maxQty })
         .where("merchant_id", "=", actor.merchantId)
-        .where("id", "=", before.child_dish_id)
-        .executeTakeFirst();
-      // Saving the option form unchanged must not rewrite the dish or its audit trail.
-      if (child && child.name_en !== input.childNameEn) {
-        await trx
-          .updateTable("dishes")
-          .set({ name_en: input.childNameEn, updated_at: new Date() })
+        .where("id", "in", [optionId, ...same.map((o) => o.id)])
+        .execute();
+      if (input.isDefault) for (const o of same) await applyDefault(trx, actor.merchantId, o.group_id, o.id);
+      if (input.childNameEn !== undefined) {
+        const child = await trx
+          .selectFrom("dishes")
+          .select("name_en")
           .where("merchant_id", "=", actor.merchantId)
           .where("id", "=", before.child_dish_id)
-          .execute();
-        await audit(trx, actor, "dishes", before.child_dish_id, { nameEn: child.name_en }, { nameEn: input.childNameEn });
+          .executeTakeFirst();
+        // Saving the option form unchanged must not rewrite the dish or its audit trail.
+        if (child && child.name_en !== input.childNameEn) {
+          await trx
+            .updateTable("dishes")
+            .set({ name_en: input.childNameEn, updated_at: new Date() })
+            .where("merchant_id", "=", actor.merchantId)
+            .where("id", "=", before.child_dish_id)
+            .execute();
+          await audit(trx, actor, "dishes", before.child_dish_id, { nameEn: child.name_en }, { nameEn: input.childNameEn });
+        }
       }
-    }
-    if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
-    await audit(trx, actor, "customization_options", optionId, before, same.length ? { ...input, sharedWith: same.map((o) => o.id) } : input);
-  });
+      if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
+      await audit(trx, actor, "customization_options", optionId, before, same.length ? { ...input, sharedWith: same.map((o) => o.id) } : input);
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
 }
 
-/** Removes the option from its group. The chosen dish itself stays. */
+/**
+ * Removes the option from its group. The chosen dish itself stays, and so do the same option on the
+ * group's shared copies (ADR-056): a copy's option may be on past orders or carry its own store
+ * prices, so removing a choice is decided per item, like deleting a group.
+ */
 export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: string): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const before = await getOwnedOption(trx, actor.merchantId, optionId);
-    const group = await getOwnedGroup(trx, actor.merchantId, before.group_id);
-    const same = await sameOptionOn(trx, actor.merchantId, await sharedCopies(trx, actor.merchantId, group), before.child_dish_id);
-    await trx
-      .deleteFrom("customization_options")
-      .where("merchant_id", "=", actor.merchantId)
-      .where("id", "in", [optionId, ...same.map((o) => o.id)])
-      .execute();
-    await audit(trx, actor, "customization_options", optionId, before, same.length ? { removedWith: same.map((o) => o.id) } : undefined);
-  });
+  try {
+    await db.transaction().execute(async (trx) => {
+      const before = await getOwnedOption(trx, actor.merchantId, optionId);
+      await lockFamily(trx, actor.merchantId, before.group_id);
+      await trx.deleteFrom("customization_options").where("merchant_id", "=", actor.merchantId).where("id", "=", optionId).execute();
+      await audit(trx, actor, "customization_options", optionId, before, undefined);
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
 }
 
 export async function moveOption(db: Kysely<DB>, actor: Actor, optionId: string, direction: "up" | "down"): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const option = await getOwnedOption(trx, actor.merchantId, optionId);
-    const group = await getOwnedGroup(trx, actor.merchantId, option.group_id);
-    const rows = await trx
-      .selectFrom("customization_options")
-      .select(["id", "child_dish_id"])
-      .where("merchant_id", "=", actor.merchantId)
-      .where("group_id", "=", option.group_id)
-      .orderBy("sort_order")
-      .forUpdate()
-      .execute();
-    const order = moveInOrder(
-      rows.map((r) => r.id),
-      optionId,
-      direction,
-    );
-    for (const [index, id] of order.entries()) {
-      await trx
-        .updateTable("customization_options")
-        .set({ sort_order: index })
-        .where("merchant_id", "=", actor.merchantId)
-        .where("id", "=", id)
-        .execute();
-    }
-    // Shared copies take the same order, matched by option dish; one they lack keeps its place after.
-    const childOf = new Map(rows.map((r) => [r.id, r.child_dish_id]));
-    const rank = new Map(order.map((id, index) => [childOf.get(id)!, index]));
-    for (const copyId of await sharedCopies(trx, actor.merchantId, group)) {
-      const copyRows = await trx
+  try {
+    await db.transaction().execute(async (trx) => {
+      const option = await getOwnedOption(trx, actor.merchantId, optionId);
+      // Groups before options, as everywhere: the family lock comes first.
+      const { copies } = await lockFamily(trx, actor.merchantId, option.group_id);
+      const rows = await trx
         .selectFrom("customization_options")
         .select(["id", "child_dish_id"])
         .where("merchant_id", "=", actor.merchantId)
-        .where("group_id", "=", copyId)
+        .where("group_id", "=", option.group_id)
         .orderBy("sort_order")
         .forUpdate()
         .execute();
-      const sorted = copyRows
-        .map((row, index) => ({ row, key: rank.get(row.child_dish_id) ?? order.length + index }))
-        .sort((a, b) => a.key - b.key);
-      for (const [index, { row }] of sorted.entries()) {
-        await trx.updateTable("customization_options").set({ sort_order: index }).where("merchant_id", "=", actor.merchantId).where("id", "=", row.id).execute();
+      const order = moveInOrder(
+        rows.map((r) => r.id),
+        optionId,
+        direction,
+      );
+      for (const [index, id] of order.entries()) {
+        await trx
+          .updateTable("customization_options")
+          .set({ sort_order: index })
+          .where("merchant_id", "=", actor.merchantId)
+          .where("id", "=", id)
+          .execute();
       }
-    }
-  });
+      // Shared copies take the same order, matched by option dish; one they lack keeps its place after.
+      const childOf = new Map(rows.map((r) => [r.id, r.child_dish_id]));
+      const rank = new Map(order.map((id, index) => [childOf.get(id)!, index]));
+      for (const copyId of copies) {
+        const copyRows = await trx
+          .selectFrom("customization_options")
+          .select(["id", "child_dish_id"])
+          .where("merchant_id", "=", actor.merchantId)
+          .where("group_id", "=", copyId)
+          .orderBy("sort_order")
+          .forUpdate()
+          .execute();
+        const sorted = copyRows
+          .map((row, index) => ({ row, key: rank.get(row.child_dish_id) ?? order.length + index }))
+          .sort((a, b) => a.key - b.key);
+        for (const [index, { row }] of sorted.entries()) {
+          await trx.updateTable("customization_options").set({ sort_order: index }).where("merchant_id", "=", actor.merchantId).where("id", "=", row.id).execute();
+        }
+      }
+    });
+  } catch (error) {
+    friendlyDbError(error);
+  }
 }
 
 /**

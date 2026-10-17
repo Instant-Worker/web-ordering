@@ -32,7 +32,7 @@ export function ReusableGroupPicker({ groups, canPrice }: { groups: ReusableGrou
   return (
     <>
       <p className="admin-muted">
-        Grup yang dipilih dipakai bersama: mengubahnya nanti di item mana pun mengubah semua item yang memakainya. Di editor item, grup bisa dilepas dari grup bersama.
+        Grup yang dipilih dipakai bersama dengan item yang tercantum di bawahnya: nama, aturan, dan pilihannya nanti diubah sekali untuk semuanya. Mengeluarkan pilihan dan harga per cabang tetap per item. Di editor item, grup bisa dilepas dari grup bersama.
       </p>
       {groups.length >= FILTER_FROM && (
         <>
