@@ -41,11 +41,12 @@ listFlaggedShifts(db: Kysely<DB>, input: {
   merchantId: string;
   storeIds: readonly string[] | null; // null = every store of the merchant
   from: string; to: string;           // business dates, inclusive, YYYY-MM-DD
+  withCashierName?: boolean;          // default false; only Studio passes true, after its own check
 }): Promise<FlaggedShift[]>
 
 interface FlaggedShift {
   shiftId: string; storeId: string; storeName: string; businessDate: string;
-  cashierId: string; cashierName: string;          // name: Studio shows it only to owner / that store's manager
+  cashierId: string; cashierName: string | null;   // null unless withCashierName; #153 never asks for it
   score: number;                                   // 0-100
   label: "wajar" | "perlu_dicek" | null;
   summary: string;                                 // one neutral line, no cashier name, e.g. "Tebet, shift 16 Okt 14.00: item batal setelah cetak 4,1% (biasanya 0,6%)"
