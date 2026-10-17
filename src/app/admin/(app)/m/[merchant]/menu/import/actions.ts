@@ -17,7 +17,7 @@ import {
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { parseMenuDraft, type MenuDraft } from "@/server/menu/draft";
+import { flagUncertainPrices, parseMenuDraft, type MenuDraft } from "@/server/menu/draft";
 import { importMenuDraft } from "@/server/menu/import";
 import { trackServer } from "@/server/telemetry/posthog";
 import { aiAssistEnabled, staffActor, trackAiUse } from "@/server/telemetry/staff";
@@ -85,7 +85,8 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
     return { error: "Tidak ada dish yang terbaca. Pastikan foto berisi menu." };
   }
   trackAiUse(writer.context, "extract_menu", { ok: true, dishCount: parsed.value.dishes.length, fileCount: files.length });
-  return { draft: parsed.value };
+  // Unclear prices are marked for the owner to confirm; the AI cannot confirm them itself.
+  return { draft: flagUncertainPrices(parsed.value) };
 }
 
 export async function importMenuAction(slug: string, _prev: ImportState, formData: FormData): Promise<ImportState> {
