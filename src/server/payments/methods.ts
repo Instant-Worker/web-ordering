@@ -227,7 +227,7 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
     }
     const percent = parseFeePercent(input.feePercent);
     if (isCash(input.code) && (input.feeFixed > 0 || Number(percent) > 0 || input.feeChargedToCustomer)) {
-      throw new PaymentConfigError("Tunai tidak punya biaya payment gateway.");
+      throw new PaymentConfigError("Tunai di kasir tidak punya biaya payment gateway.");
     }
   }
 
