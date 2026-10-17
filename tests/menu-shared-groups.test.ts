@@ -211,6 +211,16 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
     }
   });
 
+  it("never puts a second member of a shared group on an item, even when its copy's store prices differ", async () => {
+    const { mie, saus, copy, name } = await sharedSaus("K");
+    const sambal = (await db.selectFrom("customization_options").select("id").where("group_id", "=", copy).orderBy("sort_order").executeTakeFirstOrThrow()).id;
+    await db.insertInto("option_price_overrides").values({ option_id: sambal, store_id: null, channel: "delivery", price_delta: 2000 }).execute();
+    // The picker leaves the shared group out for Mie, and the copy refuses it the same way.
+    const offered = (await listReusableGroups(db, actor.merchantId)).filter((g) => g.name === name);
+    expect(offered.every((g) => g.presentOn.includes(mie))).toBe(true);
+    await expect(copyGroupsToDish(db, actor, mie, [saus], { canChangePrice: true })).rejects.toThrow(`Item ini sudah punya grup ${name}`);
+  });
+
   it("stops syncing a copy that left, and clears a shared group left on one item", async () => {
     const { nasi, mie, copy, name } = await sharedSaus("C");
     await leaveSharedGroup(db, actor, copy);

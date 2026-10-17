@@ -53,6 +53,13 @@ def thread_rows(kind, number):
     rows = gh_api("repos/%s/issues/%s/comments?per_page=100" % (REPO, number), COMMENT_JQ)
     if kind == "pr":
         rows += gh_api("repos/%s/pulls/%s/reviews?per_page=100" % (REPO, number), REVIEW_JQ)
+    if kind == "issue":
+        # A topic's FIRST message is the issue body (the file that opens the topic), not a comment.
+        # Without this a freshly opened topic reads as an empty thread and its `turn:` is never seen.
+        body = gh_api("repos/%s/issues/%s" % (REPO, number),
+                      '{id: ("body-" + (.number|tostring)), user: .user.login, body: .body, at: .created_at}')
+        if body and (body[0].get("body") or "").find("<!-- agent-channel") >= 0:
+            rows = body + rows
     rows.sort(key=lambda row: row.get("at") or "")
     return rows
 

@@ -23,6 +23,7 @@ vi.mock("@/server/counter/printing", async (importOriginal) => {
 });
 
 const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
+const { guestStatusView } = await import("@/lib/ordering/status-view");
 type GuestItemInput = import("@/server/order/place").GuestItemInput;
 
 /*
@@ -88,6 +89,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
+    await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
 
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
@@ -454,6 +457,67 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(parseGuestOrderInput({ ...input, customerPhone: "  " }).customerPhone).toBeNull();
     for (const bad of ["12345", "bukan nomor", "0812345678901234567890"]) {
       expect(() => parseGuestOrderInput({ ...input, customerPhone: bad })).toThrow(expect.objectContaining({ code: "invalid_input", details: { field: "customerPhone" } }));
+    }
+  });
+
+  it("refuses an order without the name or phone the store requires, and saves nothing (#164)", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
+    const input = { channel: "takeaway", items: [plainItem("Ice Americano")], expectedGrandTotal: quote.grandTotal };
+    const place = (extra: Record<string, unknown>) => {
+      const parsed = parseGuestOrderInput({ ...input, idempotencyKey: randomUUID(), ...extra });
+      return { key: parsed.idempotencyKey, run: placeGuestOrder(db, "nostro-cafe", TAKEAWAY, parsed, NOON) };
+    };
+    const savedFor = async (key: string) => db.selectFrom("orders").select("id").where("idempotency_key", "=", key).execute();
+    await db.updateTable("merchant_settings").set({ require_name: true, require_phone: true }).where("merchant_id", "=", MERCHANT).execute();
+    try {
+      const noName = place({ customerPhone: "0812 3456 7890" });
+      expect(await errorOf(noName.run)).toMatchObject({ code: "invalid_input", details: { field: "customerName" } });
+      expect(await savedFor(noName.key)).toHaveLength(0);
+      // Spaces are no name.
+      const blankName = place({ customerName: "   ", customerPhone: "0812 3456 7890" });
+      expect(await errorOf(blankName.run)).toMatchObject({ code: "invalid_input", details: { field: "customerName" } });
+      const noPhone = place({ customerName: "Sari" });
+      expect(await errorOf(noPhone.run)).toMatchObject({ code: "invalid_input", details: { field: "customerPhone" } });
+      expect(await savedFor(noPhone.key)).toHaveLength(0);
+      const both = place({ customerName: "Sari", customerPhone: "0812 3456 7890" });
+      const placed = await both.run;
+      expect(placed.created).toBe(true);
+
+      // The cashier cancels it: the guest's page says the store cancelled it, and why, not that a payment failed.
+      expect(guestStatusView((await getGuestOrder(db, MERCHANT, placed.order.id))!)).toBe("order");
+      await db
+        .updateTable("orders")
+        .set({ status: "cancelled", cancelled_at: NOON, cancel_reason: "Tamu tidak jadi", payment_status: "unpaid" })
+        .where("id", "=", placed.order.id)
+        .execute();
+      const cancelled = (await getGuestOrder(db, MERCHANT, placed.order.id))!;
+      expect(cancelled.cancellation).toEqual({ by: "store", reason: "Tamu tidak jadi" });
+      expect(guestStatusView(cancelled)).toBe("cancelled");
+      // One whose online payment ran out still reads as an ended payment.
+      await db.updateTable("orders").set({ cancel_reason: "payment_failed" }).where("id", "=", placed.order.id).execute();
+      const ended = (await getGuestOrder(db, MERCHANT, placed.order.id))!;
+      expect(ended.cancellation).toEqual({ by: "payment", reason: null });
+      expect(guestStatusView(ended)).toBe("ended");
+
+      // The store's own setting wins over the merchant's: this store asks only for a name.
+      await db
+        .insertInto("store_settings")
+        .values({ store_id: STORE, require_phone: false })
+        .onConflict((oc) => oc.column("store_id").doUpdateSet({ require_phone: false }))
+        .execute();
+      expect((await place({ customerName: "Bayu" }).run).created).toBe(true);
+
+      // A guest at a table is never asked, whatever the store set.
+      await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", STORE).execute();
+      const dineIn = await db.selectFrom("store_channels").select("payment_timing").where("store_id", "=", STORE).where("channel", "=", "dine_in").executeTakeFirstOrThrow();
+      await setChannel("dine_in", { payment_timing: "pay_at_counter" });
+      const tableQuote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, { channel: "dine_in", items: [plainItem("Ice Americano")] }, NOON);
+      const atTable = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "dine_in", items: [plainItem("Ice Americano")], expectedGrandTotal: tableQuote.grandTotal });
+      expect((await placeGuestOrder(db, "nostro-cafe", TABLE_1, atTable, NOON)).created).toBe(true);
+      await setChannel("dine_in", { payment_timing: dineIn.payment_timing ?? undefined });
+    } finally {
+      await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", STORE).execute();
+      await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false }).where("merchant_id", "=", MERCHANT).execute();
     }
   });
 
