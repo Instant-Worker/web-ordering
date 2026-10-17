@@ -126,7 +126,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     .execute();
 
   if (paid + input.amount === grandTotal) await settle(ctx, target);
-  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id);
+  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id, ctx.device.merchantId);
   return paymentResult(ctx, target, input.id);
 }
 
