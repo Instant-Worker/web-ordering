@@ -1755,6 +1755,10 @@ button.service-chip:active .service-chip__swap {
   gap: 11px;
 }
 
+.cart-paper__table {
+  margin-left: auto;
+}
+
 .cart-paper__heading h2 {
   font-family: var(--font-display), Georgia, serif;
   font-size: 1.65rem;
@@ -2132,6 +2136,12 @@ button.service-chip:active .service-chip__swap {
 
 .text-field__hint--error {
   color: var(--danger);
+}
+
+.text-field__required {
+  color: var(--tenant-muted-ink);
+  font-style: normal;
+  font-weight: 500;
 }
 
 .checkout-bill__loading {

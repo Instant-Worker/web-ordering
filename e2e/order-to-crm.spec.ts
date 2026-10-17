@@ -224,7 +224,7 @@ test("Order: a guest at table 1 orders with choices and a phone number; Counter 
 
   await guest.getByLabel("Nama untuk dipanggil").fill("Sari");
   // A typo is caught on the page and nothing is sent.
-  const phone = guest.getByLabel("Nomor HP untuk poin");
+  const phone = guest.getByLabel(/^Nomor HP/);
   await phone.fill("12345");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest.getByText("Nomor HP belum benar")).toBeVisible();
@@ -233,7 +233,7 @@ test("Order: a guest at table 1 orders with choices and a phone number; Counter 
 
   const sentAt = Date.now();
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
-  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
+  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
   const number = guest.getByRole("heading", { name: /^Nomor pesanan / });
   await expect(number).toBeVisible();
   orderNo = (await number.getAttribute("aria-label"))!.replace("Nomor pesanan ", "");
@@ -321,9 +321,9 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(TAKEAWAY_TOTAL));
   await guest.getByLabel("Nama untuk dipanggil").fill("Sari");
-  await guest.getByLabel("Nomor HP untuk poin").fill("+62 812-3456-7890");
+  await guest.getByLabel(/^Nomor HP/).fill("+62 812-3456-7890");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
-  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
+  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
 
   // Counter polls every 30 seconds without the socket.
   const row = counter.getByRole("button", { name: /Sari/ }).filter({ hasText: "Bawa pulang" });
@@ -416,10 +416,13 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   await autoSave(detail.getByLabel("Harga jual (Rp)"));
 
   // The guest is told before anything is sent, and sends with the new total: 27.000 + 2.700.
+  // The store asks for a name and phone number (the default, #164).
+  await guest.getByLabel("Nama untuk dipanggil").fill("Bayu");
+  await guest.getByLabel(/^Nomor HP/).fill("0812 3456 7891");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest.getByText("Harga atau biaya berubah")).toBeVisible();
   await guest.getByRole("button", { name: `Kirim dengan total ${rp(29_700)}` }).click();
-  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
+  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
 });
 
 test("Order: while the Owner pauses the store, the menu says so and orders are refused, and they come back after", async () => {
@@ -450,14 +453,15 @@ test("Order: while the Owner pauses the store, the menu says so and orders are r
 
   await owner.reload();
   await save(owner.getByRole("form", { name: "Jeda pesanan" }), "Buka pesanan lagi");
-  // The cart lives in the page, so the guest starts again after a reload.
+  // The cart is kept in the browser (#164), so after a reload the guest goes on with it.
   await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
   await expect(guest.locator(".store-notice")).toHaveCount(0);
-  await guest.getByRole("button", { name: "Tambah Black Tea" }).first().click();
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
   await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByLabel("Nama untuk dipanggil").fill("Bayu");
+  await guest.getByLabel(/^Nomor HP/).fill("0812 3456 7891");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
-  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/success$`));
+  await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
 });
 
 test("Order: a store switched to e-menu shows the menu without ordering, in both languages", async () => {

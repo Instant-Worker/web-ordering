@@ -4,6 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { useCounter } from "./CounterProvider";
+import { DayCloseButton } from "./DayClose";
 import { IconMark } from "./icons";
 import { parseRupiah, rupiah } from "./format";
 
@@ -39,7 +40,7 @@ export function PairScreen() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!code.trim()) return setError("Isi kode pairing dari Servana Studio.");
+    if (!code.trim()) return setError("Isi kode pasang dari Servana Studio.");
     setBusy(true);
     setError(null);
     try {
@@ -52,10 +53,10 @@ export function PairScreen() {
   }
 
   return (
-    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pairing yang dibuat admin toko di Servana Studio. Kode hanya berlaku sekali.">
+    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pasang dari Servana Studio › Toko › Perangkat & printer. Kode hanya berlaku sekali.">
       <form className="c-gate-form" onSubmit={submit} noValidate>
         <label className="c-field">
-          <span>Kode pairing</span>
+          <span>Kode pasang</span>
           <input
             className="c-input c-input-big"
             value={code}
@@ -103,7 +104,7 @@ export function SignInScreen() {
   }
 
   return (
-    <Gate title="Masuk sebagai kasir" lead="Pakai email dan kata sandi akun staf Anda.">
+    <Gate title="Masuk sebagai kasir" lead="Pakai email dan kata sandi akun staf Anda sendiri, supaya penjualan tercatat atas nama Anda.">
       <form className="c-gate-form" onSubmit={submit} noValidate>
         <label className="c-field">
           <span>Email</span>
@@ -123,6 +124,10 @@ export function SignInScreen() {
           {busy ? "Masuk…" : "Masuk"}
         </button>
       </form>
+      <p className="c-gate-help">
+        Belum punya akun? Minta pemilik toko mengundang Anda di Servana Studio › Staf dengan peran Kasir. Buka link undangannya untuk membuat
+        password, lalu masuk di sini.
+      </p>
     </Gate>
   );
 }
@@ -189,6 +194,7 @@ export function OpenShiftScreen() {
           </>
         )}
       </form>
+      <DayCloseButton />
     </div>
   );
 }
