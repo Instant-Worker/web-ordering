@@ -63,18 +63,17 @@ export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, stor
     throw new CounterCashError(COUNTER_CASH_REFUSED);
   }
 
-  const methodId = method
-    ? method.id
-    : (
-        await trx
-          .insertInto("merchant_payment_methods")
-          .values({ merchant_id: actor.merchantId, payment_method_code: CASH, is_enabled: true })
-          .returning("id")
-          .executeTakeFirstOrThrow()
-      ).id;
+  // Two channel saves at once (two stores, two tabs) may both find no row: the second one updates it.
+  const methodId = (
+    await trx
+      .insertInto("merchant_payment_methods")
+      .values({ merchant_id: actor.merchantId, payment_method_code: CASH, is_enabled: true })
+      .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet({ is_enabled: true }))
+      .returning("id")
+      .executeTakeFirstOrThrow()
+  ).id;
   let changed = false;
   if (!method || !method.is_enabled) {
-    if (method) await trx.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("id", "=", method.id).where("merchant_id", "=", actor.merchantId).execute();
     await audit(trx, actor, "merchant_payment_methods", methodId, method ?? null, { code: CASH, isEnabled: true, reason: "channel_pay_at_counter" });
     changed = true;
   }
