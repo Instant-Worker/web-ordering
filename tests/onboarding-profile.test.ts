@@ -8,6 +8,7 @@ import {
   ProfileError,
   getBusinessProfile,
   hideSetupCard,
+  setupCardHiddenAt,
   menuViewFor,
   parseBusinessProfile,
   saveBusinessProfile,
@@ -139,12 +140,14 @@ describe.skipIf(!testDatabaseUrl)("saving 'Ceritakan usaha' against PostgreSQL",
     expect((await storeRow(merchantId)).name).toBe("Bogor Pajajaran");
   });
 
-  it("hides the card once and only when the answers exist", async () => {
-    await hideSetupCard(db, otherId);
+  it("hides the card once, with or without answers, and only for this merchant", async () => {
+    // otherId never answered "Ceritakan usaha", like a merchant that signed up before it existed.
     expect(await getBusinessProfile(db, otherId)).toBeNull();
     const at = new Date("2026-10-18T00:00:00Z");
-    await hideSetupCard(db, merchantId, at);
-    await hideSetupCard(db, merchantId, new Date("2026-10-19T00:00:00Z"));
-    expect((await getBusinessProfile(db, merchantId))?.cardHiddenAt).toBe(at.toISOString());
+    await hideSetupCard(db, otherId, at);
+    await hideSetupCard(db, otherId, new Date("2026-10-19T00:00:00Z"));
+    expect(await setupCardHiddenAt(db, otherId)).toBe(at.toISOString());
+    expect(await setupCardHiddenAt(db, merchantId)).toBeNull();
+    expect(await getBusinessProfile(db, otherId)).toBeNull();
   });
 });
