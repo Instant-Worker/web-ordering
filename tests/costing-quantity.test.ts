@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { costOf, foodCostShare, formatQuantity, formatShare, parseQuantity } from "@/lib/costing/quantity";
+
+const parsed = (input: string, options?: { allowZero?: boolean }) => {
+  const result = parseQuantity(input, "Jumlah", options);
+  return result.ok ? result.value : result.error;
+};
+
+describe("ingredient quantities in thousandths of a unit", () => {
+  it("reads whole numbers, comma decimals and dot thousands", () => {
+    expect(parsed("18")).toBe(18_000);
+    expect(parsed(" 0,5 ")).toBe(500);
+    expect(parsed("0,125")).toBe(125);
+    expect(parsed("1.000")).toBe(1_000_000);
+    expect(parsed("1.000,25")).toBe(1_000_250);
+    expect(parsed("2500")).toBe(2_500_000);
+  });
+
+  it("refuses what it would have to guess or round", () => {
+    expect(parsed("0,0005")).toMatch(/3 angka di belakang koma/);
+    expect(parsed("1.5")).toMatch(/harus angka/);
+    expect(parsed("1,000.5")).toMatch(/harus angka/);
+    expect(parsed("-3")).toMatch(/harus angka/);
+    expect(parsed("abc")).toMatch(/harus angka/);
+    expect(parsed("")).toMatch(/harus angka/);
+    expect(parsed("0")).toMatch(/lebih dari 0/);
+    expect(parsed("0", { allowZero: true })).toBe(0);
+  });
+
+  it("refuses more than a million units", () => {
+    expect(parsed("1.000.000")).toBe(1_000_000_000);
+    expect(parsed("1.000.000,001")).toMatch(/terlalu besar/);
+    expect(parsed("99999999999999999999")).toMatch(/terlalu besar/);
+  });
+
+  it("writes quantities back in the notation staff type", () => {
+    expect(formatQuantity(18_000, "g")).toBe("18 g");
+    expect(formatQuantity(500, "pcs")).toBe("0,5 pcs");
+    expect(formatQuantity(1_000_250, "ml")).toBe("1.000,25 ml");
+    expect(formatQuantity(-18_000, "g")).toBe("-18 g");
+  });
+});
+
+describe("cost in integer rupiah", () => {
+  it("prices a quantity from the pack it was bought in", () => {
+    // 18 g of coffee bought at Rp250.000 per 1.000 g.
+    expect(costOf(18_000, 250_000, 1_000_000)).toBe(4_500);
+    // 180 ml of milk at Rp21.000 per litre.
+    expect(costOf(180_000, 21_000, 1_000_000)).toBe(3_780);
+    // One egg from a tray of 30 at Rp58.000.
+    expect(costOf(1_000, 58_000, 30_000)).toBe(1_933);
+  });
+
+  it("keeps cheap ingredients that a rupiah-per-unit price would round to nothing", () => {
+    // Water at Rp4.000 per 10 litres is Rp0,4 per ml: 250 ml still costs Rp100.
+    expect(costOf(250_000, 4_000, 10_000_000)).toBe(100);
+    expect(costOf(1_000, 4_000, 10_000_000)).toBe(0);
+  });
+
+  it("rounds half up once, exactly, also past the range of a float", () => {
+    expect(costOf(1_000, 1, 2_000)).toBe(1); // 0,5 → 1
+    expect(costOf(1_000, 1, 3_000)).toBe(0); // 0,33 → 0
+    expect(costOf(-1_000, 1, 2_000)).toBe(-1);
+    // 10^9 × 10^9 overflows a double's exact range; BigInt keeps it exact.
+    expect(costOf(1_000_000_000, 999_999_999, 1_000_000_000)).toBe(999_999_999);
+    expect(costOf(999_999_999, 1_000_000_000, 1_000_000_000)).toBe(999_999_999);
+  });
+
+  it("refuses fractional input instead of computing with it", () => {
+    expect(() => costOf(0.5, 1_000, 1_000)).toThrow(RangeError);
+    expect(() => costOf(1_000, 1_000, 0)).toThrow(RangeError);
+  });
+});
+
+describe("food cost as a share of the price", () => {
+  it("is basis points, rounded half up", () => {
+    expect(foodCostShare(8_280, 30_000)).toBe(2_760);
+    expect(foodCostShare(1, 3)).toBe(3_333);
+    expect(foodCostShare(1, 8)).toBe(1_250);
+    expect(formatShare(2_760)).toBe("27,6%");
+    expect(formatShare(3_333)).toBe("33,3%");
+    expect(formatShare(1_255)).toBe("12,6%");
+    expect(formatShare(0)).toBe("0,0%");
+  });
+
+  it("has no share without a recipe or without a price, so it never reads as 0%", () => {
+    expect(foodCostShare(null, 30_000)).toBeNull();
+    expect(foodCostShare(4_500, 0)).toBeNull();
+    // A recipe whose ingredients cost nothing is a real 0%.
+    expect(foodCostShare(0, 30_000)).toBe(0);
+  });
+});
