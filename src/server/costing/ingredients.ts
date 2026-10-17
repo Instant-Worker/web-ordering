@@ -208,9 +208,17 @@ export async function updateIngredient(db: Kysely<DB>, actor: Actor, id: string,
     const current = await ingredientOf(trx, actor, id);
     if (await nameTaken(trx, actor, input.name, id)) throw new MenuError(`Bahan bernama ${input.name} sudah ada.`);
     if (current.unit !== input.unit) {
-      const used =
-        (await trx.selectFrom("recipe_lines").select("id").where("ingredient_id", "=", id).executeTakeFirst()) ??
-        (await trx.selectFrom("ingredient_movements").select("id").where("ingredient_id", "=", id).executeTakeFirst());
+      // One query: is it on a recipe line or in the ledger? `ingredientOf` already refused another merchant's id.
+      const { used } = await trx
+        .selectNoFrom((eb) => [
+          eb
+            .or([
+              eb.exists(eb.selectFrom("recipe_lines").select("id").where("ingredient_id", "=", id)),
+              eb.exists(eb.selectFrom("ingredient_movements").select("id").where("ingredient_id", "=", id)),
+            ])
+            .as("used"),
+        ])
+        .executeTakeFirstOrThrow();
       if (used) throw new MenuError("Satuan tidak bisa diganti karena bahan ini sudah dipakai resep atau punya catatan stok.");
     }
     await trx

@@ -197,4 +197,15 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect(await costStore(db, owner.merchantId, null)).toBe(tebet);
     expect(await costStore(db, other.merchantId, null)).toBe(foreignStore);
   });
+  it("locks a unit for stock history alone, and lets an unused ingredient change it", async () => {
+    // Only stock history, no recipe: still locked. Neither: the unit may change.
+    const stocked = await createIngredient(db, owner, { name: "Gula pasir", unit: "g", packCost: 15_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    await recordIngredientStock(db, owner, { storeId: tebet, ingredientId: stocked, action: "in", qtyMilli: 1_000_000 });
+    await expect(updateIngredient(db, owner, stocked, { name: "Gula pasir", unit: "ml", packCost: 15_000, packQtyMilli: 1_000_000, lowStockMilli: null })).rejects.toThrow(
+      /Satuan tidak bisa diganti/,
+    );
+    const fresh = await createIngredient(db, owner, { name: "Sirup", unit: "g", packCost: 60_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    await updateIngredient(db, owner, fresh, { name: "Sirup", unit: "ml", packCost: 60_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    expect((await listIngredientChoices(db, owner.merchantId, null)).find((i) => i.id === fresh)?.unit).toBe("ml");
+  });
 });
