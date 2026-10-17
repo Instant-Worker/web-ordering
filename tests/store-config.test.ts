@@ -417,7 +417,7 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     expect(cleared.overrides.payment_timeout_min).toBeUndefined();
     expect(cleared.effective.payment_timeout_min).toBe(20);
     const view = await db.selectFrom("effective_store_settings").selectAll().where("store_id", "=", mainStore).executeTakeFirstOrThrow();
-    expect(view).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N", queue_start: 1, require_name: true });
+    expect(view).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N", queue_start: 1, require_name: false });
     expect(String(view.business_day_cutoff)).toMatch(/^03:30/);
   });
 

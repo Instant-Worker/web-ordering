@@ -205,6 +205,13 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     await saveStoreChannel(db, { merchantId: MERCHANT, membershipId: manager }, secondStore, { ...channel, paymentTiming: "pay_at_counter", minOrderAmount: 30_000 });
     expect((await db.selectFrom("store_channels").select("min_order_amount").where("store_id", "=", secondStore).where("channel", "=", "takeaway").executeTakeFirstOrThrow()).min_order_amount).toBe("30000");
     expect((await cash()).is_enabled).toBe(false);
+    // The owner, who may configure payments, gets the same answer: an edit to a channel that already pays
+    // at the till leaves a Tunai they switched off alone, and writes no audit row saying it was switched on.
+    const methodAudits = () => db.selectFrom("settings_audit_log").select("id").where("merchant_id", "=", MERCHANT).where("table_name", "=", "merchant_payment_methods").execute();
+    const auditsBefore = (await methodAudits()).length;
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter", minOrderAmount: 40_000 }, { mayConfigurePayments: true });
+    expect((await cash()).is_enabled).toBe(false);
+    expect(await methodAudits()).toHaveLength(auditsBefore);
     await db.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
     const methods = await data(call("GET", "payment-methods"));
     expect(methods.map((m: Loose) => m.name)).toContain("Tunai");

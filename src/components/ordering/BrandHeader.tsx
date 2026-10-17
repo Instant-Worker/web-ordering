@@ -72,6 +72,8 @@ export function MenuHeader({ reservationHref = null }: { reservationHref?: strin
             ) : (
               <span>{tenant.locationName}</span>
             )}
+            {/* The table this QR belongs to, so the guest sees the order goes to the right one (#164). */}
+            {entry.table ? <span className="service-chip table-chip">{copy.tableLabel} {entry.table.code}</span> : null}
             <ServiceModeChip />
             {reservationHref ? (
               <a className="service-chip reservation-chip" href={reservationHref}>
