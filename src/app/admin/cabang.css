@@ -507,3 +507,257 @@
     display: none !important;
   }
 }
+
+/* ------------------------------------------------------------ Salin ke cabang (cl-1..cl-3) */
+
+.cabang-push h1 {
+  margin: 0 0 16px;
+  outline: none;
+}
+
+.cabang-push-form {
+  display: grid;
+  gap: 18px;
+}
+
+.cabang-push-group {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+}
+
+.cabang-push-group legend {
+  float: left;
+  width: 100%;
+  padding: 12px 14px 8px;
+  font-weight: 700;
+}
+
+.cabang-push-group .cabang-search {
+  clear: both;
+  margin: 0 14px 10px;
+}
+
+.cabang-push-row {
+  display: flex;
+  clear: both;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 52px;
+  margin: 0;
+  padding: 13px 14px;
+  border-top: 1px solid var(--studio-border);
+  cursor: pointer;
+}
+
+.cabang-push-row input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--studio-primary);
+}
+
+.cabang-push-row span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cabang-push-row small {
+  display: inline;
+  color: var(--studio-muted);
+  font-size: 13px;
+}
+
+.cabang-push-row span > small {
+  display: block;
+}
+
+.cabang-push-row[data-disabled] {
+  color: var(--studio-muted);
+  cursor: not-allowed;
+}
+
+.cabang-push-row:has(input:focus-visible) {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: -3px;
+}
+
+.cabang-push-all {
+  font-weight: 600;
+}
+
+.cabang-push-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cabang-push-card {
+  overflow: hidden;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+  animation: rise-in var(--motion-emphasis) calc(var(--i, 0) * var(--motion-stagger)) var(--ease-enter) both;
+}
+
+.cabang-push-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cabang-push-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+}
+
+.cabang-push-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 9px 14px;
+  font-size: 14px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.cabang-push-label {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cabang-push-old {
+  color: var(--studio-muted);
+}
+
+.cabang-push-kept {
+  padding: 3px 8px;
+  color: var(--studio-warning);
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--studio-warning-soft);
+  border-radius: 999px;
+}
+
+.cabang-push-problem {
+  color: var(--danger);
+  align-items: center;
+}
+
+.cabang-push-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.cabang-push-actions > * {
+  flex: 1 1 160px;
+  justify-content: center;
+  min-height: 52px;
+}
+
+.cabang-push-done {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+}
+
+.cabang-push-done span:last-child {
+  display: grid;
+  gap: 2px;
+}
+
+.cabang-push-done small {
+  color: var(--studio-muted);
+}
+
+.cabang-push-ok {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: #fff;
+  background: var(--studio-success);
+  border-radius: 999px;
+  animation: cabang-pop var(--motion-emphasis) calc(var(--i, 0) * var(--motion-stagger)) var(--ease-pop) both;
+}
+
+.cabang-push-ok[data-status="unchanged"] {
+  color: var(--studio-muted);
+  background: var(--studio-border);
+}
+
+.cabang-push-ok[data-status="failed"] {
+  color: var(--danger);
+  background: var(--studio-danger-soft);
+}
+
+@keyframes cabang-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.cabang-history {
+  margin-top: 40px;
+}
+
+.cabang-history h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.cabang-history-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+}
+
+.cabang-history-item > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cabang-history-item small {
+  color: var(--studio-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cabang-push-card,
+  .cabang-push-ok {
+    animation: none;
+  }
+}
+
+.cabang-history-item > div {
+  flex: 1 1 260px;
+}

@@ -5,7 +5,6 @@ import { ActionField, ActionForm, SubmitButton } from "@/components/admin/Action
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
-import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { formatIdr } from "@/lib/ordering/cart";
 import { parseCopyRevisions } from "@/lib/stores/store-copy";
@@ -25,16 +24,14 @@ import {
 } from "@/server/stores/config";
 import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
-import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
+import { listCopySources } from "@/server/stores/duplicate";
 import { listFormTemplates, listOrderModes, type OrderMode } from "@/server/stores/forms";
 import { orderModeUrl } from "@/server/stores/qr";
 import { orderBaseUrl } from "../../order-base-url";
 import {
   addClosureAction,
-  copyStoreAction,
   deleteOrderModeAction,
   pauseAction,
-  previewStoreCopyAction,
   pushMenuToPosAction,
   removeClosureAction,
   saveChannelAction,
@@ -400,8 +397,6 @@ export default async function StorePage({
     canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
   ]);
   const templates = templateRows.map((t) => ({ id: t.id, name: t.name }));
-  const can = (code: string) => hasPermission(access, code);
-  const copyGroups = COPY_GROUPS.map((id) => ({ id, ...COPY_GROUP_INFO[id], blocked: copyGroupBlocked(id, can) }));
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
   const state = paused
     ? { open: false, reason: "paused" as const }
@@ -455,19 +450,13 @@ export default async function StorePage({
           <header>
             <span className="studio-icon-tile" aria-hidden="true"><CopyPlus size={20} /></span>
             <div>
-              <h2 id="judul-salin">Salin dari toko lain</h2>
-              <p>Pakai jam buka, channel, biaya, metode bayar dan harga toko lain sebagai awal, lalu ubah yang perlu berbeda.</p>
+              <h2 id="judul-salin">Salin ke cabang lain</h2>
+              <p>Pakai jam buka, cara pesan, biaya, metode bayar dan harga cabang ini di cabang lain sekaligus. Anda melihat perubahan per cabang dulu, dan bisa membatalkannya dari Riwayat.</p>
             </div>
           </header>
-          <StoreCopyDialog
-            storeId={storeId}
-            storeName={store.name}
-            sources={copySources}
-            groups={copyGroups.map(({ id, label, help, money, blocked }) => ({ id, label, help, money, blocked }))}
-            neverCopied={NEVER_COPIED}
-            previewAction={previewStoreCopyAction.bind(null, slug)}
-            copyAction={copyStoreAction.bind(null, slug)}
-          />
+          <Link className="admin-button admin-button-quiet" href={`/admin/m/${slug}/stores/salin?dari=${storeId}`}>
+            <CopyPlus size={18} aria-hidden="true" /> Salin ke cabang lain
+          </Link>
         </section>
       )}
 

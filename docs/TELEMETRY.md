@@ -151,7 +151,7 @@ Studio form actions, each sent as `studio.<action>`:
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
-- stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied`
+- stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
 - POS: `pos_menu_push_requested`
