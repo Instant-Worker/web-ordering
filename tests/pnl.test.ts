@@ -9,7 +9,7 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const { CostAccessError, createCost, deleteCost, listCosts, parseCostInput, updateCost } = await import("@/server/pnl/costs");
-const { pnlCsvLines, pnlRows, profitAndLoss } = await import("@/server/pnl/report");
+const { parsePnlFilter, pnlCsvLines, pnlRows, profitAndLoss } = await import("@/server/pnl/report");
 
 /*
  * Profit and loss per store against PostgreSQL (ADR-052, migration 0042): sales rows as the approved
@@ -249,6 +249,8 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     expect(csv).toContain(`Penjualan bersih,${net.values.join(",")}\r\n`);
     // Stores by name (Kemang, Tebet), then Semua.
     expect(csv).toContain("Sewa,0,-2903226,-2903226\r\n");
+    // Kemang sold nothing with a recipe: no food cost is invented for it.
+    expect(csv).toContain("Food cost,Belum ada resep,-30000,-30000\r\n");
     expect(csv).toContain("Biaya pusat (dalam Semua),,,-1000000\r\n");
     expect(csv).toContain('Cakupan resep,"0,0%","72,7%","53,3%"\r\n');
     expect(csv).not.toMatch(/\d\.\d/);
@@ -306,5 +308,20 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     expect(parseCostInput({ store: "x", category: "rent", recurrence: "monthly", amount: "1", startsOn: "2026-10-01" }).ok).toBe(false);
     // A one-off cost drops an end date.
     expect(parseCostInput({ category: "other", recurrence: "once", amount: "1", startsOn: "2026-10-01", endsOn: "2026-12-01" })).toMatchObject({ ok: true, value: { endsOn: null } });
+  });
+});
+
+describe("the P&L period from the query string", () => {
+  it("opens on this month so far, keeps given dates and a store, and never a channel", () => {
+    expect(parsePnlFilter({}, "2026-10-17")).toEqual({ storeId: null, from: "2026-10-01", to: "2026-10-17", channel: null });
+    const store = "4e0d0000-0000-4000-8000-000000000101";
+    expect(parsePnlFilter(new URLSearchParams({ from: "2026-09-01", to: "2026-09-30", store, channel: "dine_in" }), "2026-10-17")).toEqual({
+      storeId: store,
+      from: "2026-09-01",
+      to: "2026-09-30",
+      channel: null,
+    });
+    // A hand-edited URL falls back instead of reaching a query.
+    expect(parsePnlFilter({ from: "kemarin", store: "x" }, "2026-10-17")).toMatchObject({ storeId: null, from: "2026-10-11", to: "2026-10-17" });
   });
 });

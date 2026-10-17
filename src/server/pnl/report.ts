@@ -4,7 +4,7 @@ import { COST_CATEGORIES, COST_CATEGORY_LABELS, costInPeriod, periodMonths, type
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import { csvLine } from "@/server/reports/csv";
-import type { ReportFilter } from "@/server/reports/filters";
+import { parseReportFilter, type ReportFilter } from "@/server/reports/filters";
 import { COUNTED } from "@/server/reports/sales";
 import { listReportStores, ordersWhere, storesFor, type ReportScope } from "@/server/reports/scope";
 import { listCosts } from "./costs";
@@ -118,6 +118,16 @@ async function salesByStore(db: Kysely<DB>, scope: ReportScope, filter: ReportFi
   return new Map(rows.map((r) => [r.store_id, { gross: n(r.gross), discounts: n(r.discounts), refunds: n(r.refunds) }]));
 }
 
+/**
+ * The P&L's period from the query string: the dates given, else this month so far (the period costs
+ * are entered for). The same in the page and the CSV, so both show one selection.
+ */
+export function parsePnlFilter(params: URLSearchParams | Record<string, string | string[] | undefined>, today: string): ReportFilter {
+  const read = (key: string) => (params instanceof URLSearchParams ? params.get(key) : [params[key]].flat()[0]) ?? undefined;
+  const filter = parseReportFilter({ from: read("from") ?? `${today.slice(0, 7)}-01`, to: read("to") ?? today, store: read("store") }, today);
+  return { ...filter, channel: null };
+}
+
 export async function profitAndLoss(db: Kysely<DB>, scope: ReportScope, input: ReportFilter): Promise<ProfitAndLoss> {
   // Costs have no channel, so neither does the P&L.
   const filter: ReportFilter = { ...input, channel: null };
@@ -207,7 +217,8 @@ export function pnlRows(report: ProfitAndLoss): { label: string; key: string; va
     row("Diskon", "discounts", (c) => -c.discounts, { indent: true }),
     row("Batal dan refund", "refunds", (c) => -c.refunds, { indent: true }),
     row("Penjualan bersih", "net", (c) => c.net, { total: true }),
-    row("Food cost", "foodCost", (c) => -c.foodCost, { indent: true }),
+    // Sales without any costed item have no food cost to show: say so instead of a 0.
+    row("Food cost", "foodCost", (c) => (c.costedSales === 0 && c.itemSales > 0 ? "Belum ada resep" : -c.foodCost), { indent: true }),
     row("Laba kotor", "grossProfit", (c) => c.grossProfit, { total: true }),
     ...COST_CATEGORIES.map((cat) => row(COST_CATEGORY_LABELS[cat], cat, (c) => -c.costs[cat], { indent: true })),
     row("Biaya operasional", "opex", (c) => -c.opex, { total: true }),
