@@ -19,6 +19,7 @@ import {
   type SettingValue,
   type SettingValues,
 } from "@/server/settings/fields";
+import { CounterCashError, ensureCounterCash } from "@/server/payments/counter-cash";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import {
   PREORDER_KITCHEN_MAX,
@@ -553,8 +554,30 @@ export function checkChannel(config: ChannelConfig): void {
   checkPreorder(config.channel, config.preorder ?? null);
 }
 
-export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: string, config: ChannelConfig): Promise<void> {
+/**
+ * Saves one channel of a store. A channel paid at the till also switches Tunai on (ensureCounterCash),
+ * which needs `options.mayConfigurePayments` (the actor's `payment.config`); without it a save that turns
+ * paying at the till on is refused when the till could take no money, and the refusal is audited.
+ */
+export async function saveStoreChannel(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  config: ChannelConfig,
+  options: { mayConfigurePayments?: boolean } = {},
+): Promise<void> {
   checkChannel(config);
+  try {
+    await saveChannelIn(db, actor, storeId, config, options.mayConfigurePayments ?? false);
+  } catch (error) {
+    if (!(error instanceof CounterCashError)) throw error;
+    // The save rolled back; the attempt stays in the log so the owner sees who asked for it.
+    await audit(db, actor, "store_channels", storeId, null, { channel: config.channel, paymentTiming: config.paymentTiming, refused: "counter_cash_needs_payment_config" });
+    throw new StoreConfigError(error.message);
+  }
+}
+
+async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, config: ChannelConfig, mayConfigurePayments: boolean): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
     // store_channels has no merchant_id, so the template is checked against the store's merchant here.
@@ -598,6 +621,11 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
       .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
+    // Guests paying at the till pay cash there: Tunai is switched on with the channel.
+    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) {
+      const already = Boolean(before?.isEnabled && (before.paymentTiming === "pay_at_counter" || before.paymentTiming === "open_bill"));
+      await ensureCounterCash(trx, actor, storeId, mayConfigurePayments, !already);
+    }
   });
 }
 
