@@ -101,6 +101,7 @@ export async function RecipeSection({
           ingredients={choices.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))}
           lines={(base.get(dish.id) ?? []).map((line) => ({ ingredientId: line.ingredientId, qtyMilli: line.qtyMilli }))}
           price={dish.kind === "item" && !dish.openPrice ? dish.basePrice : null}
+          perOption={dish.kind !== "item"}
           canEdit={canWrite}
           priceSets={priceSets}
           options={options}

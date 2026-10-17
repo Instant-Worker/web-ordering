@@ -65,6 +65,7 @@ export function RecipeEditor({
   priceSets,
   options,
   menuHref,
+  perOption = false,
 }: {
   action: Action;
   dishName: string;
@@ -78,6 +79,11 @@ export function RecipeEditor({
   options: RecipeOption[];
   /** The menu's path; an option's recipe is edited at `${menuHref}/${childDishId}`. */
   menuHref: string;
+  /**
+   * This dish is a guest option, not a menu item. Its cost is added to the items that offer it.
+   * Separate from `price`, which is also null for an open-price item: that one is still per portion.
+   */
+  perOption?: boolean;
 }) {
   const id = useId();
   const next = useRef(lines.length + 1);
@@ -128,12 +134,12 @@ export function RecipeEditor({
               <strong>Belum ada resep.</strong> Food cost {dishName} belum bisa dihitung.
             </p>
           ) : total === null ? (
-            <p>Lengkapi jumlah setiap bahan untuk melihat modal per porsi.</p>
+            <p>Lengkapi jumlah setiap bahan untuk melihat {perOption ? "biaya per pilihan" : "modal per porsi"}.</p>
           ) : (
             <>
               <div className="studio-recipe-figures">
                 <p>
-                  <span>{price === null ? "Biaya per pilihan" : "Modal per porsi"}</span>
+                  <span>{perOption ? "Biaya per pilihan" : "Modal per porsi"}</span>
                   <strong>{formatIdr(total)}</strong>
                   {share !== null && <span>{formatShare(share)} dari harga</span>}
                 </p>
@@ -149,7 +155,7 @@ export function RecipeEditor({
                   <span style={{ width: `${Math.min(100, share / 100)}%` }} />
                 </div>
               )}
-              {price === null && <p className="admin-muted">Ditambahkan ke modal item menu yang memakai pilihan ini.</p>}
+              {perOption && <p className="admin-muted">Ditambahkan ke modal item menu yang memakai pilihan ini.</p>}
             </>
           )}
         </div>
