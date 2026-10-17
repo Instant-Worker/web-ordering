@@ -87,7 +87,11 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     if (input.tendered !== undefined) throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
   }
   if (method.type !== "card_present" && (input.edcTerminalId || input.cardLast4)) throw new CounterError("invalid_input", "edcTerminalId, cardLast4: hanya untuk EDC");
-  if (input.cardLast4 !== undefined && !/^\d{4}$/.test(input.cardLast4)) throw new CounterError("invalid_input", "cardLast4: harus 4 angka", { field: "cardLast4" });
+  if (input.cardLast4 !== undefined && !/^\d{4}$/.test(input.cardLast4)) {
+    // Offline the card was charged already: an unreadable last four is dropped rather than the sale refused.
+    if (!ctx.offline) throw new CounterError("invalid_input", "cardLast4: harus 4 angka", { field: "cardLast4" });
+    input = { ...input, cardLast4: undefined };
+  }
   // An approval code is 4 to 8 letters or digits, kept in capitals (ADR-055). Offline the card was charged
   // already, so an older build's code is kept as typed.
   if (method.type === "card_present" && !ctx.offline) {

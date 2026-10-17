@@ -261,11 +261,14 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
       now: new Date(`${DAY}T13:00:00+07:00`),
       body: { commands: [
         command("12:30:00", { ...card(orderId, 70_000), edcTerminalId: terminal.old, shiftId }),
-        command("12:31:00", { ...card(orderId, 80_000), shiftId }),
+        command("12:31:00", { ...card(orderId, 80_000, { cardLast4: "12" }), shiftId }),
         command("12:32:00", { ...card(orderId, 1, { edcTerminalId: otherTerminal }), shiftId }),
       ] },
     }));
     expect(pushed.results.map((r: Loose) => r.status)).toEqual(["applied", "applied", "rejected"]);
+    // An unreadable last four from the tablet is dropped, not the charged sale.
+    const kept = await db.selectFrom("payments").select("card_last4").where("order_id", "=", orderId).where("amount", "=", "80000").executeTakeFirstOrThrow();
+    expect(kept.card_last4).toBeNull();
 
     const shift = await data(call("GET", `shifts/${shiftId}`));
     expect(shift.edcTerminals).toEqual([
