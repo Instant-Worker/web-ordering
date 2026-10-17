@@ -1,0 +1,108 @@
+name: Auto merge
+
+# Merges an approved pull request with no person or agent awake (ADR-060, docs/principles/git.md P6).
+# The organisation's plan does not enforce branch protection or rulesets on a private repository, so
+# GitHub's own auto-merge cannot wait for the reviewer; this workflow applies the merge rule itself.
+#
+# A pull request merges only when ALL of these hold on its CURRENT head commit:
+#   - it is open, not a draft, and GitHub reports it mergeable (no conflict);
+#   - label `review:approved`, and neither `review:changes-requested` nor `review:re-requested`;
+#   - commit status `servana-reviewer` (Hermes, bound to the head) is `success`;
+#   - check runs `CI Report` and `PR hygiene` completed with `success`.
+# A push after the review moves the head, the status and checks are missing on the new head, and the
+# pull request waits for the next review. The merge call pins the head SHA, so a push that lands while
+# this job runs makes the merge fail instead of merging unreviewed code.
+#
+# A push made with the workflow token starts no workflow, so after merging, this job dispatches `CI`
+# on `main`; that run builds, deploys and verifies exactly as a push would (ADR-032).
+
+on:
+  # Hermes publishes its verdict as a commit status.
+  status:
+  # CI finished on some head.
+  workflow_run:
+    workflows: [CI, PR hygiene]
+    types: [completed]
+  # A label changed (Hermes sets review:approved).
+  pull_request:
+    branches: [main]
+    types: [labeled, ready_for_review]
+  # Manual run, e.g. after changing this file.
+  workflow_dispatch:
+
+# One merge pass at a time; a pass that is waiting is replaced by the newest event, which re-reads
+# every open pull request anyway.
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+  statuses: read
+
+jobs:
+  merge:
+    name: Merge approved pull requests
+    # Only the reviewer's status matters among `status` events; everything else is cheap to skip.
+    if: github.event_name != 'status' || github.event.context == 'servana-reviewer'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: Merge every pull request that meets the rule
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${REPO}"
+          get() { curl -fsS --max-time 20 --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$1"; }
+
+          merged=0
+          for pr in $(get "${api}/pulls?state=open&base=main&per_page=100" | jq -r '.[] | select(.draft | not) | .number'); do
+            info="$(get "${api}/pulls/${pr}")"
+            head="$(jq -r '.head.sha' <<<"${info}")"
+            labels="$(jq -r '.labels[].name' <<<"${info}")"
+            why=""
+            grep -qx 'review:approved' <<<"${labels}" || why="no review:approved label"
+            if grep -qxE 'review:(changes-requested|re-requested)' <<<"${labels}"; then why="review not settled"; fi
+            # `mergeable` is null while GitHub computes it; treat that as not yet.
+            [ "$(jq -r '.mergeable' <<<"${info}")" = "true" ] || why="${why:-not mergeable yet (conflict or still computing)}"
+
+            if [ -z "${why}" ]; then
+              reviewer="$(get "${api}/commits/${head}/status" | jq -r '[.statuses[] | select(.context=="servana-reviewer")][0].state // "missing"')"
+              [ "${reviewer}" = "success" ] || why="servana-reviewer is ${reviewer} on ${head:0:8}"
+            fi
+            if [ -z "${why}" ]; then
+              runs="$(get "${api}/commits/${head}/check-runs?per_page=100")"
+              for check in "CI Report" "PR hygiene"; do
+                result="$(jq -r --arg n "${check}" '[.check_runs[] | select(.name==$n)] | sort_by(.started_at) | last | (.conclusion // .status // "missing")' <<<"${runs}")"
+                [ "${result}" = "success" ] || { why="${check} is ${result} on ${head:0:8}"; break; }
+              done
+            fi
+
+            if [ -n "${why}" ]; then
+              echo "#${pr}: waiting (${why})"
+              continue
+            fi
+
+            echo "#${pr}: merging ${head:0:8}"
+            body="$(jq -n --arg sha "${head}" '{sha: $sha, merge_method: "merge"}')"
+            if curl -fsS --max-time 30 -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+                 -d "${body}" "${api}/pulls/${pr}/merge" >/dev/null; then
+              merged=$((merged + 1))
+              echo "- Merged #${pr} at ${head:0:8}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::#${pr}: merge refused (head moved or conflict); the next event retries"
+            fi
+          done
+
+          if [ "${merged}" -gt 0 ]; then
+            # Build, deploy and verify the merged main (see the header).
+            curl -fsS --max-time 20 -X POST -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              -d '{"ref":"main"}' "${api}/actions/workflows/ci.yml/dispatches"
+            echo "Dispatched CI on main after ${merged} merge(s)."
+          fi
