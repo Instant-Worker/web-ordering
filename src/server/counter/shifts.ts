@@ -131,6 +131,16 @@ export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {
   return shift ? shiftSummary(ctx.db, ctx.device.storeId, shift.id) : null;
 }
 
+/** True when `p` is the first paid till payment (one with a shift) on its order or bill. */
+function firstTillPayment(column: "order_id" | "table_session_id") {
+  const ref = sql.ref(`p2.${column}`);
+  return sql<boolean>`NOT EXISTS (
+    SELECT 1 FROM payments p2
+    WHERE ${ref} = ${sql.ref(`p.${column}`)} AND p2.status = 'paid' AND p2.shift_id IS NOT NULL
+      AND (coalesce(p2.paid_at, p2.created_at), p2.id) < (coalesce(p.paid_at, p.created_at), p.id)
+  )`;
+}
+
 /** Everything the shift report shows. Expected cash is computed live while the shift is open. */
 export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: string) {
   const shift = await db
@@ -189,7 +199,40 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<string>`coalesce(sum(grand_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("sales"),
         sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
       ])
-      .where("shift_id", "=", shiftId)
+      // An order counts in exactly one shift: the shift that took it, or, for an order without a shift
+      // (a guest's QR order paid at the till), the shift that took its first payment at the till. Any
+      // other shift that takes money for it counts only the payment, never the order or the sale.
+      // Each arm starts from an index (orders_shift, payments_shift), so the store's history is never scanned.
+      .where("id", "in", (eb) =>
+        eb
+          .selectFrom("orders")
+          .select("id")
+          .where("shift_id", "=", shiftId)
+          .where("store_id", "=", storeId)
+          .union(
+            eb
+              .selectFrom("payments as p")
+              .innerJoin("orders as o", "o.id", "p.order_id")
+              .select("o.id")
+              .where("p.shift_id", "=", shiftId)
+              .where("p.status", "=", "paid")
+              .where("o.shift_id", "is", null)
+              .where("o.store_id", "=", storeId)
+              .where(firstTillPayment("order_id")),
+          )
+          .union(
+            eb
+              .selectFrom("payments as p")
+              .innerJoin("orders as o", "o.table_session_id", "p.table_session_id")
+              .select("o.id")
+              .where("p.shift_id", "=", shiftId)
+              .where("p.status", "=", "paid")
+              .where("o.shift_id", "is", null)
+              .where("o.store_id", "=", storeId)
+              .where(firstTillPayment("table_session_id")),
+          ),
+      )
+      // A test order (ADR-058) never counts in a shift.
       .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
   ]);

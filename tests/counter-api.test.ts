@@ -525,7 +525,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       grandTotal: 129_800,
       payments: [
         { method: "Kartu debit (EDC)", amount: 50_000, referenceNo: "APV 104233" },
-        { method: "Bayar di kasir", amount: 79_800, tendered: 100_000, change: 20_200 },
+        { method: "Tunai", amount: 79_800, tendered: 100_000, change: 20_200 },
       ],
     });
 
@@ -701,7 +701,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     // 200.000 opening + cash 79.800 + 40.900 + in 50.000 - out 25.000.
     expect(summary).toMatchObject({ cashSales: 120_700, cashIn: 50_000, cashOut: 25_000, expectedCash: 345_700 });
     expect(summary.payments).toEqual([
-      { method: "cash_at_counter", name: "Bayar di kasir", count: 2, amount: 120_700 },
+      { method: "cash_at_counter", name: "Tunai", count: 2, amount: 120_700 },
       { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000 },
     ]);
   });
@@ -1126,7 +1126,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       openShiftCashExpected: 0,
     });
     expect(report.payments).toEqual([
-      { method: "cash_at_counter", name: "Bayar di kasir", count: 3, amount: 153_700, feeAmount: 0, refundAmount: 0 },
+      { method: "cash_at_counter", name: "Tunai", count: 3, amount: 153_700, feeAmount: 0, refundAmount: 0 },
       { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000, feeAmount: 0, refundAmount: 0 },
     ]);
     expect(report.channels).toEqual([
