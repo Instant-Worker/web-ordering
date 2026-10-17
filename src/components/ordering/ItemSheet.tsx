@@ -23,11 +23,14 @@ export function ItemSheet({
   item,
   onClose,
   playAnimation = false,
+  inline = false,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
   onClose: () => void;
   playAnimation?: boolean;
+  /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
+  inline?: boolean;
 }) {
   const { tenant, copy, addCartLine, showToast, orderingBlock } = useOrder();
   const [quantity, setQuantity] = useState(1);
@@ -53,6 +56,7 @@ export function ItemSheet({
   });
 
   useEffect(() => {
+    if (inline) return;
     closeButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -66,7 +70,7 @@ export function ItemSheet({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", closeOnEscape);
     };
-  }, []);
+  }, [inline]);
 
   function selectOption(groupId: string, optionId: string, maxSelections: number) {
     const wasSelected = (selectionsByGroup[groupId] ?? []).includes(optionId);
@@ -100,6 +104,7 @@ export function ItemSheet({
       return;
     }
 
+    if (inline) return;
     addCartLine({
       tenantId: tenant.id,
       menuSnapshotId: menu.id,
@@ -120,13 +125,19 @@ export function ItemSheet({
     return min === 1 ? copy.chooseOne : copy.chooseAtLeast(min);
   }
 
-  return (
-    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <section className={closing ? "item-sheet item-sheet--closing" : "item-sheet"} role="dialog" aria-modal="true" aria-labelledby="item-sheet-title">
+  const sheet = (
+      <section
+        className={closing ? "item-sheet item-sheet--closing" : inline ? "item-sheet item-sheet--inline" : "item-sheet"}
+        role={inline ? undefined : "dialog"}
+        aria-modal={inline ? undefined : true}
+        aria-labelledby="item-sheet-title"
+      >
         <div className="item-sheet__scroll">
-          <button ref={closeButtonRef} className="icon-button item-sheet__close" type="button" onClick={close} aria-label={copy.closeDish}>
-            <X size={21} aria-hidden="true" />
-          </button>
+          {inline ? null : (
+            <button ref={closeButtonRef} className="icon-button item-sheet__close" type="button" onClick={close} aria-label={copy.closeDish}>
+              <X size={21} aria-hidden="true" />
+            </button>
+          )}
           {item.hasDishPhoto ? (
             <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />
           ) : null}
@@ -229,6 +240,11 @@ export function ItemSheet({
           </button>
         </footer>
       </section>
+  );
+  if (inline) return sheet;
+  return (
+    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onMouseDown={(event) => event.target === event.currentTarget && close()}>
+      {sheet}
     </div>
   );
 }
