@@ -18,7 +18,7 @@ import { useMotionRouter } from "./RouteTransition";
 
 export function CartExperience() {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, updateLineQuantity, orderingBlock } = useOrder();
+  const { tenant, menu, cart, copy, entry, updateLineQuantity, orderingBlock } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
 
@@ -69,6 +69,7 @@ export function CartExperience() {
         <div className="cart-paper__heading">
           <ShoppingBag size={23} aria-hidden="true" />
           <h2 id="my-order-heading">{copy.myOrder}</h2>
+          {entry.table ? <span className="service-chip table-chip cart-paper__table">{copy.tableLabel} {entry.table.code}</span> : null}
         </div>
 
         {cart.lines.length ? (
