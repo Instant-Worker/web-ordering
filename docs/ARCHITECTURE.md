@@ -38,6 +38,7 @@ Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the dat
 | `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. Lives in `src/server/pos` (neutral contract, flattening, push jobs) and `src/server/pos/esb`. |
 | `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. Lives in `src/server/payments/midtrans`; the provider-neutral payment lifecycle is `src/server/payments/online.ts`. |
 | `counter` | Servana Counter API (`/api/counter/v1`, `docs/COUNTER_API.md`): device pairing, cashier sessions, orders, payments, tables, printing, stock, shifts, day close and offline sync. Lives in `src/server/counter`; order pricing it shares is in `src/server/pricing`. |
+| `costing` | Ingredients, recipes, ingredient stock per store, and food cost (ADR-051). A paid order takes its recipes' ingredients once; `src/server/costing/report.ts` gives the food cost of a period for reports. Lives in `src/server/costing` and `src/lib/costing`. |
 | `operations` | Audit trail, reconciliation, alerts, support tools, and retries. |
 
 ## Multi-merchant data model
