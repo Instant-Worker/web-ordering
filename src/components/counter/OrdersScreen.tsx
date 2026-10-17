@@ -6,16 +6,19 @@ import type { OrderItemView, OrderView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { TablesScreen } from "./TablesScreen";
+import { OrderBoard } from "./OrderBoard";
+import { DiscountSheet } from "./PosScreen";
+import { CANCEL_REASONS, ReasonPicker, VoidSheet } from "./VoidSheet";
 import { GuestAnswers } from "./GuestAnswers";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
-import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, pickupOf, rupiah, timeOf } from "./format";
+import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, lineAmount, optionLines, pickupOf, rupiah, timeOf } from "./format";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
 
-interface OrderRow {
+export interface OrderRow {
   id: string;
   orderNo: string;
   queueNumber: string | null;
@@ -42,10 +45,6 @@ const SOURCE_LABEL: Record<string, string> = {
   pos: "POS",
 };
 
-export function optionNames(options: readonly OrderItemView[]): string[] {
-  return options.flatMap((o) => [o.qty > 1 ? `${o.qty}× ${o.name}` : o.name, ...optionNames(o.options)]);
-}
-
 /** The typed price of an open-price line and its range; a synced offline price outside it is flagged. */
 export function OpenPriceNote({ item, range }: { item: OrderItemView; range: { min: number; max: number } }) {
   const bounds = `${rupiah(range.min)}–${rupiah(range.max)}`;
@@ -70,33 +69,44 @@ function snapshotToday(timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
-/** Orders and the floor in one tab: the list of orders, or the tables with their open bills. */
+/** Where an order is for, as the cashier says it: "Meja 3", "Bawa pulang", or the store's order mode. */
+export function orderWhere(order: { table: { code: string } | null; modeName?: string | null; channel: "dine_in" | "takeaway" }): string {
+  return order.table ? `Meja ${order.table.code}` : (order.modeName ?? CHANNEL_LABEL[order.channel]);
+}
+
+const KITCHEN_STATUS: Record<string, string> = { queued: "Antre", preparing: "Dibuat", ready: "Siap", served: "Diantar", cancelled: "Dibatalkan" };
+
+type View = "board" | "list" | "tables";
+
+/** Orders in one tab: the board of open orders, the list of today's and scheduled ones, and the tables. */
 export function OrdersScreen() {
   const { snapshot } = useCounter();
-  const [view, setView] = useState<"orders" | "tables">("orders");
+  const [view, setView] = useState<View>("board");
   const hasTables = (snapshot?.tables.length ?? 0) > 0;
+  const views: { id: View; label: string }[] = [
+    { id: "board", label: "Papan" },
+    { id: "list", label: "Daftar" },
+    ...(hasTables ? [{ id: "tables" as const, label: "Meja" }] : []),
+  ];
   return (
     <>
-      {hasTables ? (
-        <div className="c-view-switch">
-          <div className="c-segment" role="group" aria-label="Lihat">
-            <button type="button" aria-pressed={view === "orders"} onClick={() => setView("orders")}>
-              Daftar pesanan
+      <div className="c-view-switch">
+        <div className="c-segment" role="group" aria-label="Lihat">
+          {views.map((v) => (
+            <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)}>
+              {v.label}
             </button>
-            <button type="button" aria-pressed={view === "tables"} onClick={() => setView("tables")}>
-              Meja
-            </button>
-          </div>
+          ))}
         </div>
-      ) : null}
-      {hasTables && view === "tables" ? <TablesScreen /> : <OrderList />}
+      </div>
+      {view === "board" ? <OrderBoard /> : view === "tables" && hasTables ? <TablesScreen /> : <OrderList />}
     </>
   );
 }
 
 function OrderList() {
   const { snapshot } = useCounter();
-  const [scope, setScope] = useState<"open" | "today" | "scheduled">("open");
+  const [scope, setScope] = useState<"open" | "today" | "scheduled">("today");
   const { data: rows, reload } = useResource<OrderRow[]>(`orders?scope=${scope}`, { live: true });
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -142,7 +152,7 @@ function OrderList() {
                 ) : null}
                 <span className="c-row-main">
                   <strong>
-                    {row.queueNumber ? `#${row.queueNumber}` : row.orderNo}
+                    {row.orderNo}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
                     {row.customerName ? ` · ${row.customerName}` : ""}
                   </strong>
@@ -167,66 +177,142 @@ function OrderList() {
   );
 }
 
-function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose: () => void; onChanged: () => void }) {
+/** Why an action is not offered here, said where the button would be (no dead ends, design rule 5). */
+type Blocked = { title: string; text: string } | null;
+
+const NEEDS = {
+  void: { title: "Butuh izin membatalkan item", text: "Akun Anda belum punya izin Batalkan item. Minta Owner atau Manajer toko masuk di perangkat ini untuk membatalkannya." },
+  cancel: { title: "Butuh izin membatalkan pesanan", text: "Akun Anda belum punya izin Batalkan pesanan. Minta Owner atau Manajer toko masuk di perangkat ini." },
+  discount: { title: "Butuh izin memberi diskon", text: "Akun Anda belum punya izin Diskon. Minta Owner atau Manajer toko masuk di perangkat ini." },
+  paid: {
+    title: "Pesanan sudah dibayar",
+    text: "Item dari pesanan yang sudah dibayar belum bisa dibatalkan di kasir, karena uangnya harus dikembalikan dulu. Fitur kembalikan uang sedang dibuat.",
+  },
+} as const;
+
+/** One order: its lines with their status, and what the cashier can do with it. A panel on the right on a till. */
+export function OrderSheet({
+  orderId,
+  onClose,
+  onChanged,
+  startWith = "view",
+}: {
+  orderId: string;
+  onClose: () => void;
+  onChanged: () => void;
+  /** "pay" opens on the payment sheet (the board's "Terima bayar"); closing it shows the order. */
+  startWith?: "view" | "pay";
+}) {
   const { client, attempt, notify, syncPrints, snapshot } = useCounter();
   const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`, { live: true });
-  const [paying, setPaying] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
+  const [mode, setMode] = useState<"view" | "pay" | "cancel" | "discount">(startWith);
+  const [voiding, setVoiding] = useState<OrderItemView | null>(null);
+  const [blocked, setBlocked] = useState<Blocked>(null);
   const [reason, setReason] = useState("");
+  const [discountId] = useState(() => client.newId());
   const { busy, guard } = useBusy();
   const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;
+  const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
 
   async function run(label: string, action: () => Promise<unknown>) {
     const done = await guard(() => attempt(action));
-    if (done === undefined) return;
+    if (done === undefined) return false;
     notify("success", label);
     void syncPrints().catch(() => undefined);
     load();
     onChanged();
+    return true;
   }
+  const refreshed = () => {
+    load();
+    onChanged();
+  };
 
-  if (paying && order) {
+  if (mode === "pay" && order) {
     return (
       <PaySheet
-        title={`Bayar ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}`}
+        title={`Bayar ${order.orderNo}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
         onClose={() => {
-          setPaying(false);
-          load();
-          onChanged();
+          setMode("view");
+          refreshed();
+        }}
+      />
+    );
+  }
+  if (mode === "discount" && order) {
+    return (
+      <DiscountSheet
+        initial={null}
+        subtotal={order.subtotal - order.discountTotal}
+        onClose={() => setMode("view")}
+        onSave={(discount) => {
+          if (!discount) return setMode("view");
+          void run("Diskon dipakai.", () =>
+            client.send("POST", `orders/${order.id}/discounts`, {
+              id: discountId,
+              ...(discount.kind === "amount" ? { amount: Number(discount.value) } : { percent: discount.value }),
+              reason: discount.reason,
+            }),
+          ).then((ok) => ok && setMode("view"));
+        }}
+      />
+    );
+  }
+  if (voiding && order) {
+    return (
+      <VoidSheet
+        orderId={order.id}
+        where={orderWhere(order)}
+        item={voiding}
+        onClose={() => setVoiding(null)}
+        onDone={() => {
+          setVoiding(null);
+          refreshed();
         }}
       />
     );
   }
 
-  const title = order ? `Pesanan ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}` : "Pesanan";
-  const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) : true;
+  const title = order ? `${orderWhere(order)} · ${order.orderNo}` : "Pesanan";
+  const closed = order ? ["cancelled", "expired", "refunded", "completed"].includes(order.status) : true;
+  const paid = order ? order.paidTotal > 0 : false;
+  const live = order?.items.filter((i) => !i.voided) ?? [];
+  // A void or discount would change what a guest is paying online right now; the server refuses it too.
+  const changeable = Boolean(order && !closed && order.status !== "pending_payment");
+
+  const tryVoid = (item: OrderItemView) => {
+    if (paid) return setBlocked(NEEDS.paid);
+    if (!can("order.void")) return setBlocked(NEEDS.void);
+    setBlocked(null);
+    setVoiding(item);
+  };
 
   return (
     <Sheet
       title={title}
       onClose={onClose}
-      wide
+      side
       footer={
         order && !closed ? (
-          cancelling ? (
+          mode === "cancel" ? (
             <>
-              <button type="button" className="c-btn c-btn-ghost" onClick={() => setCancelling(false)}>
+              <button type="button" className="c-btn c-btn-ghost" onClick={() => setMode("view")}>
                 Kembali
               </button>
               <button
                 type="button"
                 className="c-btn c-btn-danger c-btn-xl"
-                disabled={busy || !reason.trim()}
-                onClick={() => run("Pesanan dibatalkan.", () => client.send("POST", `orders/${order.id}/cancel`, { reason: reason.trim() })).then(() => setCancelling(false))}
+                disabled={busy || !reason}
+                onClick={() => void run("Pesanan dibatalkan.", () => client.send("POST", `orders/${order.id}/cancel`, { reason })).then((ok) => ok && setMode("view"))}
               >
                 Batalkan pesanan
               </button>
             </>
           ) : (
             <>
-              <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={() => run("Tiket dapur dikirim ulang.", () => client.send("POST", `orders/${order.id}/print-kitchen`, { reprint: true }))}>
+              <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={() => void run("Tiket dapur dikirim ulang.", () => client.send("POST", `orders/${order.id}/print-kitchen`, { reprint: true }))}>
                 Cetak ulang dapur
               </button>
               {order.table && snapshot?.config?.printing?.tableChecker ? (
@@ -234,28 +320,37 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
                   type="button"
                   className="c-btn c-btn-ghost"
                   disabled={busy}
-                  onClick={() => run("Table Checker dikirim ke printer.", () => client.send("POST", "print-jobs", { kind: "table_checker", orderId: order.id, reprint: true }))}
+                  onClick={() => void run("Table Checker dikirim ke printer.", () => client.send("POST", "print-jobs", { kind: "table_checker", orderId: order.id, reprint: true }))}
                 >
                   Cetak ulang Table Checker
                 </button>
               ) : null}
-              {order.paidTotal > 0 && !order.tableSessionId ? (
+              {paid && !order.tableSessionId ? (
                 <button
                   type="button"
                   className="c-btn c-btn-ghost"
                   disabled={busy}
-                  onClick={() => run("Struk dikirim ke printer.", () => client.send("POST", "print-jobs", { kind: "receipt", orderId: order.id, reprint: true }))}
+                  onClick={() => void run("Struk dikirim ke printer.", () => client.send("POST", "print-jobs", { kind: "receipt", orderId: order.id, reprint: true }))}
                 >
                   Cetak ulang struk
                 </button>
               ) : null}
-              {can("order.cancel") && order.paidTotal === 0 ? (
-                <button type="button" className="c-btn c-btn-quiet" onClick={() => setCancelling(true)}>
-                  Batalkan
+              {changeable && !paid ? (
+                <button type="button" className="c-btn c-btn-quiet" onClick={() => (can("order.discount") ? (setBlocked(null), setMode("discount")) : setBlocked(NEEDS.discount))}>
+                  Diskon
+                </button>
+              ) : null}
+              {changeable ? (
+                <button
+                  type="button"
+                  className="c-btn c-btn-quiet"
+                  onClick={() => (paid ? setBlocked(NEEDS.paid) : can("order.cancel") ? (setBlocked(null), setReason(""), setMode("cancel")) : setBlocked(NEEDS.cancel))}
+                >
+                  Batalkan pesanan
                 </button>
               ) : null}
               {order.outstanding > 0 && !order.tableSessionId && can("payment.take") ? (
-                <button type="button" className="c-btn c-btn-primary c-btn-xl" onClick={() => setPaying(true)}>
+                <button type="button" className="c-btn c-btn-primary c-btn-xl" onClick={() => setMode("pay")}>
                   Bayar {rupiah(order.outstanding)}
                 </button>
               ) : null}
@@ -270,40 +365,64 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
         </div>
       ) : (
         <>
+          <p className="c-muted">
+            {SOURCE_LABEL[order.source ?? ""] ?? CHANNEL_LABEL[order.channel]} · masuk {timeOf(order.placedAt, tz)}
+            {order.customerName ? ` · ${order.customerName}` : ""}
+          </p>
           <div className="c-row-tags">
             <StatusTag map={PAYMENT_STATUS} value={order.paymentStatus} />
             <StatusTag map={ORDER_STATUS} value={order.status} />
-            <span className="c-status">{order.modeName ?? CHANNEL_LABEL[order.channel]}</span>
-            {order.table ? <span className="c-status">Meja {order.table.code}</span> : null}
           </div>
           <GuestAnswers answers={order.formAnswers} />
           {order.scheduledAt ? (
             <p className="c-pickup-banner">
-              <strong>Diambil {pickupOf(order.scheduledAt, snapshot?.store.timezone ?? "Asia/Jakarta", snapshotToday(snapshot?.store.timezone ?? "Asia/Jakarta"))}</strong>
-              <span>
-                {order.kitchenHeldUntil
-                  ? `Masuk dapur dan POS pukul ${timeOf(order.kitchenHeldUntil, snapshot?.store.timezone ?? "Asia/Jakarta")}.`
-                  : "Sudah dikirim ke dapur."}
-              </span>
+              <strong>Diambil {pickupOf(order.scheduledAt, tz, snapshotToday(tz))}</strong>
+              <span>{order.kitchenHeldUntil ? `Masuk dapur dan POS pukul ${timeOf(order.kitchenHeldUntil, tz)}.` : "Sudah dikirim ke dapur."}</span>
             </p>
           ) : null}
-          {order.tableSessionId && order.outstanding > 0 ? <p className="c-muted">Pesanan ini masuk bill meja. Bayar lewat menu Meja.</p> : null}
-          <ul className="c-rows">
+          {order.tableSessionId && order.outstanding > 0 ? <p className="c-muted">Pesanan ini masuk bill meja. Bayar lewat Meja.</p> : null}
+          {order.status === "cancelled" && order.cancelReason ? <p className="c-muted">Dibatalkan: {order.cancelReason}</p> : null}
+          <ul className="c-lines">
             {order.items.map((item) => (
-              <li key={item.id} className={`c-row c-row-flat${item.voided ? " c-voided" : ""}`}>
-                <span className="c-row-main">
+              <li key={item.id} className={`c-line${item.voided ? " c-voided" : ""}`}>
+                <span className="c-line-qty" aria-hidden="true">
+                  {item.qty}
+                </span>
+                <span className="c-line-main">
                   <strong>
-                    {item.qty}× {item.name}
+                    <span className="c-visually-hidden">{item.qty}× </span>
+                    {item.name}
                   </strong>
-                  {item.options.length ? <span>{optionNames(item.options).join(", ")}</span> : null}
+                  {optionLines(item.options).map((o, i) => (
+                    <span key={i}>
+                      {o.label}
+                      {o.extra ? ` + ${rupiah(o.extra)}` : ""}
+                    </span>
+                  ))}
                   {item.note ? <span>“{item.note}”</span> : null}
                   {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
-                  {item.voided ? <span>Dibatalkan</span> : null}
+                  {item.voided ? <span>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</span> : null}
                 </span>
-                <span className="c-row-side">{rupiah(item.lineTotal)}</span>
+                <span className="c-line-side">
+                  <strong>{rupiah(lineAmount(item))}</strong>
+                  {!item.voided && item.kitchenStatus ? <small>{KITCHEN_STATUS[item.kitchenStatus] ?? item.kitchenStatus}</small> : null}
+                </span>
+                {!item.voided && changeable && live.length > 0 ? (
+                  <button type="button" className="c-icon-btn c-line-more" aria-label={`Batalkan item ${item.name}`} onClick={() => tryVoid(item)}>
+                    <span aria-hidden="true">⋯</span>
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
+          {blocked ? (
+            <div className="c-alert c-alert-warning" role="alert">
+              <h3>{blocked.title}</h3>
+              <p>{blocked.text}</p>
+            </div>
+          ) : changeable ? (
+            <p className="c-muted">Ketuk ⋯ di item untuk membatalkan satu item. Membatalkan seluruh pesanan ada di bawah.</p>
+          ) : null}
           <dl className="c-totals">
             <div>
               <dt>Subtotal</dt>
@@ -311,7 +430,10 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
             </div>
             {order.discounts.map((d) => (
               <div key={d.id}>
-                <dt>{d.name}</dt>
+                <dt>
+                  {d.name}
+                  {d.reason ? ` · ${d.reason}` : ""}
+                </dt>
                 <dd>−{rupiah(d.amount)}</dd>
               </div>
             ))}
@@ -341,12 +463,7 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
               </div>
             ) : null}
           </dl>
-          {cancelling ? (
-            <label className="c-field">
-              <span>Alasan pembatalan</span>
-              <input className="c-input" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-autofocus />
-            </label>
-          ) : null}
+          {mode === "cancel" ? <ReasonPicker reasons={CANCEL_REASONS} label="Alasan pembatalan" onChange={setReason} /> : null}
         </>
       )}
     </Sheet>
