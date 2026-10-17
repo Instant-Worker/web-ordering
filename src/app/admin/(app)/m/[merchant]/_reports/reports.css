@@ -337,3 +337,46 @@
   margin: 16px 0 6px;
   font-size: 0.95rem;
 }
+
+/* Per cabang (#188): stores side by side; the table keeps its columns and scrolls inside the card on a phone. */
+.reports .reports-table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.reports .reports-table-scroll:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.reports .reports-stores table {
+  min-width: 560px;
+}
+
+.reports .reports-stores tbody th,
+.reports .reports-stores tfoot th {
+  padding: 12px 10px;
+  border-top: 1px solid var(--crm-line);
+  color: inherit;
+  font-size: inherit;
+  font-weight: 650;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.reports .reports-stores tfoot td {
+  padding: 12px 10px;
+}
+
+.reports .reports-stores tfoot th,
+.reports .reports-stores tfoot td {
+  border-top: 1px solid var(--crm-line);
+  font-weight: 750;
+}
+
+.reports .reports-discount-note {
+  display: block;
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+}

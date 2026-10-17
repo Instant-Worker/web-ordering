@@ -5958,3 +5958,62 @@ fieldset.studio-dish-tags {
   font-size: 14px;
   font-weight: 600;
 }
+
+/* ---------------------------------------------------------------- Stok: sold-out switches (#188) */
+
+.studio-soldout-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-soldout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-soldout-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.studio-soldout-name strong {
+  overflow-wrap: anywhere;
+}
+
+.studio-soldout .studio-switch {
+  min-height: 48px;
+}
+
+.studio-soldout > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.studio-soldout > p:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- invite: explicit store scope (#188) */
+
+.studio-scope-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-store-access .studio-chip-row > p {
+  flex-basis: 100%;
+  margin: 0;
+}

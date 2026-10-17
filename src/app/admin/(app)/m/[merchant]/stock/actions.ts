@@ -14,6 +14,7 @@ import {
   type StockAction,
   type StockOutReason,
 } from "@/server/menu/stock";
+import { setDishSoldOut } from "@/server/menu/store-prices";
 import { isUuid } from "@/server/menu/validation";
 import { parsePieces } from "@/lib/menu/pieces";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
@@ -105,6 +106,15 @@ export async function saveStockSettingsAction(slug: string, _prev: ActionState, 
       dishId: id(formData, "dishId"),
       lowStockAt: low.trim() === "" ? null : pieces(low, "Batas menipis", { allowZero: true }),
       autoSoldOut: formData.get("autoSoldOut") === "on",
+    });
+  });
+}
+
+/** Stok's sold-out switch: one item at one store, on all its channels at once (#188). */
+export async function setSoldOutAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_prices_saved", slug, async ({ actor, access }) => {
+    await setDishSoldOut(getDb(), actor, id(formData, "storeId"), id(formData, "dishId"), formData.get("soldOut") === "on", {
+      canChangeAvailability: hasPermission(access, "menu.availability"),
     });
   });
 }

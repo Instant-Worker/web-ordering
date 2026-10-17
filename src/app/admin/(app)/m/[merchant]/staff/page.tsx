@@ -42,8 +42,8 @@ function initials(name: string): string {
 }
 
 function storeNames(ids: string[] | null, names: Map<string, string>): string {
-  if (!ids) return "Semua toko";
-  return ids.map((id) => names.get(id) ?? "Toko dihapus").join(", ");
+  if (!ids) return "Semua cabang";
+  return ids.map((id) => names.get(id) ?? "Cabang dihapus").join(", ");
 }
 
 function RoleSelect({ roles, value, name = "roleId" }: { roles: StaffRole[]; value?: string; name?: string }) {
@@ -137,7 +137,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
               <RoleSelect roles={grantable} />
             </label>
           </div>
-          <StoreAccessField stores={stores} value={reach ? stores.map((s) => s.id) : null} allowAll={!reach} />
+          <StoreAccessField stores={stores} value={null} allowAll={!reach} explicit />
         </InviteLinkForm>
       </section>
 
