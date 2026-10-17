@@ -56,7 +56,8 @@ export interface StockMovementRow {
 
 type Db = Kysely<DB> | Transaction<DB>;
 
-async function assertStore(db: Db, actor: Actor, storeId: string) {
+/** The store, when it is the merchant's and the account may manage it; ingredients use it too. */
+export async function assertStore(db: Db, actor: Actor, storeId: string) {
   const store = await db
     .selectFrom("stores")
     .select(["id", "name"])

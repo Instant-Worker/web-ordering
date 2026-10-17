@@ -4,6 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
+import { DayCloseButton } from "./DayClose";
 import { OpenShiftScreen } from "./Gates";
 import { parseRupiah, rupiah, timeOf } from "./format";
 
@@ -65,6 +66,7 @@ export function ShiftScreen() {
             </div>
           ))}
         </dl>
+        <DayCloseButton />
       </section>
       {canManage ? (
         <div className="c-stack">

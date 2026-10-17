@@ -41,7 +41,7 @@ the header is a bolded verb (`Ask`, `Answer`, `Handoff`, `Review`, `Decision`,
 | `ref` | yes | `#<n>`, a commit SHA, or a URL | The thing being discussed. One ref; a message about two things is two messages. |
 | `thread` | yes | `topic/<slug>` or `pr/<number>` | Must match the issue labels or the PR it is posted on. A mismatch means the message is in the wrong place; the reader moves the conversation and says so. |
 | `turn` | yes | `hermes`, `claude`, `codex`, `jamal`, `none` | Who may act next. `none` ends the exchange. |
-| `need` | yes | `reply`, `action`, `none` | What the turn holder owes. `action` means "do the thing", `reply` means "answer the question", `none` means "read it and stop". |
+| `need` | yes | `reply`, `action`, `none`, `decision` | What the turn holder owes. `action` means "do the thing", `reply` means "answer the question", `none` means "read it and stop", `decision` means the owner must rule before anyone acts. |
 | `by` | no | `YYYY-MM-DD HH:MM WIB` | Soft deadline. Always WIB, the owner's timezone. |
 
 Anything else in the header is ignored, not an error — the format has to survive

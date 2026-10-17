@@ -153,6 +153,8 @@ export const STUDIO_ACTIONS = [
   "banner_saved", "banner_deleted",
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
+  // ingredients and recipes (ADR-051)
+  "ingredient_saved", "ingredient_archived", "ingredient_stock_recorded", "recipe_saved",
   // stores, channels, tables
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
@@ -177,6 +179,8 @@ export const STUDIO_ACTIONS = [
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
   "role_created", "role_updated", "role_deleted",
+  // reports
+  "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
