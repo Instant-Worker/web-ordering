@@ -25,7 +25,8 @@ vi.mock("@/server/counter/printing", async (importOriginal) => {
   };
 });
 
-const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
+const { getGuestOrder, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
+type GuestOrderError = import("@/server/order/place").GuestOrderError;
 const { loadOrderPage } = await import("@/server/order/menu");
 const { getGatewayAccount, saveMidtransAccount } = await import("@/server/payments/gateway");
 const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/adapter");
@@ -260,13 +261,11 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     await db?.destroy();
   });
 
-  it("keeps the demo checkout until the merchant connects Midtrans", async () => {
+  it("takes payment at the counter until the merchant connects Midtrans (ADR-034)", async () => {
     const page = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
-    expect(page?.tenant).toMatchObject({ preview: true, guestPayment: { TAKEAWAY: "online" } });
+    expect(page?.tenant).toMatchObject({ preview: true, guestPayment: { TAKEAWAY: "counter" } });
     expect(page?.tenant.onlinePayment).toBeUndefined();
-    const error = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, NOON).catch((e) => e);
-    expect(error).toBeInstanceOf(GuestOrderError);
-    expect(error.code).toBe("online_payment_unavailable");
+    expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, NOON)).payment).toBe("counter");
   });
 
   it("stores the merchant's server key encrypted, shows only its last four characters, and refuses mistakes", async () => {
@@ -725,7 +724,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const key = randomUUID();
     const error = await place({ key }).catch((e) => e);
     expect(error).toMatchObject({ code: "payment_unavailable", status: 502 });
-    const orderId = (error as InstanceType<typeof GuestOrderError>).details!.orderId as string;
+    const orderId = (error as GuestOrderError).details!.orderId as string;
     expect(await orderRow(orderId)).toMatchObject({ status: "pending_payment" });
     expect((await paymentsOf(orderId)).map((p) => p.status)).toEqual(["failed"]);
 
@@ -741,7 +740,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     // A price change since is refused before a new payment opens.
     const key2 = randomUUID();
     midtrans.snapFailures.push({ status: 500, body: null });
-    const failed = (await place({ key: key2 }).catch((e) => e)) as InstanceType<typeof GuestOrderError>;
+    const failed = (await place({ key: key2 }).catch((e) => e)) as GuestOrderError;
     await db.updateTable("dishes").set({ base_price: 21_000 }).where("id", "=", kopi).execute();
     try {
       // The guest still expects the Rp22.000 they saw; the menu now says Rp23.100.
@@ -800,7 +799,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       // Snap failed at checkout; by the time the guest taps again, 14:00 is inside the 30-minute lead.
       midtrans.snapFailures.push({ status: 503, body: { error_messages: ["Service unavailable"] } });
       const key = randomUUID();
-      const failed = (await scheduled(key, NOON).catch((e) => e)) as InstanceType<typeof GuestOrderError>;
+      const failed = (await scheduled(key, NOON).catch((e) => e)) as GuestOrderError;
       expect(failed.code).toBe("payment_unavailable");
       const late = new Date("2026-09-26T13:45:00+07:00");
       const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, late);
@@ -819,12 +818,12 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await handleMidtransNotification(db, { order_id: "x" }, deps(), NOON)).toEqual({ status: 400, outcome: "invalid" });
   });
 
-  it("falls back to the demo when the merchant switches the account off, while open payments can still be verified", async () => {
+  it("falls back to the counter when the merchant switches the account off, while open payments can still be verified", async () => {
     const { result } = await place();
     await saveMidtransAccount(db, OWNER, { enabled: false, environment: "sandbox", clientKey: CLIENT_KEY, serverKey: "", merchantCode: "" });
     try {
       expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.onlinePayment).toBeUndefined();
-      expect(await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, NOON).catch((e) => e.code)).toBe("online_payment_unavailable");
+      expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, NOON)).payment).toBe("counter");
       midtrans.set(result.order.payment!.paymentId, result.order.grandTotal, "settlement");
       expect(await handleMidtransNotification(db, notification(result.order.payment!.paymentId, result.order.grandTotal, "settlement"), deps(), NOON)).toMatchObject({ outcome: "paid" });
     } finally {
@@ -853,7 +852,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await place({ paymentChannel: "DANA" }).catch((e) => e.code)).toBe("payment_method_unavailable");
 
     // Off because this server cannot decrypt the key: the guest page, checkout and the Studio checks all
-    // see no gateway. The page runs the demo (it never places an order) and placement refuses.
+    // see no gateway, so the guest pays at the counter and placement saves a pay-at-counter order.
     const key = process.env.PAYMENT_SECRETS_KEY;
     delete process.env.PAYMENT_SECRETS_KEY;
     try {
@@ -862,7 +861,8 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       const demo = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
       expect(demo?.tenant).toMatchObject({ preview: true });
       expect(demo?.tenant.onlinePayment).toBeUndefined();
-      expect(await place().catch((e) => e.code)).toBe("online_payment_unavailable");
+      expect(demo?.tenant.guestPayment).toMatchObject({ TAKEAWAY: "counter" });
+      expect((await place()).result.order.payment).toBeFalsy();
     } finally {
       process.env.PAYMENT_SECRETS_KEY = key;
     }

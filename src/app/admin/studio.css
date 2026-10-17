@@ -5974,3 +5974,21 @@ fieldset.studio-dish-tags {
   min-width: 0;
   max-width: 100%;
 }
+
+/* Pay-at-counter fallback while no gateway is on (ADR-034): the message, then its one action. */
+.studio-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.studio-fallback p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+
+.admin .studio-fallback .admin-button {
+  color: #fff;
+}

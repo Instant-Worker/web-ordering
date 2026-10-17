@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { getDb } from "@/server/db/client";
+import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { homePerformance } from "@/server/reports/performance";
 import { storeReach } from "@/server/stores/reach";
 import { PerformanceCard } from "./_home/PerformanceCard";
@@ -24,6 +26,9 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     if (hasPermission(access, "store.read")) redirect(`${base}/stores`);
     redirect(`${base}/setup`);
   }
+  // Owners and managers learn that guests pay at the counter while no gateway is on (ADR-034).
+  const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");
+  const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   const stores = performance.stores;
   const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
 
@@ -38,6 +43,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
+      {fallback && <PaymentFallbackBanner slug={slug} />}
       <PerformanceCard slug={slug} performance={performance} />
     </div>
   );
