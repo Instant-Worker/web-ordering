@@ -2345,7 +2345,7 @@ select.c-input {
   margin-right: 8px;
   border-radius: 50%;
   background: var(--c-brand);
-  animation: c-qris-pulse 1.6s ease-in-out infinite;
+  animation: c-qris-pulse var(--motion-ambient) var(--ease-standard) infinite;
 }
 
 @keyframes c-qris-pulse {
