@@ -8,6 +8,7 @@ import {
   scoreClosedShiftSafely,
   parseThreshold,
   scoreShifts,
+  cashierNumbers,
   setThresholds,
   shiftAnomalyDetail,
   thresholdPanel,
@@ -47,9 +48,14 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
   const b = { merchant: "", store: "", cashier: "", device: "", dish: "" };
   let orderSeq = 0;
 
-  async function member(merchantId: string, name: string) {
+  async function member(merchantId: string, name: string, opts: { owner?: boolean } = {}) {
     const user = await db.insertInto("users").values({ email: `${name.toLowerCase()}-${merchantId.slice(0, 6)}@test.id`, full_name: name }).returning("id").executeTakeFirstOrThrow();
-    const role = await db.insertInto("roles").values({ merchant_id: merchantId, name: `Peran ${name}` }).returning("id").executeTakeFirstOrThrow();
+    // The owner has the system role "Owner", as sign-up creates it (src/server/onboarding/service.ts).
+    const role = await db
+      .insertInto("roles")
+      .values(opts.owner ? { merchant_id: merchantId, name: "Owner", is_system: true } : { merchant_id: merchantId, name: `Peran ${name}` })
+      .returning("id")
+      .executeTakeFirstOrThrow();
     return (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: merchantId, role_id: role.id, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
   }
 
@@ -164,7 +170,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
       await db.insertInto("stores").values([{ merchant_id: a.merchant, code: "TEBET", name: "Tebet" }, { merchant_id: a.merchant, code: "BLOKM", name: "Blok M" }]).returning("id").execute()
     ).map((r) => r.id);
     for (const name of ["Rina", "Dewi", "Bayu", "Sari", "Agus"]) cashiers[name] = await member(a.merchant, name);
-    a.owner = await member(a.merchant, "Jamal");
+    a.owner = await member(a.merchant, "Jamal", { owner: true });
     a.made = await member(a.merchant, "Made");
     await db.insertInto("membership_stores").values({ merchant_id: a.merchant, membership_id: a.made, store_id: a.blokm }).execute();
     a.deviceTebet = (await db.insertInto("ordering_devices").values({ store_id: a.tebet, type: "console", code: "POS-01", name: "Kasir 1", status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
@@ -297,6 +303,28 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
 
     const other = await listFlaggedShifts(db, { merchantId: b.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13", withCashierName: true });
     expect(other.map((f) => f.cashierName)).toEqual(["Tono"]);
+
+    // Names per store: a manager of Blok M gets Agus's name and no other (Hermes on #175).
+    const perStore = await listFlaggedShifts(db, { merchantId: a.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13", withCashierName: [a.blokm] });
+    expect(perStore.map((f) => [f.storeName, f.cashierName])).toEqual([["Tebet", null], ["Blok M", "Agus"]]);
+  });
+
+  it("filters by label in the query", async () => {
+    const range = { merchantId: a.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13" };
+    await db.updateTable("shift_anomalies").set({ label: "wajar", labeled_by: a.owner, labeled_at: new Date() }).where("shift_id", "=", agusShift).execute();
+    expect((await listFlaggedShifts(db, { ...range, labeled: false })).map((f) => f.shiftId)).toEqual([rinaShift]);
+    expect((await listFlaggedShifts(db, { ...range, labeled: true })).map((f) => f.shiftId)).toEqual([agusShift]);
+    expect((await listFlaggedShifts(db, range)).map((f) => f.shiftId)).toEqual([rinaShift, agusShift]);
+    await db.updateTable("shift_anomalies").set({ label: null, labeled_by: null, labeled_at: null }).where("shift_id", "=", agusShift).execute();
+  });
+
+  it("gives every cashier one number, the same on the list and the detail page", async () => {
+    const numbers = await cashierNumbers(db, a.merchant, [cashiers.Agus, cashiers.Rina, b.cashier]);
+    expect(numbers.has(b.cashier)).toBe(false);
+    expect(numbers.get(cashiers.Rina)).not.toBe(numbers.get(cashiers.Agus));
+    // Asked alone, on the detail page, a cashier keeps the number the list gave.
+    expect(await cashierNumbers(db, a.merchant, [cashiers.Rina])).toEqual(new Map([[cashiers.Rina, numbers.get(cashiers.Rina)]]));
+    expect(await cashierNumbers(db, a.merchant, [cashiers.Agus])).toEqual(new Map([[cashiers.Agus, numbers.get(cashiers.Agus)]]));
   });
 
   it("shows the transactions behind a shift, only inside the viewer's stores", async () => {
@@ -308,6 +336,12 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(detail.voids.every((v) => v.voidedBy === "Rina" && v.reason === "Tamu batal")).toBe(true);
     expect(detail.discounts).toEqual([expect.objectContaining({ amount: 60_000, appliedBy: "Rina", reason: "Teman owner" })]);
     expect(detail.cash).toEqual({ opening: 500_000, expected: 500_000, counted: 415_000, difference: -85_000 });
+    expect(detail.closingNote).toBeNull();
+
+    // The note Counter sends with the close, with who closed and when.
+    await db.updateTable("cashier_shifts").set({ note: "Kurang Rp85.000, uang kembalian tertukar" }).where("id", "=", rinaShift).execute();
+    const noted = (await shiftAnomalyDetail(db, { merchantId: a.merchant, storeIds: null }, rinaShift))!;
+    expect(noted.closingNote).toEqual({ text: "Kurang Rp85.000, uang kembalian tertukar", byName: "Rina", at: noted.closedAt });
   });
 
   it("lets the owner label a shift, never one's own, and keeps the label on a recompute", async () => {
@@ -321,6 +355,25 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.tebet], from: "2026-10-13", to: "2026-10-13", recompute: true });
     const row = await db.selectFrom("shift_anomalies").select(["label", "labeled_by", "flagged"]).where("shift_id", "=", rinaShift).executeTakeFirstOrThrow();
     expect(row).toEqual({ label: "perlu_dicek", labeled_by: a.owner, flagged: true });
+    expect((await shiftAnomalyDetail(db, { merchantId: a.merchant, storeIds: null }, rinaShift))!.selfLabeled).toBe(false);
+  });
+
+  it("lets the owner label their own shift as 'dinilai sendiri', and nobody else theirs (PM, one-outlet warung)", async () => {
+    const own = await shift(a.blokm, a.deviceBlokm, a.owner, "2026-10-15", 8, { diff: -70_000 });
+    await scoreShifts(db, a.merchant, [own.id]);
+    const owner = { merchantId: a.merchant, storeIds: null, membershipId: a.owner, canLabel: true };
+    await labelShift(db, owner, own.id, "wajar");
+    const detail = (await shiftAnomalyDetail(db, { merchantId: a.merchant, storeIds: null }, own.id))!;
+    expect(detail).toMatchObject({ label: "wajar", selfLabeled: true, labeledByName: "Jamal" });
+
+    // A store manager with the labelling permission still may not label their own shift.
+    const made = await shift(a.blokm, a.deviceBlokm, a.made, "2026-10-15", 15, { diff: -70_000 });
+    await scoreShifts(db, a.merchant, [made.id]);
+    await expect(labelShift(db, { ...owner, membershipId: a.made, storeIds: [a.blokm] }, made.id, "wajar")).rejects.toThrow("Shift Anda sendiri dinilai");
+    // An inactive owner membership does not count as the owner.
+    await db.updateTable("memberships").set({ status: "disabled" }).where("id", "=", a.owner).execute();
+    await expect(labelShift(db, owner, own.id, "perlu_dicek")).rejects.toThrow("Shift Anda sendiri dinilai");
+    await db.updateTable("memberships").set({ status: "active" }).where("id", "=", a.owner).execute();
   });
 
   it("relaxes a signal the owner keeps calling normal at that store", async () => {
