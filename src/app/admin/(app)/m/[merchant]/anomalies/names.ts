@@ -16,9 +16,10 @@ export function canSeeCashierName(
 export function cashierNamer(
   access: { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> },
   scope: { storeIds: readonly string[] | null },
-  shifts: readonly { cashierId: string; cashierName: string; storeId: string }[],
+  shifts: readonly { cashierId: string; cashierName: string | null; storeId: string }[],
 ) {
   const ids = [...new Set(shifts.map((s) => s.cashierId))].sort();
-  return (shift: { cashierId: string; cashierName: string; storeId: string }) =>
-    canSeeCashierName(access, scope, shift.storeId) ? shift.cashierName : `Kasir ${ids.indexOf(shift.cashierId) + 1}`;
+  const number = (cashierId: string) => `Kasir ${ids.indexOf(cashierId) + 1}`;
+  return (shift: { cashierId: string; cashierName: string | null; storeId: string }) =>
+    canSeeCashierName(access, scope, shift.storeId) ? (shift.cashierName ?? number(shift.cashierId)) : number(shift.cashierId);
 }

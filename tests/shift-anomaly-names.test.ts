@@ -23,4 +23,9 @@ describe("who sees a cashier's name on the shift pages", () => {
     expect(shifts.map(name)).toEqual(["Kasir 2", "Kasir 1", "Kasir 2"]);
     expect(shifts.map(cashierNamer(owner, { storeIds: null }, shifts))).toEqual(["Rina", "Agus", "Rina"]);
   });
+
+  it("falls back to the number when the list came without names", () => {
+    const unnamed = shifts.map((s) => ({ ...s, cashierName: null }));
+    expect(unnamed.map(cashierNamer(owner, { storeIds: null }, unnamed))).toEqual(["Kasir 2", "Kasir 1", "Kasir 2"]);
+  });
 });

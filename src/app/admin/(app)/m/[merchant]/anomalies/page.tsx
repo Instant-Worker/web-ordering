@@ -33,7 +33,7 @@ export default async function ShiftAnomaliesPage({
   const filter = parseReportFilter(query, todayFor(stores, store));
   const labelFilter: LabelFilter = typeof query.label === "string" && query.label in LABEL_FILTERS ? (query.label as LabelFilter) : "belum";
   const [all, thresholds] = await Promise.all([
-    listFlaggedShifts(db, { merchantId: scope.merchantId, storeIds: storesFor(scope, filter.storeId), from: filter.from, to: filter.to }),
+    listFlaggedShifts(db, { merchantId: scope.merchantId, storeIds: storesFor(scope, filter.storeId), from: filter.from, to: filter.to, withCashierName: true }),
     thresholdPanel(db, scope.merchantId),
   ]);
   const shifts = all.filter((s) => labelFilter === "semua" || (labelFilter === "belum" ? s.label === null : s.label !== null));

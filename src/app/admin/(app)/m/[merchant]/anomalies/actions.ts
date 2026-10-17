@@ -65,12 +65,6 @@ export async function recomputeShiftsAction(slug: string, _prev: ActionState, fo
   });
 }
 
-/** After a threshold change the last weeks are scored again, so the list shows what the new values flag. */
-async function rescoreRecent(actor: LabelActor) {
-  const to = new Date().toISOString().slice(0, 10);
-  await refreshShiftAnomalies(getDb(), { merchantId: actor.merchantId, storeIds: null, from: addDays(to, -30), to, recompute: true, limit: 5000 });
-}
-
 export async function saveThresholdsAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const next: Partial<Record<Signal, number>> = {};
   for (const signal of SIGNALS) {
@@ -81,13 +75,14 @@ export async function saveThresholdsAction(slug: string, _prev: ActionState, for
       throw error;
     }
   }
+  // setThresholds rescores the last 30 days itself (ADR-053).
   return run("shift_anomaly_thresholds_saved", slug, async (actor) => {
-    if ((await setThresholds(getDb(), actor, next)).length) await rescoreRecent(actor);
+    await setThresholds(getDb(), actor, next);
   });
 }
 
 export async function resetThresholdsAction(slug: string): Promise<ActionState> {
   return run("shift_anomaly_thresholds_reset", slug, async (actor) => {
-    if ((await setThresholds(getDb(), actor, Object.fromEntries(SIGNALS.map((s) => [s, null])))).length) await rescoreRecent(actor);
+    await setThresholds(getDb(), actor, Object.fromEntries(SIGNALS.map((s) => [s, null])));
   });
 }
