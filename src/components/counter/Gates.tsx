@@ -4,6 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { useCounter } from "./CounterProvider";
+import { DayCloseButton } from "./DayClose";
 import { IconMark } from "./icons";
 import { parseRupiah, rupiah } from "./format";
 
@@ -193,6 +194,7 @@ export function OpenShiftScreen() {
           </>
         )}
       </form>
+      <DayCloseButton />
     </div>
   );
 }

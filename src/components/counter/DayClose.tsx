@@ -1,0 +1,180 @@
+"use client";
+
+import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
+import { useRef, useState } from "react";
+import { useCounter } from "./CounterProvider";
+import { Sheet } from "./Sheet";
+import { useBusy } from "./useBusy";
+import { useResource } from "./useResource";
+import { rupiah } from "./format";
+
+/*
+ * Tutup hari from the till (#157). The server already had it (ADR-014: `GET reports/day` shows the day
+ * as it would close, `POST day-closings` writes the locked report); this is the screen that was missing.
+ */
+
+interface DayReport {
+  businessDate: string;
+  preview: boolean;
+  version: number | null;
+  orderCount: number;
+  cancelledOrderCount: number;
+  grossSales: number;
+  discountTotal: number;
+  netSales: number;
+  paidTotal: number;
+  voidItemCount: number;
+  voidAmount: number;
+  shiftCount: number;
+  openShiftCount: number;
+  cashExpected: number;
+  cashCounted: number;
+  cashDifference: number;
+  payments: { method: string; name: string; count: number; amount: number }[];
+}
+
+export function DayCloseButton() {
+  const { snapshot } = useCounter();
+  const [open, setOpen] = useState(false);
+  if (!snapshot?.cashier.permissions.includes("report.read")) return null;
+  return (
+    <>
+      <button type="button" className="c-btn c-btn-ghost" onClick={() => setOpen(true)}>
+        Laporan hari ini dan tutup hari
+      </button>
+      {open ? <DayCloseSheet onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function DayCloseSheet({ onClose }: { onClose: () => void }) {
+  const { client, attempt, notify, snapshot } = useCounter();
+  const { data: report, reload } = useResource<DayReport>("reports/day");
+  const [withoutOpen, setWithoutOpen] = useState(false);
+  const [closed, setClosed] = useState<DayReport | null>(null);
+  const { busy, guard } = useBusy();
+  // One key per close, so a retry after a lost answer does not write a second version.
+  const key = useRef(client.newId());
+  const canClose = snapshot?.cashier.permissions.includes("report.close_day") ?? false;
+  const shown = closed ?? report;
+  const blockedByShifts = Boolean(report && report.openShiftCount > 0 && !withoutOpen);
+
+  async function close() {
+    const done = await guard(() =>
+      attempt(() => client.send<DayReport>("POST", "day-closings", withoutOpen ? { allowOpenShifts: true } : {}, key.current)),
+    );
+    if (done === undefined) return;
+    key.current = client.newId();
+    setClosed(done);
+    notify("success", "Hari ditutup. Laporannya terkunci; tutup lagi nanti kalau ada pesanan terlambat.");
+    reload();
+  }
+
+  return (
+    <Sheet
+      title={closed ? "Hari sudah ditutup" : "Laporan hari ini"}
+      onClose={onClose}
+      footer={
+        closed ? (
+          <button type="button" className="c-btn c-btn-primary c-btn-xl" onClick={onClose}>
+            Selesai
+          </button>
+        ) : canClose ? (
+          <button type="button" className="c-btn c-btn-danger c-btn-xl" disabled={busy || !report || blockedByShifts} onClick={() => void close()}>
+            {busy ? <ServingSpinner /> : null}
+            Tutup hari
+          </button>
+        ) : undefined
+      }
+    >
+      {!shown ? (
+        <div className="c-boot">
+          <ServingLoader scene="cloche" size="sm" label="Menghitung hari ini…" />
+        </div>
+      ) : (
+        <>
+          <p className="c-muted">
+            Tanggal usaha {shown.businessDate}
+            {closed ? `, versi ${closed.version}` : ". Belum ditutup; angkanya sementara."}
+          </p>
+          <dl className="c-totals c-totals-plain">
+            <div>
+              <dt>Pesanan</dt>
+              <dd>{shown.orderCount}</dd>
+            </div>
+            <div>
+              <dt>Penjualan kotor</dt>
+              <dd>{rupiah(shown.grossSales)}</dd>
+            </div>
+            {shown.discountTotal ? (
+              <div>
+                <dt>Diskon</dt>
+                <dd>−{rupiah(shown.discountTotal)}</dd>
+              </div>
+            ) : null}
+            <div className="c-grand">
+              <dt>Penjualan bersih</dt>
+              <dd>{rupiah(shown.netSales)}</dd>
+            </div>
+            {shown.cancelledOrderCount ? (
+              <div>
+                <dt>Pesanan batal (tidak dihitung)</dt>
+                <dd>{shown.cancelledOrderCount}</dd>
+              </div>
+            ) : null}
+            {shown.voidItemCount ? (
+              <div>
+                <dt>Item dibatalkan ({shown.voidItemCount})</dt>
+                <dd>{rupiah(shown.voidAmount)}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {shown.payments.length ? (
+            <>
+              <h3>Pembayaran</h3>
+              <dl className="c-totals c-totals-plain">
+                {shown.payments.map((p) => (
+                  <div key={p.method}>
+                    <dt>
+                      {p.name} ({p.count})
+                    </dt>
+                    <dd>{rupiah(p.amount)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          ) : null}
+          {shown.shiftCount ? (
+            <dl className="c-totals c-totals-plain">
+              <div>
+                <dt>Kas seharusnya</dt>
+                <dd>{rupiah(shown.cashExpected)}</dd>
+              </div>
+              <div>
+                <dt>Kas dihitung</dt>
+                <dd>{rupiah(shown.cashCounted)}</dd>
+              </div>
+              <div>
+                <dt>Selisih</dt>
+                <dd>{rupiah(shown.cashDifference)}</dd>
+              </div>
+            </dl>
+          ) : null}
+          {!closed && report && report.openShiftCount > 0 ? (
+            <div className="c-alert c-alert-warning" role="status">
+              <h3>Masih ada {report.openShiftCount} shift terbuka</h3>
+              <p>Tutup shift dulu supaya kas lacinya ikut dihitung. Atau tutup hari tanpa shift itu; kasnya dihitung saat hari ditutup lagi.</p>
+              {canClose ? (
+                <label className="c-switch">
+                  <input type="checkbox" checked={withoutOpen} onChange={(e) => setWithoutOpen(e.target.checked)} />
+                  Tutup hari tanpa shift yang masih terbuka
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+          {!closed && !canClose ? <p className="c-muted">Tutup hari butuh izin Tutup hari. Minta Owner atau Manajer toko.</p> : null}
+        </>
+      )}
+    </Sheet>
+  );
+}
