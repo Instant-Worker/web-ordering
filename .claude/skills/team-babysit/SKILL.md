@@ -18,7 +18,7 @@ Last step of the team routine: plan, work, ship, babysit. The standard is `docs/
 Look at the whole PR on its current head, then work in this order:
 
 1. **Merge conflict.** Merge `main` into the branch and resolve it. Regenerate `package-lock.json` or `src/server/db/types.ts` with their tools, never by hand.
-2. **CI red.** Read the failing job's log (`CI Checks`, `PR hygiene`, `CI Report`). Reproduce it locally, fix the root cause, run the same check green, then push. "Flake" is not a cause. Never skip or disable a test.
+2. **CI red.** Read the failing job's log (`CI Report`, `PR hygiene`). Reproduce it locally, fix the root cause, run the same check green, then push. "Flake" is not a cause. Never skip or disable a test.
 3. **The latest Hermes review.** Always the newest one, not an earlier one. For every finding: fix it and reply with the commit, or reply with why not, citing the principle or rule. Blocking and should-fix findings are fixed in this PR; notes get a one-line answer. Resolve the threads you addressed.
 4. **Loop** until the latest Hermes review is APPROVED with no open blocking finding. Each push asks Hermes to review again.
 5. **Ready.** When CI is green and no blocking finding is open, mark the PR ready for review.
