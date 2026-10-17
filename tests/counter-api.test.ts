@@ -70,6 +70,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   let takeawayId = "";
   let sessionId = "";
   let round1 = "";
+  let pasta = "";
+  const pastaMoves = (orderId: string) =>
+    db.selectFrom("ingredient_movements").select(["type", "qty_milli", "value"]).where("order_id", "=", orderId).where("ingredient_id", "=", pasta).orderBy("created_at").execute();
   let round2 = "";
 
   const call = async (
@@ -198,6 +201,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       .execute();
 
     await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish["Almond Croissant"]).execute();
+    // A recipe, so a placed order takes ingredients and a void gives them back (ADR-051).
+    pasta = (await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Fettucini kering", unit: "g", pack_cost: 30_000, pack_qty_milli: 1_000_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: dish["Fettucini Alfredo with Chicken"], ingredient_id: pasta, qty_milli: 120_000 }).execute();
     await db.insertInto("dining_tables").values({ store_id: STORE, code: "3", area: "Teras", qr_token: "dev-table-3" }).execute();
     for (const row of await db.selectFrom("dining_tables").select(["id", "code"]).where("store_id", "=", STORE).execute()) table[row.code] = row.id;
 
@@ -623,6 +629,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const fettucini = order.items.find((i: { name: string }) => i.name === "Fettucini Alfredo with Chicken");
     expect((await call("POST", `orders/${round1}/void`, { body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).status).toBe(403);
 
+    // Placing the order sent it to the kitchen, so its 120 g of pasta went then (Rp3.600 at Rp30 per g).
+    expect(await pastaMoves(round1)).toEqual([{ type: "sale", qty_milli: "-120000", value: "-3600" }]);
     const voided = data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } }));
     // 60.000 - 10.500 + service 3.000 + PB1 5.250 = 57.750, rounded to 57.800.
     expect(voided.order).toMatchObject({ subtotal: 60_000, discountTotal: 10_500, chargeTotal: 8_250, roundingAmount: 50, grandTotal: 57_800 });
@@ -632,6 +640,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
 
     // Voiding again is a no-op; voiding a customization row is refused.
     expect(data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).order.grandTotal).toBe(57_800);
+    // The pasta came back once, at the value it went out at, however often the void is sent.
+    expect(await pastaMoves(round1)).toEqual([
+      { type: "sale", qty_milli: "-120000", value: "-3600" },
+      { type: "sale_void", qty_milli: "120000", value: "3600" },
+    ]);
   });
 
   it("moves the table, adds a second round and prints the bill", async () => {

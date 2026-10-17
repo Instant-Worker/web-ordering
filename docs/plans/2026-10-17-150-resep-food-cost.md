@@ -41,7 +41,7 @@ Existing tests: `tests/studio-stock.test.ts` (Studio stock against PostgreSQL), 
 - **Restoration**: `returnOrderIngredients(trx, orderId, itemIds)` puts back, per (item, ingredient), what the item still has out (net of its movements), with the same value, once (`sale_void` partial unique index). Called next to `returnVoidedStock` in `voidItems` and `cancelOrder`.
 - **Ledger and balance**: `ingredient_movements` (types `stock_in`, `waste`, `stock_out`, `opname`, `sale`, `sale_void`) with a signed `value` in rupiah; a trigger keeps `ingredient_stock.qty_on_hand_milli` in step, as `apply_stock_movement` does for dishes.
 - **Costing contract for #151** (`src/server/costing/report.ts`):
-  - `foodCostSummary(db, scope: ReportScope, filter: ReportFilter)` → `{ total: { foodCost, costedItems, uncostedItems }, stores: { storeId, foodCost, uncostedItems }[], dishes: { dishId, name, qty, foodCost, uncostedQty }[] }` over the same orders as the sales report (`ordersWhere` + `COUNTED`). Food cost is what was actually deducted: `-sum(value)` of the order items' `sale` and `sale_void` movements, valued at the cost when the order was paid. An item counted as a sale with no movement (no recipe when paid, or not paid yet) is "uncosted", reported, not treated as 0.
+  - `foodCostSummary(db, scope: ReportScope, filter: ReportFilter)` → `{ total: { foodCost, costedItems, uncostedItems }, stores: { storeId, foodCost, uncostedItems }[], dishes: { dishId, name, qty, foodCost, uncostedQty }[] }` over the same orders as the sales report (`ordersWhere` + `COUNTED`). Food cost is what was actually deducted: `-sum(value)` of the order items' `sale` and `sale_void` movements, valued at the cost when the order went to the kitchen. An item counted as a sale with no movement (no recipe at that moment) is "uncosted", reported, not treated as 0.
   - `foodCostItems(db, scope, filter, { limit, offset })` → per order item `{ orderItemId, orderId, storeId, businessDate, dishId, name, qty, foodCost | null }`.
   - `dishFoodCosts(db, merchantId, dishIds?)` → standard cost from current recipes: `Map<dishId, { foodCost: number | null; lines: number }>`.
 - **Permissions**: ingredients and their stock need `stock.manage`; editing a recipe needs `menu.write`; seeing costs needs `stock.manage` or `report.read`.
@@ -68,7 +68,7 @@ Two stacked PRs (the whole change is over 1,000 lines).
 - [ ] Ingredients per merchant with name, unit, purchase cost in integer rupiah; stock per store with stock-in, out/waste and count entries (PR 2 UI; PR 1 schema).
 - [ ] Recipe per dish, and ingredient lines per customization option through its modifier dish.
 - [ ] Food cost per dish in rupiah and % of price in the menu list and dish editor; a dish without a recipe reads "Belum ada resep", never 0%.
-- [ ] Paid order (online or at Counter, which also covers completed pay-at-counter orders) deducts ingredients once; restored once on void/cancel.
+- [ ] An order deducts ingredients once per item when it goes to the kitchen (placed pay-at-counter/open-bill order, or verified online payment); restored once on void/cancel. (Moment changed by product, see "Changes during the build".)
 - [ ] Every query scoped by `merchant_id` and `store_id`; composite FKs refuse cross-merchant rows.
 - [ ] Tests for quantity/cost arithmetic (integer), idempotent deduction, void restoration; each fails without the change.
 - [ ] `foodCostSummary`/`foodCostItems`/`dishFoodCosts` contract documented in ADR-051 for #151.
@@ -86,6 +86,12 @@ Two stacked PRs (the whole change is over 1,000 lines).
 - No env vars, no Coolify change. Nothing deducts until a merchant enters recipes, so the change is invisible to merchants who do not use it.
 - Roll back: revert the PR through a new PR; the tables stay (forward-only) and are unused.
 - Manual steps: none.
+
+## Changes during the build
+
+- **Deduction moment** (product decision on QA-150-08, `servana-qa/pertanyaan-product.md`): ingredients go when the order goes to the kitchen, for every way of paying, not only when it is paid. Hooks added in `placeGuestOrder` (after `recordGuestSaleStock`) and Counter `createOrder` (after `recordSaleStock`); the online and settle hooks stay. Void and cancel now matter for unpaid placed orders, and `tests/counter-api.test.ts` proves the return.
+- **Idempotency per order item** instead of per order, because a placed order and its settle both call the deduction, and an item must never take twice. Tests: `tests/costing.test.ts`, the resent notification in `tests/midtrans-payments.test.ts`, the double void in `tests/counter-api.test.ts`, nested option quantities in `tests/guest-orders.test.ts`.
+- "Bahan terbuang" on a cancel (record as waste, not returned) needs Counter to send the reason; left to the waste feature (P14).
 
 ## Plan review
 

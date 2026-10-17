@@ -3,17 +3,19 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 
 /*
- * Ingredient stock taken by orders (ADR-051). An order takes its ingredients when it is paid: a
- * verified gateway payment (payments/online.ts) or the counter settling it (counter/payments.ts).
- * An order completes only after it is paid, so a pay-at-counter order is covered by the counter's
- * settle. Both callers hold the order's lock, the same moment takeOrderStock takes dish stock.
+ * Ingredient stock taken by orders (ADR-051). An order takes its ingredients when it goes to the
+ * kitchen, the moments it takes dish stock: a pay-at-counter or open-bill order when it is placed
+ * (order/place.ts, counter/orders.ts), an order paid online first when its payment is verified
+ * (payments/online.ts) or the counter takes over its payment (counter/payments.ts). The counter's
+ * settle calls it again for every order it settles; that is a no-op for items that already took.
  */
 
 /**
  * One `sale` movement per order item and ingredient of its dish's recipe, valued at today's purchase
- * cost, for items not voided. Once per order: an order that already took ingredients takes nothing,
- * and the partial unique index refuses a second `sale` for an item and ingredient. Never refuses for
- * lack of stock: the guest has paid, so a shortfall is the store's to count and correct.
+ * cost, for items not voided. Once per item: an item that already took ingredients takes nothing
+ * more, even if its recipe changed since, and the partial unique index refuses a second `sale` for an
+ * item and ingredient. Never refuses for lack of stock: the sale already happened, so a shortfall is
+ * the store's to count and correct (stock may go negative).
  */
 export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, orderId: string): Promise<void> {
   await sql`
@@ -26,7 +28,7 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
       JOIN ingredients i ON i.id = r.ingredient_id AND i.merchant_id = o.merchant_id AND i.deleted_at IS NULL
      WHERE oi.order_id = ${orderId}
        AND oi.voided_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM ingredient_movements m WHERE m.order_id = ${orderId} AND m.type = 'sale')
+       AND NOT EXISTS (SELECT 1 FROM ingredient_movements m WHERE m.order_item_id = oi.id AND m.type = 'sale')
     ON CONFLICT (order_item_id, ingredient_id) WHERE type = 'sale' DO NOTHING`.execute(trx);
 }
 

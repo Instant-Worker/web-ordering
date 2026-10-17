@@ -2,7 +2,7 @@ import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
 import { readFormAnswers } from "@/lib/ordering/forms";
-import { returnOrderIngredients } from "@/server/costing/deduction";
+import { returnOrderIngredients, takeOrderIngredients } from "@/server/costing/deduction";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { enqueueOrderPush } from "@/server/pos/jobs";
@@ -527,6 +527,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     .execute();
 
   await recordSaleStock(ctx, lines, catalog, shift.id);
+  await takeOrderIngredients(db, device.merchantId, input.id);
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
   await enqueueOrderPush(db, input.id);
   return getOrder(db, device.storeId, input.id);

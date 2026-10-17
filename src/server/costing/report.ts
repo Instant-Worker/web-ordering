@@ -9,12 +9,12 @@ import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 /*
  * Food cost (ADR-051). Two kinds:
  * - standard: what a dish costs by its recipe at today's purchase prices (dishFoodCosts), for the menu;
- * - actual: what paid orders took from ingredient stock, valued when they were paid (foodCostSummary,
+ * - actual: what orders took from ingredient stock when they went to the kitchen, valued then (foodCostSummary,
  *   foodCostItems), for a period. Profit and loss (#151) builds on these. They read exactly the orders
  *   the sales report counts (ordersWhere + COUNTED) and, like it, group customizations under their
  *   top-level item and leave voided items out.
  * A top-level item none of whose lines took an ingredient is uncosted: its dish had no recipe when it
- * was paid, or it is not paid yet. It is counted apart, never as 0. A customization without a recipe
+ * went to the kitchen, or it has not yet (waiting for payment). It is counted apart, never as 0. A customization without a recipe
  * (for example "less ice") adds nothing to its item's cost.
  */
 

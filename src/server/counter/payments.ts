@@ -183,7 +183,7 @@ async function settle(ctx: CounterContext, target: { kind: "order" | "session"; 
     // Paid: a voucher or points held at checkout become final here, in the payment's transaction
     // (ADR-035). This includes a pay-first order whose online payment the counter ended.
     await commitOrderLoyalty(ctx.db, ctx.device.merchantId, order.id, ctx.at);
-    // Ingredients go when the order is paid, also for an order that took its dish stock when placed (ADR-051).
+    // An order placed earlier took its ingredients then; this takes them for one paid first (ADR-051).
     await takeOrderIngredients(ctx.db, ctx.device.merchantId, order.id);
     let status = order.status;
     if (status === "pending_payment") {
