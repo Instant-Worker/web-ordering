@@ -25,19 +25,32 @@ export const APPROVAL_TTL_MS = 5 * 60 * 1000;
 
 /** What an approval covers. The command's own input is turned into the same shape and must equal it. */
 export type ApprovalRequest =
-  | { action: "void"; itemIds: readonly string[] }
+  | { action: "void"; lines: readonly { itemId: string; qty: number }[] }
   | { action: "cancel" }
   | { action: "discount"; amount?: number; percent?: string };
 
 export function approvalMatch(request: ApprovalRequest): Record<string, unknown> {
-  if (request.action === "void") return { itemIds: [...new Set(request.itemIds.map((id) => id.toLowerCase()))].sort() };
+  if (request.action === "void") {
+    const lines = request.lines.map((line) => ({ itemId: line.itemId.toLowerCase(), qty: line.qty }));
+    return { lines: lines.sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0)) };
+  }
   if (request.action === "discount") {
     return request.percent !== undefined ? { percent: String(Number(request.percent)) } : { amount: request.amount ?? null };
   }
   return {};
 }
 
-const sameMatch = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** JSON with object keys sorted: jsonb stores keys in its own order, so plain JSON.stringify differs. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+const sameMatch = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
 export const NO_MANAGER_PIN_MESSAGE = "Belum ada PIN manajer. Minta owner mengatur di Studio.";
 /** Offline, a PIN cannot be checked; say what the cashier can do instead (owner decision, ADR-057). */
@@ -229,13 +242,18 @@ export async function authorize(
   orderId: string,
   request: ApprovalRequest,
   approvalId: string | undefined,
+  /** Set when even a holder of the permission needs a PIN online (a discount over the store's limit). */
+  overLimit?: { message: string; details: Record<string, unknown> },
 ): Promise<Authorization> {
   const permission = APPROVAL_PERMISSION[request.action];
-  if (ctx.actor.permissions.has(permission)) return { approvalId: null, approvedBy: null };
+  const holds = ctx.actor.permissions.has(permission);
+  // A holder acts in their own name, offline too (owner decision, ADR-057); the command is logged and synced.
+  if (holds && (!overLimit || ctx.offline)) return { approvalId: null, approvedBy: null };
   if (!approvalId) {
     if (ctx.offline) throw new CounterError("forbidden", OFFLINE_APPROVAL_MESSAGE[request.action], { permission, reason: "offline" });
     const approvers = await listApprovers(ctx.db, ctx.device, request.action, ctx.now);
     if (approvers.length === 0) throw new CounterError("forbidden", NO_MANAGER_PIN_MESSAGE, { permission, reason: "no_manager_pin" });
+    if (overLimit) throw new CounterError("forbidden", overLimit.message, { permission, reason: "approval_required", action: request.action, ...overLimit.details });
     throw new CounterError("forbidden", "Butuh izin manajer.", { permission, reason: "approval_required", action: request.action });
   }
   const approval = await ctx.db

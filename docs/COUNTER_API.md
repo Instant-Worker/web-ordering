@@ -67,10 +67,10 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST shifts/:id/close` | `shift.close` | `{ countedCash, note?, print? }` | `shift.manage` |
 | `POST cash-movements` | `cash_movement.create` | `{ id, type: cash_in\|cash_out, amount, reason, shiftId? }` | `shift.manage` |
 | `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts, + `order.open_price` with an open-price dish) |
-| `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason, approvalId? }` (top-level items) | `order.create` for items the kitchen never got; after the ticket `order.void` or a manager's approval |
-| `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name?, approvalId? }` | `order.discount` or a manager's approval |
+| `POST orders/:id/void` | `order.void_items` | `{ itemIds? \| lines?: [{ itemId, qty }], reason, wasted?, approvalId? }` (top-level items; `qty` below the line's voids part of it; `wasted` is required once a line went to the kitchen) | `order.create` for items the kitchen never got; after the ticket `order.void` or a manager's approval |
+| `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name?, approvalId? }` | `order.discount` or a manager's approval; above the store's limit (default 20% of the subtotal, counting every manual discount on the order) a manager's approval even with `order.discount`, except offline |
 | `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount` |
-| `POST orders/:id/cancel` | `order.cancel` | `{ reason, approvalId? }` | `order.create` if the kitchen has nothing; otherwise `order.cancel` or a manager's approval |
+| `POST orders/:id/cancel` | `order.cancel` | `{ reason, wasted?, approvalId? }` (`wasted` required once anything went to the kitchen) | `order.create` if the kitchen has nothing; otherwise `order.cancel` or a manager's approval |
 | `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
 | `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, printReceipt?, shiftId? }` | `payment.take` |
 | `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
@@ -99,7 +99,12 @@ A cashier without `order.void`, `order.cancel` or `order.discount` gets `403` wi
 
 - `GET approvers?action=void|cancel|discount` lists who can approve at this store: `[{ membershipId, name, roleName, lockedUntil }]`.
 - `POST approvals` with `{ action, orderId, managerId, pin, reason, itemIds? (void), amount? | percent? (discount) }` answers `{ approvalId, expiresAt, approvedBy }`. Not a command and never queued offline: every attempt is recorded and counted, right or wrong. Refusals are `403` with `details.reason` `wrong_pin` (and `left`), `locked` (and `lockedUntil`), `no_pin` or `not_allowed`, and `429` `rate_limited` after 20 tries on the device in 15 minutes.
+- A void approval names `lines` (`[{ itemId, qty }]`) or whole `itemIds`; the command must void exactly those quantities.
 - The command then carries `approvalId`. It is used once, within 5 minutes, by the same cashier on the same device, for exactly the items, amount or percent it was given for; otherwise `403` with `approval_invalid`, `approval_used`, `approval_expired` or `approval_mismatch`.
+
+### Void events
+
+Each void is one event: a whole line, or part of it ("1 dari 3"), which splits the voided quantity off as its own voided item with its customizations. After the kitchen ticket the body must say `wasted`: `true` ("Sudah dibuat / bahan terbuang") keeps stock and ingredients out and records them as waste; `false` gives them back. Before the ticket everything comes back. Without `wasted` the answer is `400` with `details.reason` `reason_required`.
 
 ### Creating an order
 
