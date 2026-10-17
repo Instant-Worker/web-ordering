@@ -161,8 +161,10 @@ function invalidMessage(form: HTMLFormElement): string {
     (element): element is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
       (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) && !element.validity.valid,
   );
-  const label = field?.labels?.[0]?.textContent?.trim();
-  return `Belum disimpan: ${label ? `${label}: ` : ""}${field?.validationMessage || "periksa isian ini."}`;
+  const label = field?.labels?.[0]?.textContent?.trim() || "isian";
+  // The browser's own message follows the browser's language; the common case is said here in Studio's.
+  if (field?.validity.valueMissing) return `Belum disimpan: ${label} belum diisi.`;
+  return `Belum disimpan: periksa ${label}. ${field?.validationMessage ?? ""}`.trim();
 }
 
 /**
