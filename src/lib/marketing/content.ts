@@ -223,7 +223,7 @@ const productsId: Record<ProductSlug, ProductCopy> = {
       { title: "Struk dan tiket dapur", body: "Setiap printer bisa mencetak struk tamu, tiket dapur, atau keduanya." },
       { title: "Desain struk sendiri", body: "Logo, teks, dan susunan struk diatur di Servana Studio." },
       { title: "Banyak jenis printer", body: "Printer ESC/POS lewat LAN, Bluetooth, atau USB, serta Epson, Star, Sunmi, dan iMin." },
-      { title: "Dipasangkan dengan kode", body: "Admin membuat kode pairing di Servana Studio. Kode hanya berlaku sekali." },
+      { title: "Dipasangkan dengan kode", body: "Admin membuat kode pasang di Servana Studio. Kode hanya berlaku sekali." },
     ],
     pairsWith: ["order", "studio", "crm"],
   },

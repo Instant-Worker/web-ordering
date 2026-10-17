@@ -207,7 +207,7 @@ The channel decides who talks; git decides who writes. They are separate:
 | | Hermes | Claude Code | Codex |
 | --- | --- | --- | --- |
 | Reviews a PR | yes, the written standard in `docs/principles/review.md` | yes, when asked | yes, when asked |
-| Merges | yes, on a green `CI Report` and no open blocking finding | yes, under P6 | only with an explicit `kind: decision` |
+| Merges | only under P6 (`CI Report`, `PR hygiene` and `servana-reviewer` green on the head, `review:approved`, no conflict), and only when the owner says the Auto merge workflow cannot | yes, under P6 | only with an explicit `kind: decision` |
 | Deploys / touches production | yes, the only agent with box access | no | no |
 | Production data | yes, with the corrections workflow | no | no |
 | Writes `docs/DECISIONS.md` | yes, as a normal PR | yes, as a normal PR | proposes only |

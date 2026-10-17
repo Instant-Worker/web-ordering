@@ -1,0 +1,112 @@
+import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
+import { repriceCartLines } from "./cart";
+
+/*
+ * The guest's cart kept in this browser (#164), so a reload or a switch to a payment app does not lose
+ * it. A cart is not a reservation: what comes back is checked against the menu the page just loaded,
+ * repriced, and the server prices it again at checkout. The checkout key travels with it, so sending
+ * the same cart again after a reload returns the order already placed instead of a second one.
+ */
+
+const VERSION = 1;
+/** Assumption: a cart older than this is yesterday's visit, not an interrupted one. */
+export const CART_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+export interface StoredCheckout {
+  signature: string;
+  key: string;
+}
+
+export interface RestoredCart {
+  cart: CartState;
+  attempt: StoredCheckout | null;
+}
+
+/** One cart per merchant, store and table: a cart from table 3 does not follow the guest to the takeaway link. */
+export function cartStorageKey(tenantId: string, storeId: string, tableId: string | null | undefined): string {
+  return `servana-order-cart:${tenantId}:${storeId}:${tableId ?? "-"}`;
+}
+
+export function serializeCart(cart: CartState, attempt: StoredCheckout | null, now: number): string {
+  return JSON.stringify({ v: VERSION, savedAt: now, cart, attempt });
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= 999;
+const isRupiah = (value: unknown): value is number => Number.isInteger(value);
+
+function readOption(value: unknown): SelectedModifierOption | null {
+  if (!value || typeof value !== "object") return null;
+  const o = value as Record<string, unknown>;
+  if (!isText(o.modifierGroupId) || !isText(o.modifierGroupName) || !isText(o.modifierOptionId) || !isText(o.modifierOptionName) || !isRupiah(o.priceDeltaRupiah)) {
+    return null;
+  }
+  return {
+    modifierGroupId: o.modifierGroupId,
+    modifierGroupName: o.modifierGroupName,
+    modifierOptionId: o.modifierOptionId,
+    modifierOptionName: o.modifierOptionName,
+    priceDeltaRupiah: o.priceDeltaRupiah,
+  };
+}
+
+function readLine(value: unknown, tenantId: string): CartLine | null {
+  if (!value || typeof value !== "object") return null;
+  const l = value as Record<string, unknown>;
+  if (!isText(l.id) || l.tenantId !== tenantId || !isText(l.menuSnapshotId) || !isText(l.menuItemId) || !isText(l.menuItemName)) return null;
+  if (!isRupiah(l.basePriceRupiah) || !isCount(l.quantity) || !isText(l.note) || !Array.isArray(l.selectedModifierOptions)) return null;
+  const options = l.selectedModifierOptions.map(readOption);
+  if (options.some((option) => option === null)) return null;
+  return {
+    id: l.id,
+    tenantId,
+    menuSnapshotId: l.menuSnapshotId,
+    menuItemId: l.menuItemId,
+    menuItemName: l.menuItemName,
+    basePriceRupiah: l.basePriceRupiah,
+    quantity: l.quantity,
+    selectedModifierOptions: options as SelectedModifierOption[],
+    note: l.note,
+  };
+}
+
+/**
+ * The stored cart if it belongs to this merchant and is recent, with lines whose dish or option is no
+ * longer on the menu dropped and the rest repriced; null when there is nothing to bring back.
+ */
+export function restoreCart(
+  raw: string | null,
+  context: { tenantId: string; serviceModes: ServiceMode[]; menuFor: (mode: ServiceMode | null) => MenuSnapshot; now: number },
+): RestoredCart | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const stored = parsed as Record<string, unknown>;
+  if (stored.v !== VERSION || typeof stored.savedAt !== "number" || context.now - stored.savedAt > CART_MAX_AGE_MS || stored.savedAt > context.now + 60_000) return null;
+  const cart = stored.cart as Record<string, unknown> | null;
+  if (!cart || typeof cart !== "object" || cart.tenantId !== context.tenantId || !Array.isArray(cart.lines)) return null;
+
+  const mode = context.serviceModes.includes(cart.serviceMode as ServiceMode) ? (cart.serviceMode as ServiceMode) : (context.serviceModes[0] ?? null);
+  const menu = context.menuFor(mode);
+  const items = new Map(menu.menuItems.map((item) => [item.id, item]));
+  const lines = cart.lines
+    .map((line) => readLine(line, context.tenantId))
+    .filter((line): line is CartLine => {
+      const item = line && items.get(line.menuItemId);
+      if (!item) return false;
+      const optionIds = new Set(item.modifierGroups.flatMap((group) => group.modifierOptions.map((option) => option.id)));
+      return line.selectedModifierOptions.every((option) => optionIds.has(option.modifierOptionId));
+    });
+  if (!lines.length) return null;
+
+  const attempt = stored.attempt as Record<string, unknown> | null;
+  return {
+    cart: { tenantId: context.tenantId, serviceMode: mode, lines: repriceCartLines(lines, menu) },
+    attempt: attempt && isText(attempt.signature) && isText(attempt.key) ? { signature: attempt.signature, key: attempt.key } : null,
+  };
+}

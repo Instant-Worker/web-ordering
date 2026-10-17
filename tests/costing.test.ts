@@ -11,6 +11,7 @@ vi.mock("server-only", () => ({}));
 const { returnOrderIngredients, takeOrderIngredients } = await import("@/server/costing/deduction");
 const { dishFoodCosts, foodCostItems, foodCostSummary } = await import("@/server/costing/report");
 const { costOf } = await import("@/lib/costing/quantity");
+const { archiveIngredient } = await import("@/server/costing/ingredients");
 
 /*
  * Ingredient stock and food cost against PostgreSQL (ADR-051): an order takes its recipes' ingredients
@@ -379,5 +380,45 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
         expect(moves.find((m) => m.ingredient_id === ids[i])?.value).toBe(String(-costOf(c.qty * qty, c.packCost, c.packQty)));
       }
     }
+  });
+  it("keeps what orders in progress took when an ingredient is archived, and a later kitchen release takes the recipe as it is then", async () => {
+    const actor = { merchantId: MERCHANT, membershipId: null };
+    const syrup = (
+      await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Sirup vanila", unit: "ml", pack_cost: 60_000, pack_qty_milli: 1_000_000 }).returning("id").executeTakeFirstOrThrow()
+    ).id;
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: latte, ingredient_id: syrup, qty_milli: 10_000 }).execute();
+
+    // In the kitchen already: it took the syrup (10 ml at Rp60 per ml).
+    const cooking = await order();
+    await takeOrderIngredients(db, MERCHANT, cooking.id);
+    // A pre-order not yet released to the kitchen.
+    const later = await order();
+    await db
+      .updateTable("orders")
+      .set({ scheduled_at: new Date("2026-10-18T02:00:00Z"), kitchen_release_at: new Date("2026-10-18T01:30:00Z") })
+      .where("id", "=", later.id)
+      .execute();
+    await takeOrderIngredients(db, MERCHANT, later.id);
+
+    await archiveIngredient(db, actor, syrup);
+    const syrupMoves = async (orderId: string) =>
+      (await movementsOf(orderId)).filter((m) => m.ingredient_id === syrup).map((m) => [m.type, m.qty_milli, m.value]);
+
+    // What the cooking order took stands, and still counts in its food cost.
+    expect(await syrupMoves(cooking.id)).toEqual([["sale", "-10000", "-600"]]);
+    const [item] = (await foodCostItems(db, scope, period, { limit: 1000 })).filter((r) => r.orderItemId === cooking.items[0]);
+    expect(item.foodCost).toBe(4_500 + 3_780 + 600);
+    // Voiding it before the kitchen had it would still give the syrup back, at the value taken.
+    await returnOrderIngredients(db, MERCHANT, cooking.id, [cooking.items[0]]);
+    expect(await syrupMoves(cooking.id)).toEqual([
+      ["sale", "-10000", "-600"],
+      ["sale_void", "10000", "600"],
+    ]);
+
+    // Released after the archive: it takes the recipe as it is now, without the syrup.
+    await db.updateTable("orders").set({ kitchen_released_at: new Date() }).where("id", "=", later.id).execute();
+    await takeOrderIngredients(db, MERCHANT, later.id);
+    expect(await syrupMoves(later.id)).toEqual([]);
+    expect((await movementsOf(later.id)).map((m) => m.ingredient_id).sort()).toEqual([coffee, milk].sort());
   });
 });
