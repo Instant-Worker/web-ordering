@@ -93,7 +93,7 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
       callWaiter: true,
       requestBill: false,
       formTemplateId: null,
-    });
+    }, { mayConfigurePayments: true });
     await config.saveStoreChannel(db, owner, tebet, {
       channel: "takeaway",
       isEnabled: true,
@@ -103,7 +103,7 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
       callWaiter: false,
       requestBill: false,
       formTemplateId: null,
-    });
+    }, { mayConfigurePayments: true });
 
     const user = await db.insertInto("users").values({ email: "m@nostro.test", full_name: "M" }).returning("id").executeTakeFirstOrThrow();
     const role = await db.insertInto("roles").values({ merchant_id: a.id, name: "Manajer" }).returning("id").executeTakeFirstOrThrow();

@@ -5958,3 +5958,19 @@ fieldset.studio-dish-tags {
   font-size: 14px;
   font-weight: 600;
 }
+
+/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
+.studio-gateway-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-gateway-form code,
+.studio-gateway-form input {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
