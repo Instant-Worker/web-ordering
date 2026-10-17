@@ -27,10 +27,10 @@ What Counter records today (G2):
 
 ## Units
 
-1. **Rules (pure)** — `src/lib/anomaly/rules.ts`: metrics in, score and reasons out. Signals: `void_after_print` (rate of voided-after-print value to the shift's rung-up value, basis points), `manual_discount` (manual discount to subtotal, basis points), `cash_difference` (absolute rupiah). Baseline per signal: nearest-rank median, Q1, Q3 of the store's and the cashier's closed shifts in the 28 business days before, without this shift and without shifts marked "perlu dicek". A signal counts only above an absolute floor; it is above normal when it passes Q3 + k·IQR (IQR has a floor; k = 1.5, or 3 when the store relaxed that signal). Points: store fence 30, cashier fence 20, far above the store (Q3 + 3·IQR) 10 more, no usable history but above a large absolute amount 30; capped at 100; flagged at 30. Reasons are neutral Indonesian sentences citing the numbers. Test: `tests/shift-anomaly-rules.test.ts`.
-2. **Migration 0043** — `shift_anomalies` (one row per shift: merchant, store, cashier, business date, metrics jsonb, reasons jsonb, score, flagged, rules_version, computed_at, label `wajar`/`perlu_dicek`, labeled_by, labeled_at). `npm run db:types`.
-3. **Server** — `src/server/anomaly/shifts.ts`: `scoreShifts` (metrics for a batch of shifts, baselines from stored rows, upsert keeping the label), `scoreClosedShiftSafely` (savepoint; an error is reported and the close goes on), `refreshShiftAnomalies` (backfill missing rows, or recompute, oldest first), `listFlaggedShifts` (contract below), `shiftAnomalyDetail` (transactions behind each reason), `labelShift`. Hook in `closeShift` and `recountClosedShift`. Test: `tests/shift-anomalies.test.ts` against PostgreSQL with two stores, five cashiers, six weeks of shifts, a second merchant.
-4. **Studio page** — `/admin/m/[merchant]/anomalies`: flagged shifts with store, cashier, date, reasons, label; a shift's detail lists the voided items, discounts and the cash count; label buttons (server action). Linked from the sales report and the nav ("Cek shift") for `report.read`. Screenshots at 390 px and desktop.
+1. **Rules (pure)** — `src/lib/anomaly/rules.ts`: metrics in, score and reasons out. Signals: `void_after_print` (rate of voided-after-print value to the shift's rung-up value, basis points), `manual_discount` (manual discount to subtotal, basis points), `cash_difference` (absolute rupiah). Baseline per signal: nearest-rank median, Q1, Q3 of the store's and the cashier's closed shifts in the 28 business days before, without this shift and without shifts marked "perlu dicek". A signal counts only from the merchant's warning threshold (item count for voids, rupiah for the others); it is above normal when it passes Q3 + k·IQR (IQR has a floor; k = 1.5, or 3 when the store relaxed that signal). Points: store fence 30, cashier fence 20, far above the store (Q3 + 3·IQR) 10 more, no usable history but above a large absolute amount 30; capped at 100; flagged at 30. Reasons are neutral Indonesian sentences citing the numbers. Test: `tests/shift-anomaly-rules.test.ts`.
+2. **Migration 0043** — `shift_anomalies` (one row per shift: merchant, store, cashier, business date, metrics jsonb, reasons jsonb, score, flagged, rules_version, computed_at, label `wajar`/`perlu_dicek`, labeled_by, labeled_at) and `shift_anomaly_threshold_changes` (the owner's thresholds as a history). `npm run db:types`.
+3. **Server** — `src/server/anomaly/shifts.ts`: `scoreShifts` (metrics for a batch of shifts, baselines from stored rows, upsert keeping the label), `scoreClosedShiftSafely` (savepoint; an error is reported and the close goes on), `refreshShiftAnomalies` (backfill missing rows, or recompute, oldest first), `listFlaggedShifts` (contract below), `shiftAnomalyDetail` (transactions behind each reason), `labelShift`, `thresholdPanel` / `setThresholds`. Hook in `closeShift` and `recountClosedShift`. Test: `tests/shift-anomalies.test.ts` against PostgreSQL with two stores, five cashiers, six weeks of shifts, a second merchant.
+4. **Studio page** (stacked PR) — `/admin/m/[merchant]/anomalies` "Shift perlu dilihat": flagged shifts with store, cashier, date, reasons, "Belum dinilai / Sudah dinilai"; a shift's detail lists the voided items, discounts and the cash count; "Wajar / Perlu dicek" buttons; panel "Ambang peringatan" with "(diubah)", "Kembalikan ambang ke bawaan" and the history; cashier names only for the owner and that store's manager. Nav "Shift kasir" for `report.read`. Screenshots at 390 px and desktop.
 5. **ADR-053 and docs** — `docs/DECISIONS.md`, glossary row.
 
 ## Contract for #153
@@ -45,9 +45,10 @@ listFlaggedShifts(db: Kysely<DB>, input: {
 
 interface FlaggedShift {
   shiftId: string; storeId: string; storeName: string; businessDate: string;
-  cashierName: string; score: number;              // 0-100
+  cashierId: string; cashierName: string;          // name: Studio shows it only to owner / that store's manager
+  score: number;                                   // 0-100
   label: "wajar" | "perlu_dicek" | null;
-  summary: string;                                 // one neutral line, e.g. "Tebet, shift Rina 16 Okt: void setelah cetak 4,1% (biasanya 0,6%)"
+  summary: string;                                 // one neutral line, no cashier name, e.g. "Tebet, shift 16 Okt 14.00: item batal setelah cetak 4,1% (biasanya 0,6%)"
   reasons: { signal: "void_after_print" | "manual_discount" | "cash_difference"; text: string }[];
 }
 ```
@@ -78,6 +79,12 @@ Migration 0043 adds one table; the previous app version ignores it. No env vars.
 - Refunds by a cashier, once Counter has a refund flow.
 - AI explanation through `src/server/ai` citing the stored numbers, off without `ANTHROPIC_API_KEY`.
 - Per-merchant tuning of the floors and the amounts in Studio, if the owner asks.
+
+## Departures during the build
+
+- The approved design (f1-anomali, 17 Oct) added the "Ambang peringatan" panel with history and reset, and limits cashier names to the owner and that store's manager. Thresholds replace the fixed floors; the summary line for #153 carries no name.
+- Over 1,000 changed lines with the page, so it ships as two stacked PRs: (1) rules, migration, scoring, hook, tests, ADR; (2) the Studio page, based on (1).
+- On-screen words follow the approved terms: "item dibatalkan" (not void), "cabang", "penilaian".
 
 ## Plan review
 
