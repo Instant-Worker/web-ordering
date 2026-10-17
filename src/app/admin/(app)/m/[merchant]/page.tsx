@@ -4,9 +4,13 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { homePerformance } from "@/server/reports/performance";
 import { storeReach } from "@/server/stores/reach";
+import { getOnboardingChecklist } from "@/server/onboarding/checklist";
 import { PerformanceCard } from "./_home/PerformanceCard";
+import { SetupCard } from "./_home/SetupCard";
+import { orderBaseUrl } from "./order-base-url";
 import "./crm/crm.css";
 import "./_home/home.css";
+import "../../../onboarding.css";
 
 export const metadata = { title: "Ringkasan · Servana Studio" };
 
@@ -24,6 +28,9 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     if (hasPermission(access, "store.read")) redirect(`${base}/stores`);
     redirect(`${base}/setup`);
   }
+  // "Siap terima pesanan" for staff who can act on it, until every step is done (#159).
+  const checklist = hasPermission(access, "store.write") ? await getOnboardingChecklist(getDb(), access.merchantId) : null;
+  const baseUrl = checklist && !checklist.finished ? await orderBaseUrl() : null;
   const stores = performance.stores;
   const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
 
@@ -38,6 +45,9 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
+      {checklist && !checklist.finished && (
+        <SetupCard slug={slug} access={access} checklist={checklist} guestUrl={baseUrl ? `${baseUrl.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}` : null} />
+      )}
       <PerformanceCard slug={slug} performance={performance} />
     </div>
   );

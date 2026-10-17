@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authenticate, listMerchantAccess } from "@/server/auth/service";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { createMerchantAccount, getSetupProgress } from "@/server/onboarding/service";
+import { createMerchantAccount } from "@/server/onboarding/service";
 import { firstFreeSlug, slugify } from "@/server/onboarding/slug";
 import { checkMerchantCoverage, getStoreMethods } from "@/server/payments/methods";
 
@@ -79,11 +79,10 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
     const allPermissions = await db.selectFrom("permissions").select("code").execute();
     expect(access.permissions.size).toBe(allPermissions.length);
 
-    expect(await getSetupProgress(db, access.merchantId)).toEqual({
-      stores: [{ name: "Kopi Senja", channels: ["dine_in", "takeaway"] }],
-      dishCount: 0,
-      tableCount: 0,
-    });
+    // One store, named after the business until "Ceritakan usaha" asks for the outlet (#159).
+    expect(await db.selectFrom("stores").select(["name", "code"]).where("merchant_id", "=", access.merchantId).execute()).toEqual([
+      { name: "Kopi Senja", code: "UTAMA" },
+    ]);
     const methods = await db
       .selectFrom("merchant_payment_methods")
       .select(["payment_method_code", "is_enabled"])
