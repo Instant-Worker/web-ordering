@@ -24,7 +24,7 @@ const GROUPS = [
   { type: "ewallet", title: "E-wallet", icon: Wallet },
   { type: "va", title: "Transfer virtual account", icon: Building2 },
   { type: "card", title: "Kartu", icon: CreditCard },
-  { type: "cash", title: "Di kasir", icon: Banknote },
+  { type: "cash", title: "Tunai di kasir", icon: Banknote },
 ] as const;
 
 const CHANNEL_LABELS = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" } as const;
@@ -167,6 +167,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
             </p>
           </div>
         </header>
+        {/* Folded until the merchant connects it: a shop paid in cash at the till needs none of this (#154). */}
+        <details className="studio-gateway-details" open={Boolean(account)}>
+          <summary>{account ? "Akun Midtrans" : "Sambungkan Midtrans (opsional, untuk QRIS dan pembayaran online)"}</summary>
         <ActionForm action={saveMidtransAccountAction.bind(null, slug)} className="admin-form studio-gateway-form" aria-label="Akun Midtrans">
           <fieldset disabled={!canEditGateway}>
             <legend>Mode</legend>
@@ -228,6 +231,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
             </p>
           )}
         </ActionForm>
+        </details>
       </section>
 
       <section className="studio-section" aria-labelledby="judul-metode">

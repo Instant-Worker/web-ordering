@@ -5959,7 +5959,6 @@ fieldset.studio-dish-tags {
   font-weight: 600;
 }
 
-
 /* ---------------------------------------------------------------- ingredients and recipes (ADR-051) */
 
 .studio-stock-tabs {
@@ -6062,4 +6061,20 @@ fieldset.studio-dish-tags {
 .studio-branch-price h4 {
   margin: 0;
   font-size: 0.9375rem;
+}
+
+/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
+.studio-gateway-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-gateway-form code,
+.studio-gateway-form input {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
 }
