@@ -302,7 +302,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(chargeText).toMatch(/Service Tebet \(service\): 7,5%, dari subtotal, makan di tempat, pembulatan biasa, urutan 20/);
     expect(chargeText).toMatch(/Pembulatan total: ke Rp100 terdekat/);
     expect(group(preview, "payments").after).toContain("QRIS: aktif, semua channel, maks Rp5.000.000, urutan 1");
-    expect(group(preview, "payments").after).toContain("Bayar di kasir: aktif, makan di tempat, urutan 2");
+    expect(group(preview, "payments").after).toContain("Tunai: aktif, makan di tempat, urutan 2");
     expect(group(preview, "menu").after).toContain("Jadwal kategori Sarapan: Senin 07:00–11:00");
     expect(group(preview, "menu").after).toContain("Dish unggulan: Butter Croissant, Kopi Susu Nostro");
 
