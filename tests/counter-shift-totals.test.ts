@@ -136,6 +136,20 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(afterB.cashSales - beforeB.cashSales).toBe(50_000);
   });
 
+  it("lets two channel saves at once switch Tunai on without one failing", async () => {
+    const channel = { channel: "takeaway" as const, isEnabled: true, paymentTiming: "pay_at_counter" as const, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null };
+    // The race is timing-bound, so it runs a few rounds, each on a merchant without a cash row yet.
+    for (let round = 0; round < 10; round++) {
+      const merchant = (await db.insertInto("merchants").values({ name: `Kopi ${round}`, slug: `kopi-race-${round}` }).returning("id").executeTakeFirstOrThrow()).id;
+      const stores = await db.insertInto("stores").values([{ merchant_id: merchant, code: "S1", name: "Satu" }, { merchant_id: merchant, code: "S2", name: "Dua" }]).returning("id").execute();
+      const admin = { merchantId: merchant, membershipId: null };
+      const saves = await Promise.allSettled(stores.map((store) => saveStoreChannel(db, admin, store.id, channel, { mayConfigurePayments: true })));
+      expect(saves.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+      const rows = await db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", merchant).where("payment_method_code", "=", "cash_at_counter").execute();
+      expect(rows).toEqual([{ is_enabled: true }]);
+    }
+  });
+
   it("switches Tunai on with a channel paid at the till, so the owner sets it in one place", async () => {
     const cash = () => db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
     await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
