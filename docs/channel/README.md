@@ -143,7 +143,7 @@ The distinction that makes it work:
 - **A topic PR** (`channel/<slug>`, title `[channel] <subject>`, label
   `channel topic`) carries only `docs/channel/<slug>.md`. It is never merged, so
   it never deploys, never runs the product suites (the change set is `docs/*`, so
-  `CI Checks` runs lint and typecheck only), and never has to be "done". Its
+  `CI Report` runs lint and typecheck only), and never has to be "done". Its
   commits are the messages.
 - **A work PR** carries code. It merges, deploys, and closes.
 - The topic PR is where the argument lives; the work PR is where the code lands.

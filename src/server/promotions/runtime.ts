@@ -217,6 +217,42 @@ export class PromotionUnavailableError extends Error {
 }
 
 /**
+ * A late settlement brought back an order that had stopped holding its promos (expired, or ended by
+ * its payment). It keeps the discount the guest paid with (ADR-044), so this only finds the promos
+ * whose quota or per-guest limit another order took in the meantime, for the caller to record and
+ * report. Locks the promos in id order, as `claimPromotions` does, so a placement racing for the same
+ * promo waits instead of counting around this order.
+ */
+export async function promotionsOverLimit(trx: Transaction<DB>, merchantId: string, orderId: string): Promise<string[]> {
+  const held = await trx
+    .selectFrom("order_discounts as d")
+    .innerJoin("orders as o", "o.id", "d.order_id")
+    .select(["d.promotion_id", "o.customer_phone"])
+    .where("o.merchant_id", "=", merchantId)
+    .where("d.order_id", "=", orderId)
+    .where("d.promotion_id", "is not", null)
+    .execute();
+  if (!held.length) return [];
+  const ids = [...new Set(held.map((d) => d.promotion_id!))].sort();
+  const phone = held[0].customer_phone;
+  const locked = await trx
+    .selectFrom("promotions")
+    .select(["id", "name", "usage_limit", "per_customer_limit"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "in", ids)
+    .orderBy("id")
+    .forUpdate()
+    .execute();
+  const usage = await loadPromotionUsage(trx, merchantId, ids, phone, orderId);
+  return locked
+    .filter((row) => {
+      const used = usage.get(row.id) ?? { total: 0, guest: 0 };
+      return (row.usage_limit !== null && used.total >= row.usage_limit) || (row.per_customer_limit !== null && phone !== null && used.guest >= row.per_customer_limit);
+    })
+    .map((row) => row.name);
+}
+
+/**
  * Inside the order's transaction: locks the promos the order uses (in id order, so two orders never
  * wait on each other crosswise), counts their uses again and records the order's discounts. Two
  * guests racing for the last use are serialised here, so a quota is never exceeded.
