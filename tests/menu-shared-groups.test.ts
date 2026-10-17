@@ -1,0 +1,221 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { reusableGroups, type GroupRow } from "@/lib/menu/reusable-groups";
+
+vi.mock("server-only", () => ({}));
+
+const service = await import("@/server/menu/service");
+const { addGroupWithOptions, addOption, createCategory, createDish, deleteGroup, getDishDetail, leaveSharedGroup, moveOption, removeOption, updateGroup, updateOption } = service;
+const { copyGroupsToDish, listReusableGroups, quickAddDish } = await import("@/server/menu/quick-add");
+const { loadPosMenu } = await import("@/server/pos/menu-jobs");
+const { loadPosMappings } = await import("@/server/pos/jobs");
+const { flattenMenu } = await import("@/server/pos/flatten");
+const { PosMappingError } = await import("@/server/pos/types");
+
+// Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe("reusableGroups with shared groups", () => {
+  const row = (id: string, dishId: string, sharedGroupId: string | null): GroupRow => ({
+    id,
+    dishId,
+    sharedGroupId,
+    name: "Saus",
+    nameEn: null,
+    minSelect: 1,
+    maxSelect: 1,
+    options: [{ childDishId: "sambal", name: "Sambal", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: false, isActive: true }],
+  });
+
+  it("offers a shared group once and picks a shared copy, so a new item joins it", () => {
+    const groups = reusableGroups([row("g1", "nasi", null), row("g2", "mie", "fam"), row("g3", "kwetiau", "fam")]);
+    expect(groups.map((g) => [g.id, g.dishIds])).toEqual([["g2", ["nasi", "mie", "kwetiau"]]]);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-056)", () => {
+  let db: Kysely<DB>;
+  let actor: { merchantId: string; membershipId: string | null };
+  let other: { merchantId: string; membershipId: string | null };
+  let category: string;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    const [a, b] = await db
+      .insertInto("merchants")
+      .values([
+        { name: "Cafe A", slug: "cafe-a" },
+        { name: "Cafe B", slug: "cafe-b" },
+      ])
+      .returning("id")
+      .execute();
+    await db.insertInto("merchant_settings").values([{ merchant_id: a.id }, { merchant_id: b.id }]).execute();
+    actor = { merchantId: a.id, membershipId: null };
+    other = { merchantId: b.id, membershipId: null };
+    category = await createCategory(db, actor, "Makanan");
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  const item = (name: string, basePrice = 20000) => ({ name, description: null, kind: "item" as const, basePrice, sku: null, plu: null, isActive: true });
+  const groupOf = async (dishId: string, name: string) => (await getDishDetail(db, actor.merchantId, dishId))!.groups.find((g) => g.name === name)!;
+  const options = async (dishId: string, name: string) => (await groupOf(dishId, name)).options.map((o) => [o.childName, o.priceDelta, o.isDefault, o.maxQty]);
+
+  /** Nasi Goreng with "Saus" (Sambal, Kecap), and Mie Goreng made by quick add with that group. */
+  async function sharedSaus(prefix: string) {
+    const nasi = await createDish(db, actor, item(`${prefix} Nasi`), [category]);
+    const saus = await addGroupWithOptions(db, actor, nasi, {
+      name: `${prefix} Saus`,
+      minSelect: 1,
+      maxSelect: 1,
+      options: [
+        { name: `${prefix} Sambal`, priceDelta: 0 },
+        { name: `${prefix} Kecap`, priceDelta: 0 },
+      ],
+    });
+    const mie = await quickAddDish(db, null, actor, { name: `${prefix} Mie`, basePrice: 22000, categoryIds: [category], newCategoryName: null, groupIds: [saus], photo: null, tidy: false });
+    return { nasi, mie, saus, name: `${prefix} Saus`, copy: (await groupOf(mie, `${prefix} Saus`)).id };
+  }
+
+  it("links the copy to its source and names the other items in the editor", async () => {
+    const { nasi, mie, saus, copy, name } = await sharedSaus("A");
+    const rows = await db.selectFrom("customization_groups").select(["id", "shared_group_id"]).where("id", "in", [saus, copy]).execute();
+    expect(rows[0].shared_group_id).not.toBeNull();
+    expect(rows[0].shared_group_id).toBe(rows[1].shared_group_id);
+    expect((await groupOf(nasi, name)).sharedWith).toEqual([{ dishId: mie, dishName: "A Mie" }]);
+    expect((await groupOf(mie, name)).sharedWith).toEqual([{ dishId: nasi, dishName: "A Nasi" }]);
+
+    // A third item joins the same shared group instead of starting another one.
+    const kwetiau = await createDish(db, actor, item("A Kwetiau"), [category]);
+    const offered = (await listReusableGroups(db, actor.merchantId)).find((g) => g.name === name)!;
+    expect(offered.dishIds).toHaveLength(2);
+    await copyGroupsToDish(db, actor, kwetiau, [offered.id]);
+    expect((await groupOf(kwetiau, name)).sharedWith.map((d) => d.dishName)).toEqual(["A Mie", "A Nasi"]);
+  });
+
+  it("applies a rename, a rule and every option edit to all copies, matched by option dish", async () => {
+    const { nasi, mie, saus, copy, name } = await sharedSaus("B");
+    await updateGroup(db, actor, copy, { name: `${name} Pilihan`, nameEn: "Sauce", minSelect: 0, maxSelect: 2 });
+    for (const dish of [nasi, mie]) expect(await groupOf(dish, `${name} Pilihan`)).toMatchObject({ nameEn: "Sauce", minSelect: 0, maxSelect: 2 });
+
+    const keju = await addOption(db, actor, saus, { newModifier: { name: "B Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 2 });
+    expect(await options(mie, `${name} Pilihan`)).toEqual([
+      ["B Sambal", 0, false, 1],
+      ["B Kecap", 0, false, 1],
+      ["B Keju", 5000, false, 2],
+    ]);
+
+    await updateOption(db, actor, keju, { priceDelta: 6000, isDefault: true, maxQty: 1 }, { canChangePrice: true });
+    await moveOption(db, actor, keju, "up");
+    const expected = [
+      ["B Sambal", 0, false, 1],
+      ["B Keju", 6000, true, 1],
+      ["B Kecap", 0, false, 1],
+    ];
+    expect(await options(nasi, `${name} Pilihan`)).toEqual(expected);
+    expect(await options(mie, `${name} Pilihan`)).toEqual(expected);
+
+    const kecapOnMie = (await groupOf(mie, `${name} Pilihan`)).options.find((o) => o.childName === "B Kecap")!;
+    await removeOption(db, actor, kecapOnMie.id);
+    expect((await options(nasi, `${name} Pilihan`)).map((o) => o[0])).toEqual(["B Sambal", "B Keju"]);
+  });
+
+  it("stops syncing a copy that left, and clears a shared group left on one item", async () => {
+    const { nasi, mie, copy, name } = await sharedSaus("C");
+    await leaveSharedGroup(db, actor, copy);
+    await updateGroup(db, actor, copy, { name: `${name} Mie`, minSelect: 1, maxSelect: 1 });
+    expect((await groupOf(nasi, name)).sharedWith).toEqual([]);
+    expect((await getDishDetail(db, actor.merchantId, nasi))!.groups.map((g) => g.name)).toEqual([name]);
+    expect((await groupOf(mie, `${name} Mie`)).sharedWith).toEqual([]);
+    const rows = await db.selectFrom("customization_groups").select("shared_group_id").where("name", "like", `${name}%`).execute();
+    expect(rows.map((r) => r.shared_group_id)).toEqual([null, null]);
+  });
+
+  it("deletes a group from one item only", async () => {
+    const { nasi, mie, copy, name } = await sharedSaus("D");
+    await deleteGroup(db, actor, copy);
+    expect((await getDishDetail(db, actor.merchantId, mie))!.groups).toEqual([]);
+    expect((await groupOf(nasi, name)).sharedWith).toEqual([]);
+    expect((await groupOf(nasi, name)).options).toHaveLength(2);
+  });
+
+  it("never touches another merchant's group, even one given the same shared id", async () => {
+    const { saus, name } = await sharedSaus("E");
+    const family = (await db.selectFrom("customization_groups").select("shared_group_id").where("id", "=", saus).executeTakeFirstOrThrow()).shared_group_id;
+    const theirs = await createDish(db, other, item("E Theirs"), []);
+    const theirGroup = await service.createGroup(db, other, theirs, { name, minSelect: 1, maxSelect: 1 });
+    await db.updateTable("customization_groups").set({ shared_group_id: family }).where("id", "=", theirGroup).execute();
+
+    await updateGroup(db, actor, saus, { name: `${name} Baru`, minSelect: 0, maxSelect: 1 });
+    expect((await getDishDetail(db, other.merchantId, theirs))!.groups[0]).toMatchObject({ name, minSelect: 1, sharedWith: [] });
+  });
+
+  it("keeps the ESB flattening right: copies carry the POS codes, and a new unmapped option stops the push", async () => {
+    const { nasi, mie, saus, copy, name } = await sharedSaus("F");
+    const store = await db.insertInto("stores").values({ merchant_id: actor.merchantId, code: "F01", name: "Tebet" }).returning("id").executeTakeFirstOrThrow();
+    const pos = await db.insertInto("integrations").values({ merchant_id: actor.merchantId, provider_code: "esb", status: "active", store_id: null }).returning("id").executeTakeFirstOrThrow();
+    // A second merchant's mapping of an unrelated id must never be copied in.
+    const theirPos = await db.insertInto("integrations").values({ merchant_id: other.merchantId, provider_code: "esb", status: "active", store_id: null }).returning("id").executeTakeFirstOrThrow();
+
+    // Only this test's items reach the POS menu.
+    await db.updateTable("dishes").set({ is_active: false }).where("merchant_id", "=", actor.merchantId).where("kind", "=", "item").where("id", "not in", [nasi, mie]).execute();
+    const sourceOptions = (await groupOf(nasi, name)).options;
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: pos.id, entity_type: "dish", entity_id: nasi, external_code: "NG01" },
+        { integration_id: pos.id, entity_type: "dish", entity_id: mie, external_code: "MG01" },
+        ...sourceOptions.map((o, i) => ({ integration_id: pos.id, entity_type: "customization_option", entity_id: o.id, external_code: `SAUS${i}`, send_as: "extra" })),
+        { integration_id: theirPos.id, entity_type: "customization_option", entity_id: sourceOptions[0].id, external_code: "THEIRS" },
+      ])
+      .execute();
+
+    // Mie's copy was made before the codes existed and is dropped here; a copy made now carries them.
+    const kwetiau = await createDish(db, actor, item("F Kwetiau"), [category]);
+    await copyGroupsToDish(db, actor, kwetiau, [saus]);
+    await db.insertInto("external_mappings").values({ integration_id: pos.id, entity_type: "dish", entity_id: kwetiau, external_code: "KW01" }).execute();
+    await db.deleteFrom("customization_groups").where("id", "=", copy).execute();
+
+    const flat = flattenMenu(await loadPosMenu(db, actor.merchantId, store.id), await loadPosMappings(db, pos.id));
+    const codes = (code: string) => flat.items.find((i) => i.code === code)!.groups.map((g) => [g.name, g.minSelect, g.maxSelect, g.options.map((o) => o.code)]);
+    expect(codes("NG01")).toEqual([[name, 1, 1, ["SAUS0", "SAUS1"]]]);
+    expect(codes("KW01")).toEqual(codes("NG01"));
+    const copied = await db
+      .selectFrom("external_mappings")
+      .select("integration_id")
+      .where("entity_type", "=", "customization_option")
+      .where("entity_id", "in", (await groupOf(kwetiau, name)).options.map((o) => o.id))
+      .execute();
+    expect(copied.map((m) => m.integration_id)).toEqual([pos.id, pos.id]);
+
+    // A rule edit on one copy reaches every flattened item.
+    await updateGroup(db, actor, (await groupOf(kwetiau, name)).id, { name, minSelect: 0, maxSelect: 2 });
+    const after = flattenMenu(await loadPosMenu(db, actor.merchantId, store.id), await loadPosMappings(db, pos.id));
+    for (const code of ["NG01", "KW01"]) {
+      expect(after.items.find((i) => i.code === code)!.groups.map((g) => [g.minSelect, g.maxSelect])).toEqual([[0, 2]]);
+    }
+
+    // An option added to the shared group has no POS code yet on any item: the push names it rather than sending a menu without it.
+    await addOption(db, actor, saus, { newModifier: { name: "F Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 1 });
+    const menu = await loadPosMenu(db, actor.merchantId, store.id);
+    const mappings = await loadPosMappings(db, pos.id);
+    expect(() => flattenMenu(menu, mappings)).toThrow(PosMappingError);
+    try {
+      flattenMenu(menu, mappings);
+    } catch (error) {
+      expect((error as InstanceType<typeof PosMappingError>).missing.filter((m) => m.includes("F Keju"))).toHaveLength(2);
+    }
+  });
+});

@@ -40,6 +40,7 @@ class MemoryStorage implements ObjectStorage {
 const row = (id: string, dishId: string, name: string, options: [string, number][], rule: [number, number] = [1, 1]): GroupRow => ({
   id,
   dishId,
+  sharedGroupId: null,
   name,
   nameEn: null,
   minSelect: rule[0],

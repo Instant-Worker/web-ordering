@@ -13,8 +13,8 @@ export function optionSummary(group: ReusableGroup): string {
 }
 
 /**
- * Customization groups already on other menus, as checkboxes named `groupIds`. Picked groups are
- * copied, which the line above the list says, so staff know an edit later stays on one menu.
+ * Customization groups already on other items, as checkboxes named `groupIds`. A picked group is
+ * shared with the items that carry it (ADR-056), which the line above the list says.
  */
 export function ReusableGroupPicker({ groups }: { groups: ReusableGroup[] }) {
   const id = useId();
@@ -25,7 +25,7 @@ export function ReusableGroupPicker({ groups }: { groups: ReusableGroup[] }) {
   return (
     <>
       <p className="admin-muted">
-        Grup yang dipilih disalin ke menu ini. Mengubahnya nanti hanya mengubah menu ini, bukan menu lain yang memakai grup yang sama.
+        Grup yang dipilih dipakai bersama: mengubahnya nanti di item mana pun mengubah semua item yang memakainya. Di editor item, grup bisa dilepas dari grup bersama.
       </p>
       {groups.length >= FILTER_FROM && (
         <>
@@ -53,7 +53,7 @@ export function ReusableGroupPicker({ groups }: { groups: ReusableGroup[] }) {
                 <small>
                   {describeRange(group.minSelect, group.maxSelect)}. {optionSummary(group)}
                 </small>
-                <small className="admin-muted">Dipakai di {group.dishIds.length} menu</small>
+                <small className="admin-muted">Dipakai di {group.dishIds.length} item</small>
               </span>
             </label>
           </li>

@@ -17,7 +17,7 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
     db
       .selectFrom("customization_groups as g")
       .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
-      .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select", "g.parent_dish_id"])
+      .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select", "g.parent_dish_id", "g.shared_group_id"])
       .where("g.merchant_id", "=", merchantId)
       .where("d.kind", "=", "item")
       .where("d.is_active", "=", true)
@@ -39,6 +39,7 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
   const rows: GroupRow[] = groups.map((g) => ({
     id: g.id,
     dishId: g.parent_dish_id,
+    sharedGroupId: g.shared_group_id,
     name: g.name,
     nameEn: g.name_en,
     minSelect: g.min_select,
@@ -74,15 +75,22 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
   const sources = await trx
     .selectFrom("customization_groups as g")
     .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
-    .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select"])
+    .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select", "g.shared_group_id"])
     .where("g.merchant_id", "=", actor.merchantId)
     .where("g.id", "in", groupIds)
     .where("d.deleted_at", "is", null)
+    .forUpdate()
     .execute();
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
   const byId = new Map(sources.map((g) => [g.id, g]));
   for (const [index, sourceId] of groupIds.entries()) {
     const original = byId.get(sourceId)!;
+    // The copy and its source become one shared group (ADR-056): an edit to either changes both.
+    let sharedGroupId = original.shared_group_id;
+    if (!sharedGroupId) {
+      sharedGroupId = randomUUID();
+      await trx.updateTable("customization_groups").set({ shared_group_id: sharedGroupId }).where("merchant_id", "=", actor.merchantId).where("id", "=", sourceId).execute();
+    }
     const group = await trx
       .insertInto("customization_groups")
       .values({
@@ -93,6 +101,7 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
         min_select: original.min_select,
         max_select: original.max_select,
         sort_order: start + index,
+        shared_group_id: sharedGroupId,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -128,8 +137,24 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
       if (prices.length > 0) {
         await trx.insertInto("option_price_overrides").values(prices.map((price) => ({ ...price, option_id: copy.id }))).execute();
       }
+      // Same option dish, same POS code: without it the next menu push stops at the copy (PosMappingError).
+      // Only this merchant's integrations, so a mapping is never copied across merchants.
+      const codes = await trx
+        .selectFrom("external_mappings as m")
+        .innerJoin("integrations as i", "i.id", "m.integration_id")
+        .select(["m.integration_id", "m.external_id", "m.external_code", "m.send_as", "m.extra"])
+        .where("i.merchant_id", "=", actor.merchantId)
+        .where("m.entity_type", "=", "customization_option")
+        .where("m.entity_id", "=", option.id)
+        .execute();
+      if (codes.length > 0) {
+        await trx
+          .insertInto("external_mappings")
+          .values(codes.map((code) => ({ ...code, entity_type: "customization_option", entity_id: copy.id })))
+          .execute();
+      }
     }
-    await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source });
+    await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, sharedGroupId, source });
   }
 }
 

@@ -52,6 +52,7 @@ import {
   createGroupAction,
   deleteDishAction,
   deleteGroupAction,
+  leaveSharedGroupAction,
   deletePhotoAction,
   moveGroupAction,
   moveOptionAction,
@@ -324,6 +325,30 @@ function GroupCard({
           </ActionForm>
         )}
       </div>
+      {group.sharedWith.length > 0 && (
+        <div className="studio-shared-group">
+          <p>
+            Grup ini juga dipakai di{" "}
+            {group.sharedWith.map((d, i) => (
+              <span key={d.dishId}>
+                {i > 0 && (i === group.sharedWith.length - 1 ? " dan " : ", ")}
+                <Link href={`/admin/m/${slug}/menu/${d.dishId}`}>{d.dishName}</Link>
+              </span>
+            ))}
+            . Ubah sekali, semua ikut. Harga pilihan per cabang tetap diatur per item.
+          </p>
+          {permissions.canWrite && (
+            <ActionForm
+              action={leaveSharedGroupAction.bind(null, slug)}
+              confirm={`Lepas ${group.name} dari grup bersama? Setelah itu, mengubah grup ini hanya mengubah item ini.`}
+              className="admin-inline"
+            >
+              <input type="hidden" name="groupId" value={group.id} />
+              <SubmitButton variant="quiet">Lepas dari grup bersama</SubmitButton>
+            </ActionForm>
+          )}
+        </div>
+      )}
       {tooFew && (
         <p className="admin-warning">
           Grup ini wajib dipilih {group.minSelect}, tapi baru punya{" "}
@@ -442,10 +467,14 @@ function GroupCard({
             </ActionForm>
             <ActionForm
               action={deleteGroupAction.bind(null, slug)}
-              confirm={`Hapus grup ${group.name} beserta ${group.options.length} pilihannya?`}
+              confirm={
+                group.sharedWith.length > 0
+                  ? `Hapus ${group.name} dari item ini? Item lain yang memakainya tidak berubah.`
+                  : `Hapus grup ${group.name} beserta ${group.options.length} pilihannya?`
+              }
             >
               <input type="hidden" name="groupId" value={group.id} />
-              <SubmitButton variant="danger">Hapus grup</SubmitButton>
+              <SubmitButton variant="danger">{group.sharedWith.length > 0 ? "Hapus dari item ini" : "Hapus grup"}</SubmitButton>
             </ActionForm>
           </details>
         </>

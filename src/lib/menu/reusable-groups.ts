@@ -1,6 +1,7 @@
 /*
  * A customization group belongs to one dish, but many dishes carry the same one ("Level gula" on
- * every tea). Quick add offers each distinct group once and copies the one picked onto the new dish.
+ * every tea). Quick add offers each distinct group once and puts a shared copy of the one picked on
+ * the new dish (ADR-056).
  */
 
 export interface GroupOptionRow {
@@ -17,6 +18,8 @@ export interface GroupOptionRow {
 export interface GroupRow {
   id: string;
   dishId: string;
+  /** Rows kept the same by Studio (ADR-056); null for a group on one item only. */
+  sharedGroupId: string | null;
   name: string;
   nameEn: string | null;
   minSelect: number;
@@ -24,7 +27,7 @@ export interface GroupRow {
   options: GroupOptionRow[];
 }
 
-export interface ReusableGroup extends Omit<GroupRow, "dishId"> {
+export interface ReusableGroup extends Omit<GroupRow, "dishId" | "sharedGroupId"> {
   /** The menu dishes that carry this group. */
   dishIds: string[];
 }
@@ -44,15 +47,26 @@ const signature = (group: GroupRow) =>
  * offered: copying it would make the new dish sold out from the start.
  */
 export function reusableGroups(rows: GroupRow[]): ReusableGroup[] {
-  const bySignature = new Map<string, ReusableGroup>();
+  // Shared copies are kept the same, so they share a signature too. A shared group stands for its
+  // entry, so picking it joins that shared group instead of starting a second one.
+  const bySignature = new Map<string, { group: ReusableGroup; shared: boolean }>();
   for (const all of rows) {
     const row = { ...all, options: all.options.filter((option) => option.isActive) };
     if (row.options.length === 0 || row.options.length < row.minSelect) continue;
     const key = signature(row);
-    const { dishId, ...group } = row;
+    const { id, name, nameEn, minSelect, maxSelect, options } = row;
     const found = bySignature.get(key);
-    if (!found) bySignature.set(key, { ...group, dishIds: [dishId] });
-    else if (!found.dishIds.includes(dishId)) found.dishIds.push(dishId);
+    if (!found) {
+      bySignature.set(key, { group: { id, name, nameEn, minSelect, maxSelect, options, dishIds: [row.dishId] }, shared: row.sharedGroupId !== null });
+      continue;
+    }
+    if (!found.group.dishIds.includes(row.dishId)) found.group.dishIds.push(row.dishId);
+    if (!found.shared && row.sharedGroupId !== null) {
+      found.group.id = id;
+      found.shared = true;
+    }
   }
-  return [...bySignature.values()].sort((a, b) => b.dishIds.length - a.dishIds.length || a.name.localeCompare(b.name, "id"));
+  return [...bySignature.values()]
+    .map((entry) => entry.group)
+    .sort((a, b) => b.dishIds.length - a.dishIds.length || a.name.localeCompare(b.name, "id"));
 }
