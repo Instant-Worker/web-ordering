@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { foodCostShare, formatShare } from "@/lib/costing/quantity";
 import { formatIdr } from "@/lib/ordering/cart";
+import { dishFoodCosts, type DishFoodCost } from "@/server/costing/report";
+import { costStore } from "@/server/costing/ingredients";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -16,14 +19,30 @@ import {
 
 export const metadata = { title: "Menu · Servana Studio" };
 
-function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
+/**
+ * The dish's food cost by its recipe (ADR-051): a share of the price for a dish, rupiah for a
+ * customization dish. Undefined hides it (no permission, or the merchant keeps no recipes yet);
+ * null marks a dish without a recipe, which never reads as 0%.
+ */
+function FoodCostBadge({ dish, cost }: { dish: DishSummary; cost: DishFoodCost | null | undefined }) {
+  if (cost === undefined) return null;
+  if (cost === null) return <span className="admin-badge studio-badge-todo">Belum ada resep</span>;
+  const share = dish.kind === "item" && !dish.openPrice ? foodCostShare(cost.foodCost, dish.basePrice) : null;
+  return (
+    <span className="admin-badge studio-badge-cost">
+      Food cost {share === null ? formatIdr(cost.foodCost) : formatShare(share)}
+    </span>
+  );
+}
+
+function DishRow({ slug, dish, costs }: { slug: string; dish: DishSummary; costs: Map<string, DishFoodCost> | null }) {
   return (
     <li>
       <Link
         href={`/admin/m/${slug}/menu/${dish.id}`}
         className="admin-row-link"
       >
-        <span>
+        <span className="studio-dish-row-title">
           <strong>{dish.name}</strong>
           {!dish.isActive && <span className="admin-badge">Nonaktif</span>}
           {!dish.hasEnglish && (
@@ -31,6 +50,7 @@ function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
               Belum ada nama English
             </span>
           )}
+          <FoodCostBadge dish={dish} cost={costs ? (costs.get(dish.id) ?? null) : undefined} />
         </span>
         <span className="admin-muted">
           {[
@@ -66,7 +86,15 @@ export default async function MenuPage({
   }
   const canWrite = hasPermission(access, "menu.write");
   const canPrice = hasPermission(access, "menu.price");
-  const menu = await getMenuOverview(getDb(), access.merchantId);
+  const db = getDb();
+  const canCost = hasPermission(access, "stock.manage") || hasPermission(access, "report.read");
+  const [menu, foodCosts] = await Promise.all([
+    getMenuOverview(db, access.merchantId),
+    canCost ? costStore(db, access.merchantId, access.membershipId).then((storeId) => dishFoodCosts(db, access.merchantId, { storeId })) : null,
+  ]);
+  // Marks dishes without a recipe only once the merchant keeps recipes, so a menu that does not use
+  // them is not covered in badges.
+  const costs = foodCosts && foodCosts.size > 0 ? foodCosts : null;
   // A dish can sit in several categories; count it once.
   const menuDishes = [
     ...new Map(
@@ -239,7 +267,7 @@ export default async function MenuPage({
             ) : (
               <ul className="admin-list">
                 {category.dishes.map((dish) => (
-                  <DishRow key={dish.id} slug={slug} dish={dish} />
+                  <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} />
                 ))}
               </ul>
             )}
@@ -326,7 +354,7 @@ export default async function MenuPage({
           </p>
           <ul className="admin-list">
             {menu.uncategorized.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} />
             ))}
           </ul>
         </section>
@@ -343,7 +371,7 @@ export default async function MenuPage({
         ) : (
           <ul className="admin-list">
             {menu.modifiers.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} />
             ))}
           </ul>
         )}
