@@ -46,23 +46,28 @@ export interface ReusableGroup extends Omit<GroupRow, "dishId"> {
 }
 
 /**
- * Two groups are the same when everything a copy carries matches: name and English name, rule, and
- * options in order (dish, price, limit, default, store and channel prices).
+ * What makes two groups the same, for the picker and for the copy alike: name and English name,
+ * rule, and the active options in order (dish, price, limit, default, store and channel prices).
+ * Switched-off options are left out, as guests never see them. One function, so the picker never
+ * offers a group the save then calls a duplicate, or the other way round.
  */
-const signature = (group: GroupRow) =>
-  JSON.stringify([
+export function groupIdentity(group: Pick<GroupRow, "name" | "nameEn" | "minSelect" | "maxSelect" | "options">): string {
+  return JSON.stringify([
     group.name.trim().toLowerCase(),
-    group.nameEn?.trim().toLowerCase() ?? null,
+    group.nameEn?.trim().toLowerCase() || null,
     group.minSelect,
     group.maxSelect,
-    group.options.map((option) => [
-      option.childDishId,
-      option.priceDelta,
-      option.maxQty,
-      option.isDefault,
-      option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    ]),
+    group.options
+      .filter((option) => option.isActive)
+      .map((option) => [
+        option.childDishId,
+        option.priceDelta,
+        option.maxQty,
+        option.isDefault,
+        option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
+      ]),
   ]);
+}
 
 /**
  * One entry per distinct group, the most used first, then by name. Switched-off options are left out,
@@ -74,7 +79,7 @@ export function reusableGroups(rows: GroupRow[]): ReusableGroup[] {
   for (const all of rows) {
     const row = { ...all, options: all.options.filter((option) => option.isActive) };
     if (row.options.length === 0 || row.options.length < row.minSelect) continue;
-    const key = signature(row);
+    const key = groupIdentity(row);
     const { dishId, ...group } = row;
     const found = bySignature.get(key);
     if (!found) bySignature.set(key, { ...group, dishIds: [dishId] });

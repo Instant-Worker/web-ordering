@@ -62,7 +62,7 @@ export function ReusableGroupPicker({ groups, canPrice }: { groups: ReusableGrou
                 </small>
                 <small className="admin-muted">Dipakai di {group.dishIds.length} item</small>
                 {!canPrice && groupSetsPrice(group) ? (
-                  <small className="admin-muted">Ada pilihan berbayar: butuh akun dengan izin harga untuk memakainya.</small>
+                  <small className="admin-muted">Ada pilihan berbayar, jadi grup ini butuh izin mengubah harga. Minta Owner memakainya, atau memberi akun Anda izin harga.</small>
                 ) : null}
               </span>
             </label>

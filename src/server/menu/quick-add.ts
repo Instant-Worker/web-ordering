@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Expression, ExpressionBuilder, Kysely, SqlBool, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { ObjectStorage } from "@/server/storage/object-storage";
-import { reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
+import { groupIdentity, reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { ProcessedPhoto } from "./photo";
 import { insertDishPhotoRow, putDishPhoto, removeDishPhotoFiles, type StoredDishPhoto } from "./photos";
 import { PUSH_MENU } from "@/server/pos/menu-jobs";
@@ -12,10 +12,15 @@ import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Act
 
 export const QUICK_ADD_MAX_GROUPS = 10;
 
-/** The customization groups on the merchant's menu dishes, one entry per distinct group, for the quick-add picker. */
-export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Promise<ReusableGroup[]> {
-  // One query, one tenant filter: every join carries the group's merchant_id, so the where on
-  // g.merchant_id is what keeps another merchant's groups out (and a test sees it if it goes).
+type GroupFilter = (eb: ExpressionBuilder<DB & { g: DB["customization_groups"]; d: DB["dishes"] }, "g" | "d">) => Expression<SqlBool>;
+
+/**
+ * The merchant's customization groups that `which` picks, with their options and each option's store
+ * and channel prices, as the picker and the copy both compare them (`groupIdentity`). One query and
+ * one tenant filter: every join carries the group's merchant_id, so the where on g.merchant_id is
+ * what keeps another merchant's groups out (and a test sees it if it goes).
+ */
+async function loadGroupRows(db: Kysely<DB> | Transaction<DB>, merchantId: string, which: GroupFilter): Promise<GroupRow[]> {
   const rows = await db
     .selectFrom("customization_groups as g")
     .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
@@ -38,23 +43,21 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
       "child.is_active",
     ])
     .where("g.merchant_id", "=", merchantId)
-    .where("d.kind", "=", "item")
-    .where("d.is_active", "=", true)
-    .where("d.deleted_at", "is", null)
     .where("child.deleted_at", "is", null)
+    .where(which)
     .orderBy("d.name")
     .orderBy("g.sort_order")
     .orderBy("g.id")
     .orderBy("o.sort_order")
     .orderBy("child.name")
     .execute();
-  // Store and channel prices travel with a copied option, so the picker shows them too.
   const overrides = rows.length
     ? await db
         .selectFrom("option_price_overrides as po")
         .innerJoin("customization_options as o", "o.id", "po.option_id")
         .select(["po.option_id", "po.store_id", "po.channel", "po.price_delta"])
         .where("o.merchant_id", "=", merchantId)
+        .where("po.option_id", "in", rows.map((r) => r.option_id))
         .execute()
     : [];
   const groups = new Map<string, GroupRow>();
@@ -77,7 +80,15 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
         .map((po) => ({ storeId: po.store_id, channel: po.channel, priceDelta: Number(po.price_delta) })),
     });
   }
-  return reusableGroups([...groups.values()]);
+  return [...groups.values()];
+}
+
+/** The customization groups on the merchant's menu dishes, one entry per distinct group, for the quick-add picker. */
+export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Promise<ReusableGroup[]> {
+  const rows = await loadGroupRows(db, merchantId, (eb) =>
+    eb.and([eb("d.kind", "=", "item"), eb("d.is_active", "=", true), eb("d.deleted_at", "is", null)]),
+  );
+  return reusableGroups(rows);
 }
 
 /**
@@ -112,16 +123,19 @@ async function copyGroups(
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
   const byId = new Map(sources.map((g) => [g.id, g]));
   // A replayed form or a double tap would stack the same group twice, and a required group copied
-  // twice makes the guest pick (and pay for) it twice. The target's own groups count as already
-  // there, so a group of the dish itself is refused too.
-  const existing = await groupShapes(trx, actor.merchantId, (eb) => eb("g.parent_dish_id", "=", dishId));
-  const wanted = await groupShapes(trx, actor.merchantId, (eb) => eb("g.id", "in", groupIds));
-  const present = new Set(existing.values());
+  // twice makes the guest pick (and pay for) it twice. "The same" is groupIdentity, as in the picker,
+  // so the picker never offers what this refuses. The target's own groups and the picked ones are
+  // read in one query; a group of the dish itself is one of its own, so it is refused too.
+  const compared = await loadGroupRows(trx, actor.merchantId, (eb) => eb.or([eb("g.parent_dish_id", "=", dishId), eb("g.id", "in", groupIds)]));
+  const onTarget = new Set(compared.filter((g) => g.dishId === dishId).map((g) => groupIdentity(g)));
+  const picked = new Set<string>();
   for (const sourceId of groupIds) {
-    const original = byId.get(sourceId)!;
-    const shape = wanted.get(sourceId)!;
-    if (present.has(shape)) throw new MenuError(`Grup ${original.name} sudah ada di item ini.`);
-    present.add(shape);
+    const row = compared.find((g) => g.id === sourceId);
+    if (!row) continue; // no option rows at all: refused below as a group with nothing to pick
+    const identity = groupIdentity(row);
+    if (onTarget.has(identity)) throw new MenuError(`Item ini sudah punya grup ${row.name} dengan aturan dan pilihan yang sama.`);
+    if (picked.has(identity)) throw new MenuError(`Grup ${row.name} dipilih dua kali dengan isi yang sama. Pilih salah satu.`);
+    picked.add(identity);
   }
   // Copying a priced option sets a guest price, so it needs the same permission as typing one.
   if (!canChangePrice) {
@@ -206,39 +220,6 @@ async function copyGroups(
     }
     await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source });
   }
-}
-
-/**
- * What makes two groups the same for a guest: name, rule and the set of active option dishes. Keyed
- * by group id; the value is a string, so equal shapes compare with ===.
- */
-async function groupShapes(
-  trx: Transaction<DB>,
-  merchantId: string,
-  which: (eb: ExpressionBuilder<DB & { g: DB["customization_groups"] }, "g">) => Expression<SqlBool>,
-): Promise<Map<string, string>> {
-  const groups = await trx
-    .selectFrom("customization_groups as g")
-    .select(["g.id", "g.name", "g.min_select", "g.max_select"])
-    .where("g.merchant_id", "=", merchantId)
-    .where(which)
-    .execute();
-  if (groups.length === 0) return new Map();
-  const options = await trx
-    .selectFrom("customization_options as o")
-    .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
-    .select(["o.group_id", "o.child_dish_id"])
-    .where("o.merchant_id", "=", merchantId)
-    .where("o.group_id", "in", groups.map((g) => g.id))
-    .where("child.is_active", "=", true)
-    .where("child.deleted_at", "is", null)
-    .execute();
-  return new Map(
-    groups.map((g) => {
-      const children = options.filter((o) => o.group_id === g.id).map((o) => o.child_dish_id).sort();
-      return [g.id, JSON.stringify([g.name.trim().toLowerCase(), g.min_select, g.max_select, children])];
-    }),
-  );
 }
 
 export interface QuickAddInput {
