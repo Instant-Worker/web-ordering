@@ -213,6 +213,7 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
         if (!isUuid(String(value))) throw new InputError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
         return String(value);
       }),
+      canChangePrice: hasPermission(access, "menu.price"),
       photo,
       tidy,
       requestId: isUuid(field(formData, "requestId")) ? field(formData, "requestId") : undefined,
@@ -222,13 +223,13 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
 }
 
 export async function copyGroupsAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
-  return run("customization_groups_reused", slug, "menu.write", async ({ actor }) => {
+  return run("customization_groups_reused", slug, "menu.write", async ({ actor, access }) => {
     if (!isUuid(dishId)) throw new InputError("Menu tidak ditemukan.");
     const groupIds = formData.getAll("groupIds").map((value) => {
       if (!isUuid(String(value))) throw new InputError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
       return String(value);
     });
-    await copyGroupsToDish(getDb(), actor, dishId, groupIds);
+    await copyGroupsToDish(getDb(), actor, dishId, groupIds, { canChangePrice: hasPermission(access, "menu.price") });
   });
 }
 

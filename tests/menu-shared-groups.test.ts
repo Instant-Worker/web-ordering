@@ -28,7 +28,7 @@ describe("reusableGroups with shared groups", () => {
     nameEn: null,
     minSelect: 1,
     maxSelect: 1,
-    options: [{ childDishId: "sambal", name: "Sambal", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: false, isActive: true }],
+    options: [{ childDishId: "sambal", name: "Sambal", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: false, isActive: true, overrides: [] }],
   });
 
   it("offers a shared group once and picks a shared copy, so a new item joins it", () => {
@@ -85,7 +85,7 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
         { name: `${prefix} Kecap`, priceDelta: 0 },
       ],
     });
-    const mie = await quickAddDish(db, null, actor, { name: `${prefix} Mie`, basePrice: 22000, categoryIds: [category], newCategoryName: null, groupIds: [saus], photo: null, tidy: false });
+    const mie = await quickAddDish(db, null, actor, { name: `${prefix} Mie`, basePrice: 22000, categoryIds: [category], newCategoryName: null, groupIds: [saus], photo: null, tidy: false, canChangePrice: true });
     return { nasi, mie, saus, name: `${prefix} Saus`, copy: (await groupOf(mie, `${prefix} Saus`)).id };
   }
 
@@ -101,7 +101,7 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
     const kwetiau = await createDish(db, actor, item("A Kwetiau"), [category]);
     const offered = (await listReusableGroups(db, actor.merchantId)).find((g) => g.name === name)!;
     expect(offered.dishIds).toHaveLength(2);
-    await copyGroupsToDish(db, actor, kwetiau, [offered.id]);
+    await copyGroupsToDish(db, actor, kwetiau, [offered.id], { canChangePrice: true });
     expect((await groupOf(kwetiau, name)).sharedWith.map((d) => d.dishName)).toEqual(["A Mie", "A Nasi"]);
   });
 
@@ -184,7 +184,7 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
 
     // Mie's copy was made before the codes existed and is dropped here; a copy made now carries them.
     const kwetiau = await createDish(db, actor, item("F Kwetiau"), [category]);
-    await copyGroupsToDish(db, actor, kwetiau, [saus]);
+    await copyGroupsToDish(db, actor, kwetiau, [saus], { canChangePrice: true });
     await db.insertInto("external_mappings").values({ integration_id: pos.id, entity_type: "dish", entity_id: kwetiau, external_code: "KW01" }).execute();
     await db.deleteFrom("customization_groups").where("id", "=", copy).execute();
 

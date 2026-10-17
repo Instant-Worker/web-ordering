@@ -9,11 +9,11 @@ import { formEntries } from "@/components/admin/PreviewShell";
 import { ReusableGroupPicker } from "@/components/admin/ReusableGroupPicker";
 import type { ActionState } from "@/components/admin/action-state";
 import { quickAddDraft, type FormEntries } from "@/lib/menu/dish-preview";
+import { formatPriceInput } from "@/lib/menu/price-input";
 import type { ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { GuestLook } from "@/server/brand/guest-look";
 
 const PHOTO_TYPES = "image/jpeg,image/png,image/webp,image/avif,image/gif";
-const thousands = new Intl.NumberFormat("id-ID");
 /** The server takes photos up to 10 MB (PHOTO_MAX_BYTES). */
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 /** Larger still photos are scaled down on the phone first, so they upload fast on a mobile network. */
@@ -38,11 +38,6 @@ async function shrinkPhoto(file: File): Promise<File | null> {
   }
 }
 
-/** "25000" as staff type it, shown as "25.000"; anything but digits is dropped. */
-export function formatPriceInput(value: string): string {
-  const digits = value.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 9);
-  return digits ? thousands.format(Number(digits)) : "";
-}
 
 /** The value of the category radio that stands for the category typed under "+ Kategori baru". */
 const NEW_CATEGORY = "new";
@@ -80,6 +75,7 @@ export function QuickAddForm({
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [price, setPrice] = useState("");
+  const [priceError, setPriceError] = useState<string | null>(null);
   const [category, setCategory] = useState(() =>
     categories.some((c) => c.id === defaultCategoryId) ? defaultCategoryId! : (categories[0]?.id ?? NEW_CATEGORY),
   );
@@ -218,10 +214,21 @@ export function QuickAddForm({
             required
             value={canPrice ? price : "0"}
             readOnly={!canPrice}
-            onChange={(event) => setPrice(formatPriceInput(event.target.value))}
-            aria-describedby={`${id}-price-hint`}
+            onChange={(event) => {
+              const next = formatPriceInput(event.target.value);
+              // Too many digits: keep the price as it was rather than cut the number short.
+              setPriceError(next === null ? "Harga terlalu besar. Paling tinggi Rp999.999.999; harga sebelumnya tetap." : null);
+              if (next !== null) setPrice(next);
+            }}
+            aria-invalid={priceError ? true : undefined}
+            aria-describedby={priceError ? `${id}-price-error ${id}-price-hint` : `${id}-price-hint`}
           />
         </div>
+        {priceError ? (
+          <p id={`${id}-price-error`} className="admin-field-error" role="alert">
+            {priceError}
+          </p>
+        ) : null}
         <p id={`${id}-price-hint`} className="admin-muted">
           {canPrice ? "Harga jual dalam rupiah. Wajib diisi." : "Hanya akun dengan izin harga yang bisa mengisi harga."}
         </p>
@@ -269,7 +276,7 @@ export function QuickAddForm({
         {groups.length > 0 && (
           <details className="admin-details studio-quick-section">
             <summary>Pakai pilihan tamu yang sudah ada (opsional)</summary>
-            <ReusableGroupPicker groups={groups} />
+            <ReusableGroupPicker groups={groups} canPrice={canPrice} />
           </details>
         )}
 

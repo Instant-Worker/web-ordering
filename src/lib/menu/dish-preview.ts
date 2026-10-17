@@ -5,7 +5,7 @@
  */
 import { parseRupiah } from "@/server/menu/validation";
 import type { MenuItem } from "@/types/ordering";
-import type { ReusableGroup } from "./reusable-groups";
+import { optionPriceSpan, type ReusableGroup } from "./reusable-groups";
 
 export interface PreviewOption {
   id: string;
@@ -14,6 +14,8 @@ export interface PreviewOption {
   priceDelta: number;
   /** Guests do not see an option whose dish is switched off. */
   isActive: boolean;
+  /** The highest extra at any store or channel, when that differs from `priceDelta` (quick add's copied groups). */
+  storePriceMax?: number;
 }
 
 export interface PreviewGroup {
@@ -193,7 +195,10 @@ export function quickAddDraft(merchantId: string, entries: FormEntries, groups: 
       .filter((group) => picked.has(group.id))
       .map((group) => ({
         ...group,
-        options: group.options.map((option) => ({ ...option, id: `${group.id}:${option.childDishId}` })),
+        options: group.options.map(({ overrides, ...option }) => {
+          const span = optionPriceSpan({ priceDelta: option.priceDelta, overrides });
+          return { ...option, id: `${group.id}:${option.childDishId}`, storePriceMax: span.max !== option.priceDelta ? span.max : undefined };
+        }),
       })),
   };
 }
