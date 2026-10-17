@@ -184,7 +184,16 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<string>`coalesce(sum(grand_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("sales"),
         sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
       ])
-      .where("shift_id", "=", shiftId)
+      // The shift's orders: those taken in it, and those paid in it (a guest's QR order paid at the till
+      // has no shift of its own). One paid across two shifts counts in both.
+      .where("store_id", "=", storeId)
+      .where((eb) =>
+        eb.or([
+          eb("shift_id", "=", shiftId),
+          eb("id", "in", eb.selectFrom("payments").select("order_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("order_id", "is not", null).$narrowType<{ order_id: string }>()),
+          eb("table_session_id", "in", eb.selectFrom("payments").select("table_session_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("table_session_id", "is not", null).$narrowType<{ table_session_id: string }>()),
+        ]),
+      )
       .executeTakeFirstOrThrow(),
   ]);
 

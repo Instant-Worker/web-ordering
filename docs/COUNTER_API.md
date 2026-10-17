@@ -129,7 +129,7 @@ An open-price dish (the snapshot's dish has `openPrice: { min, max }`) needs `un
 
 ### Payments and split bill
 
-A payment is cash (`cash_at_counter`, `tendered` optional, change is returned) or an EDC card (`edc_debit`, `edc_credit`, `referenceNo` required). Several payments can go against one order or one table's bill until they add up to its total; an amount above what is left is refused. When the last one lands, the order (or every order on the bill) becomes `paid`, and an order whose items were all served becomes `completed`.
+A payment is cash (`cash_at_counter`, shown as "Tunai"; `tendered` optional, change is returned) or an EDC card (`edc_debit`, `edc_credit`, `referenceNo` required). Several payments can go against one order or one table's bill until they add up to its total; an amount above what is left is refused. When the last one lands, the order (or every order on the bill) becomes `paid`, and an order whose items were all served becomes `completed`. A shift's `orderCount` and `salesTotal` cover the store's orders opened in the shift or paid by one of its payments, so a guest's QR order paid at the till counts in the shift that took the money (#154).
 
 ### Printing
 

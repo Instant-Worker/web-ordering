@@ -1,0 +1,129 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+import { hashPassword } from "@/server/auth/password";
+import { registerCounterDevice } from "@/server/counter/auth";
+import { handleCounterRequest } from "@/server/counter/http";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { saveStoreChannel } from "@/server/stores/config";
+
+/*
+ * Shift totals and cash at the till (#154, persona and QA findings): a guest's QR order paid at the
+ * counter counts in the shift's orders and sales, not only in its cash; cash is named "Tunai" and is
+ * switched on with a channel paid at the till.
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
+const DAY = "2026-09-26";
+const NOON = new Date(`${DAY}T12:00:00+07:00`);
+const PASSWORD = "kasir-nostro-2026";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON answers are read loosely; the assertions are the check
+type Loose = any;
+
+describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let deviceToken = "";
+  let session = "";
+  let membershipId = "";
+  let shiftId = "";
+  let secondStore = "";
+  let orderNo = 0;
+
+  const call = async (method: string, route: string, opts: { body?: unknown; key?: string } = {}) => {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken };
+    if (session) headers.authorization = `Bearer ${session}`;
+    if (method !== "GET") headers["idempotency-key"] = opts.key ?? randomUUID();
+    const request = new Request(`http://counter.test/api/counter/v1/${route}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), { now: NOON, orderBaseUrl: null });
+    return { status: response.status, body: (await response.json()) as { data?: Loose; error?: { code: string; message: string; details: Loose } } };
+  };
+  const data = async (reply: Promise<Awaited<ReturnType<typeof call>>>) => {
+    const r = await reply;
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}: ${JSON.stringify(r.body.error)}`);
+    return r.body.data;
+  };
+  // A guest order from the table QR: placed without a shift, to be paid at the counter.
+  const guestOrder = async (storeId: string, total: number) =>
+    (
+      await db
+        .insertInto("orders")
+        .values({
+          merchant_id: MERCHANT, store_id: storeId, source: "qr_table", channel: "dine_in", business_date: DAY, order_no: `A${String(++orderNo).padStart(3, "0")}`,
+          subtotal: total, grand_total: total, rounding_mode: "none", status: "placed", payment_status: "pay_at_counter",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "cash_at_counter" }).execute();
+    const user = await db.insertInto("users").values({ email: "budi@nostro.test", full_name: "Budi", password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
+    membershipId = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
+    secondStore = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "KMG", name: "Nostro Kemang" }).returning("id").executeTakeFirstOrThrow()).id;
+
+    const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
+    deviceToken = (await data(call("POST", "devices/pair", { body: { pairingCode: registered.pairingCode } }))).deviceToken;
+    session = (await data(call("POST", "auth/login", { body: { email: "budi@nostro.test", password: PASSWORD } }))).sessionToken;
+    shiftId = randomUUID();
+    await data(call("POST", "shifts", { body: { id: shiftId, openingCash: 100_000 } }));
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("counts a guest's QR order paid at the till in the shift's orders and sales, not only in its cash", async () => {
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    const qr = await guestOrder(STORE, 32_000);
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: qr, method: "cash_at_counter", amount: 32_000, tendered: 50_000 } }));
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    expect(after.cashSales - before.cashSales).toBe(32_000);
+    expect(after.orderCount - before.orderCount).toBe(1);
+    expect(after.salesTotal - before.salesTotal).toBe(32_000);
+  });
+
+  it("counts an order split across two payments once, and leaves out unpaid guest orders and other stores", async () => {
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    const split = await guestOrder(STORE, 60_000);
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: split, method: "cash_at_counter", amount: 20_000 } }));
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: split, method: "cash_at_counter", amount: 40_000 } }));
+    await guestOrder(STORE, 45_000); // still waiting at the till
+    await guestOrder(secondStore, 70_000); // another store's guest
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    expect(after.orderCount - before.orderCount).toBe(1);
+    expect(after.salesTotal - before.salesTotal).toBe(60_000);
+    expect(after.cashSales - before.cashSales).toBe(60_000);
+  });
+
+  it("switches Tunai on with a channel paid at the till, so the owner sets it in one place", async () => {
+    const cash = () => db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
+    await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
+    const owner = { merchantId: MERCHANT, membershipId };
+    const channel = { channel: "takeaway" as const, isEnabled: true, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null };
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_per_order" });
+    expect((await cash()).is_enabled).toBe(false);
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter" });
+    expect((await cash()).is_enabled).toBe(true);
+    const methods = await data(call("GET", "payment-methods"));
+    expect(methods.map((m: Loose) => m.name)).toContain("Tunai");
+  });
+});

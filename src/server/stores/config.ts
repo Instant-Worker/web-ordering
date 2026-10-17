@@ -19,6 +19,7 @@ import {
   type SettingValue,
   type SettingValues,
 } from "@/server/settings/fields";
+import { ensureCounterCash } from "@/server/payments/counter-cash";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import {
   PREORDER_KITCHEN_MAX,
@@ -598,6 +599,8 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
       .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
+    // Guests paying at the till pay cash there: Tunai is switched on with the channel.
+    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) await ensureCounterCash(trx, actor, storeId);
   });
 }
 
