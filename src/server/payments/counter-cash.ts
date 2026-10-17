@@ -46,7 +46,7 @@ async function tillTakesMoney(trx: Transaction<DB>, merchantId: string, storeId:
  * Called inside the channel save, with the store locked. `mayConfigurePayments` is the actor's
  * `payment.config`. Returns true when it switched something on.
  */
-export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, storeId: string, mayConfigurePayments: boolean): Promise<boolean> {
+export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, storeId: string, mayConfigurePayments: boolean, switchingOn = true): Promise<boolean> {
   const method = await trx
     .selectFrom("merchant_payment_methods")
     .select(["id", "is_enabled"])
@@ -59,21 +59,25 @@ export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, stor
   if (method?.is_enabled && !(storeRows.length > 0 && needsOn(storeRow))) return false;
 
   if (!mayConfigurePayments || (await accessibleStoreIds(trx, actor.merchantId, actor.membershipId))) {
-    if (await tillTakesMoney(trx, actor.merchantId, storeId)) return false;
+    // Only a save that turns paying at the till on is refused: editing a channel that already pays
+    // there (its minimum order, say) goes through, and the till shows Tunai is off when it takes money.
+    if (!switchingOn || (await tillTakesMoney(trx, actor.merchantId, storeId))) return false;
     throw new CounterCashError(COUNTER_CASH_REFUSED);
   }
 
-  // Two channel saves at once (two stores, two tabs) may both find no row: the second one updates it.
-  const methodId = (
-    await trx
-      .insertInto("merchant_payment_methods")
-      .values({ merchant_id: actor.merchantId, payment_method_code: CASH, is_enabled: true })
-      .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet({ is_enabled: true }))
-      .returning("id")
-      .executeTakeFirstOrThrow()
-  ).id;
+  // Two channel saves at once (two stores, two tabs) may both find no row. The upsert returns a row only
+  // when it inserted it or switched it from off to on, so exactly one of them audits the change.
+  const switched = await trx
+    .insertInto("merchant_payment_methods")
+    .values({ merchant_id: actor.merchantId, payment_method_code: CASH, is_enabled: true })
+    .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet({ is_enabled: true }).where("merchant_payment_methods.is_enabled", "=", false))
+    .returning("id")
+    .executeTakeFirst();
+  const methodId =
+    switched?.id ??
+    (await trx.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", actor.merchantId).where("payment_method_code", "=", CASH).executeTakeFirstOrThrow()).id;
   let changed = false;
-  if (!method || !method.is_enabled) {
+  if (switched) {
     await audit(trx, actor, "merchant_payment_methods", methodId, method ?? null, { code: CASH, isEnabled: true, reason: "channel_pay_at_counter" });
     changed = true;
   }
