@@ -112,8 +112,8 @@ describe("quickAddDraft", () => {
     maxSelect: 1,
     dishIds: ["a", "b", "c", "d"],
     options: [
-      { childDishId: "less", name: "Less sugar", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: false, isActive: true },
-      { childDishId: "normal", name: "Normal", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: true, isActive: true },
+      { childDishId: "less", name: "Less sugar", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: false, isActive: true, overrides: [] },
+      { childDishId: "normal", name: "Normal", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: true, isActive: true, overrides: [] },
     ],
   };
   const topping: ReusableGroup = { ...sugar, id: "g-topping", name: "Topping", minSelect: 0, maxSelect: 2, dishIds: ["a"] };

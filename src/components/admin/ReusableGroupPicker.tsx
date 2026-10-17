@@ -1,22 +1,29 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { ReusableGroup } from "@/lib/menu/reusable-groups";
+import { groupSetsPrice, optionPriceSpan, type ReusableGroup } from "@/lib/menu/reusable-groups";
 import { describeRange } from "@/lib/menu/selection-rule";
 import { formatIdr } from "@/lib/ordering/cart";
 
 /** Above this many groups the list gets a search field. */
 const FILTER_FROM = 7;
 
+/** "Keju +Rp5.000, Sambal": each option with its extra, and the range when stores or channels charge another price. */
 export function optionSummary(group: ReusableGroup): string {
-  return group.options.map((option) => (option.priceDelta > 0 ? `${option.name} +${formatIdr(option.priceDelta)}` : option.name)).join(", ");
+  return group.options
+    .map((option) => {
+      const span = optionPriceSpan(option);
+      if (span.min !== span.max) return `${option.name} +${formatIdr(span.min)} sampai +${formatIdr(span.max)} tergantung cabang`;
+      return span.max > 0 ? `${option.name} +${formatIdr(span.max)}` : option.name;
+    })
+    .join(", ");
 }
 
 /**
  * Customization groups already on other menus, as checkboxes named `groupIds`. Picked groups are
  * copied, which the line above the list says, so staff know an edit later stays on one menu.
  */
-export function ReusableGroupPicker({ groups }: { groups: ReusableGroup[] }) {
+export function ReusableGroupPicker({ groups, canPrice }: { groups: ReusableGroup[]; canPrice: boolean }) {
   const id = useId();
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
@@ -47,13 +54,16 @@ export function ReusableGroupPicker({ groups }: { groups: ReusableGroup[] }) {
           // Filtered out rows stay in the form so a picked group is not lost while searching.
           <li key={group.id} hidden={!shown.includes(group)}>
             <label className="studio-quick-group">
-              <input type="checkbox" name="groupIds" value={group.id} />
+              <input type="checkbox" name="groupIds" value={group.id} disabled={!canPrice && groupSetsPrice(group)} />
               <span>
                 <strong>{group.name}</strong>
                 <small>
                   {describeRange(group.minSelect, group.maxSelect)}. {optionSummary(group)}
                 </small>
-                <small className="admin-muted">Dipakai di {group.dishIds.length} menu</small>
+                <small className="admin-muted">Dipakai di {group.dishIds.length} item</small>
+                {!canPrice && groupSetsPrice(group) ? (
+                  <small className="admin-muted">Ada pilihan berbayar: butuh akun dengan izin harga untuk memakainya.</small>
+                ) : null}
               </span>
             </label>
           </li>

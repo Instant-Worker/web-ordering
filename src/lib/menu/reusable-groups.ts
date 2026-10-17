@@ -12,6 +12,22 @@ export interface GroupOptionRow {
   isDefault: boolean;
   /** The option's dish is switched on; guests never see a switched-off one. */
   isActive: boolean;
+  /** Per-store or per-channel prices (option_price_overrides), copied with the option. */
+  overrides: { storeId: string | null; channel: string | null; priceDelta: number }[];
+}
+
+/** The lowest and highest extra a guest pays for this option across stores and channels. */
+export function optionPriceSpan(option: Pick<GroupOptionRow, "priceDelta" | "overrides">): { min: number; max: number } {
+  const all = [option.priceDelta, ...option.overrides.map((o) => o.priceDelta)];
+  return { min: Math.min(...all), max: Math.max(...all) };
+}
+
+/** Copying this group sets a guest price: some option costs extra somewhere. Needs `menu.price`. */
+export function groupSetsPrice(group: { options: Pick<GroupOptionRow, "priceDelta" | "overrides">[] }): boolean {
+  return group.options.some((option) => {
+    const span = optionPriceSpan(option);
+    return span.min !== 0 || span.max !== 0;
+  });
 }
 
 export interface GroupRow {
@@ -29,13 +45,23 @@ export interface ReusableGroup extends Omit<GroupRow, "dishId"> {
   dishIds: string[];
 }
 
-/** Two groups are the same when name, rule and options (child dish, price, limit and default, in order) match. */
+/**
+ * Two groups are the same when everything a copy carries matches: name and English name, rule, and
+ * options in order (dish, price, limit, default, store and channel prices).
+ */
 const signature = (group: GroupRow) =>
   JSON.stringify([
     group.name.trim().toLowerCase(),
+    group.nameEn?.trim().toLowerCase() ?? null,
     group.minSelect,
     group.maxSelect,
-    group.options.map((option) => [option.childDishId, option.priceDelta, option.maxQty, option.isDefault]),
+    group.options.map((option) => [
+      option.childDishId,
+      option.priceDelta,
+      option.maxQty,
+      option.isDefault,
+      option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    ]),
   ]);
 
 /**
