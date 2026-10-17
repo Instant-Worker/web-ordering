@@ -758,6 +758,47 @@
   }
 }
 
+/* ------------------------------------------------------------ dish page: price per store */
+
+.cabang-price-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  max-width: 480px;
+  margin-bottom: 8px;
+  padding: 4px;
+  background: var(--studio-bg, transparent);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+}
+
+.cabang-price-mode button {
+  min-height: 44px;
+  padding: 4px 10px;
+  line-height: 1.25;
+  color: var(--studio-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  border-radius: calc(var(--studio-radius) - 4px);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.cabang-price-mode button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--studio-primary);
+}
+
+.cabang-price-mode button:focus-visible {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: 2px;
+}
+
 .cabang-history-item > div {
   flex: 1 1 260px;
 }
