@@ -1263,7 +1263,11 @@ export default async function DishPage({
     </>
   );
   const editor = (
-    <AutoSaveProvider undo={undoable ? undoDishChangeAction.bind(null, slug, dish.id, undoable.id) : null} undoLabel={undoable?.summary}>
+    <AutoSaveProvider
+      undo={undoable ? undoDishChangeAction.bind(null, slug, dish.id, undoable.id) : null}
+      undoLabel={undoable?.summary}
+      version={history[0]?.id ?? "none"}
+    >
       {body}
     </AutoSaveProvider>
   );

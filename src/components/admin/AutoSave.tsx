@@ -1,6 +1,6 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
@@ -47,8 +47,14 @@ export function AutoSaveProvider({
   children,
   undo,
   undoLabel,
+  version,
 }: {
   children: ReactNode;
+  /**
+   * Changes whenever the saved data changes (the latest history row). After an undo the forms
+   * remount once this moves, so they show the values the undo put back.
+   */
+  version: string;
   /** Puts back the last undoable save; null when there is nothing to undo or no permission. */
   undo: Action | null;
   /** What the undo puts back, e.g. "Harga Rp25.000 jadi Rp28.000". */
@@ -56,6 +62,18 @@ export function AutoSaveProvider({
 }) {
   const [saves, setSaves] = useState<Record<string, FormSave>>({});
   const [generation, setGeneration] = useState(0);
+  const router = useRouter();
+  // Set by an undo: the version it was made at. Forms remount when the server sends a newer one.
+  const [remountAfter, setRemountAfter] = useState<string | null>(null);
+  const [seenVersion, setSeenVersion] = useState(version);
+  if (version !== seenVersion) {
+    // Adjusting state while rendering, as React documents for a prop that changed.
+    setSeenVersion(version);
+    if (remountAfter !== null) {
+      setRemountAfter(null);
+      setGeneration((value) => value + 1);
+    }
+  }
   const [undoOpen, setUndoOpen] = useState(0);
   const [undoing, setUndoing] = useState(false);
   const [undoError, setUndoError] = useState<string | null>(null);
@@ -98,7 +116,8 @@ export function AutoSaveProvider({
       else {
         setUndoOpen(0);
         setSaves({});
-        setGeneration((value) => value + 1);
+        setRemountAfter(version);
+        router.refresh();
       }
     } catch (error) {
       unstable_rethrow(error);
@@ -106,7 +125,7 @@ export function AutoSaveProvider({
     } finally {
       setUndoing(false);
     }
-  }, [undo, undoing]);
+  }, [undo, undoing, version, router]);
 
   const shown = overallSave(Object.values(saves));
   const offerUndo = Boolean(undo) && shown?.kind === "saved" && undoOpen > 0;
@@ -155,6 +174,8 @@ export function AutoSaveProvider({
   );
 }
 
+const snapshot = (form: HTMLFormElement) => JSON.stringify([...new FormData(form).entries()].map(([key, value]) => [key, String(value)]));
+
 /** The label of the first field the browser refuses, with its reason. */
 function invalidMessage(form: HTMLFormElement): string {
   const field = Array.from(form.elements).find(
@@ -196,6 +217,11 @@ export function AutoSaveForm({
   const timer = useRef<number | null>(null);
   const running = useRef(false);
   const again = useRef(false);
+  // What the form held at its last save (or when it appeared): an unchanged form is not saved again.
+  const savedSnapshot = useRef<string | null>(null);
+  useEffect(() => {
+    if (formRef.current) savedSnapshot.current = snapshot(formRef.current);
+  }, [generation]);
   // The latest save, for a retry button or a queued save to call.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -212,12 +238,21 @@ export function AutoSaveForm({
       report(formId, { kind: "invalid", message: invalidMessage(form) });
       return;
     }
+    const current = snapshot(form);
+    if (current === savedSnapshot.current) {
+      // Typed back to what is saved: nothing to send, and any earlier refusal no longer applies.
+      report(formId, { kind: "saved", at: 0, undoable: false });
+      return;
+    }
     running.current = true;
     report(formId, { kind: "saving" });
     try {
       const result = await action({}, new FormData(form));
       if (result.error) report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
-      else report(formId, { kind: "saved", at: Date.now(), undoable });
+      else {
+        savedSnapshot.current = current;
+        report(formId, { kind: "saved", at: Date.now(), undoable });
+      }
     } catch (error) {
       unstable_rethrow(error);
       report(formId, { kind: "error", message: OFFLINE, retry: () => void saveRef.current() });
