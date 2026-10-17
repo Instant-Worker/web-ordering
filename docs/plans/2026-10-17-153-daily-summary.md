@@ -34,7 +34,7 @@ Claims that did not hold as written: "send time per store" — the approved desi
 5. **Recipients and consent**: add/remove with E.164 check, a confirmation message with a one-time link `/ringkasan-harian/setuju/<token>` (page shows only the merchant's name; accept or decline); only `active` recipients get summaries. Test (DB): invalid number refused, duplicate refused, token single use and expiring.
 6. **Studio page** `/admin/m/<slug>/ringkasan-harian` + nav item + consent page: connection banner, preview (exact text of today's/yesterday's summary), setting form, recipients, "Kirim contoh" (disabled with the reason when WhatsApp is not live), recent outbox with "mode uji" note. Access: `report.read` across all stores. Screenshots 390 px and desktop.
 
-Stacked PRs: units 1-5 (server, "Refs #153"), unit 6 (UI, "Closes #153").
+Stacked PRs (each about 1,000 lines): part 1 = units 1-3 and ADR-054 ("Refs #153"); part 2 = units 4-5 ("Refs #153"); part 3 = unit 6 ("Closes #153").
 
 ## Definition of Done
 
