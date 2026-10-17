@@ -73,8 +73,8 @@ describe("GuestPhone", () => {
   });
 
   it("names the service mode the link offers", () => {
-    expect(render(kemang(), atTable)).toContain("Dine in");
-    expect(render(kemang(), { entry: "link", status: "open" })).toContain("Takeaway");
+    expect(render(kemang(), atTable)).toContain("Makan di sini");
+    expect(render(kemang(), { entry: "link", status: "open" })).toContain("Bawa pulang");
   });
 
   it("shows no notice while guests can order", () => {

@@ -11,7 +11,7 @@ import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
-import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, pickupOf, rupiah, timeOf } from "./format";
+import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, lineAmount, optionLines, pickupOf, rupiah, timeOf } from "./format";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
 
@@ -41,10 +41,6 @@ const SOURCE_LABEL: Record<string, string> = {
   aggregator: "Aplikasi mitra",
   pos: "POS",
 };
-
-export function optionNames(options: readonly OrderItemView[]): string[] {
-  return options.flatMap((o) => [o.qty > 1 ? `${o.qty}× ${o.name}` : o.name, ...optionNames(o.options)]);
-}
 
 /** The typed price of an open-price line and its range; a synced offline price outside it is flagged. */
 export function OpenPriceNote({ item, range }: { item: OrderItemView; range: { min: number; max: number } }) {
@@ -142,7 +138,8 @@ function OrderList() {
                 ) : null}
                 <span className="c-row-main">
                   <strong>
-                    {row.queueNumber ? `#${row.queueNumber}` : row.orderNo}
+                    {/* The same number the guest and Studio see (#157). */}
+                    {row.orderNo}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
                     {row.customerName ? ` · ${row.customerName}` : ""}
                   </strong>
@@ -167,7 +164,7 @@ function OrderList() {
   );
 }
 
-function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose: () => void; onChanged: () => void }) {
+export function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose: () => void; onChanged: () => void }) {
   const { client, attempt, notify, syncPrints, snapshot } = useCounter();
   const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`, { live: true });
   const [paying, setPaying] = useState(false);
@@ -188,7 +185,7 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
   if (paying && order) {
     return (
       <PaySheet
-        title={`Bayar ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}`}
+        title={`Bayar ${order.orderNo}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
         onClose={() => {
@@ -200,7 +197,7 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
     );
   }
 
-  const title = order ? `Pesanan ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}` : "Pesanan";
+  const title = order ? `Pesanan ${order.orderNo}` : "Pesanan";
   const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) : true;
 
   return (
@@ -295,12 +292,18 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
                   <strong>
                     {item.qty}× {item.name}
                   </strong>
-                  {item.options.length ? <span>{optionNames(item.options).join(", ")}</span> : null}
+                  {/* Each option with its own price, so the line adds up (#157). */}
+                  {optionLines(item.options).map((o, i) => (
+                    <span key={i}>
+                      {o.label}
+                      {o.extra ? ` + ${rupiah(o.extra)}` : ""}
+                    </span>
+                  ))}
                   {item.note ? <span>“{item.note}”</span> : null}
                   {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
                   {item.voided ? <span>Dibatalkan</span> : null}
                 </span>
-                <span className="c-row-side">{rupiah(item.lineTotal)}</span>
+                <span className="c-row-side">{rupiah(lineAmount(item))}</span>
               </li>
             ))}
           </ul>
