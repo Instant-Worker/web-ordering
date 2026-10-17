@@ -125,7 +125,7 @@ export async function audit(
 }
 
 /** Translates database errors the staff member can act on. Everything else is rethrown. */
-function friendlyDbError(error: unknown): never {
+export function friendlyDbError(error: unknown): never {
   const pg = error as { code?: string; constraint?: string; message?: string };
   if (pg.code === "23505" && pg.constraint === "dishes_sku_uq") throw new MenuError("SKU sudah dipakai dish lain.");
   if (pg.code === "23505" && pg.constraint === "dishes_plu_uq") throw new MenuError("PLU sudah dipakai dish lain.");
@@ -499,6 +499,36 @@ async function replaceDishCategories(
   }
 }
 
+/** Inserts a dish and its categories inside the caller's transaction; `id` lets the caller choose it. */
+export async function insertDish(
+  trx: Transaction<DB>,
+  actor: Actor,
+  input: DishInput,
+  categoryIds: string[],
+  id?: string,
+): Promise<string> {
+  const row = await trx
+    .insertInto("dishes")
+    .values({
+      ...(id ? { id } : {}),
+      merchant_id: actor.merchantId,
+      name: input.name,
+      description: input.description,
+      name_en: input.nameEn ?? null,
+      description_en: input.descriptionEn ?? null,
+      kind: input.kind,
+      base_price: input.basePrice,
+      sku: input.sku,
+      plu: input.plu,
+      is_active: input.isActive,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await replaceDishCategories(trx, actor.merchantId, row.id, input.kind === "item" ? categoryIds : []);
+  await audit(trx, actor, "dishes", row.id, undefined, { ...input, categoryIds });
+  return row.id;
+}
+
 export async function createDish(
   db: Kysely<DB>,
   actor: Actor,
@@ -506,27 +536,7 @@ export async function createDish(
   categoryIds: string[],
 ): Promise<string> {
   try {
-    return await db.transaction().execute(async (trx) => {
-      const row = await trx
-        .insertInto("dishes")
-        .values({
-          merchant_id: actor.merchantId,
-          name: input.name,
-          description: input.description,
-          name_en: input.nameEn ?? null,
-          description_en: input.descriptionEn ?? null,
-          kind: input.kind,
-          base_price: input.basePrice,
-          sku: input.sku,
-          plu: input.plu,
-          is_active: input.isActive,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await replaceDishCategories(trx, actor.merchantId, row.id, input.kind === "item" ? categoryIds : []);
-      await audit(trx, actor, "dishes", row.id, undefined, { ...input, categoryIds });
-      return row.id;
-    });
+    return await db.transaction().execute((trx) => insertDish(trx, actor, input, categoryIds));
   } catch (error) {
     friendlyDbError(error);
   }
