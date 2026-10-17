@@ -20,6 +20,7 @@ import {
   type SettingValues,
 } from "@/server/settings/fields";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
+import { starterChannels, starterTiming } from "./starter-channels";
 import {
   PREORDER_KITCHEN_MAX,
   PREORDER_LEAD_MAX,
@@ -145,7 +146,7 @@ function friendlyStoreError(error: unknown): never {
   throw error;
 }
 
-/** Adds a store with takeaway and table-QR dine in, both paid per order. Only staff for every store may add one. */
+/** Adds a store with takeaway and table-QR dine in (starterChannels: paid at the counter until the gateway is on). Only staff for every store may add one. */
 export async function createStore(db: Kysely<DB>, actor: Actor, input: StoreInput): Promise<string> {
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
     throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa menambah toko.");
@@ -167,10 +168,7 @@ export async function createStore(db: Kysely<DB>, actor: Actor, input: StoreInpu
         .executeTakeFirstOrThrow();
       await trx
         .insertInto("store_channels")
-        .values([
-          { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-          { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
-        ])
+        .values(starterChannels(store.id, await starterTiming(trx, actor.merchantId)))
         .execute();
       await audit(trx, actor, "stores", store.id, undefined, input);
       return store.id;

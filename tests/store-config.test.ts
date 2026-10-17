@@ -484,8 +484,9 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   it("saves channels", async () => {
     const preorderOff = { enabled: false, maxDaysAhead: 0, slotMinutes: 15, leadMinutes: 30, kitchenMinutes: 30 };
     expect(await config.getStoreChannels(db, mainStore)).toEqual([
-      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null, preorder: null },
-      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null, preorder: preorderOff },
+      // No payment gateway yet, so a new store starts paid at the counter (#159).
+      { channel: "dine_in", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null, preorder: null },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null, preorder: preorderOff },
     ]);
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "dine_in",

@@ -6,6 +6,7 @@ import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
 import { audit } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { freeSlug, seedMerchant } from "@/server/onboarding/service";
+import { starterChannels, starterTiming } from "@/server/stores/starter-channels";
 import { slugify } from "@/server/onboarding/slug";
 import { INVITE_TTL_MS } from "@/server/staff/staff";
 import { StoreConfigError, parseStoreInput, type StoreInput } from "@/server/stores/config";
@@ -654,10 +655,7 @@ export async function createPlatformStore(
         .executeTakeFirstOrThrow();
       await trx
         .insertInto("store_channels")
-        .values([
-          { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-          { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
-        ])
+        .values(starterChannels(store.id, await starterTiming(trx, merchantId)))
         .execute();
       await audit(trx, { merchantId, membershipId }, "stores", store.id, undefined, input);
       await platformAudit(trx, adminId, { action: "store_created", merchantId, storeId: store.id, detail: { code: input.code, name: input.name } }, now);
