@@ -191,18 +191,33 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
       // The shift's orders: an order counts in the shift that took it. One without a shift (a guest's QR
       // order paid at the till) counts in the shifts that took its money. A later shift that takes the
       // money for another shift's order counts only the payment, never the order or the sale again.
-      .where("store_id", "=", storeId)
-      .where((eb) =>
-        eb.or([
-          eb("shift_id", "=", shiftId),
-          eb.and([
-            eb("shift_id", "is", null),
-            eb.or([
-              eb("id", "in", eb.selectFrom("payments").select("order_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("order_id", "is not", null).$narrowType<{ order_id: string }>()),
-              eb("table_session_id", "in", eb.selectFrom("payments").select("table_session_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("table_session_id", "is not", null).$narrowType<{ table_session_id: string }>()),
-            ]),
-          ]),
-        ]),
+      // Each arm starts from an index (orders_shift, payments_shift), so the store's history is never scanned.
+      .where("id", "in", (eb) =>
+        eb
+          .selectFrom("orders")
+          .select("id")
+          .where("shift_id", "=", shiftId)
+          .where("store_id", "=", storeId)
+          .union(
+            eb
+              .selectFrom("payments as p")
+              .innerJoin("orders as o", "o.id", "p.order_id")
+              .select("o.id")
+              .where("p.shift_id", "=", shiftId)
+              .where("p.status", "=", "paid")
+              .where("o.shift_id", "is", null)
+              .where("o.store_id", "=", storeId),
+          )
+          .union(
+            eb
+              .selectFrom("payments as p")
+              .innerJoin("orders as o", "o.table_session_id", "p.table_session_id")
+              .select("o.id")
+              .where("p.shift_id", "=", shiftId)
+              .where("p.status", "=", "paid")
+              .where("o.shift_id", "is", null)
+              .where("o.store_id", "=", storeId),
+          ),
       )
       .executeTakeFirstOrThrow(),
   ]);
