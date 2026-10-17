@@ -35,11 +35,31 @@ export async function listTables(ctx: Pick<CounterContext, "db" | "device">) {
     .orderBy(sql`length(t.code)`)
     .orderBy("t.code")
     .execute();
+  // A guest who ordered from the table QR on a pay-per-order or pay-at-counter channel has an order on
+  // the table but no bill; until it is completed or cancelled the table is not free.
+  const loose = await ctx.db
+    .selectFrom("orders")
+    .select(["id", "table_id", "order_no", "grand_total"])
+    .where("store_id", "=", ctx.device.storeId)
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .where("table_id", "is not", null)
+    .where("table_session_id", "is", null)
+    .where("status", "not in", ["pending_payment", "cancelled", "expired", "refunded", "completed"])
+    .orderBy("placed_at")
+    .execute();
+  const openOrders = new Map<string, { id: string; orderNo: string; grandTotal: number }[]>();
+  for (const order of loose) {
+    const list = openOrders.get(order.table_id!) ?? [];
+    list.push({ id: order.id, orderNo: order.order_no, grandTotal: Number(order.grand_total) });
+    openOrders.set(order.table_id!, list);
+  }
   return rows.map((row) => ({
     id: row.id,
     code: row.code,
     area: row.area,
     capacity: row.capacity,
+    /** Open orders on the table outside a bill, oldest first. */
+    openOrders: openOrders.get(row.id) ?? [],
     session: row.session_id
       ? {
           id: row.session_id,

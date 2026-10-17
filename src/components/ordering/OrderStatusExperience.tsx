@@ -9,7 +9,7 @@ import { formatPickup } from "@/lib/ordering/pickup";
 import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
-import { PlacedOrderStatus } from "./OrderSuccessExperience";
+import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -139,6 +139,9 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       </main>
     );
   }
+
+  // The store cancelled it (#164): say so, with the cashier's reason, instead of a failed payment.
+  if (view === "cancelled") return <CancelledOrder order={order} />;
 
   // Ended without payment: nothing reached the kitchen. The cart is still here, so the guest can try again.
   if (view === "ended") {
