@@ -55,11 +55,17 @@ export function formatQuantity(milli: number, unit: IngredientUnit): string {
   return `${formatQuantityNumber(milli)} ${unit}`;
 }
 
+// BigInt() instead of literals: the TypeScript target is below ES2020.
+const ZERO = BigInt(0);
+const TWO = BigInt(2);
+const TEN = BigInt(10);
+const BASIS_POINTS = BigInt(10_000);
+
 /** numerator / denominator rounded half away from zero; denominator > 0. */
 function divideRounded(numerator: bigint, denominator: bigint): bigint {
-  const negative = numerator < 0n;
+  const negative = numerator < ZERO;
   const abs = negative ? -numerator : numerator;
-  const rounded = (2n * abs + denominator) / (2n * denominator);
+  const rounded = (TWO * abs + denominator) / (TWO * denominator);
   return negative ? -rounded : rounded;
 }
 
@@ -80,12 +86,12 @@ export function costOf(qtyMilli: number, packCost: number, packQtyMilli: number)
  */
 export function foodCostShare(foodCost: number | null, price: number): number | null {
   if (foodCost === null || price <= 0) return null;
-  return Number(divideRounded(BigInt(foodCost) * 10_000n, BigInt(price)));
+  return Number(divideRounded(BigInt(foodCost) * BASIS_POINTS, BigInt(price)));
 }
 
 /** "31,3%": basis points with one decimal. */
 export function formatShare(basisPoints: number): string {
-  const tenths = Number(divideRounded(BigInt(basisPoints), 10n));
+  const tenths = Number(divideRounded(BigInt(basisPoints), TEN));
   const sign = tenths < 0 ? "-" : "";
   const abs = Math.abs(tenths);
   return `${sign}${Math.trunc(abs / 10)},${abs % 10}%`;

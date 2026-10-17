@@ -2,6 +2,7 @@ import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
 import { readFormAnswers } from "@/lib/ordering/forms";
+import { returnOrderIngredients } from "@/server/costing/deduction";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { enqueueOrderPush } from "@/server/pos/jobs";
@@ -759,6 +760,7 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
     .where("voided_at", "is", null)
     .execute();
   await returnVoidedStock(ctx, order.id, [...rows], "sale_void");
+  await returnOrderIngredients(ctx.db, ctx.device.merchantId, order.id, [...rows], ctx.actor.membershipId);
   await repriceOrder(ctx.db, order.id);
 
   const remaining = await ctx.db
@@ -835,6 +837,7 @@ export async function cancelOrder(ctx: CounterContext, input: { orderId: string;
     .returning("id")
     .execute();
   await returnVoidedStock(ctx, order.id, open.map((row) => row.id), "sale_void");
+  await returnOrderIngredients(ctx.db, ctx.device.merchantId, order.id, open.map((row) => row.id), ctx.actor.membershipId);
   await ctx.db
     .updateTable("orders")
     .set({ cancelled_at: ctx.at, cancel_reason: input.reason, payment_status: order.table_session_id ? "on_bill" : "unpaid" })

@@ -1,5 +1,6 @@
 import { sql } from "kysely";
 import { commitOrderLoyalty } from "@/server/crm-bridge/holds";
+import { takeOrderIngredients } from "@/server/costing/deduction";
 import { keptAmount, takeOrderStock } from "@/server/payments/settlement";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
@@ -182,6 +183,8 @@ async function settle(ctx: CounterContext, target: { kind: "order" | "session"; 
     // Paid: a voucher or points held at checkout become final here, in the payment's transaction
     // (ADR-035). This includes a pay-first order whose online payment the counter ended.
     await commitOrderLoyalty(ctx.db, ctx.device.merchantId, order.id, ctx.at);
+    // Ingredients go when the order is paid, also for an order that took its dish stock when placed (ADR-051).
+    await takeOrderIngredients(ctx.db, ctx.device.merchantId, order.id);
     let status = order.status;
     if (status === "pending_payment") {
       // A guest meant to pay this online and did not (the payment ended past its time); paid here, it
