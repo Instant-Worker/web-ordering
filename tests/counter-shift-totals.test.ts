@@ -136,6 +136,30 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(afterB.cashSales - beforeB.cashSales).toBe(50_000);
   });
 
+  it("counts a guest's QR order paid across two shifts only in the shift of its first payment, so shift sales add up", async () => {
+    const earlier = await db
+      .insertInto("cashier_shifts")
+      .values({ store_id: STORE, opened_by: membershipId, closed_by: membershipId, opening_cash: 0, counted_cash: 40_000, expected_cash: 40_000, business_date: DAY, status: "closed", opened_at: new Date(NOON.getTime() - 7_200_000), closed_at: new Date(NOON.getTime() - 5_400_000) })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const cash = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
+    const beforeA = await data(call("GET", `shifts/${earlier.id}`));
+    const beforeB = await data(call("GET", `shifts/${shiftId}`));
+    const split = await guestOrder(STORE, 90_000);
+    // 40.000 taken in shift A before the handover, the other 50.000 in shift B.
+    await db
+      .insertInto("payments")
+      .values({ order_id: split, shift_id: earlier.id, merchant_payment_method_id: cash.id, amount: 40_000, status: "paid", idempotency_key: randomUUID(), paid_at: new Date(NOON.getTime() - 6_000_000) })
+      .execute();
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: split, method: "cash_at_counter", amount: 50_000 } }));
+    const afterA = await data(call("GET", `shifts/${earlier.id}`));
+    const afterB = await data(call("GET", `shifts/${shiftId}`));
+    expect([afterA.orderCount - beforeA.orderCount, afterA.salesTotal - beforeA.salesTotal, afterA.cashSales - beforeA.cashSales]).toEqual([1, 90_000, 40_000]);
+    expect([afterB.orderCount - beforeB.orderCount, afterB.salesTotal - beforeB.salesTotal, afterB.cashSales - beforeB.cashSales]).toEqual([0, 0, 50_000]);
+    // The invariant: the order's total is counted once across the shifts.
+    expect(afterA.salesTotal - beforeA.salesTotal + (afterB.salesTotal - beforeB.salesTotal)).toBe(90_000);
+  });
+
   it("lets two channel saves at once switch Tunai on without one failing", async () => {
     const channel = { channel: "takeaway" as const, isEnabled: true, paymentTiming: "pay_at_counter" as const, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null };
     // The race is timing-bound, so it runs a few rounds, each on a merchant without a cash row yet.
@@ -147,6 +171,9 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
       expect(saves.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
       const rows = await db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", merchant).where("payment_method_code", "=", "cash_at_counter").execute();
       expect(rows).toEqual([{ is_enabled: true }]);
+      // One switch-on, one audit row.
+      const audits = await db.selectFrom("settings_audit_log").select("id").where("merchant_id", "=", merchant).where("table_name", "=", "merchant_payment_methods").execute();
+      expect(audits).toHaveLength(1);
     }
   });
 
@@ -172,6 +199,13 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect((await cash()).is_enabled).toBe(true);
     // Once the till takes cash, a save without payment.config goes through and changes no method.
     await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter" });
+    // The owner turns Tunai off on Pembayaran; the store manager can still edit the channel's minimum order,
+    // because that save does not turn paying at the till on.
+    await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
+    await saveStoreChannel(db, { merchantId: MERCHANT, membershipId: manager }, secondStore, { ...channel, paymentTiming: "pay_at_counter", minOrderAmount: 30_000 });
+    expect((await db.selectFrom("store_channels").select("min_order_amount").where("store_id", "=", secondStore).where("channel", "=", "takeaway").executeTakeFirstOrThrow()).min_order_amount).toBe("30000");
+    expect((await cash()).is_enabled).toBe(false);
+    await db.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
     const methods = await data(call("GET", "payment-methods"));
     expect(methods.map((m: Loose) => m.name)).toContain("Tunai");
   });
