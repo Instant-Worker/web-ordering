@@ -5,6 +5,7 @@ import { MenuHeader } from "@/components/ordering/BrandHeader";
 import { ItemSheet } from "@/components/ordering/ItemSheet";
 import { DishRow } from "@/components/ordering/MenuExperience";
 import { OrderPreviewProvider, useOrder } from "@/components/ordering/OrderProvider";
+import { formatIdr } from "@/lib/ordering/cart";
 import { applyDishForm, guestItem, sameDishDraft, type DishDraft } from "@/lib/menu/dish-preview";
 import { defaultLocale, type Locale } from "@/lib/ordering/copy";
 import type { GuestLook } from "@/server/brand/guest-look";
@@ -125,6 +126,15 @@ export function dishNotes(draft: DishDraft): string[] {
   if (draft.price === null) notes.push("Harga belum terbaca. Isi angka rupiah, misalnya 25000 atau 25.000.");
   if (!guestItem(draft).available) notes.push("Ada grup wajib yang pilihannya kurang, jadi tamu melihat menu ini habis.");
   if (draft.isActive && !draft.photoUrl) notes.push("Tanpa foto, tamu melihat nama dan harga saja.");
+  for (const group of draft.groups) {
+    const other = group.options.filter((option) => option.storePriceMax !== undefined && option.isActive);
+    if (other.length > 0) {
+      const highest = Math.max(...other.map((option) => option.storePriceMax!));
+      notes.push(
+        `Di grup ${group.name}, harga ${other.map((option) => option.name).join(", ")} berbeda di cabang atau cara pesan tertentu (sampai +${formatIdr(highest)}). Pratinjau memakai harga dasar; harga per cabang ikut tersalin.`,
+      );
+    }
+  }
   return notes;
 }
 

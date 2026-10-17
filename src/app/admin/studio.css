@@ -6285,3 +6285,336 @@ fieldset.studio-dish-tags {
   min-width: 0;
   max-width: 100%;
 }
+
+
+/* ---------------------------------------------------------------- quick add a menu dish (#155) */
+
+.admin-badge.studio-badge-wrap {
+  white-space: normal;
+}
+
+.studio-quick-add {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.studio-quick-add > label {
+  margin-top: 10px;
+  font-weight: 600;
+}
+
+/* The photo comes first and is the largest target: on a phone it opens the camera. */
+.admin-form .studio-quick-photo {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px 16px 14px;
+  border: 2px dashed var(--studio-border-strong);
+  border-radius: var(--studio-radius);
+  background: var(--studio-sunken);
+  text-align: center;
+}
+
+.admin-form .studio-quick-photo[data-filled] {
+  border-style: solid;
+  border-color: var(--studio-border);
+  background: var(--studio-surface);
+}
+
+.studio-quick-photo legend {
+  justify-self: start;
+  font-weight: 600;
+}
+
+.studio-quick-photo img {
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+  border-radius: var(--studio-radius-sm);
+  animation: motion-fade-in var(--motion-base) var(--ease-enter) both;
+}
+
+.studio-quick-photo-icon {
+  color: var(--studio-muted);
+}
+
+.studio-quick-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.studio-quick-photo-actions .admin-button {
+  gap: 8px;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+/* The file inputs stay focusable; their labels are the buttons people see. */
+.studio-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.studio-file-input:focus-visible + label {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-quick-price {
+  display: flex;
+  align-items: center;
+  border: 1px solid #b9c0c9;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.studio-quick-price:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+}
+
+.studio-quick-price span {
+  padding-left: 12px;
+  color: var(--studio-muted);
+  font-weight: 600;
+}
+
+.admin-form .studio-quick-price input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-form .studio-quick-section {
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+}
+
+.studio-quick-section p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.studio-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.studio-chips label {
+  position: relative;
+}
+
+.studio-chips input {
+  position: absolute;
+  opacity: 0;
+}
+
+.studio-chips span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard);
+}
+
+.studio-chips input:checked + span {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+.studio-chips input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-quick-groups {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-form .studio-quick-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  cursor: pointer;
+  font-weight: 400;
+}
+
+.studio-quick-group:has(input:checked) {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+}
+
+.studio-quick-group input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 2px 0 0;
+  accent-color: var(--studio-primary);
+}
+
+.studio-quick-group span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.studio-quick-group small {
+  font-size: 0.84rem;
+}
+
+/* On a phone the save buttons stay under the thumb. */
+.studio-quick-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  margin: 12px -16px 0;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--studio-border);
+  background: var(--studio-surface);
+}
+
+.studio-quick-actions .admin-button {
+  min-height: 48px;
+}
+
+.studio-quick-preview {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.studio-quick-preview h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.studio-quick-preview p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+/* Quick add shows the guest's menu row alone: a card, not a whole phone. */
+.studio-guest-phone.studio-guest-card {
+  justify-self: stretch;
+  width: auto;
+  border-width: 1px;
+  border-color: var(--studio-border);
+  border-radius: var(--studio-radius);
+  box-shadow: var(--studio-shadow-sm);
+}
+
+.studio-guest-card .studio-guest-screen {
+  height: auto;
+  padding: 4px 14px;
+  overflow: visible;
+}
+
+.studio-quick-free {
+  padding: 8px 12px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-warning-soft);
+}
+
+.studio-quick-done {
+  display: grid;
+  gap: 10px;
+  max-width: 640px;
+  animation: motion-rise-in var(--motion-emphasis) var(--ease-enter) both;
+}
+
+.studio-quick-done h2,
+.studio-quick-done p {
+  margin: 0;
+}
+
+.studio-quick-pos {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
+
+.studio-quick-pos [data-state="retrying"],
+.studio-quick-pos [data-state="not_sent"] {
+  color: var(--studio-warning);
+}
+
+.studio-quick-done-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-quick-done-actions .admin-button {
+  width: 100%;
+  min-height: 48px;
+  justify-content: center;
+}
+
+.studio-category-add {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 8px;
+}
+
+@media (min-width: 720px) {
+  .studio-quick-actions {
+    position: static;
+    grid-auto-flow: column;
+    justify-content: start;
+    margin: 12px 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+}
+
+.studio-quick-actions p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
+.studio-gateway-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-gateway-form code,
+.studio-gateway-form input {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
