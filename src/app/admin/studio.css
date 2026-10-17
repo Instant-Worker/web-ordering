@@ -6306,6 +6306,7 @@ fieldset.studio-dish-tags {
 .studio-quick-actions p {
   margin: 0;
   font-size: 0.85rem;
+}
 
 /* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
 .studio-gateway-details > summary {
