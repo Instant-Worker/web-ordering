@@ -109,16 +109,18 @@ Four stacked PRs, each under about 1,000 lines. Migration `0047` and ADR-057 are
 
 Migration `0047` runs on start (ADR-031). It is additive, and the previous image ignores the new columns and tables. The index swap is done in a way that never leaves the table without a uniqueness guard: create the new indexes first, then drop the old one. No env var. No Coolify change. Manual step: managers set their PIN in Studio before cashiers rely on it (owner). Roll back by reverting the code PRs; the migration stays (forward only).
 
-## Open questions for the owner
+## Owner decisions (17 Oct 2026, PM through the lead)
 
-1. **Offline PIN.** A 4-6 digit PIN checked on the device means the device holds something that verifies it, and a stolen tablet could then be brute-forced offline. Options:
-   - (a) Online only: offline, a cashier without the permission cannot void, cancel or discount until the connection is back, and Counter says so.
-   - (b) Per-device offline approval codes issued while online (single use, limited number).
-   - (c) The PIN hash on the device with a slow KDF, accepted as a known risk.
+1. **Online-only PIN**, with three conditions:
+   - Removing an item not yet sent to the kitchen, on an unpaid order, needs no PIN and works offline. The cashier needs only `order.create`, as when editing the order.
+   - Staff who hold the permission and are signed in on Counter act in their own name, offline too; the action is logged and synced.
+   - Offline, when a PIN would be needed, Counter says what the cashier can do: "Internet putus. Batal setelah dapur perlu manajer login di tablet ini, atau tunggu online."
 
-   Proposal: (a) in this stack, (b) as a follow-up.
-2. **Who sets a PIN.** Proposal: each staff member sets their own in Studio (signed in), and the owner can clear anyone's. Not on Counter, so a shared tablet cannot be used to set someone's PIN.
-3. **Void after the POS push.** ESB already has the order (ADR-007). Proposal: the refund is recorded in Servana, and the order is flagged "ubah di POS" for the store, because no ESB void endpoint is documented (assumption).
+   Single-use offline codes are P1.
+2. **Each staff member sets their own PIN in Studio**, and the owner can clear it. The store onboarding checklist gets an "Atur PIN manajer" step (#159's card; added here after #159 is on main). When no manager of the store has a PIN, Counter says "Belum ada PIN manajer. Minta owner mengatur di Studio" at the moment the PIN is needed.
+3. **"Ubah di POS".** A void or cancel after the order was pushed to ESB adds a row to a list in Studio where a manager ticks "sudah diubah". Servana's reports still record the cancellation and the refund. The missing ESB void endpoint is recorded as an assumption in `docs/DECISIONS.md`.
+
+These add to unit 1: the `pos_followups` table in `0047`. They add to unit 3: writing the row. And they add to unit 4: the Studio list, the offline and no-PIN messages, and the onboarding step.
 
 ## Plan review
 
