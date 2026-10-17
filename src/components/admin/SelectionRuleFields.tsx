@@ -111,7 +111,7 @@ export function SelectionRuleFields({
         </div>
       )}
       <p className="studio-rule-preview" aria-live="polite">
-        Di menu tamu: <strong>{describeRange(range.min, range.max)}</strong>
+        Yang tamu lihat: <strong>{describeRange(range.min, range.max)}</strong>
       </p>
       <input type="hidden" name="minSelect" value={range.min} />
       <input type="hidden" name="maxSelect" value={range.max} />
