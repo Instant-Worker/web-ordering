@@ -30,8 +30,6 @@ export interface StoredProfile extends Omit<BusinessProfile, "firstStoreName"> {
   /** "table" above 5 stores, as the design asks; the owner can switch any time. */
   menuView: "table" | "cards";
   answeredAt: string;
-  /** Set when the owner hides the "Siap terima pesanan" card before every step is done. */
-  cardHiddenAt?: string;
 }
 
 export class ProfileError extends Error {}
@@ -74,7 +72,6 @@ function readStored(extra: unknown): StoredProfile | null {
     guestChannels,
     menuView: r.menuView === "table" ? "table" : "cards",
     answeredAt: r.answeredAt,
-    ...(typeof r.cardHiddenAt === "string" ? { cardHiddenAt: r.cardHiddenAt } : {}),
   };
 }
 
@@ -133,7 +130,6 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
       guestChannels: profile.guestChannels,
       menuView: menuViewFor(profile.storeBand),
       answeredAt: previous?.answeredAt ?? now.toISOString(),
-      ...(previous?.cardHiddenAt ? { cardHiddenAt: previous.cardHiddenAt } : {}),
     };
     await writeOnboarding(trx, actor.merchantId, stored);
 
@@ -155,11 +151,22 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
   });
 }
 
-/** Hides the "Siap terima pesanan" card for good. */
-export async function hideSetupCard(db: Kysely<DB>, merchantId: string, now = new Date()): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    const current = await getBusinessProfile(trx, merchantId);
-    if (!current || current.cardHiddenAt) return;
-    await writeOnboarding(trx, merchantId, { ...current, cardHiddenAt: now.toISOString() });
-  });
+/**
+ * Hides the "Siap terima pesanan" card for good. Kept apart from the answers, so a merchant that signed
+ * up before "Ceritakan usaha" existed can hide it too. The first time wins.
+ */
+export async function hideSetupCard(db: Db, merchantId: string, now = new Date()): Promise<void> {
+  await db
+    .updateTable("merchant_settings")
+    .set({ extra: sql`coalesce(extra, '{}'::jsonb) || jsonb_build_object('setupCardHiddenAt', ${now.toISOString()}::text)` })
+    .where("merchant_id", "=", merchantId)
+    .where(sql<boolean>`NOT (coalesce(extra, '{}'::jsonb) ? 'setupCardHiddenAt')`)
+    .execute();
+}
+
+/** When the owner hid the card, or null while it shows. */
+export async function setupCardHiddenAt(db: Db, merchantId: string): Promise<string | null> {
+  const row = await db.selectFrom("merchant_settings").select("extra").where("merchant_id", "=", merchantId).executeTakeFirst();
+  const value = typeof row?.extra === "object" && row.extra !== null ? (row.extra as { setupCardHiddenAt?: unknown }).setupCardHiddenAt : undefined;
+  return typeof value === "string" ? value : null;
 }
