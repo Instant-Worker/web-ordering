@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Wheat } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { BranchPriceForm } from "@/components/admin/BranchPriceForm";
 import { IngredientFields } from "@/components/admin/IngredientFields";
 import { StockEntryForm } from "@/components/admin/StockEntryForm";
 import { formatQuantity, formatQuantityNumber } from "@/lib/costing/quantity";
@@ -12,7 +13,7 @@ import { getDb } from "@/server/db/client";
 import { MOVEMENT_LABELS, STOCK_OUT_REASONS } from "@/server/menu/stock";
 import { listStores } from "@/server/stores/config";
 import { StockTabs } from "../StockTabs";
-import { archiveIngredientAction, createIngredientAction, recordIngredientStockAction, updateIngredientAction } from "./actions";
+import { archiveIngredientAction, createIngredientAction, recordIngredientStockAction, setStorePriceAction, updateIngredientAction } from "./actions";
 
 export const metadata = { title: "Bahan & resep · Servana Studio" };
 
@@ -22,7 +23,6 @@ const STATE: Record<IngredientRow["state"], { label: string; tone: string }> = {
   out: { label: "Habis", tone: "danger" },
   negative: { label: "Minus, perlu hitung ulang", tone: "danger" },
 };
-
 
 export default async function IngredientsPage({
   params,
@@ -51,7 +51,7 @@ export default async function IngredientsPage({
           dipakai untuk menghitung food cost. Resep diisi di halaman tiap item menu.
         </p>
       </header>
-      <StockTabs slug={slug} current="ingredients" store={store?.id} />
+      <StockTabs slug={slug} current="ingredients" store={store} storeMissing={Boolean(query.store) && store?.id !== query.store} />
     </>
   );
   if (!store) {
@@ -118,7 +118,7 @@ export default async function IngredientsPage({
                         {row.priceStale && <span className="admin-visually-hidden">, sudah lebih dari 30 hari</span>}
                       </span>
                       {" · "}
-                      {row.usedIn === 0 ? "belum dipakai resep" : `dipakai ${row.usedIn} resep`}
+                      {row.usedIn === 0 ? "belum dipakai resep" : `dipakai resep ${row.usedIn} item menu`}
                     </p>
                   </div>
                   <p className="studio-stock-qty">
@@ -134,10 +134,25 @@ export default async function IngredientsPage({
                   itemName={row.name}
                   onHand={formatQuantity(row.onHandMilli, row.unit)}
                   unit={row.unit}
+                  price={row.price}
                   reasons={STOCK_OUT_REASONS}
                 />
                 <details className="admin-details">
-                  <summary>Ubah bahan</summary>
+                  <summary>Harga beli di {store.name}</summary>
+                  <BranchPriceForm
+                    action={setStorePriceAction.bind(null, slug, store.id, row.id)}
+                    idPrefix={`branch-price-${row.id}`}
+                    storeName={store.name}
+                    unit={row.unit}
+                    current={row.price}
+                    hasStorePrice={row.price.source === "store"}
+                  />
+                </details>
+                <details className="admin-details">
+                  <summary>Ubah bahan (semua cabang)</summary>
+                  <p className="admin-muted studio-stock-hint">
+                    Nama, satuan, dan harga merchant berlaku di semua cabang. Cabang yang punya harga beli sendiri tetap memakai harga itu.
+                  </p>
                   <ActionForm action={updateIngredientAction.bind(null, slug, row.id)} className="admin-form admin-form-grid">
                     <IngredientFields idPrefix={`ingredient-${row.id}`} value={row} />
                     <div className="admin-span">
@@ -146,7 +161,11 @@ export default async function IngredientsPage({
                   </ActionForm>
                   <ActionForm
                     action={archiveIngredientAction.bind(null, slug, row.id)}
-                    confirm={`Hapus ${row.name}? Bahan ini keluar dari ${row.usedIn} resep. Riwayat stoknya tetap tersimpan.`}
+                    confirm={
+                      row.usedIn === 0
+                        ? `Hapus ${row.name}? Bahan ini belum dipakai resep item menu mana pun. Riwayat stoknya tetap tersimpan.`
+                        : `Hapus ${row.name}? Bahan ini dikeluarkan dari resep ${row.usedIn} item menu, jadi food cost item itu ikut berubah. Riwayat stoknya tetap tersimpan.`
+                    }
                   >
                     <SubmitButton variant="danger">Hapus bahan</SubmitButton>
                   </ActionForm>

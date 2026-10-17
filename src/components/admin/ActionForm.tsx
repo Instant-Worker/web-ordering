@@ -66,7 +66,7 @@ export function ActionForm({
       </PendingContext.Provider>
       {/* An error about one field shows on that field; this line still announces it. */}
       <p id={messageId} className={state.error ? (state.field ? "admin-error admin-visually-hidden" : "admin-error") : "admin-saved"} role="status" aria-live="polite">
-        {state.error ?? (announceSaved && state.saved ? "Tersimpan." : "")}
+        {state.error ?? (announceSaved && state.saved ? (state.notice ?? "Tersimpan.") : "")}
       </p>
     </form>
   );
