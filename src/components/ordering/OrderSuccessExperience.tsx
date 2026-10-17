@@ -1,11 +1,12 @@
 "use client";
 
-import { CalendarClock, CheckCircle2, ChevronRight, ReceiptText } from "lucide-react";
+import { CalendarClock, CheckCircle2, ChevronRight, ReceiptText, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import { localizeOrderItems } from "@/lib/ordering/menu-locale";
+import { guestStatusView } from "@/lib/ordering/status-view";
 import { formatPickup } from "@/lib/ordering/pickup";
 import type { PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
@@ -39,6 +40,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
     return () => window.clearInterval(timer);
   }, [order.id, order.status, tenant.slug]);
 
+  // Cancelled by the store while the guest watched: the same screen as after a reload (#164).
+  if (guestStatusView(order) === "cancelled") return <CancelledOrder order={order} />;
   const onBill = order.paymentStatus === "on_bill";
   return (
     <main className="success-screen">
@@ -113,6 +116,23 @@ export function OrderSuccessExperience() {
       <button className="primary-button" type="button" onClick={() => { clearDemoOrder(); router.push(`/order/${tenant.slug}/menu`); }}>
         {copy.newOrder} <ChevronRight size={19} aria-hidden="true" />
       </button>
+    </main>
+  );
+}
+
+/** A cancelled order on the guest's screen: its number, that the store cancelled it, and why. */
+export function CancelledOrder({ order }: { order: PlacedOrder }) {
+  const { tenant, copy } = useOrder();
+  const router = useMotionRouter();
+  const reason = order.cancellation?.reason;
+  return (
+    <main className="success-screen success-screen--empty">
+      <XCircle size={36} aria-hidden="true" />
+      <h1>{copy.cancelledTitle}</h1>
+      <p className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</p>
+      <p>{copy.cancelledBody}</p>
+      {reason ? <p className="success-screen__lead">{copy.cancelledReason(reason)}</p> : null}
+      <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>{copy.browseMenu}</button>
     </main>
   );
 }
