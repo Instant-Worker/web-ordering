@@ -10,6 +10,7 @@ vi.mock("server-only", () => ({}));
 
 const { returnOrderIngredients, takeOrderIngredients } = await import("@/server/costing/deduction");
 const { dishFoodCosts, foodCostItems, foodCostSummary } = await import("@/server/costing/report");
+const { costOf } = await import("@/lib/costing/quantity");
 
 /*
  * Ingredient stock and food cost against PostgreSQL (ADR-051): an order takes its recipes' ingredients
@@ -304,5 +305,69 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
       (await movementsOf(orderId)).filter((m) => m.ingredient_id === coffee).map((m) => m.value);
     expect(await beansValue(atKemang.id)).toEqual(["-5400"]);
     expect(await beansValue(atTebet.id)).toEqual(["-4500"]);
+  });
+  it("keeps a sale that went to the kitchen when its item is voided or cancelled, and gives back one that did not", async () => {
+    const sent = await order({ shot: true });
+    await takeOrderIngredients(db, MERCHANT, sent.id);
+    // The latte went to the kitchen; its extra shot rides on it.
+    await db.updateTable("order_items").set({ kitchen_printed_at: new Date() }).where("id", "=", sent.items[0]).execute();
+    const before = await onHand(TEBET, coffee);
+    await returnOrderIngredients(db, MERCHANT, sent.id, sent.items);
+    const back = (await movementsOf(sent.id)).filter((m) => m.type === "sale_void");
+    // Only the croissant's item was not sent, and it has no recipe: nothing comes back, the food was made.
+    expect(back).toEqual([]);
+    expect(await onHand(TEBET, coffee)).toBe(before);
+
+    const waiting = await order();
+    await takeOrderIngredients(db, MERCHANT, waiting.id);
+    await returnOrderIngredients(db, MERCHANT, waiting.id, waiting.items);
+    expect((await movementsOf(waiting.id)).filter((m) => m.type === "sale_void").map((m) => m.value).sort()).toEqual(["3780", "4500"]);
+  });
+
+  it("takes nothing for a scheduled order until its kitchen release is claimed", async () => {
+    const later = await order();
+    await db
+      .updateTable("orders")
+      .set({ scheduled_at: new Date("2026-10-07T02:00:00Z"), kitchen_release_at: new Date("2000-01-01T00:00:00Z") })
+      .where("id", "=", later.id)
+      .execute();
+    // Even a release time already past waits for the release worker's claim.
+    await takeOrderIngredients(db, MERCHANT, later.id);
+    expect(await movementsOf(later.id)).toEqual([]);
+    await db.updateTable("orders").set({ kitchen_released_at: new Date() }).where("id", "=", later.id).execute();
+    await takeOrderIngredients(db, MERCHANT, later.id);
+    expect((await movementsOf(later.id)).map((m) => m.type)).toEqual(["sale", "sale"]);
+  });
+
+  it("rounds a movement's value in SQL exactly as costOf does in TypeScript, halves included", async () => {
+    const odd = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Uji pembulatan", base_price: 1_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    const cases = [
+      { packCost: 3, packQty: 2_000, qty: 1_000 }, // Rp1,5
+      { packCost: 9, packQty: 2_000, qty: 1_000 }, // Rp4,5
+      { packCost: 1, packQty: 3_000, qty: 1_000 }, // Rp0,33
+      { packCost: 250_000, packQty: 1_000_000, qty: 18_002 }, // Rp4.500,5
+      { packCost: 21_000, packQty: 1_000_000, qty: 7 }, // Rp0,147
+    ];
+    const ids: string[] = [];
+    for (const [i, c] of cases.entries()) {
+      const id = (
+        await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: `Uji ${i}`, unit: "g", pack_cost: c.packCost, pack_qty_milli: c.packQty }).returning("id").executeTakeFirstOrThrow()
+      ).id;
+      ids.push(id);
+      await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: odd, ingredient_id: id, qty_milli: c.qty }).execute();
+    }
+    for (const qty of [1, 3]) {
+      const row = await db
+        .insertInto("orders")
+        .values({ merchant_id: MERCHANT, store_id: TEBET, channel: "takeaway", order_no: `T-${++orderNo}`, business_date: DAY, rounding_mode: "none", status: "placed", payment_status: "paid" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db.insertInto("order_items").values({ order_id: row.id, dish_id: odd, name_snapshot: "Uji", unit_price: 1_000, qty, line_total: 1_000 * qty }).execute();
+      await takeOrderIngredients(db, MERCHANT, row.id);
+      const moves = await movementsOf(row.id);
+      for (const [i, c] of cases.entries()) {
+        expect(moves.find((m) => m.ingredient_id === ids[i])?.value).toBe(String(-costOf(c.qty * qty, c.packCost, c.packQty)));
+      }
+    }
   });
 });

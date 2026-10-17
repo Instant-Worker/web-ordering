@@ -122,7 +122,11 @@ function rootsQuery(scope: ReportScope, filter: ReportFilter): RawBuilder<unknow
 export interface FoodCostSummary {
   total: { foodCost: number; costedItems: number; uncostedItems: number };
   stores: { storeId: string; name: string; foodCost: number; costedItems: number; uncostedItems: number }[];
-  /** Top-level dishes sold; `amount` is the sales report's amount, `foodCost` only of the costed ones. */
+  /**
+   * Top-level dishes sold; `amount` is the sales report's amount, `foodCost` only of the costed ones.
+   * Both are per top-level dish, with its customizations inside: a dish also sold as another dish's
+   * add-on counts there under that dish, not here, exactly as in the sales report's per-dish rows.
+   */
   dishes: { dishId: string; name: string; qty: number; amount: number; foodCost: number; uncostedQty: number }[];
 }
 

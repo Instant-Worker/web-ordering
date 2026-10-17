@@ -640,11 +640,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
 
     // Voiding again is a no-op; voiding a customization row is refused.
     expect(data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).order.grandTotal).toBe(57_800);
-    // The pasta came back once, at the value it went out at, however often the void is sent.
-    expect(await pastaMoves(round1)).toEqual([
-      { type: "sale", qty_milli: "-120000", value: "-3600" },
-      { type: "sale_void", qty_milli: "120000", value: "3600" },
-    ]);
+    // The kitchen already had the pasta (its ticket printed at placement), so it was cooked: the sale
+    // stands and nothing comes back, however often the void is sent (ADR-051; waste is P14).
+    const sent = await db.selectFrom("order_items").select("kitchen_printed_at").where("id", "=", fettucini.id).executeTakeFirstOrThrow();
+    expect(sent.kitchen_printed_at).not.toBeNull();
+    expect(await pastaMoves(round1)).toEqual([{ type: "sale", qty_milli: "-120000", value: "-3600" }]);
   });
 
   it("moves the table, adds a second round and prints the bill", async () => {
@@ -999,6 +999,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     await db.insertInto("store_dish_prices").values({ store_id: STORE, dish_id: dish["Chicken Mentai"], channel: "takeaway", price: 32_000 })
       .onConflict((oc) => oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ price: 32_000 })).execute();
 
+    // Chicken Mentai has a recipe, so the replayed sale is seen taking its ingredients (ADR-051).
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: dish["Chicken Mentai"], ingredient_id: pasta, qty_milli: 50_000 }).execute();
     const offlineOrder = randomUUID();
     const itemId = randomUUID();
     const rinaCmd = (type: string, time: string, payload: unknown) => ({
@@ -1064,6 +1066,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const again = data(await call("POST", "sync/push", { now: at("14:05:00"), body: { commands: commands.slice(0, 4) } }));
     expect(again.results.map((r: { status: string }) => r.status)).toEqual(["replayed", "replayed", "replayed", "replayed"]);
     expect(await db.selectFrom("payments").select("id").where("order_id", "=", offlineOrder).execute()).toHaveLength(1);
+    // The offline sale took its ingredients when it was replayed, once (50 g at Rp30 per g).
+    expect(await pastaMoves(offlineOrder)).toEqual([{ type: "sale", qty_milli: "-50000", value: "-1500" }]);
 
     const rejects = data(await call("GET", "sync/rejects"));
     expect(rejects).toHaveLength(4);
@@ -1478,6 +1482,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     it("puts stock back when an order is cancelled, and removes a discount", async () => {
       const onHand = async () => data(await as("GET", "stock")).find((s: { name: string }) => s.name === "Almond Croissant").qtyOnHand;
       const before = await onHand();
+      // A recipe line, so the cancel is seen giving back what the unsent order took (ADR-051).
+      await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: dish["Almond Croissant"], ingredient_id: pasta, qty_milli: 10_000 }).execute();
       const id = randomUUID();
       data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Almond Croissant", 2)], printKitchen: false } }));
       expect(await onHand()).toBe(before - 2);
@@ -1492,6 +1498,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(cancelled.items.every((i: { voided: boolean; kitchenStatus: string }) => i.voided && i.kitchenStatus === "cancelled")).toBe(true);
       expect(await onHand()).toBe(before);
       expect(data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi" } })).status).toBe("cancelled");
+      // Never sent to the kitchen, so its ingredients came back, once.
+      expect(await pastaMoves(id)).toEqual([
+        { type: "sale", qty_milli: "-20000", value: "-600" },
+        { type: "sale_void", qty_milli: "20000", value: "600" },
+      ]);
     });
 
     it("replays an offline table: open, order, void, pay and close", async () => {
