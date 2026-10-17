@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
 import { edcTerminalLabel } from "@/lib/printing/layout";
 import { useCounter } from "./CounterProvider";
+import { DayCloseButton } from "./DayClose";
 import { OpenShiftScreen } from "./Gates";
 import { parseRupiah, rupiah, timeOf } from "./format";
 
@@ -61,6 +62,7 @@ export function ShiftScreen() {
           </div>
         </dl>
         <MethodTable shift={shift} counted={counted} />
+        <DayCloseButton />
       </section>
       {canManage ? (
         <div className="c-stack">

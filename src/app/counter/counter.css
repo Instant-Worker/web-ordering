@@ -2303,3 +2303,9 @@ select.c-input {
     padding-left: 12px;
   }
 }
+
+.c-gate-help {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--c-ink-2);
+}

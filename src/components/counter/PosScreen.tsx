@@ -183,7 +183,7 @@ export function PosScreen() {
     const order = await placeOrder();
     setBusy(false);
     if (!order) return;
-    notify("success", onTable ? `Pesanan masuk ke bill meja ${table?.code}.` : `Pesanan ${order.queueNumber ?? order.orderNo} disimpan, belum dibayar.`);
+    notify("success", onTable ? `Pesanan masuk ke bill meja ${table?.code}.` : `Pesanan ${order.orderNo} disimpan, belum dibayar.`);
     clearCart();
     void refresh().catch(() => undefined);
   }
