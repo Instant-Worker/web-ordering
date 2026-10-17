@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AlertTriangle, ChefHat, Gauge, Plus, Printer, Monitor, Receipt, Tag, Tablet } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { CopyText } from "@/components/admin/CopyText";
 import { PrinterForm } from "@/components/admin/PrinterForm";
 import { printsKitchen } from "@/lib/printing/roles";
 import { DRIVER_CONNECTIONS, PRINTER_DRIVERS, type PrinterDriver } from "@/lib/printing/bridge";
@@ -138,18 +140,28 @@ function deviceState(device: StoreDevice, now: Date): { label: string; tone?: st
   return { label: "Offline", tone: "warning" };
 }
 
+/** Servana Counter runs at /counter on this same server; the tablet opens it in its browser or the Android app. */
+async function counterAddress(): Promise<string> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+  return `${proto}://${host}/counter`;
+}
+
 function DeviceCard({
   slug,
   device,
   now,
   timeZone,
   canManage,
+  counterUrl,
 }: {
   slug: string;
   device: StoreDevice;
   now: Date;
   timeZone: string;
   canManage: boolean;
+  counterUrl: string;
 }) {
   const state = deviceState(device, now);
   const channels = device.allowedChannels ?? DEVICE_CHANNELS;
@@ -176,13 +188,19 @@ function DeviceCard({
         canManage &&
         (device.pairingCode ? (
           <div className="studio-device-code">
-            <p>Buka Servana Counter di perangkat ini, lalu masukkan kode:</p>
-            <output aria-label={`Kode pemasangan ${device.name}`}>{device.pairingCode}</output>
-            {device.pairingExpiresAt && <small>Berlaku sampai {clock(device.pairingExpiresAt, timeZone)}.</small>}
+            <p>1. Di tablet kasir, buka aplikasi Servana Counter, atau buka alamat ini di browser tablet:</p>
+            <CopyText value={counterUrl} label="Alamat Servana Counter" />
+            <p>2. Masukkan kode pasang ini:</p>
+            <output aria-label={`Kode pasang ${device.name}`}>{device.pairingCode}</output>
+            {device.pairingExpiresAt && <small>Berlaku sekali, sampai {clock(device.pairingExpiresAt, timeZone)}.</small>}
+            <p>
+              3. Kasir lalu masuk dengan email dan password akunnya sendiri, supaya penjualan tercatat atas namanya. Belum punya akun?{" "}
+              <Link href={`/admin/m/${slug}/staff`}>Undang kasir di Staf</Link> dengan peran Kasir, lalu kirim link undangannya.
+            </p>
           </div>
         ) : (
           <p className="studio-notice" data-tone="warning">
-            Kode pemasangan sudah kedaluwarsa. Buat kode baru untuk memasang perangkat ini.
+            Kode pasang sudah kedaluwarsa. Buat kode baru untuk memasang perangkat ini.
           </p>
         ))}
 
@@ -331,13 +349,14 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
   const canWrite = hasPermission(access, "store.write");
   const canManage = hasPermission(access, "device.manage");
   const now = new Date();
-  const [devices, printers, jobs, choices, stats] = await Promise.all([
+  const [devices, printers, jobs, choices, stats, counterUrl] = await Promise.all([
     listStoreDevices(db, access.merchantId, access.membershipId, storeId, now, { withPairingCodes: canManage }),
     listStorePrinters(db, access.merchantId, access.membershipId, storeId),
     listOpenPrintJobs(db, access.merchantId, access.membershipId, storeId),
     listRouteChoices(db, access.merchantId),
     // getStore above already checked that the store is this merchant's and visible to this account.
     printStats(db, storeId, new Date(now.getTime() - STATS_DAYS * 24 * 60 * 60 * 1000), now),
+    counterAddress(),
   ]);
   const drivers = PRINTER_DRIVERS.map((driver) => ({
     value: driver,
@@ -419,7 +438,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
         ) : (
           <ul className="studio-device-list">
             {devices.map((device) => (
-              <DeviceCard key={device.id} slug={slug} device={device} now={now} timeZone={store.timezone} canManage={canManage} />
+              <DeviceCard key={device.id} slug={slug} device={device} now={now} timeZone={store.timezone} canManage={canManage} counterUrl={counterUrl} />
             ))}
           </ul>
         )}
@@ -443,10 +462,10 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
                 <label>
                   Kode
                   <input name="code" maxLength={20} required placeholder="KASIR-1" autoCapitalize="characters" spellCheck={false} />
-                  <small>Huruf, angka atau tanda minus. Tampil di laporan.</small>
+                  <small>Nama singkat perangkat ini di laporan, misalnya KASIR-1. Huruf, angka atau tanda minus.</small>
                 </label>
                 <div className="studio-form-actions">
-                  <SubmitButton>Buat kode pemasangan</SubmitButton>
+                  <SubmitButton>Buat kode pasang</SubmitButton>
                 </div>
               </ActionForm>
             </div>
