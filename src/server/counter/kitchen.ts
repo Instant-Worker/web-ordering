@@ -15,7 +15,9 @@ const FOLLOWS_ITEMS = ["placed", "sent_to_pos", "preparing", "ready"];
 export type KitchenStatus = "preparing" | "ready" | "served";
 
 export async function updateKitchenStatus(ctx: CounterContext, input: { itemIds: string[]; status: KitchenStatus }) {
-  requirePermission(ctx.actor, "order.kitchen");
+  // The kitchen moves items, and so does the cashier of a small store who cooks and hands orders over
+  // from the order board: taking payments (`payment.take`) is enough for that (ADR-014, #157).
+  if (!ctx.actor.permissions.has("payment.take")) requirePermission(ctx.actor, "order.kitchen");
   const items = await ctx.db
     .selectFrom("order_items as oi")
     .innerJoin("orders as o", "o.id", "oi.order_id")

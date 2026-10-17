@@ -138,9 +138,9 @@ test("Order: a guest orders takeaway with a phone number, and Counter gets it", 
   await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(TOTAL));
   await guest.getByLabel("Nama untuk dipanggil").fill(GUEST.name);
-  await guest.getByLabel("Nomor HP untuk poin").fill(GUEST.phone);
+  await guest.getByLabel(/^Nomor HP/).fill(GUEST.phone);
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
-  await expect(guest).toHaveURL(new RegExp(`/order/${slug}/success$`));
+  await expect(guest).toHaveURL(new RegExp(`/order/${slug}/status/[0-9a-f-]{36}$`));
   const number = guest.getByRole("heading", { name: /^Nomor pesanan / });
   orderNo = (await number.getAttribute("aria-label"))!.replace("Nomor pesanan ", "");
 

@@ -81,6 +81,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     printedAfterMin?: number;
     voidAfterMin?: number;
     voidedBy?: string;
+    qty?: number;
   }
 
   async function order(
@@ -93,7 +94,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
   ) {
     orderSeq += 1;
     const base = new Date((shiftRow?.opened_at ?? new Date(`${date}T10:00:00+07:00`)).getTime() + (opts.minute ?? 30) * 60_000);
-    const subtotal = items.filter((i) => i.voidAfterMin === undefined).reduce((sum, i) => sum + i.dish.price, 0);
+    const subtotal = items.filter((i) => i.voidAfterMin === undefined).reduce((sum, i) => sum + i.dish.price * (i.qty ?? 1), 0);
     const row = await db
       .insertInto("orders")
       .values({
@@ -124,8 +125,8 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
           dish_id: item.dish.id,
           name_snapshot: item.dish.name,
           unit_price: item.dish.price,
-          qty: 1,
-          line_total: item.dish.price,
+          qty: item.qty ?? 1,
+          line_total: item.dish.price * (item.qty ?? 1),
           kitchen_printed_at: item.printedAfterMin === undefined ? null : new Date(base.getTime() + item.printedAfterMin * 60_000),
           voided_at: item.voidAfterMin === undefined ? null : new Date(base.getTime() + item.voidAfterMin * 60_000),
           voided_by: item.voidAfterMin === undefined ? null : (item.voidedBy ?? cashier),
@@ -395,6 +396,22 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
     const agus = await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow();
     expect(agus.rules_version).toBeGreaterThan(0);
+  });
+
+  it("counts voided portions, so one line of 8× Nasi Goreng after the kitchen ticket is judged (#191)", async () => {
+    // QA's case: one line of 8 × Rp22.000 voided after its ticket printed, at a store without history.
+    const nasi = { id: (await db.insertInto("dishes").values({ merchant_id: b.merchant, name: "Nasi Goreng", base_price: 22_000 }).returning("id").executeTakeFirstOrThrow()).id, name: "Nasi Goreng", price: 22_000 };
+    const s = await shift(b.store, b.device, b.cashier, "2026-10-16", 8, { diff: -30_000 });
+    await order(b.store, s, "2026-10-16", b.cashier, [{ dish: nasi, qty: 10, printedAfterMin: 1 }], { merchant: b.merchant, minute: 20 });
+    await order(b.store, s, "2026-10-16", b.cashier, [{ dish: nasi, qty: 8, printedAfterMin: 1, voidAfterMin: 15 }], { merchant: b.merchant, minute: 60 });
+    expect(await scoreShifts(db, b.merchant, [s.id])).toBe(1);
+    const row = await db.selectFrom("shift_anomalies").select(["metrics", "reasons", "flagged", "rules_version"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
+    expect(row.metrics).toMatchObject({ voidAfterPrintCount: 8, voidAfterPrintValue: 176_000 });
+    expect(row.flagged).toBe(true);
+    const reasons = row.reasons as { signal: string; text: string }[];
+    expect(reasons.map((r) => r.signal)).toEqual(["void_after_print"]);
+    expect(reasons[0].text).toMatch(/^8 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp176\.000, /);
+    expect(row.rules_version).toBe(2);
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {

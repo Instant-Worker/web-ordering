@@ -144,6 +144,25 @@ describe("parseEnvelope", () => {
     expect(parseEnvelope(message).errors).toContain("missing required field: turn");
   });
 
+  it("accepts need: decision, the documented escalation to the owner", () => {
+    const message = [
+      "<!-- agent-channel",
+      "from: hermes",
+      "to: jamal",
+      "kind: decision",
+      "ref: #176",
+      "thread: topic/pr-flow",
+      "turn: jamal",
+      "need: decision",
+      "-->",
+    ].join("\n");
+
+    const { fields, errors } = parseEnvelope(message);
+
+    expect(errors).toEqual([]);
+    expect(fields.need).toBe("decision");
+  });
+
   it("parses the envelope documented in ENVELOPE.md, field for field", () => {
     const doc = readFileSync(join(ROOT, "docs", "channel", "ENVELOPE.md"), "utf8");
     const block = doc.split("```markdown")[1] ?? "";
