@@ -500,7 +500,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       const tableQuote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, { channel: "dine_in", items: [plainItem("Ice Americano")] }, NOON);
       const atTable = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "dine_in", items: [plainItem("Ice Americano")], expectedGrandTotal: tableQuote.grandTotal });
       expect((await placeGuestOrder(db, "nostro-cafe", TABLE_1, atTable, NOON)).created).toBe(true);
-      await setChannel("dine_in", { payment_timing: dineIn.payment_timing });
+      await setChannel("dine_in", { payment_timing: dineIn.payment_timing ?? undefined });
     } finally {
       await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", STORE).execute();
       await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false }).where("merchant_id", "=", MERCHANT).execute();
@@ -682,7 +682,6 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       const items = [plainItem("Ice Americano")];
       const cart = { channel: "dine_in" as const, items };
       const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
-      const dineIn = await db.selectFrom("store_channels").select("payment_timing").where("store_id", "=", STORE).where("channel", "=", "dine_in").executeTakeFirstOrThrow();
       await setChannel("dine_in", { payment_timing: "pay_at_counter" });
       await db.updateTable("store_channels").set({ form_template_id: templateId }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
       try {
