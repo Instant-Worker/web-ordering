@@ -153,6 +153,12 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   const jobsOf = (orderId: string) => db.selectFrom("integration_jobs").selectAll().where("entity_id", "=", orderId).execute();
   const stockOnHand = async () =>
     Number((await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", kopi).executeTakeFirstOrThrow()).qty_on_hand);
+  // Kopi's recipe takes 18 g of beans (ADR-051); the store's beans on hand, in thousandths of a gram.
+  let beans = "";
+  const beansOnHand = async () =>
+    Number(
+      (await db.selectFrom("ingredient_stock").select("qty_on_hand_milli").where("store_id", "=", STORE).where("ingredient_id", "=", beans).executeTakeFirst())?.qty_on_hand_milli ?? 0,
+    );
 
   /** A cashier with an open shift on a paired Counter device, made once; `counter(trx, now)` is a command's context. */
   let cashier: { userId: string; membershipId: string; deviceId: string } | null = null;
@@ -227,6 +233,8 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     kopi = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Susu Gula Aren", base_price: 20_000, track_stock: true }).returning("id").executeTakeFirstOrThrow()).id;
     await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: kopi, sort_order: 0 }).execute();
     await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: kopi, type: "stock_in", qty: "50" }).execute();
+    beans = (await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Biji kopi", unit: "g", pack_cost: 250_000, pack_qty_milli: 1_000_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: kopi, ingredient_id: beans, qty_milli: 18_000 }).execute();
     await db.insertInto("charge_rules").values({ merchant_id: MERCHANT, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "subtotal", rate: "10.000" }).execute();
     await db
       .insertInto("store_hours")
@@ -363,6 +371,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
   it("marks the order paid only after a signed notification is confirmed by the status API, then queues the POS push and the kitchen once", async () => {
     const stockBefore = await stockOnHand();
+    const beansBefore = await beansOnHand();
     const { result } = await place();
     const order = result.order;
     const paymentId = order.payment!.paymentId;
@@ -387,6 +396,9 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(jobs[0]).toMatchObject({ action: "push_order", status: "queued" });
     expect(kitchen.calls).toEqual([order.id]);
     expect(await stockOnHand()).toBe(stockBefore - 1);
+    // Its ingredients go with it, valued at the purchase price: 18 g at Rp250 per g.
+    expect(await beansOnHand()).toBe(beansBefore - 18_000);
+    expect(await db.selectFrom("ingredient_movements").select(["type", "value"]).where("order_id", "=", order.id).execute()).toEqual([{ type: "sale", value: "-4500" }]);
 
     // The event is kept for audit, without its signature.
     const events = await db.selectFrom("webhook_events").selectAll().where("external_event_id", "like", `tx-${paymentId}%`).execute();
@@ -399,6 +411,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await jobsOf(order.id)).toHaveLength(1);
     expect(kitchen.calls).toEqual([order.id]);
     expect(await stockOnHand()).toBe(stockBefore - 1);
+    expect(await beansOnHand()).toBe(beansBefore - 18_000);
     expect(midtrans.statusCalls).toHaveLength(1);
 
     // The guest's status page shows it paid.
@@ -598,6 +611,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
   it("lets the counter take cash for an order whose online payment was abandoned past its time and grace", async () => {
     const stockBefore = await stockOnHand();
+    const beansBefore = await beansOnHand();
     const order = (await place()).result.order;
     const [payment] = await paymentsOf(order.id);
     const later = await pastGrace(order.id);
@@ -616,12 +630,15 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
     expect(await jobsOf(order.id)).toHaveLength(1);
     expect(await stockOnHand()).toBe(stockBefore - 1);
+    expect(await beansOnHand()).toBe(beansBefore - 18_000);
 
     // Should Midtrans still settle the abandoned payment, it is recorded as the order's second payment, to refund.
     midtrans.set(payment.id, order.grandTotal, "settlement");
     expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), later)).toMatchObject({ outcome: "duplicate_payment" });
     expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal), status: "pending" })]);
     expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    // The late settlement is a second payment for the same order: no second helping of ingredients.
+    expect(await beansOnHand()).toBe(beansBefore - 18_000);
   });
 
   it("lets the counter void or cancel such an order even when Midtrans cannot be reached", async () => {
@@ -639,6 +656,8 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await atCounter(later, (ctx) => cancelOrder(ctx, { orderId: cancelled.id, reason: "Tamu pergi" }))).not.toBeInstanceOf(Error);
     expect((await paymentsOf(cancelled.id))[0]).toMatchObject({ status: "expired" });
     expect(await orderRow(cancelled.id)).toMatchObject({ status: "cancelled" });
+    // Neither order was paid, so neither took ingredients, and the void and cancel gave nothing back.
+    expect(await db.selectFrom("ingredient_movements").select("id").where("order_id", "in", [voided.id, cancelled.id]).execute()).toEqual([]);
   });
 
   it("finds a payment the guest completed at Midtrans before its notification, when the cashier tries to take it", async () => {
