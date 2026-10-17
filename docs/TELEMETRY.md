@@ -98,7 +98,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
+| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay`, `test` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). `test: true` is a test order from Studio's "Coba" (ADR-058). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
 | `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
 | `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
@@ -133,6 +133,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
 | `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | A menu read by AI or from a CSV file was saved. |
 | `studio.onboarding_profile_saved` | `merchant_id`, `business_type`, `store_band`, `guest_channels` | "Ceritakan usaha" was answered during onboarding. The store name is not sent. |
+| `studio.test_order_started` | `merchant_id` | "Coba pesan sebagai tamu" opened the guest page with a test pass (ADR-058). |
 | `studio.platform_action` | `action` (a `platform_audit_log` action, such as `merchant_created`) | A platform admin changed something in the platform console. |
 | `studio.platform_action_rejected` | `action` | The platform console refused a change for bad input or a platform rule. |
 | `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
@@ -209,6 +210,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.discount` | `counter.discount_applied` |
 | `order.remove_discount` | `counter.discount_removed` |
 | `order.cancel` | `counter.order_cancelled` |
+| `order.delete_test` | `counter.test_order_deleted` |
 | `payment.create` | `counter.payment_taken` |
 | `table_session.open` | `counter.table_opened` |
 | `table_session.move` | `counter.table_moved` |

@@ -2172,3 +2172,19 @@ select.c-input {
   font-size: 1.15rem;
   font-weight: 700;
 }
+
+/* A test order from Studio's "Coba" (ADR-058): never paid, so it must not look like one to collect. */
+.c-test-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--c-warn);
+  background: var(--c-warn-bg);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: 2px;
+}

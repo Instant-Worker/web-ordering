@@ -31,7 +31,8 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
            -round((r.qty_milli * oi.qty)::numeric * coalesce(sp.pack_cost, i.pack_cost) / coalesce(sp.pack_qty_milli, i.pack_qty_milli))::bigint,
            o.id, oi.id
       FROM order_items oi
-      JOIN orders o ON o.id = oi.order_id AND o.merchant_id = ${merchantId}
+      -- A test order (ADR-058) takes no ingredients.
+      JOIN orders o ON o.id = oi.order_id AND o.merchant_id = ${merchantId} AND NOT o.is_test
       JOIN recipe_lines r ON r.dish_id = oi.dish_id AND r.merchant_id = o.merchant_id
       JOIN ingredients i ON i.id = r.ingredient_id AND i.merchant_id = o.merchant_id
       LEFT JOIN ingredient_store_prices sp ON sp.store_id = o.store_id AND sp.ingredient_id = i.id AND sp.merchant_id = o.merchant_id

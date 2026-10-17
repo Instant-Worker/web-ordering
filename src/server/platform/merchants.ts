@@ -8,6 +8,7 @@ import { isUuid } from "@/server/menu/validation";
 import { freeSlug, seedMerchant } from "@/server/onboarding/service";
 import { starterChannels, starterTiming } from "@/server/stores/starter-channels";
 import { slugify } from "@/server/onboarding/slug";
+import { realOrder } from "@/server/order/test-orders";
 import { INVITE_TTL_MS } from "@/server/staff/staff";
 import { StoreConfigError, parseStoreInput, type StoreInput } from "@/server/stores/config";
 import { platformAudit } from "./audit";
@@ -97,6 +98,7 @@ export async function listPlatformMerchants(db: Kysely<DB>, filter: MerchantFilt
         .whereRef("o.merchant_id", "=", "m.id")
         .where("o.placed_at", ">=", since)
         .where("o.status", "in", SALE_STATUSES)
+        .where(realOrder("o"))
         .as("orders_7d"),
       eb
         .selectFrom("orders as o")
@@ -104,11 +106,13 @@ export async function listPlatformMerchants(db: Kysely<DB>, filter: MerchantFilt
         .whereRef("o.merchant_id", "=", "m.id")
         .where("o.placed_at", ">=", since)
         .where("o.status", "in", SALE_STATUSES)
+        .where(realOrder("o"))
         .as("sales_7d"),
       eb
         .selectFrom("orders as o")
         .select((e) => e.fn.max("o.placed_at").as("n"))
         .whereRef("o.merchant_id", "=", "m.id")
+        .where(realOrder("o"))
         .as("last_order_at"),
     ])
     .where("m.deleted_at", "is", null)
@@ -197,6 +201,7 @@ export async function platformOverview(db: Kysely<DB>, now = new Date()): Promis
       .select((eb) => [eb.fn.countAll<string>().as("n"), eb.fn.coalesce(eb.fn.sum<string>("grand_total"), sql<string>`0`).as("total")])
       .where("placed_at", ">=", since)
       .where("status", "in", SALE_STATUSES)
+      .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
   ]);
   const count = (status: MerchantStatus) => Number(merchants.find((m) => m.status === status)?.n ?? 0);
@@ -291,6 +296,7 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
           .whereRef("o.store_id", "=", "s.id")
           .where("o.placed_at", ">=", since)
           .where("o.status", "in", SALE_STATUSES)
+        .where(realOrder("o"))
           .as("orders_7d"),
       ])
       .where("s.merchant_id", "=", merchant.id)

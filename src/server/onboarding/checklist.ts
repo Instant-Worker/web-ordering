@@ -5,6 +5,7 @@ import { audit, type Actor } from "@/server/menu/service";
 import { PaymentConfigError, checkMerchantCoverage } from "@/server/payments/methods";
 import { isGatewayOn } from "@/server/payments/providers";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { countTestOrders } from "@/server/order/test-orders";
 import { getBusinessProfile } from "./profile";
 
 /*
@@ -28,13 +29,15 @@ export interface Checklist {
   /** Stores with the gateway on that still take a channel at the counter: the one-tap switch is offered. */
   counterChannels: number;
   gatewayOn: boolean;
+  /** Test orders still on Counter (ADR-058), for "Hapus pesanan uji". */
+  testOrders: number;
   hidden: boolean;
   /** True when the card should not be shown: everything done or hidden by the owner. */
   finished: boolean;
 }
 
 export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string): Promise<Checklist> {
-  const [profile, dishes, tables, brand, orders, gateway, counter] = await Promise.all([
+  const [profile, dishes, tables, brand, orders, gateway, counter, testOrders] = await Promise.all([
     getBusinessProfile(db, merchantId),
     db
       .selectFrom("dishes")
@@ -65,6 +68,7 @@ export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string)
       .where("sc.channel", "in", ["dine_in", "takeaway"])
       .where("sc.payment_timing", "=", "pay_at_counter")
       .executeTakeFirstOrThrow(),
+    countTestOrders(db, merchantId),
   ]);
   const dishCount = Number(dishes.n);
   const tableCount = Number(tables.n);
@@ -74,6 +78,7 @@ export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string)
     { key: "payment", done: gateway !== null },
     { key: "brand", done: Boolean(brand?.logo_url || brand?.mark_url) },
     { key: "tables", done: tableCount > 0 },
+    // A test order counts: trying the guest page is the step (ADR-058).
     { key: "try", done: orders !== undefined },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -85,6 +90,7 @@ export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string)
     tableCount,
     counterChannels: gateway ? Number(counter.n) : 0,
     gatewayOn: gateway !== null,
+    testOrders,
     hidden,
     finished: hidden || doneCount === steps.length,
   };

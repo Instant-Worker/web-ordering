@@ -7,6 +7,7 @@ import { loadGuestBanners } from "@/server/banners/service";
 import { getDb } from "@/server/db/client";
 import type { GuestBanner } from "@/types/ordering";
 import { decodeEntryRequest, loadOrderPage, type OrderPage } from "./menu";
+import { TEST_COOKIE, findTestPass } from "./test-orders";
 
 /** Cookie holding the link a guest scanned, scoped to one merchant's pages by its path. */
 export const ENTRY_COOKIE = "servana_entry";
@@ -23,9 +24,28 @@ export const getOrderPage = cache(async (merchantSlug: string): Promise<OrderPag
     const menu = tenant ? getMenuForTenant(tenant.id) : null;
     return tenant && menu ? { tenant, menu, menus: {}, entry: { storeId: "demo", storeCode: "demo", table: null }, ordering: { mode: "order", open: true }, needsStoreChoice: false, landing: "menu", staleChoice: false, look: { brand: null, baseTheme: tenant.theme } } : null;
   }
-  const request = decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value);
-  return loadOrderPage(getDb(), merchantSlug, request);
+  const jar = await cookies();
+  const request = decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value);
+  const page = await loadOrderPage(getDb(), merchantSlug, request);
+  const testToken = jar.get(TEST_COOKIE)?.value;
+  return page && testToken ? withTestMode(page, testToken) : page;
 });
+
+/**
+ * The page in test mode (ADR-058). With a valid pass for this store, every mode is paid at the counter
+ * and the store takes orders whatever its hours, as placement does for a test order. Otherwise the page
+ * says test mode has ended and the server refuses the order, so a test is never placed as a real order.
+ */
+async function withTestMode(page: OrderPage, token: string): Promise<OrderPage> {
+  const pass = await findTestPass(getDb(), page.tenant.id, token);
+  if (!pass || pass.storeId !== page.entry.storeId) return { ...page, tenant: { ...page.tenant, testMode: "ended" } };
+  const guestPayment = Object.fromEntries(page.tenant.serviceModes.map((mode) => [mode, "counter" as const]));
+  return {
+    ...page,
+    tenant: { ...page.tenant, testMode: "on", guestPayment },
+    ordering: page.tenant.serviceModes.length ? { mode: "order", open: true } : page.ordering,
+  };
+}
 
 /** Promo banners running now at the page's store (ADR-039); the demo menu without a database has none. */
 export async function getGuestBanners(page: OrderPage): Promise<GuestBanner[]> {

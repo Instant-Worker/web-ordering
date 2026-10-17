@@ -3,14 +3,14 @@ import Link from "next/link";
 import type { MerchantAccess } from "@/server/auth/service";
 import { hasPermission } from "@/server/auth/policy";
 import type { Checklist, StepKey } from "@/server/onboarding/checklist";
-import { hideSetupCardAction, switchToPayPerOrderAction } from "./setup-actions";
+import { deleteTestOrdersAction, hideSetupCardAction, startTestOrderAction, switchToPayPerOrderAction } from "./setup-actions";
 import { SwitchPayButton } from "./SwitchPayButton";
 
 interface StepView {
   title: string;
   tag?: string;
   hint?: string;
-  action?: { href: string; label: string; main?: boolean; external?: boolean };
+  action?: { href: string; label: string; main?: boolean };
   tone?: "suggested";
   extra?: React.ReactNode;
 }
@@ -60,14 +60,29 @@ export function SetupCard({ slug, access, checklist, guestUrl }: { slug: string;
         return done
           ? { title: `QR meja: ${checklist.tableCount} meja` }
           : { title: "Cetak QR meja", hint: "Isi jumlah meja, QR langsung jadi", action: { href: `${base}/qr`, label: "Buat" } };
-      case "try":
-        return done
-          ? { title: "Pesanan pertama sudah masuk" }
-          : {
-              title: "Coba pesan sebagai tamu",
-              hint: guestUrl ? "Buka menu tamu di HP dan kirim satu pesanan" : "Alamat menu tamu belum diatur di server ini",
-              action: guestUrl ? { href: guestUrl, label: "Coba", external: true } : undefined,
-            };
+      case "try": {
+        // Test orders stay on Counter for 24 hours; the owner can clear them sooner here (ADR-058).
+        const clear =
+          checklist.testOrders > 0 ? (
+            <form action={deleteTestOrdersAction.bind(null, slug)}>
+              <button type="submit" className="setup-go-quiet">
+                Hapus {checklist.testOrders} pesanan uji
+              </button>
+            </form>
+          ) : null;
+        if (done) return { title: "Pesanan pertama sudah masuk", extra: clear };
+        return {
+          title: "Coba pesan sebagai tamu",
+          hint: guestUrl ? "Pesanan uji tidak masuk laporan, stok, atau poin, dan terhapus sendiri setelah 24 jam" : "Alamat menu tamu belum diatur di server ini",
+          extra: guestUrl ? (
+            <form action={startTestOrderAction.bind(null, slug)}>
+              <button type="submit" className="setup-go-quiet">
+                Coba
+              </button>
+            </form>
+          ) : undefined,
+        };
+      }
     }
   };
 
@@ -107,16 +122,11 @@ export function SetupCard({ slug, access, checklist, guestUrl }: { slug: string;
                 </span>
                 {v.hint && <span className="setup-step-hint">{v.hint}</span>}
               </span>
-              {v.action &&
-                (v.action.external ? (
-                  <a className={v.action.main ? "setup-go" : "setup-go-quiet"} href={v.action.href} target="_blank" rel="noopener">
-                    {v.action.label}
-                  </a>
-                ) : (
-                  <Link className={v.action.main ? "setup-go" : "setup-go-quiet"} href={v.action.href}>
-                    {v.action.label}
-                  </Link>
-                ))}
+              {v.action && (
+                <Link className={v.action.main ? "setup-go" : "setup-go-quiet"} href={v.action.href}>
+                  {v.action.label}
+                </Link>
+              )}
               {v.extra}
             </li>
           );

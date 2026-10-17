@@ -68,7 +68,7 @@ export async function takeOrderStock(trx: Kysely<DB>, orderId: string) {
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
       JOIN dishes d ON d.id = oi.dish_id AND d.merchant_id = o.merchant_id
-     WHERE oi.order_id = ${orderId} AND d.track_stock AND oi.voided_at IS NULL`.execute(trx);
+     WHERE oi.order_id = ${orderId} AND d.track_stock AND oi.voided_at IS NULL AND NOT o.is_test`.execute(trx);
 }
 
 /**

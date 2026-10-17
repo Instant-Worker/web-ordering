@@ -1,11 +1,18 @@
 "use server";
 
+import { sql } from "kysely";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { SwitchError, switchToPayPerOrder } from "@/server/onboarding/checklist";
 import { hideSetupCard } from "@/server/onboarding/profile";
+import { createTestPass, deleteMerchantTestOrders } from "@/server/order/test-orders";
+import { accessibleStoreIds } from "@/server/stores/access";
+import { trackServer } from "@/server/telemetry/posthog";
+import { staffActor } from "@/server/telemetry/staff";
+import { orderBaseUrl } from "../order-base-url";
 
 export interface SwitchState {
   error?: string;
@@ -32,4 +39,41 @@ export async function switchToPayPerOrderAction(slug: string): Promise<SwitchSta
     if (error instanceof SwitchError) return { error: error.message };
     throw error;
   }
+}
+
+/**
+ * "Coba pesan sebagai tamu" (ADR-058): a test pass for the first store this person manages, then the
+ * guest page with it. Orders placed there are test orders: on Counter as UJI, never in the books.
+ */
+export async function startTestOrderAction(slug: string): Promise<void> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "store.write")) return;
+  const db = getDb();
+  const allowed = await accessibleStoreIds(db, access.merchantId, access.membershipId);
+  let query = db
+    .selectFrom("stores")
+    .select("id")
+    .where("merchant_id", "=", access.merchantId)
+    .where("deleted_at", "is", null)
+    .where("is_active", "=", true)
+    .orderBy("created_at")
+    .limit(1);
+  if (allowed) query = allowed.size ? query.where("id", "in", [...allowed]) : query.where(sql<boolean>`false`);
+  const store = await query.executeTakeFirst();
+  const base = await orderBaseUrl();
+  if (!store || !base) return;
+  const { token } = await createTestPass(db, { merchantId: access.merchantId, storeId: store.id, membershipId: access.membershipId });
+  trackServer("studio.test_order_started", { merchant_id: access.merchantId }, staffActor(context));
+  redirect(`${base.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}/uji?k=${encodeURIComponent(token)}`);
+}
+
+/** "Hapus pesanan uji": every test order in the stores this person manages. */
+export async function deleteTestOrdersAction(slug: string): Promise<void> {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "store.write")) return;
+  const db = getDb();
+  const allowed = await accessibleStoreIds(db, access.merchantId, access.membershipId);
+  await deleteMerchantTestOrders(db, access.merchantId, allowed ? [...allowed] : null);
+  revalidatePath(`/admin/m/${slug}`);
 }

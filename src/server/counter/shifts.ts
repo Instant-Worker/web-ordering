@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import { scoreClosedShiftSafely } from "@/server/anomaly/shifts";
 import type { DB } from "@/server/db/types";
+import { realOrder } from "@/server/order/test-orders";
 import { requirePermission } from "./auth";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
@@ -189,6 +190,7 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
       ])
       .where("shift_id", "=", shiftId)
+      .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
   ]);
 

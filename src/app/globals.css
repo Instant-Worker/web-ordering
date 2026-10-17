@@ -4290,3 +4290,32 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
     border-radius: 26px;
   }
 }
+
+/* Test mode from Studio's "Coba" (ADR-058): a fixed amber strip, not the merchant's colours, so it reads as Servana's notice. */
+.test-mode-banner {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: start;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e8c66a;
+  color: #5c3d00;
+  background: #fff4d6;
+  font-size: .85rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.test-mode-banner[data-ended] { border-color: #e5a9a0; color: #7a1f12; background: #fdeceb; }
+.test-mode-banner svg { margin-top: 1px; }
+.test-mode-banner p { margin: 0; }
+.test-mode-banner a {
+  grid-column: 2;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 800;
+  text-underline-offset: 3px;
+}
+.test-mode-banner a:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; border-radius: 6px; }

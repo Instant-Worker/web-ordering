@@ -5,6 +5,7 @@ import { readFormAnswers } from "@/lib/ordering/forms";
 import { returnOrderIngredients, takeOrderIngredients } from "@/server/costing/deduction";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
+import { deleteTestOrder } from "@/server/order/test-orders";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
@@ -849,6 +850,17 @@ export async function cancelOrder(ctx: CounterContext, input: { orderId: string;
   return getOrder(ctx.db, ctx.device.storeId, order.id);
 }
 
+/**
+ * Deletes a test order from Counter (ADR-058), with the cashier's cancel permission. A real order is
+ * never deleted: it is refused, and cancelling stays the way to take one back.
+ */
+export async function deleteTestOrderAtCounter(ctx: CounterContext, input: { orderId: string }) {
+  requirePermission(ctx.actor, "order.cancel");
+  const deleted = await deleteTestOrder(ctx.db, ctx.device.merchantId, input.orderId, [ctx.device.storeId]);
+  if (!deleted) throw new CounterError("invalid_state", "Hanya pesanan uji yang bisa dihapus. Pesanan lain dibatalkan.");
+  return { orderId: input.orderId, deleted: true };
+}
+
 export async function setOrderStatus(ctx: CounterContext, orderId: string, from: string, to: string, note: string | null) {
   if (from === to) return;
   const updated = await ctx.db
@@ -904,6 +916,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
       "o.source",
       "o.status",
       "o.payment_status",
+      "o.is_test",
       "o.table_id",
       "t.code as table_code",
       "o.table_session_id",
@@ -979,6 +992,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
   return {
     id: order.id,
     orderNo: order.order_no,
+    /** A test order from Studio's "Coba" (ADR-058): shown as UJI, takes no payment, can be deleted. */
+    isTest: order.is_test,
     queueNumber: order.queue_number,
     channel: order.channel,
     source: order.source,
@@ -1065,9 +1080,12 @@ export async function listOrders(
       "o.grand_total",
       "o.placed_at",
       "o.scheduled_at",
+      "o.is_test",
     ])
     .where("o.store_id", "=", ctx.device.storeId)
-    .where("o.merchant_id", "=", ctx.device.merchantId);
+    .where("o.merchant_id", "=", ctx.device.merchantId)
+    // A test order past its time is gone from Counter before the sweep deletes it (ADR-058).
+    .where((eb) => eb.or([eb("o.is_test", "=", false), eb("o.test_expires_at", ">", ctx.now)]));
   if (filter.scope === "scheduled") {
     const rows = await query
       .where("o.scheduled_at", "is not", null)
@@ -1104,6 +1122,7 @@ function orderRow(row: {
   grand_total: string | number | bigint;
   placed_at: Date;
   scheduled_at: Date | null;
+  is_test: boolean;
 }) {
   return {
     id: row.id,
@@ -1120,5 +1139,6 @@ function orderRow(row: {
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
     scheduledAt: row.scheduled_at,
+    isTest: row.is_test,
   };
 }

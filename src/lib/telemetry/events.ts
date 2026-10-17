@@ -96,7 +96,7 @@ export type EventCatalog = {
   "order.voucher_chosen": { source: "wallet" | "typed" };
   "order.reward_redeemed": { points_spent: number };
   // Servana Order (server)
-  "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean };
+  "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean; test: boolean };
   "order.order_refused": { merchant_slug: string; error_code: string };
   /** A gateway payment (a Snap transaction) was opened for an order paid online first. */
   "order.payment_started": { order_id: string; payment_id: string; provider: string; total_rupiah: number };
@@ -130,6 +130,8 @@ export type EventCatalog = {
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   /** "Ceritakan usaha" was answered (#159). Only the chosen options, never the store name. */
   "studio.onboarding_profile_saved": { merchant_id: string; business_type: string; store_band: string; guest_channels: string };
+  /** The owner opened the guest page with a test pass ("Coba pesan sebagai tamu", ADR-058). */
+  "studio.test_order_started": { merchant_id: string };
   /** A CRM report was downloaded as CSV. How many rows and whether contact was unmasked; never the rows. */
   "crm.report_exported": StaffActionProps & { report: "members" | "points"; rows: number; full_contact: boolean };
   "studio.invite_accepted": { new_account: boolean };
@@ -207,6 +209,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "order.discount": "counter.discount_applied",
   "order.remove_discount": "counter.discount_removed",
   "order.cancel": "counter.order_cancelled",
+  "order.delete_test": "counter.test_order_deleted",
   "payment.create": "counter.payment_taken",
   "table_session.open": "counter.table_opened",
   "table_session.move": "counter.table_moved",

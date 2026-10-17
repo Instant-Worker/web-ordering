@@ -54,6 +54,11 @@ export interface TenantConfig {
    * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
    */
   guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
+  /**
+   * Test mode from Studio's "Coba" (ADR-058): "on" places test orders, paid at the counter, whatever the
+   * store's hours; "ended" means the pass ran out or is for another store, so ordering is refused.
+   */
+  testMode?: "on" | "ended";
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**

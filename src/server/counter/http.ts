@@ -172,6 +172,7 @@ route("POST", "orders/:id/void", command("order.void_items", (body, [id]) => ({ 
 route("POST", "orders/:id/discounts", command("order.discount", (body, [id]) => ({ ...body, orderId: id })));
 route("DELETE", "orders/:id/discounts/:discountId", command("order.remove_discount", (_body, [id, discountId]) => ({ orderId: id, discountId })));
 route("POST", "orders/:id/cancel", command("order.cancel", (body, [id]) => ({ ...body, orderId: id })));
+route("DELETE", "orders/:id", command("order.delete_test", (_body, [id]) => ({ orderId: id })));
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));
 
 route("GET", "payment-methods", async (env, _params, { device }) => ok(await listCounterPaymentMethods({ db: env.db, device })));

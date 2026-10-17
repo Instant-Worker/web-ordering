@@ -31,6 +31,8 @@ interface OrderRow {
   placedAt: string | null;
   /** Pickup time of a scheduled takeaway order (ADR-043). */
   scheduledAt: string | null;
+  /** A test order from Studio's "Coba" (ADR-058). */
+  isTest?: boolean;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -142,6 +144,7 @@ function OrderList() {
                 ) : null}
                 <span className="c-row-main">
                   <strong>
+                    {row.isTest ? <span className="c-test-tag">UJI</span> : null}
                     {row.queueNumber ? `#${row.queueNumber}` : row.orderNo}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
                     {row.customerName ? ` · ${row.customerName}` : ""}
@@ -200,7 +203,7 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
     );
   }
 
-  const title = order ? `Pesanan ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}` : "Pesanan";
+  const title = order ? `${order.isTest ? "Pesanan uji" : "Pesanan"} ${order.queueNumber ? `#${order.queueNumber}` : order.orderNo}` : "Pesanan";
   const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) : true;
 
   return (
@@ -209,7 +212,26 @@ function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; onClose:
       onClose={onClose}
       wide
       footer={
-        order && !closed ? (
+        order?.isTest ? (
+          // A test order is not paid or cancelled: it is deleted, or goes by itself after 24 hours (ADR-058).
+          can("order.cancel") ? (
+            <button
+              type="button"
+              className="c-btn c-btn-danger c-btn-xl"
+              disabled={busy}
+              onClick={async () => {
+                // Not through run(): the order is gone, so it is not loaded again.
+                const done = await guard(() => attempt(() => client.send("DELETE", `orders/${order.id}`)));
+                if (done === undefined) return;
+                notify("success", "Pesanan uji dihapus.");
+                onChanged();
+                onClose();
+              }}
+            >
+              Hapus pesanan uji
+            </button>
+          ) : undefined
+        ) : order && !closed ? (
           cancelling ? (
             <>
               <button type="button" className="c-btn c-btn-ghost" onClick={() => setCancelling(false)}>

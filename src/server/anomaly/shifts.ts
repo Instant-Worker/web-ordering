@@ -18,6 +18,7 @@ import {
   type Thresholds,
 } from "@/lib/anomaly/rules";
 import type { DB, Json } from "@/server/db/types";
+import { realOrder } from "@/server/order/test-orders";
 import { captureServerError } from "@/server/telemetry/posthog";
 
 /*
@@ -92,7 +93,7 @@ async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Pr
       JOIN order_items oi ON oi.order_id = o.id AND oi.depth = 0 AND oi.voided_at IS NOT NULL
       LEFT JOIN memberships m ON m.id = oi.voided_by
       LEFT JOIN users u ON u.id = m.user_id
-      WHERE s.id = ANY(${[...shiftIds]}::uuid[])
+      WHERE s.id = ANY(${[...shiftIds]}::uuid[]) AND NOT o.is_test
         AND (o.shift_id = s.id OR (oi.voided_by = s.opened_by AND oi.voided_at BETWEEN s.opened_at AND s.closed_at))
         AND (oi.kitchen_printed_at <= oi.voided_at
              OR EXISTS (SELECT 1 FROM print_jobs pj
@@ -145,6 +146,7 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     .leftJoin("users as u", "u.id", "m.user_id")
     .select(["o.shift_id", "o.id as order_id", "o.order_no", "d.name", "d.amount", "d.reason", "u.full_name"])
     .where("o.shift_id", "in", [...shiftIds])
+    .where(realOrder("o"))
     .where("o.status", "<>", "cancelled")
     .where("d.applied_by", "is not", null)
     .where("d.promotion_id", "is", null)
@@ -170,7 +172,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
              coalesce(sum(o.subtotal) FILTER (WHERE o.status <> 'cancelled'), 0)::text AS subtotal
-      FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) GROUP BY o.shift_id`.execute(db),
+      FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) AND NOT o.is_test GROUP BY o.shift_id`.execute(db),
     voidedAfterPrint(db, ids),
     manualDiscounts(db, ids),
   ]);

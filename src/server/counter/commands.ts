@@ -25,7 +25,7 @@ import {
   type Parser,
 } from "./input";
 import { updateKitchenStatus } from "./kitchen";
-import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
+import { applyDiscount, cancelOrder, createOrder, deleteTestOrderAtCounter, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
 import { loadPrintSettings } from "@/server/printing/settings";
 import { trackCounterCommand, trackCounterCommandFailed } from "@/server/telemetry/counter";
@@ -211,6 +211,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "orders",
     recordId: (i) => i.orderId,
     run: cancelOrder,
+  }),
+  "order.delete_test": define(object({ orderId: uuid }), {
+    onlineOnly: true,
+    table: "orders",
+    recordId: (i) => i.orderId,
+    run: deleteTestOrderAtCounter,
   }),
   "payment.create": define(object({
       id: uuid,

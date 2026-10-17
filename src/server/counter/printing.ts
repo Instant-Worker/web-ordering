@@ -445,7 +445,7 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
           modeName: order.modeName,
           formAnswers: order.formAnswers,
           placedAt: order.placedAt,
-          orderNote: order.notes,
+          orderNote: ticketNote(order),
           items: kitchenLines(items.map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
         },
       }),
@@ -471,6 +471,11 @@ async function storeMerchantId(db: Kysely<DB>, storeId: string): Promise<string>
   return (await db.selectFrom("stores").select("merchant_id").where("id", "=", storeId).executeTakeFirstOrThrow()).merchant_id;
 }
 
+/** The order note on kitchen paper; a test order (ADR-058) says so first, so the kitchen knows. */
+function ticketNote(order: Pick<OrderView, "notes" | "isTest">): string | null {
+  return order.isTest ? ["PESANAN UJI", order.notes].filter(Boolean).join(" · ") : order.notes;
+}
+
 function tableCheckerDocument(order: OrderView, reprint: boolean) {
   return {
     kind: "table_checker",
@@ -480,7 +485,7 @@ function tableCheckerDocument(order: OrderView, reprint: boolean) {
     tableCode: order.table!.code,
     customerName: order.customerName,
     placedAt: order.placedAt,
-    orderNote: order.notes,
+    orderNote: ticketNote(order),
     items: kitchenLines(order.items.filter((item) => !item.voided).map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),
   };
 }
