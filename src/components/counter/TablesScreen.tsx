@@ -4,12 +4,12 @@ import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { SnapshotTable, TableSessionView } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
-import { optionNames } from "./OrdersScreen";
+import { OrderSheet } from "./OrdersScreen";
 import { PaySheet } from "./PaySheet";
 import { Sheet } from "./Sheet";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
-import { rupiah, timeOf } from "./format";
+import { lineAmount, optionLines, rupiah, timeOf } from "./format";
 
 /* The floor: each table with its open bill. A table's bill collects every order until it is paid and closed. */
 
@@ -19,6 +19,7 @@ export function TablesScreen() {
   const tables = data ?? snapshot?.tables ?? null;
   const [openSession, setOpenSession] = useState<string | null>(null);
   const [emptyTable, setEmptyTable] = useState<SnapshotTable | null>(null);
+  const [openOrder, setOpenOrder] = useState<string | null>(null);
 
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
   const areas = [...new Set((tables ?? []).map((t) => t.area ?? ""))];
@@ -38,13 +39,28 @@ export function TablesScreen() {
                   key={table.id}
                   type="button"
                   className="c-table"
-                  data-busy={Boolean(table.session)}
+                  data-busy={Boolean(table.session || table.openOrders?.length)}
                   style={{ "--i": i } as React.CSSProperties}
-                  onClick={() => (table.session ? setOpenSession(table.session.id) : setEmptyTable(table))}
-                  aria-label={table.session ? `Meja ${table.code}, bill ${rupiah(table.session.grandTotal)}` : `Meja ${table.code}, kosong`}
+                  onClick={() =>
+                    table.session ? setOpenSession(table.session.id) : table.openOrders?.length ? setOpenOrder(table.openOrders[0].id) : setEmptyTable(table)
+                  }
+                  aria-label={
+                    table.session
+                      ? `Meja ${table.code}, bill ${rupiah(table.session.grandTotal)}`
+                      : table.openOrders?.length
+                        ? `Meja ${table.code}, pesanan ${table.openOrders.map((o) => o.orderNo).join(", ")}`
+                        : `Meja ${table.code}, kosong`
+                  }
                 >
                   <strong>{table.code}</strong>
-                  {table.session ? (
+                  {!table.session && table.openOrders?.length ? (
+                    <>
+                      <span>{rupiah(table.openOrders.reduce((sum, o) => sum + o.grandTotal, 0))}</span>
+                      <small>
+                        {table.openOrders.length === 1 ? table.openOrders[0].orderNo : `${table.openOrders.length} pesanan`}
+                      </small>
+                    </>
+                  ) : table.session ? (
                     <>
                       <span>{rupiah(table.session.grandTotal)}</span>
                       <small>
@@ -67,6 +83,13 @@ export function TablesScreen() {
             setOpenSession(null);
             reload();
           }}
+        />
+      ) : null}
+      {openOrder ? (
+        <OrderSheet
+          orderId={openOrder}
+          onClose={() => setOpenOrder(null)}
+          onChanged={reload}
         />
       ) : null}
       {emptyTable ? <EmptyTableSheet table={emptyTable} onClose={() => setEmptyTable(null)} /> : null}
@@ -181,7 +204,7 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
           {live.map((order) => (
             <section key={order.id} className="c-card c-card-flat">
               <h3>
-                {order.queueNumber ? `#${order.queueNumber}` : order.orderNo} · {timeOf(order.placedAt, snapshot?.store.timezone ?? "Asia/Jakarta")}
+                {order.orderNo} · {timeOf(order.placedAt, snapshot?.store.timezone ?? "Asia/Jakarta")}
               </h3>
               <ul className="c-rows">
                 {order.items
@@ -192,9 +215,14 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
                         <strong>
                           {item.qty}× {item.name}
                         </strong>
-                        {item.options.length ? <span>{optionNames(item.options).join(", ")}</span> : null}
+                        {optionLines(item.options).map((o, i) => (
+                          <span key={i}>
+                            {o.label}
+                            {o.extra ? ` + ${rupiah(o.extra)}` : ""}
+                          </span>
+                        ))}
                       </span>
-                      <span className="c-row-side">{rupiah(item.lineTotal)}</span>
+                      <span className="c-row-side">{rupiah(lineAmount(item))}</span>
                     </li>
                   ))}
               </ul>
