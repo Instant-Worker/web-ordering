@@ -1276,7 +1276,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const setPrinting = (values: { print_table_checker: boolean | null; print_sold_out: boolean | null }) =>
         db.insertInto("store_settings").values({ store_id: STORE, ...values }).onConflict((oc) => oc.column("store_id").doUpdateSet(values)).execute();
       const checkers = (orderId: string) =>
-        db.selectFrom("print_jobs").select(["is_reprint"]).where("order_id", "=", orderId).where("type", "=", "table_checker").orderBy("created_at").execute();
+        // Jobs carry the request time (ctx.at), which the test clock can give both the print and its reprint, so ties are broken by kind: the original first.
+        db.selectFrom("print_jobs").select(["is_reprint"]).where("order_id", "=", orderId).where("type", "=", "table_checker").orderBy("created_at").orderBy("is_reprint").execute();
       const notices = () => db.selectFrom("print_jobs").select("id").where("store_id", "=", STORE).where("type", "=", "availability_notice").execute();
       const types = (jobs: { type: string }[]) => jobs.map((j) => j.type);
       const session = randomUUID();
