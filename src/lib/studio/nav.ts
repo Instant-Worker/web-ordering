@@ -1,0 +1,122 @@
+/**
+ * Studio's sections for one staff member, in the five groups of the approved design (#188): what
+ * happens today, the menu, the stores, the money, and the rest. Only the sections their permissions
+ * open are listed, and a group with none is left out.
+ */
+
+export type StudioNavIcon =
+  | "home"
+  | "orders"
+  | "reservations"
+  | "closures"
+  | "menu"
+  | "stock"
+  | "banners"
+  | "promotions"
+  | "stores"
+  | "qr"
+  | "forms"
+  | "reports"
+  | "payments"
+  | "charges"
+  | "crm"
+  | "brand"
+  | "receipt"
+  | "staff"
+  | "settings"
+  | "anomalies"
+  | "merchants"
+  | "admins"
+  | "people"
+  | "activity";
+
+export type StudioNavGroupIcon = "today" | "menu" | "stores" | "money" | "more";
+
+export interface StudioNavItem {
+  href: string;
+  label: string;
+  icon: StudioNavIcon;
+}
+
+export interface StudioNavGroup {
+  id: string;
+  label: string;
+  icon: StudioNavGroupIcon;
+  items: StudioNavItem[];
+}
+
+type Entry = StudioNavItem & { when: boolean };
+
+/** `can` answers whether the signed-in staff member holds a permission code. */
+export function studioNavGroups(base: string, can: (permission: string) => boolean): StudioNavGroup[] {
+  const reports = can("report.read");
+  const stores = can("store.read");
+  const groups: { id: string; label: string; icon: StudioNavGroupIcon; entries: Entry[] }[] = [
+    {
+      id: "today",
+      label: "Hari ini",
+      icon: "today",
+      entries: [
+        // The home page shows sales; without `report.read` it only sends the visitor on.
+        { href: base, label: "Ringkasan", icon: "home", when: reports },
+        { href: `${base}/orders`, label: "Pesanan", icon: "orders", when: reports },
+        { href: `${base}/reservations`, label: "Reservasi", icon: "reservations", when: stores },
+        { href: `${base}/closures`, label: "Tutup sementara", icon: "closures", when: stores },
+      ],
+    },
+    {
+      id: "menu",
+      label: "Menu",
+      icon: "menu",
+      entries: [
+        { href: `${base}/menu`, label: "Menu", icon: "menu", when: can("menu.read") },
+        { href: `${base}/stock`, label: "Stok", icon: "stock", when: can("stock.manage") },
+        { href: `${base}/banners`, label: "Banner", icon: "banners", when: can("menu.read") },
+        { href: `${base}/promotions`, label: "Promo", icon: "promotions", when: can("promotion.manage") },
+      ],
+    },
+    {
+      id: "stores",
+      label: "Cabang",
+      icon: "stores",
+      entries: [
+        { href: `${base}/stores`, label: "Cabang", icon: "stores", when: stores },
+        // The QR page lists only what the staff member may see; it has always been open to every login.
+        { href: `${base}/qr`, label: "Meja & QR", icon: "qr", when: true },
+        { href: `${base}/forms`, label: "Form pesanan", icon: "forms", when: stores },
+      ],
+    },
+    {
+      id: "money",
+      label: "Uang",
+      icon: "money",
+      entries: [
+        { href: `${base}/sales`, label: "Laporan", icon: "reports", when: reports },
+        { href: `${base}/payments`, label: "Pembayaran", icon: "payments", when: can("payment.config") },
+        { href: `${base}/charges`, label: "Pajak & biaya", icon: "charges", when: can("charge.config") },
+      ],
+    },
+    {
+      id: "more",
+      label: "Lainnya",
+      icon: "more",
+      entries: [
+        { href: `${base}/crm`, label: "Pelanggan", icon: "crm", when: can("crm.read") },
+        { href: `${base}/brand`, label: "Brand", icon: "brand", when: can("brand.manage") || can("store.write") },
+        { href: `${base}/receipt`, label: "Struk", icon: "receipt", when: can("brand.manage") || can("store.write") },
+        { href: `${base}/staff`, label: "Staf & izin", icon: "staff", when: can("staff.manage") },
+        { href: `${base}/settings`, label: "Pengaturan", icon: "settings", when: stores },
+      ],
+    },
+  ];
+  return groups
+    .map(({ entries, ...group }) => ({ ...group, items: entries.filter((e) => e.when).map((e) => ({ href: e.href, label: e.label, icon: e.icon })) }))
+    .filter((group) => group.items.length > 0);
+}
+
+/** The item the page sits under: the longest address that is the path or a parent of it, so the home address is not current everywhere. */
+export function currentNavHref(items: readonly StudioNavItem[], pathname: string): string | undefined {
+  return items
+    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+}

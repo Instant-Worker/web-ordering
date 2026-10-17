@@ -132,8 +132,26 @@ export async function weeklyPerformance(db: Kysely<DB>, scope: ReportScope, stor
   };
 }
 
+export interface DaySales {
+  /** The business date. */
+  date: string;
+  orders: number;
+  net: number;
+}
+
+/** Orders and net sales so far on one business date, counted like the sales report for the same day. */
+export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string): Promise<DaySales> {
+  const { rows } = await sql<{ orders: number; net: string }>`
+    SELECT count(*)::int AS orders, coalesce(sum(o.grand_total), 0) AS net
+      FROM orders o
+     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${COUNTED}`.execute(db);
+  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
+}
+
+export type HomePerformance = WeeklyPerformance & { today: DaySales };
+
 /**
- * The card for the signed-in staff member, or null without `report.read`: then nothing is read, not
+ * The cards for the signed-in staff member, or null without `report.read`: then nothing is read, not
  * even their store list. `reach` lets the page share the layout's request-cached store access.
  */
 export async function homePerformance(
@@ -141,10 +159,12 @@ export async function homePerformance(
   access: Pick<MerchantAccess, "merchantId" | "membershipId" | "permissions">,
   reach?: () => Promise<ReadonlySet<string> | null>,
   now = new Date(),
-): Promise<WeeklyPerformance | null> {
+): Promise<HomePerformance | null> {
   if (!hasPermission(access, "report.read")) return null;
   const ids = await (reach ? reach() : accessibleStoreIds(db, access.merchantId, access.membershipId));
   const scope: ReportScope = { merchantId: access.merchantId, storeIds: ids ? [...ids] : null };
   const stores = await listReportStores(db, scope);
-  return weeklyPerformance(db, scope, stores, todayFor(stores, null, now));
+  const today = todayFor(stores, null, now);
+  const [weekly, sales] = await Promise.all([weeklyPerformance(db, scope, stores, today), daySales(db, scope, today)]);
+  return { ...weekly, today: sales };
 }

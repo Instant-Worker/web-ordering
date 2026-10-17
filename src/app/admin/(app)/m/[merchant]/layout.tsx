@@ -2,9 +2,10 @@ import type { CSSProperties } from "react";
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { MerchantSwitcher } from "@/components/admin/MerchantSwitcher";
-import { StudioNav, type StudioNavItem } from "@/components/admin/StudioNav";
+import { StudioNav } from "@/components/admin/StudioNav";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { brandCssVars } from "@/lib/brand/palette";
+import { studioNavGroups } from "@/lib/studio/nav";
 import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
@@ -19,35 +20,7 @@ export default async function MerchantLayout({
   const { merchant: slug } = await params;
   const { user, access } = await requireMerchant(slug);
   const base = `/admin/m/${slug}`;
-  const items: StudioNavItem[] = [];
-  // The home page shows the performance card to staff who may read sales; everyone else is sent on.
-  if (hasPermission(access, "report.read")) items.push({ href: base, label: "Ringkasan", icon: "home" });
-  items.push({ href: `${base}/setup`, label: "Mulai", icon: "setup" });
-  if (hasPermission(access, "menu.read")) {
-    items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
-    items.push({ href: `${base}/banners`, label: "Banner", icon: "banners" });
-  }
-  if (hasPermission(access, "stock.manage")) items.push({ href: `${base}/stock`, label: "Stok", icon: "stock" });
-  if (hasPermission(access, "store.read")) {
-    items.push({ href: `${base}/stores`, label: "Toko", icon: "stores" });
-    items.push({ href: `${base}/forms`, label: "Form pesanan", icon: "forms" });
-    items.push({ href: `${base}/closures`, label: "Penutupan", icon: "closures" });
-    items.push({ href: `${base}/settings`, label: "Pengaturan", icon: "settings" });
-  }
-  if (hasPermission(access, "payment.config")) items.push({ href: `${base}/payments`, label: "Pembayaran", icon: "payments" });
-  if (hasPermission(access, "charge.config")) items.push({ href: `${base}/charges`, label: "Pajak & biaya", icon: "charges" });
-  if (hasPermission(access, "promotion.manage")) items.push({ href: `${base}/promotions`, label: "Promo", icon: "promotions" });
-  if (hasPermission(access, "brand.manage") || hasPermission(access, "store.write")) {
-    items.push({ href: `${base}/brand`, label: "Brand", icon: "brand" });
-    items.push({ href: `${base}/receipt`, label: "Struk", icon: "receipt" });
-  }
-  if (hasPermission(access, "report.read")) {
-    items.push({ href: `${base}/orders`, label: "Order", icon: "orders" });
-    items.push({ href: `${base}/sales`, label: "Laporan", icon: "reports" });
-  }
-  if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
-  if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });
-  items.push({ href: `${base}/qr`, label: "QR", icon: "qr" });
+  const groups = studioNavGroups(base, (permission) => hasPermission(access, permission));
 
   const db = getDb();
   const [brand, merchants, stores, reach] = await Promise.all([
@@ -88,13 +61,13 @@ export default async function MerchantLayout({
     : undefined;
 
   return (
-    <div className="studio-shell" style={style}>
+    <div className="studio-shell" data-tabbar="true" style={style}>
       <StudioTelemetry userId={user.userId} role={access.roleName} merchantId={access.merchantId} merchantSlug={access.merchantSlug} />
       <StudioNav
         merchantName={brand?.name ?? access.merchantName}
         logoUrl={brand?.markUrl ?? null}
         roleName={reachNames.length ? `${roleName} · ${reachNames.join(", ")}` : roleName}
-        items={items}
+        groups={groups}
         switcher={
           <MerchantSwitcher
             currentSlug={slug}
