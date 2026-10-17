@@ -556,8 +556,8 @@ export function checkChannel(config: ChannelConfig): void {
 
 /**
  * Saves one channel of a store. A channel paid at the till also switches Tunai on (ensureCounterCash),
- * which needs `options.mayConfigurePayments` (the actor's `payment.config`); without it the save is
- * refused when the till could take no money, and the refusal is audited.
+ * which needs `options.mayConfigurePayments` (the actor's `payment.config`); without it a save that turns
+ * paying at the till on is refused when the till could take no money, and the refusal is audited.
  */
 export async function saveStoreChannel(
   db: Kysely<DB>,
@@ -622,7 +622,10 @@ async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, conf
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
     // Guests paying at the till pay cash there: Tunai is switched on with the channel.
-    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) await ensureCounterCash(trx, actor, storeId, mayConfigurePayments);
+    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) {
+      const already = Boolean(before?.isEnabled && (before.paymentTiming === "pay_at_counter" || before.paymentTiming === "open_bill"));
+      await ensureCounterCash(trx, actor, storeId, mayConfigurePayments, !already);
+    }
   });
 }
 
