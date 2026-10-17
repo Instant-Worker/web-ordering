@@ -31,8 +31,10 @@ export interface IngredientRow {
   onHandMilli: number;
   /** "negative" when sales took more than was recorded: the shelf needs counting. */
   state: "ok" | "low" | "out" | "negative";
-  /** Dishes whose recipe uses it. */
+  /** Dishes whose recipe uses it, counting only dishes still on the menu. */
   usedIn: number;
+  /** Every recipe line that uses it, archived dishes included: what archiving removes. */
+  recipeLines: number;
 }
 
 export interface IngredientChoice {
@@ -121,6 +123,13 @@ export async function listIngredients(db: Kysely<DB>, actor: Actor, storeId: str
         .whereRef("r.ingredient_id", "=", "i.id")
         .where("d.deleted_at", "is", null)
         .as("used_in"),
+      // Archiving deletes every recipe line, archived dishes' included, so the confirm needs this count.
+      eb
+        .selectFrom("recipe_lines as r")
+        .select((x) => x.fn.countAll<string>().as("n"))
+        .whereRef("r.ingredient_id", "=", "i.id")
+        .where("r.merchant_id", "=", actor.merchantId)
+        .as("recipe_lines"),
     ])
     .where("i.merchant_id", "=", actor.merchantId)
     .where("i.deleted_at", "is", null)
@@ -142,6 +151,7 @@ export async function listIngredients(db: Kysely<DB>, actor: Actor, storeId: str
       onHandMilli,
       state: ingredientState(onHandMilli, lowStockMilli),
       usedIn: Number(row.used_in ?? 0),
+      recipeLines: Number(row.recipe_lines ?? 0),
     };
   });
 }

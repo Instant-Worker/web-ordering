@@ -200,6 +200,8 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)).toMatchObject({ usedIn: 2, priceStale: false });
     await db.updateTable("dishes").set({ deleted_at: new Date() }).where("id", "=", gone).execute();
     expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)!.usedIn).toBe(1);
+    // Archiving deletes the archived dish's line too, so the destructive confirm counts every line.
+    expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)!.recipeLines).toBe(2);
 
     const recipes = await getRecipes(db, owner.merchantId, [shot, latte], tebet);
     expect(recipes.get(shot)).toEqual([expect.objectContaining({ name: "Biji kopi", qtyMilli: 9_000, cost: 2_250 })]);
