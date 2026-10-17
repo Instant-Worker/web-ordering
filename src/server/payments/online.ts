@@ -387,7 +387,8 @@ async function applyIn(
         .execute();
       // An order brought back from expired or payment-ended had freed its promo uses, and another order
       // may have taken them. The guest paid the discounted total, so the order keeps it (ADR-044); a promo
-      // now over its limit is written on the order's history and reported, like a voucher conflict.
+      // now over its limit is written on the order's history and reported, like a voucher conflict. Each
+      // name is quoted, so a name with a comma still reads as one promo.
       const overLimit = payment.order_status === "pending_payment" ? [] : await promotionsOverLimit(trx, merchantId, payment.order_id);
       if (overLimit.length) {
         captureServerMessage("late-paid order keeps a promo that is now over its limit", {
@@ -395,7 +396,7 @@ async function applyIn(
           tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, promotions: overLimit.length },
         });
       }
-      const overNote = overLimit.length ? `; promo over its limit after a late payment: ${overLimit.join(", ")}` : "";
+      const overNote = overLimit.length ? `; promo over its limit after a late payment: ${overLimit.map((name) => JSON.stringify(name)).join(", ")}` : "";
       await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}${overNote}`);
       await takeOrderStock(trx, payment.order_id);
       // Points and vouchers held at checkout become final with the payment, in this transaction and
