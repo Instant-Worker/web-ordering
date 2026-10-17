@@ -31,7 +31,8 @@ export function PreviewArtwork({
         alt={variant === "hero" || variant === "feature" ? menuItem.imageAlt : ""}
         fill
         priority={priority}
-        unoptimized={animated}
+        // A photo staff just picked in Studio is a blob: URL the image optimiser cannot fetch.
+        unoptimized={animated || imageSrc.startsWith("blob:")}
         sizes={sizes}
       />
       {illustrativeLabel && menuItem.imageSource === "GENERATED" ? (
