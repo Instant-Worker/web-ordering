@@ -4,21 +4,24 @@
  * - `paid_after_cancel`: the guest's payment settled after the shop cancelled the order, and it
  *   waits for a refund;
  * - `ended`: the payment ended without money, so nothing reached the kitchen;
+ * - `cancelled`: the store cancelled the order (the cashier, with a reason) before it was paid (#164);
  * - `order`: anything else, shown as the order the kitchen or the counter has, including an order
  *   the counter took over after its payment time (`pay_at_counter`: pay at the cashier).
  */
-export type GuestStatusView = "waiting" | "paid_after_cancel" | "ended" | "order";
+export type GuestStatusView = "waiting" | "paid_after_cancel" | "ended" | "cancelled" | "order";
 
 /** What the decision reads: the order as the server returns it (JSON on the page, rows on the server). */
 export interface GuestStatusInput {
   status: string;
   paymentStatus: string;
   payment: { status: string } | null;
+  cancellation?: { by: "store" | "payment" } | null;
 }
 
 export function guestStatusView(order: GuestStatusInput): GuestStatusView {
   if (order.status === "pending_payment") return order.paymentStatus === "pay_at_counter" ? "order" : "waiting";
   if (order.status === "cancelled" && order.paymentStatus !== "paid" && order.payment?.status === "paid") return "paid_after_cancel";
+  if (order.status === "cancelled" && order.cancellation?.by === "store") return "cancelled";
   if (order.status === "expired" || (order.status === "cancelled" && order.paymentStatus === "unpaid")) return "ended";
   return "order";
 }
