@@ -622,6 +622,7 @@ a.onb-back:hover {
 
   .setup-step > .setup-go,
   .setup-step > .setup-go-quiet,
+  .setup-step > .setup-try,
   .setup-step > form {
     margin-left: 40px;
   }

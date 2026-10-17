@@ -5,6 +5,7 @@ import { hasPermission } from "@/server/auth/policy";
 import type { Checklist, StepKey } from "@/server/onboarding/checklist";
 import { deleteTestOrdersAction, hideSetupCardAction, startTestOrderAction, switchToPayPerOrderAction } from "./setup-actions";
 import { SwitchPayButton } from "./SwitchPayButton";
+import { TryAsGuestButton } from "./TryAsGuestButton";
 
 interface StepView {
   title: string;
@@ -74,13 +75,7 @@ export function SetupCard({ slug, access, checklist, guestUrl }: { slug: string;
         return {
           title: "Coba pesan sebagai tamu",
           hint: guestUrl ? "Pesanan uji tidak masuk laporan, stok, atau poin, dan terhapus sendiri setelah 24 jam" : "Alamat menu tamu belum diatur di server ini",
-          extra: guestUrl ? (
-            <form action={startTestOrderAction.bind(null, slug)}>
-              <button type="submit" className="setup-go-quiet">
-                Coba
-              </button>
-            </form>
-          ) : undefined,
+          extra: guestUrl ? <TryAsGuestButton action={startTestOrderAction.bind(null, slug)} /> : undefined,
         };
       }
     }

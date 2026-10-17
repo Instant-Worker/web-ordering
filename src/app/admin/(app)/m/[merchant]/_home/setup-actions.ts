@@ -2,7 +2,6 @@
 
 import { sql } from "kysely";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -42,13 +41,13 @@ export async function switchToPayPerOrderAction(slug: string): Promise<SwitchSta
 }
 
 /**
- * "Coba pesan sebagai tamu" (ADR-058): a test pass for the first store this person manages, then the
- * guest page with it. Orders placed there are test orders: on Counter as UJI, never in the books.
+ * "Coba pesan sebagai tamu" (ADR-058): a test pass for the first store this person manages, and the
+ * guest page link that carries it. Orders placed there are test orders: on Counter as UJI, never in the books.
  */
-export async function startTestOrderAction(slug: string): Promise<void> {
+export async function startTestOrderAction(slug: string): Promise<string | null> {
   const context = await requireMerchant(slug);
   const { access } = context;
-  if (!hasPermission(access, "store.write")) return;
+  if (!hasPermission(access, "store.write")) return null;
   const db = getDb();
   const allowed = await accessibleStoreIds(db, access.merchantId, access.membershipId);
   let query = db
@@ -62,10 +61,11 @@ export async function startTestOrderAction(slug: string): Promise<void> {
   if (allowed) query = allowed.size ? query.where("id", "in", [...allowed]) : query.where(sql<boolean>`false`);
   const store = await query.executeTakeFirst();
   const base = await orderBaseUrl();
-  if (!store || !base) return;
+  if (!store || !base) return null;
   const { token } = await createTestPass(db, { merchantId: access.merchantId, storeId: store.id, membershipId: access.membershipId });
   trackServer("studio.test_order_started", { merchant_id: access.merchantId }, staffActor(context));
-  redirect(`${base.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}/uji?k=${encodeURIComponent(token)}`);
+  // Returned, not redirected: the browser opens it as a full page load, so the guest host sets its cookie.
+  return `${base.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}/uji?k=${encodeURIComponent(token)}`;
 }
 
 /** "Hapus pesanan uji": every test order in the stores this person manages. */
