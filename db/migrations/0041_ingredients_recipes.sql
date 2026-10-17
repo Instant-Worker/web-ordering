@@ -58,7 +58,7 @@ CREATE TABLE ingredient_store_prices (
 
 -- The ledger. value is the movement's worth in rupiah, signed like the quantity: a sale of 18 g of
 -- coffee at Rp250 per g is qty_milli -18000, value -4500. Food cost of an order item = -sum(value) of
--- its sale and sale_void rows, at the cost when it was paid.
+-- its sale and sale_void rows, at the cost when it went to the kitchen.
 CREATE TABLE ingredient_movements (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   merchant_id   uuid NOT NULL,

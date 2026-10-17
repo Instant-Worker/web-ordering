@@ -12,7 +12,8 @@ import type { DB } from "@/server/db/types";
 
 /**
  * One `sale` movement per order item and ingredient of its dish's recipe, valued at the store's last
- * purchase price (the merchant's price when the store has none), for items not voided. Once per item: an item that already took ingredients takes nothing
+ * purchase price (the merchant's price when the store has none), for items not voided. Once per
+ * item: an item that already took ingredients takes nothing
  * more, even if its recipe changed since, and the partial unique index refuses a second `sale` for an
  * item and ingredient. Never refuses for lack of stock: the sale already happened, so a shortfall is
  * the store's to count and correct (stock may go negative).
@@ -36,7 +37,7 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
 
 /**
  * Gives back what the given order items still have out, at the value they were taken at, once per
- * item and ingredient. An item that never took ingredients (voided before the order was paid)
+ * item and ingredient. An item that never took ingredients (voided before it went to the kitchen)
  * gives back nothing.
  */
 export async function returnOrderIngredients(

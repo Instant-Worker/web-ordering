@@ -387,7 +387,7 @@ async function applyIn(
         .execute();
       await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}`);
       await takeOrderStock(trx, payment.order_id);
-      // Ingredients of the order's recipes go with it, once per order (ADR-051).
+      // Ingredients of the order's recipes go with it, once per order item (ADR-051).
       await takeOrderIngredients(trx, merchantId, payment.order_id);
       // Points and vouchers held at checkout become final with the payment, in this transaction and
       // under its locks (ADR-035). A payment flagged above for a refund in full returned before this.
