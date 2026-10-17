@@ -54,23 +54,28 @@ export interface ReusableGroup extends Omit<GroupRow, "dishId" | "sharedGroupId"
 }
 
 /**
- * Two groups are the same when everything a copy carries matches: name and English name, rule, and
- * options in order (dish, price, limit, default, store and channel prices).
+ * What makes two groups the same, for the picker and for the copy alike: name and English name,
+ * rule, and the active options in order (dish, price, limit, default, store and channel prices).
+ * Switched-off options are left out, as guests never see them. One function, so the picker never
+ * offers a group the save then calls a duplicate, or the other way round.
  */
-const signature = (group: GroupRow) =>
-  JSON.stringify([
+export function groupIdentity(group: Pick<GroupRow, "name" | "nameEn" | "minSelect" | "maxSelect" | "options">): string {
+  return JSON.stringify([
     group.name.trim().toLowerCase(),
-    group.nameEn?.trim().toLowerCase() ?? null,
+    group.nameEn?.trim().toLowerCase() || null,
     group.minSelect,
     group.maxSelect,
-    group.options.map((option) => [
-      option.childDishId,
-      option.priceDelta,
-      option.maxQty,
-      option.isDefault,
-      option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    ]),
+    group.options
+      .filter((option) => option.isActive)
+      .map((option) => [
+        option.childDishId,
+        option.priceDelta,
+        option.maxQty,
+        option.isDefault,
+        option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      ]),
   ]);
+}
 
 /**
  * One entry per shared group, and one per distinct group that is not shared yet, the most used
@@ -90,7 +95,8 @@ export function reusableGroups(rows: GroupRow[]): ReusableGroup[] {
   // Shared groups first, so a look-alike that is not shared finds the shared group it looks like.
   const ordered = [...offerable.filter((row) => row.sharedGroupId !== null), ...offerable.filter((row) => row.sharedGroupId === null)];
   for (const row of ordered) {
-    const shape = signature(row);
+    // The one identity the picker and the save both compare (main's #179 follow-up).
+    const shape = groupIdentity(row);
     let key: string;
     if (row.sharedGroupId !== null) {
       key = `shared:${row.sharedGroupId}`;

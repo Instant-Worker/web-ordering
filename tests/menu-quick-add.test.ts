@@ -10,7 +10,7 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 
 vi.mock("server-only", () => ({}));
 
-const { MenuError, addDishesToCategory, addGroupWithOptions, createCategory, createDish, getDishDetail } = await import("@/server/menu/service");
+const { MenuError, addDishesToCategory, addGroupWithOptions, addOption, createCategory, createDish, getDishDetail } = await import("@/server/menu/service");
 const { listDishPhotos } = await import("@/server/menu/photos");
 const { processDishPhoto } = await import("@/server/menu/photo");
 const { loadPosMenu } = await import("@/server/pos/menu-jobs");
@@ -474,12 +474,39 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     });
     const target = await createDish(db, actor, item("Kopi Uji Ulang", 10000), []);
     await copyGroupsToDish(db, actor, target, [ukuran], { canChangePrice: true });
-    await expect(copyGroupsToDish(db, actor, target, [ukuran], { canChangePrice: true })).rejects.toThrow("Grup Ukuran Uji sudah ada di item ini.");
+    await expect(copyGroupsToDish(db, actor, target, [ukuran], { canChangePrice: true })).rejects.toThrow("Item ini sudah punya grup Ukuran Uji dengan aturan dan pilihan yang sama.");
     // The copy on the target is the same group too, and a dish's own group is never copied onto it.
     const own = (await getDishDetail(db, actor.merchantId, target))!.groups[0].id;
-    await expect(copyGroupsToDish(db, actor, target, [own], { canChangePrice: true })).rejects.toThrow("sudah ada di item ini");
-    await expect(copyGroupsToDish(db, actor, teh, [ukuran], { canChangePrice: true })).rejects.toThrow("sudah ada di item ini");
+    await expect(copyGroupsToDish(db, actor, target, [own], { canChangePrice: true })).rejects.toThrow("sudah punya grup Ukuran Uji");
+    await expect(copyGroupsToDish(db, actor, teh, [ukuran], { canChangePrice: true })).rejects.toThrow("sudah punya grup Ukuran Uji");
     expect((await getDishDetail(db, actor.merchantId, target))!.groups).toHaveLength(1);
+  });
+
+  it("copies every group the picker offers for an item, and refuses only what it leaves out (one groupIdentity)", async () => {
+    const kecil = await createDish(db, actor, item("Es Uji Identitas", 8000), []);
+    const plain = await addGroupWithOptions(db, actor, kecil, { name: "Ukuran Identitas", minSelect: 1, maxSelect: 1, options: [{ name: "Reguler Identitas", priceDelta: 0 }] });
+    const besar = await createDish(db, actor, item("Kopi Uji Identitas", 12000), []);
+    // Same name and option dish, but +3.000: a different group for the picker, so also for the copy.
+    const pricedSource = await addGroupWithOptions(db, actor, besar, { name: "Ukuran Identitas", minSelect: 1, maxSelect: 1, options: [{ name: "Besar Identitas", priceDelta: 0 }] });
+    const reguler = (await db.selectFrom("dishes").select("id").where("name", "=", "Reguler Identitas").executeTakeFirstOrThrow()).id;
+    await addOption(db, actor, pricedSource, { existingDishId: reguler }, { priceDelta: 3000, isDefault: false, maxQty: 1 });
+    await db.deleteFrom("customization_options").where("group_id", "=", pricedSource).where("child_dish_id", "!=", reguler).execute();
+
+    const offered = (await listReusableGroups(db, actor.merchantId)).filter((g) => g.name === "Ukuran Identitas");
+    expect(offered.map((g) => [g.options.map((o) => o.priceDelta), g.dishIds.includes(kecil)])).toEqual([
+      [[0], true],
+      [[3000], false],
+    ]);
+    // What the picker hides for Es (its own group) is refused; what it shows is copied.
+    await expect(copyGroupsToDish(db, actor, kecil, [plain], { canChangePrice: true })).rejects.toThrow("sudah punya grup Ukuran Identitas");
+    await copyGroupsToDish(db, actor, kecil, [pricedSource], { canChangePrice: true });
+    expect((await getDishDetail(db, actor.merchantId, kecil))!.groups.map((g) => g.options.map((o) => o.priceDelta))).toEqual([[0], [3000]]);
+
+    // Two groups exactly alike, picked together (a stale page), name the cause.
+    const ketiga = await createDish(db, actor, item("Teh Uji Identitas", 7000), []);
+    const twin = await addGroupWithOptions(db, actor, ketiga, { name: "Ukuran Identitas", minSelect: 1, maxSelect: 1, options: [{ name: "Reguler Identitas", priceDelta: 0 }] });
+    const target = await createDish(db, actor, item("Susu Uji Identitas", 9000), []);
+    await expect(copyGroupsToDish(db, actor, target, [plain, twin], { canChangePrice: true })).rejects.toThrow("Grup Ukuran Identitas dipilih dua kali dengan isi yang sama.");
   });
 
   it("writes one audit row when undo is tapped twice, with the value the dish really had", async () => {
