@@ -44,7 +44,7 @@ const row = (id: string, dishId: string, name: string, options: [string, number]
   nameEn: null,
   minSelect: rule[0],
   maxSelect: rule[1],
-  options: options.map(([childDishId, priceDelta]) => ({ childDishId, name: childDishId, nameEn: null, priceDelta, isActive: true })),
+  options: options.map(([childDishId, priceDelta]) => ({ childDishId, name: childDishId, nameEn: null, priceDelta, maxQty: 1, isDefault: false, isActive: true })),
 });
 
 describe("reusableGroups", () => {
@@ -70,6 +70,30 @@ describe("reusableGroups", () => {
       row("g4", "d", "Kosong", []),
     ]);
     expect(groups.map((g) => g.id).sort()).toEqual(["g1", "g2", "g3"]);
+  });
+
+  it("keeps groups apart when an option's limit or default differs, so a copy never changes the limit", () => {
+    const limited = row("g1", "teh", "Topping", [["boba", 5000]], [0, 2]);
+    const platter = row("g2", "platter", "Topping", [["boba", 5000]], [0, 2]);
+    platter.options[0].maxQty = 3;
+    const preset = row("g3", "kopi", "Topping", [["boba", 5000]], [0, 2]);
+    preset.options[0].isDefault = true;
+    expect(reusableGroups([limited, platter, preset]).map((g) => [g.id, g.dishIds])).toEqual([
+      ["g1", ["teh"]],
+      ["g2", ["platter"]],
+      ["g3", ["kopi"]],
+    ]);
+  });
+
+  it("leaves out switched-off options and does not offer a group left with too few to pick", () => {
+    const tea = row("g1", "teh", "Topping", [["boba", 5000], ["jelly", 4000]], [0, 2]);
+    tea.options[1].isActive = false;
+    const onlyOff = row("g2", "kopi", "Sirup", [["vanila", 3000]], [0, 1]);
+    onlyOff.options[0].isActive = false;
+    const short = row("g3", "latte", "Susu", [["oat", 8000], ["almond", 8000]], [2, 2]);
+    short.options[0].isActive = false;
+    const groups = reusableGroups([tea, onlyOff, short]);
+    expect(groups.map((g) => [g.id, g.options.map((o) => o.childDishId)])).toEqual([["g1", ["boba"]]]);
   });
 });
 
@@ -192,6 +216,36 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     expect(await db.selectFrom("categories").select("id").where("name", "=", "Curian").execute()).toEqual([]);
     expect(storage.files.size).toBe(0);
     expect(await listReusableGroups(db, actor.merchantId)).not.toContainEqual(expect.objectContaining({ id: theirGroup }));
+  });
+
+  it("does not offer or copy a group whose option dishes are switched off, and skips a hidden dish's groups", async () => {
+    const tea = await createDish(db, actor, item("Teh Susu", 9000), []);
+    const topping = await addGroupWithOptions(db, actor, tea, { name: "Topping Uji", minSelect: 0, maxSelect: 2, options: [{ name: "Boba Uji", priceDelta: 5000 }] });
+    const sweet = await addGroupWithOptions(db, actor, tea, {
+      name: "Manis Uji",
+      minSelect: 0,
+      maxSelect: 1,
+      options: [
+        { name: "Madu Uji", priceDelta: 2000 },
+        { name: "Gula Uji", priceDelta: 0 },
+      ],
+    });
+    await db.updateTable("dishes").set({ is_active: false }).where("merchant_id", "=", actor.merchantId).where("name", "in", ["Boba Uji", "Madu Uji"]).execute();
+
+    const offered = await listReusableGroups(db, actor.merchantId);
+    expect(offered.find((g) => g.id === topping)).toBeUndefined();
+    expect(offered.find((g) => g.id === sweet)?.options.map((o) => o.name)).toEqual(["Gula Uji"]);
+
+    const base = { basePrice: 10000, categoryIds: [], newCategoryName: null, photo: null, tidy: false };
+    await expect(quickAddDish(db, null, actor, { ...base, name: "Teh Boba", groupIds: [topping] })).rejects.toThrow("Grup Topping Uji hanya berisi pilihan yang nonaktif.");
+    expect(await db.selectFrom("dishes").select("id").where("name", "=", "Teh Boba").execute()).toEqual([]);
+
+    const copied = await quickAddDish(db, null, actor, { ...base, name: "Teh Manis", groupIds: [sweet] });
+    expect((await getDishDetail(db, actor.merchantId, copied))!.groups[0].options.map((o) => o.childName)).toEqual(["Gula Uji"]);
+
+    // A hidden dish's groups are not offered.
+    await db.updateTable("dishes").set({ is_active: false }).where("id", "in", [tea, copied]).execute();
+    expect((await listReusableGroups(db, actor.merchantId)).find((g) => g.name === "Manis Uji")).toBeUndefined();
   });
 
   it("puts the dish in a new category typed in the same form", async () => {

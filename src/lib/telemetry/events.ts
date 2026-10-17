@@ -143,7 +143,7 @@ export type EventCatalog = {
 export const STUDIO_ACTIONS = [
   // menu
   "category_created", "category_renamed", "category_deleted", "category_moved", "category_dishes_added",
-  "dish_created", "dish_quick_added", "dish_quick_add_undone", "dish_updated", "dish_deleted", "dish_counter_settings_saved",
+  "dish_quick_added", "dish_quick_add_undone", "dish_updated", "dish_deleted", "dish_counter_settings_saved",
   "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_moved", "customization_groups_reused",
   "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
   "suggested_group_added", "store_prices_saved",

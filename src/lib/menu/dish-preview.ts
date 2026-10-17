@@ -70,7 +70,11 @@ export function guestItem(draft: DishDraft): MenuItem {
     nameEn: draft.nameEn ?? undefined,
     description: draft.description ?? undefined,
     descriptionEn: draft.descriptionEn ?? undefined,
+    // Display only, never a price to charge: checkout prices come from the database (ADR-007 rules).
+    // An unreadable price draws as Rp0 here; dishNotes says so above the phone and quick add will not save it.
     priceRupiah: draft.price ?? 0,
+    // The guest menu picks the tone and motion by the dish's place in its category; one fixed pair is
+    // enough for a single dish and only shows where there is no photo.
     artworkTone: "terracotta",
     imageSrc: draft.photoUrl ?? "",
     imageAlt: name,

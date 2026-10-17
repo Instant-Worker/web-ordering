@@ -6,7 +6,7 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { ProcessedPhoto } from "./photo";
 import { insertDishPhotoRow, putDishPhoto, removeDishPhotoFiles, type StoredDishPhoto } from "./photos";
-import { storePosPanel } from "@/server/pos/menu-jobs";
+import { PUSH_MENU } from "@/server/pos/menu-jobs";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
@@ -20,6 +20,7 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
       .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select", "g.parent_dish_id"])
       .where("g.merchant_id", "=", merchantId)
       .where("d.kind", "=", "item")
+      .where("d.is_active", "=", true)
       .where("d.deleted_at", "is", null)
       .orderBy("d.name")
       .orderBy("g.sort_order")
@@ -28,7 +29,7 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
       .selectFrom("customization_options as o")
       .innerJoin("customization_groups as g", (join) => join.onRef("g.id", "=", "o.group_id").onRef("g.merchant_id", "=", "o.merchant_id"))
       .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
-      .select(["o.group_id", "o.child_dish_id", "o.price_delta", "child.name", "child.name_en", "child.is_active"])
+      .select(["o.group_id", "o.child_dish_id", "o.price_delta", "o.max_qty", "o.is_default", "child.name", "child.name_en", "child.is_active"])
       .where("o.merchant_id", "=", merchantId)
       .where("child.deleted_at", "is", null)
       .orderBy("o.sort_order")
@@ -44,7 +45,15 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
     maxSelect: g.max_select,
     options: options
       .filter((o) => o.group_id === g.id)
-      .map((o) => ({ childDishId: o.child_dish_id, name: o.name, nameEn: o.name_en, priceDelta: Number(o.price_delta), isActive: o.is_active })),
+      .map((o) => ({
+        childDishId: o.child_dish_id,
+        name: o.name,
+        nameEn: o.name_en,
+        priceDelta: Number(o.price_delta),
+        maxQty: o.max_qty,
+        isDefault: o.is_default,
+        isActive: o.is_active,
+      })),
   }));
   return reusableGroups(rows);
 }
@@ -87,14 +96,20 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const options = await trx
+    const all = await trx
       .selectFrom("customization_options as o")
       .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
-      .select(["o.id", "o.child_dish_id", "o.price_delta", "o.is_default", "o.max_qty", "o.sort_order"])
+      .select(["o.id", "o.child_dish_id", "o.price_delta", "o.is_default", "o.max_qty", "o.sort_order", "child.is_active"])
       .where("o.merchant_id", "=", actor.merchantId)
       .where("o.group_id", "=", sourceId)
       .where("child.deleted_at", "is", null)
       .execute();
+    // Guests never see a switched-off option, so it is not copied; a group left unfillable would make the dish sold out.
+    const options = all.filter((option) => option.is_active);
+    if (options.length === 0) throw new MenuError(`Grup ${original.name} hanya berisi pilihan yang nonaktif.`);
+    if (options.length < original.min_select) {
+      throw new MenuError(`Grup ${original.name} wajib pilih ${original.min_select}, tapi pilihan yang aktif tinggal ${options.length}.`);
+    }
     for (const option of options) {
       const copy = await trx
         .insertInto("customization_options")
@@ -251,13 +266,45 @@ export async function newItemPosStatus(
   const dish = await db.selectFrom("dishes").select("created_at").where("merchant_id", "=", merchantId).where("id", "=", dishId).executeTakeFirst();
   if (!dish) return [];
   const created = new Date(dish.created_at);
-  const stores = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute();
-  const rows = [];
-  for (const store of stores) {
-    const pos = await storePosPanel(db, merchantId, store.id);
-    if (!pos) continue;
-    const push = pos.latestMenuPush;
-    const after = push !== null && push.createdAt >= created;
+  // Two queries for any number of stores: the POS integrations, then the latest menu push per store.
+  const [stores, integrations] = await Promise.all([
+    db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute(),
+    db
+      .selectFrom("integrations as i")
+      .innerJoin("integration_providers as p", "p.code", "i.provider_code")
+      .select(["i.id", "i.store_id", "p.name"])
+      .where("i.merchant_id", "=", merchantId)
+      .where("p.category", "=", "pos")
+      .where("i.status", "=", "active")
+      .orderBy("i.created_at")
+      .orderBy("i.id")
+      .execute(),
+  ]);
+  // A store's own POS wins over the merchant-wide one, as in findPosIntegration.
+  const merchantWide = integrations.find((i) => i.store_id === null);
+  const served = stores.flatMap((store) => {
+    const integration = integrations.find((i) => i.store_id === store.id) ?? merchantWide;
+    return integration ? [{ store, integration }] : [];
+  });
+  if (served.length === 0) return [];
+  const pushes = await db
+    .selectFrom("integration_jobs as j")
+    .innerJoin("integrations as i", "i.id", "j.integration_id")
+    .distinctOn(["j.integration_id", "j.entity_id"])
+    .select(["j.integration_id", "j.entity_id", "j.status", "j.created_at"])
+    .where("i.merchant_id", "=", merchantId)
+    .where("j.integration_id", "in", [...new Set(served.map((s) => s.integration.id))])
+    .where("j.entity_type", "=", "store")
+    .where("j.entity_id", "in", served.map((s) => s.store.id))
+    .where("j.action", "=", PUSH_MENU)
+    .orderBy("j.integration_id")
+    .orderBy("j.entity_id")
+    .orderBy("j.created_at", "desc")
+    .orderBy("j.id", "desc")
+    .execute();
+  return served.map(({ store, integration }) => {
+    const push = pushes.find((j) => j.integration_id === integration.id && j.entity_id === store.id);
+    const after = push !== undefined && new Date(push.created_at) >= created;
     const state: NewItemPosState = !after
       ? "not_sent"
       : push.status === "succeeded"
@@ -267,7 +314,6 @@ export async function newItemPosStatus(
           : push.status === "dead"
             ? "not_sent"
             : "waiting";
-    rows.push({ storeId: store.id, storeName: store.name, provider: pos.providerName, state });
-  }
-  return rows;
+    return { storeId: store.id, storeName: store.name, provider: integration.name, state };
+  });
 }
