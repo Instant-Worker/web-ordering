@@ -494,7 +494,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
             aria-describedby="customer-phone-hint"
           />
           <small id="customer-phone-hint" className={phoneError || phoneMissing ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
-            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : copy.phoneHint}
+            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : tenant.testMode === "on" ? copy.testPhoneHint : copy.phoneHint}
           </small>
         </label>
         )}

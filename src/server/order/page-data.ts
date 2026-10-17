@@ -42,7 +42,8 @@ async function withTestMode(page: OrderPage, token: string): Promise<OrderPage> 
   const guestPayment = Object.fromEntries(page.tenant.serviceModes.map((mode) => [mode, "counter" as const]));
   return {
     ...page,
-    tenant: { ...page.tenant, testMode: "on", guestPayment },
+    // No contact is asked: a test order keeps no number and earns no points.
+    tenant: { ...page.tenant, testMode: "on", guestPayment, contact: { nameRequired: false, phoneRequired: false } },
     ordering: page.tenant.serviceModes.length ? { mode: "order", open: true } : page.ordering,
   };
 }
