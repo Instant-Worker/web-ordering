@@ -274,6 +274,8 @@ type SystemEvents = {
     status_checked: number;
     status_updated: number;
     nightly_merchants: number;
+    owner_summaries_built: number;
+    owner_summaries_sent: number;
     failed_steps: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };

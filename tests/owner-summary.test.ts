@@ -1,8 +1,20 @@
 import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildSummary } from "@/lib/owner-summary/content";
+import { FakeMessageSender } from "@/server/crm/sender";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts } from "@/server/owner-summary/facts";
+import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
+import {
+  addRecipient,
+  answerConsent,
+  findConsent,
+  listRecipients,
+  removeRecipient,
+  resendConsent,
+  saveSetting,
+  SummaryError,
+} from "@/server/owner-summary/settings";
 import { salesReport } from "@/server/reports/sales";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
@@ -10,6 +22,8 @@ vi.mock("server-only", () => ({}));
 
 const DAY = "2026-10-15"; // a Thursday
 const LAST_WEEK = "2026-10-08";
+/** 22:05 WIB on DAY: five minutes after the default send time. */
+const AT_SEND = new Date("2026-10-15T15:05:00Z");
 const ENV = { NODE_ENV: "test", STUDIO_BASE_URL: "https://studio.servana.test" };
 
 /**
@@ -133,5 +147,102 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(body).not.toMatch(/Rina|Kopi Lain/);
     // Every link opens a Studio page of this merchant, which asks for a login.
     for (const link of body.match(/https?:\/\/\S+/g) ?? []) expect(link.startsWith("https://studio.servana.test/admin/m/nostro-test/")).toBe(true);
+  });
+
+  it("refuses a number that is not a phone, and the same number twice", async () => {
+    await expect(addRecipient(db, a.merchant, a.owner, { name: "Jamal", phone: "12345" })).rejects.toBeInstanceOf(SummaryError);
+    await expect(addRecipient(db, a.merchant, a.owner, { name: " ", phone: "0812-3456-7890" })).rejects.toThrow(/nama/);
+    const id = await addRecipient(db, a.merchant, a.owner, { name: "Jamal", phone: "0812-3456-7890" });
+    await expect(addRecipient(db, a.merchant, a.owner, { name: "Jamal lagi", phone: "+62 812 3456 7890" })).rejects.toThrow(/sudah ada/);
+    const [jamal] = await listRecipients(db, a.merchant);
+    expect(jamal).toMatchObject({ id, phone: "+6281234567890", status: "pending" });
+    // The other merchant may add the same number for itself.
+    await addRecipient(db, b.merchant, null, { name: "Jamal", phone: "081234567890" });
+  });
+
+  it("records consent only through the confirmation link, once", async () => {
+    const [jamal] = await listRecipients(db, a.merchant);
+    const consent = (await listOutbox(db, a.merchant)).find((m) => m.kind === "consent");
+    expect(consent?.body).toMatch(/^Halo Jamal, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp\. Setuju atau tolak di sini: http/);
+    const token = consent!.body.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
+    expect(await findConsent(db, token)).toEqual({ merchantName: "Nostro Cafe", recipientName: "Jamal", status: "pending" });
+    expect(await answerConsent(db, `${token}x`, true)).toBe(false);
+    expect(await answerConsent(db, token, true, new Date(Date.now() + 8 * 86_400_000))).toBe(false); // expired
+    expect(await answerConsent(db, token, true)).toBe(true);
+    expect(await answerConsent(db, token, false)).toBe(false); // used
+    expect(await findConsent(db, token)).toBeNull();
+    expect((await listRecipients(db, a.merchant)).find((r) => r.id === jamal.id)?.status).toBe("active");
+    await expect(resendConsent(db, a.merchant, jamal.id)).rejects.toThrow(/sudah setuju/);
+    // Sari is added but never answers, so she gets no summary.
+    await addRecipient(db, a.merchant, a.owner, { name: "Sari", phone: "0813-1111-2222" });
+  });
+
+  it("puts nothing in the outbox while the summary is off", async () => {
+    await db.deleteFrom("owner_summary_messages").execute();
+    await saveSetting(db, a.merchant, a.owner, { enabled: false, sendTime: null });
+    const report = await runOwnerSummaries(db, new FakeMessageSender(), AT_SEND, ENV);
+    expect(report.built).toBe(0);
+    expect(await db.selectFrom("owner_summaries").select("id").execute()).toHaveLength(0);
+    expect(await db.selectFrom("owner_summary_messages").select("id").execute()).toHaveLength(0);
+  });
+
+  it("waits for the send time, then builds and sends once however many ticks run", async () => {
+    await saveSetting(db, a.merchant, a.owner, { enabled: true, sendTime: null });
+    const sender = new FakeMessageSender();
+    expect((await runOwnerSummaries(db, sender, new Date("2026-10-15T14:55:00Z"), ENV)).built).toBe(0);
+    const ticks = await Promise.all([1, 2, 3].map(() => runOwnerSummaries(db, sender, AT_SEND, ENV)));
+    expect(ticks.reduce((n, t) => n + t.built, 0)).toBe(1);
+    await runOwnerSummaries(db, sender, new Date(AT_SEND.getTime() + 60_000), ENV);
+    const summaries = await db.selectFrom("owner_summaries").select(["merchant_id", "body"]).execute();
+    expect(summaries).toHaveLength(1);
+    const messages = await db.selectFrom("owner_summary_messages").selectAll().where("kind", "=", "summary").execute();
+    // Jamal agreed; Sari did not.
+    expect(messages.map((m) => [m.to_phone, m.status, m.sent_mode])).toEqual([["+6281234567890", "sent", "fake"]]);
+    expect(messages[0].body).toBe(summaries[0].body);
+    expect(sender.sent.filter((m) => m.id === messages[0].id)).toHaveLength(1);
+    expect(sender.sent[0].variables).toMatchObject({ judul: "Nostro Cafe · Kamis 15 Okt" });
+  });
+
+  it("retries a refused send on the same row, and never twice once sent", async () => {
+    const [jamal] = await listRecipients(db, a.merchant);
+    const content = buildSummary(await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL));
+    const first = await queueSample(db, a.merchant, jamal.id, content, "nonce-aaaaaaaaaaaa", AT_SEND);
+    expect(await queueSample(db, a.merchant, jamal.id, content, "nonce-aaaaaaaaaaaa", AT_SEND)).toBeNull();
+    const sender = new FakeMessageSender();
+    sender.failNext = 1;
+    expect(await dispatchOwnerSummaryMessages(db, sender, AT_SEND, ENV, { ids: [first!] })).toEqual({ sent: 0, failed: 0, waiting: 0 });
+    const later = new Date(AT_SEND.getTime() + 10 * 60_000);
+    expect(await dispatchOwnerSummaryMessages(db, sender, later, ENV, { ids: [first!] })).toEqual({ sent: 1, failed: 0, waiting: 0 });
+    expect(await dispatchOwnerSummaryMessages(db, sender, new Date(later.getTime() + 3_600_000), ENV)).toEqual({ sent: 0, failed: 0, waiting: 0 });
+    const row = await db.selectFrom("owner_summary_messages").selectAll().where("id", "=", first!).executeTakeFirstOrThrow();
+    expect([row.status, row.attempts]).toEqual(["sent", 2]);
+    expect(sender.sent.filter((m) => m.id === first)).toHaveLength(1);
+    // Sari has not agreed, so no sample can go to her.
+    const sari = (await listRecipients(db, a.merchant)).find((r) => r.name === "Sari")!;
+    expect(await queueSample(db, a.merchant, sari.id, content, "nonce-bbbbbbbbbbbb", AT_SEND)).toBeNull();
+  });
+
+  it("keeps a message waiting with the reason while the live provider has no template", async () => {
+    const [jamal] = await listRecipients(db, a.merchant);
+    const content = buildSummary(await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL));
+    const id = await queueSample(db, a.merchant, jamal.id, content, "nonce-cccccccccccc", AT_SEND);
+    const live = { ...ENV, QONTAK_ACCESS_TOKEN: "token", QONTAK_CHANNEL_INTEGRATION_ID: "channel" };
+    const sender = new FakeMessageSender();
+    expect(await dispatchOwnerSummaryMessages(db, sender, AT_SEND, live, { ids: [id!] })).toEqual({ sent: 0, failed: 0, waiting: 1 });
+    const row = await db.selectFrom("owner_summary_messages").selectAll().where("id", "=", id!).executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ status: "queued", attempts: 0 });
+    expect(row.error).toMatch(/OWNER_SUMMARY_WHATSAPP_TEMPLATE/);
+    expect(sender.sent).toHaveLength(0);
+    // Without any WhatsApp sender (production without credentials) it simply stays queued.
+    expect(await dispatchOwnerSummaryMessages(db, null, AT_SEND, ENV)).toEqual({ sent: 0, failed: 0, waiting: 0 });
+  });
+
+  it("drops a removed recipient's queued messages", async () => {
+    const sari = (await listRecipients(db, a.merchant)).find((r) => r.name === "Sari")!;
+    await resendConsent(db, a.merchant, sari.id);
+    await removeRecipient(db, a.merchant, sari.id);
+    const queued = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", sari.id).where("status", "=", "queued").execute();
+    expect(queued).toHaveLength(0);
+    await expect(removeRecipient(db, b.merchant, sari.id)).rejects.toThrow(/tidak ditemukan/);
   });
 });
