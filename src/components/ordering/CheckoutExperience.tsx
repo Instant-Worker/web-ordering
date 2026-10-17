@@ -192,6 +192,11 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
+  // Required by the store (#164); the server refuses the order without them too.
+  const nameRequired = tenant.contact?.nameRequired ?? false;
+  const phoneRequired = !signedIn && (tenant.contact?.phoneRequired ?? false);
+  const [nameMissing, setNameMissing] = useState(false);
+  const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.
   const [quotedPhone, setQuotedPhone] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -273,9 +278,18 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
       document.getElementById(`order-form-${Object.keys(missing)[0]}`)?.focus();
       return;
     }
-    // The same check the server makes, so a typo is fixed here instead of coming back as a failed order.
+    // The same checks the server makes, so a gap or a typo is fixed here instead of coming back as a failed order.
+    const noName = nameRequired && !customerName.trim();
+    const noPhone = phoneRequired && !customerPhone.trim();
+    if (noName || noPhone) {
+      setNameMissing(noName);
+      setPhoneMissing(noPhone);
+      document.getElementById(noName ? "customer-name" : "customer-phone")?.focus();
+      return;
+    }
     if (!signedIn && customerPhone.trim() && !normalizePhone(customerPhone)) {
       setPhoneError(true);
+      document.getElementById("customer-phone")?.focus();
       return;
     }
     if (online && !selectedChannel) return;
@@ -316,7 +330,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
         total_rupiah: order.grandTotal,
       });
       showToast(copy.orderReceived);
-      router.push(`/order/${tenant.slug}/success`);
+      // The status page reads the order by its id, so it still shows the order after a reload (#164).
+      router.push(`/order/${tenant.slug}/status/${order.id}`);
       return;
     }
     setSending(false);
@@ -326,6 +341,18 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     if (typeof refusedField === "string" && formFields.some((field) => field.id === refusedField)) {
       setAnswerErrors({ [refusedField]: locale === "id" && result.error.message ? result.error.message : copy.orderError.invalid_form });
       document.getElementById(`order-form-${refusedField}`)?.focus();
+      return;
+    }
+    // The store started requiring a name or phone after the page loaded.
+    const refusedContact = result.error.code === "invalid_input" ? result.error.details?.field : undefined;
+    if (refusedContact === "customerName" && !customerName.trim()) {
+      setNameMissing(true);
+      document.getElementById("customer-name")?.focus();
+      return;
+    }
+    if (refusedContact === "customerPhone" && !customerPhone.trim()) {
+      setPhoneMissing(true);
+      document.getElementById("customer-phone")?.focus();
       return;
     }
     if (result.error.code === "price_changed" && result.error.details) {
@@ -413,21 +440,47 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
           <PaymentIntro payment={payment} scheduled={scheduled} />
         )}
         <label className="text-field">
-          <span>{copy.nameLabel}</span>
-          <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={40} autoComplete="given-name" placeholder={copy.namePlaceholder} />
+          <span>
+            {copy.nameLabel}
+            {nameRequired ? <em className="text-field__required"> ({copy.requiredMark})</em> : null}
+          </span>
+          <input
+            id="customer-name"
+            value={customerName}
+            onChange={(event) => {
+              setCustomerName(event.target.value);
+              setNameMissing(false);
+            }}
+            maxLength={40}
+            autoComplete="given-name"
+            placeholder={nameRequired ? undefined : copy.namePlaceholder}
+            required={nameRequired}
+            aria-invalid={nameMissing || undefined}
+            aria-describedby={nameMissing ? "customer-name-error" : undefined}
+          />
+          {nameMissing ? (
+            <small id="customer-name-error" className="text-field__hint text-field__hint--error" role="alert">
+              {copy.nameMissing}
+            </small>
+          ) : null}
         </label>
         {signedIn && loyalty?.session ? (
           <p className="text-field__hint loyalty-sheet__note">{copy.loyalty.phoneFromSession(loyalty.session.phone)}</p>
         ) : (
         <label className="text-field">
-          <span>{copy.phoneLabel}</span>
+          <span>
+            {phoneRequired ? copy.phoneLabelRequired : copy.phoneLabel}
+            {phoneRequired ? <em className="text-field__required"> ({copy.requiredMark})</em> : null}
+          </span>
           <input
+            id="customer-phone"
             type="tel"
             inputMode="tel"
             value={customerPhone}
             onChange={(event) => {
               setCustomerPhone(event.target.value);
               setPhoneError(false);
+              setPhoneMissing(false);
             }}
             onBlur={() => {
               const phone = normalizePhone(customerPhone);
@@ -435,12 +488,13 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
             }}
             maxLength={20}
             autoComplete="tel"
-            placeholder={copy.phonePlaceholder}
-            aria-invalid={phoneError || undefined}
+            placeholder={phoneRequired ? copy.phonePlaceholderRequired : copy.phonePlaceholder}
+            required={phoneRequired}
+            aria-invalid={phoneError || phoneMissing || undefined}
             aria-describedby="customer-phone-hint"
           />
-          <small id="customer-phone-hint" className={phoneError ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
-            {phoneError ? copy.phoneInvalid : copy.phoneHint}
+          <small id="customer-phone-hint" className={phoneError || phoneMissing ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
+            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : copy.phoneHint}
           </small>
         </label>
         )}

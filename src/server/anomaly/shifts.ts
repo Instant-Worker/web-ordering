@@ -130,6 +130,8 @@ export interface ManualDiscount {
   amount: number;
   reason: string | null;
   appliedBy: string | null;
+  /** A manager approved it with a PIN (#158); it counts at a lower weight. */
+  approvedByManager: boolean;
 }
 
 /**
@@ -145,6 +147,9 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     .leftJoin("memberships as m", "m.id", "d.applied_by")
     .leftJoin("users as u", "u.id", "m.user_id")
     .select(["o.shift_id", "o.id as order_id", "o.order_no", "d.name", "d.amount", "d.reason", "u.full_name"])
+    // Hook for #158: once the manager-PIN approval is recorded, this becomes that flag. Until then
+    // every manual discount counts in full.
+    .select(sql<boolean>`false`.as("approved_by_manager"))
     .where("o.shift_id", "in", [...shiftIds])
     .where(realOrder("o"))
     .where("o.status", "<>", "cancelled")
@@ -162,6 +167,7 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     amount: Number(r.amount),
     reason: r.reason,
     appliedBy: r.full_name,
+    approvedByManager: r.approved_by_manager,
   }));
 }
 
@@ -187,10 +193,12 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
     out.set(shift.id, {
       rungUp: Number(bySales.get(shift.id)?.rung_up ?? 0) + guestVoids,
       subtotal: Number(bySales.get(shift.id)?.subtotal ?? 0),
-      voidAfterPrintCount: v.length,
+      // Portions, not lines: one line of 8× Nasi Goreng is eight dishes (#191).
+      voidAfterPrintCount: v.reduce((sum, row) => sum + row.qty, 0),
       voidAfterPrintValue: voidValue,
       manualDiscountCount: d.length,
       manualDiscountValue: d.reduce((sum, row) => sum + row.amount, 0),
+      manualDiscountApprovedValue: d.filter((row) => row.approvedByManager).reduce((sum, row) => sum + row.amount, 0),
       cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
     });
   }
