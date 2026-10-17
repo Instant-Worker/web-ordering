@@ -680,7 +680,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       await orderUsing(b, usedBag);
 
       const shown = await duplicate.previewStoreCopy(db, owner, all, request(["charges"], a, b), now);
-      await expect(duplicate.copyStoreConfig(db, owner, all, { ...request(["charges"], a, b), fingerprint: shown.fingerprint }, now)).resolves.toEqual({
+      await expect(duplicate.copyStoreConfig(db, owner, all, { ...request(["charges"], a, b), fingerprint: shown.fingerprint }, now)).resolves.toMatchObject({
         changed: ["charges"],
       });
       // The preview said what each kept rule charges and why it stays.

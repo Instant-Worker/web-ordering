@@ -49,44 +49,44 @@ export interface CopyGroupInfo {
 
 export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
   hours: {
-    label: "Jam buka & tanggal tutup",
+    label: "Jam buka dan tanggal tutup",
     help: "Jam buka diganti. Tanggal tutup yang akan datang ditambahkan.",
     permissions: ["store.write"],
     money: false,
   },
   channels: {
-    label: "Channel & cara bayar",
-    help: "Makan di tempat dan bawa pulang: aktif atau tidak, cara memesan, waktu bayar, minimal pesanan.",
+    label: "Cara pesan dan waktu bayar",
+    help: "Makan di tempat dan bawa pulang: aktif atau tidak, QR di meja atau di kasir, kapan tamu membayar, minimal pesanan.",
     permissions: ["store.write"],
     money: false,
   },
   settings: {
     label: "Pengaturan pesanan",
-    help: "Diganti dengan pengaturan yang toko sumber atur sendiri. Yang hanya diatur toko ini kembali ikut semua toko. Jeda pesanan tidak ikut.",
+    help: "Diganti dengan pengaturan yang cabang sumber atur sendiri. Yang hanya diatur cabang tujuan kembali ikut semua cabang. Jeda pesanan tidak ikut.",
     permissions: ["store.write"],
     money: false,
   },
   charges: {
-    label: "Pajak, biaya & pembulatan",
-    help: "Diganti dengan versi toko sumber untuk pajak, biaya layanan dan pembulatan total. Versi milik toko ini yang tidak ada di toko sumber dihapus; yang sudah dipakai pesanan tetap tersimpan, tetapi dibuat menagih sama seperti toko sumber.",
+    label: "Pajak, biaya, pembulatan",
+    help: "Diganti dengan versi cabang sumber untuk pajak, biaya layanan dan pembulatan total. Versi milik cabang tujuan yang tidak ada di sumber dihapus; yang sudah dipakai pesanan tetap tersimpan, tetapi dibuat menagih sama seperti sumber.",
     permissions: ["charge.config"],
     money: true,
   },
   payments: {
     label: "Metode bayar",
-    help: "Diganti dengan daftar metode bayar toko sumber. Metode yang hanya ada di toko ini dihapus. Akun payment gateway tetap milik merchant.",
+    help: "Diganti dengan daftar metode bayar cabang sumber. Metode yang hanya ada di cabang tujuan dihapus. Akun pembayaran tetap milik usaha.",
     permissions: ["payment.config"],
     money: true,
   },
   prices: {
-    label: "Harga & ketersediaan menu",
-    help: "Diganti dengan harga khusus dan ketersediaan toko sumber. Harga khusus yang hanya ada di toko ini dihapus, jadi kembali ke harga dasar.",
+    label: "Harga dan ketersediaan menu",
+    help: "Ketersediaan dan harga khusus mengikuti cabang sumber. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
     permissions: ["menu.price", "menu.availability"],
     money: true,
   },
   menu: {
-    label: "Jadwal & dish unggulan",
-    help: "Diganti dengan jadwal tampil dan dish unggulan toko sumber. Jadwal yang hanya ada di toko ini dihapus.",
+    label: "Menu unggulan dan jadwal",
+    help: "Diganti dengan jadwal tampil dan menu unggulan cabang sumber. Jadwal yang hanya ada di cabang tujuan dihapus.",
     permissions: ["menu.write"],
     money: false,
   },
@@ -94,7 +94,10 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
 
 /** What a copy leaves behind, as staff read it in the dialog. */
 export const NEVER_COPIED =
-  "Tidak ikut disalin: nama, kode, alamat dan lokasi toko, meja dan QR, perangkat dan printer, stok, koneksi POS dan payment gateway, nomor antrian, tanggal tutup yang sudah lewat, dan jeda pesanan.";
+  "Meja, QR, kasir, printer, stok, dan akun pembayaran tidak ikut disalin. Begitu juga nama, kode, alamat, koneksi POS, nomor antrian, tanggal tutup yang sudah lewat, dan jeda pesanan.";
+
+/** The persona tests (r1, Sari) asked whether the menu itself had been copied. */
+export const MENU_SHARED = "Menu (item, kategori, pilihan tamu) sudah dipakai bersama semua cabang, jadi tidak perlu disalin.";
 
 const PERMISSION_NAMES: Record<string, string> = {
   "store.write": "mengubah konfigurasi toko",
@@ -127,6 +130,8 @@ export interface CopyRequest {
   sourceStoreId: string;
   targetStoreId: string;
   groups: CopyGroup[];
+  /** Keep the target's own dish and option prices; the default of "Salin ke cabang" (ADR-059). */
+  keepTargetPrices?: boolean;
 }
 
 export interface StoreRef {
@@ -162,6 +167,8 @@ interface Context {
   today: string;
   /** The merchant's settings, which a store without its own value follows. */
   merchantSettings: SettingValues;
+  /** The target keeps its own dish and option prices (the default of "Salin ke cabang", ADR-059). */
+  keepTargetPrices: boolean;
 }
 
 /**
@@ -182,7 +189,9 @@ interface Row {
  */
 interface GroupOps<S> {
   read(db: Db, ctx: Context, store: StoreRef): Promise<S>;
-  next(source: S, target: S): S;
+  next(source: S, target: S, ctx: Context): S;
+  /** Lines naming what the target keeps although the source differs, such as its own prices. */
+  kept?(source: S, target: S, ctx: Context): string[];
   rows(state: S, ctx: Context): Row[];
   /** The rows a store holds, by table and row key, as the audit log records them. */
   records(state: S, ctx: Context): AuditRecord[];
@@ -191,6 +200,8 @@ interface GroupOps<S> {
   /** A rule the copied result breaks at the target, or null. */
   check?(state: S, ctx: Context): string | null;
   write(trx: Transaction<DB>, ctx: Context, state: S): Promise<void>;
+  /** Puts a snapshot back on undo, when `write` alone would not (hours only add closures). */
+  restore?(trx: Transaction<DB>, ctx: Context, state: S): Promise<void>;
 }
 
 interface AuditRecord {
@@ -216,6 +227,7 @@ interface Planned {
   problem: string | null;
   /** One entry per row the copy adds, changes or removes at the target. */
   audits: AuditChange[];
+  kept: string[];
   write(trx: Transaction<DB>): Promise<void>;
 }
 
@@ -279,7 +291,7 @@ function planner<S>(group: CopyGroup, ops: GroupOps<S>): Planner {
   return async (db, ctx) => {
     const source = await ops.read(db, ctx, ctx.source);
     const target = await ops.read(db, ctx, ctx.target);
-    const next = ops.next(source, target);
+    const next = ops.next(source, target, ctx);
     // A group changes exactly when a row it writes differs, the same comparison the audit log uses, so
     // display-only fields (dish, category or method names) never mark a group changed without a row.
     const audits = changedRecords(ops.records(target, ctx), ops.records(next, ctx));
@@ -303,6 +315,7 @@ function planner<S>(group: CopyGroup, ops: GroupOps<S>): Planner {
       changed,
       problem: changed && ops.check ? ops.check(next, ctx) : null,
       audits,
+      kept: ops.kept ? ops.kept(source, target, ctx) : [],
       write: (trx) => ops.write(trx, ctx, next),
     };
   };
@@ -373,6 +386,13 @@ const hours: GroupOps<HoursState> = {
         .onConflict((oc) => oc.columns(["store_id", "closed_on"]).doNothing())
         .execute();
     }
+  },
+  // The copy only adds closures; an undo also removes the coming ones the snapshot did not have.
+  restore: async (trx, ctx, state) => {
+    let removed = trx.deleteFrom("store_closures").where("store_id", "=", ctx.target.id).where("closed_on", ">=", ctx.today as unknown as Date);
+    if (state.closures.length) removed = removed.where("closed_on", "not in", state.closures.map((c) => c.date as unknown as Date));
+    await removed.execute();
+    await hours.write(trx, ctx, state);
   },
 };
 
@@ -766,7 +786,30 @@ const prices: GroupOps<PricesState> = {
       })),
     };
   },
-  next: (source) => source,
+  // Keep: a dish or option price the target set itself stays; availability and every other price follow the source.
+  next: (source, target, ctx) => {
+    if (!ctx.keepTargetPrices) return source;
+    const ownDish = new Map(target.dishes.filter((d) => d.price !== null).map((d) => [`${d.dish_id}:${d.channel}`, d]));
+    const dishes = source.dishes.map((d) => {
+      const own = ownDish.get(`${d.dish_id}:${d.channel}`);
+      return own ? { ...d, price: own.price } : d;
+    });
+    for (const [key, own] of ownDish) {
+      if (!dishes.some((d) => `${d.dish_id}:${d.channel}` === key)) dishes.push({ ...own, is_available: true });
+    }
+    const optionKey = (o: PricesState["options"][number]) => `${o.option_id}:${o.channel ?? ""}`;
+    const ownOptions = new Map(target.options.map((o) => [optionKey(o), o]));
+    const options = [...source.options.filter((o) => !ownOptions.has(optionKey(o))), ...ownOptions.values()];
+    return { dishes, options };
+  },
+  kept: (source, target, ctx) => {
+    if (!ctx.keepTargetPrices) return [];
+    const theirs = new Map(source.dishes.map((d) => [`${d.dish_id}:${d.channel}`, d]));
+    return target.dishes
+      .filter((d) => d.price !== null)
+      .filter((d) => (theirs.get(`${d.dish_id}:${d.channel}`)?.price ?? d.base_price) !== d.price)
+      .map((d) => `${d.name} (${channelName(d.channel)}) ${rupiah(d.price!)} dipertahankan`);
+  },
   rows: (state) => [
     ...state.dishes.map((d) => ({
       key: `dish:${d.dish_id}:${d.channel}`,
@@ -948,6 +991,9 @@ const menuDisplay: GroupOps<MenuState> = {
   },
 };
 
+const OPS = { hours, channels, settings, charges: chargeRules, payments: storePayments, prices, menu: menuDisplay };
+const opsOf = (group: CopyGroup) => OPS[group] as unknown as GroupOps<unknown>;
+
 const PLANNERS: Record<CopyGroup, Planner> = {
   hours: planner("hours", hours),
   channels: planner("channels", channels),
@@ -997,6 +1043,7 @@ async function prepare(db: Db, actor: Actor, can: Can, request: CopyRequest, now
     target: strip(target),
     today: localClock(now, target.timezone).date,
     merchantSettings: await getMerchantSettings(db, actor.merchantId),
+    keepTargetPrices: request.keepTargetPrices ?? false,
   };
 }
 
@@ -1028,6 +1075,8 @@ export interface CopyPreview {
   source: StoreRef;
   target: StoreRef;
   groups: GroupPreview[];
+  /** What the target keeps although the source differs, such as its own prices. */
+  kept: string[];
   fingerprint: string;
 }
 
@@ -1047,6 +1096,7 @@ export async function previewStoreCopy(db: Kysely<DB>, actor: Actor, can: Can, r
       after: p.afterText,
       problem: p.problem,
     })),
+    kept: planned.flatMap((p) => p.kept),
     fingerprint: fingerprint(planned),
   };
 }
@@ -1079,17 +1129,130 @@ export async function copyStoreConfig(
   db: Kysely<DB>,
   actor: Actor,
   can: Can,
-  request: CopyRequest & { fingerprint: string },
+  request: CopyRequest & { fingerprint: string; batchId?: string },
   now: Date = new Date(),
-): Promise<{ changed: CopyGroup[] }> {
+): Promise<{ changed: CopyGroup[]; copyId: string | null; repeated: boolean }> {
   return db.transaction().execute(async (trx) => {
     const ctx = await prepare(trx, actor, can, request, now, true);
+    // Both stores are locked now, so a repeat of the same batch waits for the first and finds its row.
+    if (request.batchId) {
+      const done = await trx
+        .selectFrom("store_copies")
+        .select("id")
+        .where("merchant_id", "=", actor.merchantId)
+        .where("batch_id", "=", request.batchId)
+        .where("target_store_id", "=", ctx.target.id)
+        .executeTakeFirst();
+      if (done) return { changed: [], copyId: done.id, repeated: true };
+    }
     if (!FINGERPRINT.test(request.fingerprint ?? "")) throw new StoreCopyError("Lihat perubahan dulu sebelum menyalin.");
     const planned = await planAll(trx, ctx, request.groups);
     if (request.fingerprint !== fingerprint(planned)) {
       throw new StoreCopyError("Data toko berubah sejak pratinjau. Lihat perubahan lagi sebelum menyalin.");
     }
-    return { changed: await applyPlanned(trx, ctx, planned) };
+    const changed = await applyPlanned(trx, ctx, planned);
+    if (!request.batchId || !changed.length) return { changed, copyId: null, repeated: false };
+    // The snapshot "Batalkan penyalinan" puts back, and the hash it checks first (ADR-059).
+    const snapshot = Object.fromEntries(planned.filter((p) => changed.includes(p.group)).map((p) => [p.group, p.before]));
+    const row = await trx
+      .insertInto("store_copies")
+      .values({
+        merchant_id: actor.merchantId,
+        batch_id: request.batchId,
+        source_store_id: ctx.source.id,
+        target_store_id: ctx.target.id,
+        groups: changed,
+        keep_target_prices: ctx.keepTargetPrices,
+        snapshot: JSON.stringify(snapshot),
+        after_hash: await targetHash(trx, ctx, changed),
+        changes: JSON.stringify(
+          planned.filter((p) => p.changed).map((p) => ({ group: p.group, label: COPY_GROUP_INFO[p.group].label, rows: p.audits.length, kept: p.kept })),
+        ),
+        created_by: actor.membershipId,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { changed, copyId: row.id, repeated: false };
+  });
+}
+
+/** The target's rows in the given groups, as the copy writes them, hashed: equal means nobody changed them. */
+async function targetHash(db: Db, ctx: Context, groups: readonly CopyGroup[]): Promise<string> {
+  const records: [CopyGroup, AuditRecord[]][] = [];
+  for (const group of groups) {
+    const ops = opsOf(group);
+    records.push([group, ops.records(await ops.read(db, ctx, ctx.target), ctx)]);
+  }
+  return createHash("sha256").update(JSON.stringify(records)).digest("hex");
+}
+
+/**
+ * "Batalkan penyalinan" (ADR-059): puts the target's snapshot back. Only the latest copy into that
+ * store that is not undone, only while the store's copied rows are as the copy left them, and once.
+ */
+export async function undoStoreCopy(db: Kysely<DB>, actor: Actor, can: Can, copyId: string, now: Date = new Date()): Promise<{ target: StoreRef }> {
+  if (!isUuid(copyId)) throw new StoreCopyError("Penyalinan tidak ditemukan.");
+  return db.transaction().execute(async (trx) => {
+    const copy = await trx
+      .selectFrom("store_copies")
+      .selectAll()
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", copyId)
+      .executeTakeFirst();
+    if (!copy) throw new StoreCopyError("Penyalinan tidak ditemukan.");
+    const groups = parseCopyGroups(copy.groups);
+    // Checks access to both stores and the permission of every group, and locks both rows.
+    const ctx = await prepare(trx, actor, can, { sourceStoreId: copy.source_store_id, targetStoreId: copy.target_store_id, groups }, now, true);
+    const current = await trx
+      .selectFrom("store_copies")
+      .select(["id", "undone_at"])
+      .where("id", "=", copyId)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+    if (current.undone_at) throw new StoreCopyError("Penyalinan ini sudah dibatalkan.");
+    const latest = await trx
+      .selectFrom("store_copies")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("target_store_id", "=", ctx.target.id)
+      .where("undone_at", "is", null)
+      .orderBy("created_at", "desc")
+      .orderBy("id", "desc")
+      .executeTakeFirstOrThrow();
+    if (latest.id !== copyId) throw new StoreCopyError(`Hanya penyalinan terakhir ke ${ctx.target.name} yang bisa dibatalkan.`);
+    if ((await targetHash(trx, ctx, groups)) !== copy.after_hash) {
+      throw new StoreCopyError(`${ctx.target.name} sudah diubah setelah disalin, jadi penyalinan ini tidak bisa dibatalkan. Ubah langsung di halaman cabang.`);
+    }
+    const snapshot = copy.snapshot as Record<string, unknown>;
+    for (const group of groups) {
+      const ops = opsOf(group);
+      try {
+        await (ops.restore ?? ops.write)(trx, ctx, snapshot[group]);
+      } catch (error) {
+        throw copyFailure(error, group);
+      }
+      await trx
+        .insertInto("settings_audit_log")
+        .values({
+          merchant_id: actor.merchantId,
+          store_id: ctx.target.id,
+          table_name: "store_copies",
+          record_id: copyId,
+          changed_by: actor.membershipId,
+          changed_via: "web_admin",
+          new_value: JSON.stringify({ undone: group }),
+        })
+        .execute();
+    }
+    if (groups.includes("channels") || groups.includes("payments")) {
+      try {
+        await checkStoreMethodsCoverage(trx, actor.merchantId, ctx.target);
+      } catch (error) {
+        throw copyFailure(error);
+      }
+    }
+    await trx.updateTable("store_copies").set({ undone_at: now, undone_by: actor.membershipId }).where("id", "=", copyId).execute();
+    return { target: ctx.target };
   });
 }
 
@@ -1149,4 +1312,132 @@ async function applyPlanned(trx: Transaction<DB>, ctx: Context, planned: readonl
     }
   }
   return changed.map((p) => p.group);
+}
+
+// ---------------------------------------------------------------- one source, many targets
+
+/** Targets per call; the Studio page sends larger choices in batches and shows progress. */
+export const TARGETS_PER_CALL = 25;
+
+export interface PushRequest {
+  sourceStoreId: string;
+  targetStoreIds: string[];
+  groups: CopyGroup[];
+  keepTargetPrices: boolean;
+}
+
+function checkTargets(ids: readonly string[]): string[] {
+  const unique = [...new Set(ids)];
+  if (!unique.length) throw new StoreCopyError("Pilih minimal satu cabang tujuan.");
+  if (unique.length > TARGETS_PER_CALL) throw new StoreCopyError(`Paling banyak ${TARGETS_PER_CALL} cabang sekali kirim.`);
+  return unique;
+}
+
+export type TargetPreview = { targetStoreId: string; preview: CopyPreview; error?: undefined } | { targetStoreId: string; preview?: undefined; error: string };
+
+/** "Periksa": what the copy would change at each target. A refused target says why; the others still show. */
+export async function previewStoreCopies(db: Kysely<DB>, actor: Actor, can: Can, request: PushRequest, now: Date = new Date()): Promise<TargetPreview[]> {
+  const results: TargetPreview[] = [];
+  for (const targetStoreId of checkTargets(request.targetStoreIds)) {
+    try {
+      results.push({ targetStoreId, preview: await previewStoreCopy(db, actor, can, { ...request, targetStoreId }, now) });
+    } catch (error) {
+      if (!(error instanceof StoreCopyError)) throw error;
+      results.push({ targetStoreId, error: error.message });
+    }
+  }
+  return results;
+}
+
+export interface TargetResult {
+  targetStoreId: string;
+  status: "copied" | "unchanged" | "failed";
+  changed: CopyGroup[];
+  copyId: string | null;
+  error?: string;
+}
+
+/**
+ * Copies to each target in its own transaction, so a refused target leaves the others copied. A batch
+ * sent again (a retry, a double click) finds the copies it already made and writes nothing.
+ */
+export async function copyStoreToTargets(
+  db: Kysely<DB>,
+  actor: Actor,
+  can: Can,
+  request: PushRequest & { batchId: string; fingerprints: Record<string, string> },
+  now: Date = new Date(),
+): Promise<TargetResult[]> {
+  if (!isUuid(request.batchId)) throw new StoreCopyError("Lihat perubahan dulu sebelum menyalin.");
+  const results: TargetResult[] = [];
+  for (const targetStoreId of checkTargets(request.targetStoreIds)) {
+    try {
+      const fingerprint = request.fingerprints[targetStoreId] ?? "";
+      const done = await copyStoreConfig(db, actor, can, { ...request, targetStoreId, fingerprint }, now);
+      const status = done.copyId ? "copied" : "unchanged";
+      results.push({ targetStoreId, status, changed: done.changed, copyId: done.copyId });
+    } catch (error) {
+      if (!(error instanceof StoreCopyError)) throw error;
+      results.push({ targetStoreId, status: "failed", changed: [], copyId: null, error: error.message });
+    }
+  }
+  return results;
+}
+
+export interface CopyHistoryEntry {
+  id: string;
+  batchId: string;
+  source: string;
+  target: string;
+  targetStoreId: string;
+  by: string | null;
+  at: Date;
+  changes: { label: string; rows: number; kept: string[] }[];
+  undoneAt: Date | null;
+  /** The latest copy into its target that is not undone; only that one offers "Batalkan penyalinan". */
+  latest: boolean;
+}
+
+/** Recent copies into stores this staff member manages, newest first. */
+export async function listCopyHistory(db: Kysely<DB>, actor: Actor, limit = 30): Promise<CopyHistoryEntry[]> {
+  const allowed = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (allowed && !allowed.size) return [];
+  const rows = await db
+    .selectFrom("store_copies as c")
+    .innerJoin("stores as src", "src.id", "c.source_store_id")
+    .innerJoin("stores as dst", "dst.id", "c.target_store_id")
+    .leftJoin("memberships as m", "m.id", "c.created_by")
+    .leftJoin("users as u", "u.id", "m.user_id")
+    .select(["c.id", "c.batch_id", "c.target_store_id", "c.created_at", "c.undone_at", "c.changes", "src.name as source", "dst.name as target", "u.full_name as by"])
+    .select((eb) =>
+      eb
+        .not(
+          eb.exists(
+            eb
+              .selectFrom("store_copies as newer")
+              .select("newer.id")
+              .whereRef("newer.target_store_id", "=", "c.target_store_id")
+              .where("newer.undone_at", "is", null)
+              .whereRef("newer.created_at", ">", "c.created_at"),
+          ),
+        )
+        .as("latest"),
+    )
+    .where("c.merchant_id", "=", actor.merchantId)
+    .$if(allowed !== null, (q) => q.where("c.target_store_id", "in", [...allowed!]))
+    .orderBy("c.created_at", "desc")
+    .limit(limit)
+    .execute();
+  return rows.map((r) => ({
+    id: r.id,
+    batchId: r.batch_id,
+    source: r.source,
+    target: r.target,
+    targetStoreId: r.target_store_id,
+    by: r.by,
+    at: new Date(r.created_at),
+    changes: (r.changes as { label: string; rows: number; kept: string[] }[]) ?? [],
+    undoneAt: r.undone_at ? new Date(r.undone_at) : null,
+    latest: Boolean(r.latest) && !r.undone_at,
+  }));
 }
