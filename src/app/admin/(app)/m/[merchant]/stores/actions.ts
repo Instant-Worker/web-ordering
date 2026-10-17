@@ -112,7 +112,7 @@ function readStore(formData: FormData) {
 
 // ---------------------------------------------------------------- stores
 
-/** "Cabang baru" in one screen (ADR-059): opens the new store's page. */
+/** "Cabang baru" in one screen (ADR-059): opens the new store's Meja & QR tab when it has tables. */
 export async function createBranchAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("store_created", slug, "store.write", async (actor, can) => {
     const { access } = await requireMerchant(slug);
@@ -126,7 +126,7 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
       takeaway: formData.get("takeaway") === "on",
     });
     const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
-    return `/admin/m/${slug}/stores/${storeId}`;
+    return `/admin/m/${slug}/stores/${storeId}${input.tableCount > 0 ? "/meja" : ""}`;
   });
 }
 

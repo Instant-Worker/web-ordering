@@ -24,7 +24,8 @@ export function newQrToken(): string {
   return randomBytes(16).toString("base64url");
 }
 
-export async function listStoreQr(db: Kysely<DB>, merchantId: string, membershipId: string | null = null): Promise<StoreQr[]> {
+/** Active stores of the merchant this membership manages, with their QR; `onlyStoreId` narrows it to one. */
+export async function listStoreQr(db: Kysely<DB>, merchantId: string, membershipId: string | null = null, onlyStoreId?: string): Promise<StoreQr[]> {
   const allowed = await accessibleStoreIds(db, merchantId, membershipId);
   const [stores, channels, tables] = await Promise.all([
     db
@@ -33,6 +34,7 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       .where("merchant_id", "=", merchantId)
       .where("is_active", "=", true)
       .where("deleted_at", "is", null)
+      .$if(onlyStoreId !== undefined, (q) => q.where("id", "=", onlyStoreId!))
       .orderBy("name")
       .execute(),
     db
@@ -40,6 +42,7 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       .innerJoin("stores as s", "s.id", "sc.store_id")
       .select(["sc.store_id", "sc.channel", "sc.dine_in_mode"])
       .where("s.merchant_id", "=", merchantId)
+      .$if(onlyStoreId !== undefined, (q) => q.where("s.id", "=", onlyStoreId!))
       .where("sc.is_enabled", "=", true)
       .execute(),
     db
@@ -47,6 +50,7 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       .innerJoin("stores as s", "s.id", "t.store_id")
       .select(["t.id", "t.store_id", "t.code", "t.qr_token", "t.area", "t.capacity", "t.is_active"])
       .where("s.merchant_id", "=", merchantId)
+      .$if(onlyStoreId !== undefined, (q) => q.where("s.id", "=", onlyStoreId!))
       .orderBy("t.store_id")
       .execute(),
   ]);
@@ -110,13 +114,19 @@ export async function insertTables(trx: Transaction<DB>, actor: Actor, storeId: 
     .execute();
 }
 
-/** Replaces a table's QR token, so a copied or stolen QR stops working. */
+/** How long "Batalkan" after "Ganti QR" can bring the old QR back. The toast shows for 6 seconds. */
+export const QR_UNDO_MINUTES = 10;
+
+/**
+ * Replaces a table's QR token, so a copied or stolen QR stops working at once. The old token is kept
+ * for `undoTableQrRotation` and never opens the table (ADR-059).
+ */
 export async function rotateTableQr(db: Kysely<DB>, actor: Actor, tableId: string): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const table = await findTable(trx, actor, tableId);
     const updated = await trx
       .updateTable("dining_tables")
-      .set({ qr_token: newQrToken(), qr_rotated_at: new Date() })
+      .set({ qr_token: newQrToken(), previous_qr_token: table.qr_token, qr_rotated_at: new Date() })
       .where("id", "=", table.id)
       .returning(["store_id", "code"])
       .executeTakeFirstOrThrow();
@@ -135,12 +145,48 @@ export async function rotateTableQr(db: Kysely<DB>, actor: Actor, tableId: strin
   });
 }
 
+/**
+ * "Batalkan" after "Ganti QR": the printed QR works again. Only within `QR_UNDO_MINUTES` of the
+ * rotation, and once: the kept token is cleared, so a second undo is refused.
+ */
+export async function undoTableQrRotation(db: Kysely<DB>, actor: Actor, tableId: string, now: Date = new Date()): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const table = await findTable(trx, actor, tableId);
+    const rotatedAt = table.qr_rotated_at ? new Date(table.qr_rotated_at).getTime() : 0;
+    if (!table.previous_qr_token || now.getTime() - rotatedAt > QR_UNDO_MINUTES * 60_000) {
+      throw new StoreError(`QR lama meja ${table.code} tidak bisa dipakai lagi. Cetak QR yang baru.`);
+    }
+    // Only while the table still carries the token that replaced it: a newer rotation or a parallel
+    // undo read before this transaction took the lock changes nothing.
+    const restored = await trx
+      .updateTable("dining_tables")
+      .set({ qr_token: table.previous_qr_token, previous_qr_token: null })
+      .where("id", "=", table.id)
+      .where("qr_token", "=", table.qr_token)
+      .where("previous_qr_token", "=", table.previous_qr_token)
+      .executeTakeFirst();
+    if (!restored.numUpdatedRows) throw new StoreError(`QR meja ${table.code} baru saja berubah. Muat ulang halaman.`);
+    await trx
+      .insertInto("settings_audit_log")
+      .values({
+        merchant_id: actor.merchantId,
+        store_id: table.store_id,
+        table_name: "dining_tables",
+        record_id: tableId,
+        changed_by: actor.membershipId,
+        changed_via: "web_admin",
+        new_value: JSON.stringify({ rotationUndone: table.code }),
+      })
+      .execute();
+  });
+}
+
 /** A table of the actor's merchant in a store the actor may manage, with its store locked. */
 async function findTable(trx: Transaction<DB>, actor: Actor, tableId: string) {
   const table = await trx
     .selectFrom("dining_tables as t")
     .innerJoin("stores as s", "s.id", "t.store_id")
-    .select(["t.id", "t.store_id", "t.code", "t.area", "t.capacity", "t.is_active"])
+    .select(["t.id", "t.store_id", "t.code", "t.area", "t.capacity", "t.is_active", "t.qr_token", "t.previous_qr_token", "t.qr_rotated_at"])
     .where("t.id", "=", tableId)
     .where("s.merchant_id", "=", actor.merchantId)
     .executeTakeFirst();

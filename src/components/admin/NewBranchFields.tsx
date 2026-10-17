@@ -118,7 +118,7 @@ export function NewBranchFields({ sources, creationKey }: { sources: BranchSourc
           <small id="cabang-meja" className="admin-muted">
             {count > 0 && count <= TABLES_ON_CREATE_MAX
               ? `QR untuk ${count} meja langsung jadi dan siap dicetak.`
-              : `Isi 1 sampai ${TABLES_ON_CREATE_MAX}. Meja bisa ditambah nanti.`}
+              : `Isi 1 sampai ${TABLES_ON_CREATE_MAX}. Meja bisa ditambah nanti di tab Meja & QR.`}
           </small>
         </label>
       )}

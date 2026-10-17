@@ -1,4 +1,51 @@
-/* Stores: list and new store (#160, design cb-1, cb-2). Studio tokens only. */
+/* Stores: list, new store, store tabs and Meja & QR (#160, design cb-1..cb-3). Studio tokens only. */
+
+/* ------------------------------------------------------------ store tabs */
+
+.cabang-tabs {
+  margin: 0 0 20px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--studio-border);
+  scrollbar-width: none;
+}
+
+.cabang-tabs ul {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cabang-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 14px;
+  color: var(--studio-muted);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.cabang-tabs a:hover {
+  color: var(--studio-ink);
+}
+
+.cabang-tabs a[aria-current="page"] {
+  color: var(--studio-primary);
+  border-bottom-color: var(--studio-primary);
+}
+
+.cabang-tabs a:focus-visible {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: -3px;
+  border-radius: var(--studio-radius-sm);
+}
 
 /* ------------------------------------------------------------ store list */
 
@@ -178,4 +225,285 @@
 .cabang-submit .admin-button {
   width: 100%;
   min-height: 52px;
+}
+
+/* ------------------------------------------------------------ Meja & QR */
+
+.cabang-qr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 0 0 16px;
+}
+
+.cabang-add-tables {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.cabang-add-tables input {
+  width: 96px;
+  min-height: 48px;
+}
+
+.cabang-area {
+  margin: 0 0 12px;
+  font-size: 1rem;
+}
+
+.cabang-qr-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* On screen a QR is a row: small code, name and seats, actions. Printed, it is the full card. */
+.cabang-qr-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+}
+
+.cabang-qr {
+  display: contents;
+}
+
+.cabang-qr .admin-qr-image {
+  grid-row: span 2;
+  width: 64px;
+}
+
+.cabang-qr figcaption {
+  text-align: left;
+}
+
+.cabang-qr figcaption strong {
+  font-size: 1rem;
+}
+
+.cabang-qr figcaption span,
+.cabang-qr > p {
+  display: none;
+}
+
+.cabang-qr-meta {
+  grid-column: 2;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.9rem;
+}
+
+.cabang-qr-actions {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  justify-self: end;
+}
+
+.cabang-qr-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.cabang-qr-actions .admin-saved,
+.cabang-qr-actions .admin-error {
+  margin: 4px 0 0;
+  max-width: 260px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.cabang-qr-actions .admin-saved:empty,
+.cabang-qr-actions .admin-error:empty {
+  display: none;
+}
+
+.cabang-qr-new {
+  margin: 0 0 4px;
+  color: var(--studio-warning);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cabang-more {
+  position: relative;
+}
+
+.cabang-more summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.cabang-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.cabang-more-menu {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  min-width: 220px;
+  padding: 6px;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  box-shadow: var(--studio-shadow-md);
+  animation: motion-rise-in var(--motion-fast) var(--ease-enter);
+}
+
+.cabang-more-menu button,
+.cabang-more-menu a {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px;
+  color: var(--studio-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cabang-more-menu button:hover,
+.cabang-more-menu a:hover {
+  background: var(--studio-sunken);
+}
+
+.cabang-more-menu button:focus-visible,
+.cabang-more-menu a:focus-visible {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: -3px;
+}
+
+.cabang-table-edit {
+  grid-column: 1 / -1;
+}
+
+.cabang-table-edit summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--studio-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cabang-toast {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  bottom: 24px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 18px;
+  color: #fff;
+  background: var(--studio-ink);
+  border-radius: 999px;
+  box-shadow: var(--studio-shadow-lg);
+  transform: translateX(-50%);
+  animation: cabang-toast-in var(--motion-emphasis) var(--ease-enter);
+}
+
+.cabang-toast span {
+  white-space: nowrap;
+}
+
+.cabang-toast button {
+  min-height: 44px;
+  padding: 0 16px;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  background: transparent;
+  border: 2px solid rgb(255 255 255 / 60%);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cabang-toast button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+@keyframes cabang-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (max-width: 560px) {
+  .cabang-qr-item {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .cabang-qr .admin-qr-image {
+    width: 56px;
+  }
+  .cabang-qr-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: stretch;
+  }
+  .cabang-qr-buttons > * {
+    flex: 1;
+  }
+  .cabang-qr-buttons summary {
+    width: 100%;
+  }
+}
+
+@media print {
+  .cabang-qr-section {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .cabang-qr-list {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8mm;
+  }
+  .cabang-qr-item {
+    display: block;
+    padding: 0;
+    border: 0;
+    break-inside: avoid;
+  }
+  .cabang-qr {
+    display: grid;
+  }
+  .cabang-qr .admin-qr-image {
+    width: 100%;
+  }
+  .cabang-qr figcaption {
+    text-align: center;
+  }
+  .cabang-qr figcaption span,
+  .cabang-qr > p {
+    display: block;
+  }
+  /* "Cetak" on one QR: only that card. */
+  body[data-printing-one] [data-qr-item]:not([data-print-only]),
+  body[data-printing-one] .cabang-qr-section:not(:has([data-print-only])) {
+    display: none !important;
+  }
 }

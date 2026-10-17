@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, ChefHat, Gauge, Plus, Printer, Monitor, Receipt, Tag, Tablet } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PrinterForm } from "@/components/admin/PrinterForm";
+import { StoreTabs } from "@/components/admin/StoreTabs";
 import { printsKitchen } from "@/lib/printing/roles";
 import { DRIVER_CONNECTIONS, PRINTER_DRIVERS, type PrinterDriver } from "@/lib/printing/bridge";
 import { hasPermission } from "@/server/auth/policy";
@@ -360,6 +361,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
       <nav aria-label="Lokasi" className="admin-breadcrumb">
         <Link href={base}>Toko</Link> / <Link href={`${base}/${storeId}`}>{store.name}</Link> / <span>Perangkat & printer</span>
       </nav>
+      <StoreTabs slug={slug} storeId={storeId} active="kasir" />
       <header className="studio-page-head">
         <div>
           <p className="studio-eyebrow">Servana Counter</p>

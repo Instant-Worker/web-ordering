@@ -8,7 +8,7 @@ import { nextTableCodes, orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@
 
 vi.mock("server-only", () => ({}));
 
-const { StoreError, addTables, listStoreQr, rotateTableQr } = await import("@/server/stores/tables");
+const { QR_UNDO_MINUTES, StoreError, addTables, listStoreQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
 
 describe("QR links", () => {
   it("point to the merchant's Servana Order page", () => {
@@ -90,6 +90,45 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
     const [after] = await listStoreQr(db, actor.merchantId);
     expect(after.tables[0].qrToken).not.toBe(before.tables[0].qrToken);
     expect(after.tables[1].qrToken).toBe(before.tables[1].qrToken);
+  });
+
+  it("puts the printed QR back on Batalkan, once, and only within the undo window", async () => {
+    const [before] = await listStoreQr(db, actor.merchantId);
+    const table = before.tables[2];
+    const t0 = new Date();
+    await rotateTableQr(db, actor, table.id);
+    const opens = async (token: string) =>
+      Boolean(await db.selectFrom("dining_tables").select("id").where("qr_token", "=", token).where("is_active", "=", true).executeTakeFirst());
+    // The old QR stops at once; the kept token never opens the table.
+    expect(await opens(table.qrToken)).toBe(false);
+    await expect(undoTableQrRotation(db, other, table.id, t0)).rejects.toThrow(StoreError);
+    await undoTableQrRotation(db, actor, table.id, t0);
+    expect(await opens(table.qrToken)).toBe(true);
+    const restored = await db.selectFrom("dining_tables").select(["qr_token", "previous_qr_token"]).where("id", "=", table.id).executeTakeFirstOrThrow();
+    expect(restored).toEqual({ qr_token: table.qrToken, previous_qr_token: null });
+    await expect(undoTableQrRotation(db, actor, table.id, t0)).rejects.toThrow(/tidak bisa dipakai lagi/);
+
+    await rotateTableQr(db, actor, table.id);
+    const late = new Date(Date.now() + (QR_UNDO_MINUTES + 1) * 60_000);
+    await expect(undoTableQrRotation(db, actor, table.id, late)).rejects.toThrow(/tidak bisa dipakai lagi/);
+    expect(await opens(table.qrToken)).toBe(false);
+  });
+
+  it("refuses staff limited to another store", async () => {
+    const second = await db.insertInto("stores").values({ merchant_id: actor.merchantId, code: "DUA", name: "Toko Dua" }).returning("id").executeTakeFirstOrThrow();
+    const user = await db.insertInto("users").values({ email: "kasir@a.test", full_name: "K" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.insertInto("roles").values({ merchant_id: actor.merchantId, name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: actor.merchantId, role_id: role.id, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("membership_stores").values({ merchant_id: actor.merchantId, membership_id: membership.id, store_id: second.id }).execute();
+    const limited = { merchantId: actor.merchantId, membershipId: membership.id };
+    const [store] = await listStoreQr(db, actor.merchantId, null, storeId);
+    await expect(rotateTableQr(db, limited, store.tables[0].id)).rejects.toThrow(StoreError);
+    await expect(undoTableQrRotation(db, limited, store.tables[0].id)).rejects.toThrow(StoreError);
+    expect(await listStoreQr(db, actor.merchantId, membership.id, storeId)).toEqual([]);
   });
 
   it("refuses bad counts and another merchant's store or table", async () => {
