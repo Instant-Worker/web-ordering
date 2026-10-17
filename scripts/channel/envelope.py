@@ -27,7 +27,7 @@ FIELDS = ("from", "to", "kind", "ref", "thread", "turn", "need", "by")
 REQUIRED = ("from", "to", "kind", "ref", "thread", "turn", "need")
 ACTORS = {"hermes", "claude", "codex", "jamal"}
 KINDS = {"ask", "answer", "handoff", "review", "decision", "note"}
-NEEDS = {"reply", "action", "none"}
+NEEDS = {"reply", "action", "none", "decision"}
 TURNS = ACTORS | {"none"}
 
 HEADER_RE = re.compile(
