@@ -54,6 +54,8 @@ export interface TenantConfig {
    * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
    */
   guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
+  /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
+  contact?: { nameRequired: boolean; phoneRequired: boolean };
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
@@ -284,6 +286,8 @@ export interface PlacedOrder {
   pickup: { at: string; timeZone: string } | null;
   /** The newest online payment of an order paid online first; null for counter and open-bill orders. */
   payment: OrderPayment | null;
+  /** On a cancelled order: whether the store cancelled it (with its reason) or its payment ended. Absent from older pages. */
+  cancellation?: { by: "store" | "payment"; reason: string | null } | null;
 }
 
 /** One dish of a placed order, named as the order saved it (Indonesian). */

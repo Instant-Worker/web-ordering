@@ -614,6 +614,16 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
   return pickLanding({ request, viaPicker, landing: layout.landing });
 }
 
+/** What checkout away from a table must ask for at this store: "Wajib isi nama" and "Wajib isi nomor HP" in Studio (name off by default since 0053). */
+export async function requiredContact(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean }> {
+  const row = await db
+    .selectFrom("effective_store_settings")
+    .select(["require_name", "require_phone"])
+    .where("store_id", "=", storeId)
+    .executeTakeFirst();
+  return { name: row?.require_name ?? false, phone: row?.require_phone ?? false };
+}
+
 /** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
 export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, request: EntryRequest): Promise<OrderPage | null> {
   const merchant = await db
@@ -654,7 +664,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadLivePromotions(db, merchant.id),
   ]);
   const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
-  const [menuList, payment, storeState, brand, store, channelRows, layout] = await Promise.all([
+  const [menuList, payment, storeState, brand, store, channelRows, layout, contact] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the page runs the demo checkout, which never places an order.
@@ -670,6 +680,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       .execute(),
     // Before a store is picked, the merchant's own layout applies.
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
+    requiredContact(db, entry.storeId),
   ]);
   const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
@@ -719,6 +730,9 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       preview: !gateway,
       guestPayment,
       forms,
+      // The same settings placement enforces.
+      // At a table QR both are optional, whatever the store set (ADR-018 amendment).
+      contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

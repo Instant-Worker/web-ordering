@@ -12,6 +12,7 @@ import {
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
+import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
@@ -113,6 +114,46 @@ export function OrderProvider({
   const menu = (cart.serviceMode && menus[cart.serviceMode]) || firstMenu;
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   const [lastAddedMenuItemId, setLastAddedMenuItemId] = useState<string | null>(null);
+  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart gets a
+  // new one. The name, phone and voucher are payload: changing them after a lost answer returns the order
+  // already placed, never a second one. It is kept with the cart, so this holds across a reload too.
+  const attemptRef = useRef<StoredCheckout | null>(null);
+
+  // The cart survives a reload in this browser (#164). It is read after the first render, so the server
+  // page and the first client render agree, and saved only once it was read.
+  const cartKey = cartStorageKey(tenant.id, entry.storeId, entry.table?.id);
+  const [cartRestored, setCartRestored] = useState(false);
+  useEffect(() => {
+    let restored: ReturnType<typeof restoreCart> = null;
+    try {
+      restored = restoreCart(window.localStorage.getItem(cartKey), {
+        tenantId: tenant.id,
+        serviceModes: tenant.serviceModes,
+        menuFor: (mode) => (mode && menus[mode]) || firstMenu,
+        now: Date.now(),
+      });
+    } catch {
+      // Storage can be blocked; the cart then lasts for this visit only.
+    }
+    const frame = window.requestAnimationFrame(() => {
+      if (restored) {
+        setCart(restored.cart);
+        attemptRef.current = restored.attempt;
+      }
+      setCartRestored(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per page load and cart
+  }, [cartKey]);
+  useEffect(() => {
+    if (!cartRestored) return;
+    try {
+      if (cart.lines.length) window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now()));
+      else window.localStorage.removeItem(cartKey);
+    } catch {
+      // Full or blocked storage: the cart still works for this visit.
+    }
+  }, [cart, cartKey, cartRestored]);
 
   useEffect(() => {
     try {
@@ -289,10 +330,6 @@ export function OrderProvider({
       live = false;
     };
   }, [tenant.slug]);
-  // One idempotency key per checkout: a retry after a dropped connection reuses it; a changed cart gets a
-  // new one. The name, phone and voucher are payload: changing them after a lost answer returns the order
-  // already placed, never a second one.
-  const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const placeOrder = useCallback(async (input: PlaceOrderInput) => {
     const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
@@ -300,7 +337,15 @@ export function OrderProvider({
     // Another payment method is another payment page, so it is a new checkout; the unpaid one simply runs out.
     // Another pickup time is another order too: a slot refused as gone is not resent under the old key.
     const signature = `${cartSignature(serviceMode, cart.lines)}|${input.paymentChannel ?? ""}|${input.scheduledFor ?? ""}`;
-    if (attemptRef.current?.signature !== signature) attemptRef.current = { signature, key: crypto.randomUUID() };
+    if (attemptRef.current?.signature !== signature) {
+      attemptRef.current = { signature, key: crypto.randomUUID() };
+      // Saved before sending, so a reload while the answer is on its way resends under the same key.
+      try {
+        window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now()));
+      } catch {
+        // Kept for this visit only.
+      }
+    }
     const result = await sendOrder(tenant.slug, {
       idempotencyKey: attemptRef.current.key,
       serviceMode,
@@ -325,7 +370,7 @@ export function OrderProvider({
       }
     }
     return result;
-  }, [cart.lines, cart.serviceMode, tenant.serviceModes, tenant.slug, voucherCode]);
+  }, [cart, cartKey, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 

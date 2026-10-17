@@ -23,19 +23,26 @@ usage() {
   exit 2
 }
 
-[ $# -ge 3 ] || usage
-TARGET="$1"; NUMBER="$2"; shift 2
+[ $# -ge 1 ] || usage
+TARGET="$1"; shift
 case "$TARGET" in
   pr|issue|queue) ;;
   *) echo "target must be pr, issue or queue" >&2; usage ;;
 esac
-if [ "$TARGET" != "queue" ] && ! [[ "$NUMBER" =~ ^[0-9]+$ ]]; then
-  echo "a $TARGET number must be numeric" >&2
-  exit 2
+# `queue` addresses no number: its message goes into docs/channel/QUEUE.md, not to an issue or PR.
+if [ "$TARGET" = "queue" ]; then
+  NUMBER=""
+else
+  [ $# -ge 1 ] || usage
+  NUMBER="$1"; shift
+  if ! [[ "$NUMBER" =~ ^[0-9]+$ ]]; then
+    echo "a $TARGET number must be numeric" >&2
+    exit 2
+  fi
 fi
 
 FROM=""; TO=""; KIND=""; REF=""; THREAD=""; TURN=""; NEED=""; BY=""
-BODY_FILE=""; SUBJECT=""; DRY_RUN=0
+BODY_FILE=""; SUBJECT=""; DRY_RUN=0; LINK=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) FROM="$2"; shift 2 ;;
@@ -49,11 +56,17 @@ while [ $# -gt 0 ]; do
     --body-file) BODY_FILE="$2"; shift 2 ;;
     --subject) SUBJECT="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --link) LINK="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
 
 [ -n "$BODY_FILE" ] && [ -f "$BODY_FILE" ] || { echo "--body-file is required and must exist" >&2; exit 2; }
+# `queue` writes a row into QUEUE.md; it must name a subject, or the row says nothing.
+if [ "$TARGET" = "queue" ] && [ -z "$SUBJECT" ]; then
+  echo "--subject is required for the queue" >&2
+  exit 2
+fi
 
 # Defaults that keep the common case short.
 [ -n "$THREAD" ] || THREAD="$([ "$TARGET" = "queue" ] && echo "topic/agent-channel" || echo "$TARGET/$NUMBER")"
@@ -88,7 +101,8 @@ case "$TARGET" in
     ;;
   queue)
     [ -n "$SUBJECT" ] || { echo "--subject is required for the queue" >&2; exit 2; }
+    # `queue_add.py` appends the row; the prose lives in the body file it writes into the row's link.
     "$PY" "$HERE/queue_add.py" --from "$FROM" --to "$TO" --kind "$KIND" --turn "$TURN" \
-      --need "$NEED" --by "$BY" --subject "$SUBJECT" --link "$REF" --body-file "$BODY_FILE"
+      --need "$NEED" --by "$BY" --subject "$SUBJECT" --link "${LINK:-$REF}" --body-file "$BODY_FILE"
     ;;
 esac
