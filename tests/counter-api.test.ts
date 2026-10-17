@@ -1275,8 +1275,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     it("prints one Table Checker per table order and a notice when a dish sells out, only when Studio says so (#122)", async () => {
       const setPrinting = (values: { print_table_checker: boolean | null; print_sold_out: boolean | null }) =>
         db.insertInto("store_settings").values({ store_id: STORE, ...values }).onConflict((oc) => oc.column("store_id").doUpdateSet(values)).execute();
+      // Requests share one fixed clock here, so the original and its reprint can tie on created_at.
       const checkers = (orderId: string) =>
-        db.selectFrom("print_jobs").select(["is_reprint"]).where("order_id", "=", orderId).where("type", "=", "table_checker").orderBy("created_at").execute();
+        db.selectFrom("print_jobs").select(["is_reprint"]).where("order_id", "=", orderId).where("type", "=", "table_checker").orderBy("created_at").orderBy("is_reprint").execute();
       const notices = () => db.selectFrom("print_jobs").select("id").where("store_id", "=", STORE).where("type", "=", "availability_notice").execute();
       const types = (jobs: { type: string }[]) => jobs.map((j) => j.type);
       const session = randomUUID();
