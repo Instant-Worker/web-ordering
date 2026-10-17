@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { CART_MAX_AGE_MS, cartStorageKey, restoreCart, serializeCart } from "@/lib/ordering/cart-storage";
+import type { CartLine, CartState, MenuItem, MenuSnapshot } from "@/types/ordering";
+
+const TENANT = "m-1";
+const item = (id: string, price: number, options: { id: string; price: number }[] = []): MenuItem => ({
+  id, tenantId: TENANT, categoryId: "c", section: "Foods", name: id, priceRupiah: price, artworkTone: "sage", imageSrc: "/x.png", imageAlt: id,
+  imageSource: "MERCHANT", hasDishPhoto: true, animationVariant: "drift", available: true,
+  modifierGroups: options.length
+    ? [{ id: "g", name: "Tambahan", helperText: "", minSelections: 0, maxSelections: 2, modifierOptions: options.map((o) => ({ id: o.id, name: o.id, priceDeltaRupiah: o.price })) }]
+    : [],
+});
+const menu = (id: string, items: MenuItem[]): MenuSnapshot => ({ id, tenantId: TENANT, source: "DATABASE", categories: [], menuItems: items, featuredMenuItemIds: [], pairingRules: [] });
+
+const line = (menuItemId: string, base: number, extra?: { optionId: string; price: number }): CartLine => ({
+  id: `line-${menuItemId}`, tenantId: TENANT, menuSnapshotId: "old", menuItemId, menuItemName: menuItemId, basePriceRupiah: base, quantity: 2, note: "",
+  selectedModifierOptions: extra ? [{ modifierGroupId: "g", modifierGroupName: "Tambahan", modifierOptionId: extra.optionId, modifierOptionName: extra.optionId, priceDeltaRupiah: extra.price }] : [],
+});
+
+const NOW = Date.UTC(2026, 9, 17, 5, 0, 0);
+const cart: CartState = { tenantId: TENANT, serviceMode: "DINE_IN", lines: [line("nasi", 28000, { optionId: "telur", price: 4000 }), line("teh", 8000)] };
+const today = menu("today", [item("nasi", 30000, [{ id: "telur", price: 5000 }]), item("teh", 8000)]);
+const context = { tenantId: TENANT, serviceModes: ["DINE_IN" as const, "TAKEAWAY" as const], menuFor: () => today, now: NOW };
+
+describe("guest cart kept in the browser (#164)", () => {
+  it("brings the cart and its checkout key back after a reload, repriced from today's menu", () => {
+    const restored = restoreCart(serializeCart(cart, { signature: "s", key: "k-1" }, NOW - 60_000), context);
+    expect(restored?.attempt).toEqual({ signature: "s", key: "k-1" });
+    expect(restored?.cart.serviceMode).toBe("DINE_IN");
+    expect(restored?.cart.lines.map((l) => [l.menuItemId, l.quantity, l.basePriceRupiah, l.selectedModifierOptions[0]?.priceDeltaRupiah ?? 0, l.menuSnapshotId])).toEqual([
+      ["nasi", 2, 30000, 5000, "today"],
+      ["teh", 2, 8000, 0, "today"],
+    ]);
+  });
+
+  it("drops lines whose dish or option left the menu, and a cart with nothing left", () => {
+    const gone = menu("today", [item("nasi", 28000, [])]);
+    const restored = restoreCart(serializeCart(cart, null, NOW), { ...context, menuFor: () => gone });
+    expect(restored).toBeNull();
+    const onlyTea = restoreCart(serializeCart(cart, null, NOW), { ...context, menuFor: () => menu("t", [item("teh", 9000)]) });
+    expect(onlyTea?.cart.lines.map((l) => [l.menuItemId, l.basePriceRupiah])).toEqual([["teh", 9000]]);
+  });
+
+  it("ignores a cart from another merchant, an old one, a damaged one, or one with a fractional price", () => {
+    expect(restoreCart(serializeCart({ ...cart, tenantId: "m-2" }, null, NOW), context)).toBeNull();
+    expect(restoreCart(serializeCart(cart, null, NOW - CART_MAX_AGE_MS - 1), context)).toBeNull();
+    expect(restoreCart("{not json", context)).toBeNull();
+    expect(restoreCart(null, context)).toBeNull();
+    expect(restoreCart(JSON.stringify({ v: 99, savedAt: NOW, cart }), context)).toBeNull();
+    const fractional = { ...cart, lines: [{ ...cart.lines[1], basePriceRupiah: 8000.5 }] };
+    expect(restoreCart(serializeCart(fractional, null, NOW), context)).toBeNull();
+  });
+
+  it("moves a cart to the first service mode when its own is no longer offered", () => {
+    const restored = restoreCart(serializeCart({ ...cart, serviceMode: "DINE_IN" }, null, NOW), { ...context, serviceModes: ["TAKEAWAY"] });
+    expect(restored?.cart.serviceMode).toBe("TAKEAWAY");
+  });
+
+  it("keeps one cart per merchant, store and table", () => {
+    expect(cartStorageKey("m", "s", "t3")).not.toBe(cartStorageKey("m", "s", null));
+    expect(cartStorageKey("m", "s", undefined)).toBe(cartStorageKey("m", "s", null));
+  });
+});
