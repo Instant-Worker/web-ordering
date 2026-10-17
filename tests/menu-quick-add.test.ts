@@ -151,6 +151,9 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     const override = await db.selectFrom("option_price_overrides").select("price_delta").where("option_id", "=", copiedBoba.id).executeTakeFirst();
     expect(Number(override?.price_delta)).toBe(6000);
     expect((await getDishDetail(db, actor.merchantId, tea))!.groups).toHaveLength(2);
+    // The audit row says where the copy came from (a shadowed variable once logged the source group instead).
+    const copies = await db.selectFrom("settings_audit_log").select("new_value").where("table_name", "=", "customization_groups").where("record_id", "in", dish!.groups.map((g) => g.id)).execute();
+    expect(copies.map((row) => (row.new_value as { source?: unknown }).source)).toEqual(["quick_add", "quick_add"]);
 
     const photos = await listDishPhotos(db, actor.merchantId, dishId);
     expect(photos).toHaveLength(1);
