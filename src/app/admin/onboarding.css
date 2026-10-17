@@ -265,3 +265,154 @@ a.onb-back:hover {
   cursor: progress;
 }
 
+/* ------------------------------------------------------------------ Step 3: how the menu comes in */
+
+.onb-choices {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onb-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 14px;
+  border: 1.5px solid var(--studio-border-strong);
+  border-radius: 16px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  text-decoration: none;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-press) var(--ease-standard);
+}
+
+.onb-choice:hover {
+  border-color: var(--studio-primary);
+}
+
+.admin .onb-choice,
+.admin .onb-choice:hover {
+  color: var(--studio-ink);
+}
+
+.onb-choice:active {
+  transform: scale(0.99);
+}
+
+.onb-choice[data-main] {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+}
+
+.onb-choice-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--studio-sunken);
+  color: var(--studio-primary);
+}
+
+.onb-choice[data-main] .onb-choice-icon {
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+.onb-choice-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.onb-choice-title {
+  font-weight: 700;
+}
+
+.onb-choice-hint {
+  color: var(--studio-muted);
+  font-size: 0.85rem;
+}
+
+.onb-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--studio-primary);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.onb-skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  color: var(--studio-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* ------------------------------------------------------------------ Step 3 (review): uncertain prices */
+
+.onb-unsure-summary {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.admin-import-list > li[data-unsure] {
+  border-color: var(--studio-warning);
+  background: var(--studio-warning-soft);
+}
+
+.import-unsure {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+  color: var(--studio-warning);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.import-unsure-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-unsure-picks button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--studio-warning);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.import-unsure-picks button[aria-pressed="true"] {
+  background: var(--studio-warning);
+  color: #fff;
+}
+
+.import-unsure-picks button:focus-visible {
+  outline: 2px solid var(--studio-warning);
+  outline-offset: 2px;
+}
+

@@ -36,6 +36,5 @@ export async function saveProfileAction(slug: string, _prev: ProfileState, formD
     staffActor(context),
   );
   revalidatePath(`/admin/m/${slug}`, "layout");
-  // Step 3 ("Masukkan menu") follows in the next PR of this stack; until then, the menu editor.
-  redirect(`/admin/m/${slug}/menu`);
+  redirect(`/admin/mulai/${slug}/menu`);
 }
