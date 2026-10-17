@@ -130,7 +130,14 @@ export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {
   return shift ? shiftSummary(ctx.db, ctx.device.storeId, shift.id) : null;
 }
 
-/** True when `p` is the first paid till payment (one with a shift) on its order or bill. */
+/**
+ * True when `p` is the first paid till payment (one with a shift) on its order or bill. "First" is by
+ * `paid_at`, which for an offline payment is the device clock (CounterContext.at); `created_at` is the
+ * same value and payment ids come from the device, so the server holds no receipt order to use instead.
+ * That is acceptable: it only decides which shift's report carries the sale, never the cash each shift
+ * expects; an offline payment older than the offline window is refused, which bounds any skew; and the
+ * tiebreak on `id` makes the answer stable across reads.
+ */
 function firstTillPayment(column: "order_id" | "table_session_id") {
   const ref = sql.ref(`p2.${column}`);
   return sql<boolean>`NOT EXISTS (
