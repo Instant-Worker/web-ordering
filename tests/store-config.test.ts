@@ -496,7 +496,7 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       callWaiter: true,
       requestBill: false,
       formTemplateId: null,
-    });
+    }, { mayConfigurePayments: true });
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "takeaway",
       isEnabled: false,
@@ -538,6 +538,44 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
         formTemplateId: null,
       }),
     ).rejects.toThrow(StoreAccessError);
+  });
+
+  it("turns cash at the counter on when a channel is paid at the cashier, or refuses without payment.config (#164)", async () => {
+    const cash = () =>
+      db
+        .selectFrom("merchant_payment_methods")
+        .select(["id", "is_enabled", "integration_id", "fee_fixed"])
+        .where("merchant_id", "=", other.merchantId)
+        .where("payment_method_code", "=", "cash_at_counter")
+        .executeTakeFirst();
+    const store = await config.createStore(db, other, config.parseStoreInput({ code: "LN1", name: "Lain Satu", address: "", phone: "", timezone: "", isActive: true }));
+    const dineIn = { channel: "dine_in" as const, isEnabled: true, dineInMode: "table_qr" as const, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null };
+    // Paid online first needs no till method.
+    await config.saveStoreChannel(db, other, store, { ...dineIn, paymentTiming: "pay_per_order" });
+    expect(await cash()).toBeUndefined();
+
+    // Without payment.config the combination is refused and nothing is saved.
+    await expect(config.saveStoreChannel(db, other, store, { ...dineIn, paymentTiming: "pay_at_counter" })).rejects.toThrow(/belum bisa menerima bayar di kasir/);
+    expect((await config.getStoreChannels(db, store))[0].paymentTiming).toBe("pay_per_order");
+    expect(await cash()).toBeUndefined();
+
+    // With it, the channel and the method are saved together, once.
+    await config.saveStoreChannel(db, other, store, { ...dineIn, paymentTiming: "pay_at_counter" }, { mayConfigurePayments: true });
+    expect((await config.getStoreChannels(db, store))[0].paymentTiming).toBe("pay_at_counter");
+    expect(await cash()).toMatchObject({ is_enabled: true, integration_id: null, fee_fixed: "0" });
+    await config.saveStoreChannel(db, other, store, { ...dineIn, paymentTiming: "pay_at_counter" });
+
+    // A store with its own list gets cash added to it, for Counter too.
+    const switchedOff = await cash();
+    await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("id", "=", switchedOff!.id).execute();
+    await db.insertInto("merchant_payment_methods").values({ merchant_id: other.merchantId, payment_method_code: "qris" }).execute();
+    const qris = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", other.merchantId).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+    await db.insertInto("store_payment_methods").values({ store_id: store, merchant_payment_method_id: qris.id }).execute();
+    await config.saveStoreChannel(db, other, store, { ...dineIn, paymentTiming: "open_bill" }, { mayConfigurePayments: true });
+    expect((await cash())?.is_enabled).toBe(true);
+    expect(
+      await db.selectFrom("store_payment_methods").select(["is_enabled", "sources"]).where("store_id", "=", store).where("merchant_payment_method_id", "=", switchedOff!.id).executeTakeFirst(),
+    ).toEqual({ is_enabled: true, sources: null });
   });
 
   it("replaces opening hours and refuses overlaps", async () => {

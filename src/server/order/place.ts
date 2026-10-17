@@ -22,7 +22,7 @@ import { readSavedProgram } from "@/server/crm/program";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, type VoucherContext } from "@/server/crm/vouchers";
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
-import { OnlinePaymentError, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
+import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { withoutBillDiscount, type PromotionResult } from "@/server/promotions/engine";
 import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@/server/promotions/runtime";
@@ -33,7 +33,7 @@ import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { loadMethodOffers, paymentChannelOf, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { loadMethodOffers, paymentChannelOf, requiredContact, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { pickupSlots } from "./schedule";
 
@@ -430,6 +430,8 @@ export interface PlacedGuestOrder {
   pickup: { at: Date; timeZone: string } | null;
   /** The newest online payment, for an order paid online first; null otherwise. */
   payment: GuestPaymentSession | null;
+  /** Set on a cancelled order only. */
+  cancellation: { by: "store" | "payment"; reason: string | null } | null;
 }
 
 /** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
@@ -454,6 +456,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.rounding_amount",
       "o.grand_total",
       "o.placed_at",
+      "o.cancel_reason",
     ])
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
@@ -519,7 +522,18 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     placedAt: order.placed_at,
     pickup: order.scheduled_at ? { at: order.scheduled_at, timeZone: order.timezone } : null,
     payment,
+    cancellation: guestCancellation(order.status, order.cancel_reason),
   };
+}
+
+/**
+ * Who ended a cancelled order, for the guest's status page (#164): the payment clock, or the store,
+ * with the reason the cashier picked. Other order notes stay with staff.
+ */
+function guestCancellation(status: string, reason: string | null): PlacedGuestOrder["cancellation"] {
+  if (status !== "cancelled") return null;
+  if (reason === PAYMENT_ENDED) return { by: "payment", reason: null };
+  return { by: "store", reason: reason?.trim() || null };
 }
 
 async function existingOrder(db: Kysely<DB>, storeId: string, idempotencyKey: string) {
@@ -863,6 +877,13 @@ function paymentItems(lines: readonly OrderLine[], totals: OrderTotals, promotio
   return items;
 }
 
+/** Refuses an order without the name or phone number the store requires (#164); a signed-in guest's number counts. */
+async function checkRequiredContact(db: Kysely<DB>, storeId: string, name: string | null, phone: string | null): Promise<void> {
+  const required = await requiredContact(db, storeId);
+  if (required.name && !name) throw invalid("Nama wajib diisi.", "customerName");
+  if (required.phone && !phone) throw invalid("Nomor HP wajib diisi.", "customerPhone");
+}
+
 /** Minutes a guest has to pay: the store's setting, else the merchant's (15 by default). */
 async function paymentTimeout(db: Kysely<DB>, storeId: string): Promise<number> {
   const row = await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", storeId).executeTakeFirst();
@@ -1195,6 +1216,7 @@ export async function placeGuestOrder(
     input.scheduledFor,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
+  await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
