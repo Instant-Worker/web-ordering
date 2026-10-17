@@ -314,6 +314,16 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
     expect((await data(qris({ orderId }, 50_000, randomUUID(), expiry))).payment.status).toBe("pending");
   });
 
+  it("asks about a QR past its time before making a new one for the same bill", async () => {
+    const orderId = await newOrder();
+    const id = randomUUID();
+    await data(qris({ orderId }, 50_000, id));
+    midtrans.set(id, "expire");
+    const later = new Date(NOON.getTime() + (COUNTER_QRIS_MINUTES + 1) * 60_000);
+    expect((await data(qris({ orderId }, 50_000, randomUUID(), later))).payment.status).toBe("pending");
+    expect((await paymentRow(id)).status).toBe("expired");
+  });
+
   it("retries a charge Midtrans did not answer with the same id, and ends one Midtrans refused", async () => {
     const orderId = await newOrder();
     const id = randomUUID();

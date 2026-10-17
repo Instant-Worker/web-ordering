@@ -124,6 +124,21 @@ export async function startCounterQris(db: Kysely<DB>, device: CounterDevice, ac
   if (!row) {
     const available = await counterQrisAvailability(db, device);
     if (!available) throw new CounterError("unprocessable", "QRIS belum aktif untuk toko ini.", { reason: "qris_unavailable" });
+    // A QR on this bill past its time is asked about first ("Buat kode baru" after "Kode kedaluwarsa"):
+    // paid, it counts; ended, it no longer blocks the new one.
+    const stale = await db
+      .selectFrom("payments")
+      .select(["id", "integration_id"])
+      .where(input.orderId ? "order_id" : "table_session_id", "=", target.id)
+      .where("status", "=", "pending")
+      .where("device_id", "is not", null)
+      .where("integration_id", "is not", null)
+      .where("expires_at", "<=", now)
+      .execute();
+    for (const old of stale) {
+      const gateway = await loadGatewayById(db, device.merchantId, old.integration_id!, deps.providerFactory ?? defaultProviderFactory);
+      if (gateway) await syncCounterQris(db, gateway, device.merchantId, old.id, "status_check", now).catch(() => undefined);
+    }
     try {
       await db.transaction().execute(async (trx) => {
         const ctx: CounterContext = { db: trx, device, actor, now, at: now, offline: false, orderBaseUrl: null };
