@@ -202,3 +202,138 @@
     padding-inline: 6px;
   }
 }
+
+/* Cashier shift anomalies (ADR-053) */
+
+.reports .anomaly-list {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.reports .anomaly-card > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reports .anomaly-card h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.reports .anomaly-card h2 a,
+.reports .anomaly-more {
+  color: var(--crm-accent);
+  text-decoration: none;
+}
+
+.reports .anomaly-card h2 a:hover,
+.reports .anomaly-more:hover {
+  text-decoration: underline;
+}
+
+.reports .anomaly-card small {
+  color: var(--crm-muted);
+}
+
+.reports .anomaly-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.reports .anomaly-card a:focus-visible,
+.reports .anomaly-more:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.reports .anomaly-reasons {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+  line-height: 1.45;
+}
+
+.reports .anomaly-about ul {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 18px;
+  color: var(--crm-muted);
+  font-size: 0.9rem;
+}
+
+.reports .anomaly-row {
+  display: contents;
+}
+
+.reports .anomaly-show-sm {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .reports .anomaly-show-sm {
+    display: inline;
+  }
+}
+
+.reports .anomaly-thresholds,
+.reports .anomaly-history {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.reports .anomaly-thresholds li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--crm-line);
+}
+
+.reports .anomaly-history {
+  color: var(--crm-muted);
+  font-size: 0.9rem;
+}
+
+.reports .anomaly-edit {
+  margin-bottom: 12px;
+}
+
+.reports .anomaly-edit summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--crm-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reports .anomaly-edit summary:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.reports .anomaly-threshold-form {
+  display: grid;
+  gap: 12px;
+}
+
+.reports h3 {
+  margin: 16px 0 6px;
+  font-size: 0.95rem;
+}
