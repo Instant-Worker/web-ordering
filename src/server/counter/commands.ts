@@ -220,6 +220,9 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       amount: positiveRupiah,
       tendered: optional(positiveRupiah),
       referenceNo: optional(string({ max: 64 })),
+      edcTerminalId: optional(uuid),
+      cardLast4: optional(string({ max: 4 })),
+      confirmDuplicateReference: optional(boolean),
       printReceipt: optional(boolean),
       shiftId: optional(uuid),
     }), {

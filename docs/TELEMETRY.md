@@ -158,7 +158,7 @@ Studio form actions, each sent as `studio.<action>`:
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`

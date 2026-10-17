@@ -497,7 +497,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const qris = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "qris", amount: 50_000 } });
     expect(qris.status).toBe(422);
 
-    const edc = data(await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "edc_debit", amount: 50_000, referenceNo: "APV 104233" } }));
+    const edc = data(await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "edc_debit", amount: 50_000, referenceNo: "104233" } }));
     expect(edc.order).toMatchObject({ paymentStatus: "pay_at_counter", paidTotal: 50_000, outstanding: 79_800 });
 
     const over = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 80_000 } });
@@ -518,7 +518,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       cashier: "Rina Kasir",
       grandTotal: 129_800,
       payments: [
-        { method: "Kartu debit (EDC)", amount: 50_000, referenceNo: "APV 104233" },
+        { method: "Kartu debit (EDC)", amount: 50_000, referenceNo: "104233" },
         { method: "Tunai", amount: 79_800, tendered: 100_000, change: 20_200 },
       ],
     });
@@ -662,7 +662,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   it("splits the table's bill, closes it and frees the table", async () => {
     expect((await call("POST", `table-sessions/${sessionId}/close`, { body: {} })).body.error?.details).toMatchObject({ reason: "unpaid" });
 
-    const half = data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "edc_debit", amount: 40_000, referenceNo: "APV 551902" } }));
+    const half = data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "edc_debit", amount: 40_000, referenceNo: "551902" } }));
     expect(half.tableSession).toMatchObject({ paidTotal: 40_000, outstanding: 40_900, status: "bill_requested" });
     const rest = data(await call("POST", "payments", {
       body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: 40_900, tendered: 50_000, printReceipt: true },
@@ -1193,12 +1193,12 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         .values(methods.map((m) => ({ store_id: STORE, merchant_payment_method_id: m.id, is_enabled: true, ...(m.payment_method_code === "edc_debit" ? { min_amount: 10_000 } : {}) })))
         .execute();
       try {
-        const small = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV 1" } });
+        const small = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV1" } });
         expect(small.status).toBe(422);
         expect(small.body.error?.message).toBe("Pembayaran dengan metode ini minimal Rp10.000.");
         expect((await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: 5_500 } })).status).toBe(200);
         // The last 5,500 is below the card minimum but clears the bill, so the card may take it.
-        const last = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV 2" } });
+        const last = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV2" } });
         expect(last.status).toBe(200);
         expect(data(last).order).toMatchObject({ outstanding: 0 });
       } finally {

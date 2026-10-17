@@ -153,7 +153,7 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     .executeTakeFirst();
   if (!shift) throw notFound("Shift");
 
-  const [methods, movements, orders] = await Promise.all([
+  const [methods, terminals, movements, orders] = await Promise.all([
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
@@ -169,6 +169,22 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
       .where("p.status", "=", "paid")
       .groupBy(["pm.code", "pm.display_name", "pm.type"])
       .orderBy("pm.code")
+      .execute(),
+    // Card payments per EDC machine, so each machine's settlement slip can be checked (ADR-055).
+    db
+      .selectFrom("payments as p")
+      .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+      .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
+      .leftJoin("store_edc_terminals as t", "t.id", "p.edc_terminal_id")
+      .select(["t.id", "t.bank", "t.name", sql<number>`count(*)::int`.as("count"), sql<string>`sum(p.amount)`.as("amount")])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .where("pm.type", "=", "card_present")
+      .where("p.integration_id", "is", null)
+      .groupBy(["t.id", "t.bank", "t.name"])
+      .orderBy(sql`t.id IS NULL`)
+      .orderBy("t.bank")
+      .orderBy("t.name")
       .execute(),
     db
       .selectFrom("cash_movements")
@@ -224,7 +240,9 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cancelledOrderCount: orders.cancelled,
     salesTotal: Number(orders.sales),
     discountTotal: Number(orders.discounts),
-    payments: methods.map((m) => ({ method: m.code, name: m.display_name, count: m.count, amount: Number(m.amount) })),
+    payments: methods.map((m) => ({ method: m.code, name: m.display_name, type: m.type, count: m.count, amount: Number(m.amount) })),
+    /** Card payments per EDC machine; `terminalId` null holds card payments taken without one. */
+    edcTerminals: terminals.map((t) => ({ terminalId: t.id, bank: t.bank, name: t.name, count: t.count, amount: Number(t.amount) })),
   };
 }
 

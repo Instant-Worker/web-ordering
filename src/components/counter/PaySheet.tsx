@@ -11,7 +11,8 @@ import { IconCheck } from "./icons";
 import { parseRupiah, rupiah } from "./format";
 
 /*
- * Taking payment at the counter: cash with change, or an EDC card with its approval code, and a split
+ * Taking payment at the counter: cash with change, or an EDC card with the machine it went through
+ * (when the store lists its machines, ADR-055) and its approval code, and a split
  * across several payments until nothing is left. Each payment keeps its id and idempotency key until
  * the server answers, so a payment whose answer was lost is sent again as the same payment, never as a
  * second one.
@@ -33,6 +34,8 @@ interface Pending {
   key: string;
   body: Record<string, unknown>;
   method: PaymentMethod;
+  /** How the paid list names it, e.g. "Kartu debit (EDC) · BCA EDC 1". */
+  label: string;
 }
 
 export function PaySheet({
@@ -51,6 +54,8 @@ export function PaySheet({
 }) {
   const { snapshot, client, notify, syncPrints, setOnline } = useCounter();
   const methods = useMemo(() => snapshot?.paymentMethods ?? [], [snapshot]);
+  const terminals = useMemo(() => snapshot?.edcTerminals ?? [], [snapshot]);
+  const [terminalId, setTerminalId] = useState<string | null>(terminals.length === 1 ? terminals[0].id : null);
   const [target, setTarget] = useState(initialTarget);
   const [outstanding, setOutstanding] = useState(due);
   const [methodCode, setMethodCode] = useState(methods[0]?.code ?? "");
@@ -58,12 +63,15 @@ export function PaySheet({
   const [amountText, setAmountText] = useState("");
   const [tenderedText, setTenderedText] = useState("");
   const [reference, setReference] = useState("");
+  const [last4, setLast4] = useState("");
   const [paid, setPaid] = useState<{ id: string; name: string; amount: number }[]>([]);
   const [finished, setFinished] = useState<{ change: number; printError: string | null; printSkipped: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Pending | null>(null);
   const [retrying, setRetrying] = useState(false);
+  /** The server warned that this approval code was already used today on the same machine. */
+  const [reusedCode, setReusedCode] = useState<Pending | null>(null);
 
   const method = methods.find((m) => m.code === methodCode) ?? methods[0];
   // Split with nothing typed yet means the rest of the bill.
@@ -77,22 +85,31 @@ export function PaySheet({
       : method?.minAmount != null && amount < method.minAmount && amount !== outstanding
         ? `Metode ini minimal ${rupiah(method.minAmount)} per pembayaran.`
         : null;
-  const ready = Boolean(method) && amount > 0 && !rangeProblem && (method?.type === "cash" ? tendered >= amount : reference.trim().length > 0);
+  const terminal = method?.type === "card_present" ? terminals.find((t) => t.id === terminalId) : undefined;
+  const isManager = snapshot?.cashier.permissions.includes("payment.config") ?? false;
+  const studioEdcUrl = snapshot ? `/admin/m/${snapshot.store.merchant.slug}/payments#edc-${snapshot.store.id}` : "/admin";
+  const ready =
+    Boolean(method) &&
+    amount > 0 &&
+    !rangeProblem &&
+    (method?.type === "cash" ? tendered >= amount : reference.length >= 4 && (last4.length === 0 || last4.length === 4) && Boolean(terminal));
 
   async function send(p: Pending) {
     setBusy(true);
     setError(null);
+    setReusedCode(null);
     try {
       const answer = await client.send<PaymentAnswer>("POST", "payments", p.body, p.key);
       pending.current = null;
       setRetrying(false);
       setOnline(true);
       const left = answer.order?.outstanding ?? answer.tableSession?.outstanding ?? 0;
-      setPaid((list) => [...list, { id: answer.payment.id, name: p.method.name, amount: answer.payment.amount }]);
+      setPaid((list) => [...list, { id: answer.payment.id, name: p.label, amount: answer.payment.amount }]);
       setOutstanding(left);
       setAmountText("");
       setTenderedText("");
       setReference("");
+      setLast4("");
       if (left === 0) {
         setFinished({ change: answer.payment.change ?? 0, printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off" });
       } else {
@@ -110,6 +127,8 @@ export function PaySheet({
         pending.current = null;
         setRetrying(false);
         setError(e instanceof Error ? e.message : "Pembayaran gagal.");
+        // Nothing was saved; the cashier may check the slip and take it anyway, as a new request.
+        if (e instanceof CounterApiError && e.details?.reason === "edc_reference_used") setReusedCode(p);
         if (e instanceof CounterApiError && typeof e.details?.outstanding === "number") setOutstanding(e.details.outstanding);
       }
     } finally {
@@ -139,10 +158,17 @@ export function PaySheet({
       ...payFor,
       method: method.code,
       amount,
-      ...(method.type === "cash" ? { tendered } : { referenceNo: reference.trim() }),
+      ...(method.type === "cash" ? { tendered } : { referenceNo: reference, ...(terminal ? { edcTerminalId: terminal.id } : {}), ...(last4 ? { cardLast4: last4 } : {}) }),
       printReceipt: amount === outstanding,
     };
-    pending.current = { key: client.newId(), body, method };
+    const label = terminal ? `${method.name} · ${terminal.bank} ${terminal.name}` : method.name;
+    pending.current = { key: client.newId(), body, method, label };
+    await send(pending.current);
+  }
+
+  async function takeReusedCode() {
+    if (!reusedCode) return;
+    pending.current = { ...reusedCode, key: client.newId(), body: { ...reusedCode.body, confirmDuplicateReference: true } };
     await send(pending.current);
   }
 
@@ -190,7 +216,7 @@ export function PaySheet({
       footer={
         <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || (!retrying && !ready)} onClick={() => (retrying && pending.current ? send(pending.current) : pay())}>
           {busy ? <ServingSpinner /> : null}
-          {retrying ? "Kirim ulang pembayaran" : `Terima ${rupiah(amount)}`}
+          {retrying ? "Kirim ulang pembayaran" : method?.type === "cash" ? `Terima ${rupiah(amount)} tunai` : `Simpan pembayaran kartu ${rupiah(amount)}`}
         </button>
       }
     >
@@ -262,16 +288,78 @@ export function PaySheet({
               ) : null}
               {tendered < amount ? <p className="c-error">Uang diterima kurang {rupiah(amount - tendered)}.</p> : null}
             </>
+          ) : method && !terminals.length ? (
+            // A card goes through one of the store's machines; without any listed there is nothing to pick (ADR-055).
+            <div className="c-field" role="note">
+              <strong>Belum ada mesin EDC untuk cabang ini.</strong>
+              {isManager ? (
+                <p>
+                  Tambahkan di Studio, menu Pembayaran, bagian Mesin EDC.{" "}
+                  <a className="c-link" href={studioEdcUrl} target="_blank" rel="noreferrer">
+                    Buka Mesin EDC di Studio
+                  </a>
+                </p>
+              ) : (
+                <p>Minta manajer menambahkan mesin di Studio. Sementara itu terima tunai.</p>
+              )}
+            </div>
           ) : method ? (
-            <label className="c-field">
-              <span>Kode approval EDC</span>
-              <input className="c-input c-input-big" value={reference} disabled={retrying} maxLength={64} onChange={(e) => setReference(e.target.value)} placeholder="Dari struk mesin EDC" autoComplete="off" />
-            </label>
+            <>
+              <div className="c-field">
+                <span id="edc-terminal-label">1. Pilih mesin EDC yang dipakai</span>
+                <div className="c-methods" role="radiogroup" aria-labelledby="edc-terminal-label">
+                  {terminals.map((t) => (
+                    <button key={t.id} type="button" role="radio" aria-checked={t.id === terminal?.id} className="c-option c-terminal" disabled={retrying} onClick={() => setTerminalId(t.id)}>
+                      <span className="c-option-name">{t.bank}</span>
+                      <span className="c-option-price">{t.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="c-edc-codes">
+                <label className="c-field">
+                  <span>2. Gesek kartu {rupiah(amount)} di mesin itu, lalu ketik kode approval dari struk EDC</span>
+                  <input
+                    className="c-input c-input-big c-code"
+                    value={reference}
+                    disabled={retrying}
+                    maxLength={8}
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="4–8 huruf atau angka"
+                    onChange={(e) => {
+                      setReference(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8));
+                      setReusedCode(null);
+                    }}
+                  />
+                </label>
+                <label className="c-field">
+                  <span>4 digit kartu · opsional</span>
+                  <input
+                    className="c-input c-input-big c-code"
+                    value={last4}
+                    disabled={retrying}
+                    maxLength={4}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    onChange={(e) => setLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  />
+                </label>
+              </div>
+              {!terminal ? <p className="c-muted">Pilih mesin EDC yang dipakai tamu.</p> : null}
+            </>
           ) : null}
           {error ? (
             <p className="c-error" role="alert">
               {error}
             </p>
+          ) : null}
+          {reusedCode ? (
+            <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={takeReusedCode}>
+              Kode sudah dicek, terima tetap
+            </button>
           ) : null}
         </div>
       </div>

@@ -5959,7 +5959,30 @@ fieldset.studio-dish-tags {
   font-weight: 600;
 }
 
-/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
+/* EDC machines per store (ADR-055) */
+.studio-edc-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 4px 12px;
+  margin-top: 0;
+}
+
+.studio-edc-form label:not(.studio-switch) {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 120px;
+}
+
+.studio-edc-form input:not([type="checkbox"]) {
+  margin-bottom: 0;
+}
+
+.studio-edc-form .studio-switch {
+  min-height: 44px;
+}
+
+/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone. */
 .studio-gateway-details > summary {
   min-height: 44px;
   display: flex;

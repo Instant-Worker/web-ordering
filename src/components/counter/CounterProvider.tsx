@@ -304,7 +304,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       pending.clear();
       const all = topics.has("resync");
       if (all || topics.has("print")) void printSyncRef.current?.().catch(() => undefined);
-      if (all || topics.has("orders") || topics.has("tables")) {
+      if (all || topics.has("orders") || topics.has("tables") || topics.has("config")) {
         void refresh().catch(() => undefined);
         setStoreVersion((v) => v + 1);
       }
