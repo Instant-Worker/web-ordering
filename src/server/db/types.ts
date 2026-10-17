@@ -903,6 +903,7 @@ export interface Ingredients {
 
 export interface IngredientStock {
   ingredient_id: string;
+  merchant_id: string;
   qty_on_hand_milli: Generated<Int8>;
   store_id: string;
   updated_at: Generated<Timestamp>;

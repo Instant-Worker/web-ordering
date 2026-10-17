@@ -34,12 +34,16 @@ CREATE TABLE recipe_lines (
 );
 CREATE INDEX recipe_lines_ingredient ON recipe_lines (ingredient_id);
 
+-- A balance pairs a store and an ingredient of the same merchant, as every other costing table does.
 CREATE TABLE ingredient_stock (
-  store_id          uuid NOT NULL REFERENCES stores(id),
-  ingredient_id     uuid NOT NULL REFERENCES ingredients(id),
+  merchant_id       uuid NOT NULL,
+  store_id          uuid NOT NULL,
+  ingredient_id     uuid NOT NULL,
   qty_on_hand_milli bigint NOT NULL DEFAULT 0,
   updated_at        timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (store_id, ingredient_id)
+  PRIMARY KEY (store_id, ingredient_id),
+  FOREIGN KEY (merchant_id, store_id) REFERENCES stores (merchant_id, id),
+  FOREIGN KEY (merchant_id, ingredient_id) REFERENCES ingredients (merchant_id, id)
 );
 
 -- A store's last purchase price, from its latest delivery recorded with what it cost. Costs at the
@@ -87,8 +91,8 @@ CREATE UNIQUE INDEX ingredient_movements_void_once ON ingredient_movements (orde
 -- Every movement updates the store's balance, as apply_stock_movement does for dishes.
 CREATE FUNCTION apply_ingredient_movement() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  INSERT INTO ingredient_stock AS s (store_id, ingredient_id, qty_on_hand_milli)
-  VALUES (NEW.store_id, NEW.ingredient_id, NEW.qty_milli)
+  INSERT INTO ingredient_stock AS s (merchant_id, store_id, ingredient_id, qty_on_hand_milli)
+  VALUES (NEW.merchant_id, NEW.store_id, NEW.ingredient_id, NEW.qty_milli)
   ON CONFLICT (store_id, ingredient_id) DO UPDATE SET qty_on_hand_milli = s.qty_on_hand_milli + NEW.qty_milli, updated_at = now();
   RETURN NEW;
 END $$;

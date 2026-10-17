@@ -157,7 +157,7 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
     expect([...(await dishFoodCosts(db, MERCHANT, { dishIds: [latte] })).keys()]).toEqual([latte]);
   });
 
-  it("refuses a recipe line or a movement that mixes two merchants", async () => {
+  it("refuses a recipe line, a movement or a stock balance that mixes two merchants", async () => {
     await expect(
       db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: latte, ingredient_id: other.ingredient, qty_milli: 1_000 }).execute(),
     ).rejects.toThrow(/foreign key/);
@@ -167,6 +167,15 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
     await expect(
       db.insertInto("ingredient_movements").values({ merchant_id: MERCHANT, store_id: TEBET, ingredient_id: coffee, type: "sale", qty_milli: 1_000, value: 0 }).execute(),
     ).rejects.toThrow(/check constraint/);
+    // A balance row pairs a store and an ingredient of one merchant, whichever merchant it names.
+    for (const merchant of [MERCHANT, other.merchant]) {
+      await expect(
+        db.insertInto("ingredient_stock").values({ merchant_id: merchant, store_id: other.store, ingredient_id: coffee, qty_on_hand_milli: 1 }).execute(),
+      ).rejects.toThrow(/foreign key/);
+    }
+    // The trigger fills the merchant from the movement.
+    const balance = await db.selectFrom("ingredient_stock").select("merchant_id").where("store_id", "=", TEBET).where("ingredient_id", "=", coffee).executeTakeFirstOrThrow();
+    expect(balance.merchant_id).toBe(MERCHANT);
   });
 
   it("takes each recipe ingredient once per order, with its customizations, valued when paid", async () => {
