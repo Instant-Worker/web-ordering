@@ -15,13 +15,17 @@ Enforced by: the `PR hygiene` CI job warns; it does not fail.
 **P5. Never rewrite someone else's branch.** No force-push, rebase or amend on a branch you did not create; merge `main` in instead. Never skip or disable a test to get green.
 Enforced by: review only.
 
-**P6. Merge rule.** A PR merges when all of these hold on its current head:
+**P6. The PR flow is automatic (ADR-060).** No person has to act between open and merge.
 
-- `CI Report` is green and there is no merge conflict;
-- the latest Hermes review is APPROVED, every finding answered;
-- a risky path (`process.md`) has the code owner's approval.
+1. **Open ready, not draft**, when the branch is finished and `npm run check` (or lint + typecheck for docs) passes. A draft is only for work you are still writing.
+2. **On open:** `Closes #N`, assignee `jamalbaharun-umk`, a `@codex review` comment, and GitHub auto-merge enabled (merge commit) once branch protection requires `servana-reviewer`.
+3. **CI:** `CI Report` and `PR hygiene` run on every push.
+4. **Review:** Hermes reviews every push and sets the `servana-reviewer` status on the head plus one label: `review:approved` or `review:changes-requested`. Codex reviews when mentioned.
+5. **Changes requested:** the author fixes or answers every Hermes and Codex finding (minor and nit included) and pushes; that push starts the next review. Repeat until approved.
+6. **Merge** when all of these hold on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, the latest Hermes review approved (`review:approved`), no merge conflict. Auto-merge does it; until it is on, the author thread or Hermes merges.
+7. **After merge:** the merge deploys (ADR-032); the author checks `Deploy production` and the manual steps.
 
-The owner may merge, and a Claude thread may merge once the three hold. A merge deploys (ADR-032), so the thread then checks the deploy job and the manual steps.
+`review:skip` is the owner's override only, with the reason in a comment.
 
 **P7. Keep issues in sync.** When a PR closes an issue, comment on the issue with how it was fixed, then close it.
 Enforced by: review only.
