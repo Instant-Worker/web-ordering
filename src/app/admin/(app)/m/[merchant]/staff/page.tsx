@@ -95,7 +95,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           <p className="studio-eyebrow">Tim {access.merchantName}</p>
           <h1>Staf</h1>
           <p>
-            Undang orang lewat link, pilih perannya dan toko tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan
+            Undang orang lewat link, pilih perannya dan cabang tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan
             Servana Counter.
           </p>
         </div>
@@ -204,7 +204,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           </span>
           <div>
             <h2 id="judul-staf">Staf aktif</h2>
-            <p>Perubahan peran atau toko langsung berlaku. Staf yang sedang di kasir diminta masuk lagi.</p>
+            <p>Perubahan peran atau cabang langsung berlaku. Staf yang sedang di kasir diminta masuk lagi.</p>
           </div>
         </header>
         <ul className="studio-staff-list">
@@ -265,7 +265,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                       <p className="studio-muted">
                         {own
                           ? "Ini akun Anda. Akses Anda diubah oleh pemilik lain."
-                          : "Staf ini punya izin atau toko di luar akses Anda, jadi hanya pemilik yang bisa mengubahnya."}
+                          : "Staf ini punya izin atau cabang di luar akses Anda, jadi hanya pemilik yang bisa mengubahnya."}
                       </p>
                     )}
                   </div>
