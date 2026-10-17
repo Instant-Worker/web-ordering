@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import type { CounterContext } from "@/server/counter/context";
@@ -29,6 +29,7 @@ const { takePayment } = await import("@/server/counter/payments");
 const { cancelOrder } = await import("@/server/counter/orders");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { relayOrderEvents } = await import("@/server/crm-bridge");
+const { loadPromotionUsage } = await import("@/server/promotions/runtime");
 
 /*
  * Points and vouchers a guest used at checkout on a store paid online first follow the Midtrans payment
@@ -449,6 +450,43 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
 
       expect(await balance(member.customerId)).toBe(5);
       expect((await ledger(member.customerId)).map((t) => t.kind)).toEqual(["earn"]);
+    });
+  });
+
+  describe("a promo with a quota (ADR-044)", () => {
+    afterEach(async () => {
+      await db.deleteFrom("order_discounts").where("promotion_id", "is not", null).execute();
+      await db.deleteFrom("promotions").where("merchant_id", "=", MERCHANT).execute();
+    });
+
+    it("keeps the discount on a late-paid order whose use another order took, and records it over its limit", async () => {
+      const promo = await db
+        .insertInto("promotions")
+        .values({ merchant_id: MERCHANT, name: "Sekali saja", type: "amount", value: 5_000, kind: "bill_discount", usage_limit: 1 })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const usage = async () => (await loadPromotionUsage(db, MERCHANT, [promo.id], null)).get(promo.id)?.total ?? 0;
+      const first = await place(await guest({ voucher: false }), 2, NOON, null);
+      expect(first.discountTotal).toBe(5_000);
+      const firstPayment = await paymentOf(first.id);
+      await sweepExpiredPayments(db, deps(), minutes(15));
+      expect(await usage()).toBe(0);
+      // The freed use goes to another guest before the first guest's payment settles late.
+      const second = await place(await guest({ voucher: false }), 2, minutes(16), null);
+      expect(second.discountTotal).toBe(5_000);
+
+      expect(await applyProviderStatus(db, MERCHANT, firstPayment.id, settled(firstPayment.id, first.grandTotal), "notification", minutes(17))).toMatchObject({ outcome: "paid" });
+      // The guest paid the discounted total, so the order keeps it; the overrun is on its history.
+      expect(await orderRow(first.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+      expect(await usage()).toBe(2);
+      const history = await db.selectFrom("order_status_history").select("note").where("order_id", "=", first.id).where("to_status", "=", "placed").execute();
+      expect(history.map((h) => h.note).join("\n")).toContain("promo over its limit after a late payment: Sekali saja");
+
+      // An order paid in time over nobody's use records nothing.
+      const secondPayment = await paymentOf(second.id);
+      await applyProviderStatus(db, MERCHANT, secondPayment.id, settled(secondPayment.id, second.grandTotal), "notification", minutes(18));
+      const notes = await db.selectFrom("order_status_history").select("note").where("order_id", "=", second.id).execute();
+      expect(notes.some((h) => h.note?.includes("over its limit"))).toBe(false);
     });
   });
 });

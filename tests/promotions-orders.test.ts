@@ -16,7 +16,7 @@ import { issueVoucher, saveVoucherProgram, type VoucherProgramInput } from "@/se
 vi.mock("server-only", () => ({}));
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
-const { loadLivePromotions, loadPromotionRules, loadPromotionUsage } = await import("@/server/promotions/runtime");
+const { claimPromotions, loadLivePromotions, loadPromotionRules, loadPromotionUsage, PromotionUnavailableError } = await import("@/server/promotions/runtime");
 const { loadMenuSnapshot } = await import("@/server/order/menu");
 type GuestItemInput = import("@/server/order/place").GuestItemInput;
 
@@ -243,6 +243,31 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     // The second guest orders at the new total, without the promo.
     const { order } = await place(items, 33_000);
     expect(order.discounts).toEqual([]);
+  });
+
+  it("serialises two claims on the last use on the promo row itself, not on another lock", async () => {
+    // Two orders that exist already, so nothing but claimPromotions' own lock stands between them.
+    const items = [item("Chicken Sambal Matah")];
+    const [first, second] = [(await place(items, 33_000)).order, (await place(items, 33_000)).order];
+    const id = await promo({ name: "Terakhir", type: "amount", value: 5_000, usage_limit: 1 });
+    const [rule] = await loadPromotionRules(db, MERCHANT, { activeOnly: true, ids: [id] });
+    const result = { applied: [{ rule, amount: 5_000, lines: [] }], lineDiscounts: new Map(), billDiscount: 5_000, total: 28_000 };
+    const claim = (orderId: string) => (trx: Parameters<typeof claimPromotions>[0]) => claimPromotions(trx, { merchantId: MERCHANT, orderId, phone: null, result });
+
+    let claimed!: () => void;
+    const firstClaimed = new Promise<void>((resolve) => (claimed = resolve));
+    const outcomes = await Promise.allSettled([
+      db.transaction().execute(async (trx) => {
+        await claim(first.id)(trx);
+        claimed();
+        // Holds its claim uncommitted while the second one counts.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }),
+      firstClaimed.then(() => db.transaction().execute(claim(second.id))),
+    ]);
+    expect(outcomes[0].status).toBe("fulfilled");
+    expect(outcomes[1]).toMatchObject({ status: "rejected", reason: expect.any(PromotionUnavailableError) });
+    expect((await loadPromotionUsage(db, MERCHANT, [id], null)).get(id)).toEqual({ total: 1, guest: 0 });
   });
 
   it("frees a use again when its order is cancelled or its payment expires", async () => {

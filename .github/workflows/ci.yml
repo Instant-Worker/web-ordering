@@ -4,18 +4,18 @@ name: CI
 # (`webord-hetzner`, the same Hetzner box that hosts the Coolify apps).
 # GitHub-hosted minutes are billed and are refused outright once the org's
 # spending limit is reached, which silently skips jobs; the self-hosted runner
-# executes one job at a time, so the suites deliberately live inside ONE job
-# (`checks`) instead of one job per suite — that keeps each run to three runner
-# slots and leaves the box's capacity for the production containers it hosts.
-#
-# Shape mirrors the JIMS pipeline: `Changed areas` → `CI Checks` → `CI Report`,
-# where `CI Report` is the single check a deploy is allowed to gate on.
+# executes one job at a time, so change detection, every suite and the verdict live
+# inside ONE job, `CI Report` (the check branch protection and the deploy gate on):
+# a run holds one runner slot, plus `Deploy production` on a push to `main`.
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
+  # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -29,13 +29,18 @@ env:
   CI: true
 
 jobs:
-  changes:
-    name: Changed areas
+  # ONE job per run: change detection, every suite and the verdict. The runner executes one job at a
+  # time, and every extra job in a run queues again behind every other run's jobs — a three-second
+  # report step used to wait 17 minutes for a slot. One job means a run holds the runner once.
+  ci:
+    name: CI Report
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 30
     outputs:
       product: ${{ steps.detect.outputs.product }}
-      count: ${{ steps.detect.outputs.count }}
+    env:
+      # Unique per run, so two runners on the same box never share or remove each other's database.
+      PG_CONTAINER: webord-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +85,7 @@ jobs:
             echo "product=$product"
             echo "count=$count"
           } >> "$GITHUB_OUTPUT"
+          echo "PRODUCT_AREA=$product" >> "$GITHUB_ENV"
 
           {
             echo "## Changed areas"
@@ -92,16 +98,6 @@ jobs:
             echo ""
             echo "Files in the change set: $count"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  checks:
-    name: CI Checks
-    needs: [changes]
-    runs-on: self-hosted
-    timeout-minutes: 30
-    env:
-      PRODUCT_AREA: ${{ needs.changes.outputs.product }}
-    steps:
-      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
@@ -126,8 +122,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker rm -f webord-ci-pg >/dev/null 2>&1 || true
-          docker run -d --name webord-ci-pg \
+          docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          docker run -d --name "${PG_CONTAINER}" \
             -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=webord_ci \
             -p 127.0.0.1:0:5432 postgres:16-alpine >/dev/null
           # Readiness is a QUERY over TCP, never a bare `pg_isready`: while the image initialises the
@@ -137,7 +133,7 @@ jobs:
           # database exists, not just that something is listening.
           ready=""
           for _ in $(seq 1 60); do
-            if docker exec webord-ci-pg psql -h 127.0.0.1 -U postgres -d webord_ci -tAc 'select 1' >/dev/null 2>&1; then
+            if docker exec "${PG_CONTAINER}" psql -h 127.0.0.1 -U postgres -d webord_ci -tAc 'select 1' >/dev/null 2>&1; then
               ready=1
               break
             fi
@@ -145,12 +141,12 @@ jobs:
           done
           if [ -z "$ready" ]; then
             echo "::error::PostgreSQL did not become ready"
-            docker logs --tail 30 webord-ci-pg || true
+            docker logs --tail 30 "${PG_CONTAINER}" || true
             exit 1
           fi
           # Published on a random loopback port so this never collides with another database on the
           # box (the same host runs the production containers).
-          port="$(docker port webord-ci-pg 5432/tcp | head -1 | awk -F: '{print $NF}')"
+          port="$(docker port "${PG_CONTAINER}" 5432/tcp | head -1 | awk -F: '{print $NF}')"
           echo "TEST_DATABASE_URL=postgres://postgres:ci@127.0.0.1:${port}/webord_ci" >> "$GITHUB_ENV"
           echo "PostgreSQL ready on 127.0.0.1:${port}" >> "$GITHUB_STEP_SUMMARY"
 
@@ -179,8 +175,10 @@ jobs:
           npm run test 2>&1 | tee reports/test.log
           touch reports/test.ran
 
+      # A push to `main` skips this build: the `Deploy production` job builds the same tree inside
+      # Docker right after, and a broken build fails that job before anything reaches the server.
       - name: Build
-        if: env.PRODUCT_AREA == 'true'
+        if: env.PRODUCT_AREA == 'true' && github.event_name == 'pull_request'
         shell: bash
         run: |
           set -o pipefail
@@ -202,7 +200,9 @@ jobs:
           set -uo pipefail
           if [ "${PRODUCT_AREA}" = "true" ]; then
             missing=""
-            for suite in test build; do
+            suites="test"
+            [ "${GITHUB_EVENT_NAME}" != "pull_request" ] || suites="test build"
+            for suite in ${suites}; do
               [ -f "reports/${suite}.ran" ] || missing="${missing} ${suite}"
             done
             if [ -n "$missing" ]; then
@@ -215,7 +215,7 @@ jobs:
       - name: Stop disposable PostgreSQL
         if: always()
         shell: bash
-        run: docker rm -f webord-ci-pg >/dev/null 2>&1 || true
+        run: docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
 
       - name: Upload CI logs
         if: always()
@@ -225,77 +225,19 @@ jobs:
           path: reports/
           retention-days: 7
 
-  report:
-    name: CI Report
-    runs-on: self-hosted
-    if: always()
-    needs: [changes, checks]
-    steps:
-      - name: Publish workflow summary
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          CHECKS_RESULT: ${{ needs.checks.result }}
-          PRODUCT_AREA: ${{ needs.changes.outputs.product }}
-          FILE_COUNT: ${{ needs.changes.outputs.count }}
-        run: |
-          status_icon() {
-            case "$1" in
-              success) echo "OK" ;;
-              failure) echo "FAIL" ;;
-              cancelled) echo "CANCELLED" ;;
-              *) echo "SKIPPED" ;;
-            esac
-          }
-
-          {
-            echo "## CI Result Report"
-            echo ""
-            echo "- Changed areas: $(status_icon "$CHANGES_RESULT")"
-            echo "- CI Checks (lint, typecheck, test, build): $(status_icon "$CHECKS_RESULT")"
-            echo ""
-            echo "Product area touched: \`${PRODUCT_AREA:-unknown}\` — files in the change set: \`${FILE_COUNT:-unknown}\`."
-            echo ""
-            echo "- Branch: \`${GITHUB_REF_NAME}\`"
-            echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- Actor: \`${GITHUB_ACTOR}\`"
-            echo "- Logs: artifact \`ci-logs-${GITHUB_RUN_NUMBER}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # The single gate: green only when the change detection and every selected
-      # suite succeeded. A cancelled or skipped job is not a pass.
-      - name: Fail unless every check passed
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          CHECKS_RESULT: ${{ needs.checks.result }}
-        run: |
-          set -uo pipefail
-          failed=0
-          for pair in "Changed areas:$CHANGES_RESULT" "CI Checks:$CHECKS_RESULT"; do
-            name="${pair%%:*}"
-            result="${pair#*:}"
-            if [ "$result" != "success" ]; then
-              echo "$name did not pass ($result)."
-              failed=1
-            fi
-          done
-          if [ "$failed" != "0" ]; then
-            echo "At least one CI check did not pass."
-            exit 1
-          fi
-
   # A green run used to deploy nothing: the `servana` app pulls a pre-built image from the registry
   # on this box, so a merge to `main` only reached the server when someone rebuilt by hand. That is
   # how a Counter fix sat unreleased behind a green run. This job closes the loop with the same
   # script a person runs (`scripts/deploy-coolify.sh`): build with the app's own build arguments,
   # push, deploy through Coolify, then prove the NEW container serves before the job may pass.
   #
-  # Gated on `report`, so a red run never reaches the server, and on `needs.changes.outputs.product`
+  # Gated on `ci`, so a red run never reaches the server, and on `needs.ci.outputs.product`
   # so a documentation-only push builds no image. It never runs for a pull request: the app moves on
   # the merge commit, not on the branch.
   deploy:
     name: Deploy production
-    needs: [changes, checks, report]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.product == 'true'
+    needs: [ci]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.ci.outputs.product == 'true'
     runs-on: self-hosted
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
@@ -386,7 +328,9 @@ jobs:
               checked=$((checked + 1))
               labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
               echo "  ${commit:0:8} to pull request #${pr}: labels ${labels//$'\n'/, }"
-              if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested' \
+              # `review:re-requested` (ADR-060) means the author answered the findings and Hermes has
+              # not looked again yet, so it blocks exactly like the verdict it replaced.
+              if printf '%s\n' "${labels}" | grep -qxE 'review:(changes-requested|re-requested)' \
                 && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
                 blocked="${blocked} #${pr}"
               fi
