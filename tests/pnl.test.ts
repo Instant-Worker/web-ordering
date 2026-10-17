@@ -143,8 +143,8 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     await db
       .insertInto("order_charges")
       .values([
-        { order_id: a.id, type: "tax", name: "PB1", sequence: 1, base: "after_discount", base_amount: 100_000, amount: 10_000, is_inclusive: true },
-        { order_id: a.id, type: "service", name: "Service", sequence: 2, base: "after_discount", base_amount: 100_000, amount: 5_000, is_inclusive: false },
+        { order_id: a.id, type: "tax", code: "pb1", rounding: "round", name: "PB1", sequence: 1, base: "after_discount", base_amount: 100_000, amount: 10_000, is_inclusive: true },
+        { order_id: a.id, type: "service", code: "service", rounding: "round", name: "Service", sequence: 2, base: "after_discount", base_amount: 100_000, amount: 5_000, is_inclusive: false },
       ])
       .execute();
     await pay({ order: a.id }, a.grand, [21_000]);
