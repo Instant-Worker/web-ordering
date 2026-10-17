@@ -14,6 +14,12 @@ const WHAT: Record<keyof typeof APPROVAL_PERMISSION, string> = {
   discount: "memberi diskon manual",
 };
 
+/** "a", "a dan b", "a, b, dan c". */
+function listJoin(parts: string[]): string {
+  if (parts.length < 3) return parts.join(" dan ");
+  return `${parts.slice(0, -1).join(", ")}, dan ${parts.at(-1)}`;
+}
+
 function time(date: Date): string {
   return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(date);
 }
@@ -41,7 +47,7 @@ export default async function PinPage({ params }: { params: Promise<{ merchant: 
           <h1>PIN persetujuan</h1>
           <p>
             Kasir yang tidak punya izin akan meminta Anda memasukkan PIN ini di Servana Counter untuk{" "}
-            {actions.map((action) => WHAT[action]).join(", ")}. Setiap persetujuan dicatat atas nama Anda.
+            {listJoin(actions.map((action) => WHAT[action]))}. Setiap persetujuan dicatat atas nama Anda.
           </p>
         </div>
       </header>
