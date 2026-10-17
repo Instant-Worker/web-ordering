@@ -1891,7 +1891,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         .insertInto("orders")
         .values({
           merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", table_id: tableId, business_date: DAY,
-          order_no: "Q901", subtotal: 32_000, grand_total: 32_000, status: "placed", payment_status: "pay_at_counter",
+          order_no: "Q901", subtotal: 32_000, grand_total: 32_000, status: "placed", payment_status: "pay_at_counter", rounding_mode: "none",
         })
         .returning("id")
         .executeTakeFirstOrThrow();
