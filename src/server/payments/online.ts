@@ -6,6 +6,7 @@ import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
 import { enqueueOrderPush } from "@/server/pos/jobs";
+import { promotionsOverLimit } from "@/server/promotions/runtime";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock } from "./settlement";
@@ -384,7 +385,18 @@ async function applyIn(
         .set({ payment_status: "paid", paid_at: now, status: "placed", cancelled_at: null, cancel_reason: null })
         .where("id", "=", payment.order_id)
         .execute();
-      await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}`);
+      // An order brought back from expired or payment-ended had freed its promo uses, and another order
+      // may have taken them. The guest paid the discounted total, so the order keeps it (ADR-044); a promo
+      // now over its limit is written on the order's history and reported, like a voucher conflict.
+      const overLimit = payment.order_status === "pending_payment" ? [] : await promotionsOverLimit(trx, merchantId, payment.order_id);
+      if (overLimit.length) {
+        captureServerMessage("late-paid order keeps a promo that is now over its limit", {
+          service: "order",
+          tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, promotions: overLimit.length },
+        });
+      }
+      const overNote = overLimit.length ? `; promo over its limit after a late payment: ${overLimit.join(", ")}` : "";
+      await orderHistory(payment.order_status, "placed", `payment ${payment.id} verified by ${source}${overNote}`);
       await takeOrderStock(trx, payment.order_id);
       // Points and vouchers held at checkout become final with the payment, in this transaction and
       // under its locks (ADR-035). A payment flagged above for a refund in full returned before this.
