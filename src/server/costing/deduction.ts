@@ -11,8 +11,8 @@ import type { DB } from "@/server/db/types";
  */
 
 /**
- * One `sale` movement per order item and ingredient of its dish's recipe, valued at today's purchase
- * cost, for items not voided. Once per item: an item that already took ingredients takes nothing
+ * One `sale` movement per order item and ingredient of its dish's recipe, valued at the store's last
+ * purchase price (the merchant's price when the store has none), for items not voided. Once per item: an item that already took ingredients takes nothing
  * more, even if its recipe changed since, and the partial unique index refuses a second `sale` for an
  * item and ingredient. Never refuses for lack of stock: the sale already happened, so a shortfall is
  * the store's to count and correct (stock may go negative).
@@ -21,11 +21,13 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
   await sql`
     INSERT INTO ingredient_movements (merchant_id, store_id, ingredient_id, type, qty_milli, value, order_id, order_item_id)
     SELECT o.merchant_id, o.store_id, r.ingredient_id, 'sale', -(r.qty_milli * oi.qty),
-           -round((r.qty_milli * oi.qty)::numeric * i.pack_cost / i.pack_qty_milli)::bigint, o.id, oi.id
+           -round((r.qty_milli * oi.qty)::numeric * coalesce(sp.pack_cost, i.pack_cost) / coalesce(sp.pack_qty_milli, i.pack_qty_milli))::bigint,
+           o.id, oi.id
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id AND o.merchant_id = ${merchantId}
       JOIN recipe_lines r ON r.dish_id = oi.dish_id AND r.merchant_id = o.merchant_id
       JOIN ingredients i ON i.id = r.ingredient_id AND i.merchant_id = o.merchant_id AND i.deleted_at IS NULL
+      LEFT JOIN ingredient_store_prices sp ON sp.store_id = o.store_id AND sp.ingredient_id = i.id AND sp.merchant_id = o.merchant_id
      WHERE oi.order_id = ${orderId}
        AND oi.voided_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM ingredient_movements m WHERE m.order_item_id = oi.id AND m.type = 'sale')

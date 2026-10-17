@@ -149,11 +149,11 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
   it("costs a dish from its recipe in whole rupiah, and has no cost for a dish without one", async () => {
     const costs = await dishFoodCosts(db, MERCHANT);
     // 18 g × Rp250 + 180 ml × Rp21 = 4.500 + 3.780.
-    expect(costs.get(latte)).toEqual({ foodCost: 8_280, lines: 2 });
-    expect(costs.get(shot)).toEqual({ foodCost: 4_500, lines: 1 });
+    expect(costs.get(latte)).toMatchObject({ foodCost: 8_280, lines: 2 });
+    expect(costs.get(shot)).toMatchObject({ foodCost: 4_500, lines: 1 });
     expect(costs.has(croissant)).toBe(false);
     expect((await dishFoodCosts(db, other.merchant)).size).toBe(0);
-    expect([...(await dishFoodCosts(db, MERCHANT, [latte])).keys()]).toEqual([latte]);
+    expect([...(await dishFoodCosts(db, MERCHANT, { dishIds: [latte] })).keys()]).toEqual([latte]);
   });
 
   it("refuses a recipe line or a movement that mixes two merchants", async () => {
@@ -279,5 +279,30 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
     await returnOrderIngredients(db, MERCHANT, kemangOrder.id, kemangOrder.items);
     await db.updateTable("orders").set({ status: "cancelled" }).where("id", "=", kemangOrder.id).execute();
     expect((await foodCostSummary(db, scope, atDay)).total).toEqual({ foodCost: 12_780, costedItems: 1, uncostedItems: 1 });
+  });
+
+  it("costs at a store's last purchase price when it has one, and the merchant's price otherwise", async () => {
+    // Kemang bought beans dearer: Rp150.000 for 500 g, Rp300 per g. Tebet has no price of its own.
+    const pricedAt = new Date("2026-08-01T10:00:00+07:00");
+    await db
+      .insertInto("ingredient_store_prices")
+      .values({ merchant_id: MERCHANT, store_id: kemang, ingredient_id: coffee, pack_cost: 150_000, pack_qty_milli: 500_000, priced_at: pricedAt })
+      .execute();
+    await expect(
+      db.insertInto("ingredient_store_prices").values({ merchant_id: MERCHANT, store_id: other.store, ingredient_id: coffee, pack_cost: 1, pack_qty_milli: 1 }).execute(),
+    ).rejects.toThrow(/foreign key/);
+
+    // 18 g × Rp300 + 180 ml × Rp21; the oldest price it uses is Kemang's beans.
+    expect((await dishFoodCosts(db, MERCHANT, { storeId: kemang })).get(latte)).toEqual({ foodCost: 9_180, lines: 2, oldestPriceAt: pricedAt });
+    expect((await dishFoodCosts(db, MERCHANT, { storeId: TEBET })).get(latte)).toMatchObject({ foodCost: 8_280 });
+
+    const atKemang = await order({ store: kemang });
+    const atTebet = await order();
+    await takeOrderIngredients(db, MERCHANT, atKemang.id);
+    await takeOrderIngredients(db, MERCHANT, atTebet.id);
+    const beansValue = async (orderId: string) =>
+      (await movementsOf(orderId)).filter((m) => m.ingredient_id === coffee).map((m) => m.value);
+    expect(await beansValue(atKemang.id)).toEqual(["-5400"]);
+    expect(await beansValue(atTebet.id)).toEqual(["-4500"]);
   });
 });

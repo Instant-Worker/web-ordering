@@ -7,9 +7,11 @@ CREATE TABLE ingredients (
   merchant_id     uuid NOT NULL REFERENCES merchants(id),
   name            text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 80),
   unit            text NOT NULL CHECK (unit IN ('g', 'ml', 'pcs')),
-  -- Purchase cost as staff buy it: pack_cost rupiah for pack_qty_milli of the unit (Rp250.000 per 1.000 g).
+  -- The merchant's purchase price as staff buy it: pack_cost rupiah for pack_qty_milli of the unit
+  -- (Rp250.000 per 1.000 g). A store's own last purchase price, when it has one, comes first.
   pack_qty_milli  bigint NOT NULL CHECK (pack_qty_milli BETWEEN 1 AND 1000000000),
   pack_cost       bigint NOT NULL CHECK (pack_cost BETWEEN 0 AND 1000000000),
+  price_updated_at timestamptz NOT NULL DEFAULT now(),
   low_stock_milli bigint CHECK (low_stock_milli IS NULL OR low_stock_milli >= 0),
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
@@ -38,6 +40,20 @@ CREATE TABLE ingredient_stock (
   qty_on_hand_milli bigint NOT NULL DEFAULT 0,
   updated_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (store_id, ingredient_id)
+);
+
+-- A store's last purchase price, from its latest delivery recorded with what it cost. Costs at the
+-- store use it before the merchant's price.
+CREATE TABLE ingredient_store_prices (
+  merchant_id    uuid NOT NULL,
+  store_id       uuid NOT NULL,
+  ingredient_id  uuid NOT NULL,
+  pack_qty_milli bigint NOT NULL CHECK (pack_qty_milli BETWEEN 1 AND 1000000000),
+  pack_cost      bigint NOT NULL CHECK (pack_cost BETWEEN 0 AND 1000000000),
+  priced_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (store_id, ingredient_id),
+  FOREIGN KEY (merchant_id, store_id) REFERENCES stores (merchant_id, id),
+  FOREIGN KEY (merchant_id, ingredient_id) REFERENCES ingredients (merchant_id, id)
 );
 
 -- The ledger. value is the movement's worth in rupiah, signed like the quantity: a sale of 18 g of

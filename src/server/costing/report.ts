@@ -8,7 +8,7 @@ import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 
 /*
  * Food cost (ADR-051). Two kinds:
- * - standard: what a dish costs by its recipe at today's purchase prices (dishFoodCosts), for the menu;
+ * - standard: what a dish costs by its recipe at a store's current prices (dishFoodCosts), for the menu;
  * - actual: what orders took from ingredient stock when they went to the kitchen, valued then (foodCostSummary,
  *   foodCostItems), for a period. Profit and loss (#151) builds on these. They read exactly the orders
  *   the sales report counts (ordersWhere + COUNTED) and, like it, group customizations under their
@@ -22,23 +22,63 @@ export interface DishFoodCost {
   /** Sum of the recipe lines, each rounded to whole rupiah. */
   foodCost: number;
   lines: number;
+  /** When the oldest price it uses was set; Studio flags a price older than 30 days. */
+  oldestPriceAt: Date;
 }
 
-/** Standard food cost of the merchant's dishes that have a recipe. A dish missing from the map has none. */
-export async function dishFoodCosts(db: Kysely<DB>, merchantId: string, dishIds?: readonly string[]): Promise<Map<string, DishFoodCost>> {
-  if (dishIds && dishIds.length === 0) return new Map();
+/** One ingredient's price at a store: its last purchase there, else the merchant's price. */
+export interface IngredientPrice {
+  packCost: number;
+  packQtyMilli: number;
+  pricedAt: Date;
+  source: "store" | "merchant";
+}
+
+export function pickPrice(
+  merchant: { pack_cost: string; pack_qty_milli: string; price_updated_at: Date },
+  store: { pack_cost: string | null; pack_qty_milli: string | null; priced_at: Date | null },
+): IngredientPrice {
+  if (store.pack_cost !== null && store.pack_qty_milli !== null && store.priced_at !== null) {
+    return { packCost: Number(store.pack_cost), packQtyMilli: Number(store.pack_qty_milli), pricedAt: store.priced_at, source: "store" };
+  }
+  return { packCost: Number(merchant.pack_cost), packQtyMilli: Number(merchant.pack_qty_milli), pricedAt: merchant.price_updated_at, source: "merchant" };
+}
+
+/**
+ * Standard food cost of the merchant's dishes that have a recipe, at one store's prices (its last
+ * purchase price per ingredient, else the merchant's), or at the merchant's prices without a store.
+ * A dish missing from the map has no recipe.
+ */
+export async function dishFoodCosts(
+  db: Kysely<DB>,
+  merchantId: string,
+  options: { storeId?: string | null; dishIds?: readonly string[] } = {},
+): Promise<Map<string, DishFoodCost>> {
+  if (options.dishIds && options.dishIds.length === 0) return new Map();
   let query = db
     .selectFrom("recipe_lines as r")
     .innerJoin("ingredients as i", (join) => join.onRef("i.id", "=", "r.ingredient_id").onRef("i.merchant_id", "=", "r.merchant_id"))
-    .select(["r.dish_id", "r.qty_milli", "i.pack_cost", "i.pack_qty_milli"])
+    // Without a store no price row matches the nil id, so every line takes the merchant price.
+    .leftJoin("ingredient_store_prices as sp", (join) =>
+      join
+        .onRef("sp.ingredient_id", "=", "i.id")
+        .onRef("sp.merchant_id", "=", "i.merchant_id")
+        .on("sp.store_id", "=", options.storeId ?? "00000000-0000-0000-0000-000000000000"),
+    )
+    .select(["r.dish_id", "r.qty_milli", "i.pack_cost", "i.pack_qty_milli", "i.price_updated_at", "sp.pack_cost as store_pack_cost", "sp.pack_qty_milli as store_pack_qty_milli", "sp.priced_at"])
     .where("r.merchant_id", "=", merchantId)
     .where("i.deleted_at", "is", null);
-  if (dishIds) query = query.where("r.dish_id", "in", [...dishIds]);
+  if (options.dishIds) query = query.where("r.dish_id", "in", [...options.dishIds]);
   const costs = new Map<string, DishFoodCost>();
   for (const row of await query.execute()) {
-    const line = costOf(Number(row.qty_milli), Number(row.pack_cost), Number(row.pack_qty_milli));
-    const current = costs.get(row.dish_id) ?? { foodCost: 0, lines: 0 };
-    costs.set(row.dish_id, { foodCost: current.foodCost + line, lines: current.lines + 1 });
+    const price = pickPrice(row, { pack_cost: row.store_pack_cost, pack_qty_milli: row.store_pack_qty_milli, priced_at: row.priced_at });
+    const line = costOf(Number(row.qty_milli), price.packCost, price.packQtyMilli);
+    const current = costs.get(row.dish_id);
+    costs.set(row.dish_id, {
+      foodCost: (current?.foodCost ?? 0) + line,
+      lines: (current?.lines ?? 0) + 1,
+      oldestPriceAt: current && current.oldestPriceAt < price.pricedAt ? current.oldestPriceAt : price.pricedAt,
+    });
   }
   return costs;
 }

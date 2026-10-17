@@ -91,6 +91,7 @@ Two stacked PRs (the whole change is over 1,000 lines).
 
 - **Deduction moment** (product decision on QA-150-08, `servana-qa/pertanyaan-product.md`): ingredients go when the order goes to the kitchen, for every way of paying, not only when it is paid. Hooks added in `placeGuestOrder` (after `recordGuestSaleStock`) and Counter `createOrder` (after `recordSaleStock`); the online and settle hooks stay. Void and cancel now matter for unpaid placed orders, and `tests/counter-api.test.ts` proves the return.
 - **Idempotency per order item** instead of per order, because a placed order and its settle both call the deduction, and an item must never take twice. Tests: `tests/costing.test.ts`, the resent notification in `tests/midtrans-payments.test.ts`, the double void in `tests/counter-api.test.ts`, nested option quantities in `tests/guest-orders.test.ts`.
+- **Store purchase prices** (approved f1-resep design): costs use the store's last purchase price, else the merchant's, and every price carries its date. Migration `0041` (not yet merged, so still editable) gains `ingredient_store_prices` and `ingredients.price_updated_at`; `takeOrderIngredients` and `dishFoodCosts` read the store price first. Test: the store-price case in `tests/costing.test.ts`.
 - "Bahan terbuang" on a cancel (record as waste, not returned) needs Counter to send the reason; left to the waste feature (P14).
 
 ## Plan review

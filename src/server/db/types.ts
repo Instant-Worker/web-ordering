@@ -896,6 +896,7 @@ export interface Ingredients {
   name: string;
   pack_cost: Int8;
   pack_qty_milli: Int8;
+  price_updated_at: Generated<Timestamp>;
   unit: string;
   updated_at: Generated<Timestamp>;
 }
@@ -905,6 +906,15 @@ export interface IngredientStock {
   qty_on_hand_milli: Generated<Int8>;
   store_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface IngredientStorePrices {
+  ingredient_id: string;
+  merchant_id: string;
+  pack_cost: Int8;
+  pack_qty_milli: Int8;
+  priced_at: Generated<Timestamp>;
+  store_id: string;
 }
 
 export interface IntegrationJobs {
@@ -1965,6 +1975,7 @@ export interface DB {
   form_templates: FormTemplates;
   ingredient_movements: IngredientMovements;
   ingredient_stock: IngredientStock;
+  ingredient_store_prices: IngredientStorePrices;
   ingredients: Ingredients;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
