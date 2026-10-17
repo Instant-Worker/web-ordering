@@ -5,7 +5,7 @@ import { audit, type Actor } from "@/server/menu/service";
 import { PaymentConfigError, checkMerchantCoverage } from "@/server/payments/methods";
 import { isGatewayOn } from "@/server/payments/providers";
 import { accessibleStoreIds } from "@/server/stores/access";
-import { getBusinessProfile } from "./profile";
+import { getBusinessProfile, setupCardHiddenAt } from "./profile";
 
 /*
  * The "Siap terima pesanan" card on Ringkasan (#159, artboard on-5): six steps, each checked from what
@@ -34,8 +34,9 @@ export interface Checklist {
 }
 
 export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string): Promise<Checklist> {
-  const [profile, dishes, tables, brand, orders, gateway, counter] = await Promise.all([
+  const [profile, hiddenAt, dishes, tables, brand, orders, gateway, counter] = await Promise.all([
     getBusinessProfile(db, merchantId),
+    setupCardHiddenAt(db, merchantId),
     db
       .selectFrom("dishes")
       .select((eb) => eb.fn.countAll<string>().as("n"))
@@ -77,7 +78,7 @@ export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string)
     { key: "try", done: orders !== undefined },
   ];
   const doneCount = steps.filter((s) => s.done).length;
-  const hidden = Boolean(profile?.cardHiddenAt);
+  const hidden = hiddenAt !== null;
   return {
     steps,
     doneCount,

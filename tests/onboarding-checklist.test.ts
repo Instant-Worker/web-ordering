@@ -100,7 +100,10 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
     await db.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("merchant_id", "=", merchantId).where("payment_method_code", "=", "qris").execute();
   });
 
-  it("is finished once hidden", async () => {
+  it("is finished once hidden, even before the answers are saved", async () => {
+    expect((await done(otherId)).account).toBe(false);
+    await hideSetupCard(db, otherId);
+    expect(await getOnboardingChecklist(db, otherId)).toMatchObject({ hidden: true, finished: true });
     await hideSetupCard(db, merchantId);
     expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: true, finished: true });
   });
