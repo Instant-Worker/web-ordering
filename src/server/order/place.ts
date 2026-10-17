@@ -1216,7 +1216,8 @@ export async function placeGuestOrder(
     input.scheduledFor,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
-  await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough.
+  if (!entry.table) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,

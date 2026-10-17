@@ -19,10 +19,10 @@ QA round 0 on production found four bugs in the guest flow (#164): required name
 
 ## Units
 
-1. **Required name and phone**: `checkRequiredContact` in `placeGuestOrder` refuses `invalid_input` with `details.field` before anything is saved; a signed-in guest's number counts. `requiredContact` (menu.ts) feeds `tenant.contact` so checkout marks the fields "(wajib)", checks them before sending, focuses the first gap, and maps the server's refusal to the field. Test: `guest-orders.test.ts` (missing name, blank name, missing phone, both, store override). Order-focused suites switch the requirement off in their setup.
+1. **Required name and phone**: away from a table QR only (PM: one-hand journey at the table), `checkRequiredContact` in `placeGuestOrder` refuses `invalid_input` with `details.field` before anything is saved; a signed-in guest's number counts. `requiredContact` (menu.ts) feeds `tenant.contact` so checkout marks the fields "(wajib)", checks them before sending, focuses the first gap, and maps the server's refusal to the field. Test: `guest-orders.test.ts` (missing name, blank name, missing phone, both, store override). Order-focused suites switch the requirement off in their setup.
 2. **Cart kept in the browser**: `src/lib/ordering/cart-storage.ts` (key per merchant, store and table; 12-hour age, assumption; validated, dropped lines for dishes or options off the menu, repriced) and the checkout key stored with it. Test: `tests/cart-storage.test.ts`.
 3. **Cancelled screen**: `getGuestOrder` returns `cancellation: { by, reason }`; `guestStatusView` adds `cancelled`; status page and the live order card show "Pesanan dibatalkan" with "Alasan dari toko". Pay-at-counter orders go to `/status/{id}` so a reload keeps them. Test in `guest-orders.test.ts`.
-4. **Bayar di kasir turns on cash**: `ensureCounterMethod` (`src/server/payments/counter-method.ts`), called once from `saveStoreChannel` for an enabled `pay_at_counter` or `open_bill` channel: switches `cash_at_counter` on (merchant, and the store's own list) when the store has no till method, if the actor has `payment.config` and is not limited to some stores; otherwise refuses with a message. Test: `store-config.test.ts`.
+4. **Bayar di kasir turns on cash**: moved to #170 (eng-bayar, #154 scope), which adopts the `payment.config` and store-limit guard from the first version of this PR.
 5. **Minor**: Indonesian `not-found.tsx`; table chip on the menu header and cart; service-mode chip and search hint in Indonesian and not naming dishes.
 
 ## Definition of Done
@@ -30,7 +30,6 @@ QA round 0 on production found four bugs in the guest flow (#164): required name
 - [ ] An order without a required name or phone is refused by the server (422-class `invalid_input`) and saves nothing; checkout marks and checks the fields.
 - [ ] Reloading the menu keeps the cart; the same cart sent after a reload uses the same idempotency key.
 - [ ] A cashier-cancelled order shows "Pesanan dibatalkan" with the reason, live and after a reload; a payment that ended still shows the payment message.
-- [ ] Saving a channel as "Bayar di kasir" leaves Counter able to take cash, or tells the user why not.
 - [ ] Tests named above fail without the change; `npm run check` passes.
 
 ## Verification
@@ -39,7 +38,7 @@ QA round 0 on production found four bugs in the guest flow (#164): required name
 
 ## Rollout
 
-No migration. Behaviour change on deploy: every store on the default settings ("Wajib isi nama" and "Wajib isi nomor HP" on) starts requiring both at checkout, table QR included. Owners who want them optional switch them off in Studio > Pengaturan. Roll back by reverting the PR.
+Migration `0053` (idempotent, additive): the name becomes optional by default and for every merchant; the phone is switched off for merchants where no other setting needs it, and stays on by default because the default WhatsApp receipt needs it (ADR-018 amendment). Table QR orders never require either. Takeaway and store-link orders at a merchant on the defaults will require the phone. Before merging, Hermes counts the `merchant_settings` rows 0053 changes on production. Roll back by reverting the PR; the data change only switches off requirements that were never enforced.
 
 ## Plan review
 

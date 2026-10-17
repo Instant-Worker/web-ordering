@@ -89,8 +89,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
-    // These suites are about the order, not the contact form: guests here leave name and phone empty (#164 covers the requirement).
-    await client.query("UPDATE merchant_settings SET require_name = false, require_phone = false");
+    // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
+    await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
 
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
@@ -492,6 +492,15 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
         .onConflict((oc) => oc.column("store_id").doUpdateSet({ require_phone: false }))
         .execute();
       expect((await place({ customerName: "Bayu" }).run).created).toBe(true);
+
+      // A guest at a table is never asked, whatever the store set.
+      await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", STORE).execute();
+      const dineIn = await db.selectFrom("store_channels").select("payment_timing").where("store_id", "=", STORE).where("channel", "=", "dine_in").executeTakeFirstOrThrow();
+      await setChannel("dine_in", { payment_timing: "pay_at_counter" });
+      const tableQuote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, { channel: "dine_in", items: [plainItem("Ice Americano")] }, NOON);
+      const atTable = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "dine_in", items: [plainItem("Ice Americano")], expectedGrandTotal: tableQuote.grandTotal });
+      expect((await placeGuestOrder(db, "nostro-cafe", TABLE_1, atTable, NOON)).created).toBe(true);
+      await setChannel("dine_in", { payment_timing: dineIn.payment_timing });
     } finally {
       await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", STORE).execute();
       await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false }).where("merchant_id", "=", MERCHANT).execute();
@@ -673,6 +682,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       const items = [plainItem("Ice Americano")];
       const cart = { channel: "dine_in" as const, items };
       const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+      const dineIn = await db.selectFrom("store_channels").select("payment_timing").where("store_id", "=", STORE).where("channel", "=", "dine_in").executeTakeFirstOrThrow();
       await setChannel("dine_in", { payment_timing: "pay_at_counter" });
       await db.updateTable("store_channels").set({ form_template_id: templateId }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
       try {

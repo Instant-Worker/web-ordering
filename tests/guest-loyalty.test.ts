@@ -127,8 +127,8 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
     await client.query("SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
-    // These suites are about the order, not the contact form: guests here leave name and phone empty (#164 covers the requirement).
-    await client.query("UPDATE merchant_settings SET require_name = false, require_phone = false");
+    // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
+    await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 8 }) }) });
     crm = crmDb(db);

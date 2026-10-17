@@ -19,7 +19,6 @@ import {
   type SettingValue,
   type SettingValues,
 } from "@/server/settings/fields";
-import { CounterMethodError, ensureCounterMethod } from "@/server/payments/counter-method";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import {
   PREORDER_KITCHEN_MAX,
@@ -554,17 +553,7 @@ export function checkChannel(config: ChannelConfig): void {
   checkPreorder(config.channel, config.preorder ?? null);
 }
 
-/**
- * Saves one channel of a store. A channel paid at the cashier also gets the till a way to take the money
- * (#164, ensureCounterMethod): switched on when `options.mayConfigurePayments`, refused otherwise.
- */
-export async function saveStoreChannel(
-  db: Kysely<DB>,
-  actor: Actor,
-  storeId: string,
-  config: ChannelConfig,
-  options: { mayConfigurePayments?: boolean } = {},
-): Promise<void> {
+export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: string, config: ChannelConfig): Promise<void> {
   checkChannel(config);
   await db.transaction().execute(async (trx) => {
     await lockStore(trx, actor, storeId);
@@ -609,19 +598,8 @@ export async function saveStoreChannel(
       .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
-    if (config.isEnabled && PAID_AT_CASHIER.includes(config.paymentTiming)) {
-      try {
-        await ensureCounterMethod(trx, actor, storeId, options.mayConfigurePayments ?? false);
-      } catch (error) {
-        if (error instanceof CounterMethodError) throw new StoreConfigError(error.message);
-        throw error;
-      }
-    }
   });
 }
-
-/** Channel payment timings whose orders reach the kitchen before they are paid, and are paid at the till. */
-const PAID_AT_CASHIER: readonly PaymentTiming[] = ["pay_at_counter", "open_bill"];
 
 // ---------------------------------------------------------------- hours and closures
 

@@ -614,14 +614,14 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
   return pickLanding({ request, viaPicker, landing: layout.landing });
 }
 
-/** What checkout must ask for at this store: "Wajib isi nama" and "Wajib isi nomor HP" in Studio (on by default). */
+/** What checkout away from a table must ask for at this store: "Wajib isi nama" and "Wajib isi nomor HP" in Studio (name off by default since 0053). */
 export async function requiredContact(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean }> {
   const row = await db
     .selectFrom("effective_store_settings")
     .select(["require_name", "require_phone"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
-  return { name: row?.require_name ?? true, phone: row?.require_phone ?? true };
+  return { name: row?.require_name ?? false, phone: row?.require_phone ?? false };
 }
 
 /** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
@@ -731,7 +731,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       guestPayment,
       forms,
       // The same settings placement enforces.
-      contact: { nameRequired: contact.name, phoneRequired: contact.phone },
+      // At a table QR both are optional, whatever the store set (ADR-018 amendment).
+      contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,
