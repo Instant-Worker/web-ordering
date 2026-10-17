@@ -13,7 +13,7 @@ import {
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
-import { createDemoOrder } from "@/lib/ordering/demo-payment";
+import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
 import { fetchLoyalty, type LoyaltyView } from "@/lib/ordering/loyalty";
@@ -253,11 +253,14 @@ export function OrderProvider({
   }, []);
 
   const completeDemoPayment = useCallback((paymentChannel: PaymentChannel) => {
+    // A simulated payment must never reach a real guest (#162): the demo is a development aid only.
+    if (process.env.NODE_ENV === "production") return null;
     const amountRupiah = getCartTotal(cart.lines);
     if (!amountRupiah) return null;
 
     const nextDemoOrder = createDemoOrder({
-      id: `NSTRO-DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      // The merchant's own prefix, never another merchant's (#162). Demo orders exist only in development.
+      id: `${demoPrefix(tenant.slug)}-DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       tenantId: tenant.id,
       amountRupiah,
       paymentChannel,
@@ -268,7 +271,7 @@ export function OrderProvider({
     setCart((current) => ({ ...current, lines: [] }));
     setLastAddedMenuItemId(null);
     return nextDemoOrder;
-  }, [cart.lines, tenant.id]);
+  }, [cart.lines, tenant.id, tenant.slug]);
 
   const clearDemoOrder = useCallback(() => setDemoOrder(null), []);
 

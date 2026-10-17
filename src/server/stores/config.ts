@@ -21,6 +21,7 @@ import {
 } from "@/server/settings/fields";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import { starterChannels, starterTiming } from "./starter-channels";
+import { isGatewayOn } from "@/server/payments/providers";
 import {
   PREORDER_KITCHEN_MAX,
   PREORDER_LEAD_MAX,
@@ -572,6 +573,14 @@ export async function saveStoreChannel(db: Kysely<DB>, actor: Actor, storeId: st
       }
     }
     const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
+    // Paid per order means paid online before the kitchen sees it; without a working gateway no guest
+    // could pay, so a channel cannot be switched to it (#162). A channel already set that way may still
+    // be saved, so the owner can change its other settings or move it to the counter.
+    if (config.paymentTiming === "pay_per_order" && before?.paymentTiming !== "pay_per_order" && !(await isGatewayOn(trx, actor.merchantId))) {
+      throw new StoreConfigError(
+        "Bayar tiap pesan butuh pembayaran online yang sudah tersambung. Sambungkan dulu di Pembayaran; sampai itu, pilih Bayar di kasir.",
+      );
+    }
     const values = {
       is_enabled: config.isEnabled,
       payment_timing: config.paymentTiming,

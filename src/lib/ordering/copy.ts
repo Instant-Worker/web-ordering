@@ -113,6 +113,8 @@ const id = {
   demoMethodsNote: "QRIS dan virtual account punya layar demo sendiri.",
   openPaymentDemo: "Buka demo pembayaran",
   demoOnly: "Hanya demo. Tidak ada pembayaran yang dibuat.",
+  onlinePaymentOffTitle: "Belum bisa bayar online",
+  onlinePaymentOffBody: "Toko ini belum menyambungkan pembayaran online, jadi pesanan ini belum dikirim dan belum ada uang yang terpotong. Silakan pesan dan bayar langsung di kasir.",
   demoPayment: "Demo pembayaran",
   closePaymentDemo: "Tutup demo pembayaran",
   channelSubtitle: {
@@ -590,6 +592,8 @@ const en: OrderingCopy = {
   demoMethodsNote: "QRIS and virtual account have their own demo screens.",
   openPaymentDemo: "Open payment demo",
   demoOnly: "Demo only. No payment is created.",
+  onlinePaymentOffTitle: "Online payment isn't available",
+  onlinePaymentOffBody: "This store hasn't connected online payment yet, so this order wasn't sent and nothing was charged. Please order and pay at the counter.",
   demoPayment: "Demo payment",
   closePaymentDemo: "Close payment demo",
   channelSubtitle: {
