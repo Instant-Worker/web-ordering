@@ -1852,6 +1852,56 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(online.body.error?.details).toMatchObject({ reason: "shift_closed" });
     });
 
+    it("lets a cashier who takes payments move an order on the board, and refuses a role with neither permission (#157)", async () => {
+      const role = async (name: string, codes: string[]) => {
+        const id = (await db.insertInto("roles").values({ merchant_id: MERCHANT, name }).returning("id").executeTakeFirstOrThrow()).id;
+        await db.insertInto("role_permissions").values(codes.map((code) => ({ role_id: id, permission_code: code }))).execute();
+        return id;
+      };
+      const signIn = async (email: string, roleId: string) => {
+        const u = await db.insertInto("users").values({ email, full_name: email, password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
+        await db.insertInto("memberships").values({ user_id: u.id, merchant_id: MERCHANT, role_id: roleId, status: "active" }).execute();
+        return data(await call("POST", "auth/login", { body: { email, password: PASSWORD }, session: null, now: late })).sessionToken as string;
+      };
+      const till = await signIn("tika@nostro.test", await role("Kasir warung", ["counter.access", "order.create", "payment.take"]));
+      const runner = await signIn("udin@nostro.test", await role("Pelayan", ["counter.access", "order.create"]));
+      const cook = await signIn("asep@nostro.test", await role("Dapur counter", ["counter.access", "order.kitchen"]));
+
+      const id = randomUUID();
+      const order = data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } })).order;
+      const items = [order.items[0].id];
+      const refused = await as("POST", "kitchen/items/status", { session: runner, body: { itemIds: items, status: "preparing" } });
+      expect(refused.status).toBe(403);
+      expect(refused.body.error?.details).toMatchObject({ permission: "order.kitchen" });
+
+      data(await as("POST", "kitchen/items/status", { session: till, body: { itemIds: items, status: "preparing" } }));
+      data(await as("POST", "kitchen/items/status", { session: cook, body: { itemIds: items, status: "ready" } }));
+      data(await as("POST", "payments", { session: till, body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: order.grandTotal } }));
+      data(await as("POST", "kitchen/items/status", { session: till, body: { itemIds: items, status: "served" } }));
+      expect(data(await as("GET", `orders/${id}`)).status).toBe("completed");
+    });
+
+    it("shows a guest's QR order on its table until it is completed, even without a bill (#157)", async () => {
+      await db.insertInto("dining_tables").values({ store_id: STORE, code: "9", qr_token: "dev-table-9" }).execute();
+      const tableId = (await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("code", "=", "9").executeTakeFirstOrThrow()).id;
+      const free = data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9");
+      expect(free).toMatchObject({ session: null, openOrders: [] });
+
+      const order = await db
+        .insertInto("orders")
+        .values({
+          merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", table_id: tableId, business_date: DAY,
+          order_no: "Q901", subtotal: 32_000, grand_total: 32_000, status: "placed", payment_status: "pay_at_counter",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const busy = data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9");
+      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000 }]);
+
+      await db.updateTable("orders").set({ status: "completed" }).where("id", "=", order.id).execute();
+      expect(data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9").openOrders).toEqual([]);
+    });
+
     it("stops a replaced device's token and sessions when it is paired again", async () => {
       const device = await db.selectFrom("ordering_devices").select("id").where("code", "=", "POS-01").where("store_id", "=", STORE).executeTakeFirstOrThrow();
       const reset = await resetDevicePairing(db, { merchantId: MERCHANT, deviceId: device.id }, late);
