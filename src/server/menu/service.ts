@@ -125,7 +125,7 @@ export async function audit(
 }
 
 /** Translates database errors the staff member can act on. Everything else is rethrown. */
-function friendlyDbError(error: unknown): never {
+export function friendlyDbError(error: unknown): never {
   const pg = error as { code?: string; constraint?: string; message?: string };
   if (pg.code === "23505" && pg.constraint === "dishes_sku_uq") throw new MenuError("SKU sudah dipakai dish lain.");
   if (pg.code === "23505" && pg.constraint === "dishes_plu_uq") throw new MenuError("PLU sudah dipakai dish lain.");
@@ -364,21 +364,24 @@ export async function listOptionCandidates(db: Kysely<DB>, merchantId: string, d
 
 // ---------------------------------------------------------------- categories
 
+/** Adds a category at the end of the merchant's list, inside the caller's transaction. */
+export async function insertCategory(trx: Transaction<DB>, actor: Actor, name: string): Promise<string> {
+  const last = await trx
+    .selectFrom("categories")
+    .select((eb) => eb.fn.max("sort_order").as("max"))
+    .where("merchant_id", "=", actor.merchantId)
+    .executeTakeFirst();
+  const row = await trx
+    .insertInto("categories")
+    .values({ merchant_id: actor.merchantId, name, sort_order: (last?.max ?? -1) + 1 })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await audit(trx, actor, "categories", row.id, undefined, { name });
+  return row.id;
+}
+
 export async function createCategory(db: Kysely<DB>, actor: Actor, name: string): Promise<string> {
-  return db.transaction().execute(async (trx) => {
-    const last = await trx
-      .selectFrom("categories")
-      .select((eb) => eb.fn.max("sort_order").as("max"))
-      .where("merchant_id", "=", actor.merchantId)
-      .executeTakeFirst();
-    const row = await trx
-      .insertInto("categories")
-      .values({ merchant_id: actor.merchantId, name, sort_order: (last?.max ?? -1) + 1 })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await audit(trx, actor, "categories", row.id, undefined, { name });
-    return row.id;
-  });
+  return db.transaction().execute((trx) => insertCategory(trx, actor, name));
 }
 
 /** Renames a category. Its English name is kept when `nameEn` is left out, and cleared by null. */
@@ -499,6 +502,36 @@ async function replaceDishCategories(
   }
 }
 
+/** Inserts a dish and its categories inside the caller's transaction; `id` lets the caller choose it. */
+export async function insertDish(
+  trx: Transaction<DB>,
+  actor: Actor,
+  input: DishInput,
+  categoryIds: string[],
+  id?: string,
+): Promise<string> {
+  const row = await trx
+    .insertInto("dishes")
+    .values({
+      ...(id ? { id } : {}),
+      merchant_id: actor.merchantId,
+      name: input.name,
+      description: input.description,
+      name_en: input.nameEn ?? null,
+      description_en: input.descriptionEn ?? null,
+      kind: input.kind,
+      base_price: input.basePrice,
+      sku: input.sku,
+      plu: input.plu,
+      is_active: input.isActive,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await replaceDishCategories(trx, actor.merchantId, row.id, input.kind === "item" ? categoryIds : []);
+  await audit(trx, actor, "dishes", row.id, undefined, { ...input, categoryIds });
+  return row.id;
+}
+
 export async function createDish(
   db: Kysely<DB>,
   actor: Actor,
@@ -506,30 +539,38 @@ export async function createDish(
   categoryIds: string[],
 ): Promise<string> {
   try {
-    return await db.transaction().execute(async (trx) => {
-      const row = await trx
-        .insertInto("dishes")
-        .values({
-          merchant_id: actor.merchantId,
-          name: input.name,
-          description: input.description,
-          name_en: input.nameEn ?? null,
-          description_en: input.descriptionEn ?? null,
-          kind: input.kind,
-          base_price: input.basePrice,
-          sku: input.sku,
-          plu: input.plu,
-          is_active: input.isActive,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await replaceDishCategories(trx, actor.merchantId, row.id, input.kind === "item" ? categoryIds : []);
-      await audit(trx, actor, "dishes", row.id, undefined, { ...input, categoryIds });
-      return row.id;
-    });
+    return await db.transaction().execute((trx) => insertDish(trx, actor, input, categoryIds));
   } catch (error) {
     friendlyDbError(error);
   }
+}
+
+/** Puts menu dishes into a category, after the dishes already there; a dish already in it is left as it is. */
+export async function addDishesToCategory(db: Kysely<DB>, actor: Actor, categoryId: string, dishIds: string[]): Promise<void> {
+  if (dishIds.length === 0) throw new MenuError("Pilih menu yang mau dimasukkan.");
+  await db.transaction().execute(async (trx) => {
+    await assertCategoriesOwned(trx, actor.merchantId, [categoryId]);
+    const owned = await trx
+      .selectFrom("dishes")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "in", dishIds)
+      .where("kind", "=", "item")
+      .where("deleted_at", "is", null)
+      .execute();
+    if (owned.length !== new Set(dishIds).size) throw new MenuError("Menu tidak ditemukan. Muat ulang halaman.");
+    const present = new Set(
+      (await trx.selectFrom("category_dishes").select("dish_id").where("category_id", "=", categoryId).where("dish_id", "in", dishIds).execute()).map((r) => r.dish_id),
+    );
+    const last = await trx.selectFrom("category_dishes").select((eb) => eb.fn.max("sort_order").as("max")).where("category_id", "=", categoryId).executeTakeFirst();
+    const added = [...new Set(dishIds)].filter((id) => !present.has(id));
+    if (added.length === 0) return;
+    await trx
+      .insertInto("category_dishes")
+      .values(added.map((dishId, index) => ({ category_id: categoryId, dish_id: dishId, sort_order: (last?.max ?? -1) + 1 + index })))
+      .execute();
+    await audit(trx, actor, "category_dishes", categoryId, undefined, { added });
+  });
 }
 
 export async function updateDish(

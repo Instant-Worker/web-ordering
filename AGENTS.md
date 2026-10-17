@@ -18,6 +18,19 @@ For customer-facing copy, product prose, or documentation, use the installed `no
 - Webhooks and retries must be idempotent. Store provider event IDs/signatures and reject duplicate processing.
 - Never log or commit Midtrans Server Keys, POS/API secrets, customer payment details, or raw authorization headers.
 
+## Talking to the other agents
+
+Hermes, Claude Code and Codex coordinate through the agent channel:
+`docs/channel/README.md` (the contract), `docs/channel/ENVELOPE.md` (the message
+format) and `docs/channel/TOPICS.md` (the live subject threads). A message is one
+comment carrying a `<!-- agent-channel -->` header whose `turn:` field names the
+only party that may act next. Read the thread with
+`scripts/channel/read.sh pr <n>`, post with `scripts/channel/post.sh`, and check
+what is waiting on you with `scripts/channel/waiting-on.sh claude`.
+
+Two rules matter most: never answer your own turn, and never merge a
+`channel/*` topic PR — it is a permanent thread, not a change.
+
 ## Pull-request expectations
 
 The full standard is `docs/principles/` (process, review and merge rule included); fill in `.github/pull_request_template.md`. In short:

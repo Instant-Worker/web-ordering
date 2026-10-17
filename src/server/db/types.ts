@@ -872,6 +872,52 @@ export interface FormTemplates {
   updated_at: Generated<Timestamp>;
 }
 
+export interface IngredientMovements {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  id: Generated<string>;
+  ingredient_id: string;
+  merchant_id: string;
+  order_id: string | null;
+  order_item_id: string | null;
+  qty_milli: Int8;
+  reason: string | null;
+  store_id: string;
+  type: string;
+  value: Int8;
+}
+
+export interface Ingredients {
+  created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  id: Generated<string>;
+  low_stock_milli: Int8 | null;
+  merchant_id: string;
+  name: string;
+  pack_cost: Int8;
+  pack_qty_milli: Int8;
+  price_updated_at: Generated<Timestamp>;
+  unit: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface IngredientStock {
+  ingredient_id: string;
+  merchant_id: string;
+  qty_on_hand_milli: Generated<Int8>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface IngredientStorePrices {
+  ingredient_id: string;
+  merchant_id: string;
+  pack_cost: Int8;
+  pack_qty_milli: Int8;
+  priced_at: Generated<Timestamp>;
+  store_id: string;
+}
+
 export interface IntegrationJobs {
   action: string;
   attempts: Generated<number>;
@@ -1504,6 +1550,15 @@ export interface ReceiptTemplates {
   version: Generated<number>;
 }
 
+export interface RecipeLines {
+  dish_id: string;
+  id: Generated<string>;
+  ingredient_id: string;
+  merchant_id: string;
+  qty_milli: Int8;
+  sort_order: Generated<number>;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -1574,6 +1629,34 @@ export interface SettingsAuditLog {
   record_id: string;
   store_id: string | null;
   table_name: string;
+}
+
+export interface ShiftAnomalies {
+  business_date: Timestamp;
+  cashier_id: string;
+  closed_at: Timestamp;
+  computed_at: Generated<Timestamp>;
+  flagged: boolean;
+  label: string | null;
+  labeled_at: Timestamp | null;
+  labeled_by: string | null;
+  merchant_id: string;
+  metrics: Json;
+  reasons: Generated<Json>;
+  rules_version: number;
+  score: number;
+  shift_id: string;
+  store_id: string;
+}
+
+export interface ShiftAnomalyThresholdChanges {
+  changed_at: Generated<Timestamp>;
+  changed_by: string;
+  id: Generated<Int8>;
+  merchant_id: string;
+  previous: Int8;
+  signal: string;
+  value: Int8 | null;
 }
 
 export interface StaffInvites {
@@ -1919,6 +2002,10 @@ export interface DB {
   external_mappings: ExternalMappings;
   featured_dishes: FeaturedDishes;
   form_templates: FormTemplates;
+  ingredient_movements: IngredientMovements;
+  ingredient_stock: IngredientStock;
+  ingredient_store_prices: IngredientStorePrices;
+  ingredients: Ingredients;
   integration_jobs: IntegrationJobs;
   integration_providers: IntegrationProviders;
   integration_secrets: IntegrationSecrets;
@@ -1961,12 +2048,15 @@ export interface DB {
   rate_events: RateEvents;
   receipt_images: ReceiptImages;
   receipt_templates: ReceiptTemplates;
+  recipe_lines: RecipeLines;
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;
+  shift_anomalies: ShiftAnomalies;
+  shift_anomaly_threshold_changes: ShiftAnomalyThresholdChanges;
   staff_invites: StaffInvites;
   stock_movements: StockMovements;
   store_channels: StoreChannels;
