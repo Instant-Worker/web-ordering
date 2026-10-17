@@ -30,6 +30,24 @@ def gh(args):
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
+def gh_json_stdout(args):
+    """`gh ... --json` prints ONE JSON document (an array), not JSONL.
+
+    Reading it line by line makes every line start with `[`, so nothing parses and `threads()`
+    yields nothing — which is how `waiting-on.sh` used to answer "(nothing waiting on …)" forever.
+    """
+    out = subprocess.run(["gh"] + args, capture_output=True, text=True)
+    if out.returncode != 0:
+        print("gh %s failed: %s" % (" ".join(args), (out.stderr or "").strip()), file=sys.stderr)
+        return []
+    try:
+        data = json.loads(out.stdout or "[]")
+    except json.JSONDecodeError as error:
+        print("gh %s printed unreadable JSON: %s" % (" ".join(args), error), file=sys.stderr)
+        return []
+    return data if isinstance(data, list) else []
+
+
 def json_rows(args):
     rows = []
     for line in gh(args):
@@ -55,16 +73,19 @@ def last_message(kind, number):
 
 
 def threads():
-    for line in gh(["issue", "list", "--repo", REPO, "--label", "topic", "--state", "open",
-                    "--limit", "100", "--json", "number,title"]):
-        item = json.loads(line) if line.startswith("{") else None
-        if item:
-            yield "issue", str(item["number"]), item["title"]
-    for line in gh(["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100",
-                    "--json", "number,title,headRefName"]):
-        item = json.loads(line) if line.startswith("{") else None
-        if item and (item.get("headRefName") or "").startswith("channel/"):
-            yield "pr", str(item["number"]), item["title"]
+    """Every open issue and every open PR is a thread.
+
+    Not only `--label topic`: Claude posts its envelope on whatever issue the work lives on (#163,
+    #173), and scanning by label made a real `turn: hermes` message invisible.
+    """
+    for item in gh_json_stdout(["issue", "list", "--repo", REPO, "--state", "open",
+                                "--limit", "100", "--json", "number,title"]):
+        if isinstance(item, dict) and item.get("number"):
+            yield "issue", str(item["number"]), item.get("title") or ""
+    for item in gh_json_stdout(["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100",
+                                "--json", "number,title,headRefName"]):
+        if isinstance(item, dict) and item.get("number"):
+            yield "pr", str(item["number"]), item.get("title") or ""
 
 
 def main(argv):
