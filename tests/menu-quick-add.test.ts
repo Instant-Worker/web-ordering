@@ -52,7 +52,7 @@ const row = (id: string, dishId: string, name: string, options: [string, number]
 });
 
 describe("reusableGroups", () => {
-  it("offers a group shared by several dishes once, the most used first", () => {
+  it("offers look-alike groups once, counting only the item an edit would reach", () => {
     const sugar = [["less", 0], ["normal", 0]] as [string, number][];
     const groups = reusableGroups([
       row("g1", "teh", "Level gula", sugar),
@@ -60,9 +60,10 @@ describe("reusableGroups", () => {
       row("g3", "kopi", "Topping", [["boba", 5000]], [0, 2]),
       row("g4", "latte", "Level gula", sugar),
     ]);
-    expect(groups.map((g) => [g.id, g.dishIds.length])).toEqual([
-      ["g1", 3],
-      ["g3", 1],
+    // None of them is shared, so picking g1 links only Teh's group; Kopi and Latte keep their own.
+    expect(groups.map((g) => [g.id, g.dishIds, g.presentOn])).toEqual([
+      ["g1", ["teh"], ["teh", "kopi", "latte"]],
+      ["g3", ["kopi"], ["kopi"]],
     ]);
   });
 

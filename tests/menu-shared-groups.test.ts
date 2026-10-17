@@ -9,7 +9,7 @@ import { reusableGroups, type GroupRow } from "@/lib/menu/reusable-groups";
 vi.mock("server-only", () => ({}));
 
 const service = await import("@/server/menu/service");
-const { addGroupWithOptions, addOption, createCategory, createDish, deleteGroup, getDishDetail, leaveSharedGroup, moveOption, removeOption, updateGroup, updateOption } = service;
+const { MenuError, addGroupWithOptions, addOption, createCategory, createDish, deleteDish, deleteGroup, getDishDetail, leaveSharedGroup, moveOption, removeOption, updateGroup, updateOption } = service;
 const { copyGroupsToDish, listReusableGroups, quickAddDish } = await import("@/server/menu/quick-add");
 const { loadPosMenu } = await import("@/server/pos/menu-jobs");
 const { loadPosMappings } = await import("@/server/pos/jobs");
@@ -33,7 +33,16 @@ describe("reusableGroups with shared groups", () => {
 
   it("offers a shared group once and picks a shared copy, so a new item joins it", () => {
     const groups = reusableGroups([row("g1", "nasi", null), row("g2", "mie", "fam"), row("g3", "kwetiau", "fam")]);
-    expect(groups.map((g) => [g.id, g.dishIds])).toEqual([["g2", ["nasi", "mie", "kwetiau"]]]);
+    // Nasi's look-alike is not linked, so an edit would not reach it: it is not counted, only left out of Nasi's picker.
+    expect(groups.map((g) => [g.id, g.dishIds, g.presentOn])).toEqual([["g2", ["mie", "kwetiau"], ["mie", "kwetiau", "nasi"]]]);
+  });
+
+  it("keeps two shared groups that look alike apart, so the count is the items an edit reaches", () => {
+    const groups = reusableGroups([row("g1", "teh", "fam-a"), row("g2", "kopi", "fam-b"), row("g3", "susu", "fam-b")]);
+    expect(groups.map((g) => [g.id, g.dishIds])).toEqual([
+      ["g2", ["kopi", "susu"]],
+      ["g1", ["teh"]],
+    ]);
   });
 });
 
@@ -127,9 +136,79 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
     expect(await options(nasi, `${name} Pilihan`)).toEqual(expected);
     expect(await options(mie, `${name} Pilihan`)).toEqual(expected);
 
+    // Taking a choice out is per item (ADR-056): Nasi keeps Kecap.
     const kecapOnMie = (await groupOf(mie, `${name} Pilihan`)).options.find((o) => o.childName === "B Kecap")!;
     await removeOption(db, actor, kecapOnMie.id);
-    expect((await options(nasi, `${name} Pilihan`)).map((o) => o[0])).toEqual(["B Sambal", "B Keju"]);
+    expect((await options(mie, `${name} Pilihan`)).map((o) => o[0])).toEqual(["B Sambal", "B Keju"]);
+    expect((await options(nasi, `${name} Pilihan`)).map((o) => o[0])).toEqual(["B Sambal", "B Keju", "B Kecap"]);
+  });
+
+  it("takes a choice out of one item even when a copy's choice is on a past order, and says so when its own is", async () => {
+    const { nasi, mie, name } = await sharedSaus("H");
+    const store = await db.insertInto("stores").values({ merchant_id: actor.merchantId, code: "H1", name: "H Tebet" }).returning("id").executeTakeFirstOrThrow();
+    const sambalOnMie = (await groupOf(mie, name)).options.find((o) => o.childName === "H Sambal")!;
+    const order = await db
+      .insertInto("orders")
+      .values({ merchant_id: actor.merchantId, store_id: store.id, channel: "takeaway", business_date: "2026-10-17", rounding_mode: "none", order_no: "H-1", subtotal: 22000, grand_total: 22000, status: "completed", payment_status: "paid" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const line = await db
+      .insertInto("order_items")
+      .values({ order_id: order.id, dish_id: mie, name_snapshot: "H Mie", unit_price: 22000, qty: 1, line_total: 22000 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("order_items")
+      .values({ order_id: order.id, parent_order_item_id: line.id, depth: 1, dish_id: sambalOnMie.childDishId, customization_option_id: sambalOnMie.id, name_snapshot: "H Sambal", unit_price: 0, qty: 1, line_total: 0 })
+      .execute();
+    // A store price on the copy's option survives an edit made from the other item.
+    await db.insertInto("option_price_overrides").values({ option_id: sambalOnMie.id, store_id: store.id, channel: null, price_delta: 1000 }).execute();
+
+    const sambalOnNasi = (await groupOf(nasi, name)).options.find((o) => o.childName === "H Sambal")!;
+    await removeOption(db, actor, sambalOnNasi.id);
+    expect((await options(nasi, name)).map((o) => o[0])).toEqual(["H Kecap"]);
+    expect((await options(mie, name)).map((o) => o[0])).toEqual(["H Sambal", "H Kecap"]);
+    expect(await db.selectFrom("option_price_overrides").select("price_delta").where("option_id", "=", sambalOnMie.id).execute()).toHaveLength(1);
+
+    const refused = removeOption(db, actor, sambalOnMie.id);
+    await expect(refused).rejects.toThrow(MenuError);
+    await expect(refused).rejects.toThrow("sudah ada di pesanan lama");
+  });
+
+  it("takes a deleted item's groups out of their shared group and clears one left on one item", async () => {
+    const { nasi, mie, name } = await sharedSaus("I");
+    await deleteDish(db, actor, nasi);
+    const left = await db.selectFrom("customization_groups").select("shared_group_id").where("merchant_id", "=", actor.merchantId).where("parent_dish_id", "=", mie).execute();
+    expect(left.map((g) => g.shared_group_id)).toEqual([null]);
+    // An edit on Mie no longer reaches anything of the deleted item.
+    await updateGroup(db, actor, (await groupOf(mie, name)).id, { name: `${name} Baru`, minSelect: 1, maxSelect: 1 });
+    expect(await db.selectFrom("customization_groups").select("id").where("parent_dish_id", "=", nasi).where("name", "=", `${name} Baru`).execute()).toEqual([]);
+  });
+
+  it("lets two staff edit two copies of one shared group at once without a deadlock or a duplicate order", async () => {
+    const second = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    try {
+      for (let run = 0; run < 5; run++) {
+        const { nasi, mie, saus, copy, name } = await sharedSaus(`J${run}`);
+        await Promise.all([
+          updateGroup(db, actor, saus, { name, minSelect: 1, maxSelect: 1 }),
+          updateGroup(second, actor, copy, { name, minSelect: 0, maxSelect: 1 }),
+        ]);
+        const onNasi = (await groupOf(nasi, name)).options;
+        const onMie = (await groupOf(mie, name)).options;
+        await Promise.all([moveOption(db, actor, onNasi[1].id, "up"), moveOption(second, actor, onMie[0].id, "down")]);
+        await Promise.all([
+          addOption(db, actor, saus, { newModifier: { name: `J${run} Mayo`, basePrice: 0 } }, { priceDelta: 0, isDefault: false, maxQty: 1 }),
+          addOption(second, actor, copy, { newModifier: { name: `J${run} Keju`, basePrice: 0 } }, { priceDelta: 0, isDefault: false, maxQty: 1 }),
+        ]);
+        for (const groupId of [saus, copy]) {
+          const orders = await db.selectFrom("customization_options").select("sort_order").where("group_id", "=", groupId).orderBy("sort_order").execute();
+          expect(orders.map((o) => o.sort_order)).toEqual([0, 1, 2, 3]);
+        }
+      }
+    } finally {
+      await second.destroy();
+    }
   });
 
   it("stops syncing a copy that left, and clears a shared group left on one item", async () => {

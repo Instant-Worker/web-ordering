@@ -339,7 +339,7 @@ function GroupCard({
                 <Link href={`/admin/m/${slug}/menu/${d.dishId}`}>{d.dishName}</Link>
               </span>
             ))}
-            . Ubah sekali, semua ikut. Harga pilihan per cabang tetap diatur per item.
+            . Nama, aturan, dan pilihan yang ditambah, diubah, atau diurutkan ikut ke semua. Mengeluarkan pilihan dan harga pilihan per cabang hanya berlaku di item ini.
           </p>
           {permissions.canWrite && (
             <ActionForm
@@ -805,7 +805,7 @@ export default async function DishPage({
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   const guestPrice = priceRange(dish.basePrice, dish.groups);
   // Groups of other items only: one this item already carries is not offered again.
-  const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.dishIds.includes(dish.id)) : [];
+  const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.presentOn.includes(dish.id)) : [];
   // The guest phone beside the editor, for dishes guests order directly.
   const look = dish.kind === "item" ? await getGuestLook(db, access.merchantId) : null;
   const preview = look && {
