@@ -23,6 +23,7 @@ import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, type VoucherCont
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
+import { takeOrderIngredients } from "@/server/costing/deduction";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { withoutBillDiscount, type PromotionResult } from "@/server/promotions/engine";
 import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@/server/promotions/runtime";
@@ -1318,6 +1319,8 @@ export async function placeGuestOrder(
       // Waiting for payment: no stock is held and nothing goes to the POS until the payment is verified.
       if (online) return;
       await recordGuestSaleStock(trx, storeId, lines, catalog);
+      // Placed means it goes to the kitchen, so its recipes' ingredients go too (ADR-051).
+      await takeOrderIngredients(trx, merchant.id, orderId);
       if (sessionId) await recomputeTableSession(trx, sessionId);
       // Paid at the counter or on the bill, so it goes to the POS now (CLAUDE.md); a store without a POS gets no job.
       await enqueueOrderPush(trx, orderId);

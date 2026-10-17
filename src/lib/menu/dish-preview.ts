@@ -1,0 +1,195 @@
+/*
+ * The dish as a guest would get it from Servana Order, built from what staff have typed in Studio
+ * before they save. It mirrors how `loadMenuSnapshot` (src/server/order/menu.ts) builds a MenuItem,
+ * so the preview can use the real guest row and sheet.
+ */
+import { parseRupiah } from "@/server/menu/validation";
+import type { MenuItem } from "@/types/ordering";
+import type { ReusableGroup } from "./reusable-groups";
+
+export interface PreviewOption {
+  id: string;
+  name: string;
+  nameEn: string | null;
+  priceDelta: number;
+  /** Guests do not see an option whose dish is switched off. */
+  isActive: boolean;
+}
+
+export interface PreviewGroup {
+  id: string;
+  name: string;
+  nameEn: string | null;
+  minSelect: number;
+  maxSelect: number;
+  options: PreviewOption[];
+}
+
+export interface DishDraft {
+  id: string;
+  merchantId: string;
+  name: string;
+  nameEn: string | null;
+  description: string | null;
+  descriptionEn: string | null;
+  /** Null while the price field holds something that is not a rupiah amount. */
+  price: number | null;
+  isActive: boolean;
+  photoUrl: string | null;
+  groups: PreviewGroup[];
+}
+
+/** A form's fields in order, every value of a repeated name kept (the new-group option rows). */
+export type FormEntries = [name: string, value: string][];
+
+/** Shown in place of an empty name so the sheet keeps its shape. */
+export const UNNAMED_DISH = "Nama menu";
+
+const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
+
+/** The guest menu item for a draft: inactive options hidden, sold out when a required group cannot be filled. */
+export function guestItem(draft: DishDraft): MenuItem {
+  const modifierGroups = draft.groups.map((group) => ({
+    id: group.id,
+    name: group.name,
+    nameEn: group.nameEn ?? undefined,
+    helperText: "",
+    minSelections: group.minSelect,
+    maxSelections: group.maxSelect,
+    modifierOptions: group.options
+      .filter((option) => option.isActive)
+      .map((option) => ({ id: option.id, name: option.name, nameEn: option.nameEn ?? undefined, priceDeltaRupiah: option.priceDelta })),
+  }));
+  const name = draft.name.trim() || UNNAMED_DISH;
+  return {
+    id: draft.id,
+    tenantId: draft.merchantId,
+    categoryId: "preview",
+    section: "",
+    name,
+    nameEn: draft.nameEn ?? undefined,
+    description: draft.description ?? undefined,
+    descriptionEn: draft.descriptionEn ?? undefined,
+    priceRupiah: draft.price ?? 0,
+    artworkTone: "terracotta",
+    imageSrc: draft.photoUrl ?? "",
+    imageAlt: name,
+    imageSource: "MERCHANT",
+    hasDishPhoto: Boolean(draft.photoUrl),
+    animationVariant: "drift",
+    available: modifierGroups.every((group) => group.modifierOptions.length >= group.minSelections),
+    modifierGroups,
+  };
+}
+
+function count(value: string | undefined, fallback: number) {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+/** Reads one of the dish editor's forms into the draft; forms the preview does not show are ignored. */
+export function applyDishForm(draft: DishDraft, entries: FormEntries): DishDraft {
+  const fields = new Map(entries);
+  const all = (name: string) => entries.filter(([key]) => key === name).map(([, value]) => value);
+  const groupId = fields.get("groupId");
+  const optionId = fields.get("optionId");
+
+  if (optionId && fields.has("priceDelta")) {
+    const typed = fields.get("priceDelta")!;
+    const price = typed.trim() === "" ? { ok: true as const, value: 0 } : parseRupiah(typed, { allowNegative: true });
+    return {
+      ...draft,
+      groups: draft.groups.map((group) => ({
+        ...group,
+        options: group.options.map((option) =>
+          option.id !== optionId
+            ? option
+            : {
+                ...option,
+                priceDelta: price.ok ? price.value : option.priceDelta,
+                nameEn: fields.has("childNameEn") ? text(fields.get("childNameEn")) : option.nameEn,
+              },
+        ),
+      })),
+    };
+  }
+
+  if (groupId && fields.has("minSelect")) {
+    return {
+      ...draft,
+      groups: draft.groups.map((group) =>
+        group.id !== groupId
+          ? group
+          : {
+              ...group,
+              name: text(fields.get("name")) ?? group.name,
+              nameEn: fields.has("nameEn") ? text(fields.get("nameEn")) : group.nameEn,
+              minSelect: count(fields.get("minSelect"), group.minSelect),
+              maxSelect: Math.max(1, count(fields.get("maxSelect"), group.maxSelect)),
+            },
+      ),
+    };
+  }
+
+  // The "Tambah grup pilihan" form: shown as the last group once it has a name and a choice.
+  if (!groupId && fields.has("minSelect") && fields.has("optionName")) {
+    const name = text(fields.get("name"));
+    const prices = all("optionPrice");
+    const options = all("optionName").flatMap((optionName, index): PreviewOption[] => {
+      if (!optionName.trim()) return [];
+      const price = (prices[index] ?? "").trim() === "" ? null : parseRupiah(prices[index], { allowNegative: true });
+      return [{ id: `new-option-${index}`, name: optionName.trim(), nameEn: null, priceDelta: price?.ok ? price.value : 0, isActive: true }];
+    });
+    if (!name || options.length === 0) return draft;
+    const group: PreviewGroup = {
+      id: "new-group",
+      name,
+      nameEn: text(fields.get("nameEn")),
+      minSelect: count(fields.get("minSelect"), 0),
+      maxSelect: Math.max(1, count(fields.get("maxSelect"), 1)),
+      options,
+    };
+    return { ...draft, groups: [...draft.groups, group] };
+  }
+
+  if (!groupId && fields.has("basePrice") && fields.has("name")) {
+    const price = parseRupiah(fields.get("basePrice")!);
+    return {
+      ...draft,
+      name: fields.get("name")!,
+      description: text(fields.get("description")),
+      nameEn: fields.has("nameEn") ? text(fields.get("nameEn")) : draft.nameEn,
+      descriptionEn: fields.has("descriptionEn") ? text(fields.get("descriptionEn")) : draft.descriptionEn,
+      price: price.ok ? price.value : null,
+      isActive: fields.get("isActive") === "on",
+    };
+  }
+  return draft;
+}
+
+/** True when the preview would show the same thing for both drafts. */
+export const sameDishDraft = (a: DishDraft, b: DishDraft) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The quick-add form as a draft: name, price and the picked groups (`groupIds`, in the order shown). */
+export function quickAddDraft(merchantId: string, entries: FormEntries, groups: ReusableGroup[], photoUrl: string | null): DishDraft {
+  const fields = new Map(entries);
+  const picked = new Set(entries.filter(([key]) => key === "groupIds").map(([, value]) => value));
+  const price = parseRupiah(fields.get("basePrice") || "0");
+  return {
+    id: "quick-add",
+    merchantId,
+    name: fields.get("name") ?? "",
+    nameEn: null,
+    description: null,
+    descriptionEn: null,
+    price: price.ok ? price.value : null,
+    isActive: true,
+    photoUrl,
+    groups: groups
+      .filter((group) => picked.has(group.id))
+      .map((group) => ({
+        ...group,
+        options: group.options.map((option) => ({ ...option, id: `${group.id}:${option.childDishId}` })),
+      })),
+  };
+}

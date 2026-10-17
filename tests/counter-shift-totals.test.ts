@@ -16,7 +16,7 @@ import { saveStoreChannel } from "@/server/stores/config";
 /*
  * Shift totals and cash at the till (#154, persona and QA findings): a guest's QR order paid at the
  * counter counts in the shift's orders and sales, not only in its cash; cash is named "Tunai" and is
- * switched on with a channel paid at the till.
+ * switched on with a channel paid at the till by staff who may configure payments.
  * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
  */
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -114,15 +114,50 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(after.cashSales - before.cashSales).toBe(60_000);
   });
 
+  it("counts an order taken in one shift and paid in the next only in the shift that took it", async () => {
+    const earlier = await db
+      .insertInto("cashier_shifts")
+      .values({ store_id: STORE, opened_by: membershipId, closed_by: membershipId, opening_cash: 0, counted_cash: 0, expected_cash: 0, business_date: DAY, status: "closed", opened_at: new Date(NOON.getTime() - 3_600_000), closed_at: new Date(NOON.getTime() - 1_800_000) })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const beforeA = await data(call("GET", `shifts/${earlier.id}`));
+    const beforeB = await data(call("GET", `shifts/${shiftId}`));
+    const order = await guestOrder(STORE, 50_000);
+    const till = await db.selectFrom("ordering_devices").select("id").where("store_id", "=", STORE).where("code", "=", "POS-01").executeTakeFirstOrThrow();
+    await db.updateTable("orders").set({ shift_id: earlier.id, source: "console", device_id: till.id, created_by: membershipId }).where("id", "=", order).execute();
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: order, method: "cash_at_counter", amount: 50_000 } }));
+    const afterA = await data(call("GET", `shifts/${earlier.id}`));
+    const afterB = await data(call("GET", `shifts/${shiftId}`));
+    expect(afterA.orderCount - beforeA.orderCount).toBe(1);
+    expect(afterA.salesTotal - beforeA.salesTotal).toBe(50_000);
+    expect(afterB.orderCount - beforeB.orderCount).toBe(0);
+    expect(afterB.salesTotal - beforeB.salesTotal).toBe(0);
+    // The drawer that took the cash still expects it.
+    expect(afterB.cashSales - beforeB.cashSales).toBe(50_000);
+  });
+
   it("switches Tunai on with a channel paid at the till, so the owner sets it in one place", async () => {
     const cash = () => db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
     await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
     const owner = { merchantId: MERCHANT, membershipId };
     const channel = { channel: "takeaway" as const, isEnabled: true, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null };
-    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_per_order" });
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_per_order" }, { mayConfigurePayments: true });
     expect((await cash()).is_enabled).toBe(false);
-    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter" });
+    // Without payment.config the save is refused while the till could take no money, and the attempt is logged.
+    await expect(saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter" })).rejects.toThrow(/Minta Owner mengaktifkan Tunai/);
+    expect((await cash()).is_enabled).toBe(false);
+    const refused = await db.selectFrom("settings_audit_log").select("new_value").where("merchant_id", "=", MERCHANT).where("table_name", "=", "store_channels").where("record_id", "=", secondStore).execute();
+    expect(refused.some((r) => JSON.stringify(r.new_value).includes("counter_cash_needs_payment_config"))).toBe(true);
+    // A manager limited to some stores cannot switch on the merchant's methods either.
+    const managerUser = await db.insertInto("users").values({ email: "rina@nostro.test", full_name: "Rina" }).returning("id").executeTakeFirstOrThrow();
+    const manager = (await db.insertInto("memberships").values({ user_id: managerUser.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("membership_stores").values({ merchant_id: MERCHANT, membership_id: manager, store_id: secondStore }).execute();
+    await expect(saveStoreChannel(db, { merchantId: MERCHANT, membershipId: manager }, secondStore, { ...channel, paymentTiming: "pay_at_counter" }, { mayConfigurePayments: true })).rejects.toThrow(/Minta Owner/);
+    expect((await cash()).is_enabled).toBe(false);
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter" }, { mayConfigurePayments: true });
     expect((await cash()).is_enabled).toBe(true);
+    // Once the till takes cash, a save without payment.config goes through and changes no method.
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter" });
     const methods = await data(call("GET", "payment-methods"));
     expect(methods.map((m: Loose) => m.name)).toContain("Tunai");
   });

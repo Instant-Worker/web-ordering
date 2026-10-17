@@ -7,6 +7,7 @@ import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import { getOrder, type OrderItemView, type OrderView } from "./orders";
 import { PUSHABLE_ORDER_STATUS, PUSHABLE_PAYMENT } from "@/server/pos/jobs";
+import { takeOrderIngredients } from "@/server/costing/deduction";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
 import { getStoreBrand } from "@/server/brand/read";
@@ -350,7 +351,7 @@ export async function queueKitchenTicketsForOrder(db: Kysely<DB>, storeId: strin
 export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date = new Date(), limit = 50) {
   const due = await db
     .selectFrom("orders")
-    .select(["id", "store_id"])
+    .select(["id", "store_id", "merchant_id"])
     .where("kitchen_release_at", "<=", now)
     .where("kitchen_released_at", "is", null)
     .where("status", "in", PUSHABLE_ORDER_STATUS)
@@ -371,6 +372,8 @@ export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date =
           .returning("id")
           .executeTakeFirst();
         if (!claimed) return;
+        // Released to the kitchen now, so its recipes' ingredients go now, at today's prices (ADR-051).
+        await takeOrderIngredients(trx, order.merchant_id, order.id);
         await kitchenTickets({ db: trx, storeId: order.store_id, deviceId: null, membershipId: null, at: now }, order.id, false);
         released.push(order.id);
       });

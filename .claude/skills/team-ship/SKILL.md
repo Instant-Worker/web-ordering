@@ -1,6 +1,6 @@
 ---
 name: team-ship
-description: Review the branch against its plan and docs/principles, write the guard test or lesson for anything the tests missed, then push and open a draft PR with the template filled. Use after /team-work, or when asked to /team-ship.
+description: Review the branch against its plan and docs/principles, write the guard test or lesson for anything the tests missed, then push and open a ready-for-review PR with the template filled. Use after /team-work, or when asked to /team-ship.
 ---
 
 # /team-ship
@@ -20,12 +20,12 @@ Third step of the team routine: plan, work, ship, babysit. The standard is `docs
 3. **Lesson step (G8).** If a green suite missed something during the work, add a guard test where one can be written and see it fail once (T4). Otherwise write a lesson in `docs/solutions/` (see its README) or a rule in `CLAUDE.md`, but only when the reasoning is missing from the code, tests and docs.
 4. **Run the checks again**: `npm run check` for product code; lint and typecheck for docs-only.
 5. **Push** with `git push -u origin <branch>`.
-6. **Open a draft PR** against `main`, filling `.github/pull_request_template.md` from the plan and the review: issue (`Closes #N`), what changed, verification with evidence, rollout and manual steps with owners, rules checked, lesson. Keep the project's PR attribution lines first.
-7. **Assign and request review**: assignee and reviewer `jamalbaharun-umk`, so Hermes reviews it.
+6. **Open the PR ready for review** (not a draft, ADR-060) against `main`, filling `.github/pull_request_template.md` from the plan and the review: issue (`Closes #N`), what changed, verification with evidence, rollout and manual steps with owners, rules checked, lesson. Keep the project's PR attribution lines first.
+7. **Assign and request review**: assignee `jamalbaharun-umk`, so Hermes reviews it; comment `@codex review`; the `Auto merge` workflow merges it once approved (git.md P6).
 8. **Watch it**: subscribe to the PR's activity.
 
-Do not mark the PR ready for review here. `/team-babysit` does that when CI is green.
+The PR is ready from the start: Hermes reviews every push, so the first review starts right away.
 
 ## Output
 
-Reply with the draft PR link and anything the owner must do. Then hand over to `/team-babysit <PR>`.
+Reply with the PR link and anything the owner must do. Then hand over to `/team-babysit <PR>`.

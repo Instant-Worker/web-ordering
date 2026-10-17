@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { scoreClosedShiftSafely } from "@/server/anomaly/shifts";
 import type { DB } from "@/server/db/types";
 import { requirePermission } from "./auth";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext } from "./context";
@@ -68,6 +69,7 @@ export async function closeShift(ctx: CounterContext, input: { shiftId: string; 
     })
     .where("id", "=", shift.id)
     .execute();
+  await scoreClosedShiftSafely(ctx.db, ctx.device.merchantId, shift.id, ctx.now);
   return shiftSummary(ctx.db, ctx.device.storeId, shift.id);
 }
 
@@ -97,7 +99,7 @@ export async function addCashMovement(
       ...offlineColumns(ctx),
     })
     .execute();
-  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id);
+  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id, ctx.device.merchantId);
   return shiftSummary(ctx.db, ctx.device.storeId, shift.id);
 }
 
@@ -105,7 +107,7 @@ export async function addCashMovement(
  * Offline cash that reaches the server after its shift was closed was in the drawer when the cashier
  * counted it, so the expected cash of the closed shift is worked out again to include it.
  */
-export async function recountClosedShift(db: Kysely<DB>, storeId: string, shiftId: string) {
+export async function recountClosedShift(db: Kysely<DB>, storeId: string, shiftId: string, merchantId: string) {
   const summary = await shiftSummary(db, storeId, shiftId);
   await db
     .updateTable("cashier_shifts")
@@ -114,6 +116,8 @@ export async function recountClosedShift(db: Kysely<DB>, storeId: string, shiftI
     .where("store_id", "=", storeId)
     .where("status", "=", "closed")
     .execute();
+  // The cash difference moved, so the shift's anomaly score is worked out again.
+  await scoreClosedShiftSafely(db, merchantId, shiftId);
 }
 
 export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {
@@ -200,14 +204,20 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<string>`coalesce(sum(grand_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("sales"),
         sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
       ])
-      // The shift's orders: those taken in it, and those paid in it (a guest's QR order paid at the till
-      // has no shift of its own). One paid across two shifts counts in both.
+      // The shift's orders: an order counts in the shift that took it. One without a shift (a guest's QR
+      // order paid at the till) counts in the shifts that took its money. A later shift that takes the
+      // money for another shift's order counts only the payment, never the order or the sale again.
       .where("store_id", "=", storeId)
       .where((eb) =>
         eb.or([
           eb("shift_id", "=", shiftId),
-          eb("id", "in", eb.selectFrom("payments").select("order_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("order_id", "is not", null).$narrowType<{ order_id: string }>()),
-          eb("table_session_id", "in", eb.selectFrom("payments").select("table_session_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("table_session_id", "is not", null).$narrowType<{ table_session_id: string }>()),
+          eb.and([
+            eb("shift_id", "is", null),
+            eb.or([
+              eb("id", "in", eb.selectFrom("payments").select("order_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("order_id", "is not", null).$narrowType<{ order_id: string }>()),
+              eb("table_session_id", "in", eb.selectFrom("payments").select("table_session_id").where("shift_id", "=", shiftId).where("status", "=", "paid").where("table_session_id", "is not", null).$narrowType<{ table_session_id: string }>()),
+            ]),
+          ]),
         ]),
       )
       .executeTakeFirstOrThrow(),

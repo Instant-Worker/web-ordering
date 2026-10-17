@@ -198,6 +198,12 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
   });
 
   it("saves a takeaway order with every customization level, sends it to the kitchen once and records stock", async () => {
+    // 18 g of beans a coffee and 18 g an extra shot (ADR-051), at Rp250 per g.
+    const beans = await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Biji kopi", unit: "g", pack_cost: 250_000, pack_qty_milli: 1_000_000 }).returning("id").executeTakeFirstOrThrow();
+    await db
+      .insertInto("recipe_lines")
+      .values([dish["Kopi Susu Gula Aren"], dish["Extra shot"]].map((dishId) => ({ merchant_id: MERCHANT, dish_id: dishId, ingredient_id: beans.id, qty_milli: 18_000 })))
+      .execute();
     const input = order([kopi(2), plainItem("Almond Chocolate Croissant")], 0, { name: "Sari" });
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON);
     input.expectedGrandTotal = quote.grandTotal;
@@ -229,6 +235,14 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(Number(stock.qty_on_hand)).toBe(1);
     const history = await db.selectFrom("order_status_history").select(["to_status", "actor_type"]).where("order_id", "=", placed.id).execute();
     expect(history).toEqual([{ to_status: "placed", actor_type: "customer" }]);
+    // Paid at the counter later, but placed means it went to the kitchen: 2 coffees and 4 extra shots took their beans now.
+    const beansTaken = await db.selectFrom("ingredient_movements").select(["order_item_id", "qty_milli", "value"]).where("order_id", "=", placed.id).execute();
+    expect(beansTaken.map((m) => [m.order_item_id, m.qty_milli, m.value]).sort()).toEqual(
+      [
+        [byName["Kopi Susu Gula Aren"].id, "-36000", "-9000"],
+        [byName["Extra shot"].id, "-72000", "-18000"],
+      ].sort(),
+    );
 
     // One ticket per station: the coffee with its choices at the bar, the croissant in the kitchen.
     const jobs = await db.selectFrom("print_jobs").select(["printer_id", "type", "status", "document", "device_id"]).where("order_id", "=", placed.id).execute();
