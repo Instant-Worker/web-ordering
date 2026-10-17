@@ -5,8 +5,10 @@ import type { MenuItem } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
 
 /**
- * A dish's price as the server will charge it (ADR-044). A special price shows with the menu price
- * struck through; any other running promo shows as a named tag, since its saving depends on the cart.
+ * A dish's own price as the server will charge it (ADR-044), before customizations, as every menu
+ * price is: a required paid option is added in the dish sheet, whose button shows the full amount. A
+ * special price shows with the menu price struck through; any other running promo shows as a named
+ * tag, since its saving depends on the cart.
  */
 export function DishPrice({ menuItem, className }: { menuItem: MenuItem; className?: string }) {
   const { copy } = useOrder();
