@@ -496,7 +496,7 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       callWaiter: true,
       requestBill: false,
       formTemplateId: null,
-    });
+    }, { mayConfigurePayments: true });
     await config.saveStoreChannel(db, owner, mainStore, {
       channel: "takeaway",
       isEnabled: false,
@@ -631,12 +631,12 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   it("attaches a form to a store's channel, refusing another merchant's form, and keeps an attached form from being deleted", async () => {
     const [mine] = await forms.listFormTemplates(db, owner.merchantId);
     const [theirs] = await forms.listFormTemplates(db, other.merchantId);
-    await config.saveStoreChannel(db, owner, mainStore, takeawayWith(mine.id));
+    await config.saveStoreChannel(db, owner, mainStore, takeawayWith(mine.id), { mayConfigurePayments: true });
     expect((await config.getStoreChannels(db, mainStore)).find((c) => c.channel === "takeaway")?.formTemplateId).toBe(mine.id);
-    await expect(config.saveStoreChannel(db, owner, mainStore, takeawayWith(theirs.id))).rejects.toThrow(/Form tidak ditemukan/);
+    await expect(config.saveStoreChannel(db, owner, mainStore, takeawayWith(theirs.id), { mayConfigurePayments: true })).rejects.toThrow(/Form tidak ditemukan/);
     expect((await forms.listFormTemplates(db, owner.merchantId))[0].usedBy).toEqual(["Tebet · Bawa pulang"]);
     await expect(forms.deleteFormTemplate(db, owner, mine.id)).rejects.toThrow(/masih dipakai di Tebet · Bawa pulang/);
-    await config.saveStoreChannel(db, owner, mainStore, takeawayWith(null));
+    await config.saveStoreChannel(db, owner, mainStore, takeawayWith(null), { mayConfigurePayments: true });
   });
 
   it("creates order modes on a base channel, scoped to the merchant and the staff's stores", async () => {
@@ -699,7 +699,7 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     await expect(forms.loadFormFields(db, owner.merchantId, id)).rejects.toBeInstanceOf(forms.BrokenFormError);
     // Studio still lists it, with no questions, so it can be opened and saved again; it cannot be attached meanwhile.
     expect((await forms.listFormTemplates(db, owner.merchantId)).find((t) => t.id === id)?.fields).toEqual([]);
-    await expect(config.saveStoreChannel(db, owner, mainStore, takeawayWith(id))).rejects.toThrow(/tidak terbaca/);
+    await expect(config.saveStoreChannel(db, owner, mainStore, takeawayWith(id), { mayConfigurePayments: true })).rejects.toThrow(/tidak terbaca/);
     await forms.deleteFormTemplate(db, owner, id);
   });
 

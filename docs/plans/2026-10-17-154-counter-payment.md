@@ -55,7 +55,7 @@ PR2:
 
 - **Plain names, one switch for cash** (persona bayu, QA-A03): `cash_at_counter` shown as "Tunai"; a channel paid at the counter turns on Tunai (`src/server/payments/counter-cash.ts`); the Midtrans form on Pembayaran folds away until an account exists, and long fields wrap at 390 px.
 - **Live config** (persona sari): EDC machine and payment method changes notify the `config` live topic; Counter reloads its snapshot.
-- **Shift totals** (persona bayu and sari, QA-G02): a shift counts the store's orders opened in it or paid by its payments, so a guest QR order paid at the till counts.
+- **Shift totals** (persona bayu and sari, QA-G02, Hermes on #170): an order counts in the shift that took it; one without a shift (a guest QR order paid at the till) counts in the shift that took its money.
 - **Approved EDC design** (f1-bayar, canvas v42): code 4 to 8 letters or digits, optional last 4 card digits (`payments.card_last4`), warning on a code reused on the same machine (QA-154-03), no-machine messages for manager and cashier.
 - **Shift close per way of paying** (board f1-tutup-shift): Tunai with drawer count and difference, QRIS, Kartu split per machine, "Semua".
 

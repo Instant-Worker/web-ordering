@@ -408,7 +408,7 @@ export async function applyCounterQrisStatus(
       if (amount > outstanding) await flagRefund(amount - outstanding, "QRIS di kasir melebihi sisa tagihan; kelebihannya dikembalikan.");
       if (amount >= outstanding) await settle(await contextFor(trx, payment, now), target);
       const shift = payment.shift_id ? await trx.selectFrom("cashier_shifts").select("status").where("id", "=", payment.shift_id).executeTakeFirst() : undefined;
-      if (shift?.status === "closed") await recountClosedShift(trx, bill.store_id, payment.shift_id!);
+      if (shift?.status === "closed") await recountClosedShift(trx, bill.store_id, payment.shift_id!, merchantId);
       return "paid";
     }
 

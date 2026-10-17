@@ -1,18 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Eye, X } from "lucide-react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeft } from "lucide-react";
 import { MenuHeader } from "@/components/ordering/BrandHeader";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "@/components/ordering/OrderControls";
 import { OrderPreviewProvider, useOrder } from "@/components/ordering/OrderProvider";
-import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { formatIdr } from "@/lib/ordering/cart";
 import { defaultLocale, type Locale } from "@/lib/ordering/copy";
 import {
   applyFormToDraft,
   guestPreview,
   sameDraft,
-  type FormValues,
   type GuestPreviewModel,
   type PreviewChannel,
   type PreviewEntry,
@@ -21,6 +19,7 @@ import {
 } from "@/lib/stores/guest-preview";
 import type { GuestLook } from "@/server/brand/guest-look";
 import type { MenuSnapshot, ServiceMode, TenantConfig } from "@/types/ordering";
+import { PreviewShell, Segments, formEntries, guestStyle } from "./PreviewShell";
 
 export type PreviewScreen = "menu" | "checkout";
 
@@ -60,19 +59,6 @@ const SCREENS: { value: PreviewScreen; label: string }[] = [
 const ENTRY_NAMES: Record<PreviewEntry, string> = { link: "link toko", table: "QR meja", takeaway: "link bawa pulang" };
 const CHANNEL_LABELS: Record<PreviewChannel, string> = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" };
 const MODE_NAMES: Record<ServiceMode, string> = { DINE_IN: "makan di tempat", TAKEAWAY: "bawa pulang" };
-
-/** A form's values as it would submit them, disabled fields included so read-only staff still get a preview. */
-function formValues(form: HTMLFormElement): FormValues {
-  const values = new Map<string, string>();
-  for (const element of Array.from(form.elements)) {
-    if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement)) continue;
-    if (!element.name) continue;
-    if (element instanceof HTMLInputElement && (element.type === "checkbox" || element.type === "radio") && !element.checked) continue;
-    if (element instanceof HTMLInputElement && (element.type === "submit" || element.type === "button")) continue;
-    values.set(element.name, element.value);
-  }
-  return values;
-}
 
 /** Sentences for staff about what the phone cannot show by itself. */
 export function previewNotes(model: GuestPreviewModel): string[] {
@@ -184,16 +170,7 @@ export function GuestPhone({
     [setup.merchantId],
   );
   const entry = useMemo(() => ({ storeId: setup.storeId, storeCode: setup.storeCode, table: null }), [setup.storeId, setup.storeCode]);
-  const style = {
-    "--tenant-primary": look.theme.primary,
-    "--tenant-primary-strong": look.theme.primaryStrong,
-    "--tenant-accent": look.theme.accent,
-    "--tenant-canvas": look.theme.canvas,
-    "--tenant-surface": look.theme.surface,
-    "--tenant-ink": look.theme.ink,
-    "--tenant-muted-ink": look.theme.mutedInk,
-    ...look.brand.cssVars,
-  } as CSSProperties;
+  const style = guestStyle(look);
   const showCheckout = screen === "checkout" && model.payment !== null;
 
   return (
@@ -225,43 +202,6 @@ export function GuestPhone({
   );
 }
 
-function Segments<T extends string>({
-  label,
-  name,
-  options,
-  value,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  name: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: (value: T) => boolean;
-}) {
-  return (
-    <fieldset className="studio-preview-control">
-      <legend>{label}</legend>
-      <div className="studio-segments">
-        {options.map((option) => (
-          <label key={option.value}>
-            <input
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={value === option.value}
-              disabled={disabled?.(option.value)}
-              onChange={() => onChange(option.value)}
-            />
-            <span>{option.label}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
 /**
  * The store page with a live preview of Servana Order beside it. It reads the page's forms on every
  * edit, so the preview follows what staff type before they save. On a desktop the preview is a sticky
@@ -272,9 +212,6 @@ export function StorePreviewLayout({ setup, children }: { setup: StorePreviewSet
 }
 
 function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children: ReactNode }) {
-  const mainRef = useRef<HTMLDivElement>(null);
-  const sheetRef = useRef<HTMLElement>(null);
-  const openerRef = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState(setup.draft);
   // Start where most guests come in: the table QR when dine in runs on table QRs, else the store link.
   const [entry, setEntry] = useState<PreviewEntry>(() =>
@@ -284,128 +221,25 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
   const [serviceMode, setServiceMode] = useState<ServiceMode | null>(null);
   const [screen, setScreen] = useState<PreviewScreen>("menu");
   const [locale, setLocale] = useState<Locale>(defaultLocale);
-  const [sheet, setSheet] = useState<"closed" | "open" | "closing">("closed");
 
-  // One read per frame however many input, change and click events arrive in it.
-  const frameRef = useRef<number | null>(null);
-  const readForms = useCallback(() => {
-    frameRef.current = null;
-    let next = setup.draft;
-    for (const form of Array.from(mainRef.current?.querySelectorAll("form") ?? [])) {
-      next = applyFormToDraft(next, formValues(form), setup.inherited);
-    }
-    setDraft((current) => (sameDraft(current, next) ? current : next));
-  }, [setup.draft, setup.inherited]);
-
-  // A click can change a form without an input event (a setting switched back to the default).
-  const scheduleRead = useCallback(() => {
-    if (frameRef.current === null) frameRef.current = requestAnimationFrame(readForms);
-  }, [readForms]);
-
-  // After a save the server sends the saved store again; read the forms as they now stand.
-  useEffect(() => {
-    scheduleRead();
-    return () => {
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-    };
-  }, [scheduleRead]);
+  const readForms = useCallback(
+    (forms: HTMLFormElement[]) => {
+      let next = setup.draft;
+      for (const form of forms) next = applyFormToDraft(next, new Map(formEntries(form)), setup.inherited);
+      setDraft((current) => (sameDraft(current, next) ? current : next));
+    },
+    [setup.draft, setup.inherited],
+  );
 
   const model = guestPreview(draft, { entry, status, serviceMode });
-  const notes = previewNotes(model);
-
-  const close = useCallback(() => {
-    if (prefersReducedMotion()) {
-      setSheet("closed");
-      return;
-    }
-    setSheet("closing");
-    window.setTimeout(() => setSheet("closed"), motionDuration.base);
-  }, []);
-
-  // The sheet holds focus while open, closes on Escape wherever focus is, and gives focus back to the button.
-  useEffect(() => {
-    if (sheet !== "open") return;
-    const node = sheetRef.current;
-    const opener = openerRef.current;
-    const focusables = () =>
-      Array.from(node?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? []).filter(
-        (element) => element.offsetParent !== null,
-      );
-    node?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    // Focus that lands outside the sheet (a click on the page behind, a script) is brought back.
-    const onFocusIn = (event: FocusEvent) => {
-      if (node && event.target instanceof Node && !node.contains(event.target)) focusables()[0]?.focus();
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        close();
-      } else if (event.key === "Tab") {
-        const list = focusables();
-        if (!list.length) return;
-        const first = list[0];
-        const last = list[list.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("focusin", onFocusIn);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("focusin", onFocusIn);
-      document.body.style.overflow = previousOverflow;
-      opener?.focus();
-    };
-  }, [sheet, close]);
-
-  // Widening the window past the phone layout turns the sheet back into a column.
-  useEffect(() => {
-    if (sheet === "closed") return;
-    const query = window.matchMedia("(min-width: 1280px)");
-    const onChange = () => query.matches && setSheet("closed");
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, [sheet]);
-
-  const modal = sheet !== "closed";
 
   return (
-    <div className="studio-preview-layout">
-      <div ref={mainRef} className="studio-preview-main" onInput={scheduleRead} onChange={scheduleRead} onClick={scheduleRead}>
-        <button ref={openerRef} type="button" className="admin-button studio-preview-open" aria-haspopup="dialog" onClick={() => setSheet("open")}>
-          <Eye size={18} aria-hidden="true" /> Lihat preview
-        </button>
-        {children}
-      </div>
-      {modal ? <div className="studio-preview-scrim" data-state={sheet} onClick={close} aria-hidden="true" /> : null}
-      <aside
-        ref={sheetRef}
-        className="studio-preview"
-        data-state={sheet}
-        aria-labelledby="judul-preview"
-        role={modal ? "dialog" : undefined}
-        aria-modal={modal || undefined}
-      >
-        <header className="studio-preview-head">
-          <div>
-            <p className="studio-eyebrow">Pratinjau langsung</p>
-            <h2 id="judul-preview">Yang dilihat tamu</h2>
-          </div>
-          <button type="button" className="admin-button admin-button-quiet studio-preview-close" onClick={close} aria-label="Tutup preview" data-autofocus>
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
-        <p className="admin-muted studio-preview-lead">Berubah saat Anda mengisi, sebelum disimpan. Kotak abu-abu menggantikan dish toko.</p>
-        <div className="studio-preview-controls">
+    <PreviewShell
+      onRead={readForms}
+      lead="Berubah saat Anda mengisi, sebelum disimpan. Kotak abu-abu menggantikan dish toko."
+      notes={previewNotes(model)}
+      controls={
+        <>
           <Segments
             label="Tamu datang lewat"
             name="preview-entry"
@@ -423,7 +257,9 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
             onChange={setScreen}
             disabled={(value) => value === "checkout" && !model.payment}
           />
-        </div>
+        </>
+      }
+      phone={
         <GuestPhone
           model={model}
           setup={setup}
@@ -432,14 +268,9 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
           onLocaleChange={setLocale}
           onServiceModeChange={setServiceMode}
         />
-        {notes.length ? (
-          <ul className="studio-preview-notes" aria-live="polite">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        ) : null}
-      </aside>
-    </div>
+      }
+    >
+      {children}
+    </PreviewShell>
   );
 }
