@@ -2486,3 +2486,22 @@ select.c-input {
   font-size: 14px;
   color: var(--c-ink-2);
 }
+
+/* The side panel is narrow: the main action gets its own row on top, the others share the row below. */
+.c-sheet-side .c-sheet-foot {
+  flex-wrap: wrap;
+}
+
+.c-sheet-side .c-sheet-foot > .c-btn {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+
+.c-sheet-side .c-sheet-foot > .c-btn-primary {
+  flex: 1 1 100%;
+  order: -1;
+}
+
+.c-order-card-items small {
+  display: block;
+}

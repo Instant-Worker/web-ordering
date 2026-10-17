@@ -143,7 +143,7 @@ export function OrderBoard() {
                             {lines.map((line) => (
                               <span key={line.id}>
                                 {line.qty}× {line.name}
-                                {line.options.length ? <small> · {line.options.map((o) => o.trim()).join(", ")}</small> : null}
+                                {line.options.length ? <small>{line.options.map((o) => o.trim()).join(", ")}</small> : null}
                               </span>
                             ))}
                           </span>
