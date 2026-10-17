@@ -83,7 +83,7 @@ Migration 0043 adds one table; the previous app version ignores it. No env vars.
 ## Departures during the build
 
 - The approved design (f1-anomali, 17 Oct) added the "Ambang peringatan" panel with history and reset, and limits cashier names to the owner and that store's manager. Thresholds replace the fixed floors; the summary line for #153 carries no name.
-- Over 1,000 changed lines with the page, so it ships as two stacked PRs: (1) rules, migration, scoring, hook, tests, ADR; (2) the Studio page, based on (1).
+- Over 1,000 changed lines, so it ships as three stacked PRs: (1) rules and their tests, migration 0043, ADR-053 (units 1, 2, 5); (2) scoring, the shift-close hook, labels, thresholds and `listFlaggedShifts`, with the PostgreSQL suite (unit 3), based on (1); (3) the Studio page (unit 4), based on (2).
 - On-screen words follow the approved terms: "item dibatalkan" (not void), "cabang", "penilaian".
 
 ## Plan review
