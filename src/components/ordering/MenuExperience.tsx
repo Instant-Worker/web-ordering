@@ -322,7 +322,7 @@ function CategoryRail({ sections }: { sections: { category: MenuCategory }[] }) 
   );
 }
 
-function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuItem: MenuItem; onOpen: (menuItem: MenuItem) => void; index?: number }) {
+export function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot; menuItem: MenuItem; onOpen: (menuItem: MenuItem) => void; index?: number }) {
   const { cart, copy } = useOrder();
   const quantity = getMenuItemQuantity(cart.lines, menuItem.id);
   const className = [
