@@ -416,3 +416,213 @@ a.onb-back:hover {
   outline-offset: 2px;
 }
 
+/* ------------------------------------------------------------------ Ringkasan: "Siap terima pesanan" */
+
+.setup-card {
+  max-width: 960px;
+  overflow: hidden;
+  border: 1px solid var(--studio-border);
+  border-radius: 16px;
+  background: var(--studio-surface);
+  animation: motion-rise-in var(--motion-slow) var(--ease-enter) both;
+}
+
+.setup-card-head {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.setup-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.setup-card-title h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.setup-card-count {
+  color: var(--studio-primary);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-card-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--studio-border);
+}
+
+.setup-card-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--studio-primary);
+  transition: width var(--motion-slow) var(--ease-standard);
+}
+
+.setup-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--studio-sunken);
+}
+
+.setup-step[data-tone="suggested"] {
+  background: var(--studio-warning-soft);
+}
+
+.setup-dot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--studio-border-strong);
+  border-radius: 99px;
+}
+
+.setup-step[data-done] .setup-dot {
+  border-color: var(--studio-success);
+  background: var(--studio-success);
+  color: #fff;
+  animation: motion-pop-in var(--motion-base) var(--ease-pop) both;
+}
+
+.setup-step[data-tone="suggested"] .setup-dot {
+  border-color: var(--studio-warning);
+}
+
+.setup-step-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setup-step-title {
+  font-weight: 700;
+}
+
+.setup-step[data-done] .setup-step-title {
+  color: var(--studio-muted);
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+.setup-step-tag {
+  color: var(--studio-warning);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.setup-step-hint {
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+}
+
+.setup-step[data-tone="suggested"] .setup-step-hint {
+  color: var(--studio-warning);
+}
+
+.setup-go,
+.setup-go-quiet {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.setup-go {
+  border: 0;
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+/* `.admin a` sets the link color with higher specificity; the card's buttons keep their own. */
+.admin .setup-go,
+.admin .setup-go:hover {
+  color: #fff;
+}
+
+.admin .setup-go-quiet,
+.admin .setup-go-quiet:hover {
+  color: var(--studio-primary);
+}
+
+.setup-go-quiet {
+  border: 1.5px solid var(--studio-border-strong);
+  background: var(--studio-surface);
+  color: var(--studio-primary);
+}
+
+.setup-go:disabled {
+  opacity: 0.6;
+}
+
+.setup-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--studio-sunken);
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+}
+
+.setup-card-foot button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--studio-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.setup-card-msg {
+  margin: 0;
+  padding: 0 14px 12px;
+}
+
+@media (max-width: 480px) {
+  .setup-step {
+    flex-wrap: wrap;
+  }
+
+  .setup-step-text {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .setup-step > .setup-go,
+  .setup-step > .setup-go-quiet,
+  .setup-step > form {
+    margin-left: 40px;
+  }
+}
