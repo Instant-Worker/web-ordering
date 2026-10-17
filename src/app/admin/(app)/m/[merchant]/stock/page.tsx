@@ -15,6 +15,7 @@ import {
 } from "@/server/menu/stock";
 import { listStores } from "@/server/stores/config";
 import { recordStockAction, saveStockSettingsAction, setTrackStockAction, startTrackingAction } from "./actions";
+import { StockTabs } from "./StockTabs";
 
 export const metadata = { title: "Stok · Servana Studio" };
 
@@ -44,14 +45,17 @@ export default async function StockPage({
   const store = stores.find((s) => s.id === query.store) ?? stores[0];
 
   const header = (
-    <header className="studio-page-head">
-      <p className="studio-eyebrow">Stok</p>
-      <h1>Stok barang jadi</h1>
-      <p>
-        Untuk menu yang dijual per buah, misalnya minuman kaleng atau roti. Setiap penjualan mengurangi stok otomatis. Di sini
-        Anda mencatat barang datang, barang keluar, dan hasil hitung rak.
-      </p>
-    </header>
+    <>
+      <header className="studio-page-head">
+        <p className="studio-eyebrow">Stok</p>
+        <h1>Stok barang jadi</h1>
+        <p>
+          Untuk menu yang dijual per buah, misalnya minuman kaleng atau roti. Setiap penjualan mengurangi stok otomatis. Di sini
+          Anda mencatat barang datang, barang keluar, dan hasil hitung rak.
+        </p>
+      </header>
+      <StockTabs slug={slug} current="dishes" store={store?.id} />
+    </>
   );
   if (!store) {
     return (
@@ -117,8 +121,8 @@ export default async function StockPage({
                 <StockEntryForm
                   action={record}
                   storeId={store.id}
-                  dishId={row.dishId}
-                  dishName={row.name}
+                  itemId={row.dishId}
+                  itemName={row.name}
                   onHand={row.qtyOnHand}
                   reasons={STOCK_OUT_REASONS}
                 />

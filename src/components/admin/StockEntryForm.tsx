@@ -14,22 +14,30 @@ const KINDS: { value: Kind; label: string; qtyLabel: string; button: string }[] 
 ];
 
 /**
- * One dish's stock at one store: goods in, goods out with a reason, or a shelf count. The fields
- * change with the choice so staff only see what that action needs.
+ * One item's stock at one store (a finished dish, or an ingredient with its unit): goods in, goods
+ * out with a reason, or a shelf count. The fields change with the choice so staff only see what that
+ * action needs.
  */
 export function StockEntryForm({
   action,
   storeId,
-  dishId,
-  dishName,
+  itemField = "dishId",
+  itemId,
+  itemName,
   onHand,
+  unit,
   reasons,
 }: {
   action: Action;
   storeId: string;
-  dishId: string;
-  dishName: string;
-  onHand: number;
+  /** The form field that carries the item's id. */
+  itemField?: "dishId" | "ingredientId";
+  itemId: string;
+  itemName: string;
+  /** What the system expects on the shelf, as staff read it ("1.250 g"). */
+  onHand: number | string;
+  /** An ingredient's unit: quantities may then have decimals, and a delivery can carry its cost. */
+  unit?: string;
   reasons: Record<string, string>;
 }) {
   const id = useId();
@@ -38,11 +46,11 @@ export function StockEntryForm({
   const current = KINDS.find((k) => k.value === kind)!;
 
   return (
-    <ActionForm action={action} resetOnSave className="studio-stock-entry" aria-label={`Catat stok ${dishName}`}>
+    <ActionForm action={action} resetOnSave className="studio-stock-entry" aria-label={`Catat stok ${itemName}`}>
       <input type="hidden" name="storeId" value={storeId} />
-      <input type="hidden" name="dishId" value={dishId} />
+      <input type="hidden" name={itemField} value={itemId} />
       <fieldset>
-        <legend className="admin-visually-hidden">Jenis catatan untuk {dishName}</legend>
+        <legend className="admin-visually-hidden">Jenis catatan untuk {itemName}</legend>
         <div className="studio-segments">
           {KINDS.map((k) => (
             <label key={k.value}>
@@ -53,8 +61,34 @@ export function StockEntryForm({
         </div>
       </fieldset>
       <div className="studio-stock-fields">
-        <label htmlFor={`${id}-qty`}>{current.qtyLabel}</label>
-        <input id={`${id}-qty`} name="qty" inputMode="numeric" required autoComplete="off" placeholder={kind === "count" ? `Sistem: ${onHand}` : undefined} />
+        <label htmlFor={`${id}-qty`}>
+          {current.qtyLabel}
+          {unit ? ` (${unit})` : ""}
+        </label>
+        <input
+          id={`${id}-qty`}
+          name="qty"
+          inputMode={unit ? "decimal" : "numeric"}
+          required
+          autoComplete="off"
+          placeholder={kind === "count" ? `Sistem: ${onHand}` : undefined}
+        />
+        {unit && kind === "in" && (
+          <>
+            <label htmlFor={`${id}-cost`}>Total harga beli (Rp, opsional)</label>
+            <input
+              id={`${id}-cost`}
+              name="totalCost"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Contoh: 250.000"
+              aria-describedby={`${id}-cost-hint`}
+            />
+            <p id={`${id}-cost-hint`} className="admin-muted studio-stock-hint studio-stock-span">
+              Diisi dari nota. Menjadi harga beli terakhir cabang ini dan dipakai untuk food cost.
+            </p>
+          </>
+        )}
         {kind === "out" && (
           <>
             <label htmlFor={`${id}-reason`}>Alasan</label>
@@ -73,14 +107,14 @@ export function StockEntryForm({
           name="note"
           maxLength={200}
           autoComplete="off"
-          placeholder={kind === "in" ? "Contoh: kiriman supplier pagi" : kind === "out" ? "Contoh: kemasan penyok" : "Contoh: hitung tutup toko"}
+          placeholder={kind === "in" ? "Contoh: kiriman supplier pagi" : kind === "out" ? "Contoh: kemasan penyok" : "Contoh: hitung tutup cabang"}
         />
       </div>
       <p className="admin-muted studio-stock-hint">
         {kind === "in" && "Tambahkan barang yang baru datang. Stok bertambah sebanyak jumlah ini."}
         {kind === "out" &&
           (reason === "transfer"
-            ? "Ini hanya mengurangi stok di toko ini. Setelah barang sampai, catat Masuk di toko tujuan."
+            ? "Ini hanya mengurangi stok di cabang ini. Setelah barang sampai, catat Masuk di cabang tujuan."
             : "Kurangi barang yang keluar bukan karena terjual. Penjualan sudah mengurangi stok otomatis.")}
         {kind === "count" && `Tulis jumlah yang benar-benar ada di rak. Sistem mencatat selisihnya dari ${onHand}.`}
       </p>

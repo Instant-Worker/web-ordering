@@ -5958,3 +5958,52 @@ fieldset.studio-dish-tags {
   font-size: 14px;
   font-weight: 600;
 }
+
+
+/* ---------------------------------------------------------------- ingredients and recipes (ADR-051) */
+
+.studio-stock-tabs {
+  margin-bottom: 12px;
+}
+
+.studio-ingredient-meta {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+}
+
+.studio-unit-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+}
+
+.studio-unit-input input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.studio-price-date {
+  color: var(--studio-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.studio-price-date[data-stale="true"] {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
+.studio-stock-qty strong[data-state="negative"] {
+  color: var(--danger);
+}
+
+.studio-stock-fields .studio-stock-span {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+}
