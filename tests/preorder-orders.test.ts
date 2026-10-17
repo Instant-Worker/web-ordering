@@ -42,6 +42,7 @@ const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
 describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL", () => {
   let db: Kysely<DB>;
   let kopi = "";
+  let beans = "";
 
   const items = () => [{ dishId: kopi, qty: 1, options: [] }];
   const quote = (now = NOW, channel: "takeaway" | "dine_in" = "takeaway") =>
@@ -72,6 +73,8 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
   const orderRow = (id: string) => db.selectFrom("orders").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
   const printJobs = (orderId: string) => db.selectFrom("print_jobs").select(["id", "type"]).where("order_id", "=", orderId).execute();
   const jobOf = (orderId: string) => db.selectFrom("integration_jobs").selectAll().where("entity_id", "=", orderId).executeTakeFirstOrThrow();
+  const ingredientsOf = (orderId: string) =>
+    db.selectFrom("ingredient_movements").select(["type", "qty_milli", "value"]).where("order_id", "=", orderId).where("ingredient_id", "=", beans).execute();
   const orderCount = async () => Number((await db.selectFrom("orders").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow()).n);
 
   beforeAll(async () => {
@@ -88,6 +91,9 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Kopi", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
     kopi = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Susu Gula Aren", base_price: 20_000, plu: "KSGA" }).returning("id").executeTakeFirstOrThrow()).id;
     await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: kopi, sort_order: 0 }).execute();
+    // A recipe, so the release is seen taking ingredients (ADR-051).
+    beans = (await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Biji kopi", unit: "g", pack_cost: 250_000, pack_qty_milli: 1_000_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: kopi, ingredient_id: beans, qty_milli: 18_000 }).execute();
     await db.insertInto("charge_rules").values({ merchant_id: MERCHANT, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "subtotal", rate: "10.000" }).execute();
     await db
       .insertInto("store_hours")
@@ -194,6 +200,8 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(await jobOf(order.id)).toMatchObject({ status: "queued", attempts: 0 });
     expect(await printJobs(order.id)).toEqual([]);
     expect(await orderRow(order.id)).toMatchObject({ status: "placed" });
+    // Its ingredients wait for the release too, so they are valued the day it is cooked (ADR-051).
+    expect(await ingredientsOf(order.id)).toEqual([]);
 
     const due = await runPosTick(db, { now: RELEASE });
     expect(due.kitchen.released).toBeGreaterThanOrEqual(1);
@@ -201,6 +209,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect((await printJobs(order.id)).map((j) => j.type)).toEqual(["kitchen_ticket"]);
     expect(await orderRow(order.id)).toMatchObject({ status: "sent_to_pos" });
     expect((await orderRow(order.id)).kitchen_released_at?.toISOString()).toBe(RELEASE.toISOString());
+    expect(await ingredientsOf(order.id)).toEqual([{ type: "sale", qty_milli: "-18000", value: "-4500" }]);
 
     // Later ticks, and parallel releases, print nothing more.
     const later = new Date(RELEASE.getTime() + 60_000);
@@ -209,6 +218,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     // Queueing it again (a settle at the counter, say) is a no-op too.
     await queueKitchenTicketsForOrder(db, STORE, order.id, later);
     expect(await printJobs(order.id)).toHaveLength(1);
+    expect(await ingredientsOf(order.id)).toHaveLength(1);
   });
 
   it("releases two orders at once in one pass, each once", async () => {

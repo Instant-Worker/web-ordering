@@ -123,9 +123,13 @@ jobs:
         run: |
           set -euo pipefail
           docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          # Every test worker drops and rebuilds its own schema of 50+ migrations at once, and the
+          # lock table is shared by the whole server (max_locks_per_transaction x max_connections).
+          # The default 64 runs out with parallel workers: "out of shared memory", code 53200.
           docker run -d --name "${PG_CONTAINER}" \
             -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=webord_ci \
-            -p 127.0.0.1:0:5432 postgres:16-alpine >/dev/null
+            -p 127.0.0.1:0:5432 postgres:16-alpine \
+            -c max_locks_per_transaction=1024 >/dev/null
           # Readiness is a QUERY over TCP, never a bare `pg_isready`: while the image initialises the
           # cluster it runs a temporary server on the unix socket only, so `pg_isready` reports OK
           # for a moment and then the real server is not up yet — a script that breaks on the first

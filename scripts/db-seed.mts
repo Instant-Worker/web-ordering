@@ -3,6 +3,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { STARTER_ROLES } from "../src/server/staff/roles";
 import { seedDemoMenu } from "./seed-demo-menu.mts";
+import { seedDemoRecipes } from "./seed-demo-recipes.mts";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -25,6 +26,7 @@ try {
     console.log(`Seeded: ${file}`);
   }
   if (await seedDemoMenu(client)) console.log("Seeded: Nostro demo menu");
+  if (await seedDemoRecipes(client)) console.log("Seeded: Nostro demo ingredients and recipes");
   // The starting roles a new merchant gets at sign-up, for the seeded merchants too.
   for (const role of STARTER_ROLES) {
     await client.query(
