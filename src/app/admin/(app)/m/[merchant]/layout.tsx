@@ -44,6 +44,8 @@ export default async function MerchantLayout({
   if (hasPermission(access, "report.read")) {
     items.push({ href: `${base}/orders`, label: "Order", icon: "orders" });
     items.push({ href: `${base}/sales`, label: "Laporan", icon: "reports" });
+    items.push({ href: `${base}/profit`, label: "Laba rugi", icon: "profit" });
+    if (hasPermission(access, "expense.manage")) items.push({ href: `${base}/costs`, label: "Biaya operasional", icon: "costs" });
     items.push({ href: `${base}/anomalies`, label: "Shift kasir", icon: "anomalies" });
   }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
