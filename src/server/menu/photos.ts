@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { ObjectStorage } from "@/server/storage/object-storage";
-import { PHOTOS_PER_DISH, processDishPhoto } from "./photo";
+import { PHOTOS_PER_DISH, processDishPhoto, type ProcessedPhoto } from "./photo";
 import { MenuError, audit, type Actor } from "./service";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 
@@ -43,6 +43,91 @@ function warnOrphan(key: string, error: unknown) {
 
 const tooMany = () => new MenuError(`Satu dish paling banyak ${PHOTOS_PER_DISH} foto. Hapus salah satu dulu.`);
 
+/** A processed photo already in storage, waiting for its row. */
+export interface StoredDishPhoto {
+  photo: ProcessedPhoto;
+  key: string;
+  stillKey: string | null;
+  url: string;
+  stillUrl: string | null;
+}
+
+/** Puts a processed photo (and its still frame) in storage under the dish; nothing is left behind if either put fails. */
+export async function putDishPhoto(storage: ObjectStorage, merchantId: string, dishId: string, photo: ProcessedPhoto): Promise<StoredDishPhoto> {
+  const name = `merchants/${merchantId}/dishes/${dishId}/${randomUUID()}`;
+  const key = `${name}.webp`;
+  const stillKey = photo.still ? `${name}.still.webp` : null;
+  await storage.put(key, photo.body, photo.contentType);
+  if (photo.still && stillKey) {
+    try {
+      await storage.put(stillKey, photo.still.body, photo.still.contentType);
+    } catch (error) {
+      await storage.delete(key).catch((cleanup) => warnOrphan(key, cleanup));
+      throw error;
+    }
+  }
+  return { photo, key, stillKey, url: storage.publicUrl(key), stillUrl: stillKey ? storage.publicUrl(stillKey) : null };
+}
+
+/** Removes the files of a stored photo whose row was refused. */
+export async function removeDishPhotoFiles(storage: ObjectStorage, stored: StoredDishPhoto): Promise<void> {
+  for (const file of [stored.key, stored.stillKey]) {
+    if (file) await storage.delete(file).catch((cleanup) => warnOrphan(file, cleanup));
+  }
+}
+
+/**
+ * Writes the row for a stored photo inside the caller's transaction. It locks the dish so two
+ * uploads at once cannot both pass the limit or both become main; the first photo becomes main.
+ */
+export async function insertDishPhotoRow(
+  trx: Transaction<DB>,
+  actor: Actor,
+  dishId: string,
+  stored: StoredDishPhoto,
+  options: { tidy: boolean },
+): Promise<string> {
+  const locked = await trx
+    .selectFrom("dishes")
+    .select("id")
+    .where("merchant_id", "=", actor.merchantId)
+    .where("id", "=", dishId)
+    .where("deleted_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!locked) throw new MenuError("Dish tidak ditemukan.");
+  const existing = await trx
+    .selectFrom("dish_images")
+    .select((eb) => [eb.fn.countAll<string>().as("count"), eb.fn.max("sort_order").as("last")])
+    .where("dish_id", "=", dishId)
+    .executeTakeFirstOrThrow();
+  const count = Number(existing.count);
+  if (count >= PHOTOS_PER_DISH) throw tooMany();
+
+  const { photo, url, stillUrl } = stored;
+  const row = await trx
+    .insertInto("dish_images")
+    .values({
+      dish_id: dishId,
+      url,
+      sort_order: existing.last === null ? 0 : Number(existing.last) + 1,
+      is_primary: count === 0,
+      is_animated: photo.animated,
+      still_url: stillUrl,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await audit(trx, actor, "dish_images", row.id, undefined, {
+    dish_id: dishId,
+    url,
+    tidy: options.tidy,
+    width: photo.width,
+    height: photo.height,
+    animated: photo.animated,
+  });
+  return row.id;
+}
+
 /**
  * Stores one photo for a dish. The file goes to storage first and the row is written after,
  * so a failed upload leaves nothing behind; a refused row removes the file again.
@@ -66,68 +151,11 @@ export async function uploadDishPhoto(
   if (!dish) throw new MenuError("Dish tidak ditemukan.");
   if ((await photoCount(db, dishId)) >= PHOTOS_PER_DISH) throw tooMany();
 
-  const photo = await processDishPhoto(file, options);
-  const name = `merchants/${actor.merchantId}/dishes/${dishId}/${randomUUID()}`;
-  const key = `${name}.webp`;
-  const stillKey = photo.still ? `${name}.still.webp` : null;
-  await storage.put(key, photo.body, photo.contentType);
-  if (photo.still && stillKey) {
-    try {
-      await storage.put(stillKey, photo.still.body, photo.still.contentType);
-    } catch (error) {
-      await storage.delete(key).catch((cleanup) => warnOrphan(key, cleanup));
-      throw error;
-    }
-  }
-  const url = storage.publicUrl(key);
-  const stillUrl = stillKey ? storage.publicUrl(stillKey) : null;
-
+  const stored = await putDishPhoto(storage, actor.merchantId, dishId, await processDishPhoto(file, options));
   try {
-    return await db.transaction().execute(async (trx) => {
-      // Locks the dish so two uploads at once cannot both pass the limit or both become main.
-      const locked = await trx
-        .selectFrom("dishes")
-        .select("id")
-        .where("merchant_id", "=", actor.merchantId)
-        .where("id", "=", dishId)
-        .where("deleted_at", "is", null)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!locked) throw new MenuError("Dish tidak ditemukan.");
-      const existing = await trx
-        .selectFrom("dish_images")
-        .select((eb) => [eb.fn.countAll<string>().as("count"), eb.fn.max("sort_order").as("last")])
-        .where("dish_id", "=", dishId)
-        .executeTakeFirstOrThrow();
-      const count = Number(existing.count);
-      if (count >= PHOTOS_PER_DISH) throw tooMany();
-
-      const row = await trx
-        .insertInto("dish_images")
-        .values({
-          dish_id: dishId,
-          url,
-          sort_order: existing.last === null ? 0 : Number(existing.last) + 1,
-          is_primary: count === 0,
-          is_animated: photo.animated,
-          still_url: stillUrl,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await audit(trx, actor, "dish_images", row.id, undefined, {
-        dish_id: dishId,
-        url,
-        tidy: options.tidy,
-        width: photo.width,
-        height: photo.height,
-        animated: photo.animated,
-      });
-      return row.id;
-    });
+    return await db.transaction().execute((trx) => insertDishPhotoRow(trx, actor, dishId, stored, options));
   } catch (error) {
-    for (const file of [key, stillKey]) {
-      if (file) await storage.delete(file).catch((cleanup) => warnOrphan(file, cleanup));
-    }
+    await removeDishPhotoFiles(storage, stored);
     throw error;
   }
 }
