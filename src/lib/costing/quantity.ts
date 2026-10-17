@@ -96,3 +96,10 @@ export function formatShare(basisPoints: number): string {
   const abs = Math.abs(tenths);
   return `${sign}${Math.trunc(abs / 10)},${abs % 10}%`;
 }
+
+/** A purchase price older than this is flagged in Studio, so staff update it (ADR-051). */
+export const PRICE_STALE_DAYS = 30;
+
+export function isPriceStale(pricedAt: Date, now: number = Date.now()): boolean {
+  return now - pricedAt.getTime() > PRICE_STALE_DAYS * 24 * 60 * 60 * 1000;
+}

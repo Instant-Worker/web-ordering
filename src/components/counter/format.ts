@@ -58,3 +58,29 @@ export const PAYMENT_STATUS: Record<string, { label: string; tone: "ok" | "warn"
   partially_refunded: { label: "Refund sebagian", tone: "bad" },
   refunded: { label: "Dikembalikan", tone: "bad" },
 };
+
+/** The fields of an order line the screen needs to price it: an item and its customizations. */
+export interface PricedLine {
+  name: string;
+  qty: number;
+  lineTotal: number;
+  voided: boolean;
+  options: readonly PricedLine[];
+}
+
+/**
+ * What a line costs with everything chosen under it: the dish's own line total plus each customization's,
+ * at every level. Customizations are their own order items (ADR-014), so the dish row alone leaves them out.
+ */
+export function lineAmount(line: PricedLine): number {
+  if (line.voided) return 0;
+  return line.lineTotal + line.options.reduce((sum, option) => sum + lineAmount(option), 0);
+}
+
+/** The customizations under a line, one per row: "Telur + Rp 4.000"; nested ones are indented with their parent's name. */
+export function optionLines(options: readonly PricedLine[], path = ""): { label: string; extra: number }[] {
+  return options.flatMap((o) => {
+    const label = `${path}${o.qty > 1 ? `${o.qty}× ` : ""}${o.name}`;
+    return [{ label, extra: o.voided ? 0 : o.lineTotal }, ...optionLines(o.options, `${label} › `)];
+  });
+}
