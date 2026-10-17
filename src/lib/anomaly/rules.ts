@@ -1,0 +1,223 @@
+import { formatIdr } from "@/lib/ordering/cart";
+
+/*
+ * Rules that say whether a closed cashier shift looks different from normal (ADR-053). They are plain
+ * arithmetic on integers, so the same data always gives the same score, and every point comes with a
+ * sentence that names the numbers behind it. The words describe a number, never a cause: a long void
+ * list can be a group order changed at the table.
+ */
+
+export const SIGNALS = ["void_after_print", "manual_discount", "cash_difference"] as const;
+export type Signal = (typeof SIGNALS)[number];
+
+/** What one closed shift did, in integer rupiah. */
+export interface ShiftMetrics {
+  /** Every line rung up on the shift's orders, voided lines included. */
+  rungUp: number;
+  /** Subtotal of the shift's orders that were not cancelled. */
+  subtotal: number;
+  /** Dishes voided after their kitchen ticket, bill or receipt was printed. */
+  voidAfterPrintCount: number;
+  voidAfterPrintValue: number;
+  /** Discounts a cashier typed (not a promo, not a member voucher). */
+  manualDiscountCount: number;
+  manualDiscountValue: number;
+  /** Counted minus expected cash; null when the drawer was not counted. */
+  cashDifference: number | null;
+}
+
+/**
+ * Per signal: the warning threshold the owner can change in Studio (`threshold`, in `unit`), below
+ * which nothing is said; `minIqr` keeps a store whose shifts are all alike from flagging a small
+ * change; `large` is the rupiah amount worth a look when there is no history yet. One dish voided
+ * after printing is part of a normal day, so voids start at two. Rates are basis points (1% = 100);
+ * the cash difference is rupiah. Defaults for a café the size of the launch merchant.
+ */
+export const SIGNAL_RULES: Record<Signal, { unit: "count" | "rupiah"; threshold: number; min: number; max: number; minIqr: number; large: number }> = {
+  void_after_print: { unit: "count", threshold: 2, min: 1, max: 50, minIqr: 300, large: 150_000 },
+  manual_discount: { unit: "rupiah", threshold: 50_000, min: 1_000, max: 5_000_000, minIqr: 300, large: 150_000 },
+  cash_difference: { unit: "rupiah", threshold: 20_000, min: 1_000, max: 5_000_000, minIqr: 10_000, large: 50_000 },
+};
+
+/** The warning threshold per signal a merchant uses: its own value, or the default. */
+export type Thresholds = Record<Signal, number>;
+export const DEFAULT_THRESHOLDS: Thresholds = {
+  void_after_print: SIGNAL_RULES.void_after_print.threshold,
+  manual_discount: SIGNAL_RULES.manual_discount.threshold,
+  cash_difference: SIGNAL_RULES.cash_difference.threshold,
+};
+
+/** "≥ 2 item per shift", "≥ Rp20.000". */
+export function formatThreshold(signal: Signal, value: number): string {
+  return SIGNAL_RULES[signal].unit === "count" ? `${value} item per shift` : formatIdr(value);
+}
+
+export const BASELINE_DAYS = 28;
+export const MIN_STORE_SHIFTS = 8;
+export const MIN_CASHIER_SHIFTS = 5;
+/** Tukey's fence: above Q3 + 1.5 × IQR. A signal the owner keeps calling normal uses 3. */
+export const FENCE_K = 1.5;
+export const RELAXED_FENCE_K = 3;
+export const POINTS = { store: 30, cashier: 20, far: 10, noHistory: 30 } as const;
+export const FLAG_AT = 30;
+export const RULES_VERSION = 1;
+
+/** The number a signal is judged on: a rate in basis points, or rupiah for the cash difference. */
+export function signalValue(signal: Signal, m: ShiftMetrics): number | null {
+  if (signal === "void_after_print") return m.rungUp > 0 ? Math.round((m.voidAfterPrintValue * 10_000) / m.rungUp) : 0;
+  if (signal === "manual_discount") return m.subtotal > 0 ? Math.round((m.manualDiscountValue * 10_000) / m.subtotal) : 0;
+  return m.cashDifference === null ? null : Math.abs(m.cashDifference);
+}
+
+/** The rupiah amount a signal is about. */
+function signalAmount(signal: Signal, m: ShiftMetrics): number {
+  if (signal === "void_after_print") return m.voidAfterPrintValue;
+  if (signal === "manual_discount") return m.manualDiscountValue;
+  return Math.abs(m.cashDifference ?? 0);
+}
+
+export interface Quartiles {
+  n: number;
+  q1: number;
+  median: number;
+  q3: number;
+}
+
+/** Nearest-rank quartiles: always one of the values, so integers stay integers. */
+export function quartiles(values: readonly number[]): Quartiles | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = (p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+  return { n: sorted.length, q1: rank(0.25), median: rank(0.5), q3: rank(0.75) };
+}
+
+export function fence(q: Quartiles, k: number, minIqr: number): number {
+  return q.q3 + Math.ceil(k * Math.max(q.q3 - q.q1, minIqr));
+}
+
+export interface Reason {
+  signal: Signal;
+  points: number;
+  /** The judged number: basis points, or rupiah for the cash difference. */
+  value: number;
+  amount: number;
+  count: number | null;
+  storeMedian: number | null;
+  cashierMedian: number | null;
+  /** A full sentence for Studio. */
+  text: string;
+  /** A short phrase for one-line summaries (#153). */
+  short: string;
+}
+
+export interface ShiftScore {
+  score: number;
+  flagged: boolean;
+  reasons: Reason[];
+}
+
+export type Baselines = Record<Signal, { store: readonly number[]; cashier: readonly number[] }>;
+
+/** "4,1%" from 410 basis points. */
+export function formatBasisPoints(bp: number): string {
+  const tenths = Math.round(bp / 10);
+  return `${Math.floor(tenths / 10)},${tenths % 10}%`;
+}
+
+const shown = (signal: Signal, value: number) => (signal === "cash_difference" ? formatIdr(value) : formatBasisPoints(value));
+
+function describe(signal: Signal, m: ShiftMetrics, value: number, store: Quartiles | null, cashier: Quartiles | null, noHistory: boolean) {
+  let text: string;
+  let short: string;
+  if (signal === "void_after_print") {
+    text = `${m.voidAfterPrintCount} item dibatalkan setelah tiket dapur, bill atau struknya tercetak: ${formatIdr(m.voidAfterPrintValue)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`;
+    short = `item batal setelah cetak ${formatBasisPoints(value)}`;
+  } else if (signal === "manual_discount") {
+    text = `Diskon manual ${m.manualDiscountCount} kali: ${formatIdr(m.manualDiscountValue)}, ${formatBasisPoints(value)} dari subtotal.`;
+    short = `diskon manual ${formatBasisPoints(value)}`;
+  } else {
+    const diff = m.cashDifference ?? 0;
+    text = `Selisih kas ${diff < 0 ? "kurang" : "lebih"} ${formatIdr(Math.abs(diff))} saat tutup shift.`;
+    short = `selisih kas ${diff < 0 ? "kurang" : "lebih"} ${formatIdr(Math.abs(diff))}`;
+  }
+  const usual = [
+    store && store.n >= MIN_STORE_SHIFTS ? `${shown(signal, store.median)} di cabang ini` : null,
+    cashier && cashier.n >= MIN_CASHIER_SHIFTS ? `${shown(signal, cashier.median)} untuk kasir ini` : null,
+  ].filter(Boolean);
+  if (usual.length) {
+    text += ` Biasanya (median ${BASELINE_DAYS} hari) ${usual.join(" dan ")}.`;
+    short += ` (biasanya ${shown(signal, (store && store.n >= MIN_STORE_SHIFTS ? store : cashier)!.median)})`;
+  }
+  if (noHistory) text += ` Riwayat ${BASELINE_DAYS} hari belum cukup untuk dibandingkan; jumlahnya di atas ${formatIdr(SIGNAL_RULES[signal].large)}.`;
+  return { text, short };
+}
+
+/**
+ * Scores one shift against its store's and its cashier's earlier shifts. `relaxed` holds the signals
+ * this store's owner keeps marking "wajar" (see `relaxedSignals`).
+ */
+export function scoreShift(
+  metrics: ShiftMetrics,
+  baselines: Baselines,
+  relaxed: ReadonlySet<Signal> = new Set(),
+  thresholds: Thresholds = DEFAULT_THRESHOLDS,
+): ShiftScore {
+  const reasons: Reason[] = [];
+  for (const signal of SIGNALS) {
+    const value = signalValue(signal, metrics);
+    const amount = signalAmount(signal, metrics);
+    const rule = SIGNAL_RULES[signal];
+    const count = signal === "void_after_print" ? metrics.voidAfterPrintCount : signal === "manual_discount" ? metrics.manualDiscountCount : null;
+    if (value === null || (rule.unit === "count" ? (count ?? 0) : amount) < thresholds[signal]) continue;
+    const k = relaxed.has(signal) ? RELAXED_FENCE_K : FENCE_K;
+    const store = quartiles(baselines[signal].store);
+    const cashier = quartiles(baselines[signal].cashier);
+    const storeUsable = store !== null && store.n >= MIN_STORE_SHIFTS;
+    const cashierUsable = cashier !== null && cashier.n >= MIN_CASHIER_SHIFTS;
+    let points = 0;
+    if (storeUsable && value > fence(store, k, rule.minIqr)) {
+      points += POINTS.store;
+      if (value > fence(store, 2 * k, rule.minIqr)) points += POINTS.far;
+    }
+    if (cashierUsable && value > fence(cashier, k, rule.minIqr)) points += POINTS.cashier;
+    const noHistory = !storeUsable && !cashierUsable && amount >= rule.large;
+    if (noHistory) points += POINTS.noHistory;
+    if (points === 0) continue;
+    const words = describe(signal, metrics, value, storeUsable ? store : null, cashierUsable ? cashier : null, noHistory);
+    reasons.push({
+      signal,
+      points,
+      value,
+      amount,
+      count,
+      storeMedian: storeUsable ? store.median : null,
+      cashierMedian: cashierUsable ? cashier.median : null,
+      ...words,
+    });
+  }
+  const score = Math.min(100, reasons.reduce((sum, r) => sum + r.points, 0));
+  return { score, flagged: score >= FLAG_AT, reasons };
+}
+
+export const LABELS = ["wajar", "perlu_dicek"] as const;
+export type AnomalyLabel = (typeof LABELS)[number];
+export const LABEL_TEXT: Record<AnomalyLabel, string> = { wajar: "Wajar", perlu_dicek: "Perlu dicek" };
+
+export const RELAX_AFTER_WAJAR = 3;
+export const LABEL_LOOKBACK_DAYS = 90;
+
+/**
+ * Signals a store's owner keeps calling normal: at least three "wajar" marks on flagged shifts that had
+ * the signal, and at least twice as many as "perlu dicek". Those signals then need a bigger jump
+ * (k = 3) before they flag again at that store.
+ */
+export function relaxedSignals(labelled: readonly { label: AnomalyLabel; signals: readonly Signal[] }[]): Set<Signal> {
+  const relaxed = new Set<Signal>();
+  for (const signal of SIGNALS) {
+    const marks = labelled.filter((row) => row.signals.includes(signal));
+    const wajar = marks.filter((row) => row.label === "wajar").length;
+    const check = marks.length - wajar;
+    if (wajar >= RELAX_AFTER_WAJAR && wajar >= 2 * check) relaxed.add(signal);
+  }
+  return relaxed;
+}

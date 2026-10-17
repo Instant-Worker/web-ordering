@@ -1630,6 +1630,34 @@ export interface SettingsAuditLog {
   table_name: string;
 }
 
+export interface ShiftAnomalies {
+  business_date: Timestamp;
+  cashier_id: string;
+  closed_at: Timestamp;
+  computed_at: Generated<Timestamp>;
+  flagged: boolean;
+  label: string | null;
+  labeled_at: Timestamp | null;
+  labeled_by: string | null;
+  merchant_id: string;
+  metrics: Json;
+  reasons: Generated<Json>;
+  rules_version: number;
+  score: number;
+  shift_id: string;
+  store_id: string;
+}
+
+export interface ShiftAnomalyThresholdChanges {
+  changed_at: Generated<Timestamp>;
+  changed_by: string;
+  id: Generated<Int8>;
+  merchant_id: string;
+  previous: Int8;
+  signal: string;
+  value: Int8 | null;
+}
+
 export interface StaffInvites {
   accepted_at: Timestamp | null;
   accepted_by: string | null;
@@ -2026,6 +2054,8 @@ export interface DB {
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;
+  shift_anomalies: ShiftAnomalies;
+  shift_anomaly_threshold_changes: ShiftAnomalyThresholdChanges;
   staff_invites: StaffInvites;
   stock_movements: StockMovements;
   store_channels: StoreChannels;
