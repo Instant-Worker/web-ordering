@@ -13,6 +13,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
+  # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -120,9 +123,13 @@ jobs:
         run: |
           set -euo pipefail
           docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          # Every test worker drops and rebuilds its own schema of 50+ migrations at once, and the
+          # lock table is shared by the whole server (max_locks_per_transaction x max_connections).
+          # The default 64 runs out with parallel workers: "out of shared memory", code 53200.
           docker run -d --name "${PG_CONTAINER}" \
             -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=webord_ci \
-            -p 127.0.0.1:0:5432 postgres:16-alpine >/dev/null
+            -p 127.0.0.1:0:5432 postgres:16-alpine \
+            -c max_locks_per_transaction=1024 >/dev/null
           # Readiness is a QUERY over TCP, never a bare `pg_isready`: while the image initialises the
           # cluster it runs a temporary server on the unix socket only, so `pg_isready` reports OK
           # for a moment and then the real server is not up yet — a script that breaks on the first
@@ -175,7 +182,7 @@ jobs:
       # A push to `main` skips this build: the `Deploy production` job builds the same tree inside
       # Docker right after, and a broken build fails that job before anything reaches the server.
       - name: Build
-        if: env.PRODUCT_AREA == 'true' && github.event_name != 'push'
+        if: env.PRODUCT_AREA == 'true' && github.event_name == 'pull_request'
         shell: bash
         run: |
           set -o pipefail
@@ -198,7 +205,7 @@ jobs:
           if [ "${PRODUCT_AREA}" = "true" ]; then
             missing=""
             suites="test"
-            [ "${GITHUB_EVENT_NAME}" = "push" ] || suites="test build"
+            [ "${GITHUB_EVENT_NAME}" != "pull_request" ] || suites="test build"
             for suite in ${suites}; do
               [ -f "reports/${suite}.ran" ] || missing="${missing} ${suite}"
             done
@@ -234,7 +241,7 @@ jobs:
   deploy:
     name: Deploy production
     needs: [ci]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.ci.outputs.product == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.ci.outputs.product == 'true'
     runs-on: self-hosted
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
@@ -325,7 +332,9 @@ jobs:
               checked=$((checked + 1))
               labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
               echo "  ${commit:0:8} to pull request #${pr}: labels ${labels//$'\n'/, }"
-              if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested' \
+              # `review:re-requested` (ADR-060) means the author answered the findings and Hermes has
+              # not looked again yet, so it blocks exactly like the verdict it replaced.
+              if printf '%s\n' "${labels}" | grep -qxE 'review:(changes-requested|re-requested)' \
                 && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
                 blocked="${blocked} #${pr}"
               fi

@@ -6,8 +6,9 @@ import { CounterError, notFound } from "./errors";
 import type { OrderLine } from "./orders";
 
 /*
- * Finished-goods stock per store (canned drinks, pastries). Recipes and ingredients are not tracked
- * yet. Every change is a `stock_movements` row; a trigger keeps `store_stock.qty_on_hand` in step.
+ * Finished-goods stock per store (canned drinks, pastries); ingredients used by recipes are in
+ * src/server/costing (ADR-051). Every change is a `stock_movements` row; a trigger keeps
+ * `store_stock.qty_on_hand` in step.
  */
 
 const offlineColumns = (ctx: CounterContext) => ({
