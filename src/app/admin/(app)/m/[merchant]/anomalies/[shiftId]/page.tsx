@@ -1,0 +1,214 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { CSSProperties } from "react";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
+import { hasPermission } from "@/server/auth/policy";
+import { isUuid } from "@/server/menu/validation";
+import { requireReportAccess } from "../../_reports/access";
+import { formatIdr } from "../../crm/_ui/format";
+import { labelShiftAction } from "../actions";
+import { LabelBadge } from "../LabelBadge";
+import { canSeeCashierName } from "../names";
+import "../../crm/crm.css";
+import "../../_reports/reports.css";
+
+export const metadata = { title: "Shift kasir · Servana Studio" };
+
+const CASH_MOVEMENT = { cash_in: "Kas masuk", cash_out: "Kas keluar" } as Record<string, string>;
+
+export default async function ShiftAnomalyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string; shiftId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { merchant: slug, shiftId } = await params;
+  const query = await searchParams;
+  if (!isUuid(shiftId)) notFound();
+  const { db, scope, access } = await requireReportAccess(slug);
+  const shift = await shiftAnomalyDetail(db, scope, shiftId);
+  if (!shift) notFound();
+
+  const back = new URLSearchParams();
+  for (const key of ["from", "to", "store", "label"]) if (typeof query[key] === "string") back.set(key, query[key]);
+  const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: shift.timezone });
+  const dayTime = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: shift.timezone });
+  const own = shift.cashierId === access.membershipId;
+  const canLabel = hasPermission(access, "staff.manage") && !own;
+  const diff = shift.cash.difference;
+  const named = canSeeCashierName(access, scope, shift.storeId);
+  // Without the name, who voided or discounted is left out too: it would name the cashier.
+  const cashier = named ? shift.cashierName : "Kasir";
+
+  return (
+    <div className="crm reports">
+      <Link href={`/admin/m/${slug}/anomalies?${back}`} className="reports-back">
+        ← Kembali ke daftar
+      </Link>
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>
+            Shift {cashier}, {shortDate(shift.businessDate)}
+          </h1>
+          <p className="admin-muted">
+            {shift.storeName} · {time.format(shift.openedAt)}
+            {shift.closedAt && `-${time.format(shift.closedAt)}`} · skor {shift.score}/100
+          </p>
+        </div>
+      </header>
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 1 } as CSSProperties} aria-labelledby="why">
+        <h2 id="why">{shift.flagged ? "Yang perlu dilihat" : "Tidak perlu dilihat"}</h2>
+        {shift.reasons.length ? (
+          <ul className="anomaly-reasons">
+            {shift.reasons.map((r) => (
+              <li key={r.signal}>{r.text}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="admin-muted">Angka shift ini masih dalam kisaran biasanya untuk kasir dan cabangnya.</p>
+        )}
+      </section>
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 2 } as CSSProperties} aria-labelledby="label">
+        <header>
+          <h2 id="label">Penilaian</h2>
+          <LabelBadge label={shift.label} />
+        </header>
+        {shift.label && shift.labeledAt && (
+          <p className="admin-muted">
+            Dinilai oleh {shift.labeledByName ?? "staf"}, {dayTime.format(shift.labeledAt)}.
+          </p>
+        )}
+        {canLabel ? (
+          <ActionForm action={labelShiftAction.bind(null, slug, shift.shiftId)} className="anomaly-label-form" aria-label="Penilaian shift">
+            <p className="admin-muted">Setelah bicara dengan kasir, tandai hasilnya. Penilaian hanya dipakai untuk menyesuaikan tanda berikutnya dan tidak mengubah akun kasir.</p>
+            <div className="reports-actions">
+              <SubmitButton name="label" value="wajar" variant={shift.label === "wajar" ? "primary" : "quiet"}>
+                Wajar
+              </SubmitButton>
+              <SubmitButton name="label" value="perlu_dicek" variant={shift.label === "perlu_dicek" ? "primary" : "quiet"}>
+                Perlu dicek
+              </SubmitButton>
+              {shift.label && (
+                <SubmitButton name="label" value="" variant="quiet">
+                  Hapus penilaian
+                </SubmitButton>
+              )}
+            </div>
+          </ActionForm>
+        ) : (
+          <p className="admin-muted">
+            {own ? "Ini shift Anda sendiri; penilaiannya diberi oleh orang lain." : "Penilaian diberi oleh staf yang boleh mengatur staf (biasanya pemilik)."}
+          </p>
+        )}
+      </section>
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="voids">
+        <h2 id="voids">Item dibatalkan setelah tercetak ({shift.voids.length})</h2>
+        {shift.voids.length === 0 ? (
+          <p className="admin-muted">Tidak ada.</p>
+        ) : (
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col" className="crm-hide-sm">
+                  Alasan
+                </th>
+                <th scope="col" className="crm-num">
+                  Nilai
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.voids.map((v, i) => (
+                <tr key={`${v.orderId}-${i}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${v.orderId}`}>{v.orderNo}</Link> · {v.qty}× {v.name}
+                      </strong>
+                      <small>
+                        {time.format(v.voidedAt)}
+                        {named && v.voidedBy && ` · oleh ${v.voidedBy}`}
+                        {v.guestOrder && " · pesanan tamu (QR)"}
+                        <span className="anomaly-show-sm">{v.reason && ` · ${v.reason}`}</span>
+                      </small>
+                    </span>
+                  </td>
+                  <td className="crm-hide-sm">{v.reason ?? "-"}</td>
+                  <td className="crm-num">{formatIdr(v.value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="discounts">
+        <h2 id="discounts">Diskon manual ({shift.discounts.length})</h2>
+        {shift.discounts.length === 0 ? (
+          <p className="admin-muted">Tidak ada.</p>
+        ) : (
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col" className="crm-hide-sm">
+                  Alasan
+                </th>
+                <th scope="col" className="crm-num">
+                  Nilai
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.discounts.map((d, i) => (
+                <tr key={`${d.orderId}-${i}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link> · {d.name}
+                      </strong>
+                      <small>
+                        {named && d.appliedBy && `oleh ${d.appliedBy}`}
+                        <span className="anomaly-show-sm">{d.reason && ` · ${d.reason}`}</span>
+                      </small>
+                    </span>
+                  </td>
+                  <td className="crm-hide-sm">{d.reason ?? "-"}</td>
+                  <td className="crm-num">{formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="cash">
+        <h2 id="cash">Kas</h2>
+        <dl className="reports-totals">
+          <dt>Kas awal</dt>
+          <dd>{formatIdr(shift.cash.opening)}</dd>
+          {shift.movements.map((m, i) => (
+            <div key={i} className="anomaly-row">
+              <dt>
+                {CASH_MOVEMENT[m.type] ?? m.type}: {m.reason} ({time.format(m.createdAt)})
+              </dt>
+              <dd>{formatIdr(m.type === "cash_out" ? -m.amount : m.amount)}</dd>
+            </div>
+          ))}
+          <dt>Seharusnya di laci</dt>
+          <dd>{shift.cash.expected === null ? "-" : formatIdr(shift.cash.expected)}</dd>
+          <dt>Dihitung kasir</dt>
+          <dd>{shift.cash.counted === null ? "-" : formatIdr(shift.cash.counted)}</dd>
+          <dt className="reports-grand">Selisih</dt>
+          <dd className="reports-grand">{diff === null ? "-" : `${diff < 0 ? "kurang " : diff > 0 ? "lebih " : ""}${formatIdr(Math.abs(diff))}`}</dd>
+        </dl>
+      </section>
+    </div>
+  );
+}

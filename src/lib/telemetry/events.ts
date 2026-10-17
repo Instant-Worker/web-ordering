@@ -177,6 +177,8 @@ export const STUDIO_ACTIONS = [
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
   "role_created", "role_updated", "role_deleted",
+  // reports
+  "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
