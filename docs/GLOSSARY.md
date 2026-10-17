@@ -44,6 +44,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | store price | harga toko | A store's price for a dish or option, overriding the merchant's base price. | `store_dish_prices`, `option_price_overrides` | |
 | menu schedule | jadwal menu | When a category or dish is available. | `menu_schedules` | |
 | stock | stok | Finished-goods quantity per store; changed only through stock movements. | `store_stock`, `stock_movements` | inventory |
+| ingredient | bahan | Something a recipe uses, with one unit (g, ml, pcs) and a purchase price per pack; its stock per store changes only through ingredient movements. | `ingredients`, `ingredient_stock`, `ingredient_movements` | raw material, inventory item |
+| recipe | resep | The ingredients and quantities one dish uses; a customization option uses the recipe of its child dish. | `recipe_lines` | BOM |
+| food cost | food cost | What a dish costs in ingredients: by its recipe at today's prices, or what a paid order actually took (ADR-051). | | COGS |
 | flattening | perataan | Converting multi-level customizations to the one level a POS such as ESB accepts. Happens only when pushing to that POS. | | |
 
 ## Orders and payments

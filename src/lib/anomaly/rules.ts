@@ -120,8 +120,8 @@ export type Baselines = Record<Signal, { store: readonly number[]; cashier: read
 
 /** "4,1%" from 410 basis points. */
 export function formatBasisPoints(bp: number): string {
-  const tenths = Math.round(bp / 10);
-  return `${Math.floor(tenths / 10)},${tenths % 10}%`;
+  const tenths = Math.round(Math.abs(bp) / 10);
+  return `${bp < 0 && tenths > 0 ? "-" : ""}${Math.floor(tenths / 10)},${tenths % 10}%`;
 }
 
 const shown = (signal: Signal, value: number) => (signal === "cash_difference" ? formatIdr(value) : formatBasisPoints(value));
