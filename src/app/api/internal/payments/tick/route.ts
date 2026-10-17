@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { getDb } from "@/server/db/client";
+import { sweepCounterQris } from "@/server/counter/qris";
 import { sweepExpiredPayments } from "@/server/payments/online";
 import { isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
 
@@ -21,5 +22,7 @@ export async function POST(request: NextRequest) {
     return Response.json({ skipped: "payments-background-jobs is off" });
   }
   const report = await sweepExpiredPayments(getDb());
-  return Response.json(report, { status: report.failed ? 500 : 200 });
+  // QRIS shown at the counter (#154) end the same way.
+  const counterQris = await sweepCounterQris(getDb());
+  return Response.json({ ...report, counterQris }, { status: report.failed || counterQris.failed ? 500 : 200 });
 }

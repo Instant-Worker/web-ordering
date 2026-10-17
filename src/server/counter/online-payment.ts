@@ -17,6 +17,7 @@ import { CounterError } from "./errors";
  * looks at one order. Callers hold that order's row lock, which opening an online payment takes too.
  */
 export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: string) {
+  await refuseWhileCounterQrisOpen(ctx, "order_id", orderId);
   const payments = await ctx.db
     .selectFrom("payments as p")
     .innerJoin("orders as o", "o.id", "p.order_id")
@@ -25,6 +26,8 @@ export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: stri
     .where("o.merchant_id", "=", ctx.device.merchantId)
     .where("p.status", "in", ["pending", "paid"])
     .where("p.integration_id", "is not", null)
+    // The guest's own checkout only: a QRIS the counter showed (device_id set) is a counter payment.
+    .where("p.device_id", "is", null)
     .where(notFullyRefunded("p"))
     .execute();
   if (payments.some((p) => p.status === "paid")) {
@@ -44,4 +47,27 @@ export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: stri
     );
   }
   await endPaymentForCounter(ctx.db, open.id, "counter_after_expiry", ctx.now);
+}
+
+/**
+ * A QRIS the counter is showing for this order or table bill and the guest may still pay (#154): the
+ * bill cannot take another payment or change until it is paid, cancelled or expired, because the
+ * gateway may still take the guest's money for its amount.
+ */
+export async function refuseWhileCounterQrisOpen(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
+  const open = await ctx.db
+    .selectFrom("payments")
+    .select(["id", "expires_at"])
+    .where(column, "=", id)
+    .where("status", "=", "pending")
+    .where("integration_id", "is not", null)
+    .where("device_id", "is not", null)
+    .executeTakeFirst();
+  if (open) {
+    throw new CounterError("invalid_state", "QRIS untuk tagihan ini masih menunggu dibayar. Cek status atau batalkan QRIS-nya dulu.", {
+      reason: "counter_qris_open",
+      paymentId: open.id,
+      expiresAt: open.expires_at,
+    });
+  }
 }

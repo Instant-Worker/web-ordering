@@ -141,6 +141,8 @@ export interface Snapshot {
   paymentMethods: PaymentMethod[];
   /** Absent on older servers and in snapshots saved before ADR-055. */
   edcTerminals?: EdcTerminal[];
+  /** Whether the counter can show a QRIS through the merchant's gateway (#154). Absent on older servers. */
+  counterQris?: { available: boolean };
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;

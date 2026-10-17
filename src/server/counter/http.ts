@@ -4,10 +4,11 @@ import { authenticateDevice, pairDevice, resolveSession, signIn, signOut, type C
 import { runCommand } from "./commands";
 import { latestClosing, previewDay } from "./day-close";
 import { CounterError } from "./errors";
-import { array, date, dateTime, object, optional, parse, string, uuid } from "./input";
+import { array, date, dateTime, object, optional, parse, positiveRupiah, string, uuid } from "./input";
 import { listKitchenItems } from "./kitchen";
 import { getOrder, listOrders } from "./orders";
 import { listCounterPaymentMethods } from "./payments";
+import { cancelCounterQris, checkCounterQris, startCounterQris, type CounterQrisDeps } from "./qris";
 import { listQueuedPrintJobs } from "./printing";
 import { currentShift, shiftSummary } from "./shifts";
 import { buildSnapshot } from "./snapshot";
@@ -47,6 +48,7 @@ interface Env {
   url: URL;
   now: Date;
   orderBaseUrl: string | null;
+  paymentDeps: CounterQrisDeps;
 }
 
 type Handler = (env: Env, params: string[], auth: Auth) => Promise<Response>;
@@ -176,6 +178,15 @@ route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) 
 
 route("GET", "payment-methods", async (env, _params, { device }) => ok(await listCounterPaymentMethods({ db: env.db, device })));
 route("POST", "payments", command("payment.create"));
+// Counter QRIS (#154): online only, through the payment gateway, so not offline commands. The payment
+// id is the idempotency key: the same id answers the same QR and never charges twice.
+const qrisStart = object({ id: uuid, orderId: optional(uuid), tableSessionId: optional(uuid), amount: positiveRupiah, shiftId: optional(uuid) });
+route("POST", "payments/qris", async (env, _params, { device, actor }) => {
+  const body = parse(qrisStart, await readBody(env.request));
+  return ok(await startCounterQris(env.db, device, actor, body, env.paymentDeps, env.now));
+});
+route("GET", "payments/:id", async (env, [id], { device, actor }) => ok(await checkCounterQris(env.db, device, actor, parse(uuid, id), env.paymentDeps, env.now)));
+route("POST", "payments/:id/cancel", async (env, [id], { device, actor }) => ok(await cancelCounterQris(env.db, device, actor, parse(uuid, id), env.paymentDeps, env.now)));
 
 route("GET", "tables", async (env, _params, { device }) => ok(await listTables({ db: env.db, device })));
 route("POST", "table-sessions", command("table_session.open"));
@@ -258,11 +269,13 @@ function routeLabel(path: string[]): string {
 export interface CounterHttpOptions {
   now?: Date;
   orderBaseUrl?: string | null;
+  /** Tests pass a fake gateway here. */
+  paymentDeps?: CounterQrisDeps;
 }
 
 export async function handleCounterRequest(db: Kysely<DB>, request: Request, path: string[], options: CounterHttpOptions = {}): Promise<Response> {
   const now = options.now ?? new Date();
-  const env: Env = { db, request, url: new URL(request.url), now, orderBaseUrl: options.orderBaseUrl ?? null };
+  const env: Env = { db, request, url: new URL(request.url), now, orderBaseUrl: options.orderBaseUrl ?? null, paymentDeps: options.paymentDeps ?? {} };
   const key = path.join("/");
   try {
     if (key === "devices/pair" && request.method === "POST") {

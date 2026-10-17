@@ -8,6 +8,12 @@ vi.mock("@/server/payments/online", () => ({
     return { checked: 0, expired: 0, paid: 0, failed: 0 };
   },
 }));
+vi.mock("@/server/counter/qris", () => ({
+  sweepCounterQris: async () => {
+    sweep.calls += 1;
+    return { checked: 0, ended: 0, paid: 0, failed: 0 };
+  },
+}));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 
 const { POST } = await import("@/app/api/internal/payments/tick/route");
@@ -31,7 +37,8 @@ describe("payments tick", () => {
     recordTelemetry();
     const response = await call();
     expect(response.status).toBe(200);
-    expect(sweep.calls).toBe(1);
+    // Guest payments and the counter's QRIS.
+    expect(sweep.calls).toBe(2);
   });
 
   it("is paused by the payments-background-jobs flag, and says so", async () => {

@@ -5,7 +5,7 @@ import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
-import { refuseWhilePayingOnline } from "./online-payment";
+import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { getOrder, setOrderStatus } from "./orders";
 import { printKitchenTickets } from "./printing";
 import { recountClosedShift } from "./shifts";
@@ -208,7 +208,7 @@ async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcT
   }
 }
 
-async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+export async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
   if (target.kind === "order") {
     const order = await ctx.db
       .selectFrom("orders")
@@ -239,6 +239,7 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
   if (session.status !== "open" && session.status !== "bill_requested") {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
+  await refuseWhileCounterQrisOpen(ctx, "table_session_id", session.id);
   return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
 }
 
@@ -249,7 +250,7 @@ async function paidAmount(ctx: CounterContext, column: "order_id" | "table_sessi
 }
 
 /** Fully paid: the order (or every order on the bill) becomes paid, completes if everything was served, and may go to the POS. */
-async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+export async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
   const orders = await ctx.db
     .selectFrom("orders")
     .select(["id", "status"])
@@ -289,7 +290,7 @@ export async function allServed(ctx: CounterContext, orderId: string): Promise<b
   return !pending;
 }
 
-async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
+export async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
   const payment = await ctx.db
     .selectFrom("payments")
     .select(["id", "amount", "amount_tendered", "change_amount", "reference_no", "edc_terminal_id"])

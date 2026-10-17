@@ -7,6 +7,7 @@ import { dishPrice, isDishAvailable, isSoldOut, loadCatalog, optionPrice } from 
 import { COUNTER_CHANNELS } from "./orders";
 import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
+import { counterQrisAvailability } from "./qris";
 import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
@@ -35,9 +36,10 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
   );
-  const [paymentMethods, edcTerminals, printers, tables, shift] = await Promise.all([
+  const [paymentMethods, edcTerminals, qris, printers, tables, shift] = await Promise.all([
     listCounterPaymentMethods(ctx),
     listEdcTerminals(db, device.merchantId, device.storeId, { activeOnly: true }),
+    counterQrisAvailability(db, device),
     listPrinters(ctx),
     listTables(ctx),
     currentShift(ctx),
@@ -102,6 +104,8 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     paymentMethods,
     // The machines the cashier picks from for a card payment (ADR-055).
     edcTerminals: edcTerminals.map((t) => ({ id: t.id, bank: t.bank, name: t.name })),
+    // Whether the counter can show a QRIS through the merchant's gateway (#154); never any key.
+    counterQris: { available: qris !== null },
     printers,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };

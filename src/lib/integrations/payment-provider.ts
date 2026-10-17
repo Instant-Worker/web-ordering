@@ -62,10 +62,33 @@ export interface ProviderPaymentStatus {
   fraudStatus: string | null;
 }
 
+/** A QR the cashier shows on the counter for the guest to scan (QRIS), for one exact amount. */
+export interface QrisChargeRequest {
+  /** Our payment id, sent as the gateway's order id. */
+  providerPaymentId: string;
+  amountRupiah: number;
+  currency: "IDR";
+  expiryMinutes: number;
+}
+
+export interface QrisCharge {
+  providerPaymentId: string;
+  /** The QRIS payload to draw as a QR code. Not a secret: anyone who scans it pays this payment. */
+  qrString: string;
+}
+
 export interface PaymentProvider {
   readonly provider: string;
   createCheckout(input: PaymentRequest): Promise<CheckoutSession>;
   getStatus(providerPaymentId: string): Promise<ProviderPaymentStatus>;
+  /**
+   * Optional capability: a QRIS charge whose QR the counter shows (#154). A gateway without it
+   * cannot take QRIS at the counter. The charge is paid only when getStatus or a verified
+   * notification says so, never from this answer.
+   */
+  createQrisCharge?(input: QrisChargeRequest): Promise<QrisCharge>;
+  /** Optional capability: ends an unpaid charge. Answers the status after the attempt. */
+  cancel?(providerPaymentId: string): Promise<ProviderPaymentStatus>;
 }
 
 /** A gateway call that failed. `retryable` says whether trying again can help. */

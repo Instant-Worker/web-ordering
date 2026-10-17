@@ -6,6 +6,8 @@ import {
   type PaymentRequest,
   type ProviderPaymentState,
   type ProviderPaymentStatus,
+  type QrisCharge,
+  type QrisChargeRequest,
 } from "@/lib/integrations/payment-provider";
 import { MIDTRANS_HOSTS, type MidtransEnvironment } from "./config";
 import { methodFromMidtrans, snapPaymentCode } from "./methods";
@@ -25,6 +27,13 @@ import type { MidtransHttpResponse, MidtransTransport } from "./transport";
  * - both use HTTP Basic auth with the server key as user name and an empty password;
  * - an `Idempotency-Key` header makes Midtrans answer a repeated request once (docs: API headers).
  *   The order id is unique on its own, so this only helps when Midtrans honours it for Snap.
+ * Counter QRIS (#154), Core API, same assumptions to confirm (QRIS must be activated on the account):
+ * - POST {api}/v2/charge with `payment_type` "qris", `transaction_details`, `qris.acquirer` and
+ *   `custom_expiry` answers HTTP 200 with `status_code` "201", `transaction_status` "pending" and the
+ *   QR payload in `qr_string`; errors come back as HTTP 200 too, with a 4xx/5xx `status_code` in the
+ *   body ("406" for an order id already used);
+ * - POST {api}/v2/{order_id}/cancel answers the transaction with `transaction_status` "cancel";
+ *   "412" means it can no longer be cancelled (it settled or expired), "404" that it is unknown.
  */
 
 export interface MidtransCredentials {
@@ -158,6 +167,53 @@ export class MidtransPaymentProvider implements PaymentProvider {
       },
       "status",
     );
+    return this.readStatus(providerPaymentId, response);
+  }
+
+  async createQrisCharge(input: QrisChargeRequest): Promise<QrisCharge> {
+    assertRupiah(input.amountRupiah);
+    if (input.currency !== "IDR") throw new PaymentProviderError("Midtrans QRIS is charged in IDR only", false);
+    if (!Number.isInteger(input.expiryMinutes) || input.expiryMinutes <= 0) throw new PaymentProviderError("expiry must be whole minutes", false);
+    const response = await this.call(
+      {
+        method: "POST",
+        url: `${MIDTRANS_HOSTS[this.credentials.environment].api}/v2/charge`,
+        headers: this.headers(input.providerPaymentId),
+        body: JSON.stringify({
+          payment_type: "qris",
+          transaction_details: { order_id: input.providerPaymentId, gross_amount: toMidtransGrossAmount(input.amountRupiah) },
+          qris: { acquirer: "gopay" },
+          custom_expiry: { expiry_duration: input.expiryMinutes, unit: "minute" },
+        }),
+      },
+      "QRIS charge",
+    );
+    const json = (response.body ?? {}) as Record<string, unknown>;
+    const statusCode = text(json.status_code);
+    if (response.status !== 200 && response.status !== 201) throw failure(response, "QRIS charge");
+    if (statusCode && !/^2\d\d$/.test(statusCode)) throw failure({ status: Number(statusCode) || 502, body: json }, "QRIS charge");
+    if (text(json.order_id) !== input.providerPaymentId) throw new PaymentProviderError("Midtrans QRIS charge answered for another order", false);
+    const qrString = text(json.qr_string);
+    if (!qrString) throw new PaymentProviderError("Midtrans QRIS charge answered without a QR", true);
+    return { providerPaymentId: input.providerPaymentId, qrString };
+  }
+
+  async cancel(providerPaymentId: string): Promise<ProviderPaymentStatus> {
+    const response = await this.call(
+      {
+        method: "POST",
+        url: `${MIDTRANS_HOSTS[this.credentials.environment].api}/v2/${encodeURIComponent(providerPaymentId)}/cancel`,
+        headers: this.headers(),
+      },
+      "cancel",
+    );
+    const statusCode = text(((response.body ?? {}) as Record<string, unknown>).status_code);
+    // Too late to cancel (it settled or expired meanwhile): the status says which.
+    if (statusCode === "412") return this.getStatus(providerPaymentId);
+    return this.readStatus(providerPaymentId, response);
+  }
+
+  private readStatus(providerPaymentId: string, response: MidtransHttpResponse): ProviderPaymentStatus {
     const json = (response.body ?? {}) as Record<string, unknown>;
     const statusCode = text(json.status_code);
     const empty = { providerPaymentId, transactionId: null, grossAmountRupiah: null, methodCode: null, paymentType: null, rawStatus: null, fraudStatus: null };
