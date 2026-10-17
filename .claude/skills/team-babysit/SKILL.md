@@ -20,7 +20,7 @@ Look at the whole PR on its current head, then work in this order:
 1. **Merge conflict.** Merge `main` into the branch and resolve it. Regenerate `package-lock.json` or `src/server/db/types.ts` with their tools, never by hand.
 2. **CI red.** Read the failing job's log (`CI Report`, `PR hygiene`). Reproduce it locally, fix the root cause, run the same check green, then push. "Flake" is not a cause. Never skip or disable a test.
 3. **The latest Hermes review, and Codex's.** Always the newest one, not an earlier one. For every finding: fix it and reply with the commit, or reply with why not, citing the principle or rule. Blocking and should-fix findings are fixed in this PR; notes get a one-line answer. Resolve the threads you addressed.
-4. **Loop** until the latest Hermes review is APPROVED with no open blocking finding. Each push asks Hermes to review again.
+4. **Ask for the re-review.** Once the fix is pushed and every finding of the latest review has a reply, remove `review:changes-requested` and add `review:re-requested` (git.md P6). Loop until the latest Hermes review is APPROVED with no open blocking finding.
 5. **Ready.** A PR is opened ready (ADR-060); if an older one is still a draft, mark it ready.
 6. **Escalate** instead of guessing only when a finding needs the owner's judgement (a product call); risky paths need no separate owner approval (ADR-060).
 7. **Merge** only when P6 holds on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, latest Hermes review APPROVED (`review:approved`), no conflict. With auto-merge on, GitHub merges by itself; otherwise merge it yourself. After the merge, check the `Deploy production` job, tick the manual steps you own, and ask the owner for the rest.

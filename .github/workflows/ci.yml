@@ -325,7 +325,9 @@ jobs:
               checked=$((checked + 1))
               labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
               echo "  ${commit:0:8} to pull request #${pr}: labels ${labels//$'\n'/, }"
-              if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested' \
+              # `review:re-requested` (ADR-060) means the author answered the findings and Hermes has
+              # not looked again yet, so it blocks exactly like the verdict it replaced.
+              if printf '%s\n' "${labels}" | grep -qxE 'review:(changes-requested|re-requested)' \
                 && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
                 blocked="${blocked} #${pr}"
               fi
