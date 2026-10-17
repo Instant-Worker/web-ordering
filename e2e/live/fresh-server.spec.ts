@@ -65,9 +65,9 @@ test("Studio: a new Owner signs up and sets up a store for orders paid at the co
   await owner.getByLabel("Email").fill(OWNER.email);
   await owner.getByLabel("Password").fill(OWNER.password);
   await owner.getByRole("button", { name: "Daftar" }).click();
-  await expect(owner).toHaveURL(/\/admin\/m\/[a-z0-9-]+\/setup$/);
+  await expect(owner).toHaveURL(/\/admin\/mulai\/[a-z0-9-]+$/);
   slug = new URL(owner.url()).pathname.split("/")[3];
-  await expect(owner.getByRole("heading", { level: 1, name: `Siapkan ${OWNER.business}` })).toBeVisible();
+  await expect(owner.getByRole("heading", { level: 1, name: "Ceritakan usaha Anda" })).toBeVisible();
 
   // One dish in one category.
   await owner.goto(studio("/menu"));

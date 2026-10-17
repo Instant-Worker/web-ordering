@@ -128,6 +128,8 @@ export type EventCatalog = {
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
+  /** "Ceritakan usaha" was answered (#159). Only the chosen options, never the store name. */
+  "studio.onboarding_profile_saved": { merchant_id: string; business_type: string; store_band: string; guest_channels: string };
   /** A CRM report was downloaded as CSV. How many rows and whether contact was unmasked; never the rows. */
   "crm.report_exported": StaffActionProps & { report: "members" | "points"; rows: number; full_contact: boolean };
   "studio.invite_accepted": { new_account: boolean };
