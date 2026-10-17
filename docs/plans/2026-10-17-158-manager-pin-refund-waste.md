@@ -49,14 +49,14 @@ Four stacked PRs, each under about 1,000 lines. Migration `0047` and ADR-057 are
 
 1. **Schema, PIN and approvals** (PR 3a). Migration `0047_manager_pin_refund_waste.sql`:
    - `memberships`: `pin_set_at`, `pin_failed_count`, `pin_locked_until`.
-   - `manager_approvals`: id, merchant, store, device, action (`void`, `cancel`, `discount`, `refund`), order, the item ids and quantities or the amount/percent it covers, reason, cashier, approver, `created_at`, `expires_at`, `used_at`.
+   - `manager_approvals`: id, merchant, store, device, action (`void`, `cancel`, `discount`; a refund is approved as the void or cancel behind it), order, the item ids and quantities or the amount/percent it covers, reason, cashier, approver, `created_at`, `expires_at`, `used_at`.
    - `manager_pin_attempts`: device, manager, outcome, at.
    - `order_item_voids`: one row per void event: order, item, qty, reason, `wasted`, approval, by, at.
    - `ingredient_movements.void_id`, and the index swap: the old `void_once` becomes "per void event and ingredient" (plus the old one restricted to rows without a void id). The check now allows `waste` rows with an order item and a void id.
-   - `refunds.shift_id`, `refunds.method_type`.
-   - `merchant_settings.discount_pin_over_percent` (default 20; null means "tidak pernah", 0 means "selalu") with a `store_settings` override coalesced in code.
+   - `refunds.shift_id`, `refunds.approval_id`, `order_discounts.approval_id` (the refund's method is already on its payment).
+   - `merchant_settings.discount_pin_over_percent` (default 20; 100 means "tidak pernah", 0 means "selalu") with a `store_settings` override coalesced in code.
 
-   Server: `src/server/staff/pin.ts`, with `setOwnPin` (Studio, the signed-in staff member) and `clearPin` (owner). `src/server/counter/approvals.ts`:
+   Server: `src/server/staff/pin.ts`, with `setOwnPin` (Studio, the signed-in staff member), and `clearMemberPin` in `staff.ts` (owner). `src/server/counter/approvals.ts`:
    - `POST counter/v1/approvals` verifies a manager's PIN for one stated action and returns a single-use approval valid for 5 minutes, bound to device, cashier, order and payload.
    - 5 wrong PINs lock that manager's PIN for 15 minutes; the device is rate-limited.
    - Every attempt is recorded.

@@ -35,6 +35,8 @@ export interface StaffMember {
   /** Null when the member works in every store. */
   storeIds: string[] | null;
   lastActiveAt: Date | null;
+  /** They set an approval PIN for Counter (#158). */
+  pinSet: boolean;
 }
 
 export interface StaffInvite {
@@ -94,6 +96,7 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
         "r.name as roleName",
         "ms.status",
         "seen.last_seen_at",
+        sql<boolean>`ms.pin_hash IS NOT NULL`.as("pin_set"),
       ])
       .where("ms.merchant_id", "=", merchantId)
       // Platform admins' support access is not staff (ADR-033).
@@ -118,6 +121,7 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
       status: m.status as StaffMember["status"],
       storeIds: own.length ? own.sort() : null,
       lastActiveAt: m.last_seen_at ? new Date(m.last_seen_at as string | Date) : null,
+      pinSet: m.pin_set,
     };
   });
 }
@@ -596,6 +600,24 @@ async function lockMember(trx: Transaction<DB>, actor: Actor, r: Reach, membersh
   if (r.stores && (!stores || [...stores].some((id) => !r.stores!.has(id))))
     throw new StaffError("Staf ini bekerja di toko yang tidak Anda pegang.");
   return { ...member, storeIds: stores ? [...stores].sort() : null };
+}
+
+/**
+ * Clears another staff member's approval PIN, for when they forgot it or left a shift (#158). Needs
+ * the same reach as changing their role: every permission they hold and every store they work at.
+ * They set a new one themselves in Studio.
+ */
+export async function clearMemberPin(db: Kysely<DB>, actor: Actor, membershipId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const r = await reach(trx, actor);
+    const member = await lockMember(trx, actor, r, membershipId);
+    await trx
+      .updateTable("memberships")
+      .set({ pin_hash: null, pin_set_at: null, pin_failed_count: 0, pin_locked_until: null })
+      .where("id", "=", member.id)
+      .execute();
+    await audit(trx, actor, "memberships.pin", member.id, { set: true }, { set: false });
+  });
 }
 
 export async function updateMember(
