@@ -13,6 +13,9 @@ vi.mock("server-only", () => ({}));
 const { MenuError, addDishesToCategory, addGroupWithOptions, createCategory, createDish, getDishDetail } = await import("@/server/menu/service");
 const { listDishPhotos } = await import("@/server/menu/photos");
 const { processDishPhoto } = await import("@/server/menu/photo");
+const { loadPosMenu } = await import("@/server/pos/menu-jobs");
+const { loadPosMappings } = await import("@/server/pos/jobs");
+const { flattenMenu } = await import("@/server/pos/flatten");
 const { copyGroupsToDish, hideDish, lastUsedCategoryId, listReusableGroups, newItemPosStatus, quickAddDish } = await import("@/server/menu/quick-add");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -246,6 +249,54 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     // A hidden dish's groups are not offered.
     await db.updateTable("dishes").set({ is_active: false }).where("id", "in", [tea, copied]).execute();
     expect((await listReusableGroups(db, actor.merchantId)).find((g) => g.name === "Manis Uji")).toBeUndefined();
+  });
+
+  it("gives a copied option the POS code of the option it was copied from, so the ESB menu push still flattens", async () => {
+    const category = await createCategory(db, actor, "ESB Uji");
+    const nasi = await createDish(db, actor, item("ESB Nasi", 20000), [category]);
+    const saus = await addGroupWithOptions(db, actor, nasi, {
+      name: "ESB Saus",
+      minSelect: 1,
+      maxSelect: 1,
+      options: [
+        { name: "ESB Sambal", priceDelta: 0 },
+        { name: "ESB Kecap", priceDelta: 0 },
+      ],
+    });
+    const store = await db.insertInto("stores").values({ merchant_id: actor.merchantId, code: "ESB1", name: "ESB Tebet" }).returning("id").executeTakeFirstOrThrow();
+    const pos = await db.insertInto("integrations").values({ merchant_id: actor.merchantId, provider_code: "esb", status: "active", store_id: store.id }).returning("id").executeTakeFirstOrThrow();
+    const theirPos = await db.insertInto("integrations").values({ merchant_id: other.merchantId, provider_code: "esb", status: "active", store_id: null }).returning("id").executeTakeFirstOrThrow();
+    const sourceOptions = (await getDishDetail(db, actor.merchantId, nasi))!.groups[0].options;
+    await db
+      .insertInto("external_mappings")
+      .values([
+        { integration_id: pos.id, entity_type: "store", entity_id: store.id, external_code: "TBT" },
+        { integration_id: pos.id, entity_type: "dish", entity_id: nasi, external_code: "NG01" },
+        ...sourceOptions.map((o, i) => ({ integration_id: pos.id, entity_type: "customization_option", entity_id: o.id, external_code: `SAUS${i}`, send_as: "extra" })),
+        // Another merchant's integration holding a row for the same option id is never copied.
+        { integration_id: theirPos.id, entity_type: "customization_option", entity_id: sourceOptions[0].id, external_code: "THEIRS" },
+      ])
+      .execute();
+
+    const mie = await quickAddDish(db, null, actor, { name: "ESB Mie", basePrice: 22000, categoryIds: [category], newCategoryName: null, groupIds: [saus], photo: null, tidy: false });
+    await db.insertInto("external_mappings").values({ integration_id: pos.id, entity_type: "dish", entity_id: mie, external_code: "MG01" }).execute();
+    const copied = (await getDishDetail(db, actor.merchantId, mie))!.groups[0].options.map((o) => o.id);
+    const rows = await db.selectFrom("external_mappings").select(["integration_id", "external_code"]).where("entity_id", "in", copied).orderBy("external_code").execute();
+    expect(rows).toEqual([
+      { integration_id: pos.id, external_code: "SAUS0" },
+      { integration_id: pos.id, external_code: "SAUS1" },
+    ]);
+
+    const menu = (await loadPosMenu(db, actor.merchantId, store.id)).filter((dish) => [nasi, mie].includes(dish.id));
+    const flat = flattenMenu(menu, await loadPosMappings(db, pos.id));
+    expect(flat.items.map((i) => [i.code, i.groups.map((g) => g.options.map((o) => o.code))]).sort()).toEqual([
+      ["MG01", [["SAUS0", "SAUS1"]]],
+      ["NG01", [["SAUS0", "SAUS1"]]],
+    ]);
+
+    // Later tests start with no POS.
+    await db.updateTable("integrations").set({ status: "paused" }).where("id", "in", [pos.id, theirPos.id]).execute();
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", store.id).execute();
   });
 
   it("puts the dish in a new category typed in the same form", async () => {

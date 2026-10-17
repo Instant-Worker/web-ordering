@@ -128,6 +128,22 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
       if (prices.length > 0) {
         await trx.insertInto("option_price_overrides").values(prices.map((price) => ({ ...price, option_id: copy.id }))).execute();
       }
+      // Same option dish, same POS code: without it the next menu push stops at the copy (PosMappingError).
+      // Only this merchant's integrations, so a mapping is never copied across merchants.
+      const codes = await trx
+        .selectFrom("external_mappings as m")
+        .innerJoin("integrations as i", "i.id", "m.integration_id")
+        .select(["m.integration_id", "m.external_id", "m.external_code", "m.send_as", "m.extra"])
+        .where("i.merchant_id", "=", actor.merchantId)
+        .where("m.entity_type", "=", "customization_option")
+        .where("m.entity_id", "=", option.id)
+        .execute();
+      if (codes.length > 0) {
+        await trx
+          .insertInto("external_mappings")
+          .values(codes.map((code) => ({ ...code, entity_type: "customization_option", entity_id: copy.id })))
+          .execute();
+      }
     }
     await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source });
   }
