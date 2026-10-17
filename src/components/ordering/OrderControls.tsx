@@ -124,7 +124,7 @@ export function DishAddControl({
   menuItem: MenuItem;
   onCustomize: (menuItem: MenuItem) => void;
 }) {
-  const { cart, copy, quickAdd, quickRemove, orderingBlock } = useOrder();
+  const { cart, copy, quickAdd, quickRemove, orderingBlock, entry } = useOrder();
   if (!menuItem.available || orderingBlock) return null;
 
   const needsChoices = menuItem.modifierGroups.length > 0;
@@ -146,7 +146,12 @@ export function DishAddControl({
           <DecreaseIcon size={16} aria-hidden="true" />
         </button>
         <span className="dish-stepper__count" key={plainLine.quantity} aria-live="polite" aria-label={`${menuItem.name}, ${copy.quantity(plainLine.quantity)}`}>{plainLine.quantity}</span>
-        <button type="button" onClick={(event) => add(event.currentTarget)} aria-label={`${copy.increase}: ${menuItem.name}`}>
+        <button
+          type="button"
+          onClick={(event) => add(event.currentTarget)}
+          disabled={entry.maxQtyPerItem !== undefined && plainLine.quantity >= entry.maxQtyPerItem}
+          aria-label={`${copy.increase}: ${menuItem.name}`}
+        >
           <Plus size={16} aria-hidden="true" />
         </button>
       </span>

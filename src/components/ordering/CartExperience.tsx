@@ -105,6 +105,7 @@ export function CartExperience() {
                       <QuantityControl
                         compact
                         quantity={line.quantity}
+                        max={entry.maxQtyPerItem}
                         onDecrease={() => changeQuantity(line.id, line.quantity - 1)}
                         onIncrease={() => changeQuantity(line.id, line.quantity + 1)}
                       />

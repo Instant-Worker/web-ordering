@@ -615,13 +615,14 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
 }
 
 /** What checkout away from a table must ask for at this store: "Wajib isi nama" and "Wajib isi nomor HP" in Studio (name off by default since 0053). */
-export async function requiredContact(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean }> {
+export async function requiredContact(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null }> {
   const row = await db
     .selectFrom("effective_store_settings")
-    .select(["require_name", "require_phone"])
+    .select(["require_name", "require_phone", "max_qty_per_item"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
-  return { name: row?.require_name ?? false, phone: row?.require_phone ?? false };
+  // "Jumlah maksimal per dish" rides along: the page caps its buttons with the same number the server checks (#216).
+  return { name: row?.require_name ?? false, phone: row?.require_phone ?? false, maxQtyPerItem: row?.max_qty_per_item ?? null };
 }
 
 /** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
@@ -763,6 +764,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // Only a table QR knows which table is asking.
       tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
       ...(entry.mode ? { modeName: entry.mode.name } : {}),
+      ...(contact.maxQtyPerItem !== null ? { maxQtyPerItem: contact.maxQtyPerItem } : {}),
     },
     ordering,
     needsStoreChoice,

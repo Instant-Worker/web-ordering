@@ -69,6 +69,7 @@ export type GuestOrderErrorCode =
   | "unavailable"
   | "invalid_choice"
   | "below_minimum"
+  | "qty_limit"
   | "price_changed"
   | "slot_unavailable"
   | "voucher_unavailable"
@@ -93,6 +94,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   unavailable: 409,
   invalid_choice: 422,
   below_minimum: 422,
+  qty_limit: 422,
   price_changed: 409,
   slot_unavailable: 409,
   voucher_unavailable: 409,
@@ -669,6 +671,18 @@ async function prepareGuestOrder(
   const onBill = timing === "open_bill" && entry.table !== null;
 
   const catalog = await loadCatalog(db, merchantId, storeId);
+  // The store's "Jumlah maksimal per dish" (#216), per line as Counter applies it. Checked on every
+  // quote, save and repricing before a new payment, since the page's own cap is only a convenience.
+  for (const item of cart.items) {
+    if (item.qty > runtime.maxQtyPerItem) {
+      const name = catalog.dishes.get(item.dishId)?.name ?? "menu ini";
+      throw new GuestOrderError("qty_limit", `Maksimal ${runtime.maxQtyPerItem} ${name} per pesanan.`, {
+        dishId: item.dishId,
+        qty: item.qty,
+        maxQty: runtime.maxQtyPerItem,
+      });
+    }
+  }
   let lines: OrderLine[];
   try {
     lines = buildOrderLines(catalog, cart.channel, withLineIds(cart.items), {
