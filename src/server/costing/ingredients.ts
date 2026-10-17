@@ -160,6 +160,10 @@ function checkInput(input: IngredientInput) {
   const name = input.name.trim();
   if (!name) throw new MenuError("Isi nama bahan.");
   if (name.length > 80) throw new MenuError("Nama bahan paling panjang 80 huruf.");
+  // The same rule as a store's own purchase price (checkPurchasePrice): a merchant price of 0 would
+  // make every dish using this ingredient free at every branch that has no price of its own, and
+  // priceJumps cannot flag the jump because it returns false when the current price is 0.
+  if (!Number.isSafeInteger(input.packCost) || input.packCost <= 0) throw new MenuError("Harga beli harus lebih dari 0.");
   if (input.packQtyMilli <= 0) throw new MenuError("Isi jumlah per kemasan lebih dari 0.");
   return { ...input, name };
 }
