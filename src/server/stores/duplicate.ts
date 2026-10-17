@@ -1089,40 +1089,64 @@ export async function copyStoreConfig(
     if (request.fingerprint !== fingerprint(planned)) {
       throw new StoreCopyError("Data toko berubah sejak pratinjau. Lihat perubahan lagi sebelum menyalin.");
     }
-    const problem = planned.find((p) => p.problem)?.problem;
-    if (problem) throw new StoreCopyError(problem);
-    const changed = planned.filter((p) => p.changed);
-    for (const p of changed) {
-      try {
-        await p.write(trx);
-      } catch (error) {
-        throw copyFailure(error, p.group);
-      }
-      // One row per row of the target that the copy added, changed or removed, as the editors write them.
-      for (const change of p.audits) {
-        await trx
-          .insertInto("settings_audit_log")
-          .values({
-            merchant_id: actor.merchantId,
-            store_id: ctx.target.id,
-            table_name: change.table,
-            record_id: change.key,
-            changed_by: actor.membershipId,
-            changed_via: "web_admin",
-            old_value: change.before === null ? null : JSON.stringify(change.before),
-            new_value: JSON.stringify({ copiedFrom: ctx.source.id, value: change.after }),
-          })
-          .execute();
-      }
-    }
-    // A copied channel or method list must still leave every paid-first channel an online method.
-    if (changed.some((p) => p.group === "channels" || p.group === "payments")) {
-      try {
-        await checkStoreMethodsCoverage(trx, actor.merchantId, ctx.target);
-      } catch (error) {
-        throw copyFailure(error);
-      }
-    }
-    return { changed: changed.map((p) => p.group) };
+    return { changed: await applyPlanned(trx, ctx, planned) };
   });
+}
+
+/**
+ * For a store being made in `trx` (ADR-059, "Salin dari cabang X"): every group this staff member may
+ * copy, from `sourceStoreId`, without a preview: the new store has nothing of its own to lose.
+ */
+export async function copyIntoNewStore(
+  trx: Transaction<DB>,
+  actor: Actor,
+  can: Can,
+  sourceStoreId: string,
+  targetStoreId: string,
+  now: Date = new Date(),
+): Promise<CopyGroup[]> {
+  const groups = COPY_GROUPS.filter((group) => !copyGroupBlocked(group, can));
+  if (!groups.length) return [];
+  const ctx = await prepare(trx, actor, can, { sourceStoreId, targetStoreId, groups }, now, true);
+  return applyPlanned(trx, ctx, await planAll(trx, ctx, groups));
+}
+
+/** Writes the changed groups with one audit row per changed row, then checks payment coverage. */
+async function applyPlanned(trx: Transaction<DB>, ctx: Context, planned: readonly Planned[]): Promise<CopyGroup[]> {
+  const { actor } = ctx;
+  const problem = planned.find((p) => p.problem)?.problem;
+  if (problem) throw new StoreCopyError(problem);
+  const changed = planned.filter((p) => p.changed);
+  for (const p of changed) {
+    try {
+      await p.write(trx);
+    } catch (error) {
+      throw copyFailure(error, p.group);
+    }
+    // One row per row of the target that the copy added, changed or removed, as the editors write them.
+    for (const change of p.audits) {
+      await trx
+        .insertInto("settings_audit_log")
+        .values({
+          merchant_id: actor.merchantId,
+          store_id: ctx.target.id,
+          table_name: change.table,
+          record_id: change.key,
+          changed_by: actor.membershipId,
+          changed_via: "web_admin",
+          old_value: change.before === null ? null : JSON.stringify(change.before),
+          new_value: JSON.stringify({ copiedFrom: ctx.source.id, value: change.after }),
+        })
+        .execute();
+    }
+  }
+  // A copied channel or method list must still leave every paid-first channel an online method.
+  if (changed.some((p) => p.group === "channels" || p.group === "payments")) {
+    try {
+      await checkStoreMethodsCoverage(trx, actor.merchantId, ctx.target);
+    } catch (error) {
+      throw copyFailure(error);
+    }
+  }
+  return changed.map((p) => p.group);
 }

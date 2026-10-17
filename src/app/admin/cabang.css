@@ -1,0 +1,181 @@
+/* Stores: list and new store (#160, design cb-1, cb-2). Studio tokens only. */
+
+/* ------------------------------------------------------------ store list */
+
+.cabang-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cabang-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.cabang-card-name {
+  margin: 8px 0 4px;
+  font-size: 1.08rem;
+}
+
+.cabang-warning {
+  display: flex;
+  gap: 6px;
+  align-items: start;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  color: var(--studio-warning);
+  background: var(--studio-warning-soft);
+  border-radius: var(--studio-radius-sm);
+  font-size: 0.9rem;
+}
+
+.cabang-search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 16px;
+  padding: 0 0 0 12px;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border-strong);
+  border-radius: var(--studio-radius-sm);
+}
+
+.cabang-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+
+.cabang-search:focus-within {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: 1px;
+}
+
+.cabang-search input:focus {
+  outline: none;
+}
+
+.cabang-table-wrap {
+  overflow-x: auto;
+  margin: 0 0 20px;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius);
+}
+
+.cabang-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cabang-table th,
+.cabang-table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--studio-border);
+}
+
+.cabang-table thead th {
+  color: var(--studio-muted);
+  font-size: 0.85rem;
+}
+
+.cabang-table tbody th a {
+  font-weight: 700;
+}
+
+.cabang-table small {
+  display: block;
+  color: var(--studio-muted);
+  font-weight: 400;
+}
+
+.cabang-table .cabang-warning {
+  display: block;
+  margin-top: 6px;
+}
+
+.cabang-note {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------ new store */
+
+.cabang-new {
+  max-width: 560px;
+}
+
+.cabang-new-form {
+  display: grid;
+  gap: 18px;
+}
+
+.cabang-field {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.cabang-field input,
+.cabang-field select {
+  min-height: 48px;
+}
+
+.cabang-field small {
+  font-weight: 400;
+}
+
+.cabang-count {
+  max-width: 120px;
+}
+
+.cabang-new-form fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cabang-new-form legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.cabang-ways {
+  padding: 4px 14px !important;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border) !important;
+  border-radius: var(--studio-radius);
+}
+
+.cabang-ways legend {
+  float: left;
+  width: 100%;
+  margin: 10px 0 4px;
+}
+
+.cabang-ways .studio-switch-row {
+  min-height: 48px;
+}
+
+.cabang-source {
+  margin-left: 32px;
+}
+
+.cabang-submit .admin-button {
+  width: 100%;
+  min-height: 52px;
+}

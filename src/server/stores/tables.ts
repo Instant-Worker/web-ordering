@@ -68,36 +68,46 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
 
 /** Adds `count` numbered tables to a store, each with its own QR token. */
 export async function addTables(db: Kysely<DB>, actor: Actor, storeId: string, count: number): Promise<void> {
+  checkTableCount(count);
+  await db.transaction().execute(async (trx) => {
+    await lockStoreOr(trx, actor, storeId);
+    await insertTables(trx, actor, storeId, count);
+  });
+}
+
+function checkTableCount(count: number) {
   if (!Number.isInteger(count) || count < 1 || count > TABLES_PER_ADD_MAX) {
     throw new StoreError(`Jumlah meja 1 sampai ${TABLES_PER_ADD_MAX}.`);
   }
-  await db.transaction().execute(async (trx) => {
-    await lockStoreOr(trx, actor, storeId);
-    const existing = await trx.selectFrom("dining_tables").select("code").where("store_id", "=", storeId).execute();
-    if (existing.length + count > TABLES_PER_STORE_MAX) {
-      throw new StoreError(`Satu toko paling banyak ${TABLES_PER_STORE_MAX} meja.`);
-    }
-    const codes = nextTableCodes(
-      existing.map((t) => t.code),
-      count,
-    );
-    await trx
-      .insertInto("dining_tables")
-      .values(codes.map((code) => ({ store_id: storeId, code, qr_token: newQrToken() })))
-      .execute();
-    await trx
-      .insertInto("settings_audit_log")
-      .values({
-        merchant_id: actor.merchantId,
-        store_id: storeId,
-        table_name: "dining_tables",
-        record_id: codes.join(","),
-        changed_by: actor.membershipId,
-        changed_via: "web_admin",
-        new_value: JSON.stringify({ added: codes }),
-      })
-      .execute();
-  });
+}
+
+/** The tables and their audit row, in a transaction that already holds the store's lock. */
+export async function insertTables(trx: Transaction<DB>, actor: Actor, storeId: string, count: number): Promise<void> {
+  checkTableCount(count);
+  const existing = await trx.selectFrom("dining_tables").select("code").where("store_id", "=", storeId).execute();
+  if (existing.length + count > TABLES_PER_STORE_MAX) {
+    throw new StoreError(`Satu toko paling banyak ${TABLES_PER_STORE_MAX} meja.`);
+  }
+  const codes = nextTableCodes(
+    existing.map((t) => t.code),
+    count,
+  );
+  await trx
+    .insertInto("dining_tables")
+    .values(codes.map((code) => ({ store_id: storeId, code, qr_token: newQrToken() })))
+    .execute();
+  await trx
+    .insertInto("settings_audit_log")
+    .values({
+      merchant_id: actor.merchantId,
+      store_id: storeId,
+      table_name: "dining_tables",
+      record_id: codes.join(","),
+      changed_by: actor.membershipId,
+      changed_via: "web_admin",
+      new_value: JSON.stringify({ added: codes }),
+    })
+    .execute();
 }
 
 /** Replaces a table's QR token, so a copied or stolen QR stops working. */

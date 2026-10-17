@@ -137,7 +137,7 @@ export function parseStoreInput(raw: {
   return { code, name, address: address || null, phone: phone || null, timezone, isActive: raw.isActive };
 }
 
-function friendlyStoreError(error: unknown): never {
+export function friendlyStoreError(error: unknown): never {
   const pg = error as { code?: string; constraint?: string };
   if (pg.code === "23505" && pg.constraint === "stores_merchant_id_code_key") {
     throw new StoreConfigError("Kode toko sudah dipakai toko lain.");
@@ -151,33 +151,40 @@ export async function createStore(db: Kysely<DB>, actor: Actor, input: StoreInpu
     throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa menambah toko.");
   }
   try {
-    return await db.transaction().execute(async (trx) => {
-      const store = await trx
-        .insertInto("stores")
-        .values({
-          merchant_id: actor.merchantId,
-          code: input.code,
-          name: input.name,
-          address: input.address,
-          phone: input.phone,
-          timezone: input.timezone,
-          is_active: input.isActive,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await trx
-        .insertInto("store_channels")
-        .values([
-          { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-          { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
-        ])
-        .execute();
-      await audit(trx, actor, "stores", store.id, undefined, input);
-      return store.id;
-    });
+    return await db.transaction().execute((trx) => insertStore(trx, actor, input));
   } catch (error) {
     friendlyStoreError(error);
   }
+}
+
+/**
+ * The store row, its two channels and the audit row, inside the caller's transaction (the one-screen
+ * new store adds tables and a copy in the same one, ADR-059). The caller checks the actor may add stores.
+ */
+export async function insertStore(trx: Transaction<DB>, actor: Actor, input: StoreInput, creationKey: string | null = null): Promise<string> {
+  const store = await trx
+    .insertInto("stores")
+    .values({
+      merchant_id: actor.merchantId,
+      code: input.code,
+      name: input.name,
+      address: input.address,
+      phone: input.phone,
+      timezone: input.timezone,
+      is_active: input.isActive,
+      creation_key: creationKey,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await trx
+    .insertInto("store_channels")
+    .values([
+      { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
+      { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
+    ])
+    .execute();
+  await audit(trx, actor, "stores", store.id, undefined, input);
+  return store.id;
 }
 
 export async function updateStore(db: Kysely<DB>, actor: Actor, storeId: string, input: StoreInput): Promise<void> {

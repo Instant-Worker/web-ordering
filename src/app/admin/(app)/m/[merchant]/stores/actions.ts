@@ -11,12 +11,12 @@ import { isUuid } from "@/server/menu/validation";
 import { MenuPushError, enqueueMenuPush } from "@/server/pos/menu-jobs";
 import { FIELD_BY_KEY, STORE_FIELDS, SETTING_FIELDS, parseSetting, type SettingKey, type SettingValue } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
+import { createBranch, parseBranchInput } from "@/server/stores/create-branch";
 import { StoreCopyError, copyStoreConfig, parseCopyGroups, previewStoreCopy, type Can, type CopyPreview, type CopyRequest } from "@/server/stores/duplicate";
 import {
   OWN_CHANNELS,
   StoreConfigError,
   addStoreClosure,
-  createStore,
   parseStoreInput,
   removeStoreClosure,
   saveMerchantSettings,
@@ -112,10 +112,21 @@ function readStore(formData: FormData) {
 
 // ---------------------------------------------------------------- stores
 
-export async function createStoreAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("store_created", slug, "store.write", async (actor) => {
-    const id = await createStore(getDb(), actor, { ...readStore(formData), isActive: true });
-    return `/admin/m/${slug}/stores/${id}`;
+/** "Cabang baru" in one screen (ADR-059): opens the new store's page. */
+export async function createBranchAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_created", slug, "store.write", async (actor, can) => {
+    const { access } = await requireMerchant(slug);
+    const input = parseBranchInput({
+      name: field(formData, "name"),
+      address: field(formData, "address"),
+      source: field(formData, "source"),
+      tables: field(formData, "tables"),
+      creationKey: field(formData, "creationKey"),
+      dineIn: formData.get("dineIn") === "on",
+      takeaway: formData.get("takeaway") === "on",
+    });
+    const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
+    return `/admin/m/${slug}/stores/${storeId}`;
   });
 }
 
