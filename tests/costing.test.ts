@@ -267,8 +267,9 @@ describe.skipIf(!testDatabaseUrl)("ingredient deduction and food cost against Po
     // Tebet: latte 8.280 + shot 4.500. Kemang: 2 lattes 16.560. Croissants have no recipe.
     expect(summary.total).toEqual({ foodCost: 29_340, costedItems: 2, uncostedItems: 2 });
     expect(summary.stores).toEqual([
-      { storeId: kemang, name: "Nostro Cafe Kemang", foodCost: 16_560, costedItems: 1, uncostedItems: 1 },
-      { storeId: TEBET, name: "Nostro Cafe Tebet", foodCost: 12_780, costedItems: 1, uncostedItems: 1 },
+      // Item sales and the costed part of them, for the recipe coverage of profit and loss (#151).
+      { storeId: kemang, name: "Nostro Cafe Kemang", foodCost: 16_560, costedItems: 1, uncostedItems: 1, amount: 85_000, costedAmount: 60_000 },
+      { storeId: TEBET, name: "Nostro Cafe Tebet", foodCost: 12_780, costedItems: 1, uncostedItems: 1, amount: 63_000, costedAmount: 38_000 },
     ]);
     expect(summary.dishes).toEqual([
       { dishId: latte, name: "Cafe Latte", qty: 3, amount: 98_000, foodCost: 29_340, uncostedQty: 0 },
