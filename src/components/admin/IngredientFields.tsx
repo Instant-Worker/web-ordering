@@ -27,7 +27,7 @@ export function IngredientFields({
           </option>
         ))}
       </select>
-      <label htmlFor={`${idPrefix}-cost`}>Harga beli (Rp)</label>
+      <label htmlFor={`${idPrefix}-cost`}>Harga beli merchant (Rp)</label>
       <input
         id={`${idPrefix}-cost`}
         name="packCost"
@@ -53,7 +53,7 @@ export function IngredientFields({
         <span aria-hidden="true">{unit}</span>
       </span>
       <p id={`${idPrefix}-cost-hint`} className="admin-muted admin-span">
-        Tulis seperti di nota belanja, misalnya Rp250.000 untuk 1.000 g. Harga ini dipakai untuk food cost.
+        Tulis seperti di nota belanja, misalnya Rp250.000 untuk 1.000 g. Harga merchant dipakai untuk food cost di cabang yang belum punya harga beli sendiri.
       </p>
       <label htmlFor={`${idPrefix}-low`}>Tandai menipis saat sisa</label>
       <span className="studio-unit-input">

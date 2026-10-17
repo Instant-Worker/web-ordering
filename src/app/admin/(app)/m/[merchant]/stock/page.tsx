@@ -54,7 +54,7 @@ export default async function StockPage({
           Anda mencatat barang datang, barang keluar, dan hasil hitung rak.
         </p>
       </header>
-      <StockTabs slug={slug} current="dishes" store={store?.id} />
+      <StockTabs slug={slug} current="dishes" store={store} storeMissing={Boolean(query.store) && store?.id !== query.store} />
     </>
   );
   if (!store) {

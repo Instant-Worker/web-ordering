@@ -6212,3 +6212,60 @@ fieldset.studio-dish-tags {
   gap: 6px;
   min-width: 0;
 }
+
+.studio-price-preview:empty {
+  display: none;
+}
+
+.studio-price-preview {
+  margin: 0;
+  color: var(--studio-muted);
+}
+
+.studio-price-preview[data-tone="warning"] {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
+.studio-price-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.studio-price-confirm input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.studio-stock-kinds {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+}
+
+.studio-store-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 30%, var(--studio-border));
+  border-radius: 8px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-size: 0.875rem;
+}
+
+.studio-branch-price {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.studio-branch-price h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+}

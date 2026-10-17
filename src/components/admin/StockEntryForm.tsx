@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { costOf, formatQuantity, parseQuantity, priceJumps, type IngredientUnit } from "@/lib/costing/quantity";
+import { formatIdr } from "@/lib/ordering/cart";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -26,6 +28,7 @@ export function StockEntryForm({
   itemName,
   onHand,
   unit,
+  price,
   reasons,
 }: {
   action: Action;
@@ -37,13 +40,37 @@ export function StockEntryForm({
   /** What the system expects on the shelf, as staff read it ("1.250 g"). */
   onHand: number | string;
   /** An ingredient's unit: quantities may then have decimals, and a delivery can carry its cost. */
-  unit?: string;
+  unit?: IngredientUnit;
+  /** The ingredient's purchase price in use at this store, to compare a delivery's price with. */
+  price?: { packCost: number; packQtyMilli: number };
   reasons: Record<string, string>;
 }) {
   const id = useId();
   const [kind, setKind] = useState<Kind>("in");
   const [reason, setReason] = useState("waste");
+  const [qty, setQty] = useState("");
+  const [total, setTotal] = useState("");
+  const qtyRef = useRef<HTMLInputElement>(null);
   const current = KINDS.find((k) => k.value === kind)!;
+
+  // The form clears itself after a save; the price preview clears with it.
+  useEffect(() => {
+    const form = qtyRef.current?.form;
+    const clear = () => {
+      setQty("");
+      setTotal("");
+    };
+    form?.addEventListener("reset", clear);
+    return () => form?.removeEventListener("reset", clear);
+  }, []);
+
+  // What the delivery makes the unit price, per the same quantity as the price in use ("per 1.000 g").
+  const parsedQty = unit ? parseQuantity(qty, "Jumlah") : null;
+  const totalRupiah = /^\d{1,3}(\.\d{3})+$|^\d+$/.test(total.trim()) ? Number(total.trim().replaceAll(".", "")) : null;
+  const implied =
+    unit && price && parsedQty?.ok && parsedQty.value > 0 && totalRupiah !== null && totalRupiah > 0 && Number.isSafeInteger(totalRupiah)
+      ? { packCost: costOf(price.packQtyMilli, totalRupiah, parsedQty.value), packQtyMilli: price.packQtyMilli, jumps: priceJumps(price, { packCost: totalRupiah, packQtyMilli: parsedQty.value }) }
+      : null;
 
   return (
     <ActionForm action={action} resetOnSave className="studio-stock-entry" aria-label={`Catat stok ${itemName}`}>
@@ -66,13 +93,16 @@ export function StockEntryForm({
           {unit ? ` (${unit})` : ""}
         </label>
         <input
+          ref={qtyRef}
           id={`${id}-qty`}
           name="qty"
           inputMode={unit ? "decimal" : "numeric"}
           required
           autoComplete="off"
           placeholder={kind === "count" ? `Sistem: ${onHand}` : undefined}
+          onChange={(event) => setQty(event.target.value)}
         />
+        {unit && <input type="hidden" name="unit" value={unit} />}
         {unit && kind === "in" && (
           <>
             <label htmlFor={`${id}-cost`}>Total harga beli (Rp, opsional)</label>
@@ -82,11 +112,26 @@ export function StockEntryForm({
               inputMode="numeric"
               autoComplete="off"
               placeholder="Contoh: 250.000"
-              aria-describedby={`${id}-cost-hint`}
+              aria-describedby={`${id}-cost-hint ${id}-cost-preview`}
+              onChange={(event) => setTotal(event.target.value)}
             />
             <p id={`${id}-cost-hint`} className="admin-muted studio-stock-hint studio-stock-span">
-              Diisi dari nota. Menjadi harga beli terakhir cabang ini dan dipakai untuk food cost.
+              Diisi dari nota. Menjadi harga beli cabang ini dan dipakai untuk food cost. Kosongkan kalau tidak yakin: harga lama tetap
+              dipakai.
             </p>
+            <p id={`${id}-cost-preview`} className="studio-stock-span studio-price-preview" aria-live="polite" data-tone={implied?.jumps ? "warning" : undefined}>
+              {implied && price && unit && (
+                <>
+                  Harga baru {formatIdr(implied.packCost)} per {formatQuantity(implied.packQtyMilli, unit)}, sekarang {formatIdr(price.packCost)}.
+                  {implied.jumps && " Lebih dari 3 kali berbeda: periksa total dan jumlahnya."}
+                </>
+              )}
+            </p>
+            {implied?.jumps && (
+              <label className="studio-stock-span studio-price-confirm">
+                <input type="checkbox" name="confirmPrice" value="yes" required /> Harga ini benar, pakai untuk food cost
+              </label>
+            )}
           </>
         )}
         {kind === "out" && (

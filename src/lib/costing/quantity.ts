@@ -103,3 +103,18 @@ export const PRICE_STALE_DAYS = 30;
 export function isPriceStale(pricedAt: Date, now: number = Date.now()): boolean {
   return now - pricedAt.getTime() > PRICE_STALE_DAYS * 24 * 60 * 60 * 1000;
 }
+
+/** A new purchase price this many times higher or lower than the one in use needs a confirmation. */
+export const PRICE_JUMP = 3;
+
+/**
+ * True when `packCost` for `packQtyMilli` is more than PRICE_JUMP times the current unit price, or
+ * less than a PRICE_JUMP-th of it. Compared with BigInt cross-multiplication, never a float.
+ */
+export function priceJumps(current: { packCost: number; packQtyMilli: number }, next: { packCost: number; packQtyMilli: number }): boolean {
+  if (current.packCost <= 0) return false;
+  const now = BigInt(current.packCost) * BigInt(next.packQtyMilli);
+  const then = BigInt(next.packCost) * BigInt(current.packQtyMilli);
+  const jump = BigInt(PRICE_JUMP);
+  return then > now * jump || then * jump < now;
+}
