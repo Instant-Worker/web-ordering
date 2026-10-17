@@ -92,6 +92,7 @@ export function studioNavGroups(base: string, can: (permission: string) => boole
       icon: "money",
       entries: [
         { href: `${base}/sales`, label: "Laporan", icon: "reports", when: reports },
+        { href: `${base}/anomalies`, label: "Shift kasir", icon: "anomalies", when: reports },
         { href: `${base}/payments`, label: "Pembayaran", icon: "payments", when: can("payment.config") },
         { href: `${base}/charges`, label: "Pajak & biaya", icon: "charges", when: can("charge.config") },
       ],

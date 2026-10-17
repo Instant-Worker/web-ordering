@@ -12,7 +12,7 @@ describe("Studio navigation groups (#188)", () => {
       ["Hari ini", ["Ringkasan", "Pesanan", "Reservasi", "Tutup sementara"]],
       ["Menu", ["Menu", "Stok", "Banner", "Promo"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
-      ["Uang", ["Laporan", "Pembayaran", "Pajak & biaya"]],
+      ["Uang", ["Laporan", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
       ["Lainnya", ["Pelanggan", "Brand", "Struk", "Staf & izin", "Pengaturan"]],
     ]);
     const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
@@ -29,7 +29,7 @@ describe("Studio navigation groups (#188)", () => {
     ]);
     const reports = studioNavGroups(BASE, only("report.read"));
     expect(reports.find((g) => g.id === "today")?.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan"]);
-    expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan"]);
+    expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Shift kasir"]);
   });
 
   it("marks the longest matching address as current, so Ringkasan is not current on every page", () => {
