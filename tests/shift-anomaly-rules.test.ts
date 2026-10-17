@@ -97,6 +97,8 @@ describe("statistics", () => {
     expect(formatBasisPoints(410)).toBe("4,1%");
     expect(formatBasisPoints(5)).toBe("0,1%");
     expect(formatBasisPoints(1234)).toBe("12,3%");
+    expect(formatBasisPoints(-410)).toBe("-4,1%");
+    expect(formatBasisPoints(-4)).toBe("0,0%");
   });
 });
 

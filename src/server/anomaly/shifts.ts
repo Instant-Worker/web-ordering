@@ -40,6 +40,10 @@ export interface AnomalyScope {
   storeIds: readonly string[] | null;
 }
 
+/**
+ * The store filter for a scope. `null` means every store of the merchant; an empty list means none
+ * (a store-limited member whose stores were all removed), never all.
+ */
 const storeLimit = (column: string, storeIds: readonly string[] | null) =>
   storeIds === null ? sql`true` : storeIds.length ? sql`${sql.ref(column)} = ANY(${[...storeIds]}::uuid[])` : sql`false`;
 
@@ -196,37 +200,73 @@ const signalsOf = (reasons: Json): Signal[] =>
     ? reasons.flatMap((r) => (r && typeof r === "object" && !Array.isArray(r) && SIGNALS.includes(r.signal as Signal) ? [r.signal as Signal] : []))
     : [];
 
-/** The store's earlier shifts (28 business days) and the owner's recent labels, for one shift. */
-async function history(db: Kysely<DB>, shift: ShiftRow) {
-  const [earlier, labelled] = await Promise.all([
-    db
-      .selectFrom("shift_anomalies")
-      .select(["cashier_id", "metrics"])
-      .where("merchant_id", "=", shift.merchant_id)
-      .where("store_id", "=", shift.store_id)
-      .where("shift_id", "<>", shift.id)
-      .where("closed_at", "<", shift.closed_at)
-      .where(sql<boolean>`business_date >= ${shift.business_date}::date - ${BASELINE_DAYS}::int`)
-      // A shift the owner wants checked is not what normal looks like.
-      .where((eb) => eb.or([eb("label", "is", null), eb("label", "<>", "perlu_dicek")]))
-      .execute(),
-    db
-      .selectFrom("shift_anomalies")
-      .select(["label", "reasons"])
-      .where("merchant_id", "=", shift.merchant_id)
-      .where("store_id", "=", shift.store_id)
-      .where("shift_id", "<>", shift.id)
-      .where("label", "is not", null)
-      .where(sql<boolean>`business_date BETWEEN ${shift.business_date}::date - ${LABEL_LOOKBACK_DAYS}::int AND ${shift.business_date}::date`)
-      .execute(),
-  ]);
+/** "2026-10-16" minus n days, as "YYYY-MM-DD". */
+const minusDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+};
+
+interface HistoryRow {
+  shiftId: string;
+  cashierId: string;
+  businessDate: string;
+  closedAt: Date;
+  metrics: ShiftMetrics;
+  reasons: Json;
+  label: AnomalyLabel | null;
+}
+
+/**
+ * The scored shifts of one store that a batch's history can need: 90 days (the label lookback, which
+ * covers the 28-day baseline) before the batch's first business date, up to its last. One query per
+ * store and batch; each shift's history is then picked from it in memory.
+ */
+async function storeHistory(db: Kysely<DB>, merchantId: string, storeId: string, shifts: readonly ShiftRow[]): Promise<Map<string, HistoryRow>> {
+  const dates = shifts.map((s) => s.business_date).sort();
+  const lastClose = shifts.reduce((max, s) => (s.closed_at > max ? s.closed_at : max), shifts[0].closed_at);
+  const rows = await db
+    .selectFrom("shift_anomalies")
+    .select(["shift_id", "cashier_id", sql<string>`business_date::text`.as("business_date"), "closed_at", "metrics", "reasons", "label"])
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .where(sql<boolean>`business_date >= ${minusDays(dates[0], LABEL_LOOKBACK_DAYS)}::date`)
+    .where((eb) => eb.or([eb("business_date", "<=", sql<Date>`${dates[dates.length - 1]}::date`), eb("closed_at", "<", lastClose)]))
+    .execute();
+  return new Map(
+    rows.map((r) => [
+      r.shift_id,
+      {
+        shiftId: r.shift_id,
+        cashierId: r.cashier_id,
+        businessDate: r.business_date,
+        closedAt: r.closed_at,
+        metrics: r.metrics as unknown as ShiftMetrics,
+        reasons: r.reasons,
+        label: r.label as AnomalyLabel | null,
+      },
+    ]),
+  );
+}
+
+/** One shift's history from its store's rows: earlier shifts of 28 business days, and recent labels. */
+function history(rows: Map<string, HistoryRow>, shift: ShiftRow) {
+  const baselineFrom = minusDays(shift.business_date, BASELINE_DAYS);
+  const labelFrom = minusDays(shift.business_date, LABEL_LOOKBACK_DAYS);
+  const earlier: HistoryRow[] = [];
+  const labelled: HistoryRow[] = [];
+  for (const row of rows.values()) {
+    if (row.shiftId === shift.id) continue;
+    // A shift the owner wants checked is not what normal looks like.
+    if (row.closedAt < shift.closed_at && row.businessDate >= baselineFrom && row.label !== "perlu_dicek") earlier.push(row);
+    if (row.label && row.businessDate >= labelFrom && row.businessDate <= shift.business_date) labelled.push(row);
+  }
   const baselines = {} as Baselines;
   for (const signal of SIGNALS) {
-    const values = (rows: typeof earlier) =>
-      rows.map((row) => signalValue(signal, row.metrics as unknown as ShiftMetrics)).filter((v): v is number => v !== null);
-    baselines[signal] = { store: values(earlier), cashier: values(earlier.filter((row) => row.cashier_id === shift.opened_by)) };
+    const values = (list: HistoryRow[]) => list.map((row) => signalValue(signal, row.metrics)).filter((v): v is number => v !== null);
+    baselines[signal] = { store: values(earlier), cashier: values(earlier.filter((row) => row.cashierId === shift.opened_by)) };
   }
-  const relaxed = relaxedSignals(labelled.map((row) => ({ label: row.label as AnomalyLabel, signals: signalsOf(row.reasons) })));
+  const relaxed = relaxedSignals(labelled.map((row) => ({ label: row.label!, signals: signalsOf(row.reasons) })));
   return { baselines, relaxed };
 }
 
@@ -241,7 +281,8 @@ export async function scoreShifts(db: Kysely<DB>, merchantId: string, shiftIds: 
       "s.store_id",
       "st.merchant_id",
       "s.opened_by",
-      sql<string>`s.business_date::text`.as("business_date"),
+      // A shift closed before business dates were stored takes the local date it closed on.
+      sql<string>`coalesce(s.business_date, (s.closed_at AT TIME ZONE st.timezone)::date)::text`.as("business_date"),
       sql<Date>`s.closed_at`.as("closed_at"),
       sql<string | null>`s.cash_difference::text`.as("cash_difference"),
     ])
@@ -252,10 +293,18 @@ export async function scoreShifts(db: Kysely<DB>, merchantId: string, shiftIds: 
     .orderBy("s.closed_at")
     .orderBy("s.id")
     .execute();
-  const [metrics, thresholds] = await Promise.all([shiftMetrics(db, shifts), merchantThresholds(db, merchantId)]);
+  if (shifts.length === 0) return 0;
+  const storeIds = [...new Set(shifts.map((s) => s.store_id))];
+  const [metrics, thresholds, ...stores] = await Promise.all([
+    shiftMetrics(db, shifts),
+    merchantThresholds(db, merchantId),
+    ...storeIds.map((storeId) => storeHistory(db, merchantId, storeId, shifts.filter((s) => s.store_id === storeId))),
+  ]);
+  const historyOf = new Map(storeIds.map((storeId, i) => [storeId, stores[i]]));
   for (const shift of shifts) {
     const m = metrics.get(shift.id)!;
-    const { baselines, relaxed } = await history(db, shift);
+    const rows = historyOf.get(shift.store_id)!;
+    const { baselines, relaxed } = history(rows, shift);
     const result = scoreShift(m, baselines, relaxed, thresholds);
     const row = {
       metrics: JSON.stringify(m) as unknown as Json,
@@ -272,6 +321,16 @@ export async function scoreShifts(db: Kysely<DB>, merchantId: string, shiftIds: 
       .values({ shift_id: shift.id, merchant_id: shift.merchant_id, store_id: shift.store_id, cashier_id: shift.opened_by, ...row })
       .onConflict((oc) => oc.column("shift_id").doUpdateSet(row))
       .execute();
+    // The next shift in the batch reads this one as history, as a fresh query would.
+    rows.set(shift.id, {
+      shiftId: shift.id,
+      cashierId: shift.opened_by,
+      businessDate: shift.business_date,
+      closedAt: shift.closed_at,
+      metrics: m,
+      reasons: result.reasons as unknown as Json,
+      label: rows.get(shift.id)?.label ?? null,
+    });
   }
   return shifts.length;
 }
@@ -293,13 +352,16 @@ export async function scoreClosedShiftSafely(db: Kysely<DB>, merchantId: string,
 }
 
 /**
- * Scores closed shifts between two business dates, and the 28 days before them for their history:
- * only shifts without a row, or every one with `recompute`. Oldest first. Returns how many it scored.
+ * Scores closed shifts between two business dates: those without a row or scored by older rules, or
+ * every one with `recompute`. The 28 days before `from` are scored too when missing or stale, since
+ * they are the history. Oldest first. Returns how many it scored.
  */
 export async function refreshShiftAnomalies(
   db: Kysely<DB>,
   input: AnomalyScope & { from: string; to: string; recompute?: boolean; limit?: number; now?: Date },
 ): Promise<number> {
+  const date = sql<string>`coalesce(s.business_date, (s.closed_at AT TIME ZONE st.timezone)::date)`;
+  const missingOrStale = sql<boolean>`(a.shift_id IS NULL OR a.rules_version < ${RULES_VERSION})`;
   const rows = await db
     .selectFrom("cashier_shifts as s")
     .innerJoin("stores as st", "st.id", "s.store_id")
@@ -308,8 +370,13 @@ export async function refreshShiftAnomalies(
     .where("st.merchant_id", "=", input.merchantId)
     .where(sql<boolean>`${storeLimit("s.store_id", input.storeIds)}`)
     .where("s.status", "=", "closed")
-    .where(sql<boolean>`s.business_date BETWEEN ${input.from}::date - ${BASELINE_DAYS}::int AND ${input.to}::date`)
-    .$if(!input.recompute, (q) => q.where("a.shift_id", "is", null))
+    .where("s.closed_at", "is not", null)
+    .where(
+      input.recompute
+        ? sql<boolean>`(${date} BETWEEN ${input.from}::date AND ${input.to}::date
+            OR (${date} BETWEEN ${input.from}::date - ${BASELINE_DAYS}::int AND ${input.to}::date AND ${missingOrStale}))`
+        : sql<boolean>`(${date} BETWEEN ${input.from}::date - ${BASELINE_DAYS}::int AND ${input.to}::date AND ${missingOrStale})`,
+    )
     .orderBy("s.closed_at")
     .orderBy("s.id")
     .limit(input.limit ?? 1000)
@@ -329,9 +396,12 @@ export interface FlaggedShift {
   storeId: string;
   storeName: string;
   businessDate: string;
-  /** The cashier: Studio shows the name only to the owner and that store's manager; never in WhatsApp. */
   cashierId: string;
-  cashierName: string;
+  /**
+   * Only with `withCashierName`: Studio shows the name to the owner and that store's manager. Null
+   * otherwise, so the daily WhatsApp summary (#153) never has it.
+   */
+  cashierName: string | null;
   score: number;
   label: AnomalyLabel | null;
   /** One neutral line without the cashier's name, for the daily WhatsApp summary (#153). */
@@ -342,18 +412,19 @@ export interface FlaggedShift {
 /**
  * Flagged shifts between two business dates, highest score first. Shifts in the range not scored yet
  * are scored first. No permission check: Studio checks `report.read` before calling, and the daily
- * summary (#153) decides who receives it.
+ * summary (#153) decides who receives it. Cashier names are left out unless asked for.
  */
-export async function listFlaggedShifts(db: Kysely<DB>, input: AnomalyScope & { from: string; to: string }): Promise<FlaggedShift[]> {
-  await refreshShiftAnomalies(db, input);
+export async function listFlaggedShifts(
+  db: Kysely<DB>,
+  input: AnomalyScope & { from: string; to: string; withCashierName?: boolean },
+): Promise<FlaggedShift[]> {
+  await refreshShiftAnomalies(db, { merchantId: input.merchantId, storeIds: input.storeIds, from: input.from, to: input.to });
   const rows = await db
     .selectFrom("shift_anomalies as a")
     .innerJoin("stores as st", (join) => join.onRef("st.id", "=", "a.store_id").onRef("st.merchant_id", "=", "a.merchant_id"))
-    .innerJoin("memberships as m", "m.id", "a.cashier_id")
-    .innerJoin("users as u", "u.id", "m.user_id")
     .innerJoin("cashier_shifts as s", "s.id", "a.shift_id")
     .select([
-      "a.shift_id", "a.store_id", "st.name as store_name", sql<string>`a.business_date::text`.as("business_date"), "a.cashier_id", "u.full_name",
+      "a.shift_id", "a.store_id", "st.name as store_name", sql<string>`a.business_date::text`.as("business_date"), "a.cashier_id",
       "a.score", "a.label", "a.reasons", sql<string>`to_char(s.opened_at AT TIME ZONE st.timezone, 'HH24.MI')`.as("opened_local"),
     ])
     .where("a.merchant_id", "=", input.merchantId)
@@ -364,16 +435,30 @@ export async function listFlaggedShifts(db: Kysely<DB>, input: AnomalyScope & { 
     .orderBy("a.business_date", "desc")
     .orderBy("a.shift_id")
     .execute();
+  const cashierIds = [...new Set(rows.map((row) => row.cashier_id))];
+  const names =
+    input.withCashierName && cashierIds.length
+      ? new Map(
+          (
+            await db
+              .selectFrom("memberships as m")
+              .innerJoin("users as u", "u.id", "m.user_id")
+              .select(["m.id", "u.full_name"])
+              .where("m.merchant_id", "=", input.merchantId)
+              .where("m.id", "in", cashierIds)
+              .execute()
+          ).map((m) => [m.id, m.full_name]),
+        )
+      : null;
   return rows.map((row) => {
     const reasons = row.reasons as unknown as Reason[];
-    const cashierName = row.full_name ?? "Kasir";
     return {
       shiftId: row.shift_id,
       storeId: row.store_id,
       storeName: row.store_name,
       businessDate: row.business_date,
       cashierId: row.cashier_id,
-      cashierName,
+      cashierName: names ? (names.get(row.cashier_id) ?? "Kasir") : null,
       score: row.score,
       label: row.label as AnomalyLabel | null,
       summary: `${row.store_name}, shift ${shortDate(row.business_date)} ${row.opened_local}: ${reasons.map((r) => r.short).join("; ")}`,
@@ -469,6 +554,9 @@ export async function labelShift(db: Kysely<DB>, actor: LabelActor, shiftId: str
 
 // ---------------------------------------------------------------- Warning thresholds
 
+/** How far back a threshold change rescores (ADR-053). */
+export const RESCORE_DAYS = 30;
+
 /** The merchant's warning thresholds: the latest change per signal, or the default. */
 export async function merchantThresholds(db: Kysely<DB>, merchantId: string): Promise<Thresholds> {
   const rows = await db
@@ -538,9 +626,9 @@ export function parseThreshold(signal: Signal, value: unknown): number {
 }
 
 /**
- * Changes the merchant's thresholds (null = back to the default) and records each change. Only
- * values that differ from the one in force are written, so saving the same form twice adds nothing.
- * Returns the signals that changed.
+ * Changes the merchant's thresholds (null = back to the default), records each change and rescores
+ * the last 30 days. Only values that differ from the one in force are written, so saving the same
+ * form twice adds nothing and rescores nothing. Returns the signals that changed.
  */
 export async function setThresholds(
   db: Kysely<DB>,
@@ -563,6 +651,22 @@ export async function setThresholds(
         .values({ merchant_id: actor.merchantId, signal, value, previous: current[signal], changed_by: actor.membershipId!, changed_at: now })
         .execute();
       changed.push(signal);
+    }
+    // ADR-053: a change applies to the last 30 days too, in the same transaction, so the list never
+    // shows flags from the old thresholds next to the new values. One day past today covers stores
+    // whose local date is ahead of UTC.
+    if (changed.length) {
+      const day = 24 * 60 * 60 * 1000;
+      const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+      await refreshShiftAnomalies(trx, {
+        merchantId: actor.merchantId,
+        storeIds: null,
+        from: iso(now.getTime() - RESCORE_DAYS * day),
+        to: iso(now.getTime() + day),
+        recompute: true,
+        limit: 10_000,
+        now,
+      });
     }
     return changed;
   };
