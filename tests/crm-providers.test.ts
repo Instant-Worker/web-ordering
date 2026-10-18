@@ -351,6 +351,8 @@ describe("Resend email adapter", () => {
 describe("refusal messages carry no secret (#145)", () => {
   // The queue stores error.message in crm_messages.error and the code flow in crm_phone_otps.error,
   // neither of which goes through providerLog, so the message itself must already be clean.
+  // scrubSecrets replaces exact occurrences only: an echo that is URL-encoded, base64'd or truncated is
+  // out of scope here (providers echo a token or code verbatim), and these fixtures echo it verbatim.
   const CODE = "482913";
   const QONTAK_TOKEN = "qontak-test-token-not-real";
   const qontak = qontakConfig({ QONTAK_ACCESS_TOKEN: QONTAK_TOKEN, QONTAK_CHANNEL_INTEGRATION_ID: "11111111-2222-4333-8444-555555555555", QONTAK_OTP_TEMPLATE_ID: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" })!;

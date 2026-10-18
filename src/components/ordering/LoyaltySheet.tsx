@@ -388,8 +388,9 @@ function Summary({
       </div>
       {!member ? (
         // A session signed in without a code, after the store started asking for one, sees no balance;
-        // it can still ask for a code to its own number instead of signing out (#324 review).
-        unverifiedSession && view.verificationAvailable ? (
+        // it can still ask for a code to its own number instead of signing out (#324 review). verifyBlock
+        // alone decides whether the button shows.
+        unverifiedSession ? (
           verifyBlock(view.requiresVerification ? copy.loyalty.verifyToView : copy.loyalty.noMember)
         ) : (
           <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
