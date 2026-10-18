@@ -518,8 +518,9 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       expect(rows).toHaveLength(4);
       expect(rows.every((m) => m.status === "failed" && m.sent_at === null)).toBe(true);
       // The number can still be added, by the owner and an hour after the last removal: nothing was sent.
+      // Its new confirmation has not gone out either, so it starts no 24 hours (third review of #251).
       const back = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, at(77));
-      expect((await row(back)).resend).toEqual({ left: 3, availableAt: at(101) });
+      expect((await row(back)).resend).toEqual({ left: 3, availableAt: new Date(0) });
       await removeRecipient(db, c.merchant, manager(c.owner), back, at(78));
     });
 
@@ -554,25 +555,51 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, manager(c.owner), fresh, at(1));
     });
 
+    it("third review of #251: confirmations still queued use up neither limit, and only the newest one waits", async () => {
+      // No consent template, so nothing dispatches: one add, then three resends 25 hours apart.
+      const phone = "0812-0000-0067";
+      const rina = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, T0);
+      for (const hours of [25, 50, 75]) await resendConsent(db, c.merchant, manager(c.owner), rina, at(hours));
+      // Still askable a month later, with every resend left: nothing reached the phone.
+      expect((await row(rina)).resend).toEqual({ left: 3, availableAt: new Date(0) });
+      expect(isLocked(await row(rina))).toBe(false);
+      await resendConsent(db, c.merchant, manager(c.owner), rina, at(720));
+      // Only the newest confirmation waits; the earlier ones were dropped, so a late template sends one link.
+      const rows = await db.selectFrom("owner_summary_messages").select(["status", "error"]).where("recipient_id", "=", rina).orderBy("created_at").execute();
+      expect(rows.map((m) => m.status)).toEqual(["failed", "failed", "failed", "failed", "queued"]);
+      expect(rows[0].error).toBe("Diganti konfirmasi yang lebih baru.");
+      await removeRecipient(db, c.merchant, manager(c.owner), rina, at(721));
+    });
+
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
+      // Each confirmation reaches the provider right away (only accepted ones count, third review of #251).
       const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);
+      await deliver("+6281200000040", T0);
       await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(1))).rejects.toThrow("Konfirmasi baru bisa dikirim ulang lagi Rabu, 21 Okt pukul 10.00 WIB.");
-      // Two tabs at once: the row lock lets one through; the other sees it and is refused.
+      // Two tabs at once: the row lock orders them, and only one confirmation is left to go; the other is
+      // dropped as superseded before anything was sent (third review of #251).
       const both = await Promise.allSettled([resendConsent(db, c.merchant, manager(c.owner), dewi, at(25)), resendConsent(db, c.merchant, manager(c.owner), dewi, at(25))]);
-      expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-      expect(String((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/baru bisa dikirim ulang lagi Kamis, 22 Okt pukul 11\.00 WIB/);
+      expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+      const waiting = await db.selectFrom("owner_summary_messages").select("status").where("recipient_id", "=", dewi).where("status", "=", "queued").execute();
+      expect(waiting).toHaveLength(1);
+      await deliver("+6281200000040", at(25));
+      // Once that one went out, the 24 hours hold.
+      await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(26))).rejects.toThrow(/baru bisa dikirim ulang lagi Kamis, 22 Okt pukul 11\.00 WIB/);
       await resendConsent(db, c.merchant, manager(c.owner), dewi, at(50));
+      await deliver("+6281200000040", at(50));
       await resendConsent(db, c.merchant, manager(c.owner), dewi, at(75));
+      await deliver("+6281200000040", at(75));
       await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(200))).rejects.toThrow(`dikirim ulang ${MAX_RESENDS} kali`);
       expect((await row(dewi)).resend).toEqual({ left: 0, availableAt: null });
       // Locked: Studio shows "Terkunci" and no resend goes, the owner's included (ADR-054).
       expect(isLocked(await row(dewi))).toBe(true);
-      const sent = await db.selectFrom("owner_summary_messages").select("idempotency_key").where("recipient_id", "=", dewi).orderBy("created_at").execute();
-      expect(sent.map((m) => m.idempotency_key)).toEqual([1, 2, 3, 4].map((n) => `consent:${dewi}:${n}`));
+      // Four went out (the first and three resends); the double click's extra one was dropped unsent.
+      const sent = await db.selectFrom("owner_summary_messages").select(["idempotency_key", "status"]).where("recipient_id", "=", dewi).orderBy("idempotency_key").execute();
+      expect(sent.map((m) => m.status)).toEqual(["sent", "failed", "sent", "sent", "sent"]);
+      expect(sent.map((m) => m.idempotency_key)).toEqual([1, 2, 3, 4, 5].map((n) => `consent:${dewi}:${n}`));
 
       // Removing and adding the number again resets nothing: four confirmations delivered without an answer,
       // and the number gets no more, within the 24 hours or after (the 24 hours alone: the self case above).
-      await deliver("+6281200000040", at(75));
       await removeRecipient(db, c.merchant, manager(c.owner), dewi, at(76));
       for (const hours of [80, 100]) {
         await expect(addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, at(hours))).rejects.toThrow(

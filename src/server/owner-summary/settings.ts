@@ -130,11 +130,11 @@ const OWNER_NUMBER = sql<boolean>`EXISTS (
 /**
  * Confirmations sent to each phone at the merchant, over every row it has had (review of #251): the
  * limits key on the number, so removing and adding it again, by anyone, resets nothing. Only messages
- * that went out or are still on their way count: a `failed` row (dropped by a removal, or given up on)
- * never reached the phone, so it uses up neither limit; a `queued` row counts, or resending while the
- * provider is not configured would pile up messages that all go out later (second review of #251).
- * Both `sent` and `last` are taken since the number last answered, so answering restarts the count and
- * the 24 hours alike.
+ * the provider accepted count (`sent`), and the 24 hours run from the last of those (`sent_at`): a row
+ * still `queued` (no template yet, or the tick has not run) or `failed` never reached the phone, so it
+ * uses up neither limit and starts no clock (third review of #251). A backlog cannot pile up instead:
+ * queueing a confirmation drops the recipient's earlier ones that are still queued. Both are taken since
+ * the number last answered, so answering restarts the count and the 24 hours alike.
  */
 async function phoneConsents(db: Kysely<DB>, merchantId: string, phones: string[]) {
   const counts = new Map<string, { sent: number; last: Date | null }>();
@@ -142,13 +142,13 @@ async function phoneConsents(db: Kysely<DB>, merchantId: string, phones: string[
   const { rows } = await sql<{ phone: string; n: number; last: Date | null }>`
     SELECT m.to_phone AS phone,
            count(*)::int AS n,
-           max(m.created_at) AS last
+           max(m.sent_at) AS last
       FROM owner_summary_messages m
       LEFT JOIN LATERAL (
         SELECT max(r.answered_at) AS answered FROM owner_summary_recipients r WHERE r.merchant_id = m.merchant_id AND r.phone = m.to_phone
       ) a ON true
      WHERE m.merchant_id = ${merchantId} AND m.kind = 'consent' AND m.to_phone IN (${sql.join(phones)})
-       AND m.status <> 'failed'
+       AND m.status = 'sent'
        AND m.created_at > coalesce(a.answered, '-infinity'::timestamptz)
      GROUP BY m.to_phone`.execute(db);
   for (const r of rows) counts.set(r.phone, { sent: Number(r.n), last: r.last ? new Date(r.last) : null });
@@ -341,6 +341,16 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
     .where("recipient_id", "=", recipientId)
     .where("kind", "=", "consent")
     .executeTakeFirstOrThrow();
+  // Only the newest confirmation may go: an older one still waiting (no template yet, or the tick has
+  // not run) is dropped, so a backlog never sends several links when the template arrives.
+  await trx
+    .updateTable("owner_summary_messages")
+    .set({ status: "failed", error: "Diganti konfirmasi yang lebih baru." })
+    .where("merchant_id", "=", merchantId)
+    .where("recipient_id", "=", recipientId)
+    .where("kind", "=", "consent")
+    .where("status", "=", "queued")
+    .execute();
   const base = studioBaseUrl();
   // Without an address for the link the confirmation cannot work; it waits with the reason instead.
   const link = base ? `${base}/admin/ringkasan-harian/setuju/${token}` : "";
