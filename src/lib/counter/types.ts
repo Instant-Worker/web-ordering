@@ -156,7 +156,11 @@ export interface Snapshot {
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
   /** Store settings from Servana Studio; only the parts the app reads are typed. */
-  config?: { printing?: { takeawayReceipt: boolean; shiftSalesInfo: boolean; tableChecker: boolean; soldOutNotice: boolean } };
+  config?: {
+    printing?: { takeawayReceipt: boolean; shiftSalesInfo: boolean; tableChecker: boolean; soldOutNotice: boolean };
+    /** The same maximum per dish as `menu.maxQtyPerItem`, from the store's config. Missing from snapshots saved before #320. */
+    maxQtyPerItem?: number;
+  };
 }
 
 export interface OrderView {

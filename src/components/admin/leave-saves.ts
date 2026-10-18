@@ -168,11 +168,3 @@ export async function sendOnLeave(send: Send, what: string, href: string): Promi
   if (message !== null) recordLeaveFailure(send, what, href, message);
   else settleLeaveFailures(key);
 }
-
-/**
- * Whether a form that is going away still holds an edit to send: one waiting for its moment, or one
- * typed while a save was running (queued behind it), that differs from what was last saved.
- */
-export function holdsUnsentEdit(waiting: boolean, queued: boolean, typed: string | null, saved: string | null): boolean {
-  return (waiting || queued) && typed !== null && typed !== saved;
-}

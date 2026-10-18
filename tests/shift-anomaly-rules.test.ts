@@ -246,3 +246,29 @@ describe("manual discounts a manager approved (#158 hook)", () => {
     expect(reason.amount).toBe(350_000);
   });
 });
+
+describe("a member voucher used twice (#145, PM decision 18 Oct 2026)", () => {
+  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+  const history = normalShifts(145);
+
+  it("always flags the shift, with or without history, and names the numbers", () => {
+    const m = { ...quiet, voucherDoubleUseCount: 1, voucherDoubleUseValue: 10_000 };
+    for (const baselines of [none, baselinesFrom(history, 0)]) {
+      const result = scoreShift(m, baselines);
+      expect(result.flagged).toBe(true);
+      const reason = result.reasons.find((r) => r.signal === "voucher_double_use")!;
+      expect(reason).toMatchObject({ points: FLAG_AT, amount: 10_000, count: 1 });
+      expect(reason.text).toBe("Voucher terpakai ganda pada 1 pesanan: potongan Rp10.000 diberikan lagi setelah vouchernya dipakai pesanan lain.");
+      expect(reason.short).toBe("voucher terpakai ganda Rp10.000");
+    }
+  });
+
+  it("says nothing without one, also on rows scored before the metric existed", () => {
+    expect(scoreShift(quiet, none).reasons).toEqual([]);
+    expect(scoreShift({ ...quiet, voucherDoubleUseCount: 0, voucherDoubleUseValue: 0 }, none).reasons).toEqual([]);
+  });
+
+  it("is not a threshold the owner sets", () => {
+    expect(SIGNALS).not.toContain("voucher_double_use");
+  });
+});

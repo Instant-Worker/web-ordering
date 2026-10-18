@@ -8,7 +8,12 @@ name: Auto merge
 #   - it is open, not a draft, and GitHub reports it mergeable (no conflict);
 #   - label `review:approved`, and neither `review:changes-requested` nor `review:re-requested`;
 #   - commit status `servana-reviewer` (Hermes, bound to the head) is `success`;
-#   - check runs `CI Report` and `PR hygiene` completed with `success`.
+#   - check runs `CI Report` and `PR hygiene` completed with `success`;
+#   - no label `do-not-merge` (the reviewer's or the owner's hold);
+#   - it carries no commit of another open pull request that ranks before it (see `carried_by`);
+#     a PR whose commits are all inside the other one never waits on it. A pull request built on
+#     another branch targets `main` but brings that branch along: #217 merged #203 with changes
+#     requested, and #218 merged #201, #206, #207 and #209 before any of them was reviewed.
 # A push after the review moves the head, the status and checks are missing on the new head, and the
 # pull request waits for the next review. The merge call pins the head SHA, so a push that lands while
 # this job runs makes the merge fail instead of merging unreviewed code.
@@ -69,6 +74,45 @@ jobs:
           api="https://api.github.com/repos/${REPO}"
           get() { curl -fsS --max-time 20 --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$1"; }
 
+          # Commits each open pull request adds on top of main, one sorted file per PR, read once and
+          # only when some pull request has passed every other gate. The endpoint lists at most 250.
+          dir="$(mktemp -d)"
+          loaded=""
+          load_commits() {
+            for n in $(get "${api}/pulls?state=open&base=main&per_page=100" | jq -r '.[].number'); do
+              : > "${dir}/${n}"
+              for page in 1 2 3; do
+                shas="$(get "${api}/pulls/${n}/commits?per_page=100&page=${page}" | jq -r '.[].sha')"
+                [ -z "${shas}" ] || printf '%s\n' ${shas} >> "${dir}/${n}"
+                [ "$(wc -w <<<"${shas}")" -eq 100 ] || break
+              done
+              sort -u -o "${dir}/${n}" "${dir}/${n}"
+            done
+            loaded=1
+          }
+          # Open PRs whose commits this PR brings along. Two PRs that share commits are ranked by
+          # (commit count, number); the lower one is the base and merges first, the other waits. A PR
+          # whose commits are all inside the other one never waits on it. The rank is a total order, so
+          # no two PRs can wait on each other (#202 and #210 share 14 commits, and each has its own).
+          # The rank can make a base wait for a smaller PR branched from it earlier; that is a wait, never
+          # a leak. Do not turn it into a containment test: that is what deadlocked #202 and #210.
+          carried_by() {
+            local mine="${dir}/$1" other n
+            # Opened after the list was read: fail closed, the next event re-reads it.
+            [ -f "${mine}" ] || { echo "(not read yet)"; return; }
+            local size; size="$(wc -l < "${mine}")"
+            for other in "${dir}"/*; do
+              n="$(basename "${other}")"
+              [ "${n}" = "$1" ] && continue
+              [ -n "$(comm -12 "${mine}" "${other}")" ] || continue
+              [ -z "$(comm -23 "${mine}" "${other}")" ] && continue
+              local osize; osize="$(wc -l < "${other}")"
+              if [ "${osize}" -lt "${size}" ] || { [ "${osize}" -eq "${size}" ] && [ "${n}" -lt "$1" ]; }; then
+                echo "#${n}"
+              fi
+            done
+          }
+
           merged=0
           for pr in $(get "${api}/pulls?state=open&base=main&per_page=100" | jq -r '.[] | select(.draft | not) | .number'); do
             info="$(get "${api}/pulls/${pr}")"
@@ -77,6 +121,7 @@ jobs:
             why=""
             grep -qx 'review:approved' <<<"${labels}" || why="no review:approved label"
             if grep -qxE 'review:(changes-requested|re-requested)' <<<"${labels}"; then why="review not settled"; fi
+            if grep -qx 'do-not-merge' <<<"${labels}"; then why="label do-not-merge"; fi
             # `mergeable` is null while GitHub computes it; treat that as not yet.
             [ "$(jq -r '.mergeable' <<<"${info}")" = "true" ] || why="${why:-not mergeable yet (conflict or still computing)}"
 
@@ -92,6 +137,12 @@ jobs:
               done
             fi
 
+            if [ -z "${why}" ]; then
+              [ -n "${loaded}" ] || load_commits
+              carried="$(carried_by "${pr}" | tr '\n' ' ')"
+              [ -z "${carried}" ] || why="carries commits of open ${carried% }; open it once those merge (docs/principles/git.md P4)"
+            fi
+
             if [ -n "${why}" ]; then
               echo "#${pr}: waiting (${why})"
               continue
@@ -102,6 +153,8 @@ jobs:
             if curl -fsS --max-time 30 -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
                  -d "${body}" "${api}/pulls/${pr}/merge" >/dev/null; then
               merged=$((merged + 1))
+              # Its commits are on main now; a PR built on it is no longer carrying an open one.
+              rm -f "${dir}/${pr}"
               echo "- Merged #${pr} at ${head:0:8}" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "::warning::#${pr}: merge refused (head moved or conflict); the next event retries"
