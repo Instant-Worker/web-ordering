@@ -183,9 +183,9 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     const other = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(other.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
     const asCancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
-    expect(asCancel.body.error?.details).toMatchObject({ reason: "approval_invalid" });
+    expect(asCancel.body.error).toMatchObject({ message: "Izin manajer ini untuk tindakan lain. Minta lagi.", details: { reason: "approval_invalid" } });
     const byAndi = await call("POST", `orders/${order.id}/void`, { session: andi, body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
-    expect(byAndi.body.error?.details).toMatchObject({ reason: "approval_invalid" });
+    expect(byAndi.body.error).toMatchObject({ message: "Izin manajer ini bukan untuk pesanan atau kasir ini.", details: { reason: "approval_invalid" } });
 
     const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } }));
     expect(voided.order.items.find((i: { id: string }) => i.id === order.items[0]).voided).toBe(true);
