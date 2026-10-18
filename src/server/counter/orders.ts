@@ -758,7 +758,9 @@ export interface VoidInput {
  * #158): one dish of a cancel can be made while another is still queued. A line's own answer wins,
  * else the command's. With no answer at all the food comes back, as before #158 (review of #222): an
  * app that does not ask yet keeps voiding, and nothing is recorded as waste unless someone said so.
- * Food the kitchen never got always comes back.
+ * Food the kitchen never got always comes back. A printed line nobody answered for is marked
+ * `answerDefaulted` (`order_item_voids.answer_defaulted`, 0060), so a defaulted "not made" can be told
+ * apart from a cashier's real one.
  */
 function resolveMadeAnswers(
   items: readonly { id: string; kitchen_printed_at: Date | null }[],
@@ -766,8 +768,9 @@ function resolveMadeAnswers(
   fallback: boolean | undefined,
 ): VoidLine[] {
   return lines.map((line) => {
-    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false };
-    return { ...line, wasted: line.wasted ?? fallback ?? false };
+    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false, answerDefaulted: false };
+    const answerDefaulted = line.wasted === undefined && fallback === undefined;
+    return { ...line, wasted: line.wasted ?? fallback ?? false, answerDefaulted };
   });
 }
 
