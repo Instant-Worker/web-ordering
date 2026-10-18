@@ -51,7 +51,7 @@ export interface SnapshotTable {
   capacity: number | null;
   session?: TableSessionSummary | null;
   /** Open orders on the table outside a bill (a guest's QR order paid per order or at the counter). */
-  openOrders?: { id: string; orderNo: string; grandTotal: number }[];
+  openOrders?: { id: string; orderNo: string; grandTotal: number; businessDate?: string; today?: string }[];
 }
 
 export interface TableSessionSummary {
