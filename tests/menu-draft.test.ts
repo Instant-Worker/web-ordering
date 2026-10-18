@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 import { AnthropicMenuAssistant, buildExtractRequest } from "@/server/ai/anthropic";
 import { MenuAssistantError, sniffMenuFileType } from "@/server/ai/menu-assistant";
 import { EXTRACT_MENU_INSTRUCTIONS } from "@/server/ai/menu-prompt";
-import { DRAFT_MAX_DISHES, parseMenuDraft } from "@/server/menu/draft";
+import { DRAFT_MAX_DISHES, flagUncertainPrices, parseMenuDraft, priceNeedsConfirmation } from "@/server/menu/draft";
 
 describe("parseMenuDraft", () => {
   it("keeps a clean dish and its groups", () => {
@@ -178,5 +178,36 @@ describe("menu file type from its bytes", () => {
     expect(sniffMenuFileType(bytes(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50))).toBe("image/webp");
     expect(sniffMenuFileType(new TextEncoder().encode("%PDF-1.7\n"))).toBe("application/pdf");
     expect(sniffMenuFileType(new TextEncoder().encode("<html>"))).toBeNull();
+  });
+});
+
+describe("uncertain prices (#159)", () => {
+  const dish = (patch: Record<string, unknown>) => ({ category: null, name: "Spaghetti", description: null, price: 75000, groups: [], ...patch });
+
+  it("keeps other readings, without the price itself or duplicates, and never a confirmation from the source", () => {
+    const parsed = parseMenuDraft({ dishes: [dish({ priceAlternatives: [15000, 75000, 15000, 1.5, "x"], priceConfirmed: true })] });
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.value.dishes[0]).toMatchObject({ price: 75000, priceAlternatives: [15000], priceConfirmed: true });
+    const flagged = flagUncertainPrices(parsed.value).dishes[0];
+    expect(flagged.priceAlternatives).toEqual([15000]);
+    expect(flagged.priceConfirmed).toBeUndefined();
+    expect(priceNeedsConfirmation(flagged)).toBe(true);
+  });
+
+  it("drops alternatives when no price was read: an unread price is unknown, not uncertain", () => {
+    const parsed = parseMenuDraft({ dishes: [dish({ price: null, priceAlternatives: [15000] })] });
+    expect(parsed.ok && parsed.value.dishes[0].priceAlternatives).toBeUndefined();
+  });
+
+  it("reads a price under Rp1.000 as possibly in thousands", () => {
+    const flagged = flagUncertainPrices({ dishes: [dish({ price: 25 }), dish({ price: 25000 }), dish({ price: 0 })] }).dishes;
+    expect(flagged.map((d) => d.priceAlternatives)).toEqual([[25000], undefined, undefined]);
+    expect(flagged.map(priceNeedsConfirmation)).toEqual([true, false, false]);
+    expect(priceNeedsConfirmation({ ...flagged[0], priceConfirmed: true })).toBe(false);
+  });
+
+  it("asks the AI for other readings instead of a guess", () => {
+    expect(EXTRACT_MENU_INSTRUCTIONS).toMatch(/priceAlternatives/);
+    expect(EXTRACT_MENU_INSTRUCTIONS).toMatch(/Never estimate a price/);
   });
 });

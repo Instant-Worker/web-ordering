@@ -1,0 +1,629 @@
+/* Servana Studio · onboarding (#159, artboards on-1 to on-5). Studio tokens only (studio.css), motion tokens from motion.css. */
+
+.studio-auth-step {
+  margin: 0;
+  color: var(--studio-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ Steps 2-4: one column, one hand */
+
+.onb {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 560px;
+  margin: 0 auto;
+  animation: motion-rise-in var(--motion-slow) var(--ease-enter) both;
+}
+
+.onb-progress {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.onb-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  color: var(--studio-ink);
+}
+
+a.onb-back:hover {
+  background: var(--studio-sunken);
+}
+
+.onb-bar {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--studio-border);
+}
+
+.onb-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--studio-primary);
+  transition: width var(--motion-slow) var(--ease-standard);
+}
+
+.onb-step {
+  padding: 0 8px;
+  color: var(--studio-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.onb-head {
+  display: grid;
+  gap: 6px;
+}
+
+.onb-head h1 {
+  margin: 0;
+  font-size: 1.65rem;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.onb-head p {
+  margin: 0;
+  color: var(--studio-muted);
+}
+
+.onb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.onb-q {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.onb-q legend,
+.onb-label {
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.onb-label {
+  margin-bottom: 0;
+}
+
+.onb-note {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+}
+
+.onb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.onb-chip {
+  position: relative;
+}
+
+.onb-chip input,
+.onb-opt input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.onb-chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1.5px solid var(--studio-border-strong);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.onb-chip input:checked + span {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+.onb-chip input:focus-visible + span,
+.onb-opt:has(input:focus-visible) {
+  outline: 2px solid var(--studio-primary);
+  outline-offset: 2px;
+}
+
+.onb-input {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid var(--studio-border-strong);
+  border-radius: 12px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+}
+
+.onb-input:focus-visible {
+  border-color: var(--studio-primary);
+  outline: 2px solid var(--studio-primary);
+  outline-offset: 1px;
+}
+
+.onb-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--studio-border-strong);
+  border-radius: 14px;
+  background: var(--studio-surface);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.onb-opt[data-checked] {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+}
+
+.onb-box {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--studio-border-strong);
+  border-radius: 6px;
+  color: #fff;
+}
+
+.onb-opt[data-checked] .onb-box {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary);
+}
+
+.onb-opt-title {
+  display: block;
+  font-weight: 700;
+}
+
+.onb-opt-hint {
+  display: block;
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+}
+
+.onb-foot {
+  display: grid;
+  gap: 10px;
+}
+
+.onb-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--studio-primary);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.onb-btn:hover {
+  background: var(--studio-primary-strong);
+}
+
+.onb-btn:focus-visible,
+.onb-skip:focus-visible,
+.onb-choice:focus-visible,
+.setup-card a:focus-visible,
+.setup-card button:focus-visible {
+  outline: 2px solid var(--studio-primary);
+  outline-offset: 2px;
+}
+
+.onb-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* ------------------------------------------------------------------ Step 3: how the menu comes in */
+
+.onb-choices {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onb-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 14px;
+  border: 1.5px solid var(--studio-border-strong);
+  border-radius: 16px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  text-decoration: none;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-press) var(--ease-standard);
+}
+
+.onb-choice:hover {
+  border-color: var(--studio-primary);
+}
+
+.admin .onb-choice,
+.admin .onb-choice:hover {
+  color: var(--studio-ink);
+}
+
+.onb-choice:active {
+  transform: scale(0.99);
+}
+
+.onb-choice[data-main] {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+}
+
+.onb-choice-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--studio-sunken);
+  color: var(--studio-primary);
+}
+
+.onb-choice[data-main] .onb-choice-icon {
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+.onb-choice-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.onb-choice-title {
+  font-weight: 700;
+}
+
+.onb-choice-hint {
+  color: var(--studio-muted);
+  font-size: 0.85rem;
+}
+
+.onb-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--studio-primary);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.onb-skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  color: var(--studio-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* ------------------------------------------------------------------ Step 3 (review): uncertain prices */
+
+.onb-unsure-summary {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.admin-import-list > li[data-unsure] {
+  border-color: var(--studio-warning);
+  background: var(--studio-warning-soft);
+}
+
+.import-unsure {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+  color: var(--studio-warning);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.import-unsure-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-unsure-picks button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--studio-warning);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.import-unsure-picks button[aria-pressed="true"] {
+  background: var(--studio-warning);
+  color: #fff;
+}
+
+.import-unsure-picks button:focus-visible {
+  outline: 2px solid var(--studio-warning);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ Ringkasan: "Siap terima pesanan" */
+
+.setup-card {
+  max-width: 960px;
+  overflow: hidden;
+  border: 1px solid var(--studio-border);
+  border-radius: 16px;
+  background: var(--studio-surface);
+  animation: motion-rise-in var(--motion-slow) var(--ease-enter) both;
+}
+
+.setup-card-head {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.setup-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.setup-card-title h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.setup-card-count {
+  color: var(--studio-primary);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-card-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--studio-border);
+}
+
+.setup-card-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--studio-primary);
+  transition: width var(--motion-slow) var(--ease-standard);
+}
+
+.setup-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--studio-sunken);
+}
+
+.setup-step[data-tone="suggested"] {
+  background: var(--studio-warning-soft);
+}
+
+.setup-dot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--studio-border-strong);
+  border-radius: 99px;
+}
+
+.setup-step[data-done] .setup-dot {
+  border-color: var(--studio-success);
+  background: var(--studio-success);
+  color: #fff;
+  animation: motion-pop-in var(--motion-base) var(--ease-pop) both;
+}
+
+.setup-step[data-tone="suggested"] .setup-dot {
+  border-color: var(--studio-warning);
+}
+
+.setup-step-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setup-step-title {
+  font-weight: 700;
+}
+
+.setup-step[data-done] .setup-step-title {
+  color: var(--studio-muted);
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+.setup-step-tag {
+  color: var(--studio-warning);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.setup-step-hint {
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+}
+
+.setup-step[data-tone="suggested"] .setup-step-hint {
+  color: var(--studio-warning);
+}
+
+.setup-go,
+.setup-go-quiet {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.setup-go {
+  border: 0;
+  background: var(--studio-primary);
+  color: #fff;
+}
+
+/* `.admin a` sets the link color with higher specificity; the card's buttons keep their own. */
+.admin .setup-go,
+.admin .setup-go:hover {
+  color: #fff;
+}
+
+.admin .setup-go-quiet,
+.admin .setup-go-quiet:hover {
+  color: var(--studio-primary);
+}
+
+.setup-go-quiet {
+  border: 1.5px solid var(--studio-border-strong);
+  background: var(--studio-surface);
+  color: var(--studio-primary);
+}
+
+.setup-go:disabled {
+  opacity: 0.6;
+}
+
+.setup-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--studio-sunken);
+  color: var(--studio-muted);
+  font-size: 0.82rem;
+}
+
+.setup-card-foot button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--studio-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.setup-card-msg {
+  margin: 0;
+  padding: 0 14px 12px;
+}
+
+@media (max-width: 480px) {
+  .setup-step {
+    flex-wrap: wrap;
+  }
+
+  .setup-step-text {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .setup-step > .setup-go,
+  .setup-step > .setup-go-quiet,
+  .setup-step > .setup-try,
+  .setup-step > form {
+    margin-left: 40px;
+  }
+}

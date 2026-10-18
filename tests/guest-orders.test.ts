@@ -372,9 +372,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect((await quote()).code).toBe("below_minimum");
     await setChannel("takeaway", { min_order_amount: 0 });
 
-    // Paid online first: the gateway is not connected, so nothing goes to the kitchen unpaid.
+    // Paid online first without a connected gateway: paid at the counter for now (ADR-034).
     await setChannel("takeaway", { payment_timing: "pay_per_order" });
-    expect((await quote()).code).toBe("online_payment_unavailable");
+    expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart, NOON)).payment).toBe("counter");
 
     // Dine in is not on a takeaway link.
     expect((await quote(NOON, TAKEAWAY, { channel: "dine_in", items: [plainItem("Ice Americano")] })).code).toBe("channel_unavailable");

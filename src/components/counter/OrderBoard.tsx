@@ -131,9 +131,12 @@ export function OrderBoard() {
                       <button type="button" className="c-order-card-open" onClick={() => {
                           setPaying(false);
                           setOpenId(row.id);
-                        }} aria-label={`${where}, ${orderRef(row.orderNo, day)}. Buka detail`}>
+                        }} aria-label={`${row.isTest ? "Pesanan uji, " : ""}${where}, ${orderRef(row.orderNo, day)}. Buka detail`}>
                         <span className="c-order-card-top">
-                          <strong>{where}</strong>
+                          <strong>
+                            {row.isTest ? <span className="c-test-tag">UJI</span> : null}
+                            {where}
+                          </strong>
                           <span>{late ? `${minutes} mnt · lewat target` : waitLabel(minutes, column.id === "ready")}</span>
                         </span>
                         <span className="c-order-card-meta">
