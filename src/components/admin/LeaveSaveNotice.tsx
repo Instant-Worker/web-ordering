@@ -24,39 +24,43 @@ export function LeaveSaveNotice() {
   if (failures.length === 0) return null;
   return (
     <div className="studio-leave-notices">
-      {failures.map((failure) => (
-        <div key={failure.id} className="studio-save-status" data-state="error" role="alert">
-          <p>
-            <CloudOff size={16} aria-hidden="true" />{" "}
-            {leaveNoticeText(failure, path)}
-          </p>
-          {failure.retry && (
-            <button
-              type="button"
-              className="admin-button admin-button-quiet"
-              disabled={retrying === failure.id}
-              onClick={async () => {
-                setRetrying(failure.id);
-                try {
-                  await failure.retry?.();
-                } finally {
-                  setRetrying(null);
-                }
-              }}
-            >
-              {retrying === failure.id ? "Menyimpan…" : "Simpan lagi"}
+      {failures.map((failure) => {
+        // Read once, so the button's handler keeps the narrowed function.
+        const retry = failure.retry;
+        return (
+          <div key={failure.id} className="studio-save-status" data-state="error" role="alert">
+            <p>
+              <CloudOff size={16} aria-hidden="true" />{" "}
+              {leaveNoticeText(failure, path)}
+            </p>
+            {retry && (
+              <button
+                type="button"
+                className="admin-button admin-button-quiet"
+                disabled={retrying === failure.id}
+                onClick={async () => {
+                  setRetrying(failure.id);
+                  try {
+                    await retry();
+                  } finally {
+                    setRetrying(null);
+                  }
+                }}
+              >
+                {retrying === failure.id ? "Menyimpan…" : "Simpan lagi"}
+              </button>
+            )}
+            {!onFormPage(failure, path) && (
+              <Link className="admin-button admin-button-quiet" href={failure.href} onClick={() => dismissLeaveFailure(failure.id)}>
+                Buka editor
+              </Link>
+            )}
+            <button type="button" className="admin-button admin-button-quiet" aria-label={`Tutup pesan ${failure.what}`} onClick={() => dismissLeaveFailure(failure.id)}>
+              Tutup
             </button>
-          )}
-          {!onFormPage(failure, path) && (
-            <Link className="admin-button admin-button-quiet" href={failure.href} onClick={() => dismissLeaveFailure(failure.id)}>
-              Buka editor
-            </Link>
-          )}
-          <button type="button" className="admin-button admin-button-quiet" aria-label={`Tutup pesan ${failure.what}`} onClick={() => dismissLeaveFailure(failure.id)}>
-            Tutup
-          </button>
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

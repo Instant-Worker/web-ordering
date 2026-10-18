@@ -427,9 +427,11 @@ export function AutoSaveForm({
         return;
       }
       // A running save reports itself (see save()). One already refused is carried to the next page,
-      // unless a newer send of this form has started since.
+      // unless a newer send of this form has started since, or the form was typed back to what is
+      // saved (left before the save that would have noticed it ran).
       const last = refused.current;
-      if (!running.current && last && last.newest()) recordLeaveFailure(last.send, last.what, last.href, last.message);
+      const backToSaved = current !== null && current === savedSnapshot.current;
+      if (!running.current && last && last.newest() && !backToSaved) recordLeaveFailure(last.send, last.what, last.href, last.message);
     };
   }, [formId, typed]);
 

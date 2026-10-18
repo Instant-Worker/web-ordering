@@ -61,9 +61,12 @@ describe("Studio navigation groups (#188)", () => {
 describe("merchant layout nav wiring (review of #280)", () => {
   it("builds the nav with studioNavFor, not its own permission checks", async () => {
     const { readFileSync } = await import("node:fs");
-    const layout = readFileSync("src/app/admin/(app)/m/[merchant]/layout.tsx", "utf8");
+    // Comments stripped first, so a commented-out call cannot satisfy the check (review of #286).
+    const layout = readFileSync("src/app/admin/(app)/m/[merchant]/layout.tsx", "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:"'])\/\/.*$/gm, "$1");
     expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary \}\);/);
-    expect(layout).not.toMatch(/studioNavGroups\(/);
+    expect(layout).not.toMatch(/studioNavGroups/);
     expect(layout).not.toMatch(/"stock\.manage"/);
   });
 });
