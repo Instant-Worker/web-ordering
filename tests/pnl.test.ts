@@ -5,11 +5,12 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { formatIdr } from "@/lib/ordering/cart";
 
 vi.mock("server-only", () => ({}));
 
 const { CostAccessError, createCost, deleteCost, listCosts, parseCostInput, updateCost } = await import("@/server/pnl/costs");
-const { parsePnlFilter, pnlCsvLines, pnlRows, profitAndLoss } = await import("@/server/pnl/report");
+const { parsePnlFilter, pnlCsvLines, pnlNotes, pnlRows, profitAndLoss } = await import("@/server/pnl/report");
 
 /*
  * Profit and loss per store against PostgreSQL (ADR-052, migration 0042): sales rows as the approved
@@ -242,6 +243,34 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     expect(filtered.headOffice).toBeNull();
   });
 
+  it("counts a bill split across two business dates once, in the period of its first round (review of #203)", async () => {
+    // An open bill at Kemang across midnight: Rp100.000 on 5 Nov, Rp100.000 on 6 Nov, Rp80.000 refunded.
+    const table = await db.insertInto("dining_tables").values({ store_id: kemang, code: "K9", qr_token: "pl-k9" }).returning("id").executeTakeFirstOrThrow();
+    const session = await db.insertInto("table_sessions").values({ store_id: kemang, table_id: table.id, status: "paid" }).returning("id").executeTakeFirstOrThrow();
+    await order({ store: kemang, date: "2026-11-05", subtotal: 100_000, session: session.id });
+    await order({ store: kemang, date: "2026-11-06", subtotal: 100_000, session: session.id });
+    await pay({ session: session.id }, 200_000, [80_000]);
+    const column = async (from: string, to: string) => (await profitAndLoss(db, full, { storeId: kemang, from, to, channel: null })).stores[0];
+    expect(await column("2026-11-05", "2026-11-05")).toMatchObject({ gross: 100_000, refunds: 80_000, net: 20_000 });
+    expect(await column("2026-11-06", "2026-11-06")).toMatchObject({ gross: 100_000, refunds: 0, net: 100_000 });
+    expect(await column("2026-11-05", "2026-11-06")).toMatchObject({ gross: 200_000, refunds: 80_000, net: 120_000 });
+  });
+
+  it("names head-office costs once, with the amount, only when Semua holds some (review of #203 and #217)", async () => {
+    const notes = pnlNotes(await profitAndLoss(db, full, october));
+    expect(notes.filter((note) => note.includes("Biaya pusat"))).toEqual([`Biaya pusat periode ini ${formatIdr(1_000_000)}, hanya masuk kolom Semua.`]);
+    // Test orders are not claimed until orders.is_test exists.
+    expect(notes.join(" ")).not.toMatch(/uji/i);
+    // A period without head-office money: no note and no CSV row, although the viewer may see every store.
+    const november = await profitAndLoss(db, full, { storeId: null, from: "2026-11-20", to: "2026-11-25", channel: null });
+    expect(november.headOffice).toMatchObject({ total: 0 });
+    expect(pnlNotes(november).join(" ")).not.toContain("Biaya pusat");
+    expect([...pnlCsvLines(november)].join("")).not.toContain("Biaya pusat");
+    // A store-limited viewer is told they do not see them.
+    const limited = await profitAndLoss(db, { merchantId: MERCHANT, storeIds: [TEBET] }, october);
+    expect(pnlNotes(limited)).toContain("Biaya pusat tidak ditampilkan untuk akses per cabang.");
+  });
+
   it("writes the CSV with the screen's numbers in whole rupiah", async () => {
     const report = await profitAndLoss(db, full, october);
     const csv = [...pnlCsvLines(report)].join("");
@@ -253,7 +282,8 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     expect(csv).toContain("Food cost,Belum ada resep,-30000,-30000\r\n");
     expect(csv).toContain("Biaya pusat (dalam Semua),,,-1000000\r\n");
     expect(csv).toContain('Cakupan resep,"0,0%","72,7%","53,3%"\r\n');
-    expect(csv).not.toMatch(/\d\.\d/);
+    // Figures are whole rupiah without separators; only a note, written for people, may say "Rp1.000.000".
+    expect(csv.split("\r\n").filter((line) => !line.startsWith("Catatan,")).join("\n")).not.toMatch(/\d\.\d/);
   });
 
   it("records costs only for the staff member's stores, and head-office costs only with every store", async () => {

@@ -1,5 +1,6 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
+import { formatIdr } from "@/lib/ordering/cart";
 import { COST_CATEGORIES, COST_CATEGORY_LABELS, costInPeriod, periodMonths, type CostCategory } from "@/lib/pnl/proration";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
@@ -73,6 +74,7 @@ function finish(column: Omit<PnlColumn, "net" | "grossProfit" | "opex" | "operat
 /** Gross, discounts and refunds per store, in sales terms. */
 async function salesByStore(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter) {
   const where = ordersWhere(scope, filter);
+  const whereAnyDate = ordersWhere(scope, filter, { dates: false });
   const { rows } = await sql<{ store_id: string; gross: string; discounts: string; refunds: string }>`
     WITH good_refunds AS (
       SELECT r.id, r.amount, coalesce(r.order_id, p.order_id) AS order_id, coalesce(r.table_session_id, p.table_session_id) AS session_id
@@ -98,11 +100,25 @@ async function salesByStore(db: Kysely<DB>, scope: ReportScope, filter: ReportFi
         FROM priced p JOIN good_refunds g ON g.order_id = p.id
        WHERE p.grand_total > 0
        GROUP BY p.id, p.store_id, p.sales),
-    -- A table session's refund, in terms of the session's sold orders at the store in the period.
+    -- A table session's refund, in terms of the session's whole bill at the store, in the period of the
+    -- session's first order there, as the sales report and the day close date a session (sales.ts). A
+    -- bill open across midnight is so counted once, not in each period that holds one of its rounds.
+    session_sold AS (
+      SELECT o.id, o.store_id, o.table_session_id, o.business_date, o.subtotal, o.discount_total, o.grand_total
+        FROM orders o
+       WHERE ${whereAnyDate} AND o.table_session_id IS NOT NULL
+         AND (${COUNTED} OR (o.status = 'cancelled' AND EXISTS (SELECT 1 FROM good_refunds g WHERE g.order_id = o.id)))),
     sessions AS (
-      SELECT store_id, table_session_id AS id, greatest(sum(sales), 0) AS sales, sum(grand_total) AS grand_total
-        FROM priced WHERE table_session_id IS NOT NULL
-       GROUP BY store_id, table_session_id),
+      SELECT s.store_id, s.table_session_id AS id,
+             greatest(sum(s.subtotal - coalesce(i.amount, 0) - s.discount_total), 0) AS sales, sum(s.grand_total) AS grand_total
+        FROM session_sold s
+        LEFT JOIN (
+          SELECT oc.order_id, sum(oc.amount) AS amount FROM order_charges oc
+           WHERE oc.order_id IN (SELECT id FROM session_sold) AND oc.is_inclusive AND oc.type IN ('tax', 'service')
+           GROUP BY oc.order_id
+        ) i ON i.order_id = s.id
+       GROUP BY s.store_id, s.table_session_id
+      HAVING min(s.business_date) BETWEEN ${filter.from}::date AND ${filter.to}::date),
     session_refunds AS (
       SELECT s.store_id, least(s.sales, sum(round(g.amount::numeric * s.sales / s.grand_total))) AS amount
         FROM sessions s JOIN good_refunds g ON g.order_id IS NULL AND g.session_id = s.id
@@ -230,13 +246,25 @@ export function pnlRows(report: ProfitAndLoss): { label: string; key: string; va
 /** The notes under the table, the same on screen and in the CSV. */
 export function pnlNotes(report: ProfitAndLoss): string[] {
   const prorata = report.months.filter((m) => m.days < m.of).map((m) => `${m.days} dari ${m.of} hari (${m.month})`);
-  return [
-    "PB1 dan service charge tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
+  // Test orders are not named until orders.is_test exists on main (ADR-058, migration 0048).
+  const notes = [
+    "PB1 dan service charge tidak dihitung sebagai penjualan.",
     "Batal dan refund: uang yang dikembalikan untuk pesanan periode ini, tanpa bagian pajak dan biaya.",
     prorata.length ? `Biaya bulanan diprorata per hari: ${prorata.join(", ")}.` : "Biaya bulanan dihitung penuh untuk bulan yang lengkap.",
-    report.headOffice ? "Biaya pusat hanya masuk kolom Semua." : "Biaya pusat tidak ditampilkan untuk akses per cabang.",
+    // Head-office money is said once, with its amount, and only when there is a Semua column holding it.
+    headOfficeShown(report)
+      ? `Biaya pusat periode ini ${formatIdr(report.headOffice!.total)}, hanya masuk kolom Semua.`
+      : report.headOffice
+        ? null
+        : "Biaya pusat tidak ditampilkan untuk akses per cabang.",
     "Food cost hanya dari menu yang punya resep saat dipesan; lihat baris Cakupan resep.",
   ];
+  return notes.filter((note): note is string => note !== null);
+}
+
+/** Head-office costs appear only in the Semua column, so only when that column exists and holds some. */
+function headOfficeShown(report: ProfitAndLoss): boolean {
+  return Boolean(report.all && report.headOffice && report.headOffice.total > 0);
 }
 
 /** The P&L as CSV, the same numbers as the screen: one row per line, one column per store and Semua. */
@@ -245,6 +273,6 @@ export function* pnlCsvLines(report: ProfitAndLoss): Generator<string> {
   yield csvLine(["Laba rugi", ...cols.map((c) => c.name)]);
   yield csvLine(["Periode", `${report.from} s/d ${report.to}`]);
   for (const r of pnlRows(report)) yield csvLine([r.label, ...r.values]);
-  if (report.headOffice) yield csvLine(["Biaya pusat (dalam Semua)", ...cols.map((c) => (c.storeId === null ? -report.headOffice!.total : null))]);
+  if (headOfficeShown(report)) yield csvLine(["Biaya pusat (dalam Semua)", ...cols.map((c) => (c.storeId === null ? -report.headOffice!.total : null))]);
   for (const note of pnlNotes(report)) yield csvLine(["Catatan", note]);
 }
