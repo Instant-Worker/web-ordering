@@ -19,6 +19,13 @@ import { ordersWhere, type ReportScope } from "./scope";
 export const NOT_COUNTED = ["pending_payment", "expired", "cancelled"] as const;
 /** The condition on `orders o` for an order that counts as a sale; the performance card uses it too. */
 export const COUNTED = sql<boolean>`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
+/** Statuses of an order that never reached the till: waiting for, or past, an online payment. */
+export const NOT_AT_TILL = NOT_COUNTED.filter((status) => status !== "cancelled");
+/**
+ * The condition on `orders o` for an order the till handled, cancelled ones included: what was voided
+ * or cancelled at the counter still happened (the daily summary's voids).
+ */
+export const REACHED_TILL = sql<boolean>`o.status NOT IN (${sql.join(NOT_AT_TILL.map((status) => sql.lit(status)))})`;
 
 export interface SalesReport {
   summary: {

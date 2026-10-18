@@ -1239,6 +1239,39 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   box-shadow: none;
 }
 
+/* The dish preview: Order's dish sheet drawn in place of the bottom sheet, filling the phone. */
+.studio-guest-screen .item-sheet--inline {
+  flex: 1;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+  overflow: visible;
+}
+
+.studio-guest-screen .item-sheet--inline .item-sheet__scroll {
+  flex: 1;
+  overflow: visible;
+}
+
+.studio-guest-screen .item-sheet--inline .item-sheet__footer {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: 12px;
+}
+
+.studio-guest-screen .item-sheet__header h2 {
+  font-size: 1.5rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.studio-guest-list {
+  padding: 8px 16px 24px;
+}
+
 @media (max-width: 1279px) {
   /* On a phone or tablet the preview is a sheet, opened from "Lihat preview". */
   .studio-preview {
@@ -5959,6 +5992,7 @@ fieldset.studio-dish-tags {
   font-weight: 600;
 }
 
+
 /* ---------------------------------------------------------------- Stok: sold-out switches (#188) */
 
 .studio-soldout-list {
@@ -6018,38 +6052,6 @@ fieldset.studio-dish-tags {
   margin: 0;
 }
 
-.studio-guest-screen .item-sheet--inline {
-  flex: 1;
-  width: 100%;
-  max-height: none;
-  margin: 0;
-  border-radius: 0;
-  box-shadow: none;
-  animation: none;
-  overflow: visible;
-}
-
-.studio-guest-screen .item-sheet--inline .item-sheet__scroll {
-  flex: 1;
-  overflow: visible;
-}
-
-.studio-guest-screen .item-sheet--inline .item-sheet__footer {
-  position: sticky;
-  bottom: 0;
-  padding-bottom: 12px;
-}
-
-.studio-guest-screen .item-sheet__header h2 {
-  font-size: 1.5rem;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-}
-
-.studio-guest-list {
-  padding: 8px 16px 24px;
-}
-
 /* ---------------------------------------------------------------- ingredients and recipes (ADR-051) */
 
 .studio-stock-tabs {
@@ -6097,77 +6099,144 @@ fieldset.studio-dish-tags {
   grid-column: 1 / -1;
   font-size: 0.875rem;
 }
-.studio-price-preview:empty {
-  display: none;
+
+.studio-recipe {
+  display: grid;
+  gap: 12px;
 }
 
-.studio-price-preview {
+.studio-recipe-rows {
+  display: grid;
+  gap: 8px;
   margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-recipe-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px minmax(84px, auto) 48px;
+  gap: 8px;
+  align-items: center;
+  animation: studio-rise var(--studio-medium) var(--studio-ease);
+}
+
+.studio-recipe-row select,
+.studio-recipe-row input {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+}
+
+.studio-recipe-cost {
+  min-width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   color: var(--studio-muted);
 }
 
-.studio-price-preview[data-tone="warning"] {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--studio-warning-soft);
-  color: var(--studio-warning);
-  font-weight: 600;
+.studio-recipe-wrap {
+  display: grid;
+  gap: 16px;
 }
 
-.studio-price-confirm {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-weight: 600;
+.studio-recipe-store {
+  display: grid;
+  gap: 4px;
+  max-width: 320px;
 }
 
-.studio-price-confirm input {
-  width: 20px;
-  height: 20px;
+.studio-recipe-store select {
+  min-height: 48px;
+}
+
+.studio-recipe-summary {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-sunken);
+}
+
+.studio-recipe-summary p {
   margin: 0;
 }
 
-.studio-stock-kinds {
-  margin: 0 0 12px;
+.studio-recipe-figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.studio-recipe-figures p {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-recipe-figures span {
+  color: var(--studio-muted);
   font-size: 0.875rem;
 }
 
-.studio-store-notice {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--studio-warning) 30%, var(--studio-border));
-  border-radius: 8px;
-  background: var(--studio-warning-soft);
-  color: var(--studio-warning);
-  font-size: 0.875rem;
+.studio-recipe-figures strong {
+  font-size: 1.5rem;
+  line-height: 1.2;
 }
 
-.studio-branch-price {
+.studio-recipe-figures strong[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.studio-recipe-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--studio-border);
+}
+
+.studio-recipe-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--studio-accent);
+  transform-origin: left;
+  animation: studio-grow-x var(--studio-slow) var(--studio-ease);
+}
+
+.studio-recipe-head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.studio-recipe-cost {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.studio-recipe-cost strong {
+  color: var(--studio-ink);
+  font-weight: 600;
+}
+
+.studio-recipe-options h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.studio-recipe-options ul {
   display: grid;
   gap: 8px;
-  margin-top: 12px;
-}
-
-.studio-branch-price h4 {
   margin: 0;
-  font-size: 0.9375rem;
-}
-
-/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
-.studio-gateway-details > summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.studio-gateway-form code,
-.studio-gateway-form input {
-  overflow-wrap: anywhere;
-  min-width: 0;
-  max-width: 100%;
+  padding: 0;
+  list-style: none;
 }
 
 /* ---------------------------------------------------------------- quick add a menu dish (#155) */
@@ -6187,6 +6256,7 @@ fieldset.studio-dish-tags {
   font-weight: 600;
 }
 
+/* The photo comes first and is the largest target: on a phone it opens the camera. */
 .admin-form .studio-quick-photo {
   position: relative;
   display: grid;
@@ -6235,6 +6305,7 @@ fieldset.studio-dish-tags {
   cursor: pointer;
 }
 
+/* The file inputs stay focusable; their labels are the buttons people see. */
 .studio-file-input {
   position: absolute;
   width: 1px;
@@ -6334,6 +6405,129 @@ fieldset.studio-dish-tags {
   list-style: none;
 }
 
+.studio-recipe-options li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+}
+
+.studio-recipe-options li p {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+}
+
+.studio-recipe-options a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.studio-recipe-note {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.studio-recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-badge.studio-badge-cost {
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+}
+
+@media (max-width: 560px) {
+  .studio-recipe-row {
+    grid-template-columns: minmax(0, 1fr) minmax(84px, auto) 48px;
+  }
+
+  .studio-recipe-row select {
+    grid-column: 1 / -1;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-recipe-row,
+  .studio-recipe-bar span {
+    animation: none;
+  }
+}
+
+/* A dish's name and its badges wrap inside the row on a phone instead of running past it. */
+.studio-dish-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-price-preview:empty {
+  display: none;
+}
+
+.studio-price-preview {
+  margin: 0;
+  color: var(--studio-muted);
+}
+
+.studio-price-preview[data-tone="warning"] {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
+.studio-price-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.studio-price-confirm input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.studio-stock-kinds {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+}
+
+.studio-store-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 30%, var(--studio-border));
+  border-radius: 8px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-size: 0.875rem;
+}
+
+.studio-branch-price {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.studio-branch-price h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
 .admin-form .studio-quick-group {
   display: flex;
   align-items: flex-start;
@@ -6369,6 +6563,7 @@ fieldset.studio-dish-tags {
   font-size: 0.84rem;
 }
 
+/* On a phone the save buttons stay under the thumb. */
 .studio-quick-actions {
   position: sticky;
   bottom: 0;
@@ -6401,6 +6596,7 @@ fieldset.studio-dish-tags {
   font-size: 0.85rem;
 }
 
+/* Quick add shows the guest's menu row alone: a card, not a whole phone. */
 .studio-guest-phone.studio-guest-card {
   justify-self: stretch;
   width: auto;
@@ -6465,7 +6661,8 @@ fieldset.studio-dish-tags {
   margin-top: 8px;
 }
 
-.studio-quick-actions {
+@media (min-width: 720px) {
+  .studio-quick-actions {
     position: static;
     grid-auto-flow: column;
     justify-content: start;
@@ -6474,10 +6671,28 @@ fieldset.studio-dish-tags {
     border: 0;
     background: none;
   }
+}
 
 .studio-quick-actions p {
   margin: 0;
   font-size: 0.85rem;
+
+}
+
+/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
+.studio-gateway-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-gateway-form code,
+.studio-gateway-form input {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* A choice group shared with other items (ADR-056). */
