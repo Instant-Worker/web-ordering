@@ -88,8 +88,9 @@ export function testOrderColumns(now: Date): { is_test: true; test_expires_at: D
 /**
  * Tables that point at an order, or at one of its items, without ON DELETE CASCADE. Their rows for a test
  * order are deleted before the order, children first; everything else goes with the order by cascade.
- * `tests/test-orders.test.ts` compares this list with the database's foreign keys, so a new table under
- * `orders` that does not cascade fails the build instead of the sweep (review of #218).
+ * `tests/test-orders.test.ts` compares this list with the database's foreign keys, walking every cascade
+ * from `orders` and from these tables to any depth, so a new table anywhere under a test order that does
+ * not cascade fails the build instead of the sweep (reviews of #218).
  */
 export const TEST_ORDER_CHILD_TABLES = [
   "ingredient_movements",

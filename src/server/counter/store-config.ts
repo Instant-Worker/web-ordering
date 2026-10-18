@@ -93,6 +93,8 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
     pausedUntil: own?.paused_until ?? null,
     receiptFooter: own?.receipt_footer ?? merchant.receipt_footer,
     allowItemNotes: merchant.allow_item_notes,
+    // "Jumlah maksimal per dish": the store's own, else the merchant's, as createOrder enforces it (#272).
+    maxQtyPerItem: settings.max_qty_per_item ?? merchant.max_qty_per_item,
     maxModifierDepth: settings.max_modifier_depth,
     // What Counter prints by itself, from Studio (#122).
     printing: resolvePrintSettings(own, merchant),

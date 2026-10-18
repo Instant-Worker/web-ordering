@@ -4,7 +4,7 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
-import { beginSend, holdsUnsentEdit, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
+import { beginSend, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -259,9 +259,15 @@ export function AutoSaveForm({
   // Read by a save after the form is gone, so set while it renders (see the effect below).
   const labelRef = useRef(ariaLabel);
   const typedOn = useRef("");
+  // The last save lost its connection: it is tried again by itself when the browser is back online (#268).
+  // Only a save that threw: an answer with `error` is the server refusing these values, and sending
+  // them again would be refused again. The editor's actions do not answer "offline" themselves.
+  const lostConnection = useRef(false);
   // The last save that was refused or lost its connection while the form was still here, and is
   // still what the form holds: leaving then carries it to the next page (#285).
-  const refused = useRef<{ send: () => Promise<ActionState>; what: string; href: string; message: string; newest: () => boolean } | null>(null);
+  const refused = useRef<{ send: () => Promise<ActionState>; what: string; href: string; message: string; newest: () => boolean; snapshot: string } | null>(null);
+  // The values of the save now running, so leaving can tell whether the form holds anything newer.
+  const sending = useRef<string | null>(null);
   // The latest save, for a retry button or a queued save to call.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -291,6 +297,8 @@ export function AutoSaveForm({
       return;
     }
     running.current = true;
+    sending.current = current;
+    lostConnection.current = false;
     refused.current = null;
     report(formId, { kind: "saving" });
     let settle = () => {};
@@ -312,11 +320,13 @@ export function AutoSaveForm({
       if (result.error) {
         if (leaving.current) leftWith(result.error);
         else {
-          refused.current = { send, what, href, message: result.error, newest };
+          refused.current = { send, what, href, message: result.error, newest, snapshot: current };
           report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
         }
       } else {
         savedSnapshot.current = current;
+        // Saved: coming back online has nothing left to retry (Hermes review 5564633254 on #295).
+        lostConnection.current = false;
         // Newer values saved: a notice of this form's older, failed send must not offer them again.
         if (newest()) settleLeaveFailures(key);
         if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
@@ -327,11 +337,13 @@ export function AutoSaveForm({
         if (message !== null) leftWith(message);
       } else {
         unstable_rethrow(error);
-        refused.current = { send, what, href, message: leaveMessageFor(error) ?? OFFLINE, newest };
+        lostConnection.current = true;
+        refused.current = { send, what, href, message: leaveMessageFor(error) ?? OFFLINE, newest, snapshot: current };
         report(formId, { kind: "error", message: OFFLINE, retry: () => void saveRef.current() });
       }
     } finally {
       running.current = false;
+      sending.current = null;
       settle();
       if (again.current) {
         again.current = false;
@@ -343,6 +355,15 @@ export function AutoSaveForm({
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  // Back online: the save that lost its connection goes again, without waiting for "Coba lagi".
+  useEffect(() => {
+    const onOnline = () => {
+      if (lostConnection.current) void saveRef.current();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
 
   // The form's values at the last key, and the page they were typed on, so leaving the editor in
   // the app can still send them and say where they belong if that fails.
@@ -397,8 +418,11 @@ export function AutoSaveForm({
       timer.current = null;
       again.current = false;
       typed(formId, null);
-      const data = lastTyped.current;
       const form = mountedForm;
+      // The form as it stands now, not as it was at the last key: fields that hold a change back
+      // until it is complete (a group's rule, #295) write it into the form as they unmount, which
+      // React does before this cleanup runs.
+      const data = form ? new FormData(form) : lastTyped.current;
       const what = labelRef.current ?? "formulir";
       const href = typedOn.current || mountedHref;
       const current = data && JSON.stringify([...data.entries()].map(([key, value]) => [key, String(value)]));
@@ -407,18 +431,20 @@ export function AutoSaveForm({
         if (current !== null && current !== savedSnapshot.current) recordLeaveFailure(null, what, href, invalidReason(form));
         return;
       }
-      if (data && holdsUnsentEdit(waiting, queued, current, savedSnapshot.current)) {
-        const send = () => actionRef.current({}, data);
-        // A queued edit goes after the save it waited for, so the last values still win.
-        void inflight.current.then(() => sendOnLeave(send, what, href));
+      // Nothing to keep: the form holds what is saved (typed back to it, too), or what is being sent
+      // right now, whose own answer reports itself (see save()).
+      if (!data || current === savedSnapshot.current) return;
+      if (running.current && current === sending.current) return;
+      // Already refused with exactly these values: sending them again would be refused again, so the
+      // refusal is carried to the next page, unless a newer send of this form has started since.
+      const last = refused.current;
+      if (last && last.snapshot === current && !waiting && !queued) {
+        if (last.newest()) recordLeaveFailure(last.send, last.what, last.href, last.message);
         return;
       }
-      // A running save reports itself (see save()). One already refused is carried to the next page,
-      // unless a newer send of this form has started since, or the form was typed back to what is
-      // saved (left before the save that would have noticed it ran).
-      const last = refused.current;
-      const backToSaved = current !== null && current === savedSnapshot.current;
-      if (!running.current && last && last.newest() && !backToSaved) recordLeaveFailure(last.send, last.what, last.href, last.message);
+      const send = () => actionRef.current({}, data);
+      // Sent after a save still running, so the last values still win.
+      void inflight.current.then(() => sendOnLeave(send, what, href));
     };
   }, [formId, typed]);
 

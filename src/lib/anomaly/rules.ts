@@ -10,6 +10,14 @@ import { formatIdr } from "@/lib/ordering/cart";
 export const SIGNALS = ["void_after_print", "manual_discount", "cash_difference"] as const;
 export type Signal = (typeof SIGNALS)[number];
 
+/**
+ * Events that flag a shift whenever they happen, with no baseline and no threshold the owner sets:
+ * a member voucher whose discount was given twice (#145, ADR-062). Not in `SIGNALS`, so the threshold
+ * panel and the owner's labels never see them.
+ */
+export const EVENT_SIGNALS = ["voucher_double_use"] as const;
+export type EventSignal = (typeof EVENT_SIGNALS)[number];
+
 /** What one closed shift did, in integer rupiah. */
 export interface ShiftMetrics {
   /** Every line rung up on the shift's orders, voided lines included. */
@@ -29,6 +37,12 @@ export interface ShiftMetrics {
   manualDiscountApprovedValue?: number;
   /** Counted minus expected cash; null when the drawer was not counted. */
   cashDifference: number | null;
+  /**
+   * Member vouchers whose discount was given twice: the order was paid after its voucher went to another
+   * order (#145, ADR-062), and their rupiah. Absent on rows written before rules 4.
+   */
+  voucherDoubleUseCount?: number;
+  voucherDoubleUseValue?: number;
 }
 
 /**
@@ -70,8 +84,9 @@ export const FLAG_AT = 30;
  * item threshold (#191).
  * 3: a manual discount a manager approved with a PIN counts at `APPROVED_DISCOUNT_WEIGHT_PERCENT` (#158),
  * so shifts scored before it are scored again.
+ * 4: a member voucher whose discount was given twice flags the shift (#145, ADR-062).
  */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 /** A manual discount a manager approved counts for this share of its rupiah. */
 export const APPROVED_DISCOUNT_WEIGHT_PERCENT = 50;
 
@@ -115,7 +130,7 @@ export function fence(q: Quartiles, k: number, minIqr: number): number {
 }
 
 export interface Reason {
-  signal: Signal;
+  signal: Signal | EventSignal;
   points: number;
   /** The judged number: basis points, or rupiah for the cash difference. */
   value: number;
@@ -219,6 +234,22 @@ export function scoreShift(
       storeMedian: storeUsable ? store.median : null,
       cashierMedian: cashierUsable ? cashier.median : null,
       ...words,
+    });
+  }
+  // Should never happen, so once is worth a look whatever the history (PM decision on #145).
+  const doubleUses = metrics.voucherDoubleUseCount ?? 0;
+  if (doubleUses > 0) {
+    const amount = metrics.voucherDoubleUseValue ?? 0;
+    reasons.push({
+      signal: "voucher_double_use",
+      points: FLAG_AT,
+      value: amount,
+      amount,
+      count: doubleUses,
+      storeMedian: null,
+      cashierMedian: null,
+      text: `Voucher terpakai ganda pada ${doubleUses} pesanan: potongan ${formatIdr(amount)} diberikan lagi setelah vouchernya dipakai pesanan lain.`,
+      short: `voucher terpakai ganda ${formatIdr(amount)}`,
     });
   }
   const score = Math.min(100, reasons.reduce((sum, r) => sum + r.points, 0));

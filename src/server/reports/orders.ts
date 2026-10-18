@@ -45,11 +45,13 @@ const PAID_PAYMENTS = sql`
     AND (p.order_id = o.id OR (o.table_session_id IS NOT NULL AND p.table_session_id = o.table_session_id))`;
 
 /**
- * "Diskon kasir: Teman owner", or the promo's name; a cashier's discount without a reason says so.
+ * "Diskon kasir: Teman owner", or the promo's name; a cashier's discount without a reason says so. A
+ * member voucher given twice says "(Voucher terpakai ganda)" (#145, ADR-062).
  * A per-line promo has one row per line, so the notes are distinct: the amounts are in Diskon.
  */
 const DISCOUNT_NOTE = sql`CASE WHEN d.applied_by IS NOT NULL AND d.promotion_id IS NULL
   THEN d.name || ': ' || coalesce(nullif(btrim(d.reason), ''), 'tanpa alasan')
+  WHEN d.double_used_at IS NOT NULL THEN d.name || ' (Voucher terpakai ganda)'
   ELSE d.name END`;
 
 function orderListWhere(scope: ReportScope, filter: OrderFilter): RawBuilder<SqlBool> {
@@ -176,7 +178,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
   const found = await query.executeTakeFirst();
   if (!found) return null;
 
-  const [order, history, methods] = await Promise.all([
+  const [order, history, methods, doubleUsed, afterKitchen] = await Promise.all([
     getOrder(db, found.store_id, orderId),
     db
       .selectFrom("order_status_history as h")
@@ -190,13 +192,29 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .orderBy("h.id")
       .execute(),
     db.selectFrom("payment_methods").select(["code", "display_name"]).execute(),
+    // A member voucher whose discount was given twice (#145, ADR-062).
+    db.selectFrom("order_discounts").select("id").where("order_id", "=", orderId).where("double_used_at", "is not", null).execute(),
+    // Lines voided after their kitchen ticket printed (#299): "Setelah ke dapur" on the item.
+    db
+      .selectFrom("order_item_voids")
+      .select("order_item_id")
+      .where("order_id", "=", orderId)
+      .where("merchant_id", "=", scope.merchantId)
+      .where("store_id", "=", found.store_id)
+      .where("after_kitchen", "=", true)
+      .execute(),
   ]);
+  const doubleUsedIds = new Set(doubleUsed.map((d) => d.id));
   const methodName = new Map(methods.map((m) => [m.code, m.display_name]));
   return {
     ...order,
+    discounts: order.discounts.map((d) => ({ ...d, doubleUsed: doubleUsedIds.has(d.id) })),
+    storeId: found.store_id,
     storeName: found.store_name,
     timezone: found.timezone,
     payments: order.payments.map((p) => ({ ...p, methodName: methodName.get(p.method) ?? p.method })),
+    refunds: order.refunds.map((r) => ({ ...r, methodName: methodName.get(r.method) ?? r.method })),
+    voidedAfterKitchen: [...new Set(afterKitchen.map((v) => v.order_item_id))],
     history: history.map((h) => ({
       id: String(h.id),
       fromStatus: h.from_status,

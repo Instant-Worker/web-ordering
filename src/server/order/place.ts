@@ -21,10 +21,11 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
-import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, type VoucherContext } from "@/server/crm/vouchers";
+import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
+import { voucherHoldUntil } from "@/server/payments/settlement";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { withoutBillDiscount, type PromotionResult } from "@/server/promotions/engine";
@@ -1030,7 +1031,12 @@ interface VoucherInput {
   orderId?: string | null;
 }
 
-/** The member a voucher is checked for: the guest session's number, verified when the programme asks. */
+async function isPersonalVoucher(crm: CrmConn, merchantId: string, code: string): Promise<boolean> {
+  const row = await crm.selectFrom("crm_vouchers").select("id").where("merchant_id", "=", merchantId).where("code", "=", code.trim().toUpperCase()).executeTakeFirst();
+  return Boolean(row);
+}
+
+/** The member a voucher is checked for: the guest session's number, verified by code for a personal voucher. */
 async function voucherContext(
   crm: CrmConn,
   input: VoucherInput,
@@ -1038,8 +1044,10 @@ async function voucherContext(
   if (!input.member) return { ok: false, code: "member_required", message: "Masuk dengan nomor HP dulu untuk memakai voucher." };
   const program = await readSavedProgram(crm, input.merchantId);
   if (!program?.isActive) return { ok: false, code: "program_inactive", message: "Program poin sedang tidak aktif." };
-  if (program.redeemRequiresVerified && !input.member.verified) {
-    return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dulu untuk memakai voucher." };
+  // A personal voucher is the member's own, so it always needs a number verified by WhatsApp code,
+  // whatever the Studio switch says; a shared code spends nobody's points (#145 blocker 2, ADR-064).
+  if (!input.member.verified && (program.redeemRequiresVerified || (await isPersonalVoucher(crm, input.merchantId, input.code)))) {
+    return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai voucher ini." };
   }
   const customerId = await memberIdForPhone(crm, input.merchantId, input.member.phone);
   const tier = customerId
@@ -1139,6 +1147,8 @@ async function redeemVoucherOnOrder(
     /** The voucher's own discount as the order was priced with it. */
     discount: number;
     paymentStatus: string;
+    /** Minutes the order's payment runs, for an order paid online first; the voucher is held that long (ADR-062). */
+    expiryMinutes: number;
     now: Date;
   },
 ): Promise<void> {
@@ -1150,7 +1160,8 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
-  const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, now: input.now });
+  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : undefined;
+  const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
   if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
   if (hold.discount !== input.discount) {
     throw new GuestOrderError("voucher_unavailable", "Nilai voucher baru saja berubah. Periksa total baru lalu kirim lagi.", { reason: "changed" });
@@ -1389,6 +1400,7 @@ export async function placeGuestOrder(
           orderId,
           discount: voucher.discount,
           paymentStatus,
+          expiryMinutes,
           now,
         });
       }
@@ -1422,7 +1434,7 @@ export async function placeGuestOrder(
     // Another order took the same personal voucher between the check and the hold: nothing was saved,
     // and the guest is told the voucher is in use instead of getting a server error (#145).
     if (code === "23505" && constraint === "crm_voucher_redemptions_voucher_uq") {
-      throw new GuestOrderError("voucher_unavailable", "Voucher ini sedang dipakai di pesanan lain yang menunggu pembayaran.", { reason: "held" });
+      throw new GuestOrderError("voucher_unavailable", VOUCHER_HELD_MESSAGE, { reason: "held" });
     }
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     if (code === "23505" && constraint === "orders_store_id_idempotency_key_key") {

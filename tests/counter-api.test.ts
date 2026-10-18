@@ -512,6 +512,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     try {
       const small = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2), plain("Rice", 2)], printKitchen: false } });
       expect(small.body.error).toMatchObject({ details: { reason: "qty_limit", qty: 4, maxQty: 3 } });
+      // The till gets the same number the order was refused with.
+      const pulled = data(await call("GET", "sync/pull"));
+      expect([pulled.menu.maxQtyPerItem, pulled.config.maxQtyPerItem]).toEqual([3, 3]);
     } finally {
       await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
     }

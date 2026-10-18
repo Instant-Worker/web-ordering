@@ -3,10 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type CSSProperties } from "react";
 import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
+import { canSeeApprovals, listOrderApprovals } from "@/server/reports/approvals";
 import { filterQuery, parseOrderFilter } from "@/server/reports/filters";
 import { getStudioOrder } from "@/server/reports/orders";
 import { todayFor } from "@/server/reports/scope";
 import { requireReportAccess } from "../../_reports/access";
+import { refundRow } from "../../_reports/approval-amount";
+import { ApprovalLog } from "../../_reports/ApprovalLog";
 import { formatIdr } from "../../crm/_ui/format";
 import "../../crm/crm.css";
 import "../../_reports/reports.css";
@@ -31,9 +34,13 @@ export default async function OrderDetailPage({
 }) {
   const { merchant: slug, orderId } = await params;
   const query = await searchParams;
-  const { db, scope, stores } = await requireReportAccess(slug);
+  const { db, scope, stores, access } = await requireReportAccess(slug);
   const order = await getStudioOrder(db, scope, orderId);
   if (!order) notFound();
+  // The approval log: for the owner, a brand admin and the store's manager only, never a cashier (#299).
+  const showApprovals = canSeeApprovals(access, scope, order.storeId);
+  const approvals = showApprovals ? await listOrderApprovals(db, scope, order.id) : [];
+  const afterKitchen = new Set(order.voidedAfterKitchen);
 
   // Back to the list with the filters the viewer came from.
   const store = typeof query.store === "string" ? query.store : null;
@@ -121,7 +128,12 @@ export default async function OrderDetailPage({
                       </li>
                     ))}
                     {item.note && <li>Catatan: {item.note}</li>}
-                    {item.voided && <li>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</li>}
+                    {item.voided && (
+                      <li>
+                        Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}
+                        {afterKitchen.has(item.id) && <span className="reports-tag">Setelah ke dapur</span>}
+                      </li>
+                    )}
                   </ul>
                 )}
               </li>
@@ -135,6 +147,9 @@ export default async function OrderDetailPage({
                 <dt>
                   Diskon · {discount.name}
                   {discount.reason?.trim() && <span className="reports-discount-note">Alasan: {discount.reason.trim()}</span>}
+                  {discount.doubleUsed && (
+                    <span className="reports-discount-note">Voucher terpakai ganda: vouchernya sudah dipakai pesanan lain sebelum pesanan ini lunas.</span>
+                  )}
                 </dt>
                 <dd>−{formatIdr(discount.amount)}</dd>
               </Fragment>
@@ -156,6 +171,15 @@ export default async function OrderDetailPage({
             )}
             <dt className="reports-grand">Total</dt>
             <dd className="reports-grand">{formatIdr(order.grandTotal)}</dd>
+            {order.refunds.map((refund) => (
+              <Fragment key={refund.id}>
+                <dt>
+                  {refundRow(refund).label}
+                  {refund.reason.trim() && <span className="reports-discount-note">Alasan: {refund.reason.trim()}</span>}
+                </dt>
+                <dd>{refundRow(refund).amount}</dd>
+              </Fragment>
+            ))}
           </dl>
           {order.notes && <p className="admin-muted">Catatan order: {order.notes}</p>}
           {order.cancelReason && <p className="admin-muted">Alasan batal: {order.cancelReason}</p>}
@@ -227,6 +251,13 @@ export default async function OrderDetailPage({
           </section>
         </div>
       </div>
+
+      {showApprovals && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5, marginTop: 16 } as CSSProperties} aria-labelledby="approvals">
+          <h2 id="approvals">Persetujuan manajer ({approvals.length})</h2>
+          <ApprovalLog entries={approvals} timezone={order.timezone} />
+        </section>
+      )}
     </div>
   );
 }

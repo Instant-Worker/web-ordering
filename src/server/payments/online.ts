@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { PaymentProviderError, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
-import { commitOrderLoyalty, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
+import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { promotionsOverLimit } from "@/server/promotions/runtime";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
 import { takeOrderIngredients } from "@/server/costing/deduction";
-import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock } from "./settlement";
+import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock, voucherHoldUntil } from "./settlement";
 
 export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
 
@@ -102,6 +102,7 @@ export interface StartPaymentInput {
 export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, input: StartPaymentInput, now: Date = new Date()): Promise<GuestPaymentSession> {
   if (!input.methods.length) throw new OnlinePaymentError("payment_unavailable", "no payment method for this order");
   const paymentId = randomUUID();
+  const expiresAt = new Date(now.getTime() + input.expiryMinutes * 60_000);
   const opened = await db.transaction().execute(async (trx) => {
     // The order's lock makes two taps (or a retry racing the first request) open one payment. It is
     // taken in the one lock order (lockOrderForPayment), the same as Counter's.
@@ -139,10 +140,12 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
         // The gateway's order id is this payment's id: unique, and never reused for another cart.
         provider_ref: paymentId,
         idempotency_key: `order:${input.orderId}:payment:${Number(attempts.count) + 1}`,
-        expires_at: new Date(now.getTime() + input.expiryMinutes * 60_000),
+        expires_at: expiresAt,
         created_at: now,
       })
       .execute();
+    // The order's voucher stays held while this payment waits (#145, ADR-062).
+    await holdOrderVouchersForPayment(trx, input.merchantId, input.orderId, voucherHoldUntil(expiresAt));
     return "created" as const;
   });
   if (opened === "in_progress") throw new OnlinePaymentError("payment_in_progress", "the payment for this order is being opened");
