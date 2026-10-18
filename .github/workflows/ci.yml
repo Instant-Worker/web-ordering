@@ -190,9 +190,15 @@ jobs:
           for id in $(docker ps -aq --filter label=webord-ci=1 || true); do
             read -r running started < <(docker inspect -f '{{.State.Running}} {{.Created}}' "${id}" 2>/dev/null || echo "gone 0")
             [ "${running}" = "gone" ] && continue
-            age=$(( now - $(date -d "${started}" +%s 2>/dev/null || echo "${now}") ))
-            # Five minutes covers a container another job has just created but not yet started.
-            if { [ "${running}" != "true" ] && [ "${age}" -gt 300 ]; } || [ "${age}" -gt 3600 ]; then
+            if ! created="$(date -d "${started}" +%s 2>/dev/null)"; then
+              # Kept, but said: a silently unparsable date would make the container immortal.
+              echo "Kept CI database container ${id:0:12}: unparsable Created '${started}'" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            age=$(( now - created ))
+            # A stopped container may still belong to a live job that is about to print its logs, so it
+            # waits out the 20-minute Test timeout; a running one past an hour belongs to no job.
+            if { [ "${running}" != "true" ] && [ "${age}" -gt 1200 ]; } || [ "${age}" -gt 3600 ]; then
               docker rm -f "${id}" >/dev/null 2>&1 || true
               echo "Removed leftover CI database container ${id:0:12}" >> "$GITHUB_STEP_SUMMARY"
             fi
