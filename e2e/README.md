@@ -22,6 +22,8 @@ These tests drive the production build against a real PostgreSQL database, throu
 
 It signs in by itself and only changes Hot Americano's price, so it runs on its own: `npx playwright test e2e/studio-autosave.spec.ts`.
 
+`studio-photo.spec.ts` checks large photos from a phone camera (#263). Quick add makes them smaller on the phone, the save button reads "Menyiapkan foto…" until that is done, and the smaller copy is what is sent. A photo over 10 MB sent from the item editor is refused with a sentence. It needs photo upload switched on (`STORAGE_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`). Both checks run before anything is stored, so an endpoint nothing listens on is enough. Without these settings the spec is skipped.
+
 ## Running them
 
 You need Node 24, a disposable PostgreSQL 16 database, and Chromium for Playwright.
