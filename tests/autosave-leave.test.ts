@@ -6,6 +6,7 @@ import {
   LEAVE_FAILURE_MS,
   leaveFailures,
   MAX_LEAVE_FAILURES,
+  pendingSends,
   leaveKey,
   leaveNoticeText,
   merchantOfPath,
@@ -167,5 +168,21 @@ describe("saves sent while leaving the item editor", () => {
     const failure = { href: "/admin/m/cafe/menu/1?tab=info", what: "Info dan harga", message: "Isi harga." };
     expect(leaveNoticeText(failure, "/admin/m/cafe/menu")).toBe("Perubahan terakhir di Info dan harga belum tersimpan: Isi harga.");
     expect(leaveNoticeText(failure, "/admin/m/cafe/menu/1")).toBe("Perubahan dari sebelum halaman ini dibuka, di Info dan harga, belum tersimpan: Isi harga.");
+  });
+
+  // Hermes review 5562739294: a form's send generation is dropped once its newest send saved, so the
+  // map does not keep one entry per editor page for the life of the tab.
+  it("forgets a form's newest send once it saved, and an older answer still on its way changes nothing", async () => {
+    const page = "/admin/m/cafe/menu/1?tab=info";
+    let answerOld: (result: { error?: string }) => void = () => {};
+    const before = pendingSends();
+    const older = sendOnLeave(() => new Promise((resolve) => (answerOld = resolve)), "Info dan harga", page);
+    expect(pendingSends()).toBe(before + 1);
+    await sendOnLeave(async () => ({}), "Info dan harga", page);
+    expect(pendingSends()).toBe(before);
+    answerOld({ error: "Harga belum bisa disimpan." });
+    await older;
+    expect(leaveFailures()).toEqual([]);
+    expect(pendingSends()).toBe(before);
   });
 });
