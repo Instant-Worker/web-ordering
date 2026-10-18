@@ -100,7 +100,7 @@ A cashier without `order.void`, `order.cancel` or `order.discount` gets `403` wi
 - `GET approvers?action=void|cancel|discount` lists who can approve at this store: `[{ membershipId, name, roleName, lockedUntil }]`.
 - `POST approvals` with `{ action, orderId, managerId, pin, reason, itemIds? | lines? (void: whole items, or `[{ itemId, qty }]`), amount? | percent? (discount) }` answers `{ approvalId, expiresAt, approvedBy }`. Not a command and never queued offline: every attempt is recorded and counted, right or wrong. Refusals are `403` with `details.reason` `wrong_pin` (and `left`), `locked` (and `lockedUntil`), `no_pin` or `not_allowed`, and `429` `rate_limited` after 20 tries on the device in 15 minutes.
 - A void approval names `lines` (`[{ itemId, qty }]`) or whole `itemIds`; the command must void exactly those quantities.
-- The command then carries `approvalId`. It is used once, within 5 minutes, by the same cashier on the same device, for exactly the items, amount or percent it was given for; otherwise `403` with `approval_invalid`, `approval_used`, `approval_expired` or `approval_mismatch`.
+- The command then carries `approvalId`. It is used once, within 5 minutes, by the same cashier on the same device, for exactly the items, amount or percent it was given for; otherwise `403` with `approval_invalid`, `approval_used`, `approval_expired` or `approval_mismatch`. An approval for this order and cashier but another action (a void's, sent with a cancel) is `approval_invalid` with "Izin manajer ini untuk tindakan lain. Minta lagi."
 
 ### Void events
 
