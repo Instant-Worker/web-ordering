@@ -229,6 +229,11 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // Another cashier cannot take Rina's approved discount off (review of #213).
     const byAndi = await call("DELETE", `orders/${order.id}/discounts/${discountId}`, { session: andi });
     expect(byAndi.status).toBe(403);
+    // It says who can, not just "no" (review of #213).
+    expect(byAndi.body.error).toMatchObject({
+      message: "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya.",
+      details: { reason: "manager_required" },
+    });
     expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeDefined();
     // Rina typed the wrong amount: she takes her approved discount off again without a PIN.
     expect((await call("DELETE", `orders/${order.id}/discounts/${discountId}`)).status).toBe(200);
@@ -257,6 +262,20 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(sari.body.error?.details).toMatchObject({ reason: "no_pin" });
     const outcomes = (await attempts()).slice(-3).map((a) => a.outcome);
     expect(outcomes).toEqual(["not_allowed", "not_allowed", "no_pin"]);
+  });
+
+  it("keeps PIN attempts for 90 days per device, so requests that are never limited cannot grow the table", async () => {
+    const order = await newOrder(true);
+    // Any request prunes, even one that is never limited: asking a cashier to approve.
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(30))).status).toBe(403);
+    const recent = await db.selectFrom("manager_pin_attempts").selectAll().orderBy("id", "desc").executeTakeFirstOrThrow();
+    const row = { ...recent, id: undefined };
+    const days = (n: number) => new Date(later(30).getTime() - n * 24 * 60 * 60 * 1000);
+    const old = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(91) }).returning("id").executeTakeFirstOrThrow();
+    const kept = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(89) }).returning("id").executeTakeFirstOrThrow();
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(31))).status).toBe(403);
+    const ids = (await db.selectFrom("manager_pin_attempts").select("id").where("id", "in", [old.id, kept.id]).execute()).map((r) => r.id);
+    expect(ids).toEqual([kept.id]);
   });
 
   it("offline, refuses with what the cashier can do; a manager signed in acts in their own name", async () => {
