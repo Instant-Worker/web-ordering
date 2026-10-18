@@ -105,10 +105,13 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
     return { id, nasi, croissant: order.items[1].id as string, order };
   };
+  // An EDC payment needs an approval code of 4 to 8 letters or digits, and one code twice in a day on the
+  // same machine is questioned (ADR-055), so each card payment here gets its own.
+  let approval = 7780;
   const pay = async (orderId: string, amount: number, method = "cash_at_counter", now?: Date) =>
     data(
       await call("POST", "payments", {
-        body: { id: randomUUID(), orderId, method, amount, ...(method === "edc_debit" ? { referenceNo: "APV 7781" } : {}) },
+        body: { id: randomUUID(), orderId, method, amount, ...(method === "edc_debit" ? { referenceNo: `APV${++approval}` } : {}) },
         now,
       }),
     );
@@ -257,7 +260,7 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       reason: "Salah pesan",
       method: "Kartu debit (EDC)",
       viaGateway: false,
-      referenceNo: "APV 7781",
+      referenceNo: expect.stringMatching(/^APV\d{4}$/),
     });
   });
 
@@ -463,13 +466,24 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       expect(tested.order_count).toBe(plain.order_count - 1);
       expect(Number(tested.net_sales)).toBe(Number(plain.net_sales) - trial.order.grandTotal);
 
-      // 0050 adds the terminals: the card payment is written per terminal.
-      await client.query("CREATE TABLE store_edc_terminals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bank text NOT NULL, name text NOT NULL)");
-      await client.query("ALTER TABLE payments ADD COLUMN edc_terminal_id uuid REFERENCES store_edc_terminals(id)");
-      await client.query(
-        "CREATE TABLE daily_closing_edc_terminals (closing_id uuid NOT NULL, edc_terminal_id uuid, bank text, terminal_name text, payment_count int NOT NULL, amount bigint NOT NULL, refund_amount bigint NOT NULL)",
-      );
-      const { id: terminal } = (await client.query("INSERT INTO store_edc_terminals (bank, name) VALUES ('BCA', 'EDC BCA') RETURNING id")).rows[0];
+      // 0050 adds the terminals: the card payment is written per terminal. With 0050 on the branch the
+      // tables are there already, so the stand-ins are made only when they are missing.
+      const has050 = (await client.query("SELECT to_regclass('daily_closing_edc_terminals') IS NOT NULL AS ok")).rows[0].ok;
+      if (!has050) {
+        await client.query("CREATE TABLE store_edc_terminals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bank text NOT NULL, name text NOT NULL)");
+        await client.query("ALTER TABLE payments ADD COLUMN edc_terminal_id uuid REFERENCES store_edc_terminals(id)");
+        await client.query(
+          "CREATE TABLE daily_closing_edc_terminals (closing_id uuid NOT NULL, edc_terminal_id uuid, bank text, terminal_name text, payment_count int NOT NULL, amount bigint NOT NULL, refund_amount bigint NOT NULL)",
+        );
+      }
+      const { id: terminal } = (
+        await client.query(
+          has050
+            ? "INSERT INTO store_edc_terminals (merchant_id, store_id, bank, name) VALUES ($1, $2, 'BCA', 'EDC BCA') RETURNING id"
+            : "INSERT INTO store_edc_terminals (bank, name) VALUES ('BCA', 'EDC BCA') RETURNING id",
+          has050 ? [MERCHANT, STORE] : [],
+        )
+      ).rows[0];
       await client.query("UPDATE payments SET edc_terminal_id = $1 WHERE order_id = $2", [terminal, card.id]);
       const full = await close();
       const rows = (await client.query("SELECT edc_terminal_id, bank, terminal_name, payment_count, amount FROM daily_closing_edc_terminals WHERE closing_id = $1", [full.id])).rows;

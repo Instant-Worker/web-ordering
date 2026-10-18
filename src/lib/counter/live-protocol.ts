@@ -7,13 +7,14 @@
 /** Path the app opens; Next proxies it to the live server (see next.config.ts). */
 export const COUNTER_LIVE_PATH = "/api/counter/v1/live";
 
-export const LIVE_TOPICS = ["print", "orders", "tables", "reservations", "service", "resync"] as const;
+export const LIVE_TOPICS = ["print", "orders", "tables", "reservations", "service", "config", "resync"] as const;
 /**
  *   print   a job to print, moved, or finished elsewhere
  *   orders  an order was placed or changed
  *   tables  a table was opened, asked for the bill, or closed
  *   reservations  a guest booked or cancelled a table, or staff marked a booking
  *   service a guest called a waiter or asked for the bill from the table, or staff marked it done
+ *   config  Studio changed the payment methods or EDC machines the store takes at the counter
  *   resync  the server may have missed changes (it reconnected to the database): read everything
  */
 export type LiveTopic = (typeof LIVE_TOPICS)[number];
