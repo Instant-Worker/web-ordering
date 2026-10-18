@@ -53,6 +53,7 @@ import {
   createGroupAction,
   deleteDishAction,
   deleteGroupAction,
+  leaveSharedGroupAction,
   deletePhotoAction,
   moveGroupAction,
   moveOptionAction,
@@ -325,6 +326,30 @@ function GroupCard({
           </ActionForm>
         )}
       </div>
+      {group.sharedWith.length > 0 && (
+        <div className="studio-shared-group">
+          <p>
+            Grup ini juga dipakai di{" "}
+            {group.sharedWith.map((d, i) => (
+              <span key={d.dishId}>
+                {i > 0 && (i === group.sharedWith.length - 1 ? " dan " : ", ")}
+                <Link href={`/admin/m/${slug}/menu/${d.dishId}`}>{d.dishName}</Link>
+              </span>
+            ))}
+            . Nama, aturan, dan pilihan yang ditambah, diubah, atau diurutkan ikut ke semua. Mengeluarkan pilihan dan harga pilihan per cabang hanya berlaku di item ini.
+          </p>
+          {permissions.canWrite && (
+            <ActionForm
+              action={leaveSharedGroupAction.bind(null, slug)}
+              confirm={`Lepas ${group.name} dari grup bersama? Setelah itu, mengubah grup ini hanya mengubah item ini.`}
+              className="admin-inline"
+            >
+              <input type="hidden" name="groupId" value={group.id} />
+              <SubmitButton variant="quiet">Lepas dari grup bersama</SubmitButton>
+            </ActionForm>
+          )}
+        </div>
+      )}
       {tooFew && (
         <p className="admin-warning">
           Grup ini wajib dipilih {group.minSelect}, tapi baru punya{" "}
@@ -443,10 +468,14 @@ function GroupCard({
             </ActionForm>
             <ActionForm
               action={deleteGroupAction.bind(null, slug)}
-              confirm={`Hapus grup ${group.name} beserta ${group.options.length} pilihannya?`}
+              confirm={
+                group.sharedWith.length > 0
+                  ? `Hapus ${group.name} dari item ini? Item lain yang memakainya tidak berubah.`
+                  : `Hapus grup ${group.name} beserta ${group.options.length} pilihannya?`
+              }
             >
               <input type="hidden" name="groupId" value={group.id} />
-              <SubmitButton variant="danger">Hapus grup</SubmitButton>
+              <SubmitButton variant="danger">{group.sharedWith.length > 0 ? "Hapus dari item ini" : "Hapus grup"}</SubmitButton>
             </ActionForm>
           </details>
         </>
@@ -731,7 +760,7 @@ export default async function DishPage({
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   const guestPrice = priceRange(dish.basePrice, dish.groups);
   // Groups of other items only: one this item already carries is not offered again.
-  const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.dishIds.includes(dish.id)) : [];
+  const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.presentOn.includes(dish.id)) : [];
   // The guest phone beside the editor, for dishes guests order directly.
   const look = dish.kind === "item" ? await getGuestLook(db, access.merchantId) : null;
   const preview = look && {

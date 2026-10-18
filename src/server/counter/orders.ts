@@ -19,6 +19,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
+import { businessDateAt } from "./time";
 import { notFullyRefunded } from "@/server/payments/settlement";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock, returnVoidedStock } from "./stock";
@@ -530,7 +531,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   await takeOrderIngredients(db, device.merchantId, input.id);
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
   await enqueueOrderPush(db, input.id);
-  return getOrder(db, device.storeId, input.id);
+  return getOrder(db, device.storeId, input.id, ctx.now);
 }
 
 /**
@@ -740,7 +741,7 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
     if (item.depth !== 0) throw new CounterError("unprocessable", "Void dilakukan per item, bukan per pilihan.", { itemId: id });
   }
   const toVoid = input.itemIds.filter((id) => !byId.get(id)?.voided_at);
-  if (toVoid.length === 0) return getOrder(ctx.db, ctx.device.storeId, order.id);
+  if (toVoid.length === 0) return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
 
   // The item and every customization under it.
@@ -773,7 +774,7 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
     .executeTakeFirst();
   if (!remaining) await setOrderStatus(ctx, order.id, order.status, "cancelled", `Semua item di-void: ${input.reason}`);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function applyDiscount(ctx: CounterContext, input: { orderId: string } & DiscountInput) {
@@ -782,7 +783,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
   const existing = await ctx.db.selectFrom("order_discounts").select(["id", "order_id"]).where("id", "=", input.id).executeTakeFirst();
   if (existing) {
     if (existing.order_id !== order.id) throw new CounterError("conflict", "Id diskon sudah dipakai.");
-    return getOrder(ctx.db, ctx.device.storeId, order.id);
+    return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   }
   await assertChangeable(ctx, order);
   const subtotal = Number(order.subtotal);
@@ -801,7 +802,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
     .execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function removeDiscount(ctx: CounterContext, input: { orderId: string; discountId: string }) {
@@ -822,13 +823,13 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function cancelOrder(ctx: CounterContext, input: { orderId: string; reason: string }) {
   requirePermission(ctx.actor, "order.cancel");
   const order = await lockOrder(ctx, input.orderId);
-  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id);
+  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
   const open = await ctx.db
     .updateTable("order_items")
@@ -846,7 +847,7 @@ export async function cancelOrder(ctx: CounterContext, input: { orderId: string;
     .execute();
   await setOrderStatus(ctx, order.id, order.status, "cancelled", input.reason);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function setOrderStatus(ctx: CounterContext, orderId: string, from: string, to: string, note: string | null) {
@@ -892,11 +893,21 @@ export interface OrderItemView {
   options: OrderItemView[];
 }
 
-export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string) {
+/**
+ * One order with its items and payments. `today` is the store's current business date at `now`, so
+ * Counter can name an order from an earlier day ("A001 kemarin"; numbers restart each day, #227).
+ */
+export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string, now: Date = new Date()) {
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    // The store's clock, for `today`; read with the order so the sheet needs no second query.
+    .innerJoin("stores as st", "st.id", "o.store_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "o.store_id")
+    .leftJoin("merchant_settings as ms", "ms.merchant_id", "o.merchant_id")
     .select([
+      "st.timezone as store_timezone",
+      sql<string | null>`coalesce(ss.business_day_cutoff, ms.business_day_cutoff)::text`.as("store_cutoff"),
       "o.id",
       "o.order_no",
       "o.queue_number",
@@ -987,6 +998,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
     table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
     tableSessionId: order.table_session_id,
     businessDate: order.business_date,
+    today: businessDateAt(now, order.store_timezone, order.store_cutoff ?? "00:00"),
     customerName: order.customer_name,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
@@ -1046,7 +1058,10 @@ export async function listOrders(
   filter: { scope: "open" | "today" | "scheduled"; businessDate?: string },
 ) {
   const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
-  const date = filter.businessDate ?? businessDate(runtime, ctx.now);
+  // A requested `date` only filters the list (Laporan for another day); each row's `today` stays the
+  // store's current business date, so the day label means the same thing on every screen.
+  const today = businessDate(runtime, ctx.now);
+  const date = filter.businessDate ?? today;
   let query = ctx.db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
@@ -1065,6 +1080,7 @@ export async function listOrders(
       "o.grand_total",
       "o.placed_at",
       "o.scheduled_at",
+      sql<string>`o.business_date::text`.as("business_date"),
     ])
     .where("o.store_id", "=", ctx.device.storeId)
     .where("o.merchant_id", "=", ctx.device.merchantId);
@@ -1075,7 +1091,7 @@ export async function listOrders(
       .orderBy("o.scheduled_at")
       .limit(500)
       .execute();
-    return rows.map(orderRow);
+    return rows.map((row) => orderRow(row, today));
   }
   if (filter.scope === "open") {
     // Open orders from earlier days stay visible until someone settles them.
@@ -1086,9 +1102,13 @@ export async function listOrders(
     query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
   }
   const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
-  return rows.map(orderRow);
+  return rows.map((row) => orderRow(row, today));
 }
 
+/**
+ * `businessDate` is the order's business day and `today` the store's current one, so Counter can tell
+ * yesterday's A001 from today's (order numbers restart each business day).
+ */
 function orderRow(row: {
   id: string;
   order_no: string;
@@ -1104,7 +1124,8 @@ function orderRow(row: {
   grand_total: string | number | bigint;
   placed_at: Date;
   scheduled_at: Date | null;
-}) {
+  business_date: string;
+}, today: string) {
   return {
     id: row.id,
     orderNo: row.order_no,
@@ -1120,5 +1141,7 @@ function orderRow(row: {
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
     scheduledAt: row.scheduled_at,
+    businessDate: row.business_date,
+    today,
   };
 }

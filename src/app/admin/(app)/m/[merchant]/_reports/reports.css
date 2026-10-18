@@ -380,3 +380,20 @@
   color: var(--crm-muted);
   font-size: 0.8rem;
 }
+
+.reports .anomaly-note {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--crm-line);
+}
+
+.reports .anomaly-note blockquote {
+  margin: 0 0 6px;
+  color: var(--crm-ink);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.reports .anomaly-note figcaption {
+  font-size: 0.9rem;
+}

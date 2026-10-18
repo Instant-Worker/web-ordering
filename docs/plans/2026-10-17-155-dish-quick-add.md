@@ -51,3 +51,13 @@ No migration, env var or Coolify change. Photo upload needs the storage env vars
 - Feasibility: copying groups fits the schema (Research); the cycle/depth trigger still runs on the copied options and `friendlyDbError` maps it.
 - Rules: no money, payment or ESB path. Copied options keep their child dish, so the flattened ESB menu (ADR-007) sees the same codes. Prices stay integer rupiah.
 - Risk: no CODEOWNERS path. Change from the first draft: store the photo before the transaction instead of after it, so a failed save never leaves a dish without the photo the owner picked.
+
+## Step 2: shared choice groups (ADR-056, migration 0046)
+
+The lead asked for groups that are reused, not copied: one edit changes every item. Personas (Sari, a chain) could not tell that a copied "Saus" stayed separate.
+
+- **Research correction.** The plan review above said copied options keep their ESB codes. They do not: `external_mappings` holds a code per option row (`entity_type = 'customization_option'`, `src/server/pos/jobs.ts` `loadPosMappings`), so a copy has none and the next menu push stops with `PosMappingError` (`src/server/pos/flatten.ts`). Step 2 copies the source option's mapping rows with the option.
+- **Model.** Nullable `customization_groups.shared_group_id`; copies with the same id are kept the same by `src/server/menu/service.ts` (group edit, option add, update, remove, move, matched by `child_dish_id`). Read paths unchanged. Rejected a group library table: it changes the guest menu, pricing, Counter sync and the flattening for no visible difference (ADR-056).
+- **UI.** The editor names the other items ("Grup ini juga dipakai di …. Ubah sekali, semua ikut."), offers "Lepas dari grup bersama", and deleting a shared group says "Hapus dari item ini". The picker says a picked group is shared.
+- **Tests.** `tests/menu-shared-groups.test.ts`: propagation of every edit, leaving, deleting from one item, merchant isolation with a forged shared id, and the ESB path (copied codes flatten identically, a rule edit reaches every flattened item, a new unmapped option on a shared group stops the push naming both copies).
+- **Not synced.** Per-store option prices (`option_price_overrides`) stay per option row; the editor says so.
