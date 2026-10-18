@@ -1,51 +1,93 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Kysely, Transaction } from "kysely";
+import type { Expression, ExpressionBuilder, Kysely, SqlBool, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { ObjectStorage } from "@/server/storage/object-storage";
-import { reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
+import { groupIdentity, reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { ProcessedPhoto } from "./photo";
 import { insertDishPhotoRow, putDishPhoto, removeDishPhotoFiles, type StoredDishPhoto } from "./photos";
-import { storePosPanel } from "@/server/pos/menu-jobs";
+import { PUSH_MENU } from "@/server/pos/menu-jobs";
+import { DEFAULT_PRICE_CHANNEL, posPriceChannelOf } from "@/server/pos/factory";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
 
+type GroupFilter = (eb: ExpressionBuilder<DB & { g: DB["customization_groups"]; d: DB["dishes"] }, "g" | "d">) => Expression<SqlBool>;
+
+/**
+ * The merchant's customization groups that `which` picks, with their options and each option's store
+ * and channel prices, as the picker and the copy both compare them (`groupIdentity`). One query and
+ * one tenant filter: every join carries the group's merchant_id, so the where on g.merchant_id is
+ * what keeps another merchant's groups out (and a test sees it if it goes).
+ */
+async function loadGroupRows(db: Kysely<DB> | Transaction<DB>, merchantId: string, which: GroupFilter): Promise<GroupRow[]> {
+  const rows = await db
+    .selectFrom("customization_groups as g")
+    .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
+    .innerJoin("customization_options as o", (join) => join.onRef("o.group_id", "=", "g.id").onRef("o.merchant_id", "=", "g.merchant_id"))
+    .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "g.merchant_id"))
+    .select([
+      "g.id as group_id",
+      "g.name as group_name",
+      "g.name_en as group_name_en",
+      "g.min_select",
+      "g.max_select",
+      "g.parent_dish_id",
+      "o.id as option_id",
+      "o.child_dish_id",
+      "o.price_delta",
+      "o.max_qty",
+      "o.is_default",
+      "child.name",
+      "child.name_en",
+      "child.is_active",
+    ])
+    .where("g.merchant_id", "=", merchantId)
+    .where("child.deleted_at", "is", null)
+    .where(which)
+    .orderBy("d.name")
+    .orderBy("g.sort_order")
+    .orderBy("g.id")
+    .orderBy("o.sort_order")
+    .orderBy("child.name")
+    .execute();
+  const overrides = rows.length
+    ? await db
+        .selectFrom("option_price_overrides as po")
+        .innerJoin("customization_options as o", "o.id", "po.option_id")
+        .select(["po.option_id", "po.store_id", "po.channel", "po.price_delta"])
+        .where("o.merchant_id", "=", merchantId)
+        .where("po.option_id", "in", rows.map((r) => r.option_id))
+        .execute()
+    : [];
+  const groups = new Map<string, GroupRow>();
+  for (const r of rows) {
+    let group = groups.get(r.group_id);
+    if (!group) {
+      group = { id: r.group_id, dishId: r.parent_dish_id, name: r.group_name, nameEn: r.group_name_en, minSelect: r.min_select, maxSelect: r.max_select, options: [] };
+      groups.set(r.group_id, group);
+    }
+    group.options.push({
+      childDishId: r.child_dish_id,
+      name: r.name,
+      nameEn: r.name_en,
+      priceDelta: Number(r.price_delta),
+      maxQty: r.max_qty,
+      isDefault: r.is_default,
+      isActive: r.is_active,
+      overrides: overrides
+        .filter((po) => po.option_id === r.option_id)
+        .map((po) => ({ storeId: po.store_id, channel: po.channel, priceDelta: Number(po.price_delta) })),
+    });
+  }
+  return [...groups.values()];
+}
+
 /** The customization groups on the merchant's menu dishes, one entry per distinct group, for the quick-add picker. */
 export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Promise<ReusableGroup[]> {
-  const [groups, options] = await Promise.all([
-    db
-      .selectFrom("customization_groups as g")
-      .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
-      .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select", "g.parent_dish_id"])
-      .where("g.merchant_id", "=", merchantId)
-      .where("d.kind", "=", "item")
-      .where("d.deleted_at", "is", null)
-      .orderBy("d.name")
-      .orderBy("g.sort_order")
-      .execute(),
-    db
-      .selectFrom("customization_options as o")
-      .innerJoin("customization_groups as g", (join) => join.onRef("g.id", "=", "o.group_id").onRef("g.merchant_id", "=", "o.merchant_id"))
-      .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
-      .select(["o.group_id", "o.child_dish_id", "o.price_delta", "child.name", "child.name_en", "child.is_active"])
-      .where("o.merchant_id", "=", merchantId)
-      .where("child.deleted_at", "is", null)
-      .orderBy("o.sort_order")
-      .orderBy("child.name")
-      .execute(),
-  ]);
-  const rows: GroupRow[] = groups.map((g) => ({
-    id: g.id,
-    dishId: g.parent_dish_id,
-    name: g.name,
-    nameEn: g.name_en,
-    minSelect: g.min_select,
-    maxSelect: g.max_select,
-    options: options
-      .filter((o) => o.group_id === g.id)
-      .map((o) => ({ childDishId: o.child_dish_id, name: o.name, nameEn: o.name_en, priceDelta: Number(o.price_delta), isActive: o.is_active })),
-  }));
+  const rows = await loadGroupRows(db, merchantId, (eb) =>
+    eb.and([eb("d.kind", "=", "item"), eb("d.is_active", "=", true), eb("d.deleted_at", "is", null)]),
+  );
   return reusableGroups(rows);
 }
 
@@ -53,8 +95,16 @@ export async function listReusableGroups(db: Kysely<DB>, merchantId: string): Pr
  * Copies groups of other menu dishes onto `dishId`, in the order given: the rule, the options with
  * the same child dishes, and each option's per-store prices. Every group must be the merchant's.
  */
-async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, groupIds: string[], source: string): Promise<void> {
+async function copyGroups(
+  trx: Transaction<DB>,
+  actor: Actor,
+  dishId: string,
+  groupIds: string[],
+  source: string,
+  { canChangePrice }: { canChangePrice: boolean },
+): Promise<void> {
   if (groupIds.length === 0) return;
+  if (new Set(groupIds).size !== groupIds.length) throw new MenuError("Satu grup pilihan dipilih dua kali. Muat ulang halaman.");
   const last = await trx
     .selectFrom("customization_groups")
     .select((eb) => eb.fn.max("sort_order").as("max"))
@@ -72,6 +122,38 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
     .execute();
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
   const byId = new Map(sources.map((g) => [g.id, g]));
+  // A replayed form or a double tap would stack the same group twice, and a required group copied
+  // twice makes the guest pick (and pay for) it twice. "The same" is groupIdentity, as in the picker,
+  // so the picker never offers what this refuses. The target's own groups and the picked ones are
+  // read in one query; a group of the dish itself is one of its own, so it is refused too.
+  const compared = await loadGroupRows(trx, actor.merchantId, (eb) => eb.or([eb("g.parent_dish_id", "=", dishId), eb("g.id", "in", groupIds)]));
+  const onTarget = new Set(compared.filter((g) => g.dishId === dishId).map((g) => groupIdentity(g)));
+  const picked = new Set<string>();
+  for (const sourceId of groupIds) {
+    const row = compared.find((g) => g.id === sourceId);
+    if (!row) continue; // no option rows at all: refused below as a group with nothing to pick
+    const identity = groupIdentity(row);
+    if (onTarget.has(identity)) throw new MenuError(`Item ini sudah punya grup ${row.name} dengan aturan dan pilihan yang sama.`);
+    if (picked.has(identity)) throw new MenuError(`Grup ${row.name} dipilih dua kali dengan isi yang sama. Pilih salah satu.`);
+    picked.add(identity);
+  }
+  // Copying a priced option sets a guest price, so it needs the same permission as typing one.
+  if (!canChangePrice) {
+    const priced = await trx
+      .selectFrom("customization_options as o")
+      .innerJoin("customization_groups as g", (join) => join.onRef("g.id", "=", "o.group_id").onRef("g.merchant_id", "=", "o.merchant_id"))
+      .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
+      .leftJoin("option_price_overrides as po", "po.option_id", "o.id")
+      .select("g.name")
+      .where("o.merchant_id", "=", actor.merchantId)
+      .where("o.group_id", "in", groupIds)
+      .where("child.is_active", "=", true)
+      .where("child.deleted_at", "is", null)
+      .where((eb) => eb.or([eb("o.price_delta", "<>", "0"), eb("po.price_delta", "<>", "0")]))
+      .limit(1)
+      .executeTakeFirst();
+    if (priced) throw new MenuError(`Grup ${priced.name} punya pilihan berbayar. Akun Anda tidak punya izin mengubah harga.`);
+  }
   for (const [index, sourceId] of groupIds.entries()) {
     const original = byId.get(sourceId)!;
     const group = await trx
@@ -87,14 +169,20 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const options = await trx
+    const all = await trx
       .selectFrom("customization_options as o")
       .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
-      .select(["o.id", "o.child_dish_id", "o.price_delta", "o.is_default", "o.max_qty", "o.sort_order"])
+      .select(["o.id", "o.child_dish_id", "o.price_delta", "o.is_default", "o.max_qty", "o.sort_order", "child.is_active"])
       .where("o.merchant_id", "=", actor.merchantId)
       .where("o.group_id", "=", sourceId)
       .where("child.deleted_at", "is", null)
       .execute();
+    // Guests never see a switched-off option, so it is not copied; a group left unfillable would make the dish sold out.
+    const options = all.filter((option) => option.is_active);
+    if (options.length === 0) throw new MenuError(`Grup ${original.name} hanya berisi pilihan yang nonaktif.`);
+    if (options.length < original.min_select) {
+      throw new MenuError(`Grup ${original.name} wajib pilih ${original.min_select}, tapi pilihan yang aktif tinggal ${options.length}.`);
+    }
     for (const option of options) {
       const copy = await trx
         .insertInto("customization_options")
@@ -113,6 +201,22 @@ async function copyGroups(trx: Transaction<DB>, actor: Actor, dishId: string, gr
       if (prices.length > 0) {
         await trx.insertInto("option_price_overrides").values(prices.map((price) => ({ ...price, option_id: copy.id }))).execute();
       }
+      // Same option dish, same POS code: without it the next menu push stops at the copy (PosMappingError).
+      // Only this merchant's integrations, so a mapping is never copied across merchants.
+      const codes = await trx
+        .selectFrom("external_mappings as m")
+        .innerJoin("integrations as i", "i.id", "m.integration_id")
+        .select(["m.integration_id", "m.external_id", "m.external_code", "m.send_as", "m.extra"])
+        .where("i.merchant_id", "=", actor.merchantId)
+        .where("m.entity_type", "=", "customization_option")
+        .where("m.entity_id", "=", option.id)
+        .execute();
+      if (codes.length > 0) {
+        await trx
+          .insertInto("external_mappings")
+          .values(codes.map((code) => ({ ...code, entity_type: "customization_option", entity_id: copy.id })))
+          .execute();
+      }
     }
     await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source });
   }
@@ -126,6 +230,8 @@ export interface QuickAddInput {
   newCategoryName: string | null;
   /** Groups of other dishes to copy onto the new dish, in this order. */
   groupIds: string[];
+  /** Whether the account may set guest prices (`menu.price`); without it a group with a priced option is refused. */
+  canChangePrice: boolean;
   /** Already processed by `processDishPhoto`; null for a dish without a photo. */
   photo: ProcessedPhoto | null;
   tidy: boolean;
@@ -162,7 +268,7 @@ export async function quickAddDish(db: Kysely<DB>, storage: ObjectStorage | null
         categoryIds,
         dishId,
       );
-      await copyGroups(trx, actor, dishId, input.groupIds, "quick_add");
+      await copyGroups(trx, actor, dishId, input.groupIds, "quick_add", { canChangePrice: input.canChangePrice });
       if (stored) await insertDishPhotoRow(trx, actor, dishId, stored, { tidy: input.tidy });
       return dishId;
     });
@@ -180,7 +286,13 @@ export async function quickAddDish(db: Kysely<DB>, storage: ObjectStorage | null
 }
 
 /** "Pakai grup yang sudah ada" in the dish editor: copies groups of other dishes after the dish's own. */
-export async function copyGroupsToDish(db: Kysely<DB>, actor: Actor, dishId: string, groupIds: string[]): Promise<void> {
+export async function copyGroupsToDish(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  groupIds: string[],
+  { canChangePrice }: { canChangePrice: boolean },
+): Promise<void> {
   if (groupIds.length === 0) throw new MenuError("Pilih grup yang mau dipakai.");
   if (new Set(groupIds).size !== groupIds.length) throw new MenuError("Grup yang sama dipilih dua kali.");
   if (groupIds.length > QUICK_ADD_MAX_GROUPS) throw new MenuError(`Pilih paling banyak ${QUICK_ADD_MAX_GROUPS} grup.`);
@@ -195,7 +307,7 @@ export async function copyGroupsToDish(db: Kysely<DB>, actor: Actor, dishId: str
         .forUpdate()
         .executeTakeFirst();
       if (!dish) throw new MenuError("Dish tidak ditemukan.");
-      await copyGroups(trx, actor, dishId, groupIds, "studio_reuse");
+      await copyGroups(trx, actor, dishId, groupIds, "studio_reuse", { canChangePrice });
     });
   } catch (error) {
     if (error instanceof MenuError) throw error;
@@ -224,24 +336,29 @@ export async function lastUsedCategoryId(db: Kysely<DB>, merchantId: string): Pr
 export async function hideDish(db: Kysely<DB>, actor: Actor, dishId: string): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const dish = await trx
-      .updateTable("dishes")
-      .set({ is_active: false })
+      .selectFrom("dishes")
+      .select("is_active")
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", dishId)
       .where("deleted_at", "is", null)
-      .returning("id")
+      .forUpdate()
       .executeTakeFirst();
     if (!dish) throw new MenuError("Menu tidak ditemukan.");
+    // A second tap finds it hidden already: nothing changed, so nothing is written to the audit log.
+    if (!dish.is_active) return;
+    await trx.updateTable("dishes").set({ is_active: false }).where("merchant_id", "=", actor.merchantId).where("id", "=", dishId).execute();
     await audit(trx, actor, "dishes", dishId, { is_active: true }, { is_active: false, source: "quick_add_undo" });
   });
 }
 
-export type NewItemPosState = "sent" | "waiting" | "retrying" | "not_sent";
+export type NewItemPosState = "sent" | "waiting" | "retrying" | "not_sent" | "off";
 
 /**
  * Whether a just-added item has reached each store's POS. Adding an item queues no menu push (staff
  * send the menu from the store page), so this only reports the latest push against the item's
- * creation time: sent after it, queued or retrying after it, or nothing since.
+ * creation time: sent after it, queued or retrying after it, or nothing since. An item the menu push
+ * leaves out at that store (switched off for the integration's price channel) is "off", whatever the
+ * push did, so the card never claims a delivery the payload did not carry.
  */
 export async function newItemPosStatus(
   db: Kysely<DB>,
@@ -251,13 +368,65 @@ export async function newItemPosStatus(
   const dish = await db.selectFrom("dishes").select("created_at").where("merchant_id", "=", merchantId).where("id", "=", dishId).executeTakeFirst();
   if (!dish) return [];
   const created = new Date(dish.created_at);
-  const stores = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute();
-  const rows = [];
-  for (const store of stores) {
-    const pos = await storePosPanel(db, merchantId, store.id);
-    if (!pos) continue;
-    const push = pos.latestMenuPush;
-    const after = push !== null && push.createdAt >= created;
+  // Two queries for any number of stores: the POS integrations, then the latest menu push per store.
+  const [stores, integrations] = await Promise.all([
+    db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute(),
+    db
+      .selectFrom("integrations as i")
+      .innerJoin("integration_providers as p", "p.code", "i.provider_code")
+      .select(["i.id", "i.store_id", "i.config", "p.name"])
+      .where("i.merchant_id", "=", merchantId)
+      .where("p.category", "=", "pos")
+      .where("i.status", "=", "active")
+      .orderBy("i.created_at")
+      .orderBy("i.id")
+      .execute(),
+  ]);
+  // A store's own POS wins over the merchant-wide one, as in findPosIntegration.
+  const merchantWide = integrations.find((i) => i.store_id === null);
+  const served = stores.flatMap((store) => {
+    const integration = integrations.find((i) => i.store_id === store.id) ?? merchantWide;
+    return integration ? [{ store, integration }] : [];
+  });
+  if (served.length === 0) return [];
+  // The same rule loadPosMenu applies: a row with is_available = false for the push's price channel.
+  const switchedOff = await db
+    .selectFrom("store_dish_prices as sp")
+    .innerJoin("stores as s", "s.id", "sp.store_id")
+    .select(["sp.store_id", "sp.channel"])
+    .where("s.merchant_id", "=", merchantId)
+    .where("sp.dish_id", "=", dishId)
+    .where("sp.is_available", "=", false)
+    .execute();
+  const channelOf = (config: unknown) => {
+    try {
+      return posPriceChannelOf(config);
+    } catch {
+      return DEFAULT_PRICE_CHANNEL;
+    }
+  };
+  const pushes = await db
+    .selectFrom("integration_jobs as j")
+    .innerJoin("integrations as i", "i.id", "j.integration_id")
+    .distinctOn(["j.integration_id", "j.entity_id"])
+    .select(["j.integration_id", "j.entity_id", "j.status", "j.created_at"])
+    .where("i.merchant_id", "=", merchantId)
+    .where("j.integration_id", "in", [...new Set(served.map((s) => s.integration.id))])
+    .where("j.entity_type", "=", "store")
+    .where("j.entity_id", "in", served.map((s) => s.store.id))
+    .where("j.action", "=", PUSH_MENU)
+    .orderBy("j.integration_id")
+    .orderBy("j.entity_id")
+    .orderBy("j.created_at", "desc")
+    .orderBy("j.id", "desc")
+    .execute();
+  return served.map(({ store, integration }) => {
+    const channel = channelOf(integration.config);
+    if (switchedOff.some((row) => row.store_id === store.id && row.channel === channel)) {
+      return { storeId: store.id, storeName: store.name, provider: integration.name, state: "off" as const };
+    }
+    const push = pushes.find((j) => j.integration_id === integration.id && j.entity_id === store.id);
+    const after = push !== undefined && new Date(push.created_at) >= created;
     const state: NewItemPosState = !after
       ? "not_sent"
       : push.status === "succeeded"
@@ -267,7 +436,6 @@ export async function newItemPosStatus(
           : push.status === "dead"
             ? "not_sent"
             : "waiting";
-    rows.push({ storeId: store.id, storeName: store.name, provider: pos.providerName, state });
-  }
-  return rows;
+    return { storeId: store.id, storeName: store.name, provider: integration.name, state };
+  });
 }
