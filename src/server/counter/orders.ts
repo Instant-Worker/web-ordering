@@ -746,19 +746,40 @@ export interface VoidInput {
   /** Lines with how many of them, for "1 dari 2". */
   lines?: VoidLine[];
   reason: string;
-  /** "Sudah dibuat / bahan terbuang"; required once any of the lines went to the kitchen. */
+  /**
+   * "Sudah dibuat / bahan terbuang" for every line that went to the kitchen and carries no answer of
+   * its own in `lines`.
+   */
   wasted?: boolean;
   approvalId?: string;
 }
 
-/** After the kitchen ticket the cashier must say whether the food was made (owner decision, #158). */
-function requireMadeAnswer(sent: boolean, wasted: boolean | undefined): boolean {
-  if (!sent) return false;
-  if (wasted === undefined) {
-    throw new CounterError("invalid_input", "Pilih alasan: sudah dibuat (bahan terbuang) atau belum.", { field: "wasted", reason: "reason_required" });
-  }
-  return wasted;
+/**
+ * After the kitchen ticket the cashier must say, per line, whether the food was made (owner decision,
+ * #158): one dish of a cancel can be made while another is still queued. A line's own answer wins,
+ * else the command's; food the kitchen never got always comes back.
+ */
+function requireMadeAnswers(
+  items: readonly { id: string; kitchen_printed_at: Date | null }[],
+  lines: readonly VoidLine[],
+  fallback: boolean | undefined,
+): VoidLine[] {
+  return lines.map((line) => {
+    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false };
+    const wasted = line.wasted ?? fallback;
+    if (wasted === undefined) {
+      throw new CounterError("invalid_input", "Pilih alasan: sudah dibuat (bahan terbuang) atau belum.", {
+        field: "wasted",
+        reason: "reason_required",
+        itemId: line.itemId,
+      });
+    }
+    return { ...line, wasted };
+  });
 }
+
+/** The approval names the lines and how many, not the cashier's answer about the kitchen. */
+const approvalLines = (lines: readonly VoidLine[]) => lines.map(({ itemId, qty }) => ({ itemId, qty }));
 
 /**
  * Voids top-level lines, whole or in part, with their customizations, one void event per line
@@ -772,16 +793,16 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
     .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at"])
     .where("order_id", "=", order.id)
     .execute();
-  const lines = normalizeVoidLines(items, input);
-  if (lines.length === 0) return { order: await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now), voidedItemIds: [] };
+  const asked = normalizeVoidLines(items, input);
+  if (asked.length === 0) return { order: await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now), voidedItemIds: [] };
   await assertChangeable(ctx, order);
   // Taking off an item the kitchen never got is still editing the order (owner decision, ADR-057);
   // once a ticket went out it needs `order.void` or a manager's approval, and an answer to "was it made?".
-  const sent = lines.some((line) => items.find((item) => item.id === line.itemId)?.kitchen_printed_at);
-  const approval = sent ? await authorize(ctx, order.id, { action: "void", lines }, input.approvalId) : { approvalId: null };
-  const wasted = requireMadeAnswer(sent, input.wasted);
+  const sent = asked.some((line) => items.find((item) => item.id === line.itemId)?.kitchen_printed_at);
+  const approval = sent ? await authorize(ctx, order.id, { action: "void", lines: approvalLines(asked) }, input.approvalId) : { approvalId: null };
+  const lines = requireMadeAnswers(items, asked, input.wasted);
 
-  const voided = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted, approvalId: approval.approvalId });
+  const voided = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: approval.approvalId });
   await repriceOrder(ctx.db, order.id);
 
   const remaining = await ctx.db
@@ -800,7 +821,12 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
 async function discountPinLimit(ctx: CounterContext): Promise<number> {
   const row = await ctx.db
     .selectFrom("merchant_settings as m")
-    .leftJoin("store_settings as s", (join) => join.on("s.store_id", "=", ctx.device.storeId))
+    .leftJoin("store_settings as s", (join) =>
+      join
+        .on("s.store_id", "=", ctx.device.storeId)
+        // store_settings has no merchant_id; its store must be this merchant's (D1).
+        .on((eb) => eb("s.store_id", "in", eb.selectFrom("stores").select("id").where("merchant_id", "=", ctx.device.merchantId))),
+    )
     .select(["m.discount_pin_over_percent as merchant", "s.discount_pin_over_percent as store"])
     .where("m.merchant_id", "=", ctx.device.merchantId)
     .executeTakeFirst();
@@ -881,24 +907,42 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
-export async function cancelOrder(ctx: CounterContext, input: { orderId: string; reason: string; wasted?: boolean; approvalId?: string }) {
+export interface CancelInput {
+  orderId: string;
+  reason: string;
+  /** "Sudah dibuat / bahan terbuang" for every line that went to the kitchen and has no answer in `lines`. */
+  wasted?: boolean;
+  /** The answer per line, for an order where one dish was made and another was still queued. */
+  lines?: { itemId: string; wasted: boolean }[];
+  approvalId?: string;
+}
+
+export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   if (!ctx.actor.permissions.has("order.cancel")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
   if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
-  const open = await ctx.db
+  const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "qty", "kitchen_printed_at"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "sort_order"])
     .where("order_id", "=", order.id)
-    .where("depth", "=", 0)
-    .where("voided_at", "is", null)
-    .orderBy("sort_order")
     .execute();
+  const open = items.filter((item) => item.depth === 0 && !item.voided_at).sort((a, b) => a.sort_order - b.sort_order);
+  const answers = new Map<string, boolean>();
+  for (const line of input.lines ?? []) {
+    if (!open.some((item) => item.id === line.itemId)) throw new CounterError("not_found", "Item tidak ada di pesanan ini.", { itemId: line.itemId });
+    if (answers.has(line.itemId)) throw new CounterError("invalid_input", "Item yang sama disebut dua kali.", { itemId: line.itemId });
+    answers.set(line.itemId, line.wasted);
+  }
+  // Every open line, whole, through the same guard as a void.
+  const asked = open.length
+    ? normalizeVoidLines(items, { lines: open.map((item) => ({ itemId: item.id, qty: item.qty, wasted: answers.get(item.id) })) })
+    : [];
   // As with a void: an order the kitchen never got can be dropped like a cart.
   const sent = open.some((item) => item.kitchen_printed_at);
   const approval = sent ? await authorize(ctx, order.id, { action: "cancel" }, input.approvalId) : { approvalId: null };
-  const wasted = requireMadeAnswer(sent, input.wasted);
-  await voidLines(ctx, order.id, open.map((item) => ({ itemId: item.id, qty: item.qty })), { reason: input.reason, wasted, approvalId: approval.approvalId });
+  const lines = requireMadeAnswers(items, asked, input.wasted);
+  await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: approval.approvalId });
   await ctx.db
     .updateTable("orders")
     .set({ cancelled_at: ctx.at, cancel_reason: input.reason, payment_status: order.table_session_id ? "on_bill" : "unpaid" })

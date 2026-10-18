@@ -192,7 +192,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     object({
       orderId: uuid,
       itemIds: optional(array(uuid, { min: 1, max: 200 })),
-      lines: optional(array(object({ itemId: uuid, qty: int({ min: 1, max: 9999 }) }), { min: 1, max: 200 })),
+      lines: optional(array(object({ itemId: uuid, qty: int({ min: 1, max: 9999 }), wasted: optional(boolean) }), { min: 1, max: 200 })),
       reason,
       wasted: optional(boolean),
       approvalId: optional(uuid),
@@ -217,11 +217,20 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.discountId,
     run: removeDiscount,
   }),
-  "order.cancel": define(object({ orderId: uuid, reason, wasted: optional(boolean), approvalId: optional(uuid) }), {
-    table: "orders",
-    recordId: (i) => i.orderId,
-    run: cancelOrder,
-  }),
+  "order.cancel": define(
+    object({
+      orderId: uuid,
+      reason,
+      wasted: optional(boolean),
+      lines: optional(array(object({ itemId: uuid, wasted: boolean }), { min: 1, max: 200 })),
+      approvalId: optional(uuid),
+    }),
+    {
+      table: "orders",
+      recordId: (i) => i.orderId,
+      run: cancelOrder,
+    },
+  ),
   "payment.create": define(object({
       id: uuid,
       orderId: optional(uuid),
