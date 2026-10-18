@@ -141,7 +141,7 @@ Studio form actions, each sent as `studio.<action>`:
 
 - menu: `category_created`, `category_renamed`, `category_deleted`, `category_moved`, `category_dishes_added`
 - menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_updated`, `dish_deleted`, `dish_counter_settings_saved`
-- menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_moved`, `customization_groups_reused`
+- menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_unshared` (one item leaves a shared group, ADR-056), `customization_group_moved`, `customization_groups_reused`
 - menu: `customization_option_added`, `customization_option_updated`, `customization_option_removed`, `customization_option_moved`
 - menu: `suggested_group_added`, `store_prices_saved`
 - menu: `dish_photo_uploaded`, `dish_photo_made_primary`, `dish_photo_deleted`

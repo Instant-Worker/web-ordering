@@ -3,7 +3,7 @@
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { OrderItemView, OrderView } from "@/lib/counter/types";
-import { earlierDay } from "@/lib/counter/board";
+import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { TablesScreen } from "./TablesScreen";
@@ -243,7 +243,7 @@ export function OrderSheet({
   if (mode === "pay" && order) {
     return (
       <PaySheet
-        title={`Bayar ${order.orderNo}`}
+        title={`Bayar ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
         onClose={() => {
@@ -288,7 +288,7 @@ export function OrderSheet({
     );
   }
 
-  const title = order ? `${orderWhere(order)} · ${order.orderNo}` : "Pesanan";
+  const title = order ? `${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
   const paid = order ? keptByMethod(order).length > 0 : false;
   // A completed order was paid and served: only giving the money back can still change it (#158).
   const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) || (order.status === "completed" && !paid) : true;
