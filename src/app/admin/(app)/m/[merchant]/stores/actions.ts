@@ -125,7 +125,13 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
       dineIn: formData.get("dineIn") === "on",
       takeaway: formData.get("takeaway") === "on",
     });
-    const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
+    const { storeId, created, copied, skipped } = await createBranch(getDb(), actor, can, access.merchantName, input);
+    // A copy opens the store's page, which says what came from the source and what did not (review of
+    // #202); otherwise new tables open on Meja & QR, ready to print.
+    if (created && input.sourceStoreId) {
+      const query = new URLSearchParams({ ikut: copied.join(",") || "-", ...(skipped.length ? { lewat: skipped.join(",") } : {}) });
+      return `/admin/m/${slug}/stores/${storeId}?${query.toString()}`;
+    }
     return `/admin/m/${slug}/stores/${storeId}${input.tableCount > 0 ? "/meja" : ""}`;
   });
 }

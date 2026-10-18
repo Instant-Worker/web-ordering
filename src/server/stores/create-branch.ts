@@ -5,7 +5,7 @@ import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { accessibleStoreIds } from "./access";
-import { StoreConfigError, friendlyStoreError, insertStore, parseStoreInput } from "./config";
+import { StoreConfigError, insertStore, parseStoreInput } from "./config";
 import { copyIntoNewStore, type Can, type CopyGroup } from "./duplicate";
 import { insertTables } from "./tables";
 
@@ -47,7 +47,10 @@ export interface CreatedBranch {
   storeId: string;
   /** False when this form had already made the store. */
   created: boolean;
+  /** Groups copied from the source store, in `COPY_GROUPS` order; empty when starting empty. */
   copied: CopyGroup[];
+  /** Groups this staff member may not copy, so the new store has its own defaults there. */
+  skipped: CopyGroup[];
 }
 
 async function storeByKey(db: Kysely<DB>, merchantId: string, creationKey: string) {
@@ -76,7 +79,7 @@ export async function createBranch(
     throw new StoreConfigError("Akun Anda hanya mengelola cabang tertentu, jadi tidak bisa menambah cabang.");
   }
   const existing = await storeByKey(db, actor.merchantId, input.creationKey);
-  if (existing) return { storeId: existing.id, created: false, copied: [] };
+  if (existing) return { storeId: existing.id, created: false, copied: [], skipped: [] };
   try {
     return await db.transaction().execute(async (trx) => {
       const source = input.sourceStoreId
@@ -100,7 +103,9 @@ export async function createBranch(
         isActive: true,
       });
       const storeId = await insertStore(trx, actor, store, input.creationKey);
-      const copied = input.sourceStoreId ? await copyIntoNewStore(trx, actor, can, input.sourceStoreId, storeId, now) : [];
+      const { copied, skipped } = input.sourceStoreId
+        ? await copyIntoNewStore(trx, actor, can, input.sourceStoreId, storeId, now)
+        : { copied: [], skipped: [] };
 
       // "Scan QR di meja" means dine in by table QR; anything copied about dine in otherwise stays.
       const before = await trx.selectFrom("store_channels").select(["channel", "is_enabled", "dine_in_mode"]).where("store_id", "=", storeId).execute();
@@ -114,7 +119,7 @@ export async function createBranch(
       await audit(trx, actor, "store_channels", storeId, before, { dineIn: input.dineIn, takeaway: input.takeaway });
 
       if (input.tableCount > 0) await insertTables(trx, actor, storeId, input.tableCount);
-      return { storeId, created: true, copied };
+      return { storeId, created: true, copied, skipped };
     });
   } catch (error) {
     // The same form submitted twice at once: the second waited on the first and returns its store.
@@ -122,8 +127,11 @@ export async function createBranch(
     const pg = error as { code?: string };
     if (pg.code === "23505") {
       const made = await storeByKey(db, actor.merchantId, input.creationKey);
-      if (made) return { storeId: made.id, created: false, copied: [] };
-      friendlyStoreError(error);
+      if (made) return { storeId: made.id, created: false, copied: [], skipped: [] };
+      // Staff typed no code: the derived one was taken by a store made at the same moment (review of #202).
+      if ((error as { constraint?: string }).constraint === "stores_merchant_id_code_key") {
+        throw new StoreConfigError("Cabang lain dengan nama mirip baru saja dibuat. Muat ulang halaman lalu coba lagi.");
+      }
     }
     throw error;
   }

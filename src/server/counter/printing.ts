@@ -320,8 +320,10 @@ async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: b
     charges: order.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
     roundingAmount: order.roundingAmount,
     grandTotal: order.grandTotal,
+    // The order's own money only: on a table bill the view also lists the bill's payments, which
+    // belong on the bill document, not under one order's total (review of #236).
     payments: order.payments
-      .filter((p) => p.status === "paid")
+      .filter((p) => p.status === "paid" && p.orderId === order.id)
       .map((p) => ({ method: names.get(p.method) ?? p.method, amount: p.amount, tendered: p.tendered, change: p.change, referenceNo: p.referenceNo })),
     paidTotal: order.paidTotal,
     outstanding: order.outstanding,

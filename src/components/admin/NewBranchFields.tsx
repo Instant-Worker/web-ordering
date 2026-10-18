@@ -16,7 +16,13 @@ export interface BranchSource {
  * The fields of the one-screen "Cabang baru" form (design cb-2). The zone and the QR line follow what
  * staff type; the server derives the same values again (ADR-059).
  */
-export function NewBranchFields({ sources, creationKey }: { sources: BranchSource[]; creationKey: string }) {
+/** What "Salin dari cabang X" brings for this account: labels of the groups copied and the ones it may not copy. */
+export interface BranchCopyScope {
+  copied: string[];
+  skipped: { label: string; reason: string }[];
+}
+
+export function NewBranchFields({ sources, creationKey, scope }: { sources: BranchSource[]; creationKey: string; scope: BranchCopyScope }) {
   const state = useContext(ActionStateContext);
   const [sourceId, setSourceId] = useState(sources[0]?.id ?? "");
   const [address, setAddress] = useState("");
@@ -60,7 +66,16 @@ export function NewBranchFields({ sources, creationKey }: { sources: BranchSourc
               <input type="radio" name="start" value="copy" checked={sourceId !== ""} onChange={() => pick(sources[0].id)} />
               <span>
                 <strong>Salin dari {source?.name ?? sources[0].name}</strong>
-                <small>Jam buka, cara pesan, pengaturan pesanan, pajak dan biaya, metode bayar, harga dan ketersediaan menu. Meja, QR dan kasir tidak ikut.</small>
+                <small>
+                  {scope.copied.length ? `${scope.copied.join(", ")}.` : "Tidak ada bagian yang bisa disalin dengan akun ini."} Meja, QR dan kasir tidak ikut.
+                </small>
+                {scope.skipped.length > 0 && (
+                  <small className="cabang-skipped">
+                    Tidak ikut, karena akun Anda tidak punya izinnya:{" "}
+                    {scope.skipped.map((s) => `${s.label.toLowerCase()} (${s.reason.replace(/\.$/, "").toLowerCase()})`).join(", ")}. Bagian ini memakai pengaturan
+                    bawaan merchant.
+                  </small>
+                )}
               </span>
             </label>
           )}

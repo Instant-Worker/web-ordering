@@ -13,6 +13,7 @@ import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, attributeRefunds, splitByWe
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { listPendingRefunds } from "@/server/payments/refunds";
+import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
 import { setOwnPin } from "@/server/staff/pin";
 
 /*
@@ -338,7 +339,7 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(await refundsOf(order.id)).toEqual([]);
   });
 
-  it("adds an 'ubah di POS' row when the POS already has the order", async () => {
+  it("adds an 'ubah di POS' row when the POS already has the order, which a manager ticks once in Studio", async () => {
     const order = await newOrder(false);
     await pay(order.id, order.order.grandTotal);
     const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb", status: "paused" }).returning("id").executeTakeFirstOrThrow();
@@ -353,6 +354,18 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     data(await call("POST", `orders/${order.id}/void`, voidOnce));
     const rows = await db.selectFrom("pos_followups").select(["kind", "detail", "store_id", "done_at"]).where("order_id", "=", order.id).execute();
     expect(rows).toEqual([{ kind: "void", detail: "Void 1× Croissant. Alasan: Tamu batal", store_id: STORE, done_at: null }]);
+
+    // Studio: a manager sees it and ticks it once; a cashier without void or cancel sees nothing and cannot tick it.
+    const manager = { merchantId: MERCHANT, membershipId: member.budi, permissions: new Set(["order.void"]) };
+    const cashier = { merchantId: MERCHANT, membershipId: member.rina, permissions: new Set(["order.create"]) };
+    const [listed] = (await listPosFollowups(db, manager)).filter((f) => f.orderNo === order.order.orderNo);
+    expect(listed).toMatchObject({ kind: "void", storeId: STORE, detail: "Void 1× Croissant. Alasan: Tamu batal" });
+    expect(await listPosFollowups(db, cashier)).toEqual([]);
+    await expect(markPosFollowupDone(db, cashier, { id: listed.id, storeId: STORE })).rejects.toThrow("tidak punya izin");
+    await expect(markPosFollowupDone(db, { ...manager, merchantId: randomUUID() }, { id: listed.id, storeId: STORE })).rejects.toThrow("sudah ditandai atau tidak ditemukan");
+    await markPosFollowupDone(db, manager, { id: listed.id, storeId: STORE });
+    await expect(markPosFollowupDone(db, manager, { id: listed.id, storeId: STORE })).rejects.toThrow("sudah ditandai");
+    expect((await listPosFollowups(db, manager)).some((f) => f.id === listed.id)).toBe(false);
   });
 
   it("refunds one order of a paid bill and leaves its paid sibling as it was (review of #235)", async () => {
@@ -365,6 +378,21 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(Number(bill.grand_total)).toBe(a.order.grandTotal + b.order.grandTotal);
     data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: Number(bill.grand_total) } }));
     const before = await shift();
+
+    // Counter sees the bill's payment on each of its orders, so the sheet knows money goes back (review of #236).
+    const viewB = data(await call("GET", `orders/${b.id}`));
+    expect(viewB.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: Number(bill.grand_total), kept: Number(bill.grand_total), status: "paid" })]);
+    expect(viewB).toMatchObject({ keptTotal: Number(bill.grand_total), owedTotal: Number(bill.grand_total), paidTotal: 0 });
+    expect(viewB.payments[0].orderId).toBeNull();
+    // A receipt for one order of the bill lists only that order's own money, not the bill's (review of #236).
+    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk uji", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
+    try {
+      const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: b.id, printerId: printer.id, reprint: true } }));
+      expect(receipt.document).toMatchObject({ kind: "receipt", grandTotal: b.order.grandTotal, payments: [] });
+    } finally {
+      await db.deleteFrom("print_jobs").where("printer_id", "=", printer.id).execute();
+      await db.deleteFrom("printers").where("id", "=", printer.id).execute();
+    }
 
     const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
     const done = data(
@@ -389,6 +417,10 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     );
     const after = await shift();
     expect(after.expectedCash).toBe(before.expectedCash - back);
+    // B's view counts the refund A took from the shared payment: nothing more is kept than is owed.
+    const viewAfter = data(await call("GET", `orders/${b.id}`));
+    expect(viewAfter.payments[0].kept).toBe(Number(bill.grand_total) - back);
+    expect(viewAfter.keptTotal - viewAfter.owedTotal).toBe(0);
   });
 
   it("closes the day with the open drawer's expected cash less its cash refunds, as the shift shows", async () => {

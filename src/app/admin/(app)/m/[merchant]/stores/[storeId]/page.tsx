@@ -25,7 +25,7 @@ import {
 } from "@/server/stores/config";
 import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
-import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
+import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources, parseNewStoreCopy } from "@/server/stores/duplicate";
 import { listFormTemplates, listOrderModes, type OrderMode } from "@/server/stores/forms";
 import { orderModeUrl } from "@/server/stores/qr";
 import { orderBaseUrl } from "../../order-base-url";
@@ -366,7 +366,7 @@ export default async function StorePage({
   searchParams,
 }: {
   params: Promise<{ merchant: string; storeId: string }>;
-  searchParams: Promise<{ disalin?: string | string[]; tab?: string | string[] }>;
+  searchParams: Promise<{ disalin?: string | string[]; tab?: string | string[]; ikut?: string | string[]; lewat?: string | string[] }>;
 }) {
   const { merchant: slug, storeId } = await params;
   // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
@@ -374,6 +374,8 @@ export default async function StorePage({
   const query = await searchParams;
   const revisions = parseCopyRevisions(query.disalin);
   const tab = storePageTab(query.tab);
+  // Set by "Cabang baru" with "Salin dari cabang X": what came along and what this account could not copy.
+  const newCopy = parseNewStoreCopy(query.ikut, query.lewat);
   const copyRevision = (group: string) => revisions.get(group) ?? "";
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
@@ -449,6 +451,30 @@ export default async function StorePage({
       </header>
 
       <StoreTabs slug={slug} storeId={storeId} active={tab} />
+
+      {newCopy && (
+        <div className="studio-notice studio-notice-stack" data-tone={newCopy.skipped.length ? "warning" : undefined} role="status">
+          <p>
+            Cabang dibuat.{" "}
+            {newCopy.copied.length
+              ? `Disalin dari cabang sumber: ${newCopy.copied.map((g) => COPY_GROUP_INFO[g].label.toLowerCase()).join(", ")}.`
+              : "Tidak ada bagian yang disalin dari cabang sumber."}
+          </p>
+          {newCopy.skipped.length > 0 && (
+            <>
+              <p>Tidak disalin, karena akun Anda tidak punya izinnya:</p>
+              <ul>
+                {newCopy.skipped.map((g) => (
+                  <li key={g}>
+                    {COPY_GROUP_INFO[g].label}. {copyGroupBlocked(g, can) ?? ""}
+                  </li>
+                ))}
+              </ul>
+              <p>Bagian ini memakai pengaturan bawaan merchant sampai staf yang punya izin menyalinnya lewat Salin di halaman ini.</p>
+            </>
+          )}
+        </div>
+      )}
 
       {tab === "info" && copySources.length > 0 && (
         <section id="salin" className="studio-section studio-copy-section" aria-labelledby="judul-salin">
