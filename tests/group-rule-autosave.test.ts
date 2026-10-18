@@ -1,0 +1,148 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
+import { SelectionRuleFields } from "@/components/admin/SelectionRuleFields";
+import type { ActionState } from "@/components/admin/action-state";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
+  usePathname: () => "/admin/m/cafe/menu/1",
+  // A save's own errors here are plain ones; Next.js's navigation signals do not occur.
+  unstable_rethrow: () => {},
+}));
+
+/*
+ * #268: picking "Wajib pilih beberapa" in a group's rule, then typing the counts, is one change. The
+ * item editor's form saves itself, so the default counts the radio fills in ("1 sampai 2") must not
+ * be sent on the way, nor a half-typed count: only the rule as it stands when focus leaves it. And a
+ * save that lost its connection goes again by itself once the browser is back online.
+ */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement;
+
+const sent: string[] = [];
+const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+
+async function render(action: (state: ActionState, data: FormData) => Promise<ActionState>, min = 1, max = 1) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      createElement(
+        AutoSaveProvider,
+        { version: "1", undo: null, undoLabel: "" } as Parameters<typeof AutoSaveProvider>[0],
+        createElement(
+          AutoSaveForm,
+          { action, delay: 20, "aria-label": "Grup Level pedas" } as Parameters<typeof AutoSaveForm>[0],
+          createElement(SelectionRuleFields, { min, max }),
+          createElement("input", { name: "name", defaultValue: "Level pedas" }),
+        ),
+        createElement("button", { type: "button", id: "outside" }, "Di luar"),
+      ),
+    );
+  });
+}
+
+const recording = async (_state: ActionState, data: FormData): Promise<ActionState> => {
+  sent.push(`${data.get("minSelect")}-${data.get("maxSelect")}`);
+  return {};
+};
+
+function field(label: string): HTMLInputElement {
+  const found = Array.from(host.querySelectorAll("label")).find((element) => element.textContent?.trim().startsWith(label));
+  return (found?.querySelector("input") ?? found?.control) as HTMLInputElement;
+}
+
+async function type(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/** A finger on a choice: a pointer down, then the click. */
+async function tap(input: HTMLInputElement) {
+  await act(async () => {
+    input.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    input.click();
+  });
+}
+
+async function leaveTheRule() {
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>("#outside")!.focus();
+  });
+}
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  host?.remove();
+  sent.length = 0;
+  vi.unstubAllGlobals();
+});
+
+describe("a group's rule in a form that saves itself", () => {
+  it("sends a rule with counts once, as typed, when focus leaves the rule, and never the radio's default counts", async () => {
+    await render(recording);
+    await tap(field("Wajib pilih beberapa"));
+    // The counts take focus, so a tap on the radio's label still ends in a blur that commits.
+    expect(document.activeElement).toBe(field("Paling sedikit"));
+    await wait(80);
+    await type(field("Paling banyak"), "3");
+    await wait(80);
+    await type(field("Paling sedikit"), "3");
+    await wait(80);
+    expect(sent).toEqual([]);
+    expect(host.textContent).toContain("Disimpan setelah jumlahnya selesai diisi.");
+
+    await leaveTheRule();
+    await wait(80);
+    expect(sent).toEqual(["3-3"]);
+    expect(host.textContent).not.toContain("Disimpan setelah jumlahnya selesai diisi.");
+  });
+
+  it("sends a rule without counts at once", async () => {
+    await render(recording, 1, 3);
+    await tap(field("Boleh dilewati, pilih satu"));
+    await wait(80);
+    expect(sent).toEqual(["0-1"]);
+  });
+
+  it("tries a save that lost its connection again by itself when the browser is back online", async () => {
+    let online = false;
+    const flaky = async (state: ActionState, data: FormData) => {
+      sent.push(`${data.get("minSelect")}-${data.get("maxSelect")}`);
+      if (!online) throw new TypeError("Failed to fetch");
+      return recording(state, data).then(() => ({}));
+    };
+    await render(flaky);
+    await tap(field("Boleh dilewati, pilih satu"));
+    await wait(80);
+    expect(sent).toEqual(["0-1"]);
+    expect(host.textContent).toContain("koneksi terputus");
+
+    online = true;
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await wait(80);
+    expect(sent.slice(0, 2)).toEqual(["0-1", "0-1"]);
+    expect(host.textContent).not.toContain("koneksi terputus");
+  });
+});
+
+describe("the history row of a removed option", () => {
+  it("names the option, and keeps the old wording for rows written before it had a name", async () => {
+    const { describeHistoryRow } = await import("@/lib/menu/history");
+    const removed = (oldValue: unknown) => describeHistoryRow({ id: "1", tableName: "customization_options", oldValue, newValue: null });
+    expect(removed({ id: "o1", child_dish_id: "d1", name: "Pedas" })).toBe("Pedas dikeluarkan dari grup");
+    expect(removed({ id: "o1", child_dish_id: "d1" })).toBe("Pilihan dikeluarkan");
+  });
+});

@@ -188,9 +188,9 @@ export function MenuImport({ extractAction, importAction }: Props) {
                     type="button"
                     className="admin-button admin-button-quiet"
                     onClick={() => remove(row.key)}
-                    aria-label={`Hapus ${row.name || `dish ${index + 1}`} dari import`}
+                    aria-label={`Hapus ${row.name || `item ${index + 1}`} dari import`}
                   >
-                    Hapus dish
+                    Hapus item
                   </button>
                 </li>
               );

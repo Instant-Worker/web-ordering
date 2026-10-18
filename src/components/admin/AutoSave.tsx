@@ -250,6 +250,8 @@ export function AutoSaveForm({
   // Read by a save after the form is gone, so set while it renders (see the effect below).
   const labelRef = useRef(ariaLabel);
   const typedOn = useRef("");
+  // The last save lost its connection: it is tried again by itself when the browser is back online (#268).
+  const lostConnection = useRef(false);
   // The latest save, for a retry button or a queued save to call.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -276,6 +278,7 @@ export function AutoSaveForm({
       return;
     }
     running.current = true;
+    lostConnection.current = false;
     report(formId, { kind: "saving" });
     let settle = () => {};
     inflight.current = new Promise<void>((resolve) => (settle = resolve));
@@ -308,6 +311,7 @@ export function AutoSaveForm({
         if (message !== null) leftWith(message);
       } else {
         unstable_rethrow(error);
+        lostConnection.current = true;
         report(formId, { kind: "error", message: OFFLINE, retry: () => void saveRef.current() });
       }
     } finally {
@@ -323,6 +327,15 @@ export function AutoSaveForm({
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  // Back online: the save that lost its connection goes again, without waiting for "Coba lagi".
+  useEffect(() => {
+    const onOnline = () => {
+      if (lostConnection.current) void saveRef.current();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
 
   // The form's values at the last key, and the page they were typed on, so leaving the editor in
   // the app can still send them and say where they belong if that fails.
