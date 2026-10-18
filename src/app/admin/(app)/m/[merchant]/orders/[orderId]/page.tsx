@@ -10,7 +10,7 @@ import { todayFor } from "@/server/reports/scope";
 import { requireReportAccess } from "../../_reports/access";
 import { refundRow } from "../../_reports/approval-amount";
 import { ApprovalLog } from "../../_reports/ApprovalLog";
-import { VoidTag } from "../../_reports/VoidTag";
+import { AfterWindowNote, VoidTag, voidTagOf } from "../../_reports/VoidTag";
 import { formatIdr } from "../../crm/_ui/format";
 import "../../crm/crm.css";
 import "../../_reports/reports.css";
@@ -43,6 +43,7 @@ export default async function OrderDetailPage({
   const approvals = showApprovals ? await listOrderApprovals(db, scope, order.id) : [];
   const afterKitchen = new Set(order.voidedAfterKitchen);
   const afterWindow = new Set(order.voidedAfterWindow);
+  const anyAfterWindow = order.items.some((item) => item.voided && voidTagOf(afterKitchen.has(item.id), afterWindow.has(item.id)) === "window");
 
   // Back to the list with the filters the viewer came from.
   const store = typeof query.store === "string" ? query.store : null;
@@ -133,7 +134,7 @@ export default async function OrderDetailPage({
                     {item.voided && (
                       <li>
                         Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}
-                        <VoidTag itemId={item.id} afterKitchen={afterKitchen.has(item.id)} afterWindow={afterWindow.has(item.id)} />
+                        <VoidTag afterKitchen={afterKitchen.has(item.id)} afterWindow={afterWindow.has(item.id)} />
                       </li>
                     )}
                   </ul>
@@ -141,6 +142,7 @@ export default async function OrderDetailPage({
               </li>
             ))}
           </ul>
+          {anyAfterWindow && <AfterWindowNote />}
           <dl className="reports-totals">
             <dt>Subtotal</dt>
             <dd>{formatIdr(order.subtotal)}</dd>
