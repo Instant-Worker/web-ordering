@@ -110,7 +110,27 @@ export interface ShiftSummary {
   /** Cash given back from this drawer for a void or cancel after payment (#158). */
   cashRefunds?: number;
   cashSales: number;
-  payments: { method: string; name: string; count: number; amount: number }[];
+  /** `type` (cash, card_present, qris, …) is absent on older servers. */
+  payments: { method: string; name: string; type?: string; count: number; amount: number }[];
+  /** Card payments per EDC machine (ADR-055); `terminalId` null is card payments without one. Absent on older servers. */
+  edcTerminals?: EdcTerminalTotal[];
+  /** Payments this shift took for orders that count in another shift (#154). Absent on older servers. */
+  otherShiftPayments?: { count: number; amount: number };
+}
+
+export interface EdcTerminalTotal {
+  terminalId: string | null;
+  bank: string | null;
+  name: string | null;
+  count: number;
+  amount: number;
+}
+
+/** A store's EDC machine the cashier picks for a card payment (ADR-055). */
+export interface EdcTerminal {
+  id: string;
+  bank: string;
+  name: string;
 }
 
 export interface Snapshot {
@@ -130,6 +150,8 @@ export interface Snapshot {
   };
   pricing: Partial<Record<Channel, { rules: ChargeRuleInput[]; rounding: TotalRounding }>>;
   paymentMethods: PaymentMethod[];
+  /** Absent on older servers and in snapshots saved before ADR-055. */
+  edcTerminals?: EdcTerminal[];
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;

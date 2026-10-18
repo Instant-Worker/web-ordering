@@ -348,6 +348,49 @@ describe("Resend email adapter", () => {
   });
 });
 
+describe("refusal messages carry no secret (#145)", () => {
+  // The queue stores error.message in crm_messages.error and the code flow in crm_phone_otps.error,
+  // neither of which goes through providerLog, so the message itself must already be clean.
+  const CODE = "482913";
+  const QONTAK_TOKEN = "qontak-test-token-not-real";
+  const qontak = qontakConfig({ QONTAK_ACCESS_TOKEN: QONTAK_TOKEN, QONTAK_CHANNEL_INTEGRATION_ID: "11111111-2222-4333-8444-555555555555", QONTAK_OTP_TEMPLATE_ID: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" })!;
+  const meta = whatsAppCloudConfig(waEnv)!;
+  const resend = resendConfig(emailEnv)!;
+  const otp = message({ otp: { code: CODE } });
+  const clean = (error: ProviderError, ...secrets: string[]) => {
+    for (const secret of secrets) expect(error.message).not.toContain(secret);
+    expect(error.message).toContain("[redacted]");
+  };
+
+  it("Qontak: a network error, a refusal and a non-accept that echo the token or the code", async () => {
+    const send = (answer: HttpResponse | Error) => new QontakWhatsAppSender(qontak, recorder(answer).transport).send(otp);
+    clean(await refusal(send(new Error(`socket hang up Bearer ${QONTAK_TOKEN} code ${CODE}`))), QONTAK_TOKEN, CODE);
+    const echoed = JSON.stringify({ status: "error", error: { code: 422, messages: [`bad token ${QONTAK_TOKEN} for ${CODE}`] } });
+    clean(await refusal(send({ status: 422, body: echoed })), QONTAK_TOKEN, CODE);
+    clean(await refusal(send({ status: 200, body: JSON.stringify({ status: "error", message: `rejected ${CODE}` }) })), CODE);
+  });
+
+  it("Qontak: a status request that fails with the token in the reason", async () => {
+    const check = (answer: HttpResponse | Error) =>
+      new QontakWhatsAppSender(qontak, recorder(answer).transport).checkStatus({ channel: "whatsapp", provider: "qontak", providerMessageId: "bc-1" });
+    clean(await refusal(check(new Error(`timeout ${QONTAK_TOKEN}`))), QONTAK_TOKEN);
+    clean(await refusal(check({ status: 401, body: JSON.stringify({ status: "error", message: `invalid ${QONTAK_TOKEN}` }) })), QONTAK_TOKEN);
+  });
+
+  it("WhatsApp Cloud: a network error and a refusal that echo the token or the code", async () => {
+    const send = (answer: HttpResponse | Error) => new WhatsAppCloudSender(meta, recorder(answer).transport).send(otp);
+    clean(await refusal(send(new Error(`connect ECONNREFUSED token=${TOKEN} ${CODE}`))), TOKEN, CODE);
+    clean(await refusal(send({ status: 400, body: JSON.stringify({ error: { message: `Invalid OAuth ${TOKEN}, param ${CODE}` } }) })), TOKEN, CODE);
+  });
+
+  it("Resend: a network error and a refusal that echo the key", async () => {
+    const send = (answer: HttpResponse | Error) =>
+      new ResendEmailSender(resend, recorder(answer).transport).send(message({ channel: "email", to: "rani@contoh.test", subject: "Poinmu" }));
+    clean(await refusal(send(new Error(`fetch failed ${API_KEY}`))), API_KEY);
+    clean(await refusal(send({ status: 401, body: JSON.stringify({ message: `API key ${API_KEY} is invalid` }) })), API_KEY);
+  });
+});
+
 describe("provider log", () => {
   it("drops secret headers, replaces secrets everywhere and cuts long text", () => {
     const log = providerLog(
