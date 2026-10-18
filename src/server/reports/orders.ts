@@ -196,6 +196,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .select("order_item_id")
       .where("order_id", "=", orderId)
       .where("merchant_id", "=", scope.merchantId)
+      .where("store_id", "=", found.store_id)
       .where("after_kitchen", "=", true)
       .execute(),
   ]);
