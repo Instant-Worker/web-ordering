@@ -3,7 +3,7 @@
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { OrderItemView, OrderView } from "@/lib/counter/types";
-import { earlierDay } from "@/lib/counter/board";
+import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { TablesScreen } from "./TablesScreen";
@@ -245,7 +245,7 @@ export function OrderSheet({
   if (mode === "pay" && order) {
     return (
       <PaySheet
-        title={`Bayar ${order.orderNo}`}
+        title={`Bayar ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
         onClose={() => {
@@ -289,7 +289,7 @@ export function OrderSheet({
     );
   }
 
-  const title = order ? `${order.isTest ? "Uji · " : ""}${orderWhere(order)} · ${order.orderNo}` : "Pesanan";
+  const title = order ? `${order.isTest ? "Uji · " : ""}${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
   const closed = order ? ["cancelled", "expired", "refunded", "completed"].includes(order.status) : true;
   const paid = order ? order.paidTotal > 0 : false;
   const live = order?.items.filter((i) => !i.voided) ?? [];

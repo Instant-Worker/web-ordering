@@ -20,6 +20,7 @@ import {
   deleteCategory,
   deleteDish,
   deleteGroup,
+  leaveSharedGroup,
   moveCategory,
   moveGroup,
   moveOption,
@@ -325,6 +326,10 @@ export async function updateGroupAction(slug: string, _prev: ActionState, formDa
 
 export async function deleteGroupAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("customization_group_deleted", slug, "menu.write", ({ actor }) => deleteGroup(getDb(), actor, id(formData, "groupId")));
+}
+
+export async function leaveSharedGroupAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("customization_group_unshared", slug, "menu.write", ({ actor }) => leaveSharedGroup(getDb(), actor, id(formData, "groupId")));
 }
 
 export async function moveGroupAction(slug: string, _prev: ActionState, formData: FormData) {
