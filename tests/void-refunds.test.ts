@@ -379,6 +379,11 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: Number(bill.grand_total) } }));
     const before = await shift();
 
+    // Counter sees the bill's payment on each of its orders, so the sheet knows money goes back (review of #236).
+    const viewB = data(await call("GET", `orders/${b.id}`));
+    expect(viewB.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: Number(bill.grand_total), kept: Number(bill.grand_total), status: "paid" })]);
+    expect(viewB).toMatchObject({ keptTotal: Number(bill.grand_total), owedTotal: Number(bill.grand_total), paidTotal: 0 });
+
     const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
     const done = data(
       await call("POST", `orders/${a.id}/void`, { session: rina, body: { lines: [{ itemId: a.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } }),
@@ -402,6 +407,10 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     );
     const after = await shift();
     expect(after.expectedCash).toBe(before.expectedCash - back);
+    // B's view counts the refund A took from the shared payment: nothing more is kept than is owed.
+    const viewAfter = data(await call("GET", `orders/${b.id}`));
+    expect(viewAfter.payments[0].kept).toBe(Number(bill.grand_total) - back);
+    expect(viewAfter.keptTotal - viewAfter.owedTotal).toBe(0);
   });
 
   it("closes the day with the open drawer's expected cash less its cash refunds, as the shift shows", async () => {

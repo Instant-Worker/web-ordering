@@ -86,9 +86,20 @@ export function keptByMethod(order: Pick<OrderView, "payments" | "refunds">): { 
   for (const r of order.refunds ?? []) back.set(r.paymentId, (back.get(r.paymentId) ?? 0) + r.amount);
   return order.payments
     .filter((p) => p.status === "paid")
-    .map((p) => ({ method: p.method, kept: p.amount - (back.get(p.id) ?? 0) }))
+    .map((p) => ({ method: p.method, kept: p.kept ?? p.amount - (back.get(p.id) ?? 0) }))
     .filter((p) => p.kept > 0)
     .reverse();
+}
+
+/**
+ * What a change that lowers the order's total by `released` would give back: what the payments keep
+ * less what the order (or its bill) would still owe (review of #236). Zero on an order that still
+ * owes more than was paid, so the sheet promises no refund the server will not make.
+ */
+export function moneyBack(order: Pick<OrderView, "payments" | "refunds" | "grandTotal" | "keptTotal" | "owedTotal">, released: number): number {
+  const kept = order.keptTotal ?? keptByMethod(order).reduce((sum, p) => sum + p.kept, 0);
+  const owed = Math.max((order.owedTotal ?? order.grandTotal) - released, 0);
+  return Math.max(kept - owed, 0);
 }
 
 /** "Kembalikan uang": how the money goes back, said before the PIN (design vd-2; QRIS and cards by hand in Studio). */
@@ -138,7 +149,7 @@ export function VoidSheet({
   const approval = useApproval();
   const amount = Math.round((lineAmount(item) * qty) / item.qty);
   const sent = Boolean(item.sentToKitchen);
-  const paid = keptByMethod(order).length > 0;
+  const paid = moneyBack(order, amount) > 0;
   const names = Object.fromEntries((snapshot?.paymentMethods ?? []).map((m) => [m.code, m.name]));
   const ready = Boolean(reason) && (!sent || wasted !== null);
 

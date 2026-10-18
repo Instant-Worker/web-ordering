@@ -10,7 +10,7 @@ import { TablesScreen } from "./TablesScreen";
 import { OrderBoard } from "./OrderBoard";
 import { DiscountSheet } from "./PosScreen";
 import { useApproval, type ApprovalAsk } from "./ApprovalSheet";
-import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, refundNotice } from "./VoidSheet";
+import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, moneyBack, refundNotice } from "./VoidSheet";
 import { GuestAnswers } from "./GuestAnswers";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
@@ -291,6 +291,8 @@ export function OrderSheet({
 
   const title = order ? `${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
   const paid = order ? keptByMethod(order).length > 0 : false;
+  // Cancelling gives money back only when the payments keep more than the rest of the bill owes.
+  const cancelRefunds = order ? moneyBack(order, order.grandTotal) > 0 : false;
   // A completed order was paid and served: only giving the money back can still change it (#158).
   const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) || (order.status === "completed" && !paid) : true;
   const live = order?.items.filter((i) => !i.voided) ?? [];
@@ -330,7 +332,7 @@ export function OrderSheet({
                   ).then((ok) => ok && setMode("view"))
                 }
               >
-                {paid ? "Batalkan dan kembalikan uang" : "Batalkan pesanan"}
+                {cancelRefunds ? "Batalkan dan kembalikan uang" : "Batalkan pesanan"}
               </button>
             </>
           ) : (
@@ -373,7 +375,7 @@ export function OrderSheet({
                     setMode("cancel");
                   }}
                 >
-                  {paid ? "Batalkan dan kembalikan uang" : "Batalkan pesanan"}
+                  {cancelRefunds ? "Batalkan dan kembalikan uang" : "Batalkan pesanan"}
                 </button>
               ) : null}
               {order.outstanding > 0 && !order.tableSessionId && can("payment.take") ? (
@@ -509,7 +511,7 @@ export function OrderSheet({
                   />
                 ))
               )}
-              {paid ? <RefundNote order={order} names={names} /> : null}
+              {cancelRefunds ? <RefundNote order={order} names={names} /> : null}
             </>
           ) : null}
         </>

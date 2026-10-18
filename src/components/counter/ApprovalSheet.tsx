@@ -1,7 +1,7 @@
 "use client";
 
 import { ServingSpinner } from "@/components/motion/ServingLoader";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
@@ -81,6 +81,9 @@ export function useApproval(): {
   return { sheet, run };
 }
 
+/** How often the PIN sheet rechecks who is still locked. */
+export const APPROVER_TICK_MS = 30_000;
+
 function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; onDone: (approvalId: string | null) => void }) {
   const { client, snapshot } = useCounter();
   const { data, reload } = useResource<{ approvers: Approver[] }>(`approvers?action=${ask.action}`);
@@ -89,7 +92,12 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
-  const [now] = useState(() => Date.now());
+  // The clock moves while the sheet is open, so a manager's lock lifts on time (review of #236).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), APPROVER_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
   const approvers = data?.approvers ?? null;
   const open = (a: Approver) => !a.lockedUntil || new Date(a.lockedUntil).getTime() <= now;
   const chosen = managerId ?? (approvers?.filter(open).length === 1 ? approvers.find(open)!.membershipId : null);
@@ -113,7 +121,10 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
     } catch (error) {
       setPin("");
       setProblem(error instanceof Error ? error.message : String(error));
-      if (error instanceof CounterApiError && error.details?.reason === "locked") reload();
+      if (error instanceof CounterApiError && error.details?.reason === "locked") {
+        setNow(Date.now());
+        reload();
+      }
     } finally {
       setChecking(false);
     }
