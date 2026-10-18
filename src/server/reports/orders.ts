@@ -178,7 +178,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
   const found = await query.executeTakeFirst();
   if (!found) return null;
 
-  const [order, history, methods, doubleUsed] = await Promise.all([
+  const [order, history, methods, doubleUsed, afterKitchen] = await Promise.all([
     getOrder(db, found.store_id, orderId),
     db
       .selectFrom("order_status_history as h")
@@ -194,15 +194,26 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
     db.selectFrom("payment_methods").select(["code", "display_name"]).execute(),
     // A member voucher whose discount was given twice (#145, ADR-062).
     db.selectFrom("order_discounts").select("id").where("order_id", "=", orderId).where("double_used_at", "is not", null).execute(),
+    // Lines voided after their kitchen ticket printed (#299): "Setelah ke dapur" on the item.
+    db
+      .selectFrom("order_item_voids")
+      .select("order_item_id")
+      .where("order_id", "=", orderId)
+      .where("merchant_id", "=", scope.merchantId)
+      .where("after_kitchen", "=", true)
+      .execute(),
   ]);
   const doubleUsedIds = new Set(doubleUsed.map((d) => d.id));
   const methodName = new Map(methods.map((m) => [m.code, m.display_name]));
   return {
     ...order,
     discounts: order.discounts.map((d) => ({ ...d, doubleUsed: doubleUsedIds.has(d.id) })),
+    storeId: found.store_id,
     storeName: found.store_name,
     timezone: found.timezone,
     payments: order.payments.map((p) => ({ ...p, methodName: methodName.get(p.method) ?? p.method })),
+    refunds: order.refunds.map((r) => ({ ...r, methodName: methodName.get(r.method) ?? r.method })),
+    voidedAfterKitchen: [...new Set(afterKitchen.map((v) => v.order_item_id))],
     history: history.map((h) => ({
       id: String(h.id),
       fromStatus: h.from_status,

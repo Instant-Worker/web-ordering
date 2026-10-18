@@ -305,18 +305,37 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     expect(await countTestOrders(db, MERCHANT)).toBe(0);
   });
 
-  it("knows every table that points at a test order's rows without a cascade, so a new one cannot break the sweep", async () => {
-    // Foreign keys into the order, its items, or any table the delete clears, that neither cascade nor
-    // set null: deleting the parent fails on each of them unless the delete clears it first (or it is a
-    // money table, which a test order never has rows in).
-    const parents = ["orders", "order_items", ...TEST_ORDER_CHILD_TABLES];
-    const rows = await sql<{ child: string }>`
-      SELECT DISTINCT c.conrelid::regclass::text AS child
-      FROM pg_constraint c
-      WHERE c.contype = 'f'
-        AND c.confrelid::regclass::text = ANY(${parents}::text[])
-        AND c.confdeltype NOT IN ('c', 'n', 'd')
-      ORDER BY 1`.execute(db);
-    expect(rows.rows.map((r) => r.child)).toEqual([...TEST_ORDER_CHILD_TABLES, ...TEST_ORDER_MONEY_TABLES].sort());
+  it("knows every table that points at a test order's rows without a cascade, at any depth, so a new one cannot break the sweep", async () => {
+    // Every table whose rows go when a test order goes: the order, the tables the delete clears, and
+    // everything that cascades from them, followed down to any depth (review 5564027417 of #218: a table
+    // under order_charges fails the delete just like one under orders). A foreign key into any of them
+    // that neither cascades nor sets null fails the delete unless the delete clears it first, or it is a
+    // money table, which a test order never has rows in.
+    const roots = ["orders", ...TEST_ORDER_CHILD_TABLES];
+    const blocking = async (executor: Kysely<DB>) =>
+      (
+        await sql<{ child: string }>`
+          WITH RECURSIVE gone(rel) AS (
+            SELECT r::regclass FROM unnest(${roots}::text[]) AS r
+            UNION
+            SELECT c.conrelid FROM pg_constraint c JOIN gone g ON c.confrelid = g.rel WHERE c.contype = 'f' AND c.confdeltype = 'c'
+          )
+          SELECT DISTINCT c.conrelid::regclass::text AS child
+          FROM pg_constraint c
+          WHERE c.contype = 'f' AND c.confrelid IN (SELECT rel FROM gone) AND c.confdeltype NOT IN ('c', 'n', 'd')
+          ORDER BY 1`.execute(executor)
+      ).rows.map((r) => r.child);
+    expect(await blocking(db)).toEqual([...TEST_ORDER_CHILD_TABLES, ...TEST_ORDER_MONEY_TABLES].sort());
+
+    // The walk is seen to work: a table two levels down, under order_charges, is caught. Rolled back.
+    const rollback = new Error("rollback");
+    await expect(
+      db.transaction().execute(async (trx) => {
+        await sql`CREATE TABLE zz_charge_note (id uuid PRIMARY KEY, order_charge_id uuid NOT NULL REFERENCES order_charges(id))`.execute(trx);
+        expect(await blocking(trx)).toContain("zz_charge_note");
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    expect((await sql<{ t: string | null }>`SELECT to_regclass('zz_charge_note')::text AS t`.execute(db)).rows[0].t).toBeNull();
   });
 });
