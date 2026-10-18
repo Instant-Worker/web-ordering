@@ -195,7 +195,7 @@ export function PosScreen() {
           <label className="c-search">
             <IconSearch />
             <span className="sr-only">Cari menu</span>
-            <input className="c-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari menu atau SKU" />
+            <input className="c-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari menu atau kode kasir" />
           </label>
         </div>
         <div className="c-chips" role="group" aria-label="Kategori">
@@ -468,7 +468,7 @@ export function PosScreen() {
   );
 }
 
-function DiscountSheet({
+export function DiscountSheet({
   initial,
   subtotal,
   onClose,
