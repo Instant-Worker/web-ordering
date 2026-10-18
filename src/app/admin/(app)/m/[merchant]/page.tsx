@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { getDb } from "@/server/db/client";
+import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { homePerformance } from "@/server/reports/performance";
 import { storeReach } from "@/server/stores/reach";
 import { getOnboardingChecklist } from "@/server/onboarding/checklist";
@@ -31,6 +33,9 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   // "Siap terima pesanan" for staff who can act on it, until every step is done (#159).
   const checklist = hasPermission(access, "store.write") ? await getOnboardingChecklist(getDb(), access.merchantId) : null;
   const baseUrl = checklist && !checklist.finished ? await orderBaseUrl() : null;
+  // Owners and managers learn that guests pay at the counter while no gateway is on (ADR-034).
+  const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");
+  const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   const stores = performance.stores;
   const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
 
@@ -45,6 +50,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
+      {fallback && <PaymentFallbackBanner slug={slug} />}
       {checklist && !checklist.finished && (
         <SetupCard slug={slug} access={access} checklist={checklist} guestUrl={baseUrl ? `${baseUrl.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}` : null} />
       )}
