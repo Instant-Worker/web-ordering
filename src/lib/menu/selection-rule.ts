@@ -38,11 +38,12 @@ export function rangeFromRule(rule: SelectionRule): { min: number; max: number }
   return { min: rule.required ? clamp(rule.atLeast, 1, max) : 0, max };
 }
 
-/** How Studio names the rule, e.g. "Wajib, pilih 1" or "Opsional, boleh pilih sampai 2". */
+/** How Studio names the rule, in the words of the design: "Wajib pilih satu", "Boleh dilewati, pilih satu", "Boleh pilih beberapa, paling banyak 2". */
 export function describeRange(min: number, max: number): string {
-  if (min === 0) return max === 1 ? "Opsional, boleh pilih 1" : `Opsional, boleh pilih sampai ${max}`;
-  if (min === max) return `Wajib, pilih ${min}`;
-  return `Wajib, pilih ${min} sampai ${max}`;
+  if (min === 0) return max === 1 ? "Boleh dilewati, pilih satu" : `Boleh pilih beberapa, paling banyak ${max}`;
+  if (min === 1 && max === 1) return "Wajib pilih satu";
+  if (min === max) return `Wajib pilih ${min}`;
+  return `Wajib pilih ${min} sampai ${max}`;
 }
 
 export interface GuestRuleCopy {
@@ -54,6 +55,7 @@ export interface GuestRuleCopy {
 
 /** The line under a group name on the guest menu: what the guest may pick, never whether it is required. */
 export function guestRuleHint(min: number, max: number, copy: GuestRuleCopy): string {
+  // Kept in step with guestRuleSentence below, which tells staff what this line says.
   if (max === 1) return copy.chooseOne;
   if (min === max) return copy.chooseExactly(max);
   if (min > 0) return copy.chooseBetween(min, max);
@@ -85,4 +87,15 @@ export function priceRange(basePrice: number, groups: readonly PricedGroup[]): {
     max += high.slice(0, must).reduce((s, d) => s + d, 0) + high.slice(must, take).filter((d) => d > 0).reduce((s, d) => s + d, 0);
   }
   return { min: Math.max(0, min), max: Math.max(0, max) };
+}
+
+/**
+ * "Yang tamu lihat": the line the guest sees under the group name and its Wajib/Opsional tag, and
+ * what that means for ordering, for the Studio rule editor.
+ */
+export function guestRuleSentence(min: number, max: number, copy: GuestRuleCopy & { required: string; optional: string }): string {
+  const hint = guestRuleHint(min, max, copy);
+  return min > 0
+    ? `“${hint}”, ditandai ${copy.required}. Tamu harus memilih dulu sebelum menambah ke keranjang.`
+    : `“${hint}”, ditandai ${copy.optional}. Tamu boleh melewatinya.`;
 }

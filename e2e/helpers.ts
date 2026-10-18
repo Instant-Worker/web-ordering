@@ -24,6 +24,18 @@ export async function save(form: Locator, button: string | RegExp) {
   await expect(form.getByRole("status")).toHaveText("Tersimpan.");
 }
 
+/**
+ * Leaves a field of a Studio form that saves itself (the item editor) and waits until that save is
+ * back and the editor says "Tersimpan".
+ */
+export async function autoSave(field: Locator) {
+  const page = field.page();
+  const answered = page.waitForResponse((response) => response.request().method() === "POST" && Boolean(response.request().headers()["next-action"]));
+  await field.press("Tab");
+  await answered;
+  await expect(page.locator(".studio-save-status [role=status]")).toHaveText(/^\s*Tersimpan$/);
+}
+
 /** Opens a Studio <details> sheet by its summary text, if it is not open already. */
 export async function openSheet(page: Page | Locator, summary: string) {
   const toggle = page.locator(`summary:text-is("${summary}")`).first();

@@ -460,6 +460,59 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     }
   });
 
+  it("refuses a line above the store's maximum per dish, in the quote and when saving, and saves nothing (#216)", async () => {
+    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio).
+    const cart = (qty: number) => ({ channel: "takeaway" as const, items: [plainItem("Ice Americano", qty)] });
+    const atLimit = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(20), NOON);
+    expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(21), NOON))).toMatchObject({
+      code: "qty_limit",
+      status: 422,
+      details: { dishId: dish["Ice Americano"], qty: 21, maxQty: 20 },
+    });
+    const over = order([plainItem("Ice Americano", 21)], atLimit.grandTotal);
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, over, NOON))).code).toBe("qty_limit");
+    expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", over.idempotencyKey).execute()).toHaveLength(0);
+    expect(kitchen.calls).toEqual([]);
+    // Exactly the limit is still accepted.
+    expect((await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(cart(20).items, atLimit.grandTotal), NOON)).created).toBe(true);
+
+    // The store's own setting wins over the merchant's.
+    await db
+      .insertInto("store_settings")
+      .values({ store_id: STORE, max_qty_per_item: 5 })
+      .onConflict((oc) => oc.column("store_id").doUpdateSet({ max_qty_per_item: 5 }))
+      .execute();
+    try {
+      expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(6), NOON))).toMatchObject({ code: "qty_limit", details: { maxQty: 5 } });
+      expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(5), NOON)).grandTotal).toBeGreaterThan(0);
+    } finally {
+      await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
+    }
+  });
+
+  it("counts the maximum per dish over every line of the dish, whatever the note or choices (#216)", async () => {
+    // Merchant default 20: 12 plain plus 9 "tanpa es" is 21 of one dish, though each line is under 20.
+    const iced = (qty: number, note: string | null) => ({ ...plainItem("Ice Americano", qty), note });
+    const split = { channel: "takeaway" as const, items: [iced(12, null), iced(9, "tanpa es")] };
+    expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, split, NOON))).toMatchObject({
+      code: "qty_limit",
+      details: { dishId: dish["Ice Americano"], qty: 21, maxQty: 20 },
+    });
+    const atLimit = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { ...split, items: [iced(12, null), iced(8, "tanpa es")] }, NOON);
+    const over = order(split.items, atLimit.grandTotal);
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, over, NOON))).code).toBe("qty_limit");
+    expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", over.idempotencyKey).execute()).toHaveLength(0);
+
+    // Two lines of one dish with different choices count together too; another dish has its own count.
+    const kopiOat = kopi(10);
+    const kopiPlain = kopi(11, { options: [{ optionId: option["Less sugar"], qty: 1, options: [] }] });
+    expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [kopiOat, kopiPlain] }, NOON))).toMatchObject({
+      code: "qty_limit",
+      details: { dishId: dish["Kopi Susu Gula Aren"], qty: 21 },
+    });
+    expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [kopiOat, plainItem("Ice Americano", 20)] }, NOON)).grandTotal).toBeGreaterThan(0);
+  });
+
   it("refuses an order without the name or phone the store requires, and saves nothing (#164)", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
     const input = { channel: "takeaway", items: [plainItem("Ice Americano")], expectedGrandTotal: quote.grandTotal };

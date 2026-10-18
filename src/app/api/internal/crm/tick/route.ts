@@ -39,6 +39,8 @@ export async function POST(request: NextRequest) {
       status_checked: report.statusChecked,
       status_updated: report.statusUpdated,
       nightly_merchants: report.nightlyMerchants,
+      owner_summaries_built: report.ownerSummary.built,
+      owner_summaries_sent: report.ownerSummary.sent,
       failed_steps: report.errors.length,
     },
     CRM_JOB,

@@ -188,16 +188,26 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       return { order: created, printJobs: kitchen?.jobs ?? [], unroutedItemIds: kitchen?.unroutedItemIds ?? [] };
     },
   }),
-  "order.void_items": define(object({ orderId: uuid, itemIds: array(uuid, { min: 1, max: 200 }), reason }), {
-    table: "order_items",
-    recordId: (i) => i.orderId,
-    run: async (ctx, input) => {
-      const order = await voidItems(ctx, input);
-      const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, input);
-      return { order, printJobs };
+  "order.void_items": define(
+    object({
+      orderId: uuid,
+      itemIds: optional(array(uuid, { min: 1, max: 200 })),
+      lines: optional(array(object({ itemId: uuid, qty: int({ min: 1, max: 9999 }), wasted: optional(boolean) }), { min: 1, max: 200 })),
+      reason,
+      wasted: optional(boolean),
+      approvalId: optional(uuid),
+    }),
+    {
+      table: "order_items",
+      recordId: (i) => i.orderId,
+      run: async (ctx, input) => {
+        const { order, voidedItemIds, refunds } = await voidItems(ctx, input);
+        const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, { orderId: input.orderId, itemIds: voidedItemIds, reason: input.reason });
+        return { order, printJobs, refunds };
+      },
     },
-  }),
-  "order.discount": define(object({ orderId: uuid, id: uuid, name: optional(string({ max: 80 })), amount: optional(positiveRupiah), percent: optional(percent), reason }), {
+  ),
+  "order.discount": define(object({ orderId: uuid, id: uuid, name: optional(string({ max: 80 })), amount: optional(positiveRupiah), percent: optional(percent), reason, approvalId: optional(uuid) }), {
     table: "order_discounts",
     recordId: (i) => i.id,
     run: applyDiscount,
@@ -207,11 +217,20 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.discountId,
     run: removeDiscount,
   }),
-  "order.cancel": define(object({ orderId: uuid, reason }), {
-    table: "orders",
-    recordId: (i) => i.orderId,
-    run: cancelOrder,
-  }),
+  "order.cancel": define(
+    object({
+      orderId: uuid,
+      reason,
+      wasted: optional(boolean),
+      lines: optional(array(object({ itemId: uuid, wasted: boolean }), { min: 1, max: 200 })),
+      approvalId: optional(uuid),
+    }),
+    {
+      table: "orders",
+      recordId: (i) => i.orderId,
+      run: cancelOrder,
+    },
+  ),
   "payment.create": define(object({
       id: uuid,
       orderId: optional(uuid),

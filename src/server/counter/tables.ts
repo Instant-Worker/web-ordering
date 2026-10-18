@@ -4,6 +4,7 @@ import { lockKey, requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import { getOrder } from "./orders";
+import { businessDateAt } from "./time";
 
 /*
  * Tables and their open bills (table sessions). A table has at most one open bill; each round the
@@ -11,7 +12,7 @@ import { getOrder } from "./orders";
  * (open bill), in one or several payments.
  */
 
-export async function listTables(ctx: Pick<CounterContext, "db" | "device">) {
+export async function listTables(ctx: Pick<CounterContext, "db" | "device"> & { now?: Date }) {
   const rows = await ctx.db
     .selectFrom("dining_tables as t")
     .leftJoin("table_sessions as s", (join) =>
@@ -37,20 +38,39 @@ export async function listTables(ctx: Pick<CounterContext, "db" | "device">) {
     .execute();
   // A guest who ordered from the table QR on a pay-per-order or pay-at-counter channel has an order on
   // the table but no bill; until it is completed or cancelled the table is not free.
+  // With the store's clock, so an order left from an earlier business day is named with its day (#227).
   const loose = await ctx.db
-    .selectFrom("orders")
-    .select(["id", "table_id", "order_no", "grand_total"])
-    .where("store_id", "=", ctx.device.storeId)
-    .where("merchant_id", "=", ctx.device.merchantId)
-    .where("table_id", "is not", null)
-    .where("table_session_id", "is", null)
-    .where("status", "not in", ["pending_payment", "cancelled", "expired", "refunded", "completed"])
-    .orderBy("placed_at")
+    .selectFrom("orders as o")
+    .innerJoin("stores as st", "st.id", "o.store_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "o.store_id")
+    .leftJoin("merchant_settings as ms", "ms.merchant_id", "o.merchant_id")
+    .select([
+      "o.id",
+      "o.table_id",
+      "o.order_no",
+      "o.grand_total",
+      sql<string>`o.business_date::text`.as("business_date"),
+      "st.timezone",
+      sql<string | null>`coalesce(ss.business_day_cutoff, ms.business_day_cutoff)::text`.as("cutoff"),
+    ])
+    .where("o.store_id", "=", ctx.device.storeId)
+    .where("o.merchant_id", "=", ctx.device.merchantId)
+    .where("o.table_id", "is not", null)
+    .where("o.table_session_id", "is", null)
+    .where("o.status", "not in", ["pending_payment", "cancelled", "expired", "refunded", "completed"])
+    .orderBy("o.placed_at")
     .execute();
-  const openOrders = new Map<string, { id: string; orderNo: string; grandTotal: number }[]>();
+  const now = ctx.now ?? new Date();
+  const openOrders = new Map<string, { id: string; orderNo: string; grandTotal: number; businessDate: string; today: string }[]>();
   for (const order of loose) {
     const list = openOrders.get(order.table_id!) ?? [];
-    list.push({ id: order.id, orderNo: order.order_no, grandTotal: Number(order.grand_total) });
+    list.push({
+      id: order.id,
+      orderNo: order.order_no,
+      grandTotal: Number(order.grand_total),
+      businessDate: order.business_date,
+      today: businessDateAt(now, order.timezone, order.cutoff ?? "00:00"),
+    });
     openOrders.set(order.table_id!, list);
   }
   return rows.map((row) => ({
@@ -119,7 +139,7 @@ export async function openTableSession(ctx: CounterContext, input: { id: string;
       synced_at: ctx.offline ? ctx.now : null,
     })
     .execute();
-  return getTableSession(ctx.db, ctx.device.storeId, input.id);
+  return getTableSession(ctx.db, ctx.device.storeId, input.id, ctx.now);
 }
 
 async function lockSession(ctx: CounterContext, sessionId: string) {
@@ -138,7 +158,7 @@ async function lockSession(ctx: CounterContext, sessionId: string) {
 export async function moveTableSession(ctx: CounterContext, input: { tableSessionId: string; toTableId: string }) {
   requirePermission(ctx.actor, "table.manage");
   const session = await lockSession(ctx, input.tableSessionId);
-  if (session.table_id === input.toTableId) return getTableSession(ctx.db, ctx.device.storeId, session.id);
+  if (session.table_id === input.toTableId) return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);
   if (!["open", "bill_requested"].includes(session.status)) {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
@@ -153,7 +173,7 @@ export async function moveTableSession(ctx: CounterContext, input: { tableSessio
     .where("id", "=", session.id)
     .execute();
   await ctx.db.updateTable("orders").set({ table_id: target.id }).where("table_session_id", "=", session.id).execute();
-  return getTableSession(ctx.db, ctx.device.storeId, session.id);
+  return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);
 }
 
 export async function requestBill(ctx: CounterContext, input: { tableSessionId: string }) {
@@ -164,7 +184,7 @@ export async function requestBill(ctx: CounterContext, input: { tableSessionId: 
   } else if (session.status !== "bill_requested") {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
-  return getTableSession(ctx.db, ctx.device.storeId, session.id);
+  return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);
 }
 
 /**
@@ -174,7 +194,7 @@ export async function requestBill(ctx: CounterContext, input: { tableSessionId: 
 export async function closeTableSession(ctx: CounterContext, input: { tableSessionId: string; reason?: string }) {
   requirePermission(ctx.actor, "table.manage");
   const session = await lockSession(ctx, input.tableSessionId);
-  if (session.status === "closed" || session.status === "cancelled") return getTableSession(ctx.db, ctx.device.storeId, session.id);
+  if (session.status === "closed" || session.status === "cancelled") return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);
 
   if (session.status !== "paid") {
     const live = await ctx.db
@@ -190,10 +210,10 @@ export async function closeTableSession(ctx: CounterContext, input: { tableSessi
     .set({ status: session.status === "paid" ? "closed" : "cancelled", closed_by: ctx.actor.membershipId, closed_at: ctx.at })
     .where("id", "=", session.id)
     .execute();
-  return getTableSession(ctx.db, ctx.device.storeId, session.id);
+  return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);
 }
 
-export async function getTableSession(db: Kysely<DB>, storeId: string, sessionId: string) {
+export async function getTableSession(db: Kysely<DB>, storeId: string, sessionId: string, now: Date = new Date()) {
   const session = await db
     .selectFrom("table_sessions as s")
     .innerJoin("dining_tables as t", "t.id", "s.table_id")
@@ -228,7 +248,7 @@ export async function getTableSession(db: Kysely<DB>, storeId: string, sessionId
       .orderBy("p.created_at")
       .execute(),
   ]);
-  const orders = await Promise.all(orderIds.map((row) => getOrder(db, storeId, row.id)));
+  const orders = await Promise.all(orderIds.map((row) => getOrder(db, storeId, row.id, now)));
   const paidTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Number(p.amount), 0);
   const grandTotal = Number(session.grand_total);
   return {

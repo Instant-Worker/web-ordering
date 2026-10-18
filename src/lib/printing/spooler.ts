@@ -159,6 +159,8 @@ export class PrintSpooler {
   private readonly retries = new Map<string, { count: number; timer: unknown; pending: boolean }>();
   private readonly busyPrinters = new Set<string>();
   private readonly inFlight = new Set<string>();
+  /** Every start() still running, so stop() can wait for them. */
+  private readonly running = new Set<Promise<void>>();
   private readonly listeners = new Set<(alerts: SpoolerAlert[]) => void>();
   private recovering: Promise<void> | null = null;
   private stopped = false;
@@ -182,10 +184,18 @@ export class PrintSpooler {
     return [...this.alerts.values()].sort((a, b) => order[a.kind] - order[b.kind]);
   }
 
-  stop() {
+  /**
+   * Starts nothing new. Resolves once the jobs already under way have finished their journal, claim,
+   * print and report, and a recovery under way has finished (#237), so a caller that awaits it sees no
+   * journal write afterwards (#231). The app does not need to wait; a test reading the journal does.
+   */
+  async stop(): Promise<void> {
     this.stopped = true;
     for (const retry of this.retries.values()) this.clearTimer(retry.timer);
     this.retries.clear();
+    // Recovery writes the journal too (report, remove) and runs outside start() (#237).
+    await this.recovering?.catch(() => undefined);
+    while (this.running.size) await Promise.allSettled([...this.running]);
   }
 
   /** Finishes whatever the journal says was under way when the app last stopped. Run once, before sync. */
@@ -260,7 +270,15 @@ export class PrintSpooler {
     await this.sync();
   }
 
-  private async start(job: SpoolerJob): Promise<void> {
+  private start(job: SpoolerJob): Promise<void> {
+    const run = this.run(job);
+    this.running.add(run);
+    // Settles for the bookkeeping only; the caller still gets run's own rejection.
+    void run.catch(() => undefined).finally(() => this.running.delete(run));
+    return run;
+  }
+
+  private async run(job: SpoolerJob): Promise<void> {
     if (this.stopped || this.inFlight.has(job.id)) return;
     if (this.busyPrinters.has(job.printer.id)) {
       this.passedOver = true;
