@@ -175,55 +175,81 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
     await expect(refused).rejects.toThrow("sudah ada di pesanan lama");
   });
 
-  it("never lets an edit on one item reprice another, even when a removal and a re-add left them apart", async () => {
-    const { nasi, mie, saus, copy, name } = await sharedSaus("P");
-    await addOption(db, actor, saus, { newModifier: { name: "P Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 1 });
-    const kejuOn = async (dish: string) => (await groupOf(dish, name)).options.find((o) => o.childName === "P Keju")!;
-    const keju = (await kejuOn(nasi)).childDishId;
+  it("refuses a diverged family instead of letting one item's price overwrite another's (review of #180)", async () => {
+    const { nasi, mie, saus, name } = await sharedSaus("L");
+    await addOption(db, actor, saus, { newModifier: { name: "L Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 1 });
+    // Removal is per item, so Nasi can be left without Keju while Mie still offers it at 5000.
+    const kejuOnNasi = (await groupOf(nasi, name)).options.find((o) => o.childName === "L Keju")!;
+    await removeOption(db, actor, kejuOnNasi.id);
+    // Re-adding it on Nasi at a different price must not be fanned over Mie, which still says 5000.
+    await expect(
+      addOption(db, actor, saus, { existingDishId: kejuOnNasi.childDishId }, { priceDelta: 3000, isDefault: false, maxQty: 1 }),
+    ).rejects.toThrow(/harga berbeda di/);
+    expect((await groupOf(nasi, name)).options.find((o) => o.childName === "L Keju")).toBeUndefined();
+    expect((await groupOf(mie, name)).options.find((o) => o.childName === "L Keju")!.priceDelta).toBe(5000);
 
-    // Hermes's probe: take Keju off Nasi, then put it back at another price. Mie still sells it at 5000.
-    await removeOption(db, actor, (await kejuOn(nasi)).id);
-    await expect(addOption(db, actor, saus, { existingDishId: keju }, { priceDelta: 3000, isDefault: false, maxQty: 1 })).rejects.toThrow(
-      "P Mie memakai grup ini juga dan sudah punya pilihan ini",
-    );
-    expect((await options(nasi, name)).map((o) => o[0])).toEqual(["P Sambal", "P Kecap"]);
-    await addOption(db, actor, saus, { existingDishId: keju }, { priceDelta: 5000, isDefault: false, maxQty: 1 });
-    expect([(await kejuOn(nasi)).priceDelta, (await kejuOn(mie)).priceDelta]).toEqual([5000, 5000]);
+    // A staff member without menu.price cannot move a sibling's price by saving an unchanged option.
+    const kejuOnMie = (await groupOf(mie, name)).options.find((o) => o.childName === "L Keju")!;
+    await expect(
+      updateOption(db, actor, kejuOnMie.id, { priceDelta: 9000, isDefault: false, maxQty: 1 }, { canChangePrice: false }),
+    ).rejects.toThrow(/izin mengubah harga/);
+    expect((await groupOf(mie, name)).options.find((o) => o.childName === "L Keju")!.priceDelta).toBe(5000);
 
-    // A family that disagrees anyway (rows written in a deploy window): Nasi at 3000, Mie at 5000.
-    await db.updateTable("customization_options").set({ price_delta: 3000 }).where("id", "=", (await kejuOn(nasi)).id).execute();
-    const noPrice = { canChangePrice: false };
-    // Staff without menu.price save Mie's option unchanged: accepted, and Nasi keeps its 3000.
-    await updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 5000, isDefault: false, maxQty: 2 }, noPrice);
-    expect([(await kejuOn(nasi)).priceDelta, (await kejuOn(mie)).priceDelta]).toEqual([3000, 5000]);
-    // The rest of the option still follows the family.
-    expect([(await kejuOn(nasi)).maxQty, (await kejuOn(mie)).maxQty]).toEqual([2, 2]);
-    // Changing either price still needs the permission.
-    await expect(updateOption(db, actor, (await kejuOn(nasi)).id, { priceDelta: 5000, isDefault: false, maxQty: 2 }, noPrice)).rejects.toThrow(/izin/);
-    // A permitted edit on Mie does not drag Nasi along; aligning Nasi is an edit made on Nasi.
-    await updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 6000, isDefault: false, maxQty: 2 }, { canChangePrice: true });
-    expect([(await kejuOn(nasi)).priceDelta, (await kejuOn(mie)).priceDelta]).toEqual([3000, 6000]);
-    await updateOption(db, actor, (await kejuOn(nasi)).id, { priceDelta: 6000, isDefault: false, maxQty: 2 }, { canChangePrice: true });
-    // Once they agree, one edit moves both again.
-    await updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 7000, isDefault: false, maxQty: 2 }, { canChangePrice: true });
-    expect([(await kejuOn(nasi)).priceDelta, (await kejuOn(mie)).priceDelta]).toEqual([7000, 7000]);
-    expect((await groupOf(mie, name)).id).toBe(copy);
+    // With permission the fan-out still works: every copy moves to the new price together.
+    await updateOption(db, actor, kejuOnMie.id, { priceDelta: 7000, isDefault: false, maxQty: 1 }, { canChangePrice: true });
+    expect((await groupOf(mie, name)).options.find((o) => o.childName === "L Keju")!.priceDelta).toBe(7000);
   });
 
-  it("refuses a removal or a rule that would leave any item of the shared group unable to be ordered", async () => {
-    const { nasi, mie, saus, copy, name } = await sharedSaus("R");
-    const onMie = (await groupOf(mie, name)).options;
-    await removeOption(db, actor, onMie.find((o) => o.childName === "R Kecap")!.id);
-    // Mie's required group is down to Sambal: removing it too would leave nothing to pick.
-    await expect(removeOption(db, actor, onMie.find((o) => o.childName === "R Sambal")!.id)).rejects.toThrow(`Grup ${name} wajib dipilih 1`);
-    // Nasi still has two, but "wajib pilih 2" would make Mie impossible to order.
-    await expect(updateGroup(db, actor, saus, { name, minSelect: 2, maxSelect: 2 })).rejects.toThrow("R Mie baru punya kurang dari 2 pilihan");
-    for (const groupId of [saus, copy]) {
-      expect(await db.selectFrom("customization_groups").select("min_select").where("id", "=", groupId).executeTakeFirstOrThrow()).toEqual({ min_select: 1 });
-    }
-    // Other edits to the rule still go through.
-    await updateGroup(db, actor, saus, { name, minSelect: 1, maxSelect: 2 });
-    expect((await groupOf(nasi, name)).maxSelect).toBe(2);
+  it("never reprices an item that disagrees with the one edited, and lets staff align it from that item", async () => {
+    const { nasi, mie, saus, name } = await sharedSaus("P");
+    await addOption(db, actor, saus, { newModifier: { name: "P Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 1 });
+    const kejuOn = async (dish: string) => (await groupOf(dish, name)).options.find((o) => o.childName === "P Keju")!;
+    const prices = async () => [(await kejuOn(nasi)).priceDelta, (await kejuOn(mie)).priceDelta];
+    // Hermes's probe state, reached anyway (rows written by an older container): Nasi 3000, Mie 5000.
+    await db.updateTable("customization_options").set({ price_delta: 3000 }).where("id", "=", (await kejuOn(nasi)).id).execute();
+
+    // Saving Mie's option unchanged without menu.price must not move Nasi to 5000.
+    await expect(updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 5000, isDefault: false, maxQty: 2 }, { canChangePrice: false })).rejects.toThrow(
+      "Pilihan ini punya harga berbeda di P Nasi",
+    );
+    // Nor may a permitted edit on Mie drag Nasi along.
+    await expect(updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 6000, isDefault: false, maxQty: 1 }, { canChangePrice: true })).rejects.toThrow(/harga berbeda/);
+    expect(await prices()).toEqual([3000, 5000]);
+    // Aligning Nasi to Mie changes Nasi's price, so it needs menu.price too.
+    await expect(updateOption(db, actor, (await kejuOn(nasi)).id, { priceDelta: 5000, isDefault: false, maxQty: 1 }, { canChangePrice: false })).rejects.toThrow(/izin/);
+    await updateOption(db, actor, (await kejuOn(nasi)).id, { priceDelta: 5000, isDefault: false, maxQty: 1 }, { canChangePrice: true });
+    expect(await prices()).toEqual([5000, 5000]);
+    // Once they agree, an unchanged save without menu.price goes through and one edit moves both.
+    await updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 5000, isDefault: false, maxQty: 2 }, { canChangePrice: false });
+    await updateOption(db, actor, (await kejuOn(mie)).id, { priceDelta: 7000, isDefault: false, maxQty: 2 }, { canChangePrice: true });
+    expect(await prices()).toEqual([7000, 7000]);
+    expect([(await kejuOn(nasi)).maxQty, (await kejuOn(mie)).maxQty]).toEqual([2, 2]);
+  });
+
+  it("keeps saving a new required group's name while it has no options yet", async () => {
+    const dish = await createDish(db, actor, item("N Teh"), [category]);
+    const group = await service.createGroup(db, actor, dish, { name: "N Gula", minSelect: 1, maxSelect: 1 });
+    await updateGroup(db, actor, group, { name: "N Level gula", minSelect: 1, maxSelect: 1 });
+    expect((await groupOf(dish, "N Level gula")).minSelect).toBe(1);
+  });
+
+  it("refuses a rule that a copy cannot satisfy, and removing a required group's last option", async () => {
+    const { nasi, mie, name } = await sharedSaus("M");
+    // Mie loses Kecap, so it holds one option while Nasi holds two.
+    const kecapOnMie = (await groupOf(mie, name)).options.find((o) => o.childName === "M Kecap")!;
+    await removeOption(db, actor, kecapOnMie.id);
+    // Raising the rule to 2 would make Mie unsellable, so it is refused and nothing is written.
+    await expect(updateGroup(db, actor, (await groupOf(nasi, name)).id, { name, minSelect: 2, maxSelect: 2 })).rejects.toThrow(/lebih sedikit pilihan/);
+    expect(await groupOf(mie, name)).toMatchObject({ minSelect: 1, maxSelect: 1 });
+    // An optional rule is always fine.
+    await updateGroup(db, actor, (await groupOf(nasi, name)).id, { name, minSelect: 0, maxSelect: 2 });
+    expect(await groupOf(mie, name)).toMatchObject({ minSelect: 0, maxSelect: 2 });
+
+    // Back to required, then the last option of a required group cannot be removed.
+    await updateGroup(db, actor, (await groupOf(nasi, name)).id, { name, minSelect: 1, maxSelect: 2 });
+    const sambalOnMie = (await groupOf(mie, name)).options.find((o) => o.childName === "M Sambal")!;
+    await expect(removeOption(db, actor, sambalOnMie.id)).rejects.toThrow(/wajib dipilih/);
+    expect((await groupOf(mie, name)).options).toHaveLength(1);
   });
 
   it("takes a deleted item's groups out of their shared group and clears one left on one item", async () => {

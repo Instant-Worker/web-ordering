@@ -129,8 +129,8 @@ async function copyGroups(
     .where("g.merchant_id", "=", actor.merchantId)
     .where("g.id", "in", groupIds)
     .where("d.deleted_at", "is", null)
-    // Only the groups: locking the source dish too would take dishes before groups, the reverse of
-    // deleteDish, and of the one lock order lockFamily keeps.
+    // Only the group rows: a bare FOR UPDATE would also lock the joined dish, and `deleteDish`
+    // takes the dish first and the family second, so that would invert the lock order (review of #180).
     .forUpdate("g")
     .execute();
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
