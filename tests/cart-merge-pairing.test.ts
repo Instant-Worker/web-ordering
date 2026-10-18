@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nostroFixtureMenu } from "@/lib/catalog/fixture";
-import { findPlainLine, getMenuItemQuantity, mergeCartLine } from "@/lib/ordering/cart";
+import { capQuantity, exceedsMaxQty, findPlainLine, getMenuItemQuantity, mergeCartLine } from "@/lib/ordering/cart";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuSnapshot } from "@/types/ordering";
 
@@ -35,6 +35,19 @@ describe("merging cart lines", () => {
     const merged = mergeCartLine(first, line({ quantity: 2 }), createId);
     expect(merged).toHaveLength(1);
     expect(merged[0]).toMatchObject({ id: first[0].id, quantity: 3 });
+  });
+
+  it("stops a line at the store's maximum per dish and says when it would pass it (#216)", () => {
+    const first = mergeCartLine([], line({ quantity: 19 }), createId, 20);
+    expect(exceedsMaxQty(first, line(), 20)).toBe(false);
+    expect(exceedsMaxQty(first, line({ quantity: 2 }), 20)).toBe(true);
+    expect(mergeCartLine(first, line({ quantity: 5 }), createId, 20)[0].quantity).toBe(20);
+    expect(mergeCartLine([], line({ quantity: 25 }), createId, 20)[0].quantity).toBe(20);
+    // Another line of the same dish with other choices has its own count.
+    expect(exceedsMaxQty(first, line({ quantity: 2, note: "tanpa es" }), 20)).toBe(false);
+    // The demo menu has no maximum.
+    expect(capQuantity(99, undefined)).toBe(99);
+    expect(exceedsMaxQty(first, line({ quantity: 50 }), undefined)).toBe(false);
   });
 
   it("treats choices in a different order as the same line", () => {
