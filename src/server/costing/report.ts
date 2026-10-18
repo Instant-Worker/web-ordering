@@ -145,10 +145,13 @@ export async function dishSellingPrices(
   for (const dish of dishes) {
     // No saved row means the base price and available, as getDishStorePrices reads it.
     const at = (channel: string) => overrideOf.get(`${dish.id}:${channel}`);
-    const channel = channels.find((code) => at(code)?.is_available !== false) ?? channels[0];
-    const price = channel === undefined ? null : (at(channel)?.price ?? null);
+    const onSale = channels.find((code) => at(code)?.is_available !== false);
+    // On sale nowhere: still the first enabled channel's price, but no channel is named, so the
+    // sentence does not claim the dish sells there (#275).
+    const priced = onSale ?? channels[0];
+    const price = priced === undefined ? null : (at(priced)?.price ?? null);
     // The channel is kept so the screen can say which price the share is of (#256).
-    prices.set(dish.id, { price: Number(price ?? dish.base_price), channel: channel ?? null });
+    prices.set(dish.id, { price: Number(price ?? dish.base_price), channel: onSale ?? null });
   }
   return prices;
 }

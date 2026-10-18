@@ -1,27 +1,27 @@
 import { formatIdr } from "@/lib/ordering/cart";
+import { CHANNEL_LABELS } from "@/lib/reports/labels";
 import { costOf, foodCostShare, formatQuantity, formatShare, type IngredientUnit } from "./quantity";
 
 /**
- * What a dish sells for at one branch, and on which channel. `channel` is null when the price is the
- * dish's base price, with no branch or channel to read it from.
+ * What a dish sells for at one branch, and on which channel. `channel` is null when no channel can be
+ * named: no branch or no enabled channel (the base price), or a dish on sale on none of them.
  */
 export interface SellingPrice {
   price: number;
   channel: string | null;
 }
 
+/** The merchant's own channels, named by words; a partner channel is named by its brand. */
+const OWN_CHANNELS: ReadonlySet<string> = new Set(["dine_in", "takeaway", "delivery"]);
+
 /**
- * Channel names inside a sentence: own channels as words ("bawa pulang"), partners by brand. The same
- * words as the order list's labels (src/lib/reports/labels.ts), lower-cased where they are words.
+ * A channel's name inside a sentence, from the order list's labels (src/lib/reports/labels.ts) so the
+ * two never drift: own channels lower-cased ("bawa pulang"), partners by brand ("GoFood").
  */
-const CHANNEL_WORDS: Record<string, string> = {
-  dine_in: "makan di tempat",
-  takeaway: "bawa pulang",
-  delivery: "antar",
-  grabfood: "GrabFood",
-  gofood: "GoFood",
-  shopeefood: "ShopeeFood",
-};
+export function channelWord(code: string): string {
+  const label = CHANNEL_LABELS[code] ?? code;
+  return OWN_CHANNELS.has(code) ? label.toLowerCase() : label;
+}
 
 /**
  * The price a food-cost share is measured against, in words: "harga bawa pulang Rp30.000", or
@@ -29,7 +29,7 @@ const CHANNEL_WORDS: Record<string, string> = {
  * screen names the price it used (#256).
  */
 export function priceBasisText(selling: SellingPrice): string {
-  const channel = selling.channel ? `${CHANNEL_WORDS[selling.channel] ?? selling.channel} ` : "";
+  const channel = selling.channel ? `${channelWord(selling.channel)} ` : "";
   return `harga ${channel}${formatIdr(selling.price)}`;
 }
 
@@ -85,4 +85,16 @@ export function deliveryPriceText(
  */
 export function itemsWithoutRecipe(dishes: readonly { id: string; kind: string }[], costed: ReadonlySet<string> | ReadonlyMap<string, unknown>): number {
   return dishes.filter((dish) => dish.kind === "item" && !costed.has(dish.id)).length;
+}
+
+/**
+ * The line above the menu list: whose prices the food cost uses, and how many items have no recipe.
+ * The share divides by the branch's own price for a dish, or the base price where the branch sets
+ * none, so the sentence says both (#275).
+ */
+export function foodCostBasisNote(branchName: string | null, withoutRecipe: number): string {
+  const basis = branchName
+    ? `Food cost dihitung dengan harga beli cabang ${branchName} dan harga jual cabang ini, atau harga dasar menu bila cabang belum punya harga sendiri.`
+    : "Food cost dihitung dengan harga beli merchant dan harga dasar menu.";
+  return withoutRecipe > 0 ? `${basis} ${withoutRecipe} item menu belum punya resep.` : basis;
 }
