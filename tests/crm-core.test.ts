@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, toInt, type CrmDb } from "@/server/crm/db";
 import { getCustomer, identifyCustomer, listCustomers, markVerified, recordConsent, eraseCustomer } from "@/server/crm/customers";
@@ -357,6 +357,16 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       // Once the hold is given up, the voucher can be used again.
       await db.updateTable("crm_voucher_redemptions").set({ status: "released", hold_expires_at: null }).where("source_order_id", "=", first).execute();
       expect(await checkVoucher(crm, ctx)).toMatchObject({ ok: true, discount: 10000 });
+    });
+
+    it("keeps the held-voucher check on the same predicate as the index it mirrors (#271 review)", async () => {
+      // checkVoucher refuses a personal voucher with a redemption `status <> 'released'` on another order
+      // (src/server/crm/vouchers.ts). If a migration changes this index and not that query, the check
+      // allows what the insert refuses and the guest gets a 500 again: change both together.
+      const index = await sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE indexname = 'crm_voucher_redemptions_voucher_uq'`.execute(db);
+      expect(index.rows.map((r) => r.indexdef)).toEqual([
+        "CREATE UNIQUE INDEX crm_voucher_redemptions_voucher_uq ON public.crm_voucher_redemptions USING btree (voucher_id) WHERE ((voucher_id IS NOT NULL) AND (status <> 'released'::text))",
+      ]);
     });
 
     it("caps a shared code at its quota even under a rush", async () => {

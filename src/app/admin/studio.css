@@ -6953,6 +6953,17 @@ fieldset.studio-dish-tags {
 .studio-save-status .admin-button {
   min-height: 36px;
 }
+
+/* An edit sent while leaving a form that saves itself, and not saved (#257): on the next page. */
+.studio-leave-notices {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.studio-leave-notices .studio-save-status {
+  position: static;
+  margin: 0;
+}
 .studio-save-spin {
   animation: motion-spin var(--motion-ambient) linear infinite;
 }

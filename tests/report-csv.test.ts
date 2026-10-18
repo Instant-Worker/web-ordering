@@ -26,8 +26,8 @@ describe("CSV fields", () => {
     // Spreadsheets skip leading spaces and line breaks before reading a formula.
     expect(csvField('  =HYPERLINK("x")')).toBe("\"'  =HYPERLINK(\"\"x\"\")\"");
     expect(csvField(" -2")).toBe("' -2");
-    expect(csvField("\n=1+1")).toBe("\"'\n=1+1\"");
-    expect(csvField("\r\n@sum")).toBe("\"'\r\n@sum\"");
+    expect(csvField("\n=1+1")).toBe("\"'\n'=1+1\"");
+    expect(csvField("\r\n@sum")).toBe("\"'\r\n'@sum\"");
     expect(csvField("\t+62812")).toBe("'\t+62812");
     expect(csvField("\tRani")).toBe("'\tRani");
     // Text that only contains one of those characters later on is left alone.
@@ -35,6 +35,17 @@ describe("CSV fields", () => {
     // A leading tab or carriage return can also start a formula in some spreadsheets.
     expect(csvField("\tcmd")).toBe("'\tcmd");
     expect(csvField("\rcmd")).toBe("\"'\rcmd\"");
+    // A formula after an interior line break is guarded on its own line too (#147): an importer that
+    // splits physical lines first reads that line as a cell of its own.
+    expect(csvField('Rani\n=HYPERLINK("http://evil","klik")')).toBe('"Rani\n\'=HYPERLINK(""http://evil"",""klik"")"');
+    expect(csvField("Rani\r\n  +62812")).toBe("\"Rani\r\n'  +62812\"");
+    expect(csvField("Rani\r@sum")).toBe("\"Rani\r'@sum\"");
+    expect(csvField("Rani\u2028-2")).toBe("Rani\u2028'-2");
+    expect(csvField("Rani\u2029=1")).toBe("Rani\u2029'=1");
+    expect(csvField("Rani\n\tcmd")).toBe("\"Rani\n'\tcmd\"");
+    expect(csvField("=1\n=2")).toBe("\"'=1\n'=2\"");
+    // Lines that do not start a formula are left as typed.
+    expect(csvField("Meja 4\nsamping jendela + teras")).toBe('"Meja 4\nsamping jendela + teras"');
     // Numbers are written as numbers, a refund or rounding can be negative.
     expect(csvField(-500)).toBe("-500");
   });

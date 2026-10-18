@@ -413,8 +413,9 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
     if (personal.status === "used") return { ok: false, reason: "Voucher ini sudah dipakai.", code: "used" };
     if (personal.status !== "active" || personal.expires_at <= now) return { ok: false, reason: "Voucher ini sudah tidak berlaku.", code: "expired" };
     // A hold writes only a redemption row; the voucher stays active until the payment commits it. Any
-    // live redemption (the same predicate as crm_voucher_redemptions_voucher_uq) means another order
-    // has it, so this order cannot take it (#145).
+    // live redemption (the same predicate as crm_voucher_redemptions_voucher_uq, db/migrations/0020_crm.sql:315)
+    // means another order has it, so this order cannot take it (#145). Change the two together:
+    // tests/crm-core.test.ts pins the index definition.
     const live = await db
       .selectFrom("crm_voucher_redemptions")
       .select("id")
