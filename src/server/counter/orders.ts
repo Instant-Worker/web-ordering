@@ -899,14 +899,16 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   // A member's voucher is held or spent in CRM for this order (ADR-035); removing only the discount
   // here would leave the voucher used without its discount.
   const discount = await ctx.db
-    .selectFrom("order_discounts")
-    .select(["id", "crm_voucher_redemption_id", "approval_id"])
-    .where("id", "=", input.discountId)
-    .where("order_id", "=", order.id)
+    .selectFrom("order_discounts as d")
+    .leftJoin("manager_approvals as a", (join) => join.onRef("a.id", "=", "d.approval_id").on("a.merchant_id", "=", ctx.device.merchantId))
+    .select(["d.id", "d.crm_voucher_redemption_id", "a.requested_by as approvalRequestedBy"])
+    .where("d.id", "=", input.discountId)
+    .where("d.order_id", "=", order.id)
     .executeTakeFirst();
   // A discount a manager approved can be taken off again by the cashier who asked for it, without a
-  // second PIN: removing it only raises what the guest pays (ADR-057). Any other needs the permission.
-  if (!discount?.approval_id) requirePermission(ctx.actor, "order.discount");
+  // second PIN: removing it only raises what the guest pays (ADR-057). Anyone else, and any other
+  // discount, needs the permission, so one cashier cannot undo another's approved discount.
+  if (!discount?.approvalRequestedBy || discount.approvalRequestedBy !== ctx.actor.membershipId) requirePermission(ctx.actor, "order.discount");
   if (discount?.crm_voucher_redemption_id) {
     throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
   }

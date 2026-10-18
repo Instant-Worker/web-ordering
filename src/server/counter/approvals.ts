@@ -209,7 +209,11 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
     return { outcome: "approved", approver, approvalId: row.id, expiresAt: row.expires_at } as const;
   });
 
-  if (result.outcome !== "approved") await consumeRate(db, "manager_pin_device", device.id, rule, now);
+  // Only a PIN typed against a manager who has one counts: `no_pin` and `not_allowed` never test a PIN,
+  // and a store with no PIN set yet must not be told it typed too many. The read above and this record
+  // are not one locked step, so a burst of parallel failures can pass the limit by a few; each of them
+  // also spends one of that manager's 5 tries, so the PIN locks first. A soft ceiling, on purpose.
+  if (result.outcome === "wrong_pin" || result.outcome === "locked") await consumeRate(db, "manager_pin_device", device.id, rule, now);
 
   switch (result.outcome) {
     case "approved":
