@@ -7,6 +7,8 @@
 
 export interface LeaveFailure {
   id: number;
+  /** The form it came from (its page and name): a newer send of that form replaces or clears it. */
+  key: string;
   /** The form, as its accessible name says it, e.g. "Info dan harga". */
   what: string;
   /** The page the edit was typed on, to go back to. */
@@ -48,6 +50,21 @@ export function dismissLeaveFailure(id: number): void {
   emit();
 }
 
+/** Which form a notice belongs to, across mounts: the page it was typed on and the form's name. */
+export function leaveKey(href: string, what: string): string {
+  return `${href}\u0000${what}`;
+}
+
+/**
+ * Drops the notices of a form whose newer values just saved, so "Simpan lagi" can never send older
+ * values over them.
+ */
+export function settleLeaveFailures(key: string): void {
+  if (!failures.some((failure) => failure.key === key)) return;
+  failures = failures.filter((failure) => failure.key !== key);
+  emit();
+}
+
 /** The merchant slug of a Studio path, or null outside a merchant's pages. */
 export function merchantOfPath(path: string): string | null {
   return /^\/admin\/m\/([^/?#]+)/.exec(path)?.[1] ?? null;
@@ -61,14 +78,19 @@ export function failuresFor(all: LeaveFailure[], path: string): LeaveFailure[] {
 
 type Send = () => Promise<{ error?: string }>;
 
-/** Keeps a save that failed after its form went away, with a retry that sends the same values. */
+/**
+ * Keeps a save that failed after its form went away, with a retry that sends the same values. It
+ * replaces any earlier notice of the same form: a notice always describes that form's newest send.
+ */
 export function recordLeaveFailure(send: Send, what: string, href: string, message: string): void {
   const id = nextId++;
+  const key = leaveKey(href, what);
   const retry = async () => {
     dismissLeaveFailure(id);
     await sendOnLeave(send, what, href);
   };
-  failures = [...failures, { id, what, href, merchant: merchantOfPath(href), message, retry }].slice(-MAX_LEAVE_FAILURES);
+  const others = failures.filter((failure) => failure.key !== key);
+  failures = [...others, { id, key, what, href, merchant: merchantOfPath(href), message, retry }].slice(-MAX_LEAVE_FAILURES);
   emit();
   setTimeout(() => dismissLeaveFailure(id), LEAVE_FAILURE_MS);
 }
@@ -82,8 +104,8 @@ export function leaveMessageFor(error: unknown): string | null {
 }
 
 /**
- * Sends a save for a form that is going away and keeps a failure where the next page can show it.
- * Resolves once the answer is in; it never throws.
+ * Sends a save for a form that is going away and keeps a failure where the next page can show it;
+ * once it saves, any older notice of that form goes. Resolves once the answer is in; it never throws.
  */
 export async function sendOnLeave(send: Send, what: string, href: string): Promise<void> {
   let message: string | null = null;
@@ -94,6 +116,7 @@ export async function sendOnLeave(send: Send, what: string, href: string): Promi
     message = leaveMessageFor(error);
   }
   if (message !== null) recordLeaveFailure(send, what, href, message);
+  else settleLeaveFailures(leaveKey(href, what));
 }
 
 /**

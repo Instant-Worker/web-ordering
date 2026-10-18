@@ -4,7 +4,7 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
-import { holdsUnsentEdit, leaveMessageFor, recordLeaveFailure, sendOnLeave } from "./leave-saves";
+import { holdsUnsentEdit, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -282,7 +282,10 @@ export function AutoSaveForm({
     const data = new FormData(form);
     // Once the form is gone its status line is gone too: a failure goes to the next page instead.
     const send = () => action({}, data);
-    const leftWith = (message: string) => recordLeaveFailure(send, labelRef.current ?? "formulir", typedOn.current || window.location.pathname, message);
+    // Read now, while this is still the form's page: once it is gone, location is the next page.
+    const what = labelRef.current ?? "formulir";
+    const href = typedOn.current || window.location.pathname + window.location.search;
+    const leftWith = (message: string) => recordLeaveFailure(send, what, href, message);
     try {
       const result = await send();
       if (result.error) {
@@ -290,7 +293,9 @@ export function AutoSaveForm({
         else report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
       } else {
         savedSnapshot.current = current;
-        report(formId, { kind: "saved", at: Date.now(), undoable });
+        // Newer values saved: a notice of this form's older, failed send must not offer them again.
+        settleLeaveFailures(leaveKey(href, what));
+        if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
       }
     } catch (error) {
       if (leaving.current) {

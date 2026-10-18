@@ -33,7 +33,18 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await owner.context().close();
+  // Back to the price order-to-crm.spec.ts sets, even when a step failed half-way, so a red run here
+  // does not show up as a wrong price in the next spec.
+  try {
+    hold = null;
+    const price = await hotAmericanoPrice();
+    if ((await price.inputValue()) !== "27000") {
+      await price.fill("27000");
+      await autoSave(price);
+    }
+  } finally {
+    await owner.context().close();
+  }
 });
 /** Holds the page's next save (a server action POST) until the test lets it go or cuts it off. */
 function holdNextSave(): Promise<Route> {
@@ -77,9 +88,13 @@ test("Studio: edits typed while a save runs, or left behind in the editor, are s
   await price.press("Tab");
   await leaveEditor();
   await expect(hotAmericano()).toBeVisible();
-  const sentOnLeave = owner.waitForResponse((response) => response.request().method() === "POST" && Boolean(response.request().headers()["next-action"]));
+  // The unmount's own send, not the running save released next: it carries the queued price.
+  const sentOnLeave = owner.waitForResponse((response) => {
+    const request = response.request();
+    return request.method() === "POST" && Boolean(request.headers()["next-action"]) && (request.postData() ?? "").includes("27400");
+  });
   await running.continue();
-  expect((await sentOnLeave).request().postData()).toContain("27300");
+  expect((await sentOnLeave).ok()).toBe(true);
   await expect.poll(async () => (await hotAmericanoPrice()).inputValue()).toBe("27400");
   await expect(leaveNotice()).toHaveCount(0);
 
@@ -111,9 +126,4 @@ test("Studio: edits typed while a save runs, or left behind in the editor, are s
   await leaveNotice().getByRole("button", { name: "Simpan lagi" }).click();
   await expect(leaveNotice()).toHaveCount(0);
   await expect.poll(async () => (await hotAmericanoPrice()).inputValue()).toBe("27500");
-
-  // Back to the price order-to-crm.spec.ts sets, for anyone running it after this one.
-  price = owner.getByRole("region", { name: "Info & harga" }).getByLabel("Harga jual (Rp)");
-  await price.fill("27000");
-  await autoSave(price);
 });

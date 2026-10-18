@@ -6,6 +6,7 @@ import {
   LEAVE_FAILURE_MS,
   leaveFailures,
   MAX_LEAVE_FAILURES,
+  leaveKey,
   merchantOfPath,
   recordLeaveFailure,
   sendOnLeave,
@@ -85,5 +86,50 @@ describe("saves sent while leaving the item editor", () => {
 
     vi.advanceTimersByTime(LEAVE_FAILURE_MS);
     expect(leaveFailures()).toEqual([]);
+  });
+
+  // Hermes review 5562522519, finding 1: the running save is refused after the editor is gone, and the
+  // edit queued behind it then saves. The notice must not offer the older price again.
+  it("drops a form's notice once a newer send of that form saves, so Simpan lagi never writes older values back", async () => {
+    vi.useFakeTimers();
+    const written: string[] = [];
+    const refuse = (price: string) => async () => {
+      written.push(price);
+      return { error: "Harga belum bisa disimpan." };
+    };
+    const accept = (price: string) => async () => {
+      written.push(price);
+      return {};
+    };
+    const page = "/admin/m/cafe/menu/1";
+    // 1-2. 27300 is saving, 27400 is typed and queued behind it; 3. staff leave the editor.
+    // 4. the running 27300 is refused after the form is gone.
+    await sendOnLeave(refuse("27300"), "Info dan harga", page);
+    expect(leaveFailures()).toHaveLength(1);
+    // 5. the queued 27400 is sent after it, and saves.
+    await sendOnLeave(accept("27400"), "Info dan harga", page);
+    // 6. no notice is left to press "Simpan lagi" on.
+    expect(leaveFailures()).toEqual([]);
+    expect(written).toEqual(["27300", "27400"]);
+    // Another form's notice is not this form's: it stays.
+    await sendOnLeave(refuse("Saus"), "Grup Saus", page);
+    await sendOnLeave(accept("27500"), "Info dan harga", page);
+    expect(leaveFailures().map((f) => f.what)).toEqual(["Grup Saus"]);
+  });
+
+  // Finding 2: two failures of one form are one notice, the newest, and its retry sends the newest values.
+  it("keeps one notice per form, for its newest failed send", async () => {
+    const written: string[] = [];
+    const offline = (price: string) => async () => {
+      written.push(price);
+      throw new TypeError("Failed to fetch");
+    };
+    await sendOnLeave(offline("27300"), "Info dan harga", "/admin/m/cafe/menu/1");
+    await sendOnLeave(async () => ({ error: "Isi harga." }), "Info dan harga", "/admin/m/cafe/menu/1");
+    await sendOnLeave(offline("27400"), "Info dan harga", "/admin/m/cafe/menu/1");
+    expect(leaveFailures().map((f) => [f.key, f.message])).toEqual([[leaveKey("/admin/m/cafe/menu/1", "Info dan harga"), "koneksi terputus."]]);
+    await leaveFailures()[0].retry();
+    expect(written).toEqual(["27300", "27400", "27400"]);
+    expect(leaveFailures()).toHaveLength(1);
   });
 });
