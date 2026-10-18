@@ -45,7 +45,8 @@ export interface SalesReport {
   /** Hour of day at the store, 0-23, every hour present. */
   hours: { hour: number; orders: number; net: number }[];
   /** Every store with a counted order, highest net sales first. `averageOrder` is integer rupiah, rounded. */
-  stores: { storeId: string; name: string; orders: number; gross: number; discounts: number; net: number; averageOrder: number }[];
+  /** Per store; `gross - discounts + charges + rounding = net`, as in the summary. */
+  stores: { storeId: string; name: string; orders: number; gross: number; discounts: number; charges: number; rounding: number; net: number; averageOrder: number }[];
   channels: { channel: string; orders: number; net: number }[];
   payments: { method: string; name: string; count: number; amount: number; refunded: number }[];
   dishes: { dishId: string; name: string; qty: number; amount: number }[];
@@ -75,8 +76,9 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
        WHERE ${where} AND ${COUNTED}
        GROUP BY 1`.execute(db),
-    sql<{ store_id: string; name: string; orders: number; gross: string; discounts: string; net: string }>`
-      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.discount_total) AS discounts, sum(o.grand_total) AS net
+    sql<{ store_id: string; name: string; orders: number; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
+      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.discount_total) AS discounts,
+             sum(o.charge_total) AS charges, sum(o.rounding_amount) AS rounding, sum(o.grand_total) AS net
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
        WHERE ${where} AND ${COUNTED}
        GROUP BY s.id, s.name
@@ -159,6 +161,8 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
       orders: r.orders,
       gross: n(r.gross),
       discounts: n(r.discounts),
+      charges: n(r.charges),
+      rounding: n(r.rounding),
       net: n(r.net),
       averageOrder: r.orders ? Math.round(n(r.net) / r.orders) : 0,
     })),

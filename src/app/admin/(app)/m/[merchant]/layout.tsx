@@ -6,6 +6,7 @@ import { StudioNav, type StudioNavItem } from "@/components/admin/StudioNav";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { brandCssVars } from "@/lib/brand/palette";
 import { hasPermission } from "@/server/auth/policy";
+import { stockPageAccess } from "@/server/menu/stock-access";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
@@ -28,7 +29,8 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/menu`, label: "Menu", icon: "menu" });
     items.push({ href: `${base}/banners`, label: "Banner", icon: "banners" });
   }
-  if (hasPermission(access, "stock.manage")) items.push({ href: `${base}/stock`, label: "Stok", icon: "stock" });
+  // Stok also opens with `menu.availability` alone, for its "Habis" switches (stockPageAccess).
+  if (stockPageAccess(access)) items.push({ href: `${base}/stock`, label: "Stok", icon: "stock" });
   if (hasPermission(access, "store.read")) {
     items.push({ href: `${base}/stores`, label: "Toko", icon: "stores" });
     items.push({ href: `${base}/forms`, label: "Form pesanan", icon: "forms" });

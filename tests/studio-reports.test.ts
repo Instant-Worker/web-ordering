@@ -192,9 +192,11 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       });
       expect(report.daily).toEqual([{ date: DAY, orders: 4, net: 210000 }]);
       expect(report.stores).toEqual([
-        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, discounts: 5000, net: 154000, averageOrder: Math.round(154000 / 3) },
-        { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, discounts: 0, net: 56000, averageOrder: 56000 },
+        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, discounts: 5000, charges: 9000, rounding: 0, net: 154000, averageOrder: Math.round(154000 / 3) },
+        { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, discounts: 0, charges: 0, rounding: 0, net: 56000, averageOrder: 56000 },
       ]);
+      // Each branch row adds up on its own (review of #205): gross − discount + tax & charges + rounding = net.
+      for (const row of report.stores) expect(row.gross - row.discounts + row.charges + row.rounding).toBe(row.net);
       expect(report.channels).toEqual([
         { channel: "dine_in", orders: 3, net: 111000 },
         { channel: "takeaway", orders: 1, net: 99000 },
@@ -321,6 +323,23 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       await sql`INSERT INTO order_discounts (order_id, name, amount, reason, applied_by) VALUES (${orders.bali}, 'Diskon kasir', 1000, '  ', ${a.staff})`.execute(db);
       const result = await listStudioOrders(db, owner(), orderFilter({ q: "CGU" }));
       expect(result.items[0].discountNotes).toBe("Diskon kasir: tanpa alasan");
+    });
+
+    it("names a per-line promo once in the note, in the list and the export (review of #205)", async () => {
+      // A promo that applies per line writes one row per line, all with its name.
+      const promo = async (name: string) =>
+        (await sql<{ id: string }>`INSERT INTO promotions (merchant_id, name, type, value) VALUES (${a.merchant}, ${name}, 'amount', 1000) RETURNING id`.execute(db)).rows[0].id;
+      const hemat = await promo("Promo hemat");
+      for (const amount of [1000, 2000, 3000]) {
+        await sql`INSERT INTO order_discounts (order_id, promotion_id, name, amount) VALUES (${orders.pending}, ${hemat}, 'Promo hemat', ${amount})`.execute(db);
+      }
+      await sql`INSERT INTO order_discounts (order_id, promotion_id, name, amount) VALUES (${orders.pending}, ${await promo("Voucher teman")}, 'Voucher teman', 500)`.execute(db);
+      const listed = await listStudioOrders(db, owner(), orderFilter({ q: "TBT-0004" }));
+      expect(listed.items.map((o) => o.discountNotes)).toEqual(["Promo hemat; Voucher teman"]);
+      const exported = [];
+      for await (const row of exportStudioOrders(db, owner(), orderFilter({ q: "TBT-0004" }))) exported.push(row.discountNotes);
+      expect(exported).toEqual(["Promo hemat; Voucher teman"]);
+      await sql`DELETE FROM order_discounts WHERE order_id = ${orders.pending}`.execute(db);
     });
 
     it("pages through the results", async () => {

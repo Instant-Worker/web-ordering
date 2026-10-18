@@ -141,6 +141,7 @@ export default async function SalesReportPage({
                       <th scope="col" className="crm-num">Pesanan</th>
                       <th scope="col" className="crm-num">Kotor</th>
                       <th scope="col" className="crm-num">Diskon</th>
+                      <th scope="col" className="crm-num">Pajak &amp; biaya</th>
                       <th scope="col" className="crm-num">Bersih</th>
                       <th scope="col" className="crm-num">Rata-rata</th>
                     </tr>
@@ -152,6 +153,7 @@ export default async function SalesReportPage({
                         <td className="crm-num">{formatNumber(r.orders)}</td>
                         <td className="crm-num">{formatIdr(r.gross)}</td>
                         <td className="crm-num">{r.discounts ? `−${formatIdr(r.discounts)}` : "-"}</td>
+                        <td className="crm-num">{r.charges ? formatIdr(r.charges) : "-"}</td>
                         <td className="crm-num">{formatIdr(r.net)}</td>
                         <td className="crm-num">{formatIdr(r.averageOrder)}</td>
                       </tr>
@@ -163,12 +165,18 @@ export default async function SalesReportPage({
                       <td className="crm-num">{formatNumber(s.orders)}</td>
                       <td className="crm-num">{formatIdr(s.gross)}</td>
                       <td className="crm-num">{s.discounts ? `−${formatIdr(s.discounts)}` : "-"}</td>
+                      <td className="crm-num">{s.charges ? formatIdr(s.charges) : "-"}</td>
                       <td className="crm-num">{formatIdr(s.net)}</td>
                       <td className="crm-num">{formatIdr(s.averageOrder)}</td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
+              {s.rounding !== 0 && (
+                <p className="admin-muted" style={{ padding: "8px 10px 4px" }}>
+                  Bersih termasuk pembulatan {formatIdr(s.rounding)}.
+                </p>
+              )}
             </section>
           )}
 

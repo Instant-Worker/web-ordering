@@ -195,7 +195,7 @@ describe("export rows", () => {
           summary: { orders: 2, cancelledOrders: 1, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0 },
           daily: [{ date: "2026-10-01", orders: 2, net: 50000 }],
           hours,
-          stores: [{ storeId: "s", name: "Nostro Tebet", orders: 2, gross: 52000, discounts: 2000, net: 50000, averageOrder: 25000 }],
+          stores: [{ storeId: "s", name: "Nostro Tebet", orders: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000 }],
           channels: [{ channel: "dine_in", orders: 2, net: 50000 }],
           payments: [{ method: "qris", name: "QRIS", count: 2, amount: 50000, refunded: 0 }],
           dishes: [{ dishId: "d", name: "Es Kopi Susu", qty: 2, amount: 56000 }],

@@ -44,7 +44,10 @@ const PAID_PAYMENTS = sql`
   WHERE p.status = 'paid'
     AND (p.order_id = o.id OR (o.table_session_id IS NOT NULL AND p.table_session_id = o.table_session_id))`;
 
-/** "Diskon kasir: Teman owner", or the promo's name; a cashier's discount without a reason says so. */
+/**
+ * "Diskon kasir: Teman owner", or the promo's name; a cashier's discount without a reason says so.
+ * A per-line promo has one row per line, so the notes are distinct: the amounts are in Diskon.
+ */
 const DISCOUNT_NOTE = sql`CASE WHEN d.applied_by IS NOT NULL AND d.promotion_id IS NULL
   THEN d.name || ': ' || coalesce(nullif(btrim(d.reason), ''), 'tanpa alasan')
   ELSE d.name END`;
@@ -80,7 +83,7 @@ function orderRows(db: Kysely<DB>, scope: ReportScope, filter: OrderFilter) {
       "o.customer_name",
       "o.subtotal",
       "o.discount_total",
-      sql<string | null>`(SELECT string_agg(${DISCOUNT_NOTE}, '; ' ORDER BY d.name) FROM order_discounts d WHERE d.order_id = o.id)`.as("discount_notes"),
+      sql<string | null>`(SELECT string_agg(DISTINCT ${DISCOUNT_NOTE}, '; ' ORDER BY ${DISCOUNT_NOTE}) FROM order_discounts d WHERE d.order_id = o.id)`.as("discount_notes"),
       "o.charge_total",
       "o.rounding_amount",
       "o.grand_total",
