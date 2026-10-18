@@ -20,8 +20,8 @@ export function optionSummary(group: ReusableGroup): string {
 }
 
 /**
- * Customization groups already on other menus, as checkboxes named `groupIds`. Picked groups are
- * copied, which the line above the list says, so staff know an edit later stays on one menu.
+ * Customization groups already on other items, as checkboxes named `groupIds`. A picked group is
+ * shared with the items that carry it (ADR-056), which the line above the list says.
  */
 export function ReusableGroupPicker({ groups, canPrice }: { groups: ReusableGroup[]; canPrice: boolean }) {
   const id = useId();
@@ -32,7 +32,7 @@ export function ReusableGroupPicker({ groups, canPrice }: { groups: ReusableGrou
   return (
     <>
       <p className="admin-muted">
-        Grup yang dipilih disalin ke menu ini. Mengubahnya nanti hanya mengubah menu ini, bukan menu lain yang memakai grup yang sama.
+        Grup yang dipilih dipakai bersama dengan item yang tercantum di bawahnya: nama, aturan, dan pilihannya nanti diubah sekali untuk semuanya. Mengeluarkan pilihan dan harga per cabang tetap per item. Di editor item, grup bisa dilepas dari grup bersama.
       </p>
       {groups.length >= FILTER_FROM && (
         <>

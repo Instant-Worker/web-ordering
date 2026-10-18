@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { cashierNumbers, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
+import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
 import { requireReportAccess } from "../../_reports/access";
@@ -36,9 +36,9 @@ export default async function ShiftAnomalyPage({
   const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: shift.timezone });
   const dayTime = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: shift.timezone });
   const own = shift.cashierId === access.membershipId;
-  // The owner may label their own shift (one-outlet warung); labelShift checks the role again.
-  const isOwner = access.roleName === "Owner";
-  const canLabel = hasPermission(access, "staff.manage") && (!own || isOwner);
+  // The owner may label their own shift (one-outlet warung): the same check labelShift makes.
+  const canLabel =
+    hasPermission(access, "staff.manage") && (!own || (access.membershipId !== null && (await isOwner(db, scope.merchantId, access.membershipId))));
   const diff = shift.cash.difference;
   const named = canSeeCashierName(access, scope, shift.storeId);
   // Without the name, who voided or discounted is left out too: it would name the cashier. The number
