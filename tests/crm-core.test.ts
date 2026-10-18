@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, toInt, type CrmDb } from "@/server/crm/db";
 import { getCustomer, identifyCustomer, listCustomers, markVerified, recordConsent, eraseCustomer } from "@/server/crm/customers";
@@ -334,6 +334,39 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(await checkVoucher(crm, { ...ctx, now: at(4) })).toMatchObject({ ok: false });
       await applyOrderSnapshot(crm, { ...snap, status: "cancelled", completedAt: null }, at(4));
       expect(await checkVoucher(crm, { ...ctx, now: at(4) })).toMatchObject({ ok: true, discount: 10000 });
+    });
+
+    it("refuses a personal voucher another order is holding, and never throws on the second hold (#145)", async () => {
+      const programId = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Ditahan", minSpend: 0, value: 10000 });
+      const voucher = await db.transaction().execute((trx) =>
+        issueVoucher(crmDb(trx) as never, { merchantId: menu.merchantId, programId, customerId, reason: "manual", now: at(4) }),
+      );
+      const ctx = { merchantId: menu.merchantId, code: voucher.code, customerId, storeId: menu.storeIds[0], channel: "takeaway", lines: [], subtotal: 30000, now: at(4) };
+      const first = crypto.randomUUID();
+      expect(await holdVoucherForOrder(crm, { ...ctx, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
+      // The voucher row is still active while the first order waits for its payment.
+      const row = await db.selectFrom("crm_vouchers").select("status").where("id", "=", voucher.id).executeTakeFirstOrThrow();
+      expect(row.status).toBe("active");
+
+      // A second checkout must not be quoted the discount, and its hold is refused rather than a 23505.
+      expect(await checkVoucher(crm, ctx)).toMatchObject({ ok: false, code: "held" });
+      expect(await holdVoucherForOrder(crm, { ...ctx, orderId: crypto.randomUUID() })).toMatchObject({ ok: false, code: "held" });
+      // The order that holds it still passes its own re-check at payment.
+      expect(await checkVoucher(crm, { ...ctx, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
+
+      // Once the hold is given up, the voucher can be used again.
+      await db.updateTable("crm_voucher_redemptions").set({ status: "released", hold_expires_at: null }).where("source_order_id", "=", first).execute();
+      expect(await checkVoucher(crm, ctx)).toMatchObject({ ok: true, discount: 10000 });
+    });
+
+    it("keeps the held-voucher check on the same predicate as the index it mirrors (#271 review)", async () => {
+      // checkVoucher refuses a personal voucher with a redemption `status <> 'released'` on another order
+      // (src/server/crm/vouchers.ts). If a migration changes this index and not that query, the check
+      // allows what the insert refuses and the guest gets a 500 again: change both together.
+      const index = await sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE indexname = 'crm_voucher_redemptions_voucher_uq'`.execute(db);
+      expect(index.rows.map((r) => r.indexdef)).toEqual([
+        "CREATE UNIQUE INDEX crm_voucher_redemptions_voucher_uq ON public.crm_voucher_redemptions USING btree (voucher_id) WHERE ((voucher_id IS NOT NULL) AND (status <> 'released'::text))",
+      ]);
     });
 
     it("caps a shared code at its quota even under a rush", async () => {

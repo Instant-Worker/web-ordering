@@ -146,9 +146,9 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     .leftJoin("memberships as m", "m.id", "d.applied_by")
     .leftJoin("users as u", "u.id", "m.user_id")
     .select(["o.shift_id", "o.id as order_id", "o.order_no", "d.name", "d.amount", "d.reason", "u.full_name"])
-    // Hook for #158: once the manager-PIN approval is recorded, this becomes that flag. Until then
-    // every manual discount counts in full.
-    .select(sql<boolean>`false`.as("approved_by_manager"))
+    // A manager entered their PIN for it on Counter (#158, ADR-057); a cashier who holds
+    // `order.discount` themselves applies it with no approval, and it counts in full.
+    .select(sql<boolean>`d.approval_id IS NOT NULL`.as("approved_by_manager"))
     .where("o.shift_id", "in", [...shiftIds])
     .where("o.status", "<>", "cancelled")
     .where("d.applied_by", "is not", null)

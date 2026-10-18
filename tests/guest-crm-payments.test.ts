@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -368,6 +368,57 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       expect(await orderRow(order.id)).toMatchObject({ status: "cancelled" });
       expect(await redemptions(order.id)).toEqual([{ status: "released", discount_amount: "10000" }]);
       expect(await voucherStatus(member.code!)).toBe("active");
+    });
+
+    it("is not quoted or accepted on a second order while the first still waits for payment (#145)", async () => {
+      const member = await guest();
+      const first = await place(member);
+      expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+      expect(await voucherStatus(member.code!)).toBe("active");
+
+      const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: member.code }, minutes(1), member.token);
+      expect(quote.voucherError).toMatchObject({ code: "held" });
+      expect(quote.grandTotal).toBe(50_000);
+
+      // A guest who still sends the discounted total gets a voucher message, not a server error.
+      const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: 40_000, paymentChannel: "QRIS", voucherCode: member.code });
+      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, minutes(1), { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "voucher_unavailable" });
+      expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).executeTakeFirst()).toBeUndefined();
+      expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+    });
+
+    it("answers voucher_unavailable, not a 500, when the hold's insert hits the voucher index anyway (#271 review)", async () => {
+      const member = await guest();
+      const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: member.code }, NOON, member.token);
+      expect(quote.voucherError).toBeNull();
+      // The check and the hold's insert can only disagree if something writes a live redemption between
+      // them. This trigger plays that writer: it slips in another order's hold just before ours is inserted.
+      const decoy = randomUUID();
+      await sql`
+        CREATE FUNCTION test_steal_voucher() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.source_order_id <> ${sql.lit(decoy)}::uuid AND NEW.voucher_id IS NOT NULL THEN
+            INSERT INTO crm_voucher_redemptions (merchant_id, program_id, voucher_id, customer_id, source_order_id, discount_amount, status)
+            VALUES (NEW.merchant_id, NEW.program_id, NEW.voucher_id, NEW.customer_id, ${sql.lit(decoy)}::uuid, NEW.discount_amount, 'held');
+          END IF;
+          RETURN NEW;
+        END $$`.execute(db);
+      await sql`CREATE TRIGGER test_steal_voucher BEFORE INSERT ON crm_voucher_redemptions FOR EACH ROW EXECUTE FUNCTION test_steal_voucher()`.execute(db);
+      try {
+        const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: quote.grandTotal, paymentChannel: "QRIS", voucherCode: member.code });
+        await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({
+          code: "voucher_unavailable",
+          details: { reason: "held" },
+        });
+        // Nothing was saved, the decoy included: the placement rolled back as one transaction.
+        expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).executeTakeFirst()).toBeUndefined();
+        expect(await redemptions(decoy)).toEqual([]);
+      } finally {
+        await sql`DROP TRIGGER test_steal_voucher ON crm_voucher_redemptions`.execute(db);
+        await sql`DROP FUNCTION test_steal_voucher()`.execute(db);
+      }
     });
   });
 

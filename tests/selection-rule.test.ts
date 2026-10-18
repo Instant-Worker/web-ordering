@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRange, guestRuleHint, priceRange, rangeFromRule, ruleFromRange } from "@/lib/menu/selection-rule";
+import { describeRange, guestRuleHint, guestRuleSentence, priceRange, rangeFromRule, ruleFromRange } from "@/lib/menu/selection-rule";
 import { parsePieces } from "@/lib/menu/pieces";
 
 const copy = {
@@ -7,6 +7,8 @@ const copy = {
   chooseExactly: (n: number) => `Pilih ${n}`,
   chooseBetween: (a: number, b: number) => `Pilih ${a} sampai ${b}`,
   chooseAtMost: (n: number) => `Pilih maksimal ${n}`,
+  required: "Wajib",
+  optional: "Opsional",
 };
 
 describe("customization selection rule", () => {
@@ -32,11 +34,13 @@ describe("customization selection rule", () => {
   });
 
   it("says the rule in words for Studio and for guests", () => {
-    expect(describeRange(1, 1)).toBe("Wajib, pilih 1");
-    expect(describeRange(0, 1)).toBe("Opsional, boleh pilih 1");
-    expect(describeRange(0, 2)).toBe("Opsional, boleh pilih sampai 2");
-    expect(describeRange(2, 2)).toBe("Wajib, pilih 2");
-    expect(describeRange(1, 3)).toBe("Wajib, pilih 1 sampai 3");
+    expect(describeRange(1, 1)).toBe("Wajib pilih satu");
+    expect(describeRange(0, 1)).toBe("Boleh dilewati, pilih satu");
+    expect(describeRange(0, 2)).toBe("Boleh pilih beberapa, paling banyak 2");
+    expect(describeRange(2, 2)).toBe("Wajib pilih 2");
+    expect(describeRange(1, 3)).toBe("Wajib pilih 1 sampai 3");
+    expect(guestRuleSentence(1, 1, copy)).toBe("“Pilih 1”, ditandai Wajib. Tamu harus memilih dulu sebelum menambah ke keranjang.");
+    expect(guestRuleSentence(0, 2, copy)).toBe("“Pilih maksimal 2”, ditandai Opsional. Tamu boleh melewatinya.");
     expect(guestRuleHint(1, 1, copy)).toBe("Pilih 1");
     expect(guestRuleHint(0, 1, copy)).toBe("Pilih 1");
     expect(guestRuleHint(0, 2, copy)).toBe("Pilih maksimal 2");
