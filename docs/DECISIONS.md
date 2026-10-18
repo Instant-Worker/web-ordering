@@ -431,6 +431,14 @@ Servana Order and Servana Counter (`GET me`, the sync snapshot, printed headers)
 - **Later in #158 (same migration).** Refunds at Counter on the open shift (`refunds.shift_id`), and `pos_followups`.
 - **"Ubah di POS".** A void or cancel of an order already pushed to ESB adds a `pos_followups` row; a manager makes the change in the POS and ticks "sudah diubah" in Studio. Servana's own reports record the cancel and the refund either way. Assumption: no ESB endpoint to void or cancel a pushed order is known (ADR-002, `docs/INTEGRATIONS.md`); when one is confirmed, the row becomes a job.
 
+### ADR-061: A charge rule past orders were charged under is archived, never deleted or copied
+
+**Status:** accepted (2026-10-18, issue #138; migration number from the coordinator). Migration `0063`.
+
+`order_charges.charge_rule_id` references `charge_rules(id)` with no ON DELETE action, so a rule an order was charged under cannot be deleted. Deleting a merchant rule in Studio, or resetting a store's own version ("ikut semua toko"), deletes the rows no order points at and **archives** the others: `archived_at` is set, `is_active` goes off (a check keeps the two together), and the code is moved aside to `<code>~<id>`. An archived row is only the anchor of its order lines; Studio, pricing (`loadStorePricing`) and store copy (`src/server/stores/duplicate.ts`) leave it out. So a store whose version was archived follows the all-stores rule from then on, later changes and a switch-off included, and the code is free for a new rule. The order lines keep their own code, name, rate and amount, so no receipt changes and no history is rewritten.
+
+We did not let an inactive store row fall back to the merchant rule: an inactive store row is how Studio switches a charge off at one store (`selectChargeRules`), so the database could not tell "off here" from "kept for history". We did not keep a copy of the merchant rule's values on the store row (the first version of #274): the copy kept charging after the merchant rule changed or was switched off. Moving the code aside instead of making `charge_rules_uq` partial keeps the previous app version working during a rolling deploy: its `ON CONFLICT` target is unchanged, and an inactive row whose code no merchant rule has prices nothing. Store copy still realigns a used target row to the source's values (PR #112); moving it to archiving is a follow-up.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
