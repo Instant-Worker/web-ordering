@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
+import { capQuantity, exceedsMaxQty, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
 import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
@@ -205,7 +205,16 @@ export function OrderProvider({
     setCart((current) => ({ ...current, serviceMode, lines: priced ? repriceCartLines(current.lines, priced) : current.lines }));
   }, [cart.serviceMode, menus]);
 
+  const showToast = useCallback((message: string) => {
+    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    setToastMessage(message);
+    toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+  const maxQty = entry.maxQtyPerItem;
+
   const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
+    // The store's "Jumlah maksimal per dish" (#216): the line stops there and the guest is told why.
+    if (exceedsMaxQty(cart.lines, line, maxQty)) showToast(getOrderingCopy(locale).qtyLimit(maxQty!));
     track("order.cart_item_added", {
       dish_id: line.menuItemId,
       dish_name: line.menuItemName,
@@ -222,11 +231,11 @@ export function OrderProvider({
 
       return {
         ...current,
-        lines: mergeCartLine(current.lines, line, () => crypto.randomUUID()),
+        lines: mergeCartLine(current.lines, line, () => crypto.randomUUID(), maxQty),
       };
     });
     setLastAddedMenuItemId(line.menuItemId);
-  }, []);
+  }, [cart.lines, maxQty, showToast, locale]);
 
   const addCartLine = useCallback((line: Omit<CartLine, "id">) => addLine(line, "sheet"), [addLine]);
 
@@ -269,9 +278,9 @@ export function OrderProvider({
       lines:
         quantity < 1
           ? current.lines.filter((line) => line.id !== lineId)
-          : current.lines.map((line) => (line.id === lineId ? { ...line, quantity } : line)),
+          : current.lines.map((line) => (line.id === lineId ? { ...line, quantity: capQuantity(quantity, maxQty) } : line)),
     }));
-  }, [cart.lines]);
+  }, [cart.lines, maxQty]);
 
   const removeLine = useCallback((lineId: string) => {
     const line = cart.lines.find((existing) => existing.id === lineId);
@@ -282,11 +291,6 @@ export function OrderProvider({
     }));
   }, [cart.lines]);
 
-  const showToast = useCallback((message: string) => {
-    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
-    setToastMessage(message);
-    toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
-  }, []);
 
   const dismissToast = useCallback(() => {
     if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
