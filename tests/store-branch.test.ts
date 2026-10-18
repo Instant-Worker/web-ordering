@@ -196,6 +196,12 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
       .values({ merchant_id: owner.merchantId, store_id: tebet, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "subtotal", rate: "10.000" })
       .execute();
     // And its own payment list: cash at the counter.
+    // Made here unless the merchant already has it (main's counter-cash may create it, or not yet).
+    await db
+      .insertInto("merchant_payment_methods")
+      .values({ merchant_id: owner.merchantId, payment_method_code: "cash_at_counter" })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
     const cash = await db
       .selectFrom("merchant_payment_methods")
       .select("id")
