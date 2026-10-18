@@ -10,6 +10,7 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const config = await import("@/server/stores/config");
+const { STARTER_ROLES } = await import("@/server/staff/roles");
 const { createBranch, getBranchCopyRecord, parseBranchInput } = await import("@/server/stores/create-branch");
 
 describe("new store helpers", () => {
@@ -33,6 +34,17 @@ describe("new store helpers", () => {
     expect(timezoneFromAddress("", "Asia/Makassar")).toBe("Asia/Makassar");
     // A word that only contains a name does not count.
     expect(timezoneFromAddress("Jl. Kebalian 3, Jakarta")).toBe("Asia/Jakarta");
+    // A street named after an island does not move the store (review 5564628400 of #202).
+    expect(timezoneFromAddress("Jl. Bali 8, Bandung")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Lombok 5, Bandung")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Sulawesi 12, Jakarta Pusat")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Ambon 7, Jakarta")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Kemang Raya 5, Jakarta Selatan")).toBe("Asia/Jakarta");
+    // The city and province still count, also with a postcode or a country after them, or no comma.
+    expect(timezoneFromAddress("Jl. Gatot Subroto 1, Denpasar, Bali")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Raya 2, Makassar, Sulawesi Selatan 90111")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Sudirman, Jakarta, Indonesia")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jayapura")).toBe("Asia/Jayapura");
   });
 
   it("refuses a form without a way to order, a bad table count or key", () => {
@@ -185,19 +197,21 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
     await db.insertInto("store_payment_methods").values({ store_id: tebet, merchant_payment_method_id: cash.id }).onConflict((oc) => oc.doNothing()).execute();
     const rulesAt = (storeId: string) => db.selectFrom("charge_rules").select("code").where("store_id", "=", storeId).where("archived_at", "is", null).execute();
     const methodsAt = (storeId: string) => db.selectFrom("store_payment_methods").select("merchant_payment_method_id").where("store_id", "=", storeId).execute();
-    // The starter "Manajer toko" role: store.write and availability, none of the money permissions.
-    const manager = (code: string) => !["charge.config", "payment.config", "menu.price"].includes(code);
+    // The real starter "Manajer toko" role (roles.ts): store.write and availability, no money permissions
+    // and no menu.write, so this test changes when the role does.
+    const role = STARTER_ROLES.find((r) => r.name === "Manajer toko")!;
+    const manager = (code: string) => role.permissions.includes(code);
     const result = await createBranch(db, owner, manager, "Nostro Cafe", form({ name: "Nostro Cafe Pajajaran", source: tebet, tables: "" }));
-    expect(result.skipped).toEqual(["charges", "payments", "prices"]);
-    expect(result.copied).toEqual(["hours", "channels", "settings", "menu"]);
+    expect(result.skipped).toEqual(["charges", "payments", "prices", "menu"]);
+    expect(result.copied).toEqual(["hours", "channels", "settings"]);
     expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", result.storeId).execute()).toEqual([]);
     expect(await rulesAt(result.storeId)).toEqual([]);
     expect(await methodsAt(result.storeId)).toEqual([]);
     expect(await config.getStoreHours(db, result.storeId)).toEqual([{ day: 1, open: "08:00", close: "22:00" }]);
     // The store's page reads this record, with the creator's reasons, whoever opens it (review 5564360424).
     const record = await getBranchCopyRecord(db, owner.merchantId, result.storeId);
-    expect(record).toMatchObject({ sourceName: "Nostro Cafe Tebet", copied: ["hours", "channels", "settings", "menu"] });
-    expect(record?.skipped.map((s) => s.group)).toEqual(["charges", "payments", "prices"]);
+    expect(record).toMatchObject({ sourceName: "Nostro Cafe Tebet", copied: ["hours", "channels", "settings"] });
+    expect(record?.skipped.map((s) => s.group)).toEqual(["charges", "payments", "prices", "menu"]);
     expect(record?.skipped[0].reason).toMatch(/pajak dan biaya/);
     expect(await getBranchCopyRecord(db, other.merchantId, result.storeId)).toBeNull();
 

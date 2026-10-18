@@ -155,6 +155,7 @@ export interface BranchCopyRecord {
   copied: CopyGroup[];
   skipped: { group: CopyGroup; reason: string }[];
   createdAt: Date;
+  /** The creator's name, "staf yang sudah tidak aktif" once their membership is gone, null for none. */
   by: string | null;
 }
 
@@ -166,7 +167,7 @@ export async function getBranchCopyRecord(db: Kysely<DB>, merchantId: string, st
     .selectFrom("settings_audit_log as a")
     .leftJoin("memberships as m", (join) => join.onRef("m.id", "=", "a.changed_by").on("m.merchant_id", "=", merchantId))
     .leftJoin("users as u", "u.id", "m.user_id")
-    .select(["a.new_value", "a.created_at", "u.full_name"])
+    .select(["a.new_value", "a.created_at", "a.changed_by", "u.full_name"])
     .where("a.merchant_id", "=", merchantId)
     .where("a.table_name", "=", BRANCH_COPY_RECORD)
     .where("a.record_id", "=", storeId)
@@ -188,6 +189,7 @@ export async function getBranchCopyRecord(db: Kysely<DB>, merchantId: string, st
     copied: (Array.isArray(value.copied) ? value.copied : []).filter(isGroup),
     skipped,
     createdAt: new Date(row.created_at),
-    by: row.full_name ?? null,
+    // A creator whose membership was removed since keeps a word, not a blank.
+    by: row.full_name ?? (row.changed_by ? "staf yang sudah tidak aktif" : null),
   };
 }

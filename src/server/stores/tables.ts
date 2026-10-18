@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
+import { TABLES_ON_CREATE_MAX } from "@/lib/stores/branch";
 import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import { nextTableCodes } from "./qr";
 
-export const TABLES_PER_ADD_MAX = 100;
+/** One limit for the new-store form and "Tambah meja" (review of #202). */
+export const TABLES_PER_ADD_MAX = TABLES_ON_CREATE_MAX;
 export const TABLES_PER_STORE_MAX = 500;
 
 export class StoreError extends Error {}

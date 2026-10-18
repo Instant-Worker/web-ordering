@@ -32,3 +32,7 @@ CREATE TABLE store_copies (
   UNIQUE (merchant_id, batch_id, target_store_id)
 );
 CREATE INDEX store_copies_target ON store_copies (merchant_id, target_store_id, created_at DESC);
+
+-- The new store's page reads its copy record from settings_audit_log on every view (getBranchCopyRecord),
+-- and the menu history reads one record's rows; without this both scan the merchant's whole history.
+CREATE INDEX settings_audit_log_target ON settings_audit_log (merchant_id, table_name, record_id, created_at DESC);
