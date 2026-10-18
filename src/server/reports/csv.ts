@@ -18,7 +18,8 @@ export function csvField(value: CsvValue): string {
     return String(value);
   }
   const text = guardFormula(value);
-  return /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // U+2028/U+2029 are line breaks to guardFormula too, so a cell holding one is quoted like CR or LF.
+  return /[",\r\n\u2028\u2029]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function csvLine(values: readonly CsvValue[]): string {

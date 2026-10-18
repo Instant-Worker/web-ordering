@@ -6,7 +6,7 @@ import { getCustomer, identifyCustomer, listCustomers, markVerified, recordConse
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { expirePoints, holdPointsForOrder, releaseExpiredHolds, adjustPoints, listLedger } from "@/server/crm/points";
 import { ensureProgram, listTiers, saveTiers } from "@/server/crm/program";
-import { checkVoucher, holdVoucherForOrder, issueVoucher, saveVoucherProgram, redeemReward, type VoucherProgramInput } from "@/server/crm/vouchers";
+import { checkVoucher, holdVoucherForOrder, issueVoucher, LIVE_REDEMPTION, saveVoucherProgram, redeemReward, type VoucherProgramInput } from "@/server/crm/vouchers";
 import { countSegment, saveSegment, SEGMENT_PRESETS } from "@/server/crm/segments";
 import {
   FakeMessageSender,
@@ -360,12 +360,13 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
     });
 
     it("keeps the held-voucher check on the same predicate as the index it mirrors (#271 review)", async () => {
-      // checkVoucher refuses a personal voucher with a redemption `status <> 'released'` on another order
-      // (src/server/crm/vouchers.ts). If a migration changes this index and not that query, the check
-      // allows what the insert refuses and the guest gets a 500 again: change both together.
+      // checkVoucher filters by LIVE_REDEMPTION; the index must be built from the same predicate. A change
+      // to either side (the constant or a migration) fails here, so the check cannot allow what the
+      // insert refuses and bring the guest's 500 back.
+      const { column, op, value } = LIVE_REDEMPTION;
       const index = await sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE indexname = 'crm_voucher_redemptions_voucher_uq'`.execute(db);
       expect(index.rows.map((r) => r.indexdef)).toEqual([
-        "CREATE UNIQUE INDEX crm_voucher_redemptions_voucher_uq ON public.crm_voucher_redemptions USING btree (voucher_id) WHERE ((voucher_id IS NOT NULL) AND (status <> 'released'::text))",
+        `CREATE UNIQUE INDEX crm_voucher_redemptions_voucher_uq ON public.crm_voucher_redemptions USING btree (voucher_id) WHERE ((voucher_id IS NOT NULL) AND (${column} ${op} '${value}'::text))`,
       ]);
     });
 
