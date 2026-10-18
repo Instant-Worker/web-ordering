@@ -25,7 +25,9 @@ The reviewer hands the PR to the code owner in `.github/CODEOWNERS` when:
 - the diff touches a risky path in `process.md` (money and payments, auth, migrations, the ESB push, the AI seam, delivery), or
 - the reviewer is unsure whether a finding is blocking.
 
-That owner approves the PR itself, not only the release. GitHub enforces it once "Require review from Code Owners" is on for `main`.
+That owner approves the PR itself, not only the release. **This approval is advisory, not a merge gate** (owner decision, 2026-10-18, #266). GitHub does not enforce it on this plan — branch protection and "Require review from Code Owners" are unavailable on a private repository here, and CODEOWNERS names the same login the owner's agent opens PRs with, so a code-owner approval can never satisfy "approved by someone other than the author". A PR that touches a risky path merges on `CI Report`, `PR hygiene` and `servana-reviewer` like any other; the owner's approval is the extra care that happens before it, not a check that blocks it.
+
+What is *not* advisory is the reviewer's verdict: `servana-reviewer` on the head is the only independent signal in the flow, and a review from the same account that authored the PR is not a review.
 
 ## Answering review
 

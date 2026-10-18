@@ -287,7 +287,8 @@ jobs:
           path: reports/
           retention-days: 7
 
-  # The ONE check a deploy may gate on, and the check `Auto merge` and branch protection read. It is
+  # The ONE check a deploy may gate on, and the check `Auto merge` reads. Branch protection is not
+  # available on this plan (ADR-060), so nothing else enforces anything. It is
   # green only when every job that was supposed to run actually ran and passed: a `cancelled`,
   # `skipped` or `failure` dependency is not a pass. A suite that was required but produced no
   # result fails here instead of passing silently.

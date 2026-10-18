@@ -1,6 +1,7 @@
 # Only the risky paths from docs/principles/process.md are listed. Everything else is reviewed by
-# Hermes alone. A PR touching these needs the owner's approval once "Require review from Code
-# Owners" is on for `main` (docs/principles/review.md, Escalation).
+# Hermes alone. A PR touching these asks the owner to look before it merges, but that approval is
+# ADVISORY: it is not a merge gate and GitHub does not enforce it (owner decision, 2026-10-18, #266,
+# docs/principles/review.md Escalation). The gate is CI Report + PR hygiene + servana-reviewer.
 
 # Money and payments
 /src/server/payments/  @jamalbaharun-umk

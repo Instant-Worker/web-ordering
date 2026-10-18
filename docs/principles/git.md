@@ -24,6 +24,8 @@ Enforced by: review only.
 5. **Changes requested:** the author fixes or answers every Hermes and Codex finding (minor and nit included): a reply on each finding naming the fix commit, or why not. Then the author pushes and, in one step, swaps the label `review:changes-requested` for `review:re-requested`.
 6. **Re-review:** Hermes's scanner picks up PRs labelled `review:re-requested`, reviews the new head, removes the label and sets `review:approved` or `review:changes-requested` again. Repeat until approved. A PR carries at most one of the three state labels (`review:changes-requested`, `review:re-requested`, `review:approved`) at a time.
 7. **Merge** when all of these hold on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, the latest Hermes review approved (`review:approved`), no merge conflict. The `Auto merge` workflow (`.github/workflows/auto-merge.yml`) merges it and dispatches `CI` on `main`. If that workflow cannot perform the merge, the owner authorizes Codex to merge a PR it has approved once every same-head gate above passes; Codex pins the reviewed head SHA and never bypasses a gate.
+
+   **Owner approval is advisory, not a gate** (owner decision, 2026-10-18, #266). A PR touching a CODEOWNERS path merges on the three checks above like any other; the owner looking at it beforehand is care, not a check. `servana-reviewer` is therefore the only independent signal in this flow, and a review from the same account that authored the PR does not count as one.
 8. **After merge:** the merge deploys (ADR-032); the author checks `Deploy production` and the manual steps.
 
 `review:skip` is the owner's override only, with the reason in a comment.
