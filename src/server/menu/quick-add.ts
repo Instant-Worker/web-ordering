@@ -33,6 +33,7 @@ async function loadGroupRows(db: Kysely<DB> | Transaction<DB>, merchantId: strin
       "g.min_select",
       "g.max_select",
       "g.parent_dish_id",
+      "g.shared_group_id",
       "o.id as option_id",
       "o.child_dish_id",
       "o.price_delta",
@@ -64,7 +65,16 @@ async function loadGroupRows(db: Kysely<DB> | Transaction<DB>, merchantId: strin
   for (const r of rows) {
     let group = groups.get(r.group_id);
     if (!group) {
-      group = { id: r.group_id, dishId: r.parent_dish_id, name: r.group_name, nameEn: r.group_name_en, minSelect: r.min_select, maxSelect: r.max_select, options: [] };
+      group = {
+        id: r.group_id,
+        dishId: r.parent_dish_id,
+        sharedGroupId: r.shared_group_id,
+        name: r.group_name,
+        nameEn: r.group_name_en,
+        minSelect: r.min_select,
+        maxSelect: r.max_select,
+        options: [],
+      };
       groups.set(r.group_id, group);
     }
     group.options.push({
@@ -115,10 +125,13 @@ async function copyGroups(
   const sources = await trx
     .selectFrom("customization_groups as g")
     .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
-    .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select"])
+    .select(["g.id", "g.name", "g.name_en", "g.min_select", "g.max_select", "g.shared_group_id"])
     .where("g.merchant_id", "=", actor.merchantId)
     .where("g.id", "in", groupIds)
     .where("d.deleted_at", "is", null)
+    // Only the group rows: a bare FOR UPDATE would also lock the joined dish, and `deleteDish`
+    // takes the dish first and the family second, so that would invert the lock order (review of #180).
+    .forUpdate("g")
     .execute();
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
   const byId = new Map(sources.map((g) => [g.id, g]));
@@ -128,12 +141,15 @@ async function copyGroups(
   // read in one query; a group of the dish itself is one of its own, so it is refused too.
   const compared = await loadGroupRows(trx, actor.merchantId, (eb) => eb.or([eb("g.parent_dish_id", "=", dishId), eb("g.id", "in", groupIds)]));
   const onTarget = new Set(compared.filter((g) => g.dishId === dishId).map((g) => groupIdentity(g)));
+  // A shared group (ADR-056) is one group even where its copies' store prices differ: the picker
+  // leaves it out for an item that has a member already, and so does the copy.
+  const familiesOnTarget = new Set(compared.filter((g) => g.dishId === dishId && g.sharedGroupId).map((g) => g.sharedGroupId));
   const picked = new Set<string>();
   for (const sourceId of groupIds) {
     const row = compared.find((g) => g.id === sourceId);
     if (!row) continue; // no option rows at all: refused below as a group with nothing to pick
     const identity = groupIdentity(row);
-    if (onTarget.has(identity)) throw new MenuError(`Item ini sudah punya grup ${row.name} dengan aturan dan pilihan yang sama.`);
+    if (onTarget.has(identity) || (row.sharedGroupId && familiesOnTarget.has(row.sharedGroupId))) throw new MenuError(`Item ini sudah punya grup ${row.name} dengan aturan dan pilihan yang sama.`);
     if (picked.has(identity)) throw new MenuError(`Grup ${row.name} dipilih dua kali dengan isi yang sama. Pilih salah satu.`);
     picked.add(identity);
   }
@@ -156,6 +172,12 @@ async function copyGroups(
   }
   for (const [index, sourceId] of groupIds.entries()) {
     const original = byId.get(sourceId)!;
+    // The copy and its source become one shared group (ADR-056): an edit to either changes both.
+    let sharedGroupId = original.shared_group_id;
+    if (!sharedGroupId) {
+      sharedGroupId = randomUUID();
+      await trx.updateTable("customization_groups").set({ shared_group_id: sharedGroupId }).where("merchant_id", "=", actor.merchantId).where("id", "=", sourceId).execute();
+    }
     const group = await trx
       .insertInto("customization_groups")
       .values({
@@ -166,6 +188,7 @@ async function copyGroups(
         min_select: original.min_select,
         max_select: original.max_select,
         sort_order: start + index,
+        shared_group_id: sharedGroupId,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -218,7 +241,7 @@ async function copyGroups(
           .execute();
       }
     }
-    await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, source });
+    await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, sharedGroupId, source });
   }
 }
 
