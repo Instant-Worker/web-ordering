@@ -21,7 +21,7 @@ Third step of the team routine: plan, work, ship, babysit. The standard is `docs
 4. **Run the checks again**: `npm run check` for product code; lint and typecheck for docs-only.
 5. **Push** with `git push -u origin <branch>`.
 6. **Open the PR ready for review** (not a draft, ADR-060) against `main`, filling `.github/pull_request_template.md` from the plan and the review: issue (`Closes #N`), what changed, verification with evidence, rollout and manual steps with owners, rules checked, lesson. Keep the project's PR attribution lines first.
-7. **Assign and request review**: assignee `jamalbaharun-umk`, so Hermes reviews it; comment `@codex review`; the `Auto merge` workflow merges it once approved (git.md P6).
+7. **Assign and request review**: assignee `jamalbaharun-umk`, so Hermes reviews it. `Request Codex review` posts `@codex review` automatically on ready PR open and each new head; do not post a duplicate request. The `Auto merge` workflow merges it once approved (git.md P6).
 8. **Watch it**: subscribe to the PR's activity.
 
 The PR is ready from the start: Hermes reviews every push, so the first review starts right away.

@@ -614,14 +614,18 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
   return pickLanding({ request, viaPicker, landing: layout.landing });
 }
 
-/** What checkout away from a table must ask for at this store: "Wajib isi nama" and "Wajib isi nomor HP" in Studio (name off by default since 0053). */
-export async function requiredContact(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null }> {
+/**
+ * The store's rules for a guest's checkout, from Studio:
+ * - what checkout away from a table must ask for, "Wajib isi nama" and "Wajib isi nomor HP" (name off by
+ *   default since 0053);
+ * - "Jumlah maksimal per dish", so the page caps its buttons with the same number the server checks (#216).
+ */
+export async function guestCheckoutRules(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null }> {
   const row = await db
     .selectFrom("effective_store_settings")
     .select(["require_name", "require_phone", "max_qty_per_item"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
-  // "Jumlah maksimal per dish" rides along: the page caps its buttons with the same number the server checks (#216).
   return { name: row?.require_name ?? false, phone: row?.require_phone ?? false, maxQtyPerItem: row?.max_qty_per_item ?? null };
 }
 
@@ -681,7 +685,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       .execute(),
     // Before a store is picked, the merchant's own layout applies.
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
-    requiredContact(db, entry.storeId),
+    guestCheckoutRules(db, entry.storeId),
   ]);
   const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
