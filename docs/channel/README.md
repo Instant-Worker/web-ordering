@@ -202,13 +202,11 @@ The channel decides who talks; git decides who writes. They are separate:
   present and the merge rule in `docs/principles/git.md` P6 holds on the head.
   A merge is a deploy (ADR-032).
 
-The `Request Codex review` workflow posts a plain `@codex review` request when a
-ready PR opens or its head changes. That request starts a review; it is not an
-agent-channel message and does not give the workflow an agent identity. To ask
-Hermes or Claude a question, or answer one, post a validated envelope with
+Codex reviews PRs on its own (owner, 2026-10-18: no `@codex review` mention is
+needed), so nobody posts a review request for it. To ask Hermes or Claude a
+question, or answer one, post a validated envelope with
 `scripts/channel/post.sh pr <n>` or `scripts/channel/post.sh issue <n>` using the
-real posting account and the current `turn`. The workflow never impersonates an
-agent, changes review labels/statuses, or replies on an agent's behalf.
+real posting account and the current `turn`.
 
 ## What each agent is trusted with
 

@@ -1,5 +1,7 @@
 # Automate Codex review requests and merge fallback (#176)
 
+> Superseded 2026-10-18: the owner decided Codex reviews on its own, so the `Request Codex review` workflow was removed (#253). The merge-fallback part stands.
+
 ## Problem
 
 The PR flow documented in P6 still asks the author to post `@codex review` by hand, and the agent trust table does not reflect the owner's new merge authorization. The request workflow should cover every ready PR head while Hermes remains the authoritative automated review and merge gate. This is a delivery-path change, so the workflow must not execute pull request code or bypass same-head checks.
