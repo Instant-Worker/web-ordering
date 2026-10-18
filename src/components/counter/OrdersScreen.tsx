@@ -3,6 +3,7 @@
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { OrderItemView, OrderView } from "@/lib/counter/types";
+import { earlierDay } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { TablesScreen } from "./TablesScreen";
@@ -36,6 +37,9 @@ export interface OrderRow {
   scheduledAt: string | null;
   /** A test order from Studio's "Coba" (ADR-058). */
   isTest?: boolean;
+  /** The order's business day and the store's current one, as YYYY-MM-DD. */
+  businessDate?: string;
+  today?: string;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -77,6 +81,12 @@ export function orderWhere(order: { table: { code: string } | null; modeName?: s
 }
 
 const KITCHEN_STATUS: Record<string, string> = { queued: "Antre", preparing: "Dibuat", ready: "Siap", served: "Diantar", cancelled: "Dibatalkan" };
+
+/** The day next to the number of an order from an earlier business day (#227); numbers restart daily. */
+function EarlierDay({ row }: { row: OrderRow }) {
+  const day = earlierDay(row.businessDate, row.today);
+  return day ? <span className="c-order-day">{day}</span> : null;
+}
 
 type View = "board" | "list" | "tables";
 
@@ -156,6 +166,7 @@ function OrderList() {
                   <strong>
                     {row.isTest ? <span className="c-test-tag">UJI</span> : null}
                     {row.orderNo}
+                    {row.scheduledAt ? null : <EarlierDay row={row} />}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
                     {row.customerName ? ` · ${row.customerName}` : ""}
                   </strong>

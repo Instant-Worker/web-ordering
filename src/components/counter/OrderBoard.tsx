@@ -2,7 +2,7 @@
 
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { useEffect, useMemo, useState } from "react";
-import { boardAction, boardColumn, LATE_AFTER_MIN, waitedMinutes, type BoardColumn } from "@/lib/counter/board";
+import { actionName, boardAction, boardColumn, earlierDay, LATE_AFTER_MIN, orderRef, waitedMinutes, type BoardColumn } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { OrderSheet, type OrderRow } from "./OrdersScreen";
 import { useBusy } from "./useBusy";
@@ -85,7 +85,7 @@ export function OrderBoard() {
     if (!itemIds.length) return reloadBoard();
     const done = await guard(() => attempt(() => client.send("POST", "kitchen/items/status", { itemIds, status })));
     if (done === undefined) return;
-    notify("success", `${row.orderNo}: ${label.toLowerCase()}.`);
+    notify("success", `${orderRef(row.orderNo, earlierDay(row.businessDate, row.today))}: ${label.toLowerCase()}.`);
     reloadBoard();
   }
 
@@ -124,12 +124,14 @@ export function OrderBoard() {
                   const lines = byOrder.get(row.id) ?? [];
                   const where = row.tableCode ? `Meja ${row.tableCode}` : (row.modeName ?? CHANNEL_LABEL[row.channel]);
                   const late = column.id !== "ready" && minutes >= LATE_AFTER_MIN;
+                  // Order numbers restart each business day: an older card says which day it is from.
+                  const day = earlierDay(row.businessDate, row.today);
                   return (
                     <article key={row.id} className="c-order-card" data-column={column.id} data-late={late || undefined} style={{ "--i": i } as React.CSSProperties}>
                       <button type="button" className="c-order-card-open" onClick={() => {
                           setPaying(false);
                           setOpenId(row.id);
-                        }} aria-label={`${row.isTest ? "Pesanan uji, " : ""}${where}, ${row.orderNo}. Buka detail`}>
+                        }} aria-label={`${row.isTest ? "Pesanan uji, " : ""}${where}, ${orderRef(row.orderNo, day)}. Buka detail`}>
                         <span className="c-order-card-top">
                           <strong>
                             {row.isTest ? <span className="c-test-tag">UJI</span> : null}
@@ -139,6 +141,7 @@ export function OrderBoard() {
                         </span>
                         <span className="c-order-card-meta">
                           {row.orderNo}
+                          {day ? <span className="c-order-day">{day}</span> : null}
                           {row.customerName ? ` · ${row.customerName}` : ""}
                         </span>
                         {lines.length ? (
@@ -157,7 +160,7 @@ export function OrderBoard() {
                         </span>
                       </button>
                       {action.kind === "pay" ? (
-                        <button type="button" className="c-btn c-btn-primary c-board-act" disabled={!canPay} onClick={() => {
+                        <button type="button" className="c-btn c-btn-primary c-board-act" disabled={!canPay} aria-label={actionName(action.label, row.orderNo, day)} onClick={() => {
                             setPaying(true);
                             setOpenId(row.id);
                           }}>
@@ -168,6 +171,7 @@ export function OrderBoard() {
                           type="button"
                           className={`c-btn c-board-act ${column.id === "new" ? "c-btn-primary" : "c-btn-ghost"}`}
                           disabled={busy}
+                          aria-label={actionName(action.label, row.orderNo, day)}
                           onClick={() => void step(row, action.status, action.label)}
                         >
                           {busy ? <ServingSpinner /> : null}

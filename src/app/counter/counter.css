@@ -2326,6 +2326,19 @@ select.c-input {
   color: var(--c-ink-2);
 }
 
+/* The business day of an order from an earlier day (#227), next to its number. */
+.c-order-day {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .c-order-card[data-late] .c-order-card-top span {
   color: var(--c-warn);
 }

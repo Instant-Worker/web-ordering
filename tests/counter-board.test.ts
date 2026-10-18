@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardAction, boardColumn, waitedMinutes, type BoardOrder } from "@/lib/counter/board";
+import { actionName, boardAction, boardColumn, earlierDay, orderRef, waitedMinutes, type BoardOrder } from "@/lib/counter/board";
 
 const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
   status: "placed",
@@ -40,5 +40,31 @@ describe("Counter order board", () => {
     expect(waitedMinutes(placed, Date.parse("2026-10-17T10:00:59Z"))).toBe(0);
     expect(waitedMinutes(placed, Date.parse("2026-10-17T10:14:00Z"))).toBe(14);
     expect(waitedMinutes(null, Date.now())).toBe(0);
+  });
+
+  it("names the day of an order from an earlier business day, and nothing for today's", () => {
+    expect(earlierDay("2026-10-18", "2026-10-18")).toBeNull();
+    expect(earlierDay("2026-10-17", "2026-10-18")).toBe("Kemarin");
+    expect(earlierDay("2026-10-16", "2026-10-18")).toBe("16 Okt");
+    // Across a month and a year boundary.
+    expect(earlierDay("2026-09-30", "2026-10-01")).toBe("Kemarin");
+    expect(earlierDay("2025-12-31", "2026-01-01")).toBe("Kemarin");
+    expect(earlierDay("2025-12-30", "2026-01-01")).toBe("30 Des 2025");
+    // A missing or malformed date shows no day rather than a wrong one.
+    expect(earlierDay(undefined, "2026-10-18")).toBeNull();
+    expect(earlierDay("2026-10-17", undefined)).toBeNull();
+    expect(earlierDay("bukan tanggal", "2026-10-18")).toBeNull();
+    expect(earlierDay("2026-10-19", "2026-10-18")).toBeNull();
+  });
+
+  it("tells yesterday's A001 from today's in the toast and in each button's accessible name", () => {
+    expect(orderRef("A001", null)).toBe("A001");
+    expect(orderRef("A001", "Kemarin")).toBe("A001 kemarin");
+    expect(orderRef("A001", "16 Okt")).toBe("A001 tanggal 16 Okt");
+    expect(actionName("Mulai buat", "A001", null)).toBe("Mulai buat pesanan A001");
+    expect(actionName("Siap", "A001", "Kemarin")).toBe("Siap pesanan A001 kemarin");
+    expect(actionName("Terima bayar", "A002", "16 Okt")).toBe("Terima bayar pesanan A002 tanggal 16 Okt");
+    const names = ["A001", "A002", "A003"].map((no) => actionName(boardAction(order(), true).label, no, null));
+    expect(new Set(names).size).toBe(3);
   });
 });
