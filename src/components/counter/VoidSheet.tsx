@@ -96,6 +96,17 @@ export function keptByMethod(order: Pick<OrderView, "payments" | "refunds">): { 
  * less what the order (or its bill) would still owe (review of #236). Zero on an order that still
  * owes more than was paid, so the sheet promises no refund the server will not make.
  */
+/**
+ * What voiding `amount` of lines releases from the order's total: the lines and their share of every
+ * charge added on top (tax, service), which scale with the subtotal (review of #236). Approximate when a
+ * charge does not scale (a fixed fee) or a discount changes the base; the notice after the change
+ * states the exact refund.
+ */
+export function releasedBy(order: Pick<OrderView, "subtotal" | "charges">, amount: number): number {
+  const added = order.charges.filter((c) => !c.isInclusive).reduce((sum, c) => sum + c.amount, 0);
+  return order.subtotal > 0 ? amount + Math.round((amount * added) / order.subtotal) : amount;
+}
+
 export function moneyBack(order: Pick<OrderView, "payments" | "refunds" | "grandTotal" | "keptTotal" | "owedTotal">, released: number): number {
   const kept = order.keptTotal ?? keptByMethod(order).reduce((sum, p) => sum + p.kept, 0);
   const owed = Math.max((order.owedTotal ?? order.grandTotal) - released, 0);
@@ -149,7 +160,7 @@ export function VoidSheet({
   const approval = useApproval();
   const amount = Math.round((lineAmount(item) * qty) / item.qty);
   const sent = Boolean(item.sentToKitchen);
-  const paid = moneyBack(order, amount) > 0;
+  const paid = moneyBack(order, releasedBy(order, amount)) > 0;
   const names = Object.fromEntries((snapshot?.paymentMethods ?? []).map((m) => [m.code, m.name]));
   const ready = Boolean(reason) && (!sent || wasted !== null);
 

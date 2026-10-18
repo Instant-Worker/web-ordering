@@ -1,3 +1,4 @@
+import { keptAmount } from "@/server/payments/settlement";
 import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
@@ -1118,7 +1119,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
         "p.status",
         "p.paid_at",
         // What the payment still keeps after every refund on it, from any order of its bill.
-        sql<string>`p.amount - coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status <> 'failed'), 0)`.as("kept"),
+        keptAmount("p").as("kept"),
       ])
       .where((eb) => (target.kind === "session" ? eb.or([eb("p.order_id", "=", orderId), eb("p.table_session_id", "=", target.id)]) : eb("p.order_id", "=", orderId)))
       .orderBy("p.created_at")
@@ -1227,6 +1228,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       status: p.status,
       paidAt: p.paid_at,
       kept: Number(p.kept),
+      // Null for a payment of the order's bill rather than of the order itself.
+      orderId: p.order_id,
     })),
     keptTotal,
     owedTotal,
