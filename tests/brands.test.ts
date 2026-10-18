@@ -514,11 +514,20 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
       await expect(brandModule.createBrand(db, racerActor(), "Kopi Balap")).rejects.toThrow(/sudah dipakai/);
     });
 
+    /** A duplicate as it could exist from before migration 0061: written with the trigger off. */
+    async function preexistingDuplicate(name: string): Promise<string> {
+      await sql`ALTER TABLE brands DISABLE TRIGGER brands_name_taken`.execute(db);
+      try {
+        return (await db.insertInto("brands").values({ merchant_id: racer, brand_name: name }).returning("id").executeTakeFirstOrThrow()).id;
+      } finally {
+        // Always back on, or every later test would run without the database check it is meant to prove.
+        await sql`ALTER TABLE brands ENABLE TRIGGER brands_name_taken`.execute(db);
+      }
+    }
+
     it("does not block other saves of a duplicate made before migration 0061, or rename anything", async () => {
       const main = (await brandModule.getBrand(db, racer))!;
-      await sql`ALTER TABLE brands DISABLE TRIGGER brands_name_taken`.execute(db);
-      const old = (await db.insertInto("brands").values({ merchant_id: racer, brand_name: main.name }).returning("id").executeTakeFirstOrThrow()).id;
-      await sql`ALTER TABLE brands ENABLE TRIGGER brands_name_taken`.execute(db);
+      const old = await preexistingDuplicate(main.name);
 
       // Changing only its colours, or saving the main brand, still works and keeps both names.
       const v2 = await brandModule.saveBrand(db, racerActor(), input({ brandName: main.name, primaryColor: "#123456" }), 1, old);
@@ -529,6 +538,39 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
       await brandModule.saveBrand(db, racerActor(), input({ brandName: "Kopi Balap Lama" }), 2, old);
       const names = await shownNames();
       expect(new Set(names).size).toBe(names.length);
+    });
+
+    it("lets the main brand drop a custom name equal to the merchant name while an old duplicate exists (review of #287)", async () => {
+      const merchantName = (await db.selectFrom("merchants").select("name").where("id", "=", racer).executeTakeFirstOrThrow()).name;
+      let version = (await brandModule.getBrand(db, racer))!.version;
+      // The main brand's own name is the merchant name, as the ESB seed writes it; the shown name is the same either way.
+      version = await brandModule.saveBrand(db, racerActor(), input({ brandName: merchantName }), version);
+      const old = await preexistingDuplicate(merchantName);
+      try {
+        // Clearing the field changes nothing a guest sees, so neither the service nor the database refuses it.
+        version = await brandModule.saveBrand(db, racerActor(), input({ brandName: "" }), version);
+        expect(await db.selectFrom("merchant_brand").select("brand_name").where("merchant_id", "=", racer).executeTakeFirstOrThrow()).toEqual({ brand_name: null });
+        // A real change of the shown name is still checked.
+        await expect(db.updateTable("merchant_brand").set({ brand_name: "Ekstra Baru" }).where("merchant_id", "=", racer).execute()).resolves.toBeDefined();
+        await brandModule.createBrand(db, racerActor(), "Nama Bentrok");
+        await expect(db.updateTable("merchant_brand").set({ brand_name: "nama bentrok" }).where("merchant_id", "=", racer).execute()).rejects.toMatchObject({
+          constraint: "brand_name_taken",
+        });
+      } finally {
+        await db.deleteFrom("brands").where("id", "=", old).execute();
+      }
+    });
+
+    it("refuses to rename the merchant onto another brand's name while the main brand shows the merchant name (review of #287)", async () => {
+      const merchants = await import("@/server/platform/merchants");
+      await db.updateTable("merchant_brand").set({ brand_name: null }).where("merchant_id", "=", racer).execute();
+      await brandModule.createBrand(db, racerActor(), "Kopi Tikungan");
+      await expect(merchants.renameMerchant(db, cashier.userId, racer, " kopi TIKUNGAN ")).rejects.toThrow(/sudah dipakai brand lain/);
+      expect((await db.selectFrom("merchants").select("name").where("id", "=", racer).executeTakeFirstOrThrow()).name).toBe("Kopi Balap");
+      // With a name of its own the main brand does not show the merchant name, so the rename is fine.
+      await db.updateTable("merchant_brand").set({ brand_name: "Kopi Balap Utama" }).where("merchant_id", "=", racer).execute();
+      await merchants.renameMerchant(db, cashier.userId, racer, "Kopi Tikungan");
+      expect((await db.selectFrom("merchants").select("name").where("id", "=", racer).executeTakeFirstOrThrow()).name).toBe("Kopi Tikungan");
     });
   });
 });
