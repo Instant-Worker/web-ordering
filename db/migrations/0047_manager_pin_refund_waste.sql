@@ -76,10 +76,15 @@ CREATE TABLE IF NOT EXISTS order_item_voids (
 CREATE INDEX IF NOT EXISTS order_item_voids_order ON order_item_voids (order_id);
 CREATE INDEX IF NOT EXISTS order_item_voids_store ON order_item_voids (store_id, created_at DESC);
 
--- 5. Ingredients per void event (QA round 0b on #161). Each event voids its own order item, so the
---    existing one-return-per-item index already allows a second partial void of one line; the event
---    id ties the return, and the waste that replaces it, to the void. A waste row may now name the
---    order item it was cooked for.
+-- 5. Ingredients per void event (QA round 0b on #161). A partial void splits the line, so every void
+--    event has its own order item (`order_item_voids.order_item_id` is unique). The 0041 index
+--    `ingredient_movements_void_once` (one return per order item and ingredient) therefore stays as it
+--    is and still allows a second partial void of one dish. The event id ties the return, and the waste
+--    that replaces it, to the void. A waste row may now name the order item it was cooked for.
+--    The check is added NOT VALID, as in 0033: no scan of this large table while the previous app
+--    version serves, and rows written before this migration are not re-checked; every new write is.
+--    (A VALIDATE here would still scan under this migration's lock: the runner wraps each file in one
+--    transaction.)
 ALTER TABLE ingredient_movements ADD COLUMN IF NOT EXISTS void_id uuid REFERENCES order_item_voids(id);
 CREATE UNIQUE INDEX IF NOT EXISTS ingredient_movements_void_event
   ON ingredient_movements (void_id, ingredient_id, type) WHERE void_id IS NOT NULL;
@@ -90,7 +95,7 @@ DO $$ BEGIN
       WHEN type IN ('sale', 'sale_void') THEN order_item_id IS NOT NULL AND order_id IS NOT NULL
       WHEN type = 'waste' THEN (order_item_id IS NULL) = (void_id IS NULL) AND (order_item_id IS NULL OR order_id IS NOT NULL)
       ELSE order_item_id IS NULL
-    END);
+    END) NOT VALID;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- 6. Refunds taken at Counter. A cash refund leaves the drawer of the shift that paid it out

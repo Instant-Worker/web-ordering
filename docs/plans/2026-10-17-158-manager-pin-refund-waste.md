@@ -52,7 +52,7 @@ Four stacked PRs, each under about 1,000 lines. Migration `0047` and ADR-057 are
    - `manager_approvals`: id, merchant, store, device, action (`void`, `cancel`, `discount`; a refund is approved as the void or cancel behind it), order, the item ids and quantities or the amount/percent it covers, reason, cashier, approver, `created_at`, `expires_at`, `used_at`.
    - `manager_pin_attempts`: device, manager, outcome, at.
    - `order_item_voids`: one row per void event: order, item, qty, reason, `wasted`, approval, by, at.
-   - `ingredient_movements.void_id`, and the index swap: the old `void_once` becomes "per void event and ingredient" (plus the old one restricted to rows without a void id). The check now allows `waste` rows with an order item and a void id.
+   - `ingredient_movements.void_id`, with a unique index per void event and ingredient. The old `void_once` stays: a partial void splits the line, so each void event has its own order item and the one-return-per-item index already allows a second partial void of one dish (decided in unit 1, review of #213). The check now allows `waste` rows with an order item and a void id; it is added `NOT VALID` (as in 0033) so the migration does not scan `ingredient_movements`.
    - `refunds.shift_id`, `refunds.approval_id`, `order_discounts.approval_id` (the refund's method is already on its payment).
    - `merchant_settings.discount_pin_over_percent` (default 20; 100 means "tidak pernah", 0 means "selalu") with a `store_settings` override coalesced in code.
 
