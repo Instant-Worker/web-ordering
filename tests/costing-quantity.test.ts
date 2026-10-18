@@ -120,3 +120,33 @@ describe("items without a recipe (#254)", () => {
     expect(itemsWithoutRecipe(dishes, new Set(["latte", "teh", "nasi"]))).toBe(0);
   });
 });
+
+describe("channel words in food-cost sentences (review of #265)", () => {
+  it("names every order-list channel from its label, lower-cased for own channels", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { channelWord, priceBasisText } = await import("@/lib/costing/badge");
+    const { CHANNEL_LABELS } = await import("@/lib/reports/labels");
+    // Every channel the database knows has a label, so none falls through to its raw code.
+    const seeded = [...readFileSync("db/migrations/0002_reference_data.sql", "utf8").matchAll(/\('([a-z_]+)', '(?:own|aggregator)'\)/g)].map((m) => m[1]);
+    expect(seeded.length).toBeGreaterThan(0);
+    for (const code of seeded) {
+      expect(CHANNEL_LABELS[code], code).toBeDefined();
+      expect(channelWord(code).toLowerCase()).toBe(CHANNEL_LABELS[code].toLowerCase());
+    }
+    expect(channelWord("takeaway")).toBe("bawa pulang");
+    expect(channelWord("dine_in")).toBe("makan di tempat");
+    expect(channelWord("gofood")).toBe("GoFood");
+    expect(priceBasisText({ price: 30_000, channel: null })).toMatch(/^harga Rp\s?30\.000$/);
+  });
+});
+
+describe("food-cost note above the menu list (review of #265)", () => {
+  it("says the branch's own price, or the base price where the branch sets none", async () => {
+    const { foodCostBasisNote } = await import("@/lib/costing/badge");
+    expect(foodCostBasisNote("Tebet", 0)).toBe(
+      "Food cost dihitung dengan harga beli cabang Tebet dan harga jual cabang ini, atau harga dasar menu bila cabang belum punya harga sendiri.",
+    );
+    expect(foodCostBasisNote("Tebet", 3)).toMatch(/sendiri\. 3 item menu belum punya resep\.$/);
+    expect(foodCostBasisNote(null, 0)).toBe("Food cost dihitung dengan harga beli merchant dan harga dasar menu.");
+  });
+});

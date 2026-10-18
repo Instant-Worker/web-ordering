@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { foodCostBadge, itemsWithoutRecipe, type SellingPrice } from "@/lib/costing/badge";
+import { foodCostBadge, foodCostBasisNote, itemsWithoutRecipe, type SellingPrice } from "@/lib/costing/badge";
 import { formatIdr } from "@/lib/ordering/cart";
 import { dishFoodCosts, dishSellingPrices, type DishFoodCost } from "@/server/costing/report";
 import { costStore } from "@/server/costing/ingredients";
@@ -156,10 +156,7 @@ export default async function MenuPage({
         </p>
         {costs && (
           <p className="admin-muted" data-testid="food-cost-basis">
-            {costs.branchName
-              ? `Food cost dihitung dengan harga beli dan harga jual cabang ${costs.branchName}.`
-              : "Food cost dihitung dengan harga beli merchant dan harga dasar menu."}
-            {withoutRecipe > 0 && ` ${withoutRecipe} item menu belum punya resep.`}
+            {foodCostBasisNote(costs.branchName, withoutRecipe)}
           </p>
         )}
         {withoutEnglish > 0 && (
