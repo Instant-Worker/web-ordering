@@ -4,7 +4,7 @@ import { buildSummary } from "@/lib/owner-summary/content";
 import { FakeMessageSender } from "@/server/crm/sender";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts } from "@/server/owner-summary/facts";
-import { mayUseSummary } from "@/server/owner-summary/access";
+import { mayUseSummary, summaryAllowed } from "@/server/owner-summary/access";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
@@ -299,6 +299,10 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     await db.insertInto("membership_stores").values({ merchant_id: a.merchant, membership_id: manager, store_id: a.tebet }).execute();
     expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: manager, permissions: all })).toBe(false);
     expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: owner, permissions: new Set(["menu.manage"]) })).toBe(false);
+    // The Studio nav uses the same rule, so it never shows a link that ends in a 404.
+    expect(summaryAllowed({ permissions: all }, null)).toBe(true);
+    expect(summaryAllowed({ permissions: all }, new Set([a.tebet]))).toBe(false);
+    expect(summaryAllowed({ permissions: new Set(["menu.manage"]) }, null)).toBe(false);
     // A platform admin without a membership is not limited.
     expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: null, isPlatformAdmin: true, permissions: new Set() })).toBe(true);
   });

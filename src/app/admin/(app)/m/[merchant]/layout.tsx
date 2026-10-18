@@ -9,6 +9,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
+import { summaryAllowed } from "@/server/owner-summary/access";
 import { listStores } from "@/server/stores/config";
 import { storeReach } from "@/server/stores/reach";
 
@@ -45,7 +46,10 @@ export default async function MerchantLayout({
     items.push({ href: `${base}/orders`, label: "Order", icon: "orders" });
     items.push({ href: `${base}/sales`, label: "Laporan", icon: "reports" });
     items.push({ href: `${base}/anomalies`, label: "Shift kasir", icon: "anomalies" });
-    items.push({ href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary" });
+    // The summary covers every store, so staff limited to some stores get a 404 there (ADR-054).
+    if (summaryAllowed(access, await storeReach(access.merchantId, access.membershipId))) {
+      items.push({ href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary" });
+    }
   }
   if (hasPermission(access, "crm.read")) items.push({ href: `${base}/crm`, label: "Pelanggan", icon: "crm" });
   if (hasPermission(access, "staff.manage")) items.push({ href: `${base}/staff`, label: "Staf", icon: "staff" });

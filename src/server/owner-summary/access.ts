@@ -9,12 +9,18 @@ import { accessibleStoreIds } from "@/server/stores/access";
  * covers all stores and has no store-scoped version, so staff limited to some stores do not get the
  * page at all: its preview, recipients and outbox are merchant-wide.
  */
+export function summaryAllowed(
+  access: { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> },
+  reach: Set<string> | null,
+): boolean {
+  return hasPermission(access, "report.read") && reach === null;
+}
+
 export async function mayUseSummary(
   db: Kysely<DB>,
   access: { merchantId: string; membershipId: string | null; isPlatformAdmin?: boolean; permissions: ReadonlySet<string> },
   reach?: Set<string> | null,
 ): Promise<boolean> {
   if (!hasPermission(access, "report.read")) return false;
-  const stores = reach !== undefined ? reach : await accessibleStoreIds(db, access.merchantId, access.membershipId);
-  return stores === null;
+  return summaryAllowed(access, reach !== undefined ? reach : await accessibleStoreIds(db, access.merchantId, access.membershipId));
 }

@@ -65,9 +65,10 @@ export async function sendSummarySampleAction(slug: string, _prev: ActionState, 
   const nonce = String(formData.get("nonce") ?? "");
   if (!isUuid(recipientId)) return { error: "Pilih penerima yang sudah setuju.", field: "recipient" };
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return { error: "Muat ulang halaman, lalu coba lagi." };
-  const notReady = sampleBlockedReason(whatsAppConnection());
-  if (notReady) return { error: notReady };
   return run("owner_summary_sample_sent", slug, async ({ access }) => {
+    // After the access check in run(): someone who may not use the page learns nothing about WhatsApp.
+    const notReady = sampleBlockedReason(whatsAppConnection());
+    if (notReady) throw new SummaryError(notReady);
     const db = getDb();
     const preview = await summaryPreview(db, access.merchantId);
     const id = await queueSample(db, access.merchantId, recipientId, preview.content, nonce);
