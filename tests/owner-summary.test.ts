@@ -446,6 +446,22 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, reader(c.budi), self, at(98));
     });
 
+    it("#259: report.read sends a sample only to their own number, once it is confirmed", async () => {
+      const content = (await summaryPreview(db, a.merchant, AT_SEND, ENV)).content;
+      const mine = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0050", self: true }, T0);
+      const other = await addRecipient(db, c.merchant, manager(c.owner), { name: "Eka", phone: "0812-0000-0051" }, T0);
+      expect(await answerConsent(db, await tokenFor(other), true, at(1))).toBe(true);
+      // Pending: not yet.
+      expect(await queueSample(db, c.merchant, mine, content, "sample-own-pending-1", at(1), c.reader)).toBeNull();
+      expect(await answerConsent(db, await tokenFor(mine), true, at(2))).toBe(true);
+      expect(await queueSample(db, c.merchant, mine, content, "sample-own-active-1", at(2), c.reader)).not.toBeNull();
+      // Someone else's confirmed number: refused for them, allowed for the owner (no ownNumberOf).
+      expect(await queueSample(db, c.merchant, other, content, "sample-other-1234", at(2), c.reader)).toBeNull();
+      expect(await queueSample(db, c.merchant, other, content, "sample-other-owner", at(2))).not.toBeNull();
+      await removeRecipient(db, c.merchant, reader(c.reader), mine, at(3));
+      await removeRecipient(db, c.merchant, manager(c.owner), other, at(3));
+    });
+
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
       const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);
       await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(1))).rejects.toThrow("Konfirmasi baru bisa dikirim ulang lagi Rabu, 21 Okt pukul 10.00 WIB.");

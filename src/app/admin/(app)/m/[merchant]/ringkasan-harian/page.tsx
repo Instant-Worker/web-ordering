@@ -60,16 +60,20 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
   const connection = whatsAppConnection();
   const note = connectionNote(connection);
   const zone = zoneLabel(preview.timeZone);
-  const agreed = recipients.filter((r) => r.status === "active");
+  const mine = recipients.find((r) => actor.membershipId !== null && r.membershipId === actor.membershipId);
+  // The owner or staff.manage sends a sample to anyone who agreed; anyone else only to their own number (#259).
+  const agreed = recipients.filter((r) => r.status === "active" && (actor.canManageAll || r.id === mine?.id));
+  const showSample = actor.canManageAll || Boolean(mine);
   const notReady = sampleBlockedReason(connection);
   const sampleBlocked = notReady
     ? `${notReady} Setelah itu, penerima harus setuju dulu lewat pesan konfirmasi pertama.`
     : agreed.length === 0
-      ? "Belum ada penerima yang setuju. Penerima setuju lewat pesan konfirmasi pertama."
+      ? actor.canManageAll
+        ? "Belum ada penerima yang setuju. Penerima setuju lewat pesan konfirmasi pertama."
+        : "Nomor Anda belum setuju. Setujui lewat pesan konfirmasi di WhatsApp Anda dulu."
       : null;
   const fmt = clock(preview.timeZone);
   const now = new Date();
-  const mine = recipients.find((r) => actor.membershipId !== null && r.membershipId === actor.membershipId);
   const full = recipients.length >= MAX_RECIPIENTS;
   const sendText = preview.setting.sendTime
     ? `${offsetLabel(chosenOffset(preview.setting.sendTime))} ${zone}`
@@ -236,7 +240,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
         )}
       </section>
 
-      {actor.canManageAll && (
+      {showSample && (
         <section className="crm-card crm-section crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="summary-sample">
           <h2 id="summary-sample">Kirim contoh</h2>
           <ActionForm action={sendSummarySampleAction.bind(null, slug)} className="summary-form" aria-label="Kirim contoh">

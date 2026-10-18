@@ -133,15 +133,18 @@ export async function queueSample(
   content: SummaryContent,
   nonce: string,
   now = new Date(),
+  /** Set for someone who may send a sample only to their own number (#259): the recipient must be theirs. */
+  ownNumberOf?: string,
 ): Promise<string | null> {
-  const recipient = await db
+  let query = db
     .selectFrom("owner_summary_recipients")
     .select(["id", "phone"])
     .where("merchant_id", "=", merchantId)
     .where("id", "=", recipientId)
     .where("status", "=", "active")
-    .where("removed_at", "is", null)
-    .executeTakeFirst();
+    .where("removed_at", "is", null);
+  if (ownNumberOf !== undefined) query = query.where("membership_id", "=", ownNumberOf);
+  const recipient = await query.executeTakeFirst();
   if (!recipient) return null;
   const row = await db
     .insertInto("owner_summary_messages")
