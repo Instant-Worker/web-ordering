@@ -7,8 +7,8 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getMenuOverview, type DishSummary } from "@/server/menu/service";
 import {
+  addDishesToCategoryAction,
   createCategoryAction,
-  createDishAction,
   deleteCategoryAction,
   moveCategoryAction,
   renameCategoryAction,
@@ -16,7 +16,18 @@ import {
 
 export const metadata = { title: "Menu · Servana Studio" };
 
-function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
+function DishRow({
+  slug,
+  dish,
+  uncategorized = false,
+  remindEnglish,
+}: {
+  slug: string;
+  dish: DishSummary;
+  uncategorized?: boolean;
+  /** Only for a merchant that writes English names at all. */
+  remindEnglish: boolean;
+}) {
   return (
     <li>
       <Link
@@ -26,7 +37,10 @@ function DishRow({ slug, dish }: { slug: string; dish: DishSummary }) {
         <span>
           <strong>{dish.name}</strong>
           {!dish.isActive && <span className="admin-badge">Nonaktif</span>}
-          {!dish.hasEnglish && (
+          {uncategorized && (
+            <span className="admin-badge studio-badge-todo studio-badge-wrap">Belum tampil di menu tamu: pilih kategori</span>
+          )}
+          {remindEnglish && !dish.hasEnglish && (
             <span className="admin-badge studio-badge-todo">
               Belum ada nama English
             </span>
@@ -65,15 +79,16 @@ export default async function MenuPage({
     );
   }
   const canWrite = hasPermission(access, "menu.write");
-  const canPrice = hasPermission(access, "menu.price");
   const menu = await getMenuOverview(getDb(), access.merchantId);
   // A dish can sit in several categories; count it once.
   const menuDishes = [
     ...new Map(
-      [...menu.categories.flatMap((c) => c.dishes), ...menu.uncategorized, ...menu.modifiers].map((d) => [d.id, d]),
+      // Customization choices are not items on the menu, so they are not counted here.
+      [...menu.categories.flatMap((c) => c.dishes), ...menu.uncategorized].map((d) => [d.id, d]),
     ).values(),
   ];
-  const withoutEnglish = menuDishes.filter((d) => !d.hasEnglish).length;
+  const remindEnglish = menuDishes.some((d) => d.hasEnglish);
+  const withoutEnglish = remindEnglish ? menuDishes.filter((d) => !d.hasEnglish).length : 0;
 
   return (
     <>
@@ -89,13 +104,18 @@ export default async function MenuPage({
         </p>
         {withoutEnglish > 0 && (
           <p className="admin-muted">
-            {withoutEnglish} dari {menuDishes.length} dish belum punya nama
+            {withoutEnglish} dari {menuDishes.length} item menu belum punya nama
             English. Tamu yang memilih EN melihat nama utamanya.
           </p>
         )}
       </header>
 
       <div className="studio-toolbar">
+        {canWrite && (
+          <Link href={`/admin/m/${slug}/menu/new`} className="admin-button">
+            <Plus size={16} aria-hidden="true" /> Tambah menu
+          </Link>
+        )}
         <Link
           href={`/admin/m/${slug}/menu/highlights`}
           className="admin-button admin-button-quiet"
@@ -118,63 +138,20 @@ export default async function MenuPage({
         )}
       </div>
 
-      {canWrite && (
-        // Collapsed by default so the dish list is the first thing staff see, even on a phone.
-        <details className="studio-add-sheet">
-          <summary className="admin-button">
-            <Plus size={16} aria-hidden="true" /> Tambah dish
-          </summary>
-          <section aria-labelledby="new-dish-title" className="admin-panel">
-            <h2 id="new-dish-title">Dish baru</h2>
-            <ActionForm
-              action={createDishAction.bind(null, slug)}
-              className="admin-form admin-form-grid"
-            >
-              <label htmlFor="new-dish-name">Nama</label>
-              <input
-                id="new-dish-name"
-                name="name"
-                required
-                maxLength={120}
-                autoComplete="off"
-              />
-              <label htmlFor="new-dish-price">Harga dasar (Rp)</label>
-              <input
-                id="new-dish-price"
-                name="basePrice"
-                inputMode="numeric"
-                defaultValue="0"
-                readOnly={!canPrice}
-                aria-describedby={canPrice ? undefined : "new-dish-price-note"}
-              />
-              {!canPrice && (
-                <p id="new-dish-price-note" className="admin-muted admin-span">
-                  Hanya akun dengan izin harga yang bisa mengisi harga.
-                </p>
-              )}
-              {menu.categories.length > 0 && (
-                <fieldset className="admin-span">
-                  <legend>Kategori</legend>
-                  {menu.categories.map((category) => (
-                    <label key={category.id} className="admin-check">
-                      <input
-                        type="checkbox"
-                        name="categoryIds"
-                        value={category.id}
-                      />{" "}
-                      {category.name}
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              <input type="hidden" name="kind" value="item" />
-              <input type="hidden" name="isActive" value="on" />
-              <div className="admin-span">
-                <SubmitButton>Tambah dan atur detail</SubmitButton>
-              </div>
-            </ActionForm>
-          </section>
-        </details>
+      {menu.uncategorized.length > 0 && (
+        <section aria-labelledby="uncategorized-title" className="admin-panel">
+          <h2 id="uncategorized-title">Belum tampil di menu tamu</h2>
+          <p className="admin-muted">
+            Menu ini belum masuk kategori, jadi tamu belum bisa melihatnya. Pilih
+            &ldquo;Masukkan menu yang belum berkategori&rdquo; di kartu kategori, atau buka menunya
+            dan centang kategorinya.
+          </p>
+          <ul className="admin-list">
+            {menu.uncategorized.map((dish) => (
+              <DishRow key={dish.id} slug={slug} dish={dish} uncategorized remindEnglish={remindEnglish} />
+            ))}
+          </ul>
+        </section>
       )}
 
       <section aria-labelledby="categories-title">
@@ -239,9 +216,35 @@ export default async function MenuPage({
             ) : (
               <ul className="admin-list">
                 {category.dishes.map((dish) => (
-                  <DishRow key={dish.id} slug={slug} dish={dish} />
+                  <DishRow key={dish.id} slug={slug} dish={dish} remindEnglish={remindEnglish} />
                 ))}
               </ul>
+            )}
+            {canWrite && (
+              <div className="studio-category-add">
+                <Link href={`/admin/m/${slug}/menu/new?category=${category.id}`} className="admin-button admin-button-quiet">
+                  <Plus size={16} aria-hidden="true" /> Tambah menu di {category.name}
+                </Link>
+                {menu.uncategorized.length > 0 && (
+                  <details className="admin-details">
+                    <summary>Masukkan menu yang belum berkategori</summary>
+                    <ActionForm action={addDishesToCategoryAction.bind(null, slug)} className="admin-form">
+                      <input type="hidden" name="categoryId" value={category.id} />
+                      <fieldset>
+                        <legend>Pilih menu untuk {category.name}</legend>
+                        {menu.uncategorized.map((dish) => (
+                          <label key={dish.id} className="admin-check">
+                            <input type="checkbox" name="dishIds" value={dish.id} /> {dish.name}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <div>
+                        <SubmitButton>Masukkan ke {category.name}</SubmitButton>
+                      </div>
+                    </ActionForm>
+                  </details>
+                )}
+              </div>
             )}
             {canWrite && (
               <details className="admin-details">
@@ -318,32 +321,19 @@ export default async function MenuPage({
         )}
       </section>
 
-      {menu.uncategorized.length > 0 && (
-        <section aria-labelledby="uncategorized-title" className="admin-panel">
-          <h2 id="uncategorized-title">Belum masuk kategori</h2>
-          <p className="admin-muted">
-            Tamu tidak bisa menemukan dish ini sampai dimasukkan ke kategori.
-          </p>
-          <ul className="admin-list">
-            {menu.uncategorized.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} />
-            ))}
-          </ul>
-        </section>
-      )}
-
       <section aria-labelledby="modifiers-title" className="admin-panel">
-        <h2 id="modifiers-title">Pilihan kustomisasi</h2>
+        <h2 id="modifiers-title">Isi pilihan tamu</h2>
         <p className="admin-muted">
-          Dish yang hanya muncul sebagai pilihan, misalnya ukuran atau
-          &ldquo;less ice&rdquo;. Tambahkan dari halaman dish induknya.
+          Jawaban di grup pilihan tamu, misalnya ukuran atau &ldquo;less
+          ice&rdquo;. Ini bukan item menu dan tidak tampil sendiri di menu
+          tamu. Tambahkan dari item menu yang memakainya.
         </p>
         {menu.modifiers.length === 0 ? (
           <p className="admin-muted">Belum ada.</p>
         ) : (
           <ul className="admin-list">
             {menu.modifiers.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} remindEnglish={remindEnglish} />
             ))}
           </ul>
         )}
