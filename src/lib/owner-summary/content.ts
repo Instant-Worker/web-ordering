@@ -29,8 +29,11 @@ export interface SummaryFacts {
   voidedItems: number;
   /** Rupiah of the voided items, with their customizations. */
   voidedValue: number;
-  /** Flagged shifts: store and opening time ("15.00") only. */
-  flaggedShifts: { storeName: string; openedAt: string }[];
+  /**
+   * Flagged shifts: store and opening time ("15.00"), and the cashier as Studio's Shift kasir page
+   * numbers them for staff who may not see names ("Kasir 3"), never a name.
+   */
+  flaggedShifts: { storeName: string; openedAt: string; cashier?: string }[];
   /** `costedSales` and `itemSales` are item sales with and without a recipe (foodCostSummary). */
   foodCost: { foodCost: number; costedSales: number; itemSales: number; uncostedItems: number };
   soldOut: { dish: string; store: string }[];
@@ -92,6 +95,19 @@ function changeText(current: number, previous: number, weekday: string): string 
   if (change === null) return `${weekday} lalu belum ada penjualan`;
   if (change === 0) return `sama dengan ${weekday} lalu`;
   return `${change > 0 ? "naik" : "turun"} ${Math.abs(change)}% dari ${weekday} lalu`;
+}
+
+/**
+ * How each flagged shift is named: "Store 15.00", with "(Kasir N)" added when two shifts share a store
+ * and opening minute, and "(2 shift)" when even that is the same, so no two names in a line are alike.
+ */
+export function shiftLabels(shifts: readonly { storeName: string; openedAt: string; cashier?: string }[]): string[] {
+  const base = (s: (typeof shifts)[number]) => `${s.storeName} ${s.openedAt}`;
+  const count = (keys: string[]) => keys.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>());
+  const bases = count(shifts.map(base));
+  const labels = shifts.map((s) => (bases.get(base(s))! > 1 && s.cashier ? `${base(s)} (${s.cashier})` : base(s)));
+  const seen = count(labels);
+  return [...new Set(labels)].map((label) => (seen.get(label)! > 1 ? `${label} (${seen.get(label)} shift)` : label));
 }
 
 /** "A, B dan 2 lainnya". */
@@ -156,7 +172,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     // Reached only when every store sold today and last week, each within the band.
     if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
   }
-  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length ? page(`sales?${range}`) : null, linkPriority: 2 };
+  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length || fresh.length ? page(`sales?${range}`) : null, linkPriority: 2 };
 
   // 3. Cancellations and voids.
   const cancelParts: string[] = [];
@@ -174,7 +190,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   // 4. Cashier shifts worth a look: store and time only, never who.
   const shifts: Line = facts.flaggedShifts.length
     ? {
-        text: `${facts.flaggedShifts.length} shift perlu dilihat: ${names(facts.flaggedShifts.map((s) => `${s.storeName} ${s.openedAt}`))}.`,
+        text: `${facts.flaggedShifts.length} shift perlu dilihat: ${names(shiftLabels(facts.flaggedShifts))}.`,
         link: page(`anomalies?${range}`),
         linkPriority: 5,
       }
@@ -194,7 +210,9 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   const stockIssue = facts.soldOut.length > 0 || facts.lowIngredients.length > 0;
   const stock: Line = {
     text: stockParts.length ? `${capitalize(stockParts.join("; "))}.` : "Stok: tidak ada menu habis atau bahan menipis.",
-    link: stockIssue ? page("stock") : null,
+    // Stock first when something ran out; otherwise the food cost figure links to the ingredients and
+    // their costs, the Studio page it is computed from (no food cost report page exists yet).
+    link: stockIssue ? page("stock") : fc.itemSales > 0 ? page("stock/ingredients") : null,
     linkPriority: 1,
   };
 
@@ -207,7 +225,7 @@ function cleanFacts(facts: SummaryFacts): SummaryFacts {
   return {
     ...facts,
     stores: facts.stores.map((s) => ({ ...s, name: oneLine(s.name) })),
-    flaggedShifts: facts.flaggedShifts.map((s) => ({ ...s, storeName: oneLine(s.storeName) })),
+    flaggedShifts: facts.flaggedShifts.map((s) => ({ ...s, storeName: oneLine(s.storeName), ...(s.cashier ? { cashier: oneLine(s.cashier) } : {}) })),
     soldOut: facts.soldOut.map((s) => ({ dish: oneLine(s.dish), store: oneLine(s.store) })),
     lowIngredients: facts.lowIngredients.map((s) => ({ ingredient: oneLine(s.ingredient), store: oneLine(s.store) })),
   };
@@ -228,7 +246,7 @@ function suggest(
 ): string {
   const weekday = weekdayOf(facts.businessDate);
   const shift = facts.flaggedShifts[0];
-  if (shift) return `Saran: buka shift ${shift.storeName} ${shift.openedAt} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
+  if (shift) return `Saran: buka shift ${shiftLabels(facts.flaggedShifts)[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
   const silent = found.silent[0];
   if (silent) return `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.`;
   const drop = found.moved.find((m) => m.change < 0);
@@ -287,6 +305,14 @@ export const CONSENT_TEMPLATE_VARIABLES = ["nama", "usaha", "tautan"] as const;
 
 export function consentBody(name: string, merchantName: string, link: string): string {
   return fillTemplate(CONSENT_TEMPLATE_TEXT, [oneLine(name), oneLine(merchantName), link]);
+}
+
+/**
+ * The confirmation link as Studio may show it: the token is the only thing that lets someone answer
+ * for the recipient, so the stored body masks it and the real link lives only in the variables.
+ */
+export function maskConsentLink(link: string): string {
+  return link.replace(/\/setuju\/[^/\s]+$/, "/setuju/•••");
 }
 
 /** Text from staff (store, dish, ingredient names) on one line, as a template parameter must be. */

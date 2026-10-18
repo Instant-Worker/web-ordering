@@ -9,7 +9,7 @@ import { getDb } from "@/server/db/client";
 import { listInvites, listRoles, listStaff, type StaffMember, type StaffRole } from "@/server/staff/staff";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
-import { inviteAction, memberActiveAction, renewInviteAction, revokeInviteAction, updateMemberAction } from "./actions";
+import { clearPinAction, inviteAction, memberActiveAction, renewInviteAction, revokeInviteAction, updateMemberAction } from "./actions";
 
 export const metadata = { title: "Staf · Servana Studio" };
 
@@ -103,6 +103,9 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
       <div className="studio-toolbar">
         <Link href={`${base}/roles`} className="admin-button admin-button-quiet">
           <ShieldCheck size={16} aria-hidden="true" /> Peran & izin
+        </Link>
+        <Link href={`/admin/m/${slug}/pin`} className="admin-button admin-button-quiet">
+          <KeyRound size={16} aria-hidden="true" /> PIN persetujuan Anda
         </Link>
       </div>
 
@@ -226,6 +229,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                       <span className="studio-device-meta">
                         {member.email} · {storeNames(member.storeIds, names)}
                         {member.lastActiveAt ? ` · ${ago(member.lastActiveAt, now)}` : ""}
+                        {member.pinSet ? " · PIN diatur" : ""}
                       </span>
                     </span>
                     <span className="studio-chip" data-tone={member.roleName === "Owner" ? "primary" : undefined}>
@@ -250,6 +254,17 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                             <SubmitButton>Simpan akses</SubmitButton>
                           </div>
                         </ActionForm>
+                        {member.pinSet && (
+                          <ActionForm
+                            action={clearPinAction.bind(null, slug)}
+                            announceSaved={false}
+                            confirm={`Hapus PIN persetujuan ${member.fullName}? Mereka perlu mengatur PIN baru di Studio sebelum bisa menyetujui di kasir lagi.`}
+                            aria-label={`Hapus PIN ${member.fullName}`}
+                          >
+                            <input type="hidden" name="membershipId" value={member.membershipId} />
+                            <SubmitButton variant="quiet">Hapus PIN</SubmitButton>
+                          </ActionForm>
+                        )}
                         <ActionForm
                           action={memberActiveAction.bind(null, slug)}
                           announceSaved={false}

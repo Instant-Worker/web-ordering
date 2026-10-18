@@ -455,6 +455,11 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
     const agus = await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow();
     expect(agus.rules_version).toBeGreaterThan(0);
+
+    // Rules 3 weigh manager-approved discounts (#158): a shift scored under rules 2 is scored again.
+    await db.updateTable("shift_anomalies").set({ rules_version: 2 }).where("shift_id", "=", agusShift).execute();
+    expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
+    expect((await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow()).rules_version).toBe(3);
   });
 
   it("counts voided portions, so one line of 8× Nasi Goreng after the kitchen ticket is judged (#191)", async () => {
@@ -470,7 +475,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const reasons = row.reasons as { signal: string; text: string }[];
     expect(reasons.map((r) => r.signal)).toEqual(["void_after_print"]);
     expect(reasons[0].text).toMatch(/^8 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp176\.000, /);
-    expect(row.rules_version).toBe(2);
+    expect(row.rules_version).toBe(3);
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {

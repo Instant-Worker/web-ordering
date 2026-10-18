@@ -896,6 +896,7 @@ export interface IngredientMovements {
   store_id: string;
   type: string;
   value: Int8;
+  void_id: string | null;
 }
 
 export interface Ingredients {
@@ -1014,12 +1015,44 @@ export interface LoginAttempts {
   succeeded: boolean;
 }
 
+export interface ManagerApprovals {
+  action: string;
+  approved_by: string;
+  created_at: Generated<Timestamp>;
+  device_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  order_id: string;
+  payload: Json;
+  reason: string;
+  requested_by: string;
+  store_id: string;
+  used_at: Timestamp | null;
+}
+
+export interface ManagerPinAttempts {
+  action: string;
+  created_at: Generated<Timestamp>;
+  device_id: string;
+  id: Generated<Int8>;
+  manager_id: string | null;
+  merchant_id: string;
+  order_id: string | null;
+  outcome: string;
+  requested_by: string;
+  store_id: string;
+}
+
 export interface Memberships {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   is_platform_support: Generated<boolean>;
   merchant_id: string;
+  pin_failed_count: Generated<number>;
   pin_hash: string | null;
+  pin_locked_until: Timestamp | null;
+  pin_set_at: Timestamp | null;
   role_id: string;
   status: Generated<string>;
   user_id: string;
@@ -1148,6 +1181,7 @@ export interface MerchantSettings {
   business_day_cutoff: Generated<string>;
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
+  discount_pin_over_percent: Generated<number>;
   extra: Generated<Json>;
   guest_landing: Generated<string>;
   last_order_before_close_min: Generated<number>;
@@ -1206,6 +1240,7 @@ export interface OrderCharges {
 export interface OrderDiscounts {
   amount: Int8;
   applied_by: string | null;
+  approval_id: string | null;
   code: string | null;
   crm_voucher_redemption_id: string | null;
   id: Generated<string>;
@@ -1284,6 +1319,22 @@ export interface OrderItems {
   void_reason: string | null;
   voided_at: Timestamp | null;
   voided_by: string | null;
+}
+
+export interface OrderItemVoids {
+  after_kitchen: Generated<boolean>;
+  approval_id: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  order_id: string;
+  order_item_id: string;
+  qty: number;
+  reason: string;
+  source_item_id: string | null;
+  store_id: string;
+  voided_by: string | null;
+  wasted: Generated<boolean>;
 }
 
 export interface Orders {
@@ -1489,6 +1540,19 @@ export interface PlatformAuditLog {
   target_user_id: string | null;
 }
 
+export interface PosFollowups {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  detail: string;
+  done_at: Timestamp | null;
+  done_by: string | null;
+  id: Generated<string>;
+  kind: string;
+  merchant_id: string;
+  order_id: string;
+  store_id: string;
+}
+
 export interface Printers {
   accept_unconfirmed: Generated<boolean>;
   address: string | null;
@@ -1634,6 +1698,7 @@ export interface RefundItems {
 
 export interface Refunds {
   amount: Int8;
+  approval_id: string | null;
   completed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -1642,6 +1707,7 @@ export interface Refunds {
   provider_ref: string | null;
   reason: string;
   requested_by: string | null;
+  shift_id: string | null;
   status: Generated<string>;
   table_session_id: string | null;
 }
@@ -1894,6 +1960,7 @@ export interface StoreSettings {
   business_day_cutoff: string | null;
   customer_can_cancel: boolean | null;
   default_prep_min: number | null;
+  discount_pin_over_percent: number | null;
   extra: Generated<Json>;
   guest_landing: string | null;
   is_paused: Generated<boolean>;
@@ -2091,6 +2158,8 @@ export interface DB {
   integrations: Integrations;
   latest_daily_closings: LatestDailyClosings;
   login_attempts: LoginAttempts;
+  manager_approvals: ManagerApprovals;
+  manager_pin_attempts: ManagerPinAttempts;
   membership_stores: MembershipStores;
   memberships: Memberships;
   menu_banner_stores: MenuBannerStores;
@@ -2107,6 +2176,7 @@ export interface DB {
   order_charges: OrderCharges;
   order_discounts: OrderDiscounts;
   order_feedback: OrderFeedback;
+  order_item_voids: OrderItemVoids;
   order_items: OrderItems;
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;
@@ -2122,6 +2192,7 @@ export interface DB {
   permissions: Permissions;
   platform_admin_invites: PlatformAdminInvites;
   platform_audit_log: PlatformAuditLog;
+  pos_followups: PosFollowups;
   print_jobs: PrintJobs;
   print_routes: PrintRoutes;
   printers: Printers;

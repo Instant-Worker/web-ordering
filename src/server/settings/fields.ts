@@ -5,6 +5,7 @@
  */
 
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
+import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 export type SettingKind =
   | { type: "enum"; options: readonly { value: string; label: string }[] }
@@ -107,7 +108,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     },
   },
   { key: "allow_item_notes", label: "Tamu boleh menulis catatan untuk dapur", group: "menu", kind: yes },
-  { key: "max_qty_per_item", label: "Jumlah maksimal per dish", group: "menu", kind: { type: "int", min: 1, max: 999 } },
+  { key: "max_qty_per_item", label: "Jumlah maksimal per dish", group: "menu", kind: { type: "int", min: 1, max: GUEST_MAX_QTY } },
   {
     key: "max_modifier_depth",
     label: "Kedalaman kustomisasi maksimal",

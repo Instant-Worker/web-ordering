@@ -202,12 +202,18 @@ The channel decides who talks; git decides who writes. They are separate:
   present and the merge rule in `docs/principles/git.md` P6 holds on the head.
   A merge is a deploy (ADR-032).
 
+Codex reviews PRs on its own (owner, 2026-10-18: no `@codex review` mention is
+needed), so nobody posts a review request for it. To ask Hermes or Claude a
+question, or answer one, post a validated envelope with
+`scripts/channel/post.sh pr <n>` or `scripts/channel/post.sh issue <n>` using the
+real posting account and the current `turn`.
+
 ## What each agent is trusted with
 
 | | Hermes | Claude Code | Codex |
 | --- | --- | --- | --- |
 | Reviews a PR | yes, the written standard in `docs/principles/review.md` | yes, when asked | yes, when asked |
-| Merges | only under P6 (`CI Report`, `PR hygiene` and `servana-reviewer` green on the head, `review:approved`, no conflict), and only when the owner says the Auto merge workflow cannot | yes, under P6 | only with an explicit `kind: decision` |
+| Merges | only under P6 (`CI Report`, `PR hygiene` and `servana-reviewer` green on the head, `review:approved`, no conflict), and only when the owner says the Auto merge workflow cannot | yes, under P6 | under P6; the owner authorized Codex on 2026-10-18 to merge a PR it approved when every same-head gate passes and Auto merge cannot |
 | Deploys / touches production | yes, the only agent with box access | no | no |
 | Production data | yes, with the corrections workflow | no | no |
 | Writes `docs/DECISIONS.md` | yes, as a normal PR | yes, as a normal PR | proposes only |

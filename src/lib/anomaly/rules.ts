@@ -67,9 +67,11 @@ export const POINTS = { store: 30, cashier: 20, far: 10, noHistory: 30 } as cons
 export const FLAG_AT = 30;
 /**
  * 2: voids count portions, not lines, and a void of at least `large` rupiah is judged even under the
- * item threshold (#191); manager-approved discounts count at a lower weight.
+ * item threshold (#191).
+ * 3: a manual discount a manager approved with a PIN counts at `APPROVED_DISCOUNT_WEIGHT_PERCENT` (#158),
+ * so shifts scored before it are scored again.
  */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 /** A manual discount a manager approved counts for this share of its rupiah. */
 export const APPROVED_DISCOUNT_WEIGHT_PERCENT = 50;
 

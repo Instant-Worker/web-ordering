@@ -6,6 +6,7 @@ import {
   MAX_BODY,
   percentChange,
   renderBody,
+  shiftLabels,
   shortIdr,
   summaryVariables,
   SUMMARY_TEMPLATE_TEXT,
@@ -122,7 +123,7 @@ describe("daily summary content", () => {
 
   it("names a missing recipe instead of a 0% food cost", () => {
     const summary = buildSummary(nostroDay({ foodCost: { foodCost: 0, costedSales: 0, itemSales: 5_000_000, uncostedItems: 120 }, soldOut: [], lowIngredients: [] }));
-    expect(summary.lines[4]).toBe("Food cost belum dihitung: 120 item terjual belum punya resep.");
+    expect(summary.lines[4]).toBe("Food cost belum dihitung: 120 item terjual belum punya resep. Lihat https://servana.example.id/admin/m/nostro/stock/ingredients");
     expect(summary.body).not.toMatch(/Food cost 0%/);
   });
 
@@ -140,7 +141,8 @@ describe("daily summary content", () => {
       }),
     );
     expect(both.lines[0]).toMatch(/^Penjualan bersih Rp3 jt dari 30 pesanan, Kamis lalu belum ada penjualan\./);
-    expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu.");
+    // The store line links to Laporan, where the day's per-store sales are.
+    expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15");
     expect(both.body).not.toMatch(/±/);
     // One new store beside one steady store: only the new one is named, and no "Semua ... ±20%".
     const mixed = buildSummary(
@@ -153,7 +155,7 @@ describe("daily summary content", () => {
         ],
       }),
     );
-    expect(mixed.lines[1]).toBe("RSPI Bintaro belum ada pembanding Kamis lalu.");
+    expect(mixed.lines[1]).toMatch(/^RSPI Bintaro belum ada pembanding Kamis lalu\. Lihat .*\/sales\?from=2026-10-15&to=2026-10-15$/);
     // Every store with a baseline and within the band: the "Semua" sentence still applies.
     const steady = buildSummary(
       nostroDay({
@@ -164,6 +166,7 @@ describe("daily summary content", () => {
         ],
       }),
     );
+    // Nothing to look at: no link.
     expect(steady.lines[1]).toBe("Semua 2 cabang dalam ±20% dari Kamis lalu.");
   });
 
@@ -173,6 +176,46 @@ describe("daily summary content", () => {
     expect(only(2, 0)).toMatch(/\/orders\?from=2026-10-15&to=2026-10-15&status=cancelled$/);
     expect(only(0, 5)).toMatch(/^Batal: 5 item dibatalkan \(Rp125 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15$/);
     expect(only(0, 0)).toBe("Tidak ada pesanan atau item yang dibatalkan.");
+  });
+
+  it("tells apart two shifts opened at one store in the same minute, without a name", () => {
+    const base = { soldOut: [], lowIngredients: [] };
+    const two = buildSummary(
+      nostroDay({
+        ...base,
+        flaggedShifts: [
+          { storeName: "Kedai QA Satu", openedAt: "22.28", cashier: "Kasir 1" },
+          { storeName: "Kedai QA Satu", openedAt: "22.28", cashier: "Kasir 2" },
+        ],
+      }),
+    );
+    expect(two.lines[3]).toMatch(/^2 shift perlu dilihat: Kedai QA Satu 22\.28 \(Kasir 1\) dan Kedai QA Satu 22\.28 \(Kasir 2\)\. Lihat /);
+    expect(two.lines[5]).toBe("Saran: buka shift Kedai QA Satu 22.28 (Kasir 1) di Studio dan tanyakan ke kasirnya sebelum menilai.");
+    // Same cashier twice (or no number): one name with the count, never the same name twice.
+    const same = buildSummary(
+      nostroDay({
+        ...base,
+        flaggedShifts: [
+          { storeName: "Kedai QA Satu", openedAt: "22.28", cashier: "Kasir 1" },
+          { storeName: "Kedai QA Satu", openedAt: "22.28", cashier: "Kasir 1" },
+        ],
+      }),
+    );
+    expect(same.lines[3]).toMatch(/^2 shift perlu dilihat: Kedai QA Satu 22\.28 \(Kasir 1\) \(2 shift\)\. Lihat /);
+    expect(shiftLabels([{ storeName: "A", openedAt: "08.00" }, { storeName: "A", openedAt: "08.00" }])).toEqual(["A 08.00 (2 shift)"]);
+    // Different minutes need nothing more.
+    expect(shiftLabels([{ storeName: "A", openedAt: "08.00", cashier: "Kasir 1" }, { storeName: "A", openedAt: "09.00", cashier: "Kasir 2" }])).toEqual(["A 08.00", "A 09.00"]);
+  });
+
+  it("links the food cost figure even when no stock ran out", () => {
+    const quiet = buildSummary(nostroDay({ soldOut: [], lowIngredients: [] }));
+    expect(quiet.lines[4]).toMatch(/^Food cost 31% dari penjualan berresep \(resep mencakup 72% penjualan\)\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/stock\/ingredients$/);
+    // Something ran out: the stock page, which the cashier needs first.
+    expect(buildSummary(nostroDay()).lines[4]).toMatch(/\/stock$/);
+    // Nothing sold: no figure, no link.
+    expect(buildSummary(nostroDay({ soldOut: [], lowIngredients: [], foodCost: { foodCost: 0, costedSales: 0, itemSales: 0, uncostedItems: 0 } })).lines[4]).toBe(
+      "Stok: tidak ada menu habis atau bahan menipis.",
+    );
   });
 
   it("picks one suggestion by priority", () => {
