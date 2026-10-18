@@ -125,8 +125,10 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
       dineIn: formData.get("dineIn") === "on",
       takeaway: formData.get("takeaway") === "on",
     });
+    // The new store's page reads what was copied from the database (getBranchCopyRecord); new tables
+    // without a copy open on Meja & QR, ready to print.
     const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
-    return `/admin/m/${slug}/stores/${storeId}${input.tableCount > 0 ? "/meja" : ""}`;
+    return `/admin/m/${slug}/stores/${storeId}${input.tableCount > 0 && !input.sourceStoreId ? "/meja" : ""}`;
   });
 }
 

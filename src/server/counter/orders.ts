@@ -1,3 +1,4 @@
+import { keptAmount } from "@/server/payments/settlement";
 import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
@@ -6,6 +7,7 @@ import { readFormAnswers } from "@/lib/ordering/forms";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
+import { deleteTestOrder } from "@/server/order/test-orders";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
@@ -20,11 +22,11 @@ import { authorize } from "./approvals";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
-import { CounterError, notFound } from "./errors";
+import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { businessDateAt } from "./time";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
-import { flagForPos, isPaid, overpaid, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
+import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
@@ -732,9 +734,12 @@ async function lockOrder(ctx: CounterContext, orderId: string) {
  */
 async function assertChangeable(
   ctx: CounterContext,
-  order: { id: string; status: string; table_session_id: string | null },
+  order: { id: string; status: string; table_session_id: string | null; is_test: boolean },
   change: "void" | "discount",
 ): Promise<boolean> {
+  // A test order is deleted, not voided, cancelled or discounted (ADR-058); Counter hides those buttons,
+  // and this refuses an older shell or an offline replay that still sends them.
+  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
   if (order.status === "cancelled" || order.status === "refunded" || order.status === "expired") {
     throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
@@ -771,7 +776,9 @@ export interface VoidInput {
  * #158): one dish of a cancel can be made while another is still queued. A line's own answer wins,
  * else the command's. With no answer at all the food comes back, as before #158 (review of #222): an
  * app that does not ask yet keeps voiding, and nothing is recorded as waste unless someone said so.
- * Food the kitchen never got always comes back.
+ * Food the kitchen never got always comes back. A printed line nobody answered for is marked
+ * `answerDefaulted` (`order_item_voids.answer_defaulted`, 0060), so a defaulted "not made" can be told
+ * apart from a cashier's real one.
  */
 function resolveMadeAnswers(
   items: readonly { id: string; kitchen_printed_at: Date | null }[],
@@ -779,8 +786,9 @@ function resolveMadeAnswers(
   fallback: boolean | undefined,
 ): VoidLine[] {
   return lines.map((line) => {
-    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false };
-    return { ...line, wasted: line.wasted ?? fallback ?? false };
+    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false, answerDefaulted: false };
+    const answerDefaulted = line.wasted === undefined && fallback === undefined;
+    return { ...line, wasted: line.wasted ?? fallback ?? false, answerDefaulted };
   });
 }
 
@@ -991,6 +999,17 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
+/**
+ * Deletes a test order from Counter (ADR-058), with the cashier's cancel permission. A real order is
+ * never deleted: it is refused, and cancelling stays the way to take one back.
+ */
+export async function deleteTestOrderAtCounter(ctx: CounterContext, input: { orderId: string }) {
+  requirePermission(ctx.actor, "order.cancel");
+  const deleted = await deleteTestOrder(ctx.db, ctx.device.merchantId, input.orderId, [ctx.device.storeId]);
+  if (!deleted) throw new CounterError("invalid_state", "Hanya pesanan uji yang bisa dihapus. Pesanan lain dibatalkan.");
+  return { orderId: input.orderId, deleted: true };
+}
+
 /** "2× Latte, 1× Croissant", for a POS follow-up. */
 async function describeLines(ctx: CounterContext, itemIds: readonly string[]): Promise<string> {
   if (itemIds.length === 0) return "pesanan";
@@ -1033,6 +1052,7 @@ export interface OrderItemView {
   lineTotal: number;
   note: string | null;
   kitchenStatus: string | null;
+  sentToKitchen: boolean;
   voided: boolean;
   voidReason: string | null;
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
@@ -1063,6 +1083,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.source",
       "o.status",
       "o.payment_status",
+      "o.is_test",
       "o.table_id",
       "t.code as table_code",
       "o.table_session_id",
@@ -1094,15 +1115,29 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     .executeTakeFirst();
   if (!order) throw notFound("Pesanan");
 
-  const [items, charges, discounts, payments, refunds] = await Promise.all([
+  // The order's money is its bill's when it is on one: a bill payment has no order id (review of #236).
+  const target = paymentTarget(order);
+  const [items, charges, discounts, payments, refunds, bill] = await Promise.all([
     db.selectFrom("order_items").selectAll().where("order_id", "=", orderId).orderBy("depth").orderBy("sort_order").execute(),
     db.selectFrom("order_charges").selectAll().where("order_id", "=", orderId).orderBy("sequence").execute(),
     db.selectFrom("order_discounts").selectAll().where("order_id", "=", orderId).execute(),
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as m", "m.id", "p.merchant_payment_method_id")
-      .select(["p.id", "m.payment_method_code as method", "p.amount", "p.amount_tendered", "p.change_amount", "p.reference_no", "p.status", "p.paid_at"])
-      .where("p.order_id", "=", orderId)
+      .select([
+        "p.id",
+        "p.order_id",
+        "m.payment_method_code as method",
+        "p.amount",
+        "p.amount_tendered",
+        "p.change_amount",
+        "p.reference_no",
+        "p.status",
+        "p.paid_at",
+        // What the payment still keeps after every refund on it, from any order of its bill.
+        keptAmount("p").as("kept"),
+      ])
+      .where((eb) => (target.kind === "session" ? eb.or([eb("p.order_id", "=", orderId), eb("p.table_session_id", "=", target.id)]) : eb("p.order_id", "=", orderId)))
       .orderBy("p.created_at")
       .execute(),
     // Money given back for this order (#158): cash at once, other methods waiting in Studio.
@@ -1116,6 +1151,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       .orderBy("r.created_at")
       .orderBy("r.id")
       .execute(),
+    target.kind === "session" ? db.selectFrom("table_sessions").select("grand_total").where("id", "=", target.id).executeTakeFirst() : undefined,
   ]);
 
   const nodes = new Map<string, OrderItemView>();
@@ -1134,6 +1170,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       lineTotal: Number(row.line_total),
       note: row.note,
       kitchenStatus: row.kitchen_status,
+      sentToKitchen: row.kitchen_printed_at !== null,
       voided: row.voided_at !== null,
       voidReason: row.void_reason,
       openPrice,
@@ -1145,10 +1182,16 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     else roots.push(node);
   }
 
-  const paidTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Number(p.amount), 0);
+  // The order's own payments; a bill's are counted on the bill.
+  const paidTotal = payments.filter((p) => p.status === "paid" && p.order_id === orderId).reduce((sum, p) => sum + Number(p.amount), 0);
+  // What a void or cancel could give back: what the payments keep less what the order (or its bill) owes.
+  const keptTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Math.max(Number(p.kept), 0), 0);
+  const owedTotal = bill ? Number(bill.grand_total) : order.status === "cancelled" ? 0 : Number(order.grand_total);
   return {
     id: order.id,
     orderNo: order.order_no,
+    /** A test order from Studio's "Coba" (ADR-058): shown as UJI, takes no payment, can be deleted. */
+    isTest: order.is_test,
     queueNumber: order.queue_number,
     channel: order.channel,
     source: order.source,
@@ -1202,7 +1245,12 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       referenceNo: p.reference_no,
       status: p.status,
       paidAt: p.paid_at,
+      kept: Number(p.kept),
+      // Null for a payment of the order's bill rather than of the order itself.
+      orderId: p.order_id,
     })),
+    keptTotal,
+    owedTotal,
     refunds: refunds.map((r) => ({
       id: r.id,
       paymentId: r.payment_id,
@@ -1249,10 +1297,13 @@ export async function listOrders(
       "o.grand_total",
       "o.placed_at",
       "o.scheduled_at",
+      "o.is_test",
       sql<string>`o.business_date::text`.as("business_date"),
     ])
     .where("o.store_id", "=", ctx.device.storeId)
-    .where("o.merchant_id", "=", ctx.device.merchantId);
+    .where("o.merchant_id", "=", ctx.device.merchantId)
+    // A test order past its time is gone from Counter before the sweep deletes it (ADR-058).
+    .where((eb) => eb.or([eb("o.is_test", "=", false), eb("o.test_expires_at", ">", ctx.now)]));
   if (filter.scope === "scheduled") {
     const rows = await query
       .where("o.scheduled_at", "is not", null)
@@ -1293,6 +1344,7 @@ function orderRow(row: {
   grand_total: string | number | bigint;
   placed_at: Date;
   scheduled_at: Date | null;
+  is_test: boolean;
   business_date: string;
 }, today: string) {
   return {
@@ -1310,6 +1362,7 @@ function orderRow(row: {
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
     scheduledAt: row.scheduled_at,
+    isTest: row.is_test,
     businessDate: row.business_date,
     today,
   };

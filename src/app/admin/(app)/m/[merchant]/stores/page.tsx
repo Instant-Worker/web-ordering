@@ -39,7 +39,7 @@ function warning(store: Row): string | null {
   return null;
 }
 
-const counters = (store: Row) => (store.counters ? `Kasir: ${store.counters} tablet tersambung` : "Kasir: belum ada tablet");
+const counters = (store: Row) => (store.counters ? `Kasir: ${store.counters} tablet terdaftar` : "Kasir: belum ada tablet");
 
 export default async function StoresPage({ params, searchParams }: { params: Promise<{ merchant: string }>; searchParams: Promise<{ q?: string | string[] }> }) {
   const { merchant: slug } = await params;

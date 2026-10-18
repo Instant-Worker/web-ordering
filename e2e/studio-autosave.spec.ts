@@ -126,4 +126,29 @@ test("Studio: edits typed while a save runs, or left behind in the editor, are s
   await leaveNotice().getByRole("button", { name: "Simpan lagi" }).click();
   await expect(leaveNotice()).toHaveCount(0);
   await expect.poll(async () => (await hotAmericanoPrice()).inputValue()).toBe("27500");
+
+  // #285: a save the server refused while the editor was still open, then left at once. The refusal
+  // was on the editor's status line, which goes with the editor: the menu page says it instead.
+  price = owner.getByRole("region", { name: "Info & harga" }).getByLabel("Harga jual (Rp)");
+  await price.fill("dua puluh");
+  await price.press("Tab");
+  await expect(owner.locator('.studio-save-status[data-state="error"]').first()).toBeVisible();
+  await leaveEditor();
+  await expect(hotAmericano()).toBeVisible();
+  await expect(leaveNotice()).toBeVisible();
+  await leaveNotice().getByRole("button", { name: "Tutup pesan Info dan harga" }).click();
+
+  // #285: an edit the browser refuses (the price left empty) cannot be sent: the menu page says what
+  // is wrong, offers the editor back, and no "Simpan lagi" that could not work.
+  price = await hotAmericanoPrice();
+  await expect(price).toHaveValue("27500");
+  await price.fill("");
+  await price.press("Tab");
+  await expect(owner.locator('.studio-save-status[data-state="invalid"]').first()).toBeVisible();
+  await leaveEditor();
+  await expect(hotAmericano()).toBeVisible();
+  await expect(leaveNotice()).toContainText("Harga jual (Rp) belum diisi.");
+  await expect(leaveNotice().getByRole("button", { name: "Simpan lagi" })).toHaveCount(0);
+  await leaveNotice().getByRole("link", { name: "Buka editor" }).click();
+  await expect(owner.getByRole("region", { name: "Info & harga" }).getByLabel("Harga jual (Rp)")).toHaveValue("27500");
 });

@@ -29,7 +29,7 @@ export default async function AdminHomePage() {
                     merchant.merchantName
                   )}
                 </strong>
-                <Link href={`/admin/m/${merchant.merchantSlug}/setup`}>Langkah awal</Link>
+                <Link href={`/admin/m/${merchant.merchantSlug}`}>Buka Studio</Link>
                 <span className="admin-muted">
                   {merchant.roleName ?? "Admin platform"} · {merchant.permissions.size} izin
                 </span>

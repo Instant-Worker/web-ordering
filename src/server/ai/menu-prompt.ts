@@ -7,6 +7,7 @@ export const EXTRACT_MENU_INSTRUCTIONS = `You transcribe an Indonesian restauran
 Rules:
 - Transcribe only what is printed. Do not add dishes, categories, descriptions, or options that are not on the menu.
 - Prices are whole rupiah. "25K", "25rb" and "25.000" are 25000. If a dish has no readable price, set price to null. Never estimate a price.
+- If the printed price can be read more than one way (a blurred digit, "25" that may mean 25 or 25.000), set price to the most likely reading and list the other readings in priceAlternatives. Leave priceAlternatives empty when the price is clear. The owner confirms these before anything is saved.
 - Keep dish and category names as printed, including Indonesian words. Fix only obvious OCR errors such as broken spacing.
 - description: copy the menu's own description if one is printed, otherwise null. Do not write marketing text.
 - Never add claims that are not printed, such as halal, spicy level, allergens, "best seller" or "favorit".
@@ -29,6 +30,11 @@ export const MENU_DRAFT_TOOL = {
             name: { type: "string" },
             description: { type: ["string", "null"] },
             price: { type: ["integer", "null"], description: "Whole rupiah as printed, null if not printed." },
+            priceAlternatives: {
+              type: "array",
+              items: { type: "integer" },
+              description: "Other whole-rupiah readings of an unclear printed price; empty when the price is clear.",
+            },
             groups: {
               type: "array",
               items: {

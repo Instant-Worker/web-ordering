@@ -8,7 +8,7 @@ import { nextTableCodes, orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@
 
 vi.mock("server-only", () => ({}));
 
-const { QR_UNDO_MINUTES, StoreError, addTables, listStoreQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
+const { QR_UNDO_MINUTES, StoreError, addTables, listStoreQr, modesWithQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
 
 describe("QR links", () => {
   it("point to the merchant's Servana Order page", () => {
@@ -21,6 +21,20 @@ describe("QR links", () => {
     expect(orderModeUrl("https://order.servana.id/", "nostro-cafe", "RSPI", "0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f")).toBe(
       "https://order.servana.id/order/nostro-cafe?store=RSPI&mode=0f6b2c1e-3d4a-4b5c-8d9e-0a1b2c3d4e5f",
     );
+  });
+
+  it("shows each order mode's QR when its own base channel is on, not only with takeaway (review of #210)", () => {
+    const modes = [
+      { id: "kamar", isEnabled: true, baseChannel: "dine_in" },
+      { id: "kantor", isEnabled: true, baseChannel: "takeaway" },
+      { id: "mati", isEnabled: false, baseChannel: "dine_in" },
+    ];
+    const ids = (store: { dineInEnabled: boolean; takeaway: boolean }) => modesWithQr(modes, store).map((m) => m.id);
+    // Room service with takeaway off keeps its QR.
+    expect(ids({ dineInEnabled: true, takeaway: false })).toEqual(["kamar"]);
+    expect(ids({ dineInEnabled: false, takeaway: true })).toEqual(["kantor"]);
+    expect(ids({ dineInEnabled: true, takeaway: true })).toEqual(["kamar", "kantor"]);
+    expect(ids({ dineInEnabled: false, takeaway: false })).toEqual([]);
   });
 
   it("numbers new tables after the highest number", () => {
@@ -78,7 +92,7 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
     await addTables(db, actor, storeId, 3);
     await addTables(db, actor, storeId, 2);
     const [store] = await listStoreQr(db, actor.merchantId);
-    expect(store).toMatchObject({ code: "UTAMA", dineIn: true, takeaway: true });
+    expect(store).toMatchObject({ code: "UTAMA", dineIn: true, dineInEnabled: true, takeaway: true });
     expect(store.tables.map((t) => t.code)).toEqual(["1", "2", "3", "4", "5"]);
     expect(new Set(store.tables.map((t) => t.qrToken)).size).toBe(5);
     expect(store.tables[0].qrToken).toMatch(/^[A-Za-z0-9_-]{22}$/);

@@ -4,6 +4,7 @@ import { identifyGuest, loyaltyView } from "@/server/order/loyalty";
 import { jsonBody, loyaltyFailure, loyaltyRequest, problem, setMemberCookie } from "@/server/order/loyalty-http";
 
 // A guest types their number: a WhatsApp code goes out, or they are signed in when no code is needed.
+// With `verify`, a guest signed in without a code asks for one to spend points (ADR-064).
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest, ctx: { params: Promise<{ tenantSlug: string }> }) {
@@ -13,7 +14,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!body) return problem(400, "invalid_input", "Isi permintaan tidak valid.");
   try {
     const available = otpSendingAvailable();
-    const result = await identifyGuest(req.db, req.slug, req.entry, { phone: body.phone, ip: req.ip }, available ? configuredSender() : null);
+    const result = await identifyGuest(req.db, req.slug, req.entry, { phone: body.phone, verify: body.verify, token: req.token, ip: req.ip }, available ? configuredSender() : null);
     if (result.state === "code_sent") return NextResponse.json({ state: result.state, phone: result.phone, expiresAt: result.expiresAt });
     const response = NextResponse.json({ state: result.state, loyalty: await loyaltyView(req.db, req.slug, req.entry, result.token, available) });
     setMemberCookie(request, response, req.slug, result.token, result.expiresAt);

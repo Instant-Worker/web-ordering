@@ -761,3 +761,10 @@
 .cabang-history-item > div {
   flex: 1 1 260px;
 }
+
+/* "Tidak ikut" under "Salin dari cabang X": the groups this account cannot copy (review of #202). */
+.cabang-skipped {
+  display: block;
+  margin-top: 4px;
+  color: var(--studio-warning);
+}

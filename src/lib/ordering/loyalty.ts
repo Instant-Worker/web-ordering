@@ -48,6 +48,8 @@ export interface LoyaltyView {
   available: boolean;
   /** The signed-in number, masked by the server. */
   session: { phone: string; verified: boolean } | null;
+  /** Points and personal vouchers can be spent: only from a number verified by WhatsApp code (ADR-064). */
+  canSpend: boolean;
   member: LoyaltyMember | null;
 }
 
@@ -74,16 +76,19 @@ export function fetchLoyalty(slug: string) {
   return call<LoyaltyView>(base(slug), { method: "GET" }, (json) => json.loyalty as LoyaltyView);
 }
 
-export function identifyMember(slug: string, phone: string) {
-  return call<IdentifyAnswer>(`${base(slug)}/identify`, { method: "POST", body: JSON.stringify({ phone }) }, (json) =>
+/** Signs a typed number in, or with `phone` null asks for a code to the signed-in number, to spend points. */
+export function identifyMember(slug: string, phone: string | null) {
+  const body = phone === null ? { verify: true } : { phone };
+  return call<IdentifyAnswer>(`${base(slug)}/identify`, { method: "POST", body: JSON.stringify(body) }, (json) =>
     json.state === "code_sent"
       ? { state: "code_sent", phone: String(json.phone), expiresAt: String(json.expiresAt) }
       : { state: "signed_in", loyalty: json.loyalty as LoyaltyView },
   );
 }
 
-export function verifyMember(slug: string, phone: string, code: string) {
-  return call<LoyaltyView>(`${base(slug)}/verify`, { method: "POST", body: JSON.stringify({ phone, code }) }, (json) => json.loyalty as LoyaltyView);
+/** Checks the code; `phone` null means the signed-in number. */
+export function verifyMember(slug: string, phone: string | null, code: string) {
+  return call<LoyaltyView>(`${base(slug)}/verify`, { method: "POST", body: JSON.stringify(phone === null ? { code } : { phone, code }) }, (json) => json.loyalty as LoyaltyView);
 }
 
 export function redeemMemberReward(slug: string, programId: string, idempotencyKey: string) {

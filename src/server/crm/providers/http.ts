@@ -38,8 +38,12 @@ const SECRET_HEADERS = new Set(["authorization", "x-api-key", "api-key", "cookie
 /** Longest provider body kept in a log. */
 const MAX_BODY = 4000;
 
-/** Replaces every occurrence of each secret in a string. Empty secrets are ignored. */
-function scrub(text: string, secrets: readonly string[]): string {
+/**
+ * Replaces every occurrence of each secret in a string. Empty secrets are ignored. Adapters run every
+ * ProviderError message built from provider or transport text through this, because the queue stores
+ * that message (crm_messages.error, crm_phone_otps.error) outside the scrubbed log.
+ */
+export function scrubSecrets(text: string, secrets: readonly string[]): string {
   let out = text;
   for (const secret of secrets) if (secret) out = out.split(secret).join(REDACTED);
   return out;
@@ -47,7 +51,7 @@ function scrub(text: string, secrets: readonly string[]): string {
 
 /** A body as it is kept: JSON when it parses, else text, with secrets replaced and long text cut. */
 function keepBody(text: string, secrets: readonly string[]): unknown {
-  const clean = scrub(text, secrets);
+  const clean = scrubSecrets(text, secrets);
   try {
     return JSON.parse(clean) as unknown;
   } catch {
@@ -69,13 +73,13 @@ export function providerLog(
 ): ProviderLog {
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(request.headers)) {
-    headers[name] = SECRET_HEADERS.has(name.toLowerCase()) ? REDACTED : scrub(value, secrets);
+    headers[name] = SECRET_HEADERS.has(name.toLowerCase()) ? REDACTED : scrubSecrets(value, secrets);
   }
   return {
     provider,
-    request: { method: request.method, url: scrub(request.url, secrets), headers, body: request.body === null ? null : keepBody(request.body, secrets) },
+    request: { method: request.method, url: scrubSecrets(request.url, secrets), headers, body: request.body === null ? null : keepBody(request.body, secrets) },
     response: response ? { status: response.status, body: keepBody(response.body, secrets) } : null,
-    ...(error ? { error: scrub(error, secrets).slice(0, 500) } : {}),
+    ...(error ? { error: scrubSecrets(error, secrets).slice(0, 500) } : {}),
     at: at.toISOString(),
   };
 }

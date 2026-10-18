@@ -10,7 +10,8 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const config = await import("@/server/stores/config");
-const { createBranch, parseBranchInput } = await import("@/server/stores/create-branch");
+const { STARTER_ROLES } = await import("@/server/staff/roles");
+const { createBranch, getBranchCopyRecord, parseBranchInput } = await import("@/server/stores/create-branch");
 
 describe("new store helpers", () => {
   it("makes the code from the words that are not the merchant's name", () => {
@@ -33,6 +34,25 @@ describe("new store helpers", () => {
     expect(timezoneFromAddress("", "Asia/Makassar")).toBe("Asia/Makassar");
     // A word that only contains a name does not count.
     expect(timezoneFromAddress("Jl. Kebalian 3, Jakarta")).toBe("Asia/Jakarta");
+    // A street named after an island does not move the store (review 5564628400 of #202).
+    expect(timezoneFromAddress("Jl. Bali 8, Bandung")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Lombok 5, Bandung")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Sulawesi 12, Jakarta Pusat")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Ambon 7, Jakarta")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jl. Kemang Raya 5, Jakarta Selatan")).toBe("Asia/Jakarta");
+    // The city and province still count, also with a postcode glued on or a country after them, or no comma.
+    expect(timezoneFromAddress("Jl. Gatot Subroto 1, Denpasar, Bali")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Raya 2, Makassar, Sulawesi Selatan 90111")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Sudirman, Jakarta, Indonesia")).toBe("Asia/Jakarta");
+    expect(timezoneFromAddress("Jayapura")).toBe("Asia/Jayapura");
+    // A pasted Maps address: the postcode and the country are their own parts (review 5564817177).
+    expect(timezoneFromAddress("Jl. Pantai Kuta No. 8, Kuta, Kabupaten Badung, Bali, 80361, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Danau Tamblingan 12, Denpasar Selatan, Denpasar, Bali, 80226, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Sultan Hasanuddin 5, Makassar, Sulawesi Selatan, 90111, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Teuku Umar 9, Denpasar, Bali, 80113, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Bali 8, Bandung, 40115, Indonesia")).toBe("Asia/Jakarta");
+    // Only a street and a postcode: the street is still not read.
+    expect(timezoneFromAddress("Jl. Bali 8, 40115")).toBe("Asia/Jakarta");
   });
 
   it("refuses a form without a way to order, a bad table count or key", () => {
@@ -165,6 +185,59 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
     // Changing the new store leaves the source as it was.
     await config.saveStoreHours(db, owner, result.storeId, []);
     expect(await config.getStoreHours(db, tebet)).toHaveLength(1);
+  });
+
+  it("says which groups a manager without the money permissions could not copy, and leaves them out (review of #202)", async () => {
+    const dish = await db.insertInto("dishes").values({ merchant_id: owner.merchantId, name: "Kopi Susu", base_price: 20000 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: dish.id, channel: "takeaway", price: 18000 }).execute();
+    // Tebet's own tax, so a copy of "charges" would show at the new store.
+    await db
+      .insertInto("charge_rules")
+      .values({ merchant_id: owner.merchantId, store_id: tebet, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "subtotal", rate: "10.000" })
+      .execute();
+    // And its own payment list: cash at the counter.
+    // Made here unless the merchant already has it (main's counter-cash may create it, or not yet).
+    await db
+      .insertInto("merchant_payment_methods")
+      .values({ merchant_id: owner.merchantId, payment_method_code: "cash_at_counter" })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+    const cash = await db
+      .selectFrom("merchant_payment_methods")
+      .select("id")
+      .where("merchant_id", "=", owner.merchantId)
+      .where("payment_method_code", "=", "cash_at_counter")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("store_payment_methods").values({ store_id: tebet, merchant_payment_method_id: cash.id }).onConflict((oc) => oc.doNothing()).execute();
+    const rulesAt = (storeId: string) => db.selectFrom("charge_rules").select("code").where("store_id", "=", storeId).where("archived_at", "is", null).execute();
+    const methodsAt = (storeId: string) => db.selectFrom("store_payment_methods").select("merchant_payment_method_id").where("store_id", "=", storeId).execute();
+    // The real starter "Manajer toko" role (roles.ts): store.write and availability, no money permissions
+    // and no menu.write, so this test changes when the role does.
+    const role = STARTER_ROLES.find((r) => r.name === "Manajer toko")!;
+    const manager = (code: string) => role.permissions.includes(code);
+    const result = await createBranch(db, owner, manager, "Nostro Cafe", form({ name: "Nostro Cafe Pajajaran", source: tebet, tables: "" }));
+    expect(result.skipped).toEqual(["charges", "payments", "prices", "menu"]);
+    expect(result.copied).toEqual(["hours", "channels", "settings"]);
+    expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", result.storeId).execute()).toEqual([]);
+    expect(await rulesAt(result.storeId)).toEqual([]);
+    expect(await methodsAt(result.storeId)).toEqual([]);
+    expect(await config.getStoreHours(db, result.storeId)).toEqual([{ day: 1, open: "08:00", close: "22:00" }]);
+    // The store's page reads this record, with the creator's reasons, whoever opens it (review 5564360424).
+    const record = await getBranchCopyRecord(db, owner.merchantId, result.storeId);
+    expect(record).toMatchObject({ sourceName: "Nostro Cafe Tebet", copied: ["hours", "channels", "settings"] });
+    expect(record?.skipped.map((s) => s.group)).toEqual(["charges", "payments", "prices", "menu"]);
+    expect(record?.skipped[0].reason).toMatch(/pajak dan biaya/);
+    expect(await getBranchCopyRecord(db, other.merchantId, result.storeId)).toBeNull();
+
+    // The owner's copy brings the special price along.
+    const full = await createBranch(db, owner, all, "Nostro Cafe", form({ name: "Nostro Cafe Bintaro", source: tebet, tables: "" }));
+    expect(full.skipped).toEqual([]);
+    expect(full.copied).toContain("prices");
+    expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", full.storeId).execute()).toEqual([{ price: "18000" }]);
+    expect(await rulesAt(full.storeId)).toEqual([{ code: "pb1" }]);
+    expect(await methodsAt(full.storeId)).toEqual(await methodsAt(tebet));
+    expect(await methodsAt(full.storeId)).toContainEqual({ merchant_payment_method_id: cash.id });
+    expect((await getBranchCopyRecord(db, owner.merchantId, full.storeId))?.skipped).toEqual([]);
   });
 
   it("refuses store-limited staff and a source of another merchant, leaving nothing", async () => {
