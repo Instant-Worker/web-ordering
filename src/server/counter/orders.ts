@@ -754,26 +754,20 @@ export interface VoidInput {
 }
 
 /**
- * After the kitchen ticket the cashier must say, per line, whether the food was made (owner decision,
+ * After the kitchen ticket the Counter app asks, per line, whether the food was made (owner decision,
  * #158): one dish of a cancel can be made while another is still queued. A line's own answer wins,
- * else the command's; food the kitchen never got always comes back.
+ * else the command's. With no answer at all the food comes back, as before #158 (review of #222): an
+ * app that does not ask yet keeps voiding, and nothing is recorded as waste unless someone said so.
+ * Food the kitchen never got always comes back.
  */
-function requireMadeAnswers(
+function resolveMadeAnswers(
   items: readonly { id: string; kitchen_printed_at: Date | null }[],
   lines: readonly VoidLine[],
   fallback: boolean | undefined,
 ): VoidLine[] {
   return lines.map((line) => {
     if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false };
-    const wasted = line.wasted ?? fallback;
-    if (wasted === undefined) {
-      throw new CounterError("invalid_input", "Pilih alasan: sudah dibuat (bahan terbuang) atau belum.", {
-        field: "wasted",
-        reason: "reason_required",
-        itemId: line.itemId,
-      });
-    }
-    return { ...line, wasted };
+    return { ...line, wasted: line.wasted ?? fallback ?? false };
   });
 }
 
@@ -798,7 +792,7 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   // Taking off an item the kitchen never got is still editing the order (owner decision, ADR-057);
   // once a ticket went out it needs `order.void` or a manager's approval, and an answer to "was it made?".
   const sent = asked.some((line) => items.find((item) => item.id === line.itemId)?.kitchen_printed_at);
-  const lines = requireMadeAnswers(items, asked, input.wasted);
+  const lines = resolveMadeAnswers(items, asked, input.wasted);
 
   const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
   await repriceOrder(ctx.db, order.id);
@@ -960,7 +954,7 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
     : [];
   // As with a void: an order the kitchen never got can be dropped like a cart.
   const sent = open.some((item) => item.kitchen_printed_at);
-  const lines = requireMadeAnswers(items, asked, input.wasted);
+  const lines = resolveMadeAnswers(items, asked, input.wasted);
   const { lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
   await ctx.db
     .updateTable("orders")

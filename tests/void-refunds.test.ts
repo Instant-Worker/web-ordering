@@ -58,9 +58,9 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
   let rina = "";
   let budi = "";
 
-  const call = async (method: string, route: string, opts: { body?: unknown; session?: string; now?: Date } = {}): Promise<Reply> => {
+  const call = async (method: string, route: string, opts: { body?: unknown; session?: string; now?: Date; key?: string } = {}): Promise<Reply> => {
     const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken, authorization: `Bearer ${opts.session ?? budi}` };
-    if (method !== "GET") headers["idempotency-key"] = randomUUID();
+    if (method !== "GET") headers["idempotency-key"] = opts.key ?? randomUUID();
     const request = new Request(`http://counter.test/api/counter/v1/${route}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
     const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), { now: opts.now ?? NOON });
     return { status: response.status, body: await response.json() };
@@ -334,7 +334,10 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       .values({ integration_id: integration.id, entity_type: "order", entity_id: order.id, action: "push_order", status: "succeeded", external_ref: "ESB-1" })
       .execute();
     const approval = data(await approve({ action: "void", orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }] }));
-    data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const voidOnce = { session: rina, key: randomUUID(), body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } };
+    data(await call("POST", `orders/${order.id}/void`, voidOnce));
+    // A retried command replays its stored answer and writes no second row (review of #222).
+    data(await call("POST", `orders/${order.id}/void`, voidOnce));
     const rows = await db.selectFrom("pos_followups").select(["kind", "detail", "store_id", "done_at"]).where("order_id", "=", order.id).execute();
     expect(rows).toEqual([{ kind: "void", detail: "Void 1× Croissant. Alasan: Tamu batal", store_id: STORE, done_at: null }]);
 
