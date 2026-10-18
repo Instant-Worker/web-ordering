@@ -178,6 +178,7 @@ export const STUDIO_ACTIONS = [
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
+  "staff_pin_set", "staff_pin_cleared",
   "role_created", "role_updated", "role_deleted",
   // reports
   "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
