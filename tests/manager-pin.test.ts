@@ -225,6 +225,10 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     const row = await db.selectFrom("manager_approvals").select("payload").where("id", "=", approval.approvalId).executeTakeFirstOrThrow();
     // 10.000 of a 38.000 subtotal.
     expect(row.payload).toMatchObject({ match: { amount: 10_000 }, amount: 10_000, percentOfSubtotal: 26.3, subtotal: 38_000 });
+
+    // The cashier typed the wrong amount: they take the approved discount off again without a PIN.
+    expect((await call("DELETE", `orders/${order.id}/discounts/${discountId}`)).status).toBe(200);
+    expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeUndefined();
   });
 
   it("locks a PIN after five wrong tries for 15 minutes, and opens again after", async () => {
@@ -274,6 +278,14 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(own.results[0].status).toBe("applied");
     const history = await db.selectFrom("order_status_history").select(["to_status", "actor_id"]).where("order_id", "=", order.id).where("to_status", "=", "cancelled").executeTakeFirstOrThrow();
     expect(history.actor_id).toBe(member.budi);
+  });
+
+  it("does not count approvals that succeed towards the device's limit", async () => {
+    // A lunch rush: 25 right PINs on one till inside 15 minutes, more than the limit of failed tries.
+    const order = await newOrder(true);
+    const statuses: number[] = [];
+    for (let i = 0; i < 25; i++) statuses.push((await approve({ action: "cancel", orderId: order.id }, later(300 + i / 2))).status);
+    expect(statuses).toEqual(Array(25).fill(200));
   });
 
   it("says no manager has a PIN when the owner has cleared the last one", async () => {

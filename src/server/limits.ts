@@ -90,8 +90,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "table_service_read_table") return { limit: 360, windowMs: 10 * 60 * 1000 };
   // Reads from one address across all its tables: a flood stop, sized for a full cafe on one Wi-Fi.
   if (kind === "table_service_read_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
-  // Manager PINs tried on one Counter device, across managers (#158). Each PIN also locks after 5
-  // wrong tries; this stops one device walking through every manager's PIN in turn.
+  // Failed manager PIN tries on one Counter device, across managers (#158). Each PIN also locks after
+  // 5 wrong tries; this stops one device walking through every manager's PIN in turn. Approvals that
+  // succeed are not counted.
   if (kind === "manager_pin_device") return { limit: 20, windowMs: 15 * 60 * 1000 };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
