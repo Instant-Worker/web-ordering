@@ -599,6 +599,13 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   font-weight: 650;
 }
 
+/* A saved value above the field's maximum (#216): shown before the owner saves anything else. */
+.studio-setting .studio-setting-warning {
+  margin-top: 6px;
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
 .studio-setting small {
   display: block;
   margin-top: 2px;

@@ -10,14 +10,17 @@ export function QuantityControl({
   compact = false,
   allowRemove = true,
   max,
+  limit,
 }: {
   quantity: number;
   onDecrease: () => void;
   onIncrease: () => void;
   compact?: boolean;
   allowRemove?: boolean;
-  /** The store's maximum per dish (#216): "+" stops there. */
+  /** The most this control may reach: what the store's maximum per dish leaves for this line (#216). */
   max?: number;
+  /** The store's maximum per dish itself, for the "Maksimal N per pesanan" message. */
+  limit?: number;
 }) {
   const { copy } = useOrder();
   const canRemove = quantity === 1 && allowRemove;
@@ -35,7 +38,7 @@ export function QuantityControl({
         <DecreaseIcon size={compact ? 17 : 19} aria-hidden="true" />
       </button>
       <span aria-label={copy.quantity(quantity)}>{quantity}</span>
-      <button type="button" onClick={onIncrease} disabled={atMax} aria-label={copy.increase} title={atMax ? copy.qtyLimit(max) : undefined}>
+      <button type="button" onClick={onIncrease} disabled={atMax} aria-label={copy.increase} title={atMax ? copy.qtyLimit(limit ?? max) : undefined}>
         <Plus size={compact ? 17 : 20} aria-hidden="true" />
       </button>
     </div>

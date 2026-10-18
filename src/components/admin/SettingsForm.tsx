@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 import {
+  overMaxHint,
   SETTING_FIELDS,
   SETTING_GROUPS,
   type SettingField,
@@ -78,22 +79,33 @@ function Control({ field, value, disabled }: { field: SettingField; value: Setti
     );
   }
   if (kind.type === "int") {
+    // A value saved before the field's maximum was lowered: say so here, not only when the page is saved.
+    const hint = overMaxHint(field, value);
     return (
-      <span className="studio-input-unit">
-        <input
-          id={id}
-          name={field.key}
-          type="number"
-          inputMode="numeric"
-          min={kind.min}
-          max={kind.max}
-          step={1}
-          defaultValue={value === null ? "" : String(value)}
-          placeholder={kind.optional ? "Tidak dibatasi" : undefined}
-          disabled={disabled}
-        />
-        {kind.unit && <span aria-hidden="true">{kind.unit}</span>}
-      </span>
+      <>
+        <span className="studio-input-unit">
+          <input
+            id={id}
+            name={field.key}
+            type="number"
+            inputMode="numeric"
+            min={kind.min}
+            max={kind.max}
+            step={1}
+            defaultValue={value === null ? "" : String(value)}
+            placeholder={kind.optional ? "Tidak dibatasi" : undefined}
+            disabled={disabled}
+            aria-invalid={hint ? true : undefined}
+            aria-describedby={hint ? `${id}-hint` : undefined}
+          />
+          {kind.unit && <span aria-hidden="true">{kind.unit}</span>}
+        </span>
+        {hint && (
+          <small className="studio-setting-warning" id={`${id}-hint`}>
+            {hint}
+          </small>
+        )}
+      </>
     );
   }
   if (kind.type === "time") {
