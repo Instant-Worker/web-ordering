@@ -1800,6 +1800,19 @@ button.service-chip:active .service-chip__swap {
   font-size: 0.8rem;
 }
 
+/* "Maksimal N per pesanan" (#216): the store's maximum per dish is reached, so "+" is off. */
+.qty-limit-note {
+  margin: 8px 0 0;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.item-sheet__footer .qty-limit-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .cart-line__actions {
   margin-top: 16px;
   display: flex;

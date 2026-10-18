@@ -1,3 +1,4 @@
+import { LeaveSaveNotice } from "@/components/admin/LeaveSaveNotice";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { requireUser } from "@/server/auth/session";
 import { logout } from "../actions";
@@ -29,7 +30,11 @@ export default async function AdminAppLayout({ children }: Readonly<{ children: 
           </form>
         </div>
       </header>
-      <main className="admin-main">{children}</main>
+      <main className="admin-main">
+        {/* Here rather than in a merchant's layout, so a notice survives going to the platform console (#257). */}
+        <LeaveSaveNotice />
+        {children}
+      </main>
     </div>
   );
 }

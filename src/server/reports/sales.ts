@@ -19,6 +19,13 @@ import { ordersWhere, type ReportScope } from "./scope";
 export const NOT_COUNTED = ["pending_payment", "expired", "cancelled"] as const;
 /** The condition on `orders o` for an order that counts as a sale; the performance card uses it too. */
 export const COUNTED = sql<boolean>`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
+/** Statuses of an order that never reached the till: waiting for, or past, an online payment. */
+export const NOT_AT_TILL = NOT_COUNTED.filter((status) => status !== "cancelled");
+/**
+ * The condition on `orders o` for an order the till handled, cancelled ones included: what was voided
+ * or cancelled at the counter still happened (the daily summary's voids).
+ */
+export const REACHED_TILL = sql<boolean>`o.status NOT IN (${sql.join(NOT_AT_TILL.map((status) => sql.lit(status)))})`;
 
 export interface SalesReport {
   summary: {
@@ -37,7 +44,11 @@ export interface SalesReport {
   daily: { date: string; orders: number; net: number }[];
   /** Hour of day at the store, 0-23, every hour present. */
   hours: { hour: number; orders: number; net: number }[];
-  stores: { storeId: string; name: string; orders: number; gross: number; net: number }[];
+  /**
+   * Every store with a counted order, highest net sales first. Each row adds up as the summary does,
+   * `gross - discounts + charges + rounding = net`; `averageOrder` is integer rupiah, rounded.
+   */
+  stores: { storeId: string; name: string; orders: number; gross: number; discounts: number; charges: number; rounding: number; net: number; averageOrder: number }[];
   channels: { channel: string; orders: number; net: number }[];
   payments: { method: string; name: string; count: number; amount: number; refunded: number }[];
   dishes: { dishId: string; name: string; qty: number; amount: number }[];
@@ -67,8 +78,9 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
        WHERE ${where} AND ${COUNTED}
        GROUP BY 1`.execute(db),
-    sql<{ store_id: string; name: string; orders: number; gross: string; net: string }>`
-      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.grand_total) AS net
+    sql<{ store_id: string; name: string; orders: number; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
+      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.discount_total) AS discounts,
+             sum(o.charge_total) AS charges, sum(o.rounding_amount) AS rounding, sum(o.grand_total) AS net
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
        WHERE ${where} AND ${COUNTED}
        GROUP BY s.id, s.name
@@ -145,7 +157,17 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
     },
     daily: days,
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, orders: byHour.get(hour)?.orders ?? 0, net: n(byHour.get(hour)?.net) })),
-    stores: stores.rows.map((r) => ({ storeId: r.store_id, name: r.name, orders: r.orders, gross: n(r.gross), net: n(r.net) })),
+    stores: stores.rows.map((r) => ({
+      storeId: r.store_id,
+      name: r.name,
+      orders: r.orders,
+      gross: n(r.gross),
+      discounts: n(r.discounts),
+      charges: n(r.charges),
+      rounding: n(r.rounding),
+      net: n(r.net),
+      averageOrder: r.orders ? Math.round(n(r.net) / r.orders) : 0,
+    })),
     channels: channels.rows.map((r) => ({ channel: r.channel, orders: r.orders, net: n(r.net) })),
     payments: payments.rows.map((r) => ({ method: r.method, name: r.name, count: r.count, amount: n(r.amount), refunded: n(r.refunded) })),
     dishes: dishes.rows.map((r) => ({ dishId: r.dish_id, name: r.name, qty: n(r.qty), amount: n(r.amount) })),

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { MenuError, createDish, type Actor } from "@/server/menu/service";
-import { getDishStorePrices, saveDishStorePrices } from "@/server/menu/store-prices";
+import { getDishStorePrices, listStoreItemAvailability, saveDishStorePrices, setDishSoldOut } from "@/server/menu/store-prices";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
 
 // Saving availability can queue a Counter print job; that module is marked server-only.
@@ -223,5 +223,52 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
     await db.updateTable("merchant_settings").set({ print_sold_out: false }).where("merchant_id", "=", actor.merchantId).execute();
     await saveDishStorePrices(db, actor, dishId, both(true), all);
     expect(await jobs(tebet)).toHaveLength(2);
+  });
+  it("marks an item sold out on every enabled channel of one store from Stok, keeping its prices (#188)", async () => {
+    const tea = await createDish(
+      db,
+      actor,
+      { name: "Teh", description: null, kind: "item", basePrice: 15000, sku: null, plu: null, isActive: true },
+      [],
+    );
+    await saveDishStorePrices(db, actor, tea, [{ storeId: tebet, channel: "dine_in", price: 16000, isAvailable: true }], all);
+    const teaAt = async () => (await listStoreItemAvailability(db, actor, tebet)).find((row) => row.dishId === tea);
+    expect(await teaAt()).toEqual({ dishId: tea, name: "Teh", soldOut: false, mixed: false });
+
+    await setDishSoldOut(db, actor, tebet, tea, true, { canChangeAvailability: true });
+    const atTebet = async (dish: string) => (await getDishStorePrices(db, actor.merchantId, dish, null)).filter((r) => r.storeId === tebet);
+    expect((await atTebet(tea)).map((r) => [r.channel, r.price, r.isAvailable])).toEqual([
+      ["dine_in", 16000, false],
+      ["takeaway", null, false],
+    ]);
+    expect(await teaAt()).toMatchObject({ soldOut: true, mixed: false });
+    // Kemang, another store of the same merchant, is left as it was.
+    const elsewhere = (await getDishStorePrices(db, actor.merchantId, tea, null)).filter((r) => r.storeId !== tebet);
+    expect(elsewhere.length).toBeGreaterThan(0);
+    expect(elsewhere.every((r) => r.isAvailable)).toBe(true);
+
+    await saveDishStorePrices(db, actor, tea, [{ storeId: tebet, channel: "takeaway", price: null, isAvailable: true }], all);
+    expect(await teaAt()).toMatchObject({ soldOut: false, mixed: true });
+
+    await setDishSoldOut(db, actor, tebet, tea, false, { canChangeAvailability: true });
+    expect((await atTebet(tea)).map((r) => [r.channel, r.price, r.isAvailable])).toEqual([
+      ["dine_in", 16000, true],
+      ["takeaway", null, true],
+    ]);
+  });
+
+  it("refuses Stok's sold-out switch without permission, for another merchant's store or item", async () => {
+    const juice = await createDish(
+      db,
+      actor,
+      { name: "Jus", description: null, kind: "item", basePrice: 18000, sku: null, plu: null, isActive: true },
+      [],
+    );
+    await expect(setDishSoldOut(db, actor, tebet, juice, true, { canChangeAvailability: false })).rejects.toThrow(/ketersediaan/);
+    expect((await getDishStorePrices(db, actor.merchantId, juice, null)).every((r) => r.isAvailable)).toBe(true);
+    await expect(setDishSoldOut(db, actor, otherStore, dishId, true, { canChangeAvailability: true })).rejects.toThrow(MenuError);
+    await expect(setDishSoldOut(db, other, tebet, dishId, true, { canChangeAvailability: true })).rejects.toThrow(MenuError);
+    expect(await listStoreItemAvailability(db, other, tebet)).toEqual([]);
+    expect((await listStoreItemAvailability(db, actor, otherStore)).length).toBe(0);
   });
 });

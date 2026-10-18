@@ -249,6 +249,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       canSwitchStore: false,
       // Both switches start off for every store (migration 0028).
       tableService: { callWaiter: false, requestBill: false, openBill: false },
+      // "Jumlah maksimal per dish" rides with the entry so the page can cap its steppers (#216).
+      maxQtyPerItem: 20,
     });
     expect(page?.needsStoreChoice).toBe(false);
     expect(page?.tenant).toMatchObject({
@@ -404,7 +406,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
   it("falls back to the plain menu for a switched-off, unknown or other merchant's table", async () => {
     for (const qrToken of ["table-8-off", "nope", "other-merchant"]) {
       const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken });
-      expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: null, canSwitchStore: true });
+      expect(page?.entry).toEqual({ storeId, storeCode: "A1", table: null, canSwitchStore: true, maxQtyPerItem: 20 });
       // The first store needs a table QR for dine in, so the plain link offers takeaway only.
       expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
     }
@@ -416,7 +418,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
 
     const picked = await loadOrderPage(db, "kopi-senja", { kind: "chosen", storeCode: "B2" });
     expect(picked?.needsStoreChoice).toBe(false);
-    expect(picked?.entry).toEqual({ storeId: otherStoreId, storeCode: "B2", table: null, canSwitchStore: true });
+    expect(picked?.entry).toEqual({ storeId: otherStoreId, storeCode: "B2", table: null, canSwitchStore: true, maxQtyPerItem: 20 });
     expect(picked?.tenant.locationName).toBe("Senja Kemang");
     // Kemang takes dine-in orders at the counter and has takeaway off, as on the plain link.
     expect(picked?.tenant.serviceModes).toEqual(["DINE_IN"]);

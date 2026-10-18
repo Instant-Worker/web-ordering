@@ -90,3 +90,63 @@ describe("food cost as a share of the price", () => {
     expect(foodCostShare(0, 30_000)).toBe(0);
   });
 });
+
+describe("delivery price preview (#256)", () => {
+  it("quotes the new price for the quantity typed, next to the price in use for that quantity", async () => {
+    const { deliveryPriceText } = await import("@/lib/costing/badge");
+    // In use: Rp75.000 per 5.000 g (Rp15 per g). Typed: Rp50.000 for 1.000 g. The old text said
+    // "Harga baru Rp250.000 per 5.000 g", a number nobody typed.
+    const text = deliveryPriceText({ packCost: 75_000, packQtyMilli: 5_000_000 }, { packCost: 50_000, packQtyMilli: 1_000_000 }, "g");
+    expect(text).toMatch(/^Harga baru Rp\s?50\.000 per 1\.000 g \(sekarang Rp\s?15\.000 per 1\.000 g\)\.$/);
+    expect(text).not.toContain("250.000");
+    expect(text).not.toContain("5.000 g");
+    // Same pack size: both sides read per that size.
+    expect(deliveryPriceText({ packCost: 250_000, packQtyMilli: 1_000_000 }, { packCost: 240_000, packQtyMilli: 1_000_000 }, "g")).toMatch(
+      /^Harga baru Rp\s?240\.000 per 1\.000 g \(sekarang Rp\s?250\.000 per 1\.000 g\)\.$/,
+    );
+  });
+});
+
+describe("items without a recipe (#254)", () => {
+  it("counts menu items with no cost, once each, and leaves customization choices out", async () => {
+    const { itemsWithoutRecipe } = await import("@/lib/costing/badge");
+    const dishes = [
+      { id: "latte", kind: "item" },
+      { id: "teh", kind: "item" },
+      { id: "nasi", kind: "item" },
+      { id: "less-ice", kind: "modifier" },
+    ];
+    expect(itemsWithoutRecipe(dishes, new Map([["latte", {}]]))).toBe(2);
+    expect(itemsWithoutRecipe(dishes, new Set(["latte", "teh", "nasi"]))).toBe(0);
+  });
+});
+
+describe("channel words in food-cost sentences (review of #265)", () => {
+  it("names every order-list channel from its label, lower-cased for own channels", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { channelWord, priceBasisText } = await import("@/lib/costing/badge");
+    const { CHANNEL_LABELS } = await import("@/lib/reports/labels");
+    // Every channel the database knows has a label, so none falls through to its raw code.
+    const seeded = [...readFileSync("db/migrations/0002_reference_data.sql", "utf8").matchAll(/\('([a-z_]+)', '(?:own|aggregator)'\)/g)].map((m) => m[1]);
+    expect(seeded.length).toBeGreaterThan(0);
+    for (const code of seeded) {
+      expect(CHANNEL_LABELS[code], code).toBeDefined();
+      expect(channelWord(code).toLowerCase()).toBe(CHANNEL_LABELS[code].toLowerCase());
+    }
+    expect(channelWord("takeaway")).toBe("bawa pulang");
+    expect(channelWord("dine_in")).toBe("makan di tempat");
+    expect(channelWord("gofood")).toBe("GoFood");
+    expect(priceBasisText({ price: 30_000, channel: null })).toMatch(/^harga Rp\s?30\.000$/);
+  });
+});
+
+describe("food-cost note above the menu list (review of #265)", () => {
+  it("says the branch's own price, or the base price where the branch sets none", async () => {
+    const { foodCostBasisNote } = await import("@/lib/costing/badge");
+    expect(foodCostBasisNote("Tebet", 0)).toBe(
+      "Food cost dihitung dengan harga beli cabang Tebet dan harga jual cabang ini, atau harga dasar menu bila cabang belum punya harga sendiri.",
+    );
+    expect(foodCostBasisNote("Tebet", 3)).toMatch(/sendiri\. 3 item menu belum punya resep\.$/);
+    expect(foodCostBasisNote(null, 0)).toBe("Food cost dihitung dengan harga beli merchant dan harga dasar menu.");
+  });
+});

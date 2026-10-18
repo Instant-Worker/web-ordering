@@ -10,10 +10,12 @@ import {
   SETTING_FIELDS,
   crossCheck,
   mergeSettings,
+  overMaxHint,
   parseSetting,
   type SettingValues,
 } from "@/server/settings/fields";
 import { hoursProblem, localClock, openState } from "@/server/stores/hours";
+import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 vi.mock("server-only", () => ({}));
 
@@ -39,6 +41,9 @@ describe("setting fields", () => {
     expect(parseSetting(field("accept_mode"), "later").ok).toBe(false);
     expect(parseSetting(field("business_day_cutoff"), "04:00:00")).toEqual({ ok: true, value: "04:00" });
     expect(parseSetting(field("business_day_cutoff"), "24:00").ok).toBe(false);
+    // "Jumlah maksimal per dish" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
+    expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY))).toEqual({ ok: true, value: GUEST_MAX_QTY });
+    expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY + 1)).ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
     expect(parseSetting(field("queue_prefix"), "ABCDE").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), "A-").ok).toBe(false);
@@ -107,6 +112,43 @@ describe("setting fields", () => {
     print_table_checker: false,
     print_sold_out: false,
   };
+
+  it("explains a saved maximum per dish above 50 on the page, and when another setting is saved (#249 review)", async () => {
+    const stale: SettingValues = { ...base, max_qty_per_item: 100 };
+    const hint = "Sekarang 100, maksimal 50. Turunkan dulu.";
+    expect(overMaxHint(field("max_qty_per_item"), 100)).toBe(hint);
+    expect(overMaxHint(field("max_qty_per_item"), 50)).toBeNull();
+
+    // The page shows the number it holds and why it must come down, tied to the field for screen readers.
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { SettingsForm } = await import("@/components/admin/SettingsForm");
+    const html = renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: stale }));
+    expect(html).toContain(hint);
+    expect(html).toMatch(/id="setting-max_qty_per_item"[^>]*aria-describedby="setting-max_qty_per_item-hint"|aria-describedby="setting-max_qty_per_item-hint"[^>]*id="setting-max_qty_per_item"/);
+    expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base }))).not.toContain("Turunkan dulu");
+
+    // The form also sends the number it was shown with, so the save it blocks can name it (#267).
+    expect(html).toContain('name="saved:max_qty_per_item" value="100"');
+
+    // Saving the page sends every field, as the form does. Changing another setting with the old value
+    // still on the page is refused with the same sentence, never a bare range error; at 50 it goes through.
+    const send = (values: SettingValues, saved: Partial<Record<string, string>> = { max_qty_per_item: "100" }) =>
+      SETTING_FIELDS.map((f) => parseSetting(f, values[f.key] === null ? "" : String(values[f.key]), saved[f.key])).find((r) => !r.ok);
+    expect(send({ ...stale, payment_timeout_min: 20 })).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: ${hint}` });
+    expect(send({ ...stale, payment_timeout_min: 20, max_qty_per_item: 50 })).toBeUndefined();
+  });
+
+  it("gives a number the owner just typed the plain range, not \"Sekarang\" (#267)", () => {
+    const range = { ok: false, error: `${field("max_qty_per_item").label}: antara 1 dan 50.` };
+    // Typed over a saved 20, or with nothing saved to compare: the plain range.
+    expect(parseSetting(field("max_qty_per_item"), "100", "20")).toEqual(range);
+    expect(parseSetting(field("max_qty_per_item"), "100")).toEqual(range);
+    expect(parseSetting(field("payment_timeout_min"), "121").ok).toBe(false);
+    expect(parseSetting(field("payment_timeout_min"), "121")).not.toEqual(expect.objectContaining({ error: expect.stringContaining("Sekarang") }));
+    // The saved number left as it was names itself.
+    expect(parseSetting(field("max_qty_per_item"), "100", "100")).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: Sekarang 100, maksimal 50. Turunkan dulu.` });
+  });
 
   it("checks combinations across settings", () => {
     expect(crossCheck(base)).toBeNull();
