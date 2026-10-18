@@ -202,6 +202,42 @@ describe.skipIf(!testDatabaseUrl)("copying one store to many, with undo, against
     await expect(duplicate.undoStoreCopy(db, limited, all, rspiCopy.id, now)).rejects.toThrow(StoreCopyError);
   });
 
+  it("undoes a copy made before the store's midnight after it, closures of that day included (review 5565223719 of #211)", async () => {
+    const input = (code: string, name: string) => config.parseStoreInput({ code, name, address: "", phone: "", timezone: "Asia/Jakarta", isActive: true });
+    const source = await config.createStore(db, owner, input("MLM1", "Malam Sumber"));
+    const target = await config.createStore(db, owner, input("MLM2", "Malam Tujuan"));
+    const copyAt = new Date("2026-10-17T16:50:00Z"); // 23:50 WIB, 17 Oct
+    const undoAt = new Date("2026-10-17T17:10:00Z"); // 00:10 WIB, 18 Oct
+    await config.addStoreClosure(db, owner, source, "2026-10-17", "Acara", null, "2026-10-17");
+    const request = { sourceStoreId: source, targetStoreIds: [target], groups: parseCopyGroups(["hours"]), keepTargetPrices: true };
+    const previews = await duplicate.previewStoreCopies(db, owner, all, request, copyAt);
+    const fingerprints = Object.fromEntries(previews.flatMap((p) => (p.preview ? [[p.targetStoreId, p.preview.fingerprint]] : [])));
+    const [result] = await duplicate.copyStoreToTargets(db, owner, all, { ...request, batchId: randomUUID(), fingerprints }, copyAt);
+    expect(result).toMatchObject({ status: "copied", changed: ["hours"] });
+    expect((await rowsOf(target)).closures.map((c) => c.reason)).toEqual(["Acara"]);
+
+    // Past midnight the store's day is the 18th; the undo still compares and restores the 17th's rows.
+    await duplicate.undoStoreCopy(db, owner, all, result.copyId!, undoAt);
+    expect((await rowsOf(target)).closures).toEqual([]);
+  });
+
+  it("marks one copy as latest when two share a start time, the one undo accepts (review 5565223719 of #211)", async () => {
+    // Two copies that each change RSPI: its hours are cleared before each.
+    await db.deleteFrom("store_hours").where("store_id", "=", rspi).execute();
+    const first = await push(owner, [rspi], false);
+    await db.deleteFrom("store_hours").where("store_id", "=", rspi).execute();
+    const second = await push(owner, [rspi], false);
+    const ids = [first.results[0].copyId!, second.results[0].copyId!];
+    expect(ids.every(Boolean)).toBe(true);
+    // Two copies in one transaction tick have the same now(); later than every earlier copy of RSPI.
+    await db.updateTable("store_copies").set({ created_at: new Date("2099-01-01T00:00:00Z") }).where("id", "in", ids).execute();
+    const latest = (await duplicate.listCopyHistory(db, owner)).filter((h) => ids.includes(h.id) && h.latest);
+    expect(latest).toHaveLength(1);
+    const other = ids.find((id) => id !== latest[0].id)!;
+    await expect(duplicate.undoStoreCopy(db, owner, all, other, now)).rejects.toThrow(/Hanya penyalinan terakhir/);
+    await expect(duplicate.undoStoreCopy(db, owner, all, latest[0].id, now)).resolves.toBeTruthy();
+  });
+
   it("refuses a missing batch, no target, or too many targets", async () => {
     const request = { sourceStoreId: tebet, targetStoreIds: [bintaro], groups, keepTargetPrices: true };
     await expect(duplicate.copyStoreToTargets(db, owner, all, { ...request, batchId: "x", fingerprints: {} }, now)).rejects.toThrow(StoreCopyError);

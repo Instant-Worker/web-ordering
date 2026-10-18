@@ -96,7 +96,10 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
 export const NEVER_COPIED =
   "Meja, QR, kasir, printer, stok, dan akun pembayaran tidak ikut disalin. Begitu juga nama, kode, alamat, koneksi POS, nomor antrian, tanggal tutup yang sudah lewat, dan jeda pesanan.";
 
-/** The persona tests (r1, Sari) asked whether the menu itself had been copied. */
+/**
+ * The persona tests (r1, Sari) asked whether the menu itself had been copied. Not shown yet: the Salin
+ * page of PR 4 (#214) renders it (plan 2026-10-17-160-cabang).
+ */
 export const MENU_SHARED = "Menu (item, kategori, pilihan tamu) sudah dipakai bersama semua cabang, jadi tidak perlu disalin.";
 
 const PERMISSION_NAMES: Record<string, string> = {
@@ -1156,7 +1159,12 @@ export async function copyStoreConfig(
     const changed = await applyPlanned(trx, ctx, planned);
     if (!request.batchId || !changed.length) return { changed, copyId: null, repeated: false };
     // The snapshot "Batalkan penyalinan" puts back, and the hash it checks first (ADR-059).
-    const snapshot = Object.fromEntries(planned.filter((p) => changed.includes(p.group)).map((p) => [p.group, p.before]));
+    // `copiedOn` is the target's business date at the copy: the hours group reads and restores closures from
+    // that day, so an undo after the store's midnight compares and restores the same rows (review of #211).
+    const snapshot = {
+      ...Object.fromEntries(planned.filter((p) => changed.includes(p.group)).map((p) => [p.group, p.before])),
+      [COPIED_ON]: ctx.today,
+    };
     const row = await trx
       .insertInto("store_copies")
       .values({
@@ -1178,6 +1186,9 @@ export async function copyStoreConfig(
     return { changed, copyId: row.id, repeated: false };
   });
 }
+
+/** The key in `store_copies.snapshot` that holds the target's business date at the copy (not a group). */
+const COPIED_ON = "copiedOn";
 
 /** The target's rows in the given groups, as the copy writes them, hashed: equal means nobody changed them. */
 async function targetHash(db: Db, ctx: Context, groups: readonly CopyGroup[]): Promise<string> {
@@ -1205,7 +1216,11 @@ export async function undoStoreCopy(db: Kysely<DB>, actor: Actor, can: Can, copy
     if (!copy) throw new StoreCopyError("Penyalinan tidak ditemukan.");
     const groups = parseCopyGroups(copy.groups);
     // Checks access to both stores and the permission of every group, and locks both rows.
-    const ctx = await prepare(trx, actor, can, { sourceStoreId: copy.source_store_id, targetStoreId: copy.target_store_id, groups }, now, true);
+    const prepared = await prepare(trx, actor, can, { sourceStoreId: copy.source_store_id, targetStoreId: copy.target_store_id, groups }, now, true);
+    const snapshot = copy.snapshot as Record<string, unknown>;
+    // The copy's own day, not the undo's: the hash and the closure restore both read from it.
+    const copiedOn = snapshot[COPIED_ON];
+    const ctx: Context = typeof copiedOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(copiedOn) ? { ...prepared, today: copiedOn } : prepared;
     const current = await trx
       .selectFrom("store_copies")
       .select(["id", "undone_at"])
@@ -1226,7 +1241,6 @@ export async function undoStoreCopy(db: Kysely<DB>, actor: Actor, can: Can, copy
     if ((await targetHash(trx, ctx, groups)) !== copy.after_hash) {
       throw new StoreCopyError(`${ctx.target.name} sudah diubah setelah disalin, jadi penyalinan ini tidak bisa dibatalkan. Ubah langsung di halaman cabang.`);
     }
-    const snapshot = copy.snapshot as Record<string, unknown>;
     for (const group of groups) {
       const ops = opsOf(group);
       try {
@@ -1434,7 +1448,13 @@ export async function listCopyHistory(db: Kysely<DB>, actor: Actor, limit = 30):
               .select("newer.id")
               .whereRef("newer.target_store_id", "=", "c.target_store_id")
               .where("newer.undone_at", "is", null)
-              .whereRef("newer.created_at", ">", "c.created_at"),
+              // The same order as undoStoreCopy's "latest" (created_at, then id), so a tie offers one undo.
+              .where((eb) =>
+                eb.or([
+                  eb("newer.created_at", ">", eb.ref("c.created_at")),
+                  eb.and([eb("newer.created_at", "=", eb.ref("c.created_at")), eb("newer.id", ">", eb.ref("c.id"))]),
+                ]),
+              ),
           ),
         )
         .as("latest"),
