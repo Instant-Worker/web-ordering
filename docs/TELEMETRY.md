@@ -163,7 +163,7 @@ Studio form actions, each sent as `studio.<action>`:
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.

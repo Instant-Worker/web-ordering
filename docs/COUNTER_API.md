@@ -104,7 +104,7 @@ A cashier without `order.void`, `order.cancel` or `order.discount` gets `403` wi
 
 ### Void events
 
-Each void is one event: a whole line, or part of it ("1 dari 3"), which splits the voided quantity off as its own voided item with its customizations. After the kitchen ticket the body must say `wasted`: `true` ("Sudah dibuat / bahan terbuang") keeps stock and ingredients out and records them as waste; `false` gives them back. Before the ticket everything comes back. Without `wasted` the answer is `400` with `details.reason` `reason_required`.
+Each void is one event: a whole line, or part of it ("1 dari 3"), which splits the voided quantity off as its own voided item with its customizations. After the kitchen ticket the body must say `wasted`: `true` ("Sudah dibuat / bahan terbuang") keeps stock and ingredients out and records them as waste; `false` gives them back. Before the ticket everything comes back. Without `wasted` the answer is `400` with `details.reason` `reason_required`. Each order item says `sentToKitchen`, so the app knows when to ask.
 
 ### Void and cancel after payment
 

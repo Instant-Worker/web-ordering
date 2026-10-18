@@ -971,6 +971,7 @@ export interface OrderItemView {
   lineTotal: number;
   note: string | null;
   kitchenStatus: string | null;
+  sentToKitchen: boolean;
   voided: boolean;
   voidReason: string | null;
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
@@ -1062,6 +1063,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
       lineTotal: Number(row.line_total),
       note: row.note,
       kitchenStatus: row.kitchen_status,
+      sentToKitchen: row.kitchen_printed_at !== null,
       voided: row.voided_at !== null,
       voidReason: row.void_reason,
       openPrice,

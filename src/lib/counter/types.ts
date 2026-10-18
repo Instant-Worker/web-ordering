@@ -107,6 +107,8 @@ export interface ShiftSummary {
   salesTotal: number;
   cashIn: number;
   cashOut: number;
+  /** Cash given back from this drawer for a void or cancel after payment (#158). */
+  cashRefunds?: number;
   cashSales: number;
   payments: { method: string; name: string; count: number; amount: number }[];
 }
@@ -163,6 +165,18 @@ export interface OrderView {
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
   payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string }[];
+  /** Money given back (#158): cash at once ("succeeded"), EDC and QRIS waiting in Studio ("pending"). */
+  refunds?: RefundEntry[];
+  refundTotal?: number;
+}
+
+export interface RefundEntry {
+  id: string;
+  paymentId: string;
+  method: string;
+  amount: number;
+  status: "succeeded" | "pending";
+  reason: string;
 }
 
 export interface OrderItemView {
@@ -173,6 +187,8 @@ export interface OrderItemView {
   voided: boolean;
   voidReason?: string | null;
   kitchenStatus: string | null;
+  /** The kitchen ticket went out: a void or cancel must say whether the food was made (#158). */
+  sentToKitchen?: boolean;
   note: string | null;
   unitPrice: number;
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */

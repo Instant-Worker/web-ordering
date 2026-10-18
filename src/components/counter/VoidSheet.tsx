@@ -2,13 +2,18 @@
 
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useState } from "react";
-import type { OrderItemView } from "@/lib/counter/types";
+import type { OrderItemView, OrderView } from "@/lib/counter/types";
+import { useApproval } from "./ApprovalSheet";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { useBusy } from "./useBusy";
 import { lineAmount, rupiah } from "./format";
 
-/* Batalkan item (void) for one line of an unpaid order (#157, design vd-1): a reason from chips, or typed. */
+/*
+ * Batalkan item (void) for one line (#157, #158, design vd-1 and vd-2): how many of it ("1 dari 2"), a
+ * reason from chips or typed, whether the kitchen made it once the ticket went out, and on a paid order
+ * how the money goes back. The manager's PIN is asked when the server says so (ApprovalSheet).
+ */
 
 export const VOID_REASONS = ["Tamu berubah pikiran", "Salah input", "Terlalu lama", "Rasa / kualitas", "Bahan habis"] as const;
 export const CANCEL_REASONS = ["Tamu tidak jadi", "Salah input", "Menu habis", "Terlalu lama"] as const;
@@ -51,33 +56,104 @@ export function ReasonPicker({ reasons, label, onChange }: { reasons: readonly s
   );
 }
 
+/** Was the food made? Asked, with nothing preselected, once the kitchen ticket went out (#158). */
+export function WastedPicker({ value, onChange }: { value: boolean | null; onChange: (wasted: boolean) => void }) {
+  return (
+    <fieldset className="c-reasons">
+      <legend>Dapur sudah menerima tiketnya. Sudah dibuat?</legend>
+      <div className="c-methods" role="radiogroup" aria-label="Sudah dibuat?">
+        <button type="button" role="radio" aria-checked={value === true} className="c-option" onClick={() => onChange(true)}>
+          <span className="c-option-name">Sudah dibuat, bahan terbuang</span>
+          <span className="c-option-price">Dicatat sebagai terbuang, tidak kembali ke stok</span>
+        </button>
+        <button type="button" role="radio" aria-checked={value === false} className="c-option" onClick={() => onChange(false)}>
+          <span className="c-option-name">Belum dibuat</span>
+          <span className="c-option-price">Bahan dan stok kembali</span>
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+const METHOD_NAME: Record<string, string> = { qris: "QRIS", cash_at_counter: "Tunai" };
+
+/** Money already taken for the order and not given back, by method, newest first. */
+export function keptByMethod(order: Pick<OrderView, "payments" | "refunds">): { method: string; kept: number }[] {
+  const back = new Map<string, number>();
+  for (const r of order.refunds ?? []) back.set(r.paymentId, (back.get(r.paymentId) ?? 0) + r.amount);
+  return order.payments
+    .filter((p) => p.status === "paid")
+    .map((p) => ({ method: p.method, kept: p.amount - (back.get(p.id) ?? 0) }))
+    .filter((p) => p.kept > 0)
+    .reverse();
+}
+
+/** "Kembalikan uang": how the money goes back, said before the PIN (design vd-2; QRIS and cards by hand in Studio). */
+export function RefundNote({ order, names }: { order: Pick<OrderView, "payments" | "refunds">; names: Record<string, string> }) {
+  const kept = keptByMethod(order);
+  if (kept.length === 0) return null;
+  const cash = kept.some((p) => p.method === "cash_at_counter");
+  const other = [...new Set(kept.filter((p) => p.method !== "cash_at_counter").map((p) => names[p.method] ?? METHOD_NAME[p.method] ?? p.method))];
+  return (
+    <div className="c-alert c-alert-decision" role="note">
+      <h3>Pesanan ini sudah dibayar: uangnya dikembalikan</h3>
+      <p>
+        Selisih total dikembalikan sesuai struk, pajak dan biaya ikut, mulai dari pembayaran terakhir.
+        {cash ? " Tunai dari laci kasir: langsung selesai, kas shift ini berkurang sebesar itu." : ""}
+        {other.length ? ` ${other.join(" dan ")}: diproses pemilik di Studio › Pembayaran › Refund menunggu.` : ""} Butuh PIN manajer.
+      </p>
+    </div>
+  );
+}
+
+/** What a void or cancel gave back, for the notice after it. */
+export function refundNotice(refunds: readonly { amount: number; status: string }[]): string {
+  const cash = refunds.filter((r) => r.status === "succeeded").reduce((sum, r) => sum + r.amount, 0);
+  const pending = refunds.filter((r) => r.status === "pending").reduce((sum, r) => sum + r.amount, 0);
+  return [cash ? ` Kembalikan ${rupiah(cash)} tunai ke tamu.` : "", pending ? ` ${rupiah(pending)} menunggu di Refund menunggu Studio.` : ""].join("");
+}
+
 export function VoidSheet({
-  orderId,
+  order,
   where,
   item,
   onClose,
   onDone,
 }: {
-  orderId: string;
+  order: OrderView;
   /** "Meja 3" or "Bawa pulang", for the sheet's subtitle. */
   where: string;
   item: OrderItemView;
   onClose: () => void;
   onDone: () => void;
 }) {
-  const { client, attempt, notify, syncPrints } = useCounter();
+  const { client, notify, syncPrints, snapshot } = useCounter();
   const [reason, setReason] = useState("");
+  const [qty, setQty] = useState(1);
+  const [wasted, setWasted] = useState<boolean | null>(null);
   const { busy, guard } = useBusy();
-  const amount = lineAmount(item);
+  const approval = useApproval();
+  const amount = Math.round((lineAmount(item) * qty) / item.qty);
+  const sent = Boolean(item.sentToKitchen);
+  const paid = keptByMethod(order).length > 0;
+  const names = Object.fromEntries((snapshot?.paymentMethods ?? []).map((m) => [m.code, m.name]));
+  const ready = Boolean(reason) && (!sent || wasted !== null);
 
   async function submit() {
-    const done = await guard(() => attempt(() => client.send("POST", `orders/${orderId}/void`, { itemIds: [item.id], reason })));
+    const lines = [{ itemId: item.id, qty }];
+    const body = { lines, reason, ...(sent ? { wasted } : {}) };
+    const done = await guard(() =>
+      approval.run({ action: "void", orderId: order.id, reason, lines, summary: `Batalkan ${qty}× ${item.name} · ${where}` }, (approvalId) =>
+        client.send<{ refunds?: { amount: number; status: string }[] }>("POST", `orders/${order.id}/void`, { ...body, ...(approvalId ? { approvalId } : {}) }),
+      ),
+    );
     if (done === undefined) return;
-    notify("success", `${item.name} dibatalkan. Total turun ${rupiah(amount)}.`);
+    notify("success", `${qty}× ${item.name} dibatalkan.${refundNotice(done.refunds ?? [])}`);
     void syncPrints().catch(() => undefined);
     onDone();
   }
 
+  if (approval.sheet) return approval.sheet;
   return (
     <Sheet
       title="Batalkan item"
@@ -87,9 +163,9 @@ export function VoidSheet({
           <button type="button" className="c-btn c-btn-ghost" onClick={onClose}>
             Kembali
           </button>
-          <button type="button" className="c-btn c-btn-danger c-btn-xl" disabled={busy || !reason} onClick={() => void submit()}>
+          <button type="button" className="c-btn c-btn-danger c-btn-xl" disabled={busy || !ready} onClick={() => void submit()}>
             {busy ? <ServingSpinner /> : null}
-            Batalkan item
+            {paid ? "Batalkan dan kembalikan uang" : `Batalkan ${qty} item`}
           </button>
         </>
       }
@@ -100,10 +176,28 @@ export function VoidSheet({
           {item.qty}× {item.name}
         </strong>
         <span>
-          {item.qty > 1 ? `Membatalkan ${item.qty} porsi, ${rupiah(amount)}.` : `${rupiah(amount)}.`} Dapur menerima tiket batal kalau tiketnya sudah tercetak.
+          {rupiah(amount)}.{sent ? " Dapur menerima tiket batal." : ""}
         </span>
       </p>
+      {item.qty > 1 ? (
+        <div className="c-field">
+          <span id="void-qty">Jumlah dibatalkan</span>
+          <div className="c-stepper c-stepper-inline" role="group" aria-labelledby="void-qty">
+            <button type="button" onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Kurangi jumlah" disabled={qty <= 1}>
+              −
+            </button>
+            <output aria-live="polite">
+              {qty} dari {item.qty}
+            </output>
+            <button type="button" onClick={() => setQty(Math.min(item.qty, qty + 1))} aria-label="Tambah jumlah" disabled={qty >= item.qty}>
+              +
+            </button>
+          </div>
+        </div>
+      ) : null}
       <ReasonPicker reasons={VOID_REASONS} label="Alasan" onChange={setReason} />
+      {sent ? <WastedPicker value={wasted} onChange={setWasted} /> : null}
+      {paid ? <RefundNote order={order} names={names} /> : null}
     </Sheet>
   );
 }
