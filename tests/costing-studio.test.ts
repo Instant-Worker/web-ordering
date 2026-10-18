@@ -204,7 +204,12 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect((await dishSellingPrices(db, owner.merchantId, tebet, [latte])).get(latte)?.price).toBe(38_000);
     // On sale nowhere: the first enabled channel's price, rather than no price at all.
     await db.updateTable("store_dish_prices").set({ is_available: false }).where("store_id", "=", tebet).where("dish_id", "=", latte).execute();
-    expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)?.price).toBe(36_000);
+    // It names no channel, so the badge does not say it sells on dine in (review of #265).
+    const nowhere = (await dishSellingPrices(db, owner.merchantId, tebet)).get(latte);
+    expect(nowhere).toEqual({ price: 36_000, channel: null });
+    expect(foodCostBadge({ kind: "item", basePrice: 30_000, openPrice: null }, 8_100, nowhere, "Tebet").label).toMatch(
+      /^Food cost 22,5% dari harga Rp\s?36\.000 di cabang Tebet$/,
+    );
     await db.updateTable("store_dish_prices").set({ is_available: true }).where("store_id", "=", tebet).where("dish_id", "=", latte).execute();
     // A disabled channel is skipped.
     await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", tebet).where("channel", "=", "dine_in").execute();
