@@ -30,6 +30,7 @@ import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
+import { effectiveTiming } from "@/lib/stores/channel-rules";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
@@ -48,7 +49,8 @@ import { findTestPass, testOrderColumns } from "./test-orders";
  * An order paid at the counter (or on the table's open bill) goes to the kitchen at once (CLAUDE.md,
  * `pay_at_counter`). An order on a channel paid online first is saved as `pending_payment` and opens a
  * payment with the merchant's gateway (ADR-034); it reaches the kitchen only once the server has
- * verified that payment. Without a connected gateway such an order is refused, never sent unpaid.
+ * verified that payment. Without a connected gateway such a channel is paid at the counter for now
+ * (`effectiveTiming`, ADR-034): the order is saved as a pay-at-counter order, never as paid.
  */
 
 export type GuestOrderErrorCode =
@@ -668,12 +670,13 @@ async function prepareGuestOrder(
       { scheduledFor: scheduledFor?.toISOString(), reason: pickup.reason },
     );
   }
-  const timing: PaymentTiming = test ? "pay_at_counter" : channel.paymentTiming;
-  // Paid online first needs the merchant's own gateway account; without one nothing may reach the kitchen unpaid.
+  // Paid online first needs the merchant's own gateway account; without one the channel is paid at the
+  // counter for now (effectiveTiming), so the order is kept and nothing reaches the kitchen as paid. A test
+  // order is always taken at the counter and never paid (ADR-058).
+  const timing: PaymentTiming = test
+    ? "pay_at_counter"
+    : effectiveTiming(channel.paymentTiming, channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId)));
   const online = timing === "pay_per_order";
-  if (online && !(await getPublicGateway(db, merchantId))) {
-    throw new GuestOrderError("online_payment_unavailable", "Pembayaran online belum tersedia di toko ini.");
-  }
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;
 

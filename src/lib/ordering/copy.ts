@@ -116,8 +116,8 @@ const id = {
   testModeOn: "Mode uji. Pesanan dari sini ditandai UJI di kasir, tidak dibayar, dan tidak masuk laporan, stok, atau poin.",
   testModeEnded: "Mode uji sudah berakhir. Buka lagi dari Studio untuk mencoba, atau keluar dari mode uji.",
   leaveTestMode: "Keluar dari mode uji",
-  onlinePaymentOffTitle: "Belum bisa bayar online",
-  onlinePaymentOffBody: "Toko ini belum menyambungkan pembayaran online, jadi pesanan ini belum dikirim dan belum ada uang yang terpotong. Silakan pesan dan bayar langsung di kasir.",
+  checkoutOffTitle: "Pesan di kasir",
+  checkoutOffBody: "Halaman ini belum bisa mengirim pesanan. Silakan pesan dan bayar langsung di kasir.",
   demoPayment: "Demo pembayaran",
   closePaymentDemo: "Tutup demo pembayaran",
   channelSubtitle: {
@@ -607,8 +607,8 @@ const en: OrderingCopy = {
   testModeOn: "Test mode. Orders from here are marked UJI at the counter, are not paid, and stay out of reports, stock and points.",
   testModeEnded: "Test mode has ended. Open it again from Studio to try, or leave test mode.",
   leaveTestMode: "Leave test mode",
-  onlinePaymentOffTitle: "Online payment isn't available",
-  onlinePaymentOffBody: "This store hasn't connected online payment yet, so this order wasn't sent and nothing was charged. Please order and pay at the counter.",
+  checkoutOffTitle: "Order at the counter",
+  checkoutOffBody: "This page can't send orders yet. Please order and pay at the counter.",
   demoPayment: "Demo payment",
   closePaymentDemo: "Close payment demo",
   channelSubtitle: {

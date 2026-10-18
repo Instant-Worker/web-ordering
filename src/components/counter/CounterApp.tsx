@@ -63,7 +63,7 @@ function Root() {
 }
 
 function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: string | null }) {
-  const { snapshot, online, live, alerts, reloadAll, refresh, reservations } = useCounter();
+  const { snapshot, online, live, alerts, reloadAll, refresh, reservations, unseenOrders, markOrdersSeen } = useCounter();
   const [tab, setTab] = useState<Tab>("sell");
   const screenRef = useRef<HTMLElement | null>(null);
   const { pull, refreshing } = usePullToRefresh(screenRef, reloadAll, tab);
@@ -75,6 +75,10 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
     return () => window.clearTimeout(t);
   }, [socketDown]);
   useEffect(() => track("counter.screen_viewed", { screen: "sell" }), []);
+  // Looking at the orders is what makes a new order seen; one arriving while they are open is seen at once.
+  useEffect(() => {
+    if (tab === "orders" && unseenOrders.length) markOrdersSeen();
+  }, [tab, unseenOrders, markOrdersSeen]);
   const openTab = (next: Tab) => {
     if (next !== tab) track("counter.screen_viewed", { screen: next });
     setTab(next);
@@ -105,6 +109,11 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           <button key={t.id} type="button" className="c-rail-item" aria-current={t.id === current.id ? "page" : undefined} onClick={() => openTab(t.id)}>
             <t.icon />
             {t.label}
+            {t.id === "orders" && unseenOrders.length ? (
+              <span className="c-badge" aria-label={`${unseenOrders.length} pesanan baru`}>
+                {unseenOrders.length}
+              </span>
+            ) : null}
             {t.id === "reservations" && waiting ? (
               <span className="c-badge c-badge-warn" aria-label={`${waiting} reservasi hari ini belum datang`}>
                 {waiting}
@@ -155,6 +164,18 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             </p>
             <button type="button" className="c-btn c-btn-ghost" onClick={() => openTab("settings")}>
               Lihat
+            </button>
+          </div>
+        ) : null}
+        {current.id === "sell" && unseenOrders.length ? (
+          <div className="c-order-banner" role="status">
+            <span className="c-live-dot" aria-hidden="true" />
+            <p>
+              <strong>{unseenOrders.length === 1 ? "1 pesanan baru masuk" : `${unseenOrders.length} pesanan baru masuk`}</strong>
+              <small>Dari tamu. Buka Pesanan untuk menerima bayar atau mulai buat.</small>
+            </p>
+            <button type="button" className="c-btn c-btn-primary" onClick={() => openTab("orders")}>
+              Lihat pesanan
             </button>
           </div>
         ) : null}

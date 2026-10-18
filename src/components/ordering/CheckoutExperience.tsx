@@ -599,7 +599,8 @@ export function CheckoutExperience() {
   const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is
-  // connected; a real store without one says so; the demo is for the fixture menu in development (#162).
+  // connected; without one the guest pays at the counter (ADR-034). The demo is for the fixture menu in
+  // development only (#162).
   const mode = checkoutMode(tenant, serviceMode, process.env.NODE_ENV);
   const serverPayment = mode.kind === "server" ? mode.payment : null;
   const demoCheckout = mode.kind === "demo";
@@ -641,10 +642,10 @@ export function CheckoutExperience() {
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
       {serverPayment ? <ServerCheckout payment={serverPayment} /> : !demoCheckout ? (
-        <section className="checkout-section" aria-labelledby="payment-off-heading">
+        <section className="checkout-section" aria-labelledby="checkout-off-heading">
           <div className="empty-state empty-state--checkout" role="status">
-            <h2 id="payment-off-heading">{copy.onlinePaymentOffTitle}</h2>
-            <p>{copy.onlinePaymentOffBody}</p>
+            <h2 id="checkout-off-heading">{copy.checkoutOffTitle}</h2>
+            <p>{copy.checkoutOffBody}</p>
             <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>{copy.browseMenu}</button>
           </div>
         </section>

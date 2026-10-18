@@ -137,6 +137,9 @@ export interface OrderView {
   isTest?: boolean;
   queueNumber: string | null;
   channel: Channel;
+  /** Where it came from: `console`, `qr_table`, `web`, `kiosk`… */
+  source?: string;
+  cancelReason?: string | null;
   status: string;
   paymentStatus: string;
   table: { id: string; code: string } | null;
@@ -170,6 +173,7 @@ export interface OrderItemView {
   qty: number;
   lineTotal: number;
   voided: boolean;
+  voidReason?: string | null;
   kitchenStatus: string | null;
   note: string | null;
   unitPrice: number;

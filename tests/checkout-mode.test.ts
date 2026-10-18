@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { demoPrefix } from "@/lib/ordering/demo-payment";
 
@@ -11,9 +14,9 @@ describe("which checkout a guest sees (#162)", () => {
     expect(checkoutMode({ guestPayment: { TAKEAWAY: "online" }, onlinePayment: gateway }, "TAKEAWAY", "production")).toEqual({ kind: "server", payment: "online" });
   });
 
-  it("never shows the demo for a real store paid online without a gateway, in any environment", () => {
+  it("sends a real store paid online without a gateway to the counter, never to the demo, in any environment (ADR-034)", () => {
     for (const env of ["production", "development", undefined]) {
-      expect(checkoutMode({ guestPayment: { TAKEAWAY: "online" } }, "TAKEAWAY", env)).toEqual({ kind: "unavailable" });
+      expect(checkoutMode({ guestPayment: { TAKEAWAY: "online" } }, "TAKEAWAY", env)).toEqual({ kind: "server", payment: "counter" });
     }
   });
 
@@ -26,5 +29,15 @@ describe("which checkout a guest sees (#162)", () => {
     expect(demoPrefix("kedai-qa-satu")).toBe("KEDAI");
     expect(demoPrefix("nostro-cafe")).toBe("NOSTR");
     expect(demoPrefix("---")).toBe("DEMO");
+  });
+});
+
+describe("Studio's pay-at-counter banner (ADR-034)", () => {
+  it("says guests pay at the counter for now and links to connecting payment", () => {
+    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu" }));
+    expect(html).toContain("Pembayaran online belum tersambung. Pesanan tamu sementara dibayar di kasir.");
+    expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
+    expect(html).toContain(">Sambungkan QRIS<");
+    expect(html).toContain('role="note"');
   });
 });

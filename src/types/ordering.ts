@@ -65,7 +65,7 @@ export interface TenantConfig {
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
    * The merchant's payment gateway for orders paid online first (ADR-034): only what a browser may
-   * know. Absent when no account is connected, and online checkout then runs the demo.
+   * know. Absent when no account is connected; pay-first channels are then paid at the counter (ADR-034).
    */
   onlinePayment?: { provider: "midtrans"; clientKey: string; scriptUrl: string };
   /** The merchant's "Back URL": an https link to its own site, shown as "Kembali ke <host>". */
