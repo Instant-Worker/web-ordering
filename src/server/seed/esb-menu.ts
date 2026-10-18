@@ -173,7 +173,8 @@ export async function resetAndSeedEsbMenu(
     await sql`TRUNCATE ${sql.join(wipe.map((name) => sql.table(name)))} RESTART IDENTITY CASCADE`.execute(trx);
 
     const [first, ...others] = seed.stores;
-    const seeded = await seedMerchant(trx, { name: seed.merchant.name, slug: seed.merchant.slug, storeName: first.name, storeCode: first.code });
+    // The demo keeps paying per order, as the Nostro stores are set up on ESB.
+    const seeded = await seedMerchant(trx, { name: seed.merchant.name, slug: seed.merchant.slug, storeName: first.name, storeCode: first.code, paymentTiming: "pay_per_order" });
     const merchantId = seeded.merchantId;
     await trx
       .insertInto("merchant_brand")

@@ -203,7 +203,7 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
     const channels = await db.selectFrom("store_channels").select("channel").where("store_id", "=", stores[0].id).orderBy("channel").execute();
     expect(channels.map((c) => c.channel)).toEqual(["dine_in", "takeaway"]);
     const methods = await db.selectFrom("merchant_payment_methods").select("payment_method_code").where("merchant_id", "=", senjaId).execute();
-    expect(methods.map((m) => m.payment_method_code)).toEqual(["qris"]);
+    expect(methods.map((m) => m.payment_method_code).sort()).toEqual(["cash_at_counter", "qris"]);
     const roles = await staff.listRoles(db, senjaId);
     expect(roles.map((r) => r.name)).toEqual(["Owner", "Dapur", "Kasir", "Manajer toko"]);
 

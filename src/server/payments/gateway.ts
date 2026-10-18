@@ -64,7 +64,7 @@ export async function getGatewayAccount(db: Db, merchantId: string): Promise<Gat
   return { integrationId: row.id, provider: PROVIDER, enabled: row.status === "active", ...config, serverKeyHint: row.hint ?? null };
 }
 
-/** What a guest page may know: which gateway, its public client key and script. Null means checkout runs the demo. */
+/** What a guest page may know: which gateway, its public client key and script. Null means pay-first channels are paid at the counter (ADR-034). */
 export interface PublicGateway {
   provider: "midtrans";
   clientKey: string;

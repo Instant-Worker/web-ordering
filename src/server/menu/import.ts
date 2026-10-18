@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
-import type { MenuDraft } from "./draft";
+import { priceNeedsConfirmation, type MenuDraft } from "./draft";
 import type { Actor } from "./service";
 
 export interface ImportSummary {
@@ -25,7 +25,8 @@ async function nextSortOrder(trx: Transaction<DB>, table: "categories", merchant
  * Saves an approved draft in one transaction. Categories and customization choices with the same
  * name (ignoring case) as existing ones are reused, so importing a second page does not duplicate
  * "Minuman" or "Large". A dish without a price, or with an option whose extra price is unknown, is
- * saved inactive (unknown amounts as Rp0), so nothing is sold for free before the owner sets it.
+ * saved inactive (unknown amounts as Rp0), so nothing is sold for free before the owner sets it. An
+ * uncertain price the owner did not confirm on the review screen is saved the same way.
  * Without `canSetPrices` (the `menu.price` permission) every price is treated as unknown.
  */
 export async function importMenuDraft(
@@ -63,7 +64,8 @@ export async function importMenuDraft(
             price: null,
             groups: drafted.groups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, priceDelta: null })) })),
           };
-      const priced = dish.price !== null && dish.groups.every((g) => g.options.every((o) => o.priceDelta !== null));
+      // An uncertain price nobody confirmed counts as unknown, whatever the browser sent (#159).
+      const priced = dish.price !== null && !priceNeedsConfirmation(dish) && dish.groups.every((g) => g.options.every((o) => o.priceDelta !== null));
       let categoryId: string | null = null;
       if (dish.category) {
         const key = dish.category.toLowerCase();
