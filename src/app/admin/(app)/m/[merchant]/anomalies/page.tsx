@@ -46,7 +46,7 @@ export default async function ShiftAnomaliesPage({
   const base = `/admin/m/${slug}/anomalies`;
   const qs = new URLSearchParams({ from: filter.from, to: filter.to, ...(filter.storeId ? { store: filter.storeId } : {}), label: labelFilter });
   const canLabel = hasPermission(access, "staff.manage");
-  const nameOf = cashierNamer(await cashierNumbers(db, scope.merchantId, shifts.filter((s) => s.cashierName === null).map((s) => s.cashierId)));
+  const nameOf = cashierNamer(await cashierNumbers(db, scope.merchantId, shifts.map((s) => s.cashierId)));
 
   return (
     <div className="crm reports">
