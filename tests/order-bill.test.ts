@@ -74,6 +74,27 @@ describe("the bill on an order", () => {
     expect(orderBill({ subtotal: 1_000, charges: [], roundingAmount: 50 }, id).rows.at(-1)).toMatchObject({ label: "Pembulatan", amount: formatIdr(50) });
   });
 
+  it("leaves out a Rp0 discount and a Rp0 charge alike, added or included", () => {
+    const bill = orderBill(
+      {
+        subtotal: 30_000,
+        discounts: [{ name: "Promo nol", code: null, amount: 0 }],
+        charges: [
+          { name: "Biaya layanan", amount: 0, isInclusive: false },
+          { name: "PPN 11%", amount: 0, isInclusive: true },
+          { name: "PB1 10%", amount: 3_000, isInclusive: false },
+        ],
+        roundingAmount: 0,
+      },
+      id,
+    );
+    expect(pairs(bill.rows)).toEqual([
+      ["Subtotal", formatIdr(30_000)],
+      ["PB1 10%", formatIdr(3_000)],
+    ]);
+    expect(bill.included).toEqual([]);
+  });
+
   it("builds checkout's rows from its quote: promos, then the member's voucher", () => {
     const input = quoteBillInput({
       subtotal: 60_000,

@@ -39,7 +39,9 @@ export function signedIdr(rupiah: number): string {
 }
 
 export function orderBill(order: OrderBillInput, copy: OrderingCopy): OrderBill {
-  const charges = order.charges ?? [];
+  // A Rp0 line is left out, whether a discount or a charge (review of #291): "Hemat Rp0" or "PB1 Rp0"
+  // reads as a bug to the guest, and dropping it changes no sum.
+  const charges = (order.charges ?? []).filter((charge) => charge.amount !== 0);
   return {
     rows: [
       { label: copy.subtotal, amount: formatIdr(order.subtotal), kind: "subtotal" },
