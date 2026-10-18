@@ -5992,6 +5992,126 @@ fieldset.studio-dish-tags {
   font-weight: 600;
 }
 
+/* ---------------------------------------------------------------- ingredients and recipes (ADR-051) */
+
+.studio-stock-tabs {
+  margin-bottom: 12px;
+}
+
+.studio-ingredient-meta {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+}
+
+.studio-unit-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+}
+
+.studio-unit-input input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.studio-price-date {
+  color: var(--studio-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.studio-price-date[data-stale="true"] {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
+.studio-stock-qty strong[data-state="negative"] {
+  color: var(--danger);
+}
+
+.studio-stock-fields .studio-stock-span {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+}
+.studio-price-preview:empty {
+  display: none;
+}
+
+.studio-price-preview {
+  margin: 0;
+  color: var(--studio-muted);
+}
+
+.studio-price-preview[data-tone="warning"] {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
+.studio-price-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.studio-price-confirm input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.studio-stock-kinds {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+}
+
+.studio-store-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 30%, var(--studio-border));
+  border-radius: 8px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-size: 0.875rem;
+}
+
+.studio-branch-price {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.studio-branch-price h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
+.studio-gateway-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-gateway-form code,
+.studio-gateway-form input {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* ---------------------------------------------------------------- quick add a menu dish (#155) */
 
 .admin-badge.studio-badge-wrap {
@@ -6308,20 +6428,21 @@ fieldset.studio-dish-tags {
   font-size: 0.85rem;
 }
 
-/* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
-.studio-gateway-details > summary {
-  min-height: 44px;
+/* A choice group shared with other items (ADR-056). */
+.studio-shared-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  cursor: pointer;
-  font-weight: 600;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-inline-start: 3px solid var(--studio-primary);
+  background: var(--studio-primary-soft);
+  border-radius: var(--studio-radius-sm);
 }
-
-.studio-gateway-form code,
-.studio-gateway-form input {
-  overflow-wrap: anywhere;
-  min-width: 0;
-  max-width: 100%;
+.studio-shared-group p {
+  margin: 0;
+  flex: 1 1 16rem;
 }
 
 /* Pay-at-counter fallback while no gateway is on (ADR-034): the message, then its one action. */
