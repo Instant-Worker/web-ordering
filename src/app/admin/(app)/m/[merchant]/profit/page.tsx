@@ -75,7 +75,7 @@ export default async function ProfitPage({
 
   const kpis = total
     ? [
-        { label: "Penjualan bersih", value: money(total.net), note: "tanpa PB1 dan service charge" },
+        { label: "Penjualan bersih", value: money(total.net), note: "tanpa PB1, service charge, dan pesanan uji" },
         {
           label: "Food cost",
           // Part-costed: the figure carries its coverage, so it never reads as the whole ingredient cost.
@@ -89,8 +89,8 @@ export default async function ProfitPage({
             total.costedSales === 0
               ? "belum ada menu terjual yang punya resep"
               : total.net > 0
-              ? `${formatShare(Math.round((total.foodCost * 10_000) / total.net))} dari penjualan · cakupan resep ${formatShare(coverage)}`
-              : `cakupan resep ${formatShare(coverage)}`,
+              ? `${formatShare(Math.round((total.foodCost * 10_000) / total.net))} dari penjualan`
+              : "dari menu yang punya resep",
         },
         {
           label: "Biaya operasional",

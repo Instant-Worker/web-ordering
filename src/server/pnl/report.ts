@@ -54,8 +54,10 @@ export interface ProfitAndLoss {
   stores: PnlColumn[];
   /** The sum of the stores plus head-office costs; null when only one store is shown and there is no head office. */
   all: PnlColumn | null;
-  /** Head-office costs of the period, or null when the viewer may not see them. */
+  /** Head-office costs of the period, or null when the viewer may not see them or filtered to one store. */
   headOffice: { costs: CostRows; total: number } | null;
+  /** The viewer is limited to some stores, so head-office costs are never theirs to see. */
+  storeLimited: boolean;
   /** Top-level dishes sold in the period without food cost on at least one item. */
   uncostedDishes: number;
 }
@@ -209,6 +211,7 @@ export async function profitAndLoss(db: Kysely<DB>, scope: ReportScope, input: R
     stores: storeColumns,
     all,
     headOffice,
+    storeLimited: scope.storeIds !== null,
     uncostedDishes: food.dishes.filter((d) => d.uncostedQty > 0).length,
   };
 }
@@ -246,9 +249,8 @@ export function pnlRows(report: ProfitAndLoss): { label: string; key: string; va
 /** The notes under the table, the same on screen and in the CSV. */
 export function pnlNotes(report: ProfitAndLoss): string[] {
   const prorata = report.months.filter((m) => m.days < m.of).map((m) => `${m.days} dari ${m.of} hari (${m.month})`);
-  // Test orders are not named until orders.is_test exists on main (ADR-058, migration 0048).
   const notes = [
-    "PB1 dan service charge tidak dihitung sebagai penjualan.",
+    "PB1 dan service charge tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
     "Batal dan refund: uang yang dikembalikan untuk pesanan periode ini, tanpa bagian pajak dan biaya.",
     prorata.length ? `Biaya bulanan diprorata per hari: ${prorata.join(", ")}.` : "Biaya bulanan dihitung penuh untuk bulan yang lengkap.",
     // Head-office money is said once, with its amount, and only when there is a Semua column holding it.
@@ -256,7 +258,9 @@ export function pnlNotes(report: ProfitAndLoss): string[] {
       ? `Biaya pusat periode ini ${formatIdr(report.headOffice!.total)}, hanya masuk kolom Semua.`
       : report.headOffice
         ? null
-        : "Biaya pusat tidak ditampilkan untuk akses per cabang.",
+        : report.storeLimited
+          ? "Biaya pusat tidak ditampilkan untuk akses per cabang."
+          : "Biaya pusat hanya masuk kolom Semua, tanpa filter cabang.",
     "Food cost hanya dari menu yang punya resep saat dipesan; lihat baris Cakupan resep.",
   ];
   return notes.filter((note): note is string => note !== null);

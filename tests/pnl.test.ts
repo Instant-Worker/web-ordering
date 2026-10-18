@@ -256,11 +256,25 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     expect(await column("2026-11-05", "2026-11-06")).toMatchObject({ gross: 200_000, refunds: 80_000, net: 120_000 });
   });
 
+  it("leaves a test order out of the P&L, as its note says (ADR-058)", async () => {
+    const before = (await profitAndLoss(db, full, { storeId: TEBET, from: "2026-11-10", to: "2026-11-10", channel: null })).stores[0];
+    await db
+      .insertInto("orders")
+      .values({
+        merchant_id: MERCHANT, store_id: TEBET, channel: "dine_in", order_no: `PL-${++orderNo}`, business_date: "2026-11-10", rounding_mode: "none",
+        status: "completed", payment_status: "unpaid", subtotal: 75_000, discount_total: 0, charge_total: 0, grand_total: 75_000,
+        is_test: true, test_expires_at: new Date("2026-11-11T00:00:00Z"),
+      })
+      .execute();
+    const after = (await profitAndLoss(db, full, { storeId: TEBET, from: "2026-11-10", to: "2026-11-10", channel: null })).stores[0];
+    expect(after?.gross ?? 0).toBe(before?.gross ?? 0);
+  });
+
   it("names head-office costs once, with the amount, only when Semua holds some (review of #203 and #217)", async () => {
     const notes = pnlNotes(await profitAndLoss(db, full, october));
     expect(notes.filter((note) => note.includes("Biaya pusat"))).toEqual([`Biaya pusat periode ini ${formatIdr(1_000_000)}, hanya masuk kolom Semua.`]);
-    // Test orders are not claimed until orders.is_test exists.
-    expect(notes.join(" ")).not.toMatch(/uji/i);
+    // Test orders are named as left out only because ordersWhere leaves them out (ADR-058).
+    expect(notes.join(" ")).toContain("Pesanan uji tidak dihitung");
     // A period without head-office money: no note and no CSV row, although the viewer may see every store.
     const november = await profitAndLoss(db, full, { storeId: null, from: "2026-11-20", to: "2026-11-25", channel: null });
     expect(november.headOffice).toMatchObject({ total: 0 });
@@ -269,6 +283,10 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     // A store-limited viewer is told they do not see them.
     const limited = await profitAndLoss(db, { merchantId: MERCHANT, storeIds: [TEBET] }, october);
     expect(pnlNotes(limited)).toContain("Biaya pusat tidak ditampilkan untuk akses per cabang.");
+    // The owner filtered to one store: told where head-office costs are, not that they may not see them.
+    const filtered = pnlNotes(await profitAndLoss(db, full, { ...october, storeId: TEBET }));
+    expect(filtered).toContain("Biaya pusat hanya masuk kolom Semua, tanpa filter cabang.");
+    expect(filtered.join(" ")).not.toContain("akses per cabang");
   });
 
   it("writes the CSV with the screen's numbers in whole rupiah", async () => {
