@@ -1,6 +1,6 @@
 import "server-only";
 import type { Kysely } from "kysely";
-import { costOf, isPriceStale, type IngredientUnit } from "@/lib/costing/quantity";
+import { costOf, isPriceStale, priceJumps, type IngredientUnit } from "@/lib/costing/quantity";
 import type { DB } from "@/server/db/types";
 import { pickPrice, type IngredientPrice } from "./report";
 import { MenuError, audit, type Actor } from "@/server/menu/service";
@@ -31,8 +31,10 @@ export interface IngredientRow {
   onHandMilli: number;
   /** "negative" when sales took more than was recorded: the shelf needs counting. */
   state: "ok" | "low" | "out" | "negative";
-  /** Dishes whose recipe uses it. */
+  /** Dishes whose recipe uses it, counting only dishes still on the menu. */
   usedIn: number;
+  /** Every recipe line that uses it, archived dishes included: what archiving removes. */
+  recipeLines: number;
 }
 
 export interface IngredientChoice {
@@ -121,6 +123,13 @@ export async function listIngredients(db: Kysely<DB>, actor: Actor, storeId: str
         .whereRef("r.ingredient_id", "=", "i.id")
         .where("d.deleted_at", "is", null)
         .as("used_in"),
+      // Archiving deletes every recipe line, archived dishes' included, so the confirm needs this count.
+      eb
+        .selectFrom("recipe_lines as r")
+        .select((x) => x.fn.countAll<string>().as("n"))
+        .whereRef("r.ingredient_id", "=", "i.id")
+        .where("r.merchant_id", "=", actor.merchantId)
+        .as("recipe_lines"),
     ])
     .where("i.merchant_id", "=", actor.merchantId)
     .where("i.deleted_at", "is", null)
@@ -142,6 +151,7 @@ export async function listIngredients(db: Kysely<DB>, actor: Actor, storeId: str
       onHandMilli,
       state: ingredientState(onHandMilli, lowStockMilli),
       usedIn: Number(row.used_in ?? 0),
+      recipeLines: Number(row.recipe_lines ?? 0),
     };
   });
 }
@@ -150,8 +160,24 @@ function checkInput(input: IngredientInput) {
   const name = input.name.trim();
   if (!name) throw new MenuError("Isi nama bahan.");
   if (name.length > 80) throw new MenuError("Nama bahan paling panjang 80 huruf.");
-  if (input.packQtyMilli <= 0) throw new MenuError("Isi jumlah per kemasan lebih dari 0.");
+  // The same rule as a store's own purchase price: a merchant price of 0 would make every dish using
+  // this ingredient free at every branch that has no price of its own, and priceJumps cannot flag the
+  // jump because it returns false when the current price is 0.
+  checkPurchasePrice(input, { cost: "Harga beli harus lebih dari 0.", qty: "Isi jumlah per kemasan lebih dari 0." });
   return { ...input, name };
+}
+
+/**
+ * The one rule for any purchase price (the merchant's, a delivery's, a branch correction): a whole
+ * rupiah amount above 0 for a quantity above 0. Every caller goes through it, so none can pick a
+ * weaker check.
+ */
+function checkPurchasePrice(
+  price: { packCost: number; packQtyMilli: number },
+  messages: { cost: string; qty: string } = { cost: "Total harga harus lebih dari 0.", qty: "Jumlah harus lebih dari 0." },
+) {
+  if (!Number.isSafeInteger(price.packCost) || price.packCost <= 0) throw new MenuError(messages.cost);
+  if (!Number.isSafeInteger(price.packQtyMilli) || price.packQtyMilli <= 0) throw new MenuError(messages.qty);
 }
 
 async function ingredientOf(db: Kysely<DB>, actor: Actor, id: string) {
@@ -208,9 +234,17 @@ export async function updateIngredient(db: Kysely<DB>, actor: Actor, id: string,
     const current = await ingredientOf(trx, actor, id);
     if (await nameTaken(trx, actor, input.name, id)) throw new MenuError(`Bahan bernama ${input.name} sudah ada.`);
     if (current.unit !== input.unit) {
-      const used =
-        (await trx.selectFrom("recipe_lines").select("id").where("ingredient_id", "=", id).executeTakeFirst()) ??
-        (await trx.selectFrom("ingredient_movements").select("id").where("ingredient_id", "=", id).executeTakeFirst());
+      // One query: is it on a recipe line or in the ledger? `ingredientOf` already refused another merchant's id.
+      const { used } = await trx
+        .selectNoFrom((eb) => [
+          eb
+            .or([
+              eb.exists(eb.selectFrom("recipe_lines").select("id").where("ingredient_id", "=", id)),
+              eb.exists(eb.selectFrom("ingredient_movements").select("id").where("ingredient_id", "=", id)),
+            ])
+            .as("used"),
+        ])
+        .executeTakeFirstOrThrow();
       if (used) throw new MenuError("Satuan tidak bisa diganti karena bahan ini sudah dipakai resep atau punya catatan stok.");
     }
     await trx
@@ -259,7 +293,13 @@ export interface IngredientStockChange {
   note?: string | null;
   /** What a delivery cost in total, in rupiah; without it the delivery is valued at the purchase price. */
   totalCost?: number | null;
+  /** Staff confirmed a delivery price more than PRICE_JUMP times away from the price in use. */
+  confirmPrice?: boolean;
 }
+
+
+const JUMP_MESSAGE =
+  "Harga per satuan ini lebih dari 3 kali berbeda dari harga sekarang. Periksa total dan jumlahnya, lalu centang konfirmasi kalau memang benar.";
 
 /**
  * Records one change and returns the new on-hand. As for dishes, a count records only the
@@ -296,14 +336,13 @@ export async function recordIngredientStock(db: Kysely<DB>, actor: Actor, change
       type = "stock_in";
       qty = change.qtyMilli;
       worth = change.totalCost ?? value(qty);
-      // A delivery with what it cost is the store's last purchase price from now on (ADR-051).
+      // A delivery with what it cost is the store's last purchase price from now on (ADR-051). A zero
+      // would make every dish using it cost nothing, and a typo would reprice them all, so both are checked.
       if (change.totalCost != null) {
-        const priced = { pack_cost: change.totalCost, pack_qty_milli: qty, priced_at: new Date() };
-        await trx
-          .insertInto("ingredient_store_prices")
-          .values({ merchant_id: actor.merchantId, store_id: change.storeId, ingredient_id: change.ingredientId, ...priced })
-          .onConflict((oc) => oc.columns(["store_id", "ingredient_id"]).doUpdateSet(priced))
-          .execute();
+        const next = { packCost: change.totalCost, packQtyMilli: qty };
+        checkPurchasePrice(next);
+        if (priceJumps(price, next) && !change.confirmPrice) throw new MenuError(JUMP_MESSAGE);
+        await writeStorePrice(trx, actor, change.storeId, change.ingredientId, storePrice ?? null, next, "delivery");
       }
     } else if (change.action === "out") {
       if (change.qtyMilli <= 0) throw new MenuError("Jumlah keluar harus lebih dari 0.");
@@ -338,6 +377,70 @@ export async function recordIngredientStock(db: Kysely<DB>, actor: Actor, change
       })
       .execute();
     return onHand + qty;
+  });
+}
+
+type StorePriceRow = { pack_cost: string; pack_qty_milli: string; priced_at: Date };
+
+async function writeStorePrice(
+  trx: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  ingredientId: string,
+  before: StorePriceRow | null,
+  next: { packCost: number; packQtyMilli: number } | null,
+  via: "delivery" | "correction",
+) {
+  if (next) {
+    const priced = { pack_cost: next.packCost, pack_qty_milli: next.packQtyMilli, priced_at: new Date() };
+    await trx
+      .insertInto("ingredient_store_prices")
+      .values({ merchant_id: actor.merchantId, store_id: storeId, ingredient_id: ingredientId, ...priced })
+      .onConflict((oc) => oc.columns(["store_id", "ingredient_id"]).doUpdateSet(priced))
+      .execute();
+  } else {
+    await trx.deleteFrom("ingredient_store_prices").where("merchant_id", "=", actor.merchantId).where("store_id", "=", storeId).where("ingredient_id", "=", ingredientId).execute();
+  }
+  // Who set a branch's price, and from what, as for every other price edit.
+  await audit(
+    trx,
+    actor,
+    "ingredient_store_prices",
+    ingredientId,
+    before ? { storeId, packCost: Number(before.pack_cost), packQtyMilli: Number(before.pack_qty_milli) } : { storeId, packCost: null },
+    next ? { storeId, ...next, via } : { storeId, packCost: null, via },
+  );
+}
+
+/**
+ * Corrects a branch's purchase price without moving stock, or with `null` removes it so the branch
+ * uses the merchant's price again. A price far from the one in use needs `confirmPrice`.
+ */
+export async function setStorePrice(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  ingredientId: string,
+  next: { packCost: number; packQtyMilli: number } | null,
+  options: { confirmPrice?: boolean } = {},
+): Promise<void> {
+  if (next) checkPurchasePrice(next);
+  await db.transaction().execute(async (trx) => {
+    await assertStore(trx, actor, storeId);
+    const ingredient = await ingredientOf(trx, actor, ingredientId);
+    const before = await trx
+      .selectFrom("ingredient_store_prices")
+      .select(["pack_cost", "pack_qty_milli", "priced_at"])
+      .where("store_id", "=", storeId)
+      .where("ingredient_id", "=", ingredientId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (next && !options.confirmPrice) {
+      const current = pickPrice(ingredient, before ?? { pack_cost: null, pack_qty_milli: null, priced_at: null });
+      if (priceJumps(current, next)) throw new MenuError(JUMP_MESSAGE);
+    }
+    if (!next && !before) return;
+    await writeStorePrice(trx, actor, storeId, ingredientId, before ?? null, next, "correction");
   });
 }
 
