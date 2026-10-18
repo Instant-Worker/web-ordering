@@ -292,11 +292,13 @@ jobs:
   # `skipped` or `failure` dependency is not a pass. A suite that was required but produced no
   # result fails here instead of passing silently.
   #
-  # `product` is published as a JOB output, not read from `needs.changes.outputs` at the `if:` of the
-  # deploy job: an output that is only forwarded (`product: ${{ needs.changes.outputs.product }}`)
-  # without being set from a step is empty, and `needs.report.outputs.product == 'true'` then reads
-  # `'' == 'true'` — which silently skipped `Deploy production` on every push to main (measured on
-  # run 39098014263, 2026-10-18: product=true in the report's own env, deploy `skipped`).
+  # `product` is read straight from the `changes` job, not forwarded through this one: a job output
+  # that is only forwarded (`product: ${{ needs.changes.outputs.product }}`) resolves to empty, and a
+  # job output set from a step is not readable by `needs.<job>.outputs` in the same run on every
+  # runner version. Both shapes were measured skipping `Deploy production` on a product change
+  # (runs 39098014263 and 39099476207, 2026-10-18) even though `product=true` was in this job's env
+  # and the Test job ran. `deploy` therefore depends on `changes` directly and reads its output; the
+  # `report` dependency is what still gates the deploy on a green CI.
   report:
     name: CI Report
     needs: [changes, quality, test, build]
@@ -363,8 +365,8 @@ jobs:
   # merge commit, not on the branch.
   deploy:
     name: Deploy production
-    needs: [report]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.report.outputs.product == 'true'
+    needs: [changes, report]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.changes.outputs.product == 'true'
     runs-on: self-hosted
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
