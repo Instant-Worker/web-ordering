@@ -18,18 +18,29 @@ export interface SwitchState {
   done?: number;
 }
 
+export interface CardState {
+  error?: string;
+}
+
+/** Said when the server refuses: the button is not shown to such an account, so this is a stale page (#336). */
+const CARD_REFUSED = "Hanya pemilik usaha atau akun yang mengelola semua cabang yang bisa mengubah kartu ini.";
+
 /** "Sembunyikan": the card is the business's, so a store manager is refused on the server (#332). */
-export async function hideSetupCardAction(slug: string): Promise<void> {
+export async function hideSetupCardAction(slug: string): Promise<CardState> {
   const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "store.write")) return;
-  if (await hideSetupCardAs(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId })) revalidatePath(`/admin/m/${slug}`);
+  if (!hasPermission(access, "store.write")) return { error: CARD_REFUSED };
+  if (!(await hideSetupCardAs(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }))) return { error: CARD_REFUSED };
+  revalidatePath(`/admin/m/${slug}`);
+  return {};
 }
 
 /** "Tampilkan lagi" on Ringkasan, with the same rule. */
-export async function showSetupCardAction(slug: string): Promise<void> {
+export async function showSetupCardAction(slug: string): Promise<CardState> {
   const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "store.write")) return;
-  if (await showSetupCardAgain(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId })) revalidatePath(`/admin/m/${slug}`);
+  if (!hasPermission(access, "store.write")) return { error: CARD_REFUSED };
+  if (!(await showSetupCardAgain(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }))) return { error: CARD_REFUSED };
+  revalidatePath(`/admin/m/${slug}`);
+  return {};
 }
 
 export async function switchToPayPerOrderAction(slug: string): Promise<SwitchState> {

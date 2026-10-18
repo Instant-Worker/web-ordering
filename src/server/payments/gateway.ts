@@ -79,6 +79,9 @@ export async function getPublicGateway(db: Db, merchantId: string): Promise<Publ
   if (on?.providerCode !== PROVIDER) return null;
   const account = await getGatewayAccount(db, merchantId);
   if (!account) return null;
+  // A sandbox account takes no money. In a production build a guest sent to it would believe they paid, so
+  // it counts as no gateway and guests pay at the counter (#336). Development and tests keep sandbox keys.
+  if (account.environment !== "production" && process.env.NODE_ENV === "production") return null;
   return { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => gatewayCanTake(PROVIDER, code) };
 }
 

@@ -869,6 +869,20 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect((await payFirstRule(db, MERCHANT)).gatewayName).toBe("Midtrans Snap");
   });
 
+  it("in a production build, treats a sandbox account as no gateway: guests pay at the counter (#336)", async () => {
+    // The suite's account is sandbox. In development and tests it serves the guest page as before.
+    expect(await getPublicGateway(db, MERCHANT)).not.toBeNull();
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      // A sandbox gateway takes no money; a guest sent to it would believe they paid.
+      expect(await getPublicGateway(db, MERCHANT)).toBeNull();
+      expect((await place()).result.order.payment).toBeFalsy();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await getPublicGateway(db, MERCHANT)).not.toBeNull();
+  });
+
   it("ends an overdue payment whose gateway can no longer be loaded instead of skipping it", async () => {
     const order = (await place()).result.order;
     const [payment] = await paymentsOf(order.id);

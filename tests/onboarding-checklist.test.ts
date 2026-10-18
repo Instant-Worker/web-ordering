@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -145,5 +145,15 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
     expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: true });
     expect(await showSetupCardAgain(db, owner)).toBe(true);
     expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: false });
+    // Who hid the card for the business, and who brought it back, is in the settings log (#336); refusals write nothing.
+    const log = await db
+      .selectFrom("settings_audit_log")
+      .select(["changed_by", "new_value"])
+      .where("merchant_id", "=", merchantId)
+      .where("table_name", "=", "merchant_settings")
+      .where(sql<boolean>`new_value ? 'setupCardHidden'`)
+      .orderBy("id")
+      .execute();
+    expect(log.map((row) => (row.new_value as { setupCardHidden: boolean }).setupCardHidden)).toEqual([false, true, false]);
   });
 });
