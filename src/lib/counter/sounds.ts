@@ -32,6 +32,11 @@ export interface SoundSettings {
    * queue for the cashier instead of all printing at once when it comes back on.
    */
   autoPrintSince: number;
+  /**
+   * Show the "Dibuat" column on the order board. A store whose kitchen works from printed tickets
+   * ("terkirim = tercetak") without marking cooking turns it off: orders go from Baru to Siap diambil.
+   */
+  boardCooking: boolean;
 }
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
@@ -42,6 +47,7 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   volume: 0.8,
   autoPrintIncoming: true,
   autoPrintSince: 0,
+  boardCooking: true,
 };
 
 const KEY = "servana.counter.sounds";
@@ -62,6 +68,7 @@ export function readSoundSettings(storage: Pick<Storage, "getItem"> | null): Sou
       volume: typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : DEFAULT_SOUND_SETTINGS.volume,
       autoPrintIncoming: typeof raw.autoPrintIncoming === "boolean" ? raw.autoPrintIncoming : DEFAULT_SOUND_SETTINGS.autoPrintIncoming,
       autoPrintSince: typeof raw.autoPrintSince === "number" && raw.autoPrintSince >= 0 ? raw.autoPrintSince : DEFAULT_SOUND_SETTINGS.autoPrintSince,
+      boardCooking: typeof raw.boardCooking === "boolean" ? raw.boardCooking : DEFAULT_SOUND_SETTINGS.boardCooking,
     };
   } catch {
     return DEFAULT_SOUND_SETTINGS;
@@ -212,11 +219,11 @@ export function isIncomingOrder(source: string): boolean {
 export function newIncomingOrders(
   known: ReadonlySet<string> | null,
   rows: readonly { id: string; source: string }[],
-): { known: Set<string>; incoming: number } {
+): { known: Set<string>; incoming: number; incomingIds: string[] } {
   const next = new Set(rows.map((r) => r.id));
-  if (!known) return { known: next, incoming: 0 };
-  const incoming = rows.filter((r) => !known.has(r.id) && isIncomingOrder(r.source)).length;
-  return { known: next, incoming };
+  if (!known) return { known: next, incoming: 0, incomingIds: [] };
+  const incomingIds = rows.filter((r) => !known.has(r.id) && isIncomingOrder(r.source)).map((r) => r.id);
+  return { known: next, incoming: incomingIds.length, incomingIds };
 }
 
 /** Whether a ticket the server queued by itself waits for the cashier under these settings. */
