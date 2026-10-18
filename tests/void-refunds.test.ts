@@ -156,7 +156,7 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       return id;
     };
     const kasir = await role("Kasir", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take"]);
-    const manajer = await role("Manajer toko", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take", "order.void", "order.cancel", "order.discount"]);
+    const manajer = await role("Manajer toko", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take", "order.void", "order.cancel", "order.discount", "table.manage"]);
     const hash = await hashPassword(PASSWORD);
     for (const [key, roleId] of [["rina", kasir], ["budi", manajer]] as const) {
       const user = await db.insertInto("users").values({ email: `${key}@nostro.test`, full_name: key, password_hash: hash }).returning("id").executeTakeFirstOrThrow();
