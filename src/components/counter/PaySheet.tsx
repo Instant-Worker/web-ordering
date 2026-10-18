@@ -4,7 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
-import { quickCash } from "@/lib/counter/cash";
+import { cardDetailsReady, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
@@ -121,7 +121,7 @@ export function PaySheet({
     Boolean(method) &&
     amount > 0 &&
     !rangeProblem &&
-    (method?.type === "cash" ? tendered >= amount : reference.length >= 4 && (last4.length === 0 || last4.length === 4) && (Boolean(terminal) || terminals.length === 0));
+    (method?.type === "cash" ? tendered >= amount : cardDetailsReady({ reference, last4, terminalPicked: Boolean(terminal), terminalCount: terminals.length }));
 
   async function send(p: Pending) {
     setBusy(true);

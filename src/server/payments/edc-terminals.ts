@@ -67,7 +67,8 @@ export async function saveEdcTerminal(db: Kysely<DB>, actor: Actor, storeId: str
     if (input.id && !before) throw new EdcTerminalError("Mesin EDC tidak ditemukan.");
     const clash = all.find((t) => t.isActive && t.id !== input.id && t.name.toLowerCase() === input.name.toLowerCase());
     if (input.isActive && clash) throw new EdcTerminalError(`Sudah ada mesin aktif bernama ${clash.name} di toko ini.`);
-    if (!before && all.filter((t) => t.isActive).length >= EDC_TERMINALS_MAX) {
+    // Counted on every save that leaves the machine active, so switching one back on cannot pass the cap.
+    if (input.isActive && all.filter((t) => t.isActive && t.id !== input.id).length >= EDC_TERMINALS_MAX) {
       throw new EdcTerminalError(`Satu toko paling banyak ${EDC_TERMINALS_MAX} mesin EDC aktif.`);
     }
     const values = { bank: input.bank, name: input.name, is_active: input.isActive, updated_at: new Date() };
