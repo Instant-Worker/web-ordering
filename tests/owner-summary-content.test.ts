@@ -140,7 +140,8 @@ describe("daily summary content", () => {
       }),
     );
     expect(both.lines[0]).toMatch(/^Penjualan bersih Rp3 jt dari 30 pesanan, Kamis lalu belum ada penjualan\./);
-    expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu.");
+    // The store line links to Laporan, where the day's per-store sales are.
+    expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15");
     expect(both.body).not.toMatch(/±/);
     // One new store beside one steady store: only the new one is named, and no "Semua ... ±20%".
     const mixed = buildSummary(
@@ -153,7 +154,7 @@ describe("daily summary content", () => {
         ],
       }),
     );
-    expect(mixed.lines[1]).toBe("RSPI Bintaro belum ada pembanding Kamis lalu.");
+    expect(mixed.lines[1]).toMatch(/^RSPI Bintaro belum ada pembanding Kamis lalu\. Lihat .*\/sales\?from=2026-10-15&to=2026-10-15$/);
     // Every store with a baseline and within the band: the "Semua" sentence still applies.
     const steady = buildSummary(
       nostroDay({
@@ -164,6 +165,7 @@ describe("daily summary content", () => {
         ],
       }),
     );
+    // Nothing to look at: no link.
     expect(steady.lines[1]).toBe("Semua 2 cabang dalam ±20% dari Kamis lalu.");
   });
 
