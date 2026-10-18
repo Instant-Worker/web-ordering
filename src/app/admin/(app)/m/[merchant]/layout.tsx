@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { LeaveSaveNotice } from "@/components/admin/LeaveSaveNotice";
 import { MerchantSwitcher } from "@/components/admin/MerchantSwitcher";
 import { StudioNav, type StudioNavItem } from "@/components/admin/StudioNav";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
@@ -122,6 +123,7 @@ export default async function MerchantLayout({
             <Link href={`/admin/platform/merchants/${slug}`}>Lihat di konsol</Link>
           </p>
         )}
+        <LeaveSaveNotice />
         {children}
       </div>
     </div>
