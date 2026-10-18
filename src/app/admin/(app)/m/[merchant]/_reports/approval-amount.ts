@@ -13,6 +13,11 @@ export function approvalAmount(entry: Pick<ApprovalEntry, "action" | "amount" | 
     parts.push(`${String(entry.percent).replace(".", ",")}%`);
   }
   if (entry.action === "void" && entry.lines.length) parts.push(entry.lines.join(", "));
-  if (entry.refund) parts.push(`dikembalikan ${formatIdr(entry.refund.amount)}${entry.refund.methods.length ? ` · ${entry.refund.methods.join(", ")}` : ""}`);
+  // Paid out and still waiting are worded apart, and both show when one approval has both (review of #306).
+  const methods = (names: string[]) => (names.length ? ` · ${names.join(", ")}` : "");
+  if (entry.refund && entry.refund.amount > 0) parts.push(`dikembalikan ${formatIdr(entry.refund.amount)}${methods(entry.refund.methods)}`);
+  if (entry.refund && entry.refund.pending.amount > 0) {
+    parts.push(`menunggu dikembalikan ${formatIdr(entry.refund.pending.amount)}${methods(entry.refund.pending.methods)}`);
+  }
   return parts.join("; ") || "-";
 }

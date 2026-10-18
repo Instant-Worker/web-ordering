@@ -27,11 +27,16 @@ export function canSeeApprovals(
   return scope.storeIds === null || scope.storeIds.includes(storeId);
 }
 
+export interface RefundPart {
+  amount: number;
+  methods: string[];
+}
+
 export type ApprovalKind = "discount" | "void" | "cancel";
 
 export interface ApprovalEntry {
   id: string;
-  /** When it was used, or asked for when it never was. */
+  /** When it was asked for: the time the shift window filters on too (review of #306). */
   at: Date;
   used: boolean;
   action: ApprovalKind;
@@ -42,8 +47,12 @@ export interface ApprovalEntry {
   percent: number | null;
   /** Void: the lines named, "2× Nasi Goreng". */
   lines: string[];
-  /** Money given back with this approval, and how. */
-  refund: { amount: number; methods: string[] } | null;
+  /**
+   * Money given back with this approval, and how, split by whether it has left yet (review of #306):
+   * `succeeded` was paid out (cash from the drawer, or marked done in Studio); `pending` still waits in
+   * Studio "Refund menunggu" (EDC, QRIS). Null when nothing went back.
+   */
+  refund: RefundPart & { pending: RefundPart } | null;
   reason: string;
   cashier: string;
   manager: string;
@@ -86,12 +95,13 @@ async function readApprovals(
       "o.order_no",
       "ru.full_name as cashier",
       "au.full_name as manager",
-      sql<string>`coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.approval_id = a.id AND r.status <> 'failed'), 0)`.as("refund"),
-      sql<string[] | null>`(SELECT array_agg(DISTINCT pm.display_name ORDER BY pm.display_name) FROM refunds r
+      // One read of the approval's refunds per row, with each one's status (refunds_approval, 0068).
+      sql<{ status: string; amount: number; method: string }[] | null>`(SELECT json_agg(json_build_object('status', r.status, 'amount', r.amount, 'method', pm.display_name) ORDER BY pm.display_name)
+          FROM refunds r
           JOIN payments p ON p.id = r.payment_id
           JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
           JOIN payment_methods pm ON pm.code = mpm.payment_method_code
-         WHERE r.approval_id = a.id AND r.status <> 'failed')`.as("refund_methods"),
+         WHERE r.approval_id = a.id AND r.status <> 'failed')`.as("refunds"),
     ])
     .where("a.merchant_id", "=", scope.merchantId);
   if (stores) query = query.where("a.store_id", "in", [...stores]);
@@ -115,6 +125,8 @@ async function readApprovals(
             .select(["oi.id", "oi.name_snapshot", "oi.qty"])
             .where("oi.id", "in", itemIds)
             .where("o.merchant_id", "=", scope.merchantId)
+            // The viewer's stores too, as every other read here (review of #306).
+            .$if(stores !== null, (q) => q.where("o.store_id", "in", [...(stores ?? [])]))
             .execute()
         ).map((item) => [item.id, item]),
       )
@@ -123,22 +135,23 @@ async function readApprovals(
   return rows.map((row) => {
     const payload = (row.payload ?? {}) as Payload;
     const action = (row.action in ACTION_LABEL ? row.action : "void") as ApprovalKind;
-    const refund = Number(row.refund);
+    const refund = refundParts(row.refunds ?? []);
     const lines = (payload.match?.lines ?? []).map((line) => {
       const item = names.get(line.itemId);
       return `${line.qty ?? item?.qty ?? 1}× ${item?.name_snapshot ?? "item"}`;
     });
     return {
       id: row.id,
-      at: new Date(row.used_at ?? row.created_at),
+      at: new Date(row.created_at),
       used: row.used_at !== null,
       action,
-      label: refund > 0 ? `${ACTION_LABEL[action]} · kembalikan uang` : ACTION_LABEL[action],
+      // "kembalikan uang" only once all of it went back; while any part waits, the label says so.
+      label: !refund ? ACTION_LABEL[action] : refund.pending.amount > 0 ? `${ACTION_LABEL[action]} · pengembalian menunggu` : `${ACTION_LABEL[action]} · kembalikan uang`,
       amount: action === "discount" ? (payload.amount ?? payload.match?.amount ?? null) : null,
       // The share of the subtotal recorded when it was asked; the asked percent for an older row without it.
       percent: action === "discount" ? (payload.percentOfSubtotal ?? (payload.match?.percent !== undefined ? Number(payload.match.percent) : null)) : null,
       lines,
-      refund: refund > 0 ? { amount: refund, methods: row.refund_methods ?? [] } : null,
+      refund,
       reason: row.reason,
       cashier: row.cashier,
       manager: row.manager,
@@ -147,6 +160,17 @@ async function readApprovals(
       orderNo: row.order_no,
     };
   });
+}
+
+/** An approval's refunds, paid out and still waiting, each with its methods. */
+export function refundParts(rows: readonly { status: string; amount: number | string; method: string }[]): ApprovalEntry["refund"] {
+  const part = (status: (s: string) => boolean): RefundPart => {
+    const mine = rows.filter((r) => status(r.status));
+    return { amount: mine.reduce((sum, r) => sum + Number(r.amount), 0), methods: [...new Set(mine.map((r) => r.method))] };
+  };
+  const done = part((s) => s === "succeeded");
+  const pending = part((s) => s === "pending");
+  return done.amount + pending.amount > 0 ? { ...done, pending } : null;
 }
 
 /** The approvals given for one order, oldest first. */

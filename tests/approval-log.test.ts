@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -13,7 +13,7 @@ import { registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { canSeeApprovals, listOrderApprovals, listShiftApprovals } from "@/server/reports/approvals";
+import { canSeeApprovals, listOrderApprovals, listShiftApprovals, refundParts } from "@/server/reports/approvals";
 import { getStudioOrder } from "@/server/reports/orders";
 import { setOwnPin } from "@/server/staff/pin";
 import { STARTER_ROLES } from "@/server/staff/roles";
@@ -51,10 +51,29 @@ describe("who sees the approval log", () => {
   it("writes what each approval let through", () => {
     expect(approvalAmount({ action: "discount", amount: 10_000, percent: 26.3, lines: [], refund: null })).toBe(`${formatIdr(10_000)} (26,3%)`);
     expect(approvalAmount({ action: "discount", amount: null, percent: 20, lines: [], refund: null })).toBe("20%");
-    expect(approvalAmount({ action: "void", amount: null, percent: null, lines: ["1× Nasi Goreng"], refund: { amount: 30_000, methods: ["Tunai"] } })).toBe(
+    const none = { amount: 0, methods: [] };
+    expect(approvalAmount({ action: "void", amount: null, percent: null, lines: ["1× Nasi Goreng"], refund: { amount: 30_000, methods: ["Tunai"], pending: none } })).toBe(
       `1× Nasi Goreng; dikembalikan ${formatIdr(30_000)} · Tunai`,
     );
+    // Not paid out yet (EDC, QRIS waiting in Studio), and a mix of both on one approval (review of #306).
+    expect(approvalAmount({ action: "cancel", amount: null, percent: null, lines: [], refund: { ...none, pending: { amount: 30_000, methods: ["Kartu debit (EDC)"] } } })).toBe(
+      `menunggu dikembalikan ${formatIdr(30_000)} · Kartu debit (EDC)`,
+    );
+    expect(
+      approvalAmount({ action: "cancel", amount: null, percent: null, lines: [], refund: { amount: 10_000, methods: ["Tunai"], pending: { amount: 20_000, methods: ["QRIS"] } } }),
+    ).toBe(`dikembalikan ${formatIdr(10_000)} · Tunai; menunggu dikembalikan ${formatIdr(20_000)} · QRIS`);
     expect(approvalAmount({ action: "cancel", amount: null, percent: null, lines: [], refund: null })).toBe("-");
+  });
+
+  it("splits an approval's refunds into paid out and still waiting", () => {
+    expect(refundParts([])).toBeNull();
+    expect(
+      refundParts([
+        { status: "succeeded", amount: "10000", method: "Tunai" },
+        { status: "pending", amount: 20_000, method: "QRIS" },
+        { status: "pending", amount: 5_000, method: "QRIS" },
+      ]),
+    ).toEqual({ amount: 10_000, methods: ["Tunai"], pending: { amount: 25_000, methods: ["QRIS"] } });
   });
 });
 
@@ -101,7 +120,6 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
   let voidOrder = { id: "", items: [] as string[] };
   let discountOrder = { id: "" };
   let cancelOrder = { id: "", total: 0 };
-  let shiftId = "";
 
   beforeAll(async () => {
     const client = new Client({ connectionString: testDatabaseUrl });
@@ -131,7 +149,10 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
     await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, PIN, PIN);
     await db
       .insertInto("merchant_payment_methods")
-      .values({ merchant_id: MERCHANT, payment_method_code: "cash_at_counter" })
+      .values([
+        { merchant_id: MERCHANT, payment_method_code: "cash_at_counter" },
+        { merchant_id: MERCHANT, payment_method_code: "edc_debit" },
+      ])
       .onConflict((oc) => oc.doNothing())
       .execute();
 
@@ -155,7 +176,7 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
       { now: later(-200) },
     );
     rina = (await login.json()).data.sessionToken;
-    shiftId = data(await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 100_000 }, now: later(-180) })).id;
+    data(await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 100_000 }, now: later(-180) }));
 
     // 1. Nasi Goreng voided after its kitchen ticket printed.
     voidOrder = await newOrder(later(1));
@@ -199,7 +220,11 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
 
   it("names the money given back with the approval, and how", async () => {
     const [cancelled] = await listOrderApprovals(db, scope, cancelOrder.id);
-    expect(cancelled).toMatchObject({ action: "cancel", label: "Batalkan pesanan · kembalikan uang", refund: { amount: cancelOrder.total, methods: ["Tunai"] } });
+    expect(cancelled).toMatchObject({
+      action: "cancel",
+      label: "Batalkan pesanan · kembalikan uang",
+      refund: { amount: cancelOrder.total, methods: ["Tunai"], pending: { amount: 0, methods: [] } },
+    });
   });
 
   it("keeps voided items on the Studio order, marks those voided after the kitchen ticket, and shows refunds with their method", async () => {
@@ -239,7 +264,8 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
     // A shift without a recorded till falls back to its cashier.
     expect((await listShiftApprovals(db, scope, { ...shift, deviceId: null })).entries).toHaveLength(3);
     expect((await listShiftApprovals(db, scope, { ...shift, deviceId: null, cashierId: member.budi })).entries).toEqual([]);
-    expect(shiftId).toBeTruthy();
+    // Each row's time is when it was asked, the column the window filters on (review of #306).
+    expect(all.entries.map((e) => e.at.getTime())).toEqual([later(2), later(4), later(6)].map((d) => d.getTime()));
   });
 
   it("is read-only: reading the log changes no approval", async () => {
@@ -247,5 +273,28 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
     await listOrderApprovals(db, scope, voidOrder.id);
     await listShiftApprovals(db, scope, { deviceId, cashierId: member.rina, storeId: STORE, openedAt: later(-180), closedAt: null });
     expect(await db.selectFrom("manager_approvals").selectAll().orderBy("id").execute()).toEqual(before);
+  });
+
+  it("says a refund still waiting in Studio is waiting, not given back (review of #306)", async () => {
+    const order = await newOrder(later(20));
+    data(await call("POST", "payments", { body: { id: randomUUID(), orderId: order.id, method: "edc_debit", amount: order.order.grandTotal, referenceNo: "APV 7781" }, now: later(20) }));
+    const approval = await approve({ action: "cancel", orderId: order.id, reason: "Salah pesan" }, later(21));
+    data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId }, now: later(21) }));
+    const [entry] = await listOrderApprovals(db, scope, order.id);
+    expect(entry).toMatchObject({
+      label: "Batalkan pesanan · pengembalian menunggu",
+      refund: { amount: 0, methods: [], pending: { amount: order.order.grandTotal, methods: ["Kartu debit (EDC)"] } },
+    });
+    expect(approvalAmount(entry)).toBe(`menunggu dikembalikan ${formatIdr(order.order.grandTotal)} · Kartu debit (EDC)`);
+
+    // Marked returned in Studio: now it reads as given back.
+    await db.updateTable("refunds").set({ status: "succeeded", completed_at: later(30) }).where("approval_id", "=", approval.approvalId).execute();
+    const [done] = await listOrderApprovals(db, scope, order.id);
+    expect(done).toMatchObject({ label: "Batalkan pesanan · kembalikan uang", refund: { amount: order.order.grandTotal, pending: { amount: 0 } } });
+  });
+
+  it("reads an approval's refunds through an index", async () => {
+    const { rows } = await sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE tablename = 'refunds' AND indexname = 'refunds_approval'`.execute(db);
+    expect(rows[0]?.indexdef).toContain("(approval_id)");
   });
 });
