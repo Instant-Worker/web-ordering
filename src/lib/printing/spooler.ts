@@ -186,13 +186,15 @@ export class PrintSpooler {
 
   /**
    * Starts nothing new. Resolves once the jobs already under way have finished their journal, claim,
-   * print and report, so a caller that awaits it sees no journal write afterwards (#231). The app does
-   * not need to wait; a test reading the journal does.
+   * print and report, and a recovery under way has finished (#237), so a caller that awaits it sees no
+   * journal write afterwards (#231). The app does not need to wait; a test reading the journal does.
    */
   async stop(): Promise<void> {
     this.stopped = true;
     for (const retry of this.retries.values()) this.clearTimer(retry.timer);
     this.retries.clear();
+    // Recovery writes the journal too (report, remove) and runs outside start() (#237).
+    await this.recovering?.catch(() => undefined);
     while (this.running.size) await Promise.allSettled([...this.running]);
   }
 
