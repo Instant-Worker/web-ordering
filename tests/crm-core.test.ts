@@ -336,6 +336,29 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(await checkVoucher(crm, { ...ctx, now: at(4) })).toMatchObject({ ok: true, discount: 10000 });
     });
 
+    it("refuses a personal voucher another order is holding, and never throws on the second hold (#145)", async () => {
+      const programId = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Ditahan", minSpend: 0, value: 10000 });
+      const voucher = await db.transaction().execute((trx) =>
+        issueVoucher(crmDb(trx) as never, { merchantId: menu.merchantId, programId, customerId, reason: "manual", now: at(4) }),
+      );
+      const ctx = { merchantId: menu.merchantId, code: voucher.code, customerId, storeId: menu.storeIds[0], channel: "takeaway", lines: [], subtotal: 30000, now: at(4) };
+      const first = crypto.randomUUID();
+      expect(await holdVoucherForOrder(crm, { ...ctx, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
+      // The voucher row is still active while the first order waits for its payment.
+      const row = await db.selectFrom("crm_vouchers").select("status").where("id", "=", voucher.id).executeTakeFirstOrThrow();
+      expect(row.status).toBe("active");
+
+      // A second checkout must not be quoted the discount, and its hold is refused rather than a 23505.
+      expect(await checkVoucher(crm, ctx)).toMatchObject({ ok: false, code: "held" });
+      expect(await holdVoucherForOrder(crm, { ...ctx, orderId: crypto.randomUUID() })).toMatchObject({ ok: false, code: "held" });
+      // The order that holds it still passes its own re-check at payment.
+      expect(await checkVoucher(crm, { ...ctx, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
+
+      // Once the hold is given up, the voucher can be used again.
+      await db.updateTable("crm_voucher_redemptions").set({ status: "released", hold_expires_at: null }).where("source_order_id", "=", first).execute();
+      expect(await checkVoucher(crm, ctx)).toMatchObject({ ok: true, discount: 10000 });
+    });
+
     it("caps a shared code at its quota even under a rush", async () => {
       const programId = await saveVoucherProgram(crm, menu.merchantId, null, {
         ...base,

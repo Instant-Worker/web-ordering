@@ -369,6 +369,24 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       expect(await redemptions(order.id)).toEqual([{ status: "released", discount_amount: "10000" }]);
       expect(await voucherStatus(member.code!)).toBe("active");
     });
+
+    it("is not quoted or accepted on a second order while the first still waits for payment (#145)", async () => {
+      const member = await guest();
+      const first = await place(member);
+      expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+      expect(await voucherStatus(member.code!)).toBe("active");
+
+      const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: member.code }, minutes(1), member.token);
+      expect(quote.voucherError).toMatchObject({ code: "held" });
+      expect(quote.grandTotal).toBe(50_000);
+
+      // A guest who still sends the discounted total gets a voucher message, not a server error.
+      const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: 40_000, paymentChannel: "QRIS", voucherCode: member.code });
+      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, minutes(1), { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "voucher_unavailable" });
+      expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).executeTakeFirst()).toBeUndefined();
+      expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+    });
   });
 
   describe("points held for an order paid online first", () => {
