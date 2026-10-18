@@ -500,7 +500,7 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .select([
       "a.shift_id", "a.store_id", "a.cashier_id", "st.name as store_name", "st.timezone", "u.full_name as cashier_name",
       sql<string>`a.business_date::text`.as("business_date"), "a.score", "a.flagged", "a.label", "a.labeled_at",
-      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
+      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.device_id", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
       "s.expected_cash", "s.counted_cash", "s.cash_difference",
     ])
     .where("a.shift_id", "=", shiftId)
@@ -539,6 +539,8 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     metrics: row.metrics as unknown as ShiftMetrics,
     openedAt: row.opened_at,
     closedAt: row.closed_at,
+    /** The till the shift ran on: the approvals log reads the PINs given there while it was open. */
+    deviceId: row.device_id,
     cash: { opening: Number(row.opening_cash), expected: n(row.expected_cash), counted: n(row.counted_cash), difference: n(row.cash_difference) },
     voids,
     discounts,
