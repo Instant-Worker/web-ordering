@@ -28,12 +28,62 @@ function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
   return [...problems, ...DAY_CLOSE_PARTS.filter((part) => !owner.sql.includes(part)).map((part) => `${DAY_CLOSE_OWNER} lacks ${part}`)];
 }
 
-/** The SQL without comments and dollar-quoted bodies, so text inside them is never read as a statement. */
+/**
+ * The SQL with only its code kept: one pass over the text that tracks where it is, so an opener inside
+ * a comment or a string is never read as one (review of #325). Strings ('…' with the '' escape) become
+ * '', `$tag$` bodies become $$, `--` comments and block comments (nested, as PostgreSQL allows) become a
+ * space, and quoted identifiers stay as they are. E'…' backslash escapes are not handled; no migration
+ * uses them.
+ */
 function statementsOnly(sql: string): string {
-  return sql
-    .replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "$$$$")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ");
+  let out = "";
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i];
+    const next = sql[i + 1];
+    if (c === "-" && next === "-") {
+      const end = sql.indexOf("\n", i);
+      i = end === -1 ? sql.length : end;
+      out += " ";
+    } else if (c === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") (depth += 1), (i += 2);
+        else if (sql[i] === "*" && sql[i + 1] === "/") (depth -= 1), (i += 2);
+        else i += 1;
+      }
+      out += " ";
+    } else if (c === "'") {
+      i += 1;
+      while (i < sql.length) {
+        if (sql[i] === "'" && sql[i + 1] === "'") i += 2;
+        else if (sql[i] === "'") break;
+        else i += 1;
+      }
+      i += 1;
+      out += "''";
+    } else if (c === '"') {
+      const end = sql.indexOf('"', i + 1);
+      const stop = end === -1 ? sql.length : end + 1;
+      out += sql.slice(i, stop);
+      i = stop;
+    } else if (c === "$" && !/[A-Za-z0-9_$]/.test(sql[i - 1] ?? "")) {
+      const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+      if (!tag) {
+        out += c;
+        i += 1;
+        continue;
+      }
+      const close = sql.indexOf(tag[0], i + tag[0].length);
+      i = close === -1 ? sql.length : close + tag[0].length;
+      out += "$$";
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
 }
 
 /**
@@ -106,6 +156,18 @@ describe("db/migrations", () => {
     // A real definer after a body that mentions it still counts.
     expect(definesFunction("CREATE FUNCTION other() AS $$ x $$;\nCREATE OR REPLACE FUNCTION brand_name_taken_check() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$;", "brand_name_taken_check")).toBe(true);
     expect(definesFunction("CREATE FUNCTION brand_name_taken_check_v2()", "brand_name_taken_check")).toBe(false);
+    // A comment or a string that mentions an opener does not swallow the definer after it (review of #325).
+    const definer = "CREATE OR REPLACE FUNCTION public.close_business_day(p_store uuid) RETURNS void AS $$ BEGIN END $$;";
+    for (const sql of [
+      `-- the body is $$ quoted\n${definer}`,
+      `-- the body is /* commented\n${definer}\n/* end */`,
+      `SELECT '-- not a comment'; ${definer}`,
+      `SELECT 'it''s $$ text'; ${definer}`,
+      `SELECT '/* not a block'; ${definer} /* end */`,
+    ]) {
+      expect(definesFunction(sql, "close_business_day"), sql).toBe(true);
+    }
+    expect(definesFunction("SELECT 'CREATE FUNCTION close_business_day(';", "close_business_day")).toBe(false);
     expect(dayCloseOwnerProblems([file("0070_close_again.sql", "CREATE OR REPLACE FUNCTION public.close_business_day (p_store uuid)")])).toContain(
       "0070_close_again.sql defines close_business_day after 0058_close_business_day_combined.sql",
     );
