@@ -897,16 +897,58 @@ export async function leaveSharedGroup(db: Kysely<DB>, actor: Actor, groupId: st
   }
 }
 
-/** The options of `groupIds` whose option dish is `childDishId`: the same option on each shared copy. */
+/**
+ * The options of `groupIds` whose option dish is `childDishId`: the same option on each shared copy,
+ * with the price each copy charges for it. A family that disagrees with itself is refused, never
+ * silently settled — see `assertFamilyPricesAgree`.
+ */
 async function sameOptionOn(trx: Transaction<DB>, merchantId: string, groupIds: string[], childDishId: string) {
   if (groupIds.length === 0) return [];
   return trx
     .selectFrom("customization_options")
-    .select(["id", "group_id"])
+    .select(["id", "group_id", "price_delta"])
     .where("merchant_id", "=", merchantId)
     .where("group_id", "in", groupIds)
     .where("child_dish_id", "=", childDishId)
     .execute();
+}
+
+/**
+ * One shared group charges one price for one option dish (ADR-056). Removing an option is per item,
+ * so a family can be left holding different prices for the same dish; fanning an edit out over it
+ * would then overwrite one item's price with another's, from an account that may not change prices.
+ * Refuse instead and name the items, so staff align them first.
+ *
+ * A single row cannot disagree with itself, so `only` is the price the family is expected to hold
+ * (the row being edited, or the price being added). A fan-out over rows that all agree is allowed.
+ */
+function assertFamilyPricesAgree(
+  rows: { group_id: string; price_delta: string | number | bigint }[],
+  names: Map<string, string>,
+  only?: number,
+) {
+  const prices = rows.map((row) => toNumber(row.price_delta));
+  const distinct = new Set(only === undefined ? prices : [only, ...prices]);
+  // Every row already says the same price: the fan-out simply keeps them together.
+  if (distinct.size <= 1) return;
+  const items = rows.map((row) => names.get(row.group_id) ?? "item lain");
+  throw new MenuError(
+    `Pilihan ini sudah ada di ${items.join(", ")} dengan harga lain. Pakai harga yang sama, atau lepas grup ini dari grup bersama dulu.`,
+  );
+}
+
+/** The item name of each group, for a message that says which items disagree. */
+async function groupItemNames(trx: Transaction<DB>, merchantId: string, groupIds: string[]): Promise<Map<string, string>> {
+  // `in ()` is not valid SQL, and an empty family needs no names.
+  if (groupIds.length === 0) return new Map();
+  const rows = await trx
+    .selectFrom("customization_groups as g")
+    .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "g.parent_dish_id").onRef("d.merchant_id", "=", "g.merchant_id"))
+    .select(["g.id", "d.name"])
+    .where("g.merchant_id", "=", merchantId)
+    .where("g.id", "in", groupIds)
+    .execute();
+  return new Map(rows.map((row) => [row.id, row.name]));
 }
 
 export interface GroupInput {
@@ -944,10 +986,47 @@ export async function createGroup(db: Kysely<DB>, actor: Actor, dishId: string, 
   });
 }
 
+/**
+ * A required group must keep at least `minSelect` options on every item that carries it, or that
+ * item can never be ordered and silently drops off the guest menu. Removing an option is per item
+ * and a rule edit fans out to every copy, so both have to check each item's own count.
+ */
+async function assertRuleFitsOptions(
+  trx: Transaction<DB>,
+  merchantId: string,
+  groupIds: string[],
+  minSelect: number,
+) {
+  // An optional group (0) can always be left unpicked, whatever it holds.
+  if (groupIds.length === 0 || minSelect === 0) return;
+  // Count what the guest menu shows: an option whose dish is switched off or deleted is hidden there.
+  const counts = await trx
+    .selectFrom("customization_options as o")
+    .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
+    .select((eb) => ["o.group_id", eb.fn.countAll<string>().as("n")])
+    .where("o.merchant_id", "=", merchantId)
+    .where("o.group_id", "in", groupIds)
+    .where("child.deleted_at", "is", null)
+    .where("child.is_active", "=", true)
+    .groupBy("o.group_id")
+    .execute();
+  const have = new Map(counts.map((row) => [row.group_id, Number(row.n)]));
+  const short = groupIds.filter((id) => (have.get(id) ?? 0) < minSelect);
+  if (short.length === 0) return;
+  const names = await groupItemNames(trx, merchantId, short);
+  const where = short.map((id) => `${names.get(id) ?? "item lain"} (${have.get(id) ?? 0} pilihan)`);
+  throw new MenuError(
+    `Grup ini wajib dipilih ${minSelect}, tapi ${where.join(", ")} punya lebih sedikit pilihan. Tambah pilihannya atau kurangi jumlah wajibnya.`,
+  );
+}
+
 export async function updateGroup(db: Kysely<DB>, actor: Actor, groupId: string, input: GroupInput): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
       const { group: before, copies } = await lockFamily(trx, actor.merchantId, groupId);
+      // Only a raised minimum can newly break an item; a rename or a looser rule on a group that is
+      // still being filled (a new required group with no options yet) must keep saving.
+      if (input.minSelect > before.min_select) await assertRuleFitsOptions(trx, actor.merchantId, [groupId, ...copies], input.minSelect);
       await trx
         .updateTable("customization_groups")
         .set({ name: input.name, name_en: input.nameEn, min_select: input.minSelect, max_select: input.maxSelect })
@@ -1086,6 +1165,13 @@ export async function addOption(
         childDishId = created.id;
         await audit(trx, actor, "dishes", childDishId, undefined, { ...child.newModifier, kind: "modifier" });
       }
+      // A copy that already offers this dish at another price is refused *before* anything is
+      // written: fanning this one's price over it would change that item's guest price without
+      // anyone editing that item (review of #180).
+      const already = await sameOptionOn(trx, actor.merchantId, copies, childDishId);
+      // The price being added is what the whole family would hold, so it is the one to compare.
+      assertFamilyPricesAgree(already, await groupItemNames(trx, actor.merchantId, already.map((o) => o.group_id)), input.priceDelta);
+      const offered = new Set(already.map((o) => o.group_id));
       const last = await trx
         .selectFrom("customization_options")
         .select((eb) => eb.fn.max("sort_order").as("max"))
@@ -1108,8 +1194,7 @@ export async function addOption(
       if (input.isDefault) await applyDefault(trx, actor.merchantId, groupId, row.id);
       await audit(trx, actor, "customization_options", row.id, undefined, { groupId, childDishId, ...input });
       // The same option goes on every shared copy that does not offer that dish yet.
-      const already = new Set((await sameOptionOn(trx, actor.merchantId, copies, childDishId)).map((o) => o.group_id));
-      for (const copyId of copies.filter((id) => !already.has(id))) {
+      for (const copyId of copies.filter((id) => !offered.has(id))) {
         const lastOnCopy = await trx
           .selectFrom("customization_options")
           .select((eb) => eb.fn.max("sort_order").as("max"))
@@ -1159,17 +1244,31 @@ export async function updateOption(
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
+      const { group_id: groupId } = await getOwnedOption(trx, actor.merchantId, optionId);
+      const { copies } = await lockFamily(trx, actor.merchantId, groupId);
+      // Read again under the family lock: every option write takes it first, so these prices are current.
       const before = await getOwnedOption(trx, actor.merchantId, optionId);
-      if (!canChangePrice && toNumber(before.price_delta) !== input.priceDelta) {
-        throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
-      }
-      const { copies } = await lockFamily(trx, actor.merchantId, before.group_id);
       const same = await sameOptionOn(trx, actor.merchantId, copies, before.child_dish_id);
+      const siblings = same.filter((o) => o.id !== optionId);
+      // The fan-out writes this one price onto every copy, so the gate judges every row it writes,
+      // not only the row being edited (review of #180). With menu.price, saving is how staff bring a
+      // family that disagrees (an old container's write, or old data) back to one price; the copies'
+      // old prices go into the audit row. Without it, any row whose price would move is refused.
+      const touching = [optionId, ...siblings.map((o) => o.id)];
+      const repriced = siblings.filter((o) => toNumber(o.price_delta) !== input.priceDelta);
+      const disagreeing = siblings.filter((o) => toNumber(o.price_delta) !== toNumber(before.price_delta));
+      if (!canChangePrice && (repriced.length > 0 || toNumber(before.price_delta) !== input.priceDelta)) {
+        if (disagreeing.length === 0) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+        const names = await groupItemNames(trx, actor.merchantId, disagreeing.map((o) => o.group_id));
+        throw new MenuError(
+          `Harga pilihan ini berbeda di ${disagreeing.map((o) => names.get(o.group_id) ?? "item lain").join(", ")}, dan menyimpannya mengubah harga di sana. Minta akun yang boleh mengubah harga untuk menyimpannya, atau lepas grup ini dari grup bersama.`,
+        );
+      }
       await trx
         .updateTable("customization_options")
         .set({ price_delta: input.priceDelta, is_default: input.isDefault, max_qty: input.maxQty })
         .where("merchant_id", "=", actor.merchantId)
-        .where("id", "in", [optionId, ...same.map((o) => o.id)])
+        .where("id", "in", touching)
         .execute();
       if (input.isDefault) for (const o of same) await applyDefault(trx, actor.merchantId, o.group_id, o.id);
       if (input.childNameEn !== undefined) {
@@ -1191,7 +1290,7 @@ export async function updateOption(
         }
       }
       if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
-      await audit(trx, actor, "customization_options", optionId, before, same.length ? { ...input, sharedWith: same.map((o) => o.id) } : input);
+      await audit(trx, actor, "customization_options", optionId, before, same.length ? { ...input, sharedWith: same.map((o) => o.id), ...(disagreeing.length ? { alignedFrom: disagreeing.map((o) => ({ id: o.id, priceDelta: toNumber(o.price_delta) })) } : {}) } : input);
     });
   } catch (error) {
     friendlyDbError(error);
@@ -1208,6 +1307,31 @@ export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: strin
     await db.transaction().execute(async (trx) => {
       const before = await getOwnedOption(trx, actor.merchantId, optionId);
       await lockFamily(trx, actor.merchantId, before.group_id);
+      // The group must still be fillable on this item once the option is gone (review of #180).
+      // An optional group (min_select 0) may drop to no options; a required one may not.
+      const group = await trx
+        .selectFrom("customization_groups")
+        .select(["id", "min_select"])
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", before.group_id)
+        .executeTakeFirstOrThrow();
+      // Counted as the guest menu counts: only options whose dish is on. Removing a hidden option
+      // changes nothing guests see, so it is always allowed.
+      const visible = await trx
+        .selectFrom("customization_options as o")
+        .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
+        .select(["o.id"])
+        .where("o.merchant_id", "=", actor.merchantId)
+        .where("o.group_id", "=", before.group_id)
+        .where("child.deleted_at", "is", null)
+        .where("child.is_active", "=", true)
+        .execute();
+      const removesVisible = visible.some((o) => o.id === optionId);
+      if (removesVisible && visible.length - 1 < group.min_select) {
+        throw new MenuError(
+          `Grup ini wajib dipilih ${group.min_select}, jadi pilihan ini tidak bisa dihapus. Kurangi jumlah wajibnya dulu, atau hapus grupnya.`,
+        );
+      }
       await trx.deleteFrom("customization_options").where("merchant_id", "=", actor.merchantId).where("id", "=", optionId).execute();
       await audit(trx, actor, "customization_options", optionId, before, undefined);
     });

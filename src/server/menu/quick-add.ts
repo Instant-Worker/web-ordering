@@ -129,7 +129,9 @@ async function copyGroups(
     .where("g.merchant_id", "=", actor.merchantId)
     .where("g.id", "in", groupIds)
     .where("d.deleted_at", "is", null)
-    .forUpdate()
+    // Only the group rows: a bare FOR UPDATE would also lock the joined dish, and `deleteDish`
+    // takes the dish first and the family second, so that would invert the lock order (review of #180).
+    .forUpdate("g")
     .execute();
   if (sources.length !== groupIds.length) throw new MenuError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
   const byId = new Map(sources.map((g) => [g.id, g]));
@@ -139,12 +141,15 @@ async function copyGroups(
   // read in one query; a group of the dish itself is one of its own, so it is refused too.
   const compared = await loadGroupRows(trx, actor.merchantId, (eb) => eb.or([eb("g.parent_dish_id", "=", dishId), eb("g.id", "in", groupIds)]));
   const onTarget = new Set(compared.filter((g) => g.dishId === dishId).map((g) => groupIdentity(g)));
+  // A shared group (ADR-056) is one group even where its copies' store prices differ: the picker
+  // leaves it out for an item that has a member already, and so does the copy.
+  const familiesOnTarget = new Set(compared.filter((g) => g.dishId === dishId && g.sharedGroupId).map((g) => g.sharedGroupId));
   const picked = new Set<string>();
   for (const sourceId of groupIds) {
     const row = compared.find((g) => g.id === sourceId);
     if (!row) continue; // no option rows at all: refused below as a group with nothing to pick
     const identity = groupIdentity(row);
-    if (onTarget.has(identity)) throw new MenuError(`Item ini sudah punya grup ${row.name} dengan aturan dan pilihan yang sama.`);
+    if (onTarget.has(identity) || (row.sharedGroupId && familiesOnTarget.has(row.sharedGroupId))) throw new MenuError(`Item ini sudah punya grup ${row.name} dengan aturan dan pilihan yang sama.`);
     if (picked.has(identity)) throw new MenuError(`Grup ${row.name} dipilih dua kali dengan isi yang sama. Pilih salah satu.`);
     picked.add(identity);
   }

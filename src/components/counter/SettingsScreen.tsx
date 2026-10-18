@@ -59,6 +59,21 @@ export function SettingsScreen() {
           ) : null}
         </section>
 
+        <section className="c-card c-stack" aria-labelledby="settings-board">
+          <h2 id="settings-board">Papan pesanan</h2>
+          <label className="c-switch">
+            <input type="checkbox" checked={sounds.boardCooking} onChange={(e) => setSounds({ ...sounds, boardCooking: e.target.checked })} />
+            <span>
+              Tampilkan kolom Dibuat
+              <small className="c-muted">
+                {sounds.boardCooking
+                  ? "Pesanan bergerak Baru, Dibuat, lalu Siap diambil."
+                  : "Untuk dapur yang bekerja dari tiket cetak: pesanan langsung dari Baru ke Siap diambil."}
+              </small>
+            </span>
+          </label>
+        </section>
+
         <section className="c-card c-stack" aria-labelledby="settings-sound">
           <h2 id="settings-sound">Suara</h2>
           <label className="c-switch">

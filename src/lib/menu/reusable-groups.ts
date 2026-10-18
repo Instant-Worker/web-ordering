@@ -72,7 +72,7 @@ export function groupIdentity(group: Pick<GroupRow, "name" | "nameEn" | "minSele
         option.priceDelta,
         option.maxQty,
         option.isDefault,
-        option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        option.overrides.map((o) => [o.storeId, o.channel, o.priceDelta]).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
       ]),
   ]);
 }
@@ -87,22 +87,21 @@ export function groupIdentity(group: Pick<GroupRow, "name" | "nameEn" | "minSele
  */
 export function reusableGroups(rows: GroupRow[]): ReusableGroup[] {
   const entries = new Map<string, ReusableGroup>();
-  // A signature that belongs to a shared group: an unshared look-alike is offered as that group.
-  const sharedBySignature = new Map<string, string>();
+  // An identity that belongs to a shared group: an unshared look-alike is offered as that group.
+  const sharedByIdentity = new Map<string, string>();
   const offerable = rows
     .map((all) => ({ ...all, options: all.options.filter((option) => option.isActive) }))
     .filter((row) => row.options.length > 0 && row.options.length >= row.minSelect);
   // Shared groups first, so a look-alike that is not shared finds the shared group it looks like.
   const ordered = [...offerable.filter((row) => row.sharedGroupId !== null), ...offerable.filter((row) => row.sharedGroupId === null)];
   for (const row of ordered) {
-    // The one identity the picker and the save both compare (main's #179 follow-up).
     const shape = groupIdentity(row);
     let key: string;
     if (row.sharedGroupId !== null) {
       key = `shared:${row.sharedGroupId}`;
-      if (!sharedBySignature.has(shape)) sharedBySignature.set(shape, key);
+      if (!sharedByIdentity.has(shape)) sharedByIdentity.set(shape, key);
     } else {
-      key = sharedBySignature.get(shape) ?? `own:${shape}`;
+      key = sharedByIdentity.get(shape) ?? `own:${shape}`;
     }
     const found = entries.get(key);
     if (!found) {
