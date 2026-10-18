@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ActionForm } from "@/components/admin/ActionForm";
 import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
 import { SelectionRuleFields } from "@/components/admin/SelectionRuleFields";
 import type { ActionState } from "@/components/admin/action-state";
@@ -206,6 +207,52 @@ describe("leaving a group's rule before it is committed", () => {
     } finally {
       Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     }
+  });
+});
+
+// Hermes review 5564196841: Enter in a count submits the form with focus still in the rule, so no
+// blur commits it. Both forms the rule lives in must send the rule on the screen.
+describe("submitting a group's rule with Enter, before it is committed", () => {
+  async function pickThreeOfThreeAndSubmit() {
+    await tap(field("Wajib pilih beberapa"));
+    await type(field("Paling banyak"), "3");
+    await type(field("Paling sedikit"), "3");
+    // Enter in a count: the browser submits the form, and focus stays in the field.
+    await act(async () => {
+      host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(field("Paling sedikit"));
+    await wait(80);
+  }
+
+  it("the plain \"Tambah grup pilihan\" form sends the rule on the screen", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        createElement(
+          ActionForm,
+          { action: recording, "aria-label": "Tambah grup pilihan" } as Parameters<typeof ActionForm>[0],
+          createElement("input", { name: "name", defaultValue: "Topping" }),
+          createElement(SelectionRuleFields, {}),
+        ),
+      );
+    });
+    await pickThreeOfThreeAndSubmit();
+    expect(sent).toEqual(["3-3"]);
+  });
+
+  it("the form that saves itself sends the rule on the screen, once, and only then says it is saved", async () => {
+    await render(recording);
+    await pickThreeOfThreeAndSubmit();
+    expect(sent).toEqual(["3-3"]);
+    expect(host.textContent).not.toContain("Disimpan setelah jumlahnya selesai diisi.");
+    await leaveTheRule();
+    await act(async () => root?.unmount());
+    root = null;
+    await wait(80);
+    expect(sent).toEqual(["3-3"]);
   });
 });
 

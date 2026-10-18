@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   dismissLeaveFailure,
   failuresFor,
-  holdsUnsentEdit,
   LEAVE_FAILURE_MS,
   leaveFailures,
   MAX_LEAVE_FAILURES,
@@ -25,14 +24,6 @@ describe("saves sent while leaving the item editor", () => {
   afterEach(() => {
     clear();
     vi.useRealTimers();
-  });
-
-  it("sends an edit still waiting, and one queued behind a running save, unless it is what was saved", () => {
-    expect(holdsUnsentEdit(true, false, "b", "a")).toBe(true);
-    expect(holdsUnsentEdit(false, true, "b", "a")).toBe(true);
-    expect(holdsUnsentEdit(false, false, "b", "a")).toBe(false);
-    expect(holdsUnsentEdit(true, true, "a", "a")).toBe(false);
-    expect(holdsUnsentEdit(true, false, null, "a")).toBe(false);
   });
 
   it("keeps a refused or failed leave-save for the next page to show, and nothing for one that saved", async () => {

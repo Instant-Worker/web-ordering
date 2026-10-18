@@ -32,8 +32,8 @@ const guestCopy = getOrderingCopy(defaultLocale);
  *
  * A rule that needs counts ("beberapa") is one change: picking it fills in default counts, and the
  * person goes on to type their own. The hidden fields therefore keep the rule last committed until
- * focus leaves the rule, so a form that saves itself never stores the default counts on the way, or
- * a half-typed count (#268). A rule without counts commits at once. Committing fires a `change`
+ * focus leaves the rule or the form is submitted, so a form that saves itself never stores the
+ * default counts on the way, or a half-typed count (#268). A rule without counts commits at once. Committing fires a `change`
  * event on the form, which is what a form that saves itself listens for.
  */
 export function SelectionRuleFields({
@@ -83,6 +83,22 @@ export function SelectionRuleFields({
       if (min) min.value = String(shown.current.min);
       if (max) max.value = String(shown.current.max);
     };
+  }, []);
+  // Enter in a count submits the form with focus still in the rule, so no blur commits it (#295
+  // review): the form's submit writes the shown rule into the fields first. A native listener on the
+  // form runs before React's onSubmit, which is delegated to the root; ActionForm and AutoSaveForm
+  // both read the fields there. It sets the committed rule without the change event: the submit is
+  // already the save.
+  useEffect(() => {
+    const form = minField.current?.form;
+    if (!form) return;
+    const flush = () => {
+      if (minField.current) minField.current.value = String(shown.current.min);
+      if (maxField.current) maxField.current.value = String(shown.current.max);
+      setCommitted(shown.current);
+    };
+    form.addEventListener("submit", flush, { capture: true });
+    return () => form.removeEventListener("submit", flush, { capture: true });
   }, []);
   const commitRef = useRef(() => {});
   useEffect(() => {
