@@ -49,13 +49,17 @@ export interface IngredientChoice {
  * The store whose prices the menu list costs dishes at: the first active store, by name, the staff
  * member may open. Null (merchant prices) when there is none.
  */
-export async function costStore(db: Kysely<DB>, merchantId: string, membershipId: string | null): Promise<string | null> {
+export async function costStore(
+  db: Kysely<DB>,
+  merchantId: string,
+  membershipId: string | null,
+): Promise<{ id: string; name: string } | null> {
   const allowed = await accessibleStoreIds(db, merchantId, membershipId);
   if (allowed && allowed.size === 0) return null;
-  let query = db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).where("is_active", "=", true).where("deleted_at", "is", null);
+  let query = db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).where("deleted_at", "is", null);
   if (allowed) query = query.where("id", "in", [...allowed]);
   const row = await query.orderBy("name").orderBy("id").limit(1).executeTakeFirst();
-  return row?.id ?? null;
+  return row ? { id: row.id, name: row.name } : null;
 }
 
 /** The merchant's ingredients for a recipe picker, by name, priced at one store or at the merchant's prices. */
