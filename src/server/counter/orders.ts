@@ -1065,6 +1065,7 @@ export async function listOrders(
       "o.grand_total",
       "o.placed_at",
       "o.scheduled_at",
+      sql<string>`o.business_date::text`.as("business_date"),
     ])
     .where("o.store_id", "=", ctx.device.storeId)
     .where("o.merchant_id", "=", ctx.device.merchantId);
@@ -1075,7 +1076,7 @@ export async function listOrders(
       .orderBy("o.scheduled_at")
       .limit(500)
       .execute();
-    return rows.map(orderRow);
+    return rows.map((row) => orderRow(row, date));
   }
   if (filter.scope === "open") {
     // Open orders from earlier days stay visible until someone settles them.
@@ -1086,9 +1087,13 @@ export async function listOrders(
     query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
   }
   const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
-  return rows.map(orderRow);
+  return rows.map((row) => orderRow(row, date));
 }
 
+/**
+ * `businessDate` is the order's business day and `today` the store's current one, so Counter can tell
+ * yesterday's A001 from today's (order numbers restart each business day).
+ */
 function orderRow(row: {
   id: string;
   order_no: string;
@@ -1104,7 +1109,8 @@ function orderRow(row: {
   grand_total: string | number | bigint;
   placed_at: Date;
   scheduled_at: Date | null;
-}) {
+  business_date: string;
+}, today: string) {
   return {
     id: row.id,
     orderNo: row.order_no,
@@ -1120,5 +1126,7 @@ function orderRow(row: {
     grandTotal: Number(row.grand_total),
     placedAt: row.placed_at,
     scheduledAt: row.scheduled_at,
+    businessDate: row.business_date,
+    today,
   };
 }

@@ -34,6 +34,9 @@ export interface OrderRow {
   placedAt: string | null;
   /** Pickup time of a scheduled takeaway order (ADR-043). */
   scheduledAt: string | null;
+  /** The order's business day and the store's current one, as YYYY-MM-DD. */
+  businessDate?: string;
+  today?: string;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
