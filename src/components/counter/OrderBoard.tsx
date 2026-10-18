@@ -138,7 +138,7 @@ export function OrderBoard() {
                         </span>
                         <span className="c-order-card-meta">
                           {row.orderNo}
-                          {day ? <span className="c-order-card-day">{day}</span> : null}
+                          {day ? <span className="c-order-day">{day}</span> : null}
                           {row.customerName ? ` · ${row.customerName}` : ""}
                         </span>
                         {lines.length ? (
