@@ -20,10 +20,11 @@ const {
   listIngredients,
   recordIngredientStock,
   saveDishRecipe,
+  setStorePrice,
   updateIngredient,
 } = await import("@/server/costing/ingredients");
 const { dishFoodCosts } = await import("@/server/costing/report");
-const { isPriceStale } = await import("@/lib/costing/quantity");
+const { isPriceStale, priceJumps } = await import("@/lib/costing/quantity");
 
 /*
  * Ingredients and recipes as Studio edits them (ADR-051), against PostgreSQL.
@@ -49,6 +50,21 @@ describe("price dates", () => {
     const now = Date.parse("2026-10-17T00:00:00Z");
     expect(isPriceStale(new Date("2026-09-17T00:00:00Z"), now)).toBe(false);
     expect(isPriceStale(new Date("2026-09-16T23:59:59Z"), now)).toBe(true);
+  });
+});
+
+describe("price jumps", () => {
+  const now = { packCost: 250_000, packQtyMilli: 1_000_000 };
+  it("flags a unit price more than three times above or below the one in use", () => {
+    // Rp250 per g now. Rp750 per g is exactly 3x: allowed. One rupiah more per kg is not.
+    expect(priceJumps(now, { packCost: 750_000, packQtyMilli: 1_000_000 })).toBe(false);
+    expect(priceJumps(now, { packCost: 750_001, packQtyMilli: 1_000_000 })).toBe(true);
+    // Comparing per unit, not per pack: Rp250.000 for 100 g is 10x.
+    expect(priceJumps(now, { packCost: 250_000, packQtyMilli: 100_000 })).toBe(true);
+    expect(priceJumps(now, { packCost: 250_000, packQtyMilli: 3_000_000 })).toBe(false);
+    expect(priceJumps(now, { packCost: 250_000, packQtyMilli: 3_000_001 })).toBe(true);
+    // No price yet: nothing to compare with.
+    expect(priceJumps({ packCost: 0, packQtyMilli: 1_000 }, { packCost: 1, packQtyMilli: 1_000 })).toBe(false);
   });
 });
 
@@ -92,6 +108,12 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     const id = await createIngredient(db, owner, beans);
     await expect(createIngredient(db, owner, { ...beans, name: "  biji KOPI " })).rejects.toThrow(/sudah ada/);
     await expect(createIngredient(db, owner, { ...beans, name: " " })).rejects.toThrow(MenuError);
+    // A merchant price of 0 is refused, as a branch's own price is (review of #185): while it is 0,
+    // priceJumps cannot flag the jump and every dish using the ingredient costs Rp0 at every branch
+    // that has no price of its own.
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: 0 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: -1 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: 1.5 })).rejects.toThrow("Harga beli harus lebih dari 0.");
     // Another merchant may use the same name.
     await createIngredient(db, other, beans);
     const list = await listIngredients(db, owner, tebet);
@@ -156,6 +178,11 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
   it("keeps an ingredient's unit once it is used, and archiving takes it out of every recipe", async () => {
     const [{ id: coffee }] = await listIngredients(db, owner, tebet);
     await expect(updateIngredient(db, owner, coffee, { ...beans, unit: "ml" })).rejects.toThrow(/Satuan tidak bisa diganti/);
+    // "Ubah bahan (semua cabang)" cannot set the merchant price to 0 either (review of #185).
+    await expect(updateIngredient(db, owner, coffee, { ...beans, packCost: 0 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    // The refused save left the merchant price alone (the store's own price is what the row shows).
+    const merchantPrice = await db.selectFrom("ingredients").select("pack_cost").where("id", "=", coffee).executeTakeFirstOrThrow();
+    expect(Number(merchantPrice.pack_cost)).toBe(250_000);
     const before = (await listIngredientChoices(db, owner.merchantId, null)).find((i) => i.id === coffee)!.price.pricedAt;
     await updateIngredient(db, owner, coffee, { ...beans, lowStockMilli: 100_000 });
     // Changing only the warning keeps the price's date; changing the price moves it.
@@ -184,6 +211,8 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)).toMatchObject({ usedIn: 2, priceStale: false });
     await db.updateTable("dishes").set({ deleted_at: new Date() }).where("id", "=", gone).execute();
     expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)!.usedIn).toBe(1);
+    // Archiving deletes the archived dish's line too, so the destructive confirm counts every line.
+    expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)!.recipeLines).toBe(2);
 
     const recipes = await getRecipes(db, owner.merchantId, [shot, latte], tebet);
     expect(recipes.get(shot)).toEqual([expect.objectContaining({ name: "Biji kopi", qtyMilli: 9_000, cost: 2_250 })]);
@@ -196,5 +225,72 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
 
     expect(await costStore(db, owner.merchantId, null)).toBe(tebet);
     expect(await costStore(db, other.merchantId, null)).toBe(foreignStore);
+  });
+  it("locks a unit for stock history alone, and lets an unused ingredient change it", async () => {
+    // Only stock history, no recipe: still locked. Neither: the unit may change.
+    const stocked = await createIngredient(db, owner, { name: "Gula pasir", unit: "g", packCost: 15_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    await recordIngredientStock(db, owner, { storeId: tebet, ingredientId: stocked, action: "in", qtyMilli: 1_000_000 });
+    await expect(updateIngredient(db, owner, stocked, { name: "Gula pasir", unit: "ml", packCost: 15_000, packQtyMilli: 1_000_000, lowStockMilli: null })).rejects.toThrow(
+      /Satuan tidak bisa diganti/,
+    );
+    const fresh = await createIngredient(db, owner, { name: "Sirup", unit: "g", packCost: 60_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    await updateIngredient(db, owner, fresh, { name: "Sirup", unit: "ml", packCost: 60_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    expect((await listIngredientChoices(db, owner.merchantId, null)).find((i) => i.id === fresh)?.unit).toBe("ml");
+  });
+
+  it("refuses a delivery total of 0 and asks to confirm a price far from the one in use", async () => {
+    const milk = await createIngredient(db, owner, { name: "Susu UHT", unit: "ml", packCost: 20_000, packQtyMilli: 1_000_000, lowStockMilli: null });
+    const delivery = { storeId: tebet, ingredientId: milk, action: "in" as const, qtyMilli: 1_000_000 };
+    await expect(recordIngredientStock(db, owner, { ...delivery, totalCost: 0 })).rejects.toThrow("Total harga harus lebih dari 0.");
+    await expect(recordIngredientStock(db, owner, { ...delivery, totalCost: -5 })).rejects.toThrow("Total harga harus lebih dari 0.");
+    // A typo with three extra zeros: refused until staff confirm it, and nothing is recorded meanwhile.
+    await expect(recordIngredientStock(db, owner, { ...delivery, totalCost: 20_000_000 })).rejects.toThrow(/lebih dari 3 kali/);
+    let [row] = (await listIngredients(db, owner, tebet)).filter((i) => i.id === milk);
+    expect(row).toMatchObject({ onHandMilli: 0, price: { source: "merchant", packCost: 20_000 } });
+    expect(await recordIngredientStock(db, owner, { ...delivery, totalCost: 60_000 })).toBe(1_000_000);
+    expect(await recordIngredientStock(db, owner, { ...delivery, totalCost: 20_000_000, confirmPrice: true })).toBe(2_000_000);
+    [row] = (await listIngredients(db, owner, tebet)).filter((i) => i.id === milk);
+    expect(row.price).toMatchObject({ source: "store", packCost: 20_000_000, packQtyMilli: 1_000_000 });
+
+    const trail = await db
+      .selectFrom("settings_audit_log")
+      .select(["old_value", "new_value"])
+      .where("merchant_id", "=", owner.merchantId)
+      .where("table_name", "=", "ingredient_store_prices")
+      .where("record_id", "=", milk)
+      .orderBy("id")
+      .execute();
+    expect(trail.map((t) => [t.old_value, t.new_value])).toEqual([
+      [{ storeId: tebet, packCost: null }, { storeId: tebet, packCost: 60_000, packQtyMilli: 1_000_000, via: "delivery" }],
+      [{ storeId: tebet, packCost: 60_000, packQtyMilli: 1_000_000 }, { storeId: tebet, packCost: 20_000_000, packQtyMilli: 1_000_000, via: "delivery" }],
+    ]);
+  });
+
+  it("corrects a branch price or drops it back to the merchant price, with an audit row", async () => {
+    const [milk] = (await listIngredients(db, owner, tebet)).filter((i) => i.name === "Susu UHT");
+    await expect(setStorePrice(db, owner, tebet, milk.id, { packCost: 0, packQtyMilli: 1_000_000 })).rejects.toThrow("Total harga harus lebih dari 0.");
+    // From the wrong Rp20.000.000 back to Rp21.000 is a big jump too, so it needs the same tick.
+    await expect(setStorePrice(db, owner, tebet, milk.id, { packCost: 21_000, packQtyMilli: 1_000_000 })).rejects.toThrow(/lebih dari 3 kali/);
+    await setStorePrice(db, owner, tebet, milk.id, { packCost: 21_000, packQtyMilli: 1_000_000 }, { confirmPrice: true });
+    expect((await listIngredients(db, owner, tebet)).find((i) => i.id === milk.id)?.price).toMatchObject({ source: "store", packCost: 21_000 });
+    await setStorePrice(db, owner, tebet, milk.id, null);
+    expect((await listIngredients(db, owner, tebet)).find((i) => i.id === milk.id)?.price).toMatchObject({ source: "merchant", packCost: 20_000 });
+    // Clearing again changes nothing and writes no audit row.
+    await setStorePrice(db, owner, tebet, milk.id, null);
+    // Another merchant's store or ingredient is refused.
+    await expect(setStorePrice(db, owner, foreignStore, milk.id, { packCost: 21_000, packQtyMilli: 1_000_000 })).rejects.toThrow(MenuError);
+    await expect(setStorePrice(db, other, foreignStore, milk.id, { packCost: 21_000, packQtyMilli: 1_000_000 })).rejects.toThrow(MenuError);
+
+    const trail = await db
+      .selectFrom("settings_audit_log")
+      .select(["new_value"])
+      .where("table_name", "=", "ingredient_store_prices")
+      .where("record_id", "=", milk.id)
+      .orderBy("id")
+      .execute();
+    expect(trail.slice(2).map((t) => t.new_value)).toEqual([
+      { storeId: tebet, packCost: 21_000, packQtyMilli: 1_000_000, via: "correction" },
+      { storeId: tebet, packCost: null, via: "correction" },
+    ]);
   });
 });

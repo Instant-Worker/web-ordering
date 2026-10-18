@@ -420,11 +420,18 @@ export interface FlaggedShift {
 /**
  * Flagged shifts between two business dates, highest score first. Shifts in the range not scored yet
  * are scored first. No permission check: Studio checks `report.read` before calling, and the daily
- * summary (#153) decides who receives it. Cashier names are left out unless asked for.
+ * summary (#153) decides who receives it. Cashier names are left out unless asked for, per store.
  */
 export async function listFlaggedShifts(
   db: Kysely<DB>,
-  input: AnomalyScope & { from: string; to: string; withCashierName?: boolean },
+  input: AnomalyScope & {
+    from: string;
+    to: string;
+    /** true: only shifts with a label; false: only those without; left out: both. */
+    labeled?: boolean;
+    /** Names for every store (true), for these stores only, or none (false, the default). */
+    withCashierName?: boolean | readonly string[];
+  },
 ): Promise<FlaggedShift[]> {
   await refreshShiftAnomalies(db, { merchantId: input.merchantId, storeIds: input.storeIds, from: input.from, to: input.to });
   const rows = await db
@@ -439,13 +446,16 @@ export async function listFlaggedShifts(
     .where(sql<boolean>`${storeLimit("a.store_id", input.storeIds)}`)
     .where(sql<boolean>`a.business_date BETWEEN ${input.from}::date AND ${input.to}::date`)
     .where("a.flagged", "=", true)
+    .$if(input.labeled !== undefined, (q) => q.where("a.label", input.labeled ? "is not" : "is", null))
     .orderBy("a.score", "desc")
     .orderBy("a.business_date", "desc")
     .orderBy("a.shift_id")
     .execute();
-  const cashierIds = [...new Set(rows.map((row) => row.cashier_id))];
+  const nameStores = input.withCashierName ?? false;
+  const named = (storeId: string) => nameStores === true || (Array.isArray(nameStores) && nameStores.includes(storeId));
+  const cashierIds = [...new Set(rows.filter((row) => named(row.store_id)).map((row) => row.cashier_id))];
   const names =
-    input.withCashierName && cashierIds.length
+    cashierIds.length
       ? new Map(
           (
             await db
@@ -466,7 +476,7 @@ export async function listFlaggedShifts(
       storeName: row.store_name,
       businessDate: row.business_date,
       cashierId: row.cashier_id,
-      cashierName: names ? (names.get(row.cashier_id) ?? "Kasir") : null,
+      cashierName: names && named(row.store_id) ? (names.get(row.cashier_id) ?? "Kasir") : null,
       score: row.score,
       label: row.label as AnomalyLabel | null,
       summary: `${row.store_name}, shift ${shortDate(row.business_date)} ${row.opened_local}: ${reasons.map((r) => r.short).join("; ")}`,
@@ -485,10 +495,12 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .innerJoin("users as u", "u.id", "m.user_id")
     .leftJoin("memberships as lm", "lm.id", "a.labeled_by")
     .leftJoin("users as lu", "lu.id", "lm.user_id")
+    .leftJoin("memberships as cm", "cm.id", "s.closed_by")
+    .leftJoin("users as cu", "cu.id", "cm.user_id")
     .select([
       "a.shift_id", "a.store_id", "a.cashier_id", "st.name as store_name", "st.timezone", "u.full_name as cashier_name",
       sql<string>`a.business_date::text`.as("business_date"), "a.score", "a.flagged", "a.label", "a.labeled_at",
-      "lu.full_name as labeled_by_name", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.opening_cash",
+      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
       "s.expected_cash", "s.counted_cash", "s.cash_difference",
     ])
     .where("a.shift_id", "=", shiftId)
@@ -515,6 +527,14 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     label: row.label as AnomalyLabel | null,
     labeledAt: row.labeled_at,
     labeledByName: row.labeled_by_name,
+    /** The owner labelled their own shift (a one-outlet warung where the owner is the cashier). */
+    selfLabeled: row.labeled_by !== null && row.labeled_by === row.cashier_id,
+    /**
+     * The note the cashier typed when closing. Counter sends a note only at the close (ShiftScreen);
+     * `cashier_shifts.note` is one column, so a note sent through the API at the opening would show here
+     * too until the close replaces it (assumption: Counter's own UI never does that).
+     */
+    closingNote: row.note && row.closed_at ? { text: row.note, byName: row.closed_by_name, at: row.closed_at } : null,
     reasons: row.reasons as unknown as Reason[],
     metrics: row.metrics as unknown as ShiftMetrics,
     openedAt: row.opened_at,
@@ -540,7 +560,35 @@ export function parseLabel(value: unknown): AnomalyLabel | null {
   throw new AnomalyError("Label tidak dikenal.");
 }
 
-/** The owner's "wajar" / "perlu dicek" on a scored shift, or null to clear it. Nobody labels their own shift. */
+/** The merchant's Owner: the system role "Owner" (src/server/onboarding/service.ts). */
+async function isOwner(db: Kysely<DB>, merchantId: string, membershipId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("memberships as m")
+    .innerJoin("roles as r", (join) => join.onRef("r.id", "=", "m.role_id").onRef("r.merchant_id", "=", "m.merchant_id"))
+    .select("m.id")
+    .where("m.id", "=", membershipId)
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.status", "=", "active")
+    .where("r.is_system", "=", true)
+    .where("r.name", "=", "Owner")
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/**
+ * A stable "Kasir N" per cashier for viewers who may not see names: the cashier's place among the
+ * merchant's memberships by join date, so the list and the detail page show the same number.
+ */
+export async function cashierNumbers(db: Kysely<DB>, merchantId: string, cashierIds: readonly string[]): Promise<Map<string, number>> {
+  if (cashierIds.length === 0) return new Map();
+  const { rows } = await sql<{ id: string; n: number }>`
+    SELECT id, n FROM (
+      SELECT id, row_number() OVER (ORDER BY created_at, id)::int AS n FROM memberships WHERE merchant_id = ${merchantId}
+    ) ranked WHERE id = ANY(${[...cashierIds]}::uuid[])`.execute(db);
+  return new Map(rows.map((r) => [r.id, r.n]));
+}
+
+/** The "wajar" / "perlu dicek" on a scored shift, or null to clear it. Only the owner may label their own shift. */
 export async function labelShift(db: Kysely<DB>, actor: LabelActor, shiftId: string, label: AnomalyLabel | null, now = new Date()) {
   if (!actor.canLabel || !actor.membershipId) throw new AnomalyError("Akun Anda tidak punya izin menilai shift.");
   const row = await db
@@ -551,7 +599,11 @@ export async function labelShift(db: Kysely<DB>, actor: LabelActor, shiftId: str
     .where(sql<boolean>`${storeLimit("store_id", actor.storeIds)}`)
     .executeTakeFirst();
   if (!row) throw new AnomalyError("Shift tidak ditemukan.");
-  if (row.cashier_id === actor.membershipId) throw new AnomalyError("Shift Anda sendiri dinilai oleh orang lain.");
+  // Nobody labels their own shift, except the owner: in a one-outlet warung the owner is the cashier.
+  // Checked against the membership's role here, not taken from the caller.
+  if (row.cashier_id === actor.membershipId && !(await isOwner(db, actor.merchantId, actor.membershipId))) {
+    throw new AnomalyError("Shift Anda sendiri dinilai oleh orang lain.");
+  }
   await db
     .updateTable("shift_anomalies")
     .set(label ? { label, labeled_by: actor.membershipId, labeled_at: now } : { label: null, labeled_by: null, labeled_at: null })
