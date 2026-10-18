@@ -28,4 +28,4 @@ Some stages ask for more when a change touches a risky path (G6). The list lives
 
 ## Size
 
-Keep a PR under about 1,000 changed lines, not counting `package-lock.json`, `docs/plans/`, `src/server/db/types.ts` and screenshots. Split larger work into stacked PRs, one unit of the plan each. CI warns above the limit and does not fail.
+Keep a PR under about 1,000 changed lines, not counting `package-lock.json`, `docs/plans/`, `src/server/db/types.ts` and screenshots. Split larger work into PRs that each target `main`, one unit of the plan each, opened one after another; stacked PRs are not allowed (`git.md` P4). CI warns above the limit and does not fail.

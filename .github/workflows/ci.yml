@@ -1,19 +1,37 @@
 name: CI
 
-# Every job runs on the self-hosted runner registered on this repository
-# (`webord-hetzner`, the same Hetzner box that hosts the Coolify apps).
+# Every job runs on the self-hosted runners registered on this repository
+# (`webord-hetzner` plus `webord-hetzner-2..6`, all on the same Hetzner box).
 # GitHub-hosted minutes are billed and are refused outright once the org's
-# spending limit is reached, which silently skips jobs; the self-hosted runner
-# executes one job at a time, so change detection, every suite and the verdict live
-# inside ONE job, `CI Report` (the check branch protection and the deploy gate on):
-# a run holds one runner slot, plus `Deploy production` on a push to `main`.
+# spending limit is reached, which silently skips jobs.
+#
+# SHAPE (2026-10-18): the work is split across three parallel jobs — `Changed
+# areas`, `Lint and typecheck`, `Test` and `Build` — and a final `CI Report`
+# aggregates them. Before this, change detection, every suite and the verdict all
+# lived in ONE job, because the fleet started as a single runner that executed one
+# job at a time: a second job only queued behind every other run's jobs (a
+# three-second report step once waited 17 minutes for a slot). That reason is
+# gone — the fleet is six runners, measured 6/6 online with `busy=false` and a
+# peak of 5 concurrent CI runs, so the single-job shape left most of the box
+# idle. Measured cost of the old shape: 410-490 s per run, with `test` at 231 s
+# and `build` at 78 s executed one after another.
+#
+# Measured on this box, same suite (2026-10-18):
+#   vitest workers=2 (the old per-runner cap) -> 221 s
+#   vitest workers=4                          -> 106-118 s, green 3/3
+#   vitest workers=6                          -> 101 s, but 1 of 2 runs red
+#   suite split into 3 shards x 2 workers     -> 99 s (no better than workers=4)
+# So the test job runs FOUR vitest workers, not two and not six: four is the
+# fastest setting that stayed green, and sharding bought nothing on top of it.
 
 on:
   push:
     branches: [main]
-  # Every pull request, whatever its base: a stacked PR (based on another feature branch) needs a
-  # `CI Report` on its head too, and the check carries over when its base merges and it retargets.
+  # Every PR targets `main` (git.md P4, no stacked PRs); PR hygiene fails any other base. A stacked
+  # PR therefore gets no `CI Report` until it targets `main`, and a retarget alone starts no run:
+  # the author closes and reopens the PR after retargeting it.
   pull_request:
+    branches: [main]
   # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
   # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
   workflow_dispatch:
@@ -30,18 +48,17 @@ env:
   CI: true
 
 jobs:
-  # ONE job per run: change detection, every suite and the verdict. The runner executes one job at a
-  # time, and every extra job in a run queues again behind every other run's jobs — a three-second
-  # report step used to wait 17 minutes for a slot. One job means a run holds the runner once.
-  ci:
-    name: CI Report
+  # Classify the changed paths once, for every job that needs to know whether this is a docs-only
+  # change. Product code (everything that can change what the app builds or serves) selects the test
+  # and build jobs; prose-only changes (docs, markdown, LICENSE) skip them. Anything not recognised
+  # counts as product code, so the gating fails open.
+  changes:
+    name: Changed areas
     runs-on: self-hosted
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
       product: ${{ steps.detect.outputs.product }}
-    env:
-      # Unique per run, so two runners on the same box never share or remove each other's database.
-      PG_CONTAINER: webord-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}
+      count: ${{ steps.detect.outputs.count }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,14 +67,10 @@ jobs:
           # "run everything" on every push).
           fetch-depth: 2
 
-      # Classify the changed paths. Product code (everything that can change
-      # what the app builds or serves) selects the test and build suites;
-      # prose-only changes (docs, markdown, LICENSE) skip them. Anything not
-      # recognised counts as product code, so the gating fails open.
       - name: Detect changed areas
         id: detect
         shell: bash
-        run: |
+        run: |-
           set -uo pipefail
           files=""
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
@@ -86,7 +99,6 @@ jobs:
             echo "product=$product"
             echo "count=$count"
           } >> "$GITHUB_OUTPUT"
-          echo "PRODUCT_AREA=$product" >> "$GITHUB_ENV"
 
           {
             echo "## Changed areas"
@@ -100,6 +112,16 @@ jobs:
             echo "Files in the change set: $count"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Lint and typecheck: no database, no build output, ~60 s together. Kept in its own job so a
+  # broken type never waits behind the five-minute test job, and so it uses a runner slot the fleet
+  # has spare.
+  quality:
+    name: Lint and typecheck
+    needs: [changes]
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -113,15 +135,58 @@ jobs:
       - name: Prepare log directory
         run: mkdir -p reports
 
-      # Every database-backed suite is behind TEST_DATABASE_URL, and it owns the database it runs
-      # against: it drops and rebuilds the schema, with file parallelism off so two suites never
-      # fight over it. A disposable PostgreSQL in the job makes those suites RUN here instead of
-      # reporting as skipped inside a green run, which is how a broken migration or a pricing rule
-      # used to reach `main` untouched.
-      - name: Start disposable PostgreSQL
-        if: env.PRODUCT_AREA == 'true'
+      - name: Lint
         shell: bash
-        run: |
+        run: |-
+          set -o pipefail
+          npm run lint 2>&1 | tee reports/lint.log
+
+      - name: Typecheck
+        shell: bash
+        run: |-
+          set -o pipefail
+          npm run typecheck 2>&1 | tee reports/typecheck.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-logs-${{ github.run_number }}
+          path: reports/
+          retention-days: 7
+
+  # Every database-backed suite is behind TEST_DATABASE_URL and owns the database it runs against:
+  # it drops and rebuilds the schema. A disposable PostgreSQL in the job makes those suites RUN here
+  # instead of reporting as skipped inside a green run, which is how a broken migration or a pricing
+  # rule used to reach `main` untouched.
+  test:
+    name: Test
+    needs: [changes]
+    if: needs.changes.outputs.product == 'true'
+    runs-on: self-hosted
+    timeout-minutes: 20
+    env:
+      # Unique per run, so two runners on the same box never share or remove each other's database.
+      PG_CONTAINER: webord-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}
+      # Four vitest workers, measured as the fastest setting that stays green (see the header). The
+      # per-runner drop-in `vitest.conf` caps this at 2 for jobs that do not set it; this job sets it
+      # deliberately. Do not raise it to 6 without re-measuring: at 6 the midtrans suite times out.
+      VITEST_MAX_WORKERS: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Prepare log directory
+        run: mkdir -p reports
+
+      - name: Start disposable PostgreSQL
+        shell: bash
+        run: |-
           set -euo pipefail
           docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
           # Every test worker drops and rebuilds its own schema of 50+ migrations at once, and the
@@ -155,80 +220,139 @@ jobs:
           echo "TEST_DATABASE_URL=postgres://postgres:ci@127.0.0.1:${port}/webord_ci" >> "$GITHUB_ENV"
           echo "PostgreSQL ready on 127.0.0.1:${port}" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Lint
-        shell: bash
-        run: |
-          set -o pipefail
-          npm run lint 2>&1 | tee reports/lint.log
-
-      - name: Typecheck
-        shell: bash
-        run: |
-          set -o pipefail
-          npm run typecheck 2>&1 | tee reports/typecheck.log
-
-      # Test and Build are selected by the diff, not by the job: an area flag of
-      # `true` means they must run, and the coverage check at the end of this job
-      # fails the run if a selected suite produced no result. `TEST_DATABASE_URL`
-      # comes from the disposable PostgreSQL step above, so the database-backed
-      # suites run for real instead of skipping themselves.
       - name: Test
-        if: env.PRODUCT_AREA == 'true'
         shell: bash
-        run: |
+        run: |-
           set -o pipefail
           npm run test 2>&1 | tee reports/test.log
           touch reports/test.ran
-
-      # A push to `main` skips this build: the `Deploy production` job builds the same tree inside
-      # Docker right after, and a broken build fails that job before anything reaches the server.
-      - name: Build
-        if: env.PRODUCT_AREA == 'true' && github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          set -o pipefail
-          npm run build 2>&1 | tee reports/build.log
-          touch reports/build.ran
-
-      - name: Note skipped suites
-        if: env.PRODUCT_AREA != 'true'
-        shell: bash
-        run: |
-          echo "Documentation-only change, so Test and Build were skipped (area flag product=false)." >> "$GITHUB_STEP_SUMMARY"
-
-      # A suite may be skipped ONLY when its area flag was false. This turns a
-      # wrongly skipped suite into a failing run instead of a silent gap.
-      - name: Verify suite coverage
-        if: always()
-        shell: bash
-        run: |
-          set -uo pipefail
-          if [ "${PRODUCT_AREA}" = "true" ]; then
-            missing=""
-            suites="test"
-            [ "${GITHUB_EVENT_NAME}" != "pull_request" ] || suites="test build"
-            for suite in ${suites}; do
-              [ -f "reports/${suite}.ran" ] || missing="${missing} ${suite}"
-            done
-            if [ -n "$missing" ]; then
-              echo "Product code changed but no result was produced for:${missing}"
-              exit 1
-            fi
-          fi
-          echo "Suite coverage matches the change set (product=${PRODUCT_AREA})."
 
       - name: Stop disposable PostgreSQL
         if: always()
         shell: bash
         run: docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
 
-      - name: Upload CI logs
+      - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-logs-${{ github.run_number }}
+          name: test-logs-${{ github.run_number }}
           path: reports/
           retention-days: 7
+
+  # A push to `main` skips this build: the `Deploy production` job builds the same tree inside
+  # Docker right after, and a broken build fails that job before anything reaches the server.
+  build:
+    name: Build
+    needs: [changes]
+    if: needs.changes.outputs.product == 'true' && github.event_name == 'pull_request'
+    runs-on: self-hosted
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Prepare log directory
+        run: mkdir -p reports
+
+      # `next build` is 78 s cold and ~55 s warm on this box, and most of that is the Turbopack cache
+      # in `.next/cache` (260 MB) being thrown away after every run. Restore it, keyed by the inputs
+      # that change it; `restore-keys` lets a branch reuse the newest cache and only pay the
+      # difference. A cache miss is not an error: the build just runs cold.
+      - name: Restore the Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json', 'src/**', 'public/**', 'next.config.ts', 'db/migrations/**') }}
+          restore-keys: |
+            next-cache-${{ runner.os }}-
+
+      - name: Build
+        shell: bash
+        run: |-
+          set -o pipefail
+          npm run build 2>&1 | tee reports/build.log
+          touch reports/build.ran
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.run_number }}
+          path: reports/
+          retention-days: 7
+
+  # The ONE check a deploy may gate on, and the check `Auto merge` and branch protection read. It is
+  # green only when every job that was supposed to run actually ran and passed: a `cancelled`,
+  # `skipped` or `failure` dependency is not a pass. A suite that was required but produced no
+  # result fails here instead of passing silently.
+  #
+  # `product` is read straight from the `changes` job, not forwarded through this one: a job output
+  # that is only forwarded (`product: ${{ needs.changes.outputs.product }}`) resolves to empty, and a
+  # job output set from a step is not readable by `needs.<job>.outputs` in the same run on every
+  # runner version. Both shapes were measured skipping `Deploy production` on a product change
+  # (runs 39098014263 and 39099476207, 2026-10-18) even though `product=true` was in this job's env
+  # and the Test job ran. `deploy` therefore depends on `changes` directly and reads its output; the
+  # `report` dependency is what still gates the deploy on a green CI.
+  report:
+    name: CI Report
+    needs: [changes, quality, test, build]
+    if: always()
+    runs-on: self-hosted
+    timeout-minutes: 5
+    outputs:
+      product: ${{ steps.judge.outputs.product }}
+    steps:
+      - name: Judge every job
+        id: judge
+        shell: bash
+        env:
+          PRODUCT: ${{ needs.changes.outputs.product }}
+          QUALITY: ${{ needs.quality.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |-
+          set -uo pipefail
+          echo "product=${PRODUCT}" >> "$GITHUB_OUTPUT"
+          fail=0
+          judge() { # judge <job> <result> <required|optional>
+            local job="$1" result="$2" need="$3"
+            echo "- ${job}: ${result} (${need})" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$need" = "required" ] && [ "$result" != "success" ]; then
+              echo "::error::${job} finished '${result}', not 'success'."
+              fail=1
+            fi
+          }
+          echo "## CI Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Product code changed: ${PRODUCT}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          # Lint and typecheck always run, whatever the change set.
+          judge "Lint and typecheck" "${QUALITY}" required
+          if [ "${PRODUCT}" = "true" ]; then
+            judge "Test" "${TEST}" required
+            # Build runs for a pull request only; a push to main builds inside the deploy job.
+            if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+              judge "Build" "${BUILD}" required
+            else
+              judge "Build" "${BUILD}" optional
+            fi
+          else
+            # Documentation only: `skipped` is the only acceptable result for these two.
+            judge "Test" "${TEST}" optional
+            judge "Build" "${BUILD}" optional
+          fi
+
+          if [ "$fail" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Every required job passed." >> "$GITHUB_STEP_SUMMARY"
 
   # A green run used to deploy nothing: the `servana` app pulls a pre-built image from the registry
   # on this box, so a merge to `main` only reached the server when someone rebuilt by hand. That is
@@ -236,13 +360,22 @@ jobs:
   # script a person runs (`scripts/deploy-coolify.sh`): build with the app's own build arguments,
   # push, deploy through Coolify, then prove the NEW container serves before the job may pass.
   #
-  # Gated on `ci`, so a red run never reaches the server, and on `needs.ci.outputs.product`
-  # so a documentation-only push builds no image. It never runs for a pull request: the app moves on
-  # the merge commit, not on the branch.
+  # Gated on `report`, so a red run never reaches the server, and on the product flag so a
+  # documentation-only push builds no image. It never runs for a pull request: the app moves on the
+  # merge commit, not on the branch.
   deploy:
     name: Deploy production
-    needs: [ci]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.ci.outputs.product == 'true'
+    needs: [report]
+    # `always()` is required, not decoration: a job whose `if:` does not contain it is skipped when any
+    # job it `needs` was skipped, and the check runs before the expression is even evaluated. `build`
+    # is legitimately `skipped` on a push to main, so without `always()` the deploy job was silently
+    # skipped on every merge (runs 39098014263 through 39103139699, 2026-10-18) while `report` itself
+    # was green. The deploy is still gated on a green report — explicitly, below.
+    if: |
+      always()
+      && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main'
+      && needs.report.result == 'success'
     runs-on: self-hosted
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
@@ -261,10 +394,45 @@ jobs:
       DOMAIN: servana.jamalullail.id
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits: the merge commit and its first parent, which is the change set this push
+          # puts on the server.
+          fetch-depth: 2
+
+      # The product/docs decision lives in a STEP, never in the job's `if:`. A job-level `if:` that
+      # reads `needs.<job>.outputs` silently skipped this job on every push to main once the
+      # single-job workflow was split (runs 39098014263, 39099476207, 39100868140 and 39102046595,
+      # 2026-10-18 — `Test` evaluated the same flag, ran and passed, while `Deploy production` was
+      # `skipped`). `env.PRODUCT_AREA` is the shape the pre-split workflow used for this exact
+      # decision and it is proven here.
+      - name: Classify the change set
+        shell: bash
+        run: |-
+          set -uo pipefail
+          files="$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)"
+          if [ -z "$files" ]; then
+            echo "::warning::could not diff the change set — treating it as product code"
+            files="__unknown__"
+          fi
+          product=false
+          while read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              docs/*|LICENSE|*.md) : ;;
+              *) product=true ;;
+            esac
+          done <<< "$files"
+          echo "PRODUCT_AREA=$product" >> "$GITHUB_ENV"
+          if [ "$product" = "true" ]; then
+            echo "Product code changed: this push builds and deploys." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Documentation only: no image is built and nothing is deployed." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Require the Coolify API token
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
-        run: |
+        run: |-
           if [ -z "${COOLIFY_TOKEN:-}" ]; then
             echo "::error::COOLIFY_TOKEN is missing on this repository; a merge cannot reach the server without it."
             exit 1
@@ -275,17 +443,18 @@ jobs:
       # the reason belongs in a comment on the pull request, where the next person will read it.
       #
       # EVERY commit this push puts on the server is judged, not just the tip: `main` is a stack of
-      # squash commits, so the tree about to be deployed also carries the pull requests merged before
+      # merge commits, so the tree about to be deployed also carries the pull requests merged before
       # this one, and a block on any of them has to stop the deploy (issue #70). A read that fails
       # refuses the deploy — an unreadable answer must never look like "nothing to check".
       - name: Refuse a deploy the reviewer blocked
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
-        run: |
+        run: |-
           set -euo pipefail
           api="https://api.github.com/repos/${REPO}"
           auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
@@ -307,6 +476,12 @@ jobs:
           # `review:skip` label overrides it with a written reason on the pull request. Without the
           # window, a blocked pull request refused only its own deploy and the next merge, whose tree
           # already carried the blocked code, sailed through (issue #70).
+          #
+          # `review:re-requested` is only meaningful while a pull request is OPEN: it means "the author
+          # answered, look again". On a MERGED pull request it is stale by definition — the approval is
+          # what let it merge — and a leftover one froze five merges in a row on 2026-10-18 (PR #185
+          # kept the label after its approval). `review:changes-requested` on a merged pull request
+          # still blocks, because that is code that shipped with an open finding.
           WINDOW="${GATE_WINDOW:-30}"
 
           pushed=""
@@ -326,20 +501,24 @@ jobs:
           checked=0
           for commit in "${list[@]}"; do
             [ -n "${commit}" ] || continue
-            prs="$(fetch "${api}/commits/${commit}/pulls" | jq -r '.[].number' | sort -u | tr '\n' ' ')"
-            for pr in ${prs}; do
+            prs="$(fetch "${api}/commits/${commit}/pulls" | jq -r '.[] | "\(.number) \(.state)"' | sort -u)"
+            while read -r pr state; do
+              [ -n "${pr:-}" ] || continue
               case " ${seen} " in *" ${pr} "*) continue ;; esac
               seen="${seen} ${pr}"
               checked=$((checked + 1))
               labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
-              echo "  ${commit:0:8} to pull request #${pr}: labels ${labels//$'\n'/, }"
-              # `review:re-requested` (ADR-060) means the author answered the findings and Hermes has
-              # not looked again yet, so it blocks exactly like the verdict it replaced.
-              if printf '%s\n' "${labels}" | grep -qxE 'review:(changes-requested|re-requested)' \
-                && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
-                blocked="${blocked} #${pr}"
+              echo "  ${commit:0:8} to pull request #${pr} (${state}): labels ${labels//$'\n'/, }"
+              block=""
+              if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested'; then
+                block="review:changes-requested"
+              elif [ "${state}" = "open" ] && printf '%s\n' "${labels}" | grep -qx 'review:re-requested'; then
+                block="review:re-requested"
               fi
-            done
+              if [ -n "${block}" ] && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
+                blocked="${blocked} #${pr}(${block})"
+              fi
+            done <<< "${prs}"
           done
 
           if [ -z "${seen}" ]; then
@@ -353,8 +532,9 @@ jobs:
             echo "the 'review:skip' label with the reason in a comment on the pull request."
             exit 1
           fi
-          echo "No blocked review among the ${checked} merged pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."
+          echo "No blocked review among the ${checked} pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."
 
       - name: Build, deploy and verify
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         run: bash scripts/deploy-coolify.sh

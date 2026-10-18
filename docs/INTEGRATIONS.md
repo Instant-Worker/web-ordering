@@ -163,6 +163,8 @@ The adapter is `src/server/crm/providers/qontak.ts`. Everything below about Qont
 3. Submit an authentication template in Indonesian whose `{{1}}` is the code, preferably with a copy-code button, and put its template id in `QONTAK_OTP_TEMPLATE_ID` once approved. Until then guests cannot verify their number, and a programme that asks for verification is not offered to guests.
 4. For each CRM WhatsApp template in Studio (CRM, Pesan), submit a matching template in Qontak. Once approved, enter its template id in "ID template Qontak", and in "Urutan variabel di template Qontak" list the CRM variables that fill `{{1}}`, `{{2}}` and so on (for example `nama, poin`). Left empty, the variables are used in the order they first appear in the CRM body. Messages from a template without an id wait in the queue, with the reason shown on the message, and go out within the hour after the id is added.
 
+5. For the owner's daily summary (ADR-054), submit two utility templates in Indonesian with exactly the text of `SUMMARY_TEMPLATE_TEXT` (`{{1}}` the header, `{{2}}` to `{{7}}` the six lines) and `CONSENT_TEMPLATE_TEXT` (`{{1}}` name, `{{2}}` business, `{{3}}` link) in `src/lib/owner-summary/content.ts`, and put their template ids in `OWNER_SUMMARY_WHATSAPP_TEMPLATE` and `OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE`. ASSUMPTION: a template parameter cannot hold a line break, which is why each line is its own parameter. Until the ids are set, summaries and confirmations wait in the outbox and Studio shows them as not sent.
+
 Qontak does not call us back in this set-up: the minute tick (`/api/internal/crm/tick`) asks Qontak for the status of sent messages for 3 days after sending, with growing gaps between checks.
 
 ### WhatsApp through Meta (alternative)

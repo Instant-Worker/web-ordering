@@ -51,7 +51,7 @@ export interface SnapshotTable {
   capacity: number | null;
   session?: TableSessionSummary | null;
   /** Open orders on the table outside a bill (a guest's QR order paid per order or at the counter). */
-  openOrders?: { id: string; orderNo: string; grandTotal: number }[];
+  openOrders?: { id: string; orderNo: string; grandTotal: number; businessDate?: string; today?: string }[];
 }
 
 export interface TableSessionSummary {
@@ -142,6 +142,9 @@ export interface OrderView {
   paymentStatus: string;
   table: { id: string; code: string } | null;
   tableSessionId: string | null;
+  /** The order's business day and the store's current one, as YYYY-MM-DD (#227). */
+  businessDate?: string;
+  today?: string;
   customerName: string | null;
   /** The store's order mode the guest used, such as "Room Service" (ADR-038). */
   modeName?: string | null;

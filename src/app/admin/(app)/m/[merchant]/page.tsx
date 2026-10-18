@@ -5,6 +5,7 @@ import { getDb } from "@/server/db/client";
 import { homePerformance } from "@/server/reports/performance";
 import { storeReach } from "@/server/stores/reach";
 import { PerformanceCard } from "./_home/PerformanceCard";
+import { TodayCard } from "./_home/TodayCard";
 import "./crm/crm.css";
 import "./_home/home.css";
 
@@ -25,7 +26,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     redirect(`${base}/setup`);
   }
   const stores = performance.stores;
-  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
+  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
   return (
     <div className="crm home">
@@ -38,6 +39,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
+      <TodayCard slug={slug} today={performance.today} />
       <PerformanceCard slug={slug} performance={performance} />
     </div>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -8,101 +8,216 @@ import {
   BadgePercent,
   Boxes,
   Building2,
+  CalendarClock,
   CalendarX,
   ChartColumn,
   ClipboardList,
+  Ellipsis,
   GalleryHorizontal,
   LayoutGrid,
+  ListChecks,
+  MessageSquareText,
   Palette,
   Percent,
   QrCode,
   Receipt,
-  ShieldCheck,
-  Rocket,
   ScanSearch,
+  ShieldCheck,
   SlidersHorizontal,
   Store,
+  Sun,
   UserCog,
   UserSearch,
   Users,
   UtensilsCrossed,
   Wallet,
+  X,
 } from "lucide-react";
+import { currentNavHref, type StudioNavGroup, type StudioNavGroupIcon, type StudioNavIcon, type StudioNavItem } from "@/lib/studio/nav";
 
-const ICONS = {
-  setup: Rocket,
-  menu: UtensilsCrossed,
-  banners: GalleryHorizontal,
-  stock: Boxes,
-  stores: Store,
-  forms: ClipboardList,
+export type { StudioNavGroup, StudioNavItem } from "@/lib/studio/nav";
+
+const ICONS: Record<StudioNavIcon, typeof Store> = {
+  home: LayoutGrid,
+  orders: ListChecks,
+  reservations: CalendarClock,
   closures: CalendarX,
-  settings: SlidersHorizontal,
+  menu: UtensilsCrossed,
+  stock: Boxes,
+  banners: GalleryHorizontal,
+  promotions: BadgePercent,
+  stores: Store,
   qr: QrCode,
+  forms: ClipboardList,
+  reports: ChartColumn,
   payments: Wallet,
   charges: Percent,
-  promotions: BadgePercent,
-  brand: Palette,
-  staff: UserCog,
-  receipt: Receipt,
-  home: LayoutGrid,
   crm: Users,
-  orders: ClipboardList,
-  reports: ChartColumn,
+  brand: Palette,
+  receipt: Receipt,
+  staff: UserCog,
+  settings: SlidersHorizontal,
   anomalies: ScanSearch,
+  summary: MessageSquareText,
   merchants: Building2,
   admins: ShieldCheck,
   people: UserSearch,
   activity: Activity,
-} as const;
+};
 
-export interface StudioNavItem {
-  href: string;
-  label: string;
-  icon: keyof typeof ICONS;
+const GROUP_ICONS: Record<StudioNavGroupIcon, typeof Store> = {
+  today: Sun,
+  menu: UtensilsCrossed,
+  stores: Store,
+  money: Wallet,
+  more: Ellipsis,
+};
+
+function NavList({
+  items,
+  currentHref,
+  labelledBy,
+  onNavigate,
+}: {
+  items: StudioNavItem[];
+  currentHref?: string;
+  labelledBy?: string;
+  onNavigate?: () => void;
+}) {
+  return (
+    <ul aria-labelledby={labelledBy}>
+      {items.map((item) => {
+        const Icon = ICONS[item.icon];
+        return (
+          <li key={item.href}>
+            <Link href={item.href} aria-current={item.href === currentHref ? "page" : undefined} onClick={onNavigate}>
+              <Icon size={18} aria-hidden="true" />
+              {item.label}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
-/** The merchant's sections. The current one is marked for screen readers and gets the sliding indicator. */
+/**
+ * The phone's bottom bar: one button per group, opening a sheet with the group's sections. A group
+ * with one section is a plain link, so it stays one tap.
+ */
+function TabBar({ groups, currentHref }: { groups: StudioNavGroup[]; currentHref?: string }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const group = groups.find((g) => g.id === open);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (group && !dialog.open) dialog.showModal();
+    if (!group && dialog.open) dialog.close();
+  }, [group]);
+
+  return (
+    <>
+      <div className="studio-tabbar">
+        <ul>
+          {groups.map((g) => {
+            const Icon = GROUP_ICONS[g.icon];
+            const current = g.items.some((item) => item.href === currentHref);
+            if (g.items.length === 1) {
+              return (
+                <li key={g.id}>
+                  <Link href={g.items[0].href} aria-current={current ? "page" : undefined} data-current={current || undefined}>
+                    <Icon size={22} aria-hidden="true" />
+                    <span>{g.label}</span>
+                  </Link>
+                </li>
+              );
+            }
+            return (
+              <li key={g.id}>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={open === g.id}
+                  data-current={current || undefined}
+                  onClick={() => setOpen(g.id)}
+                >
+                  <Icon size={22} aria-hidden="true" />
+                  <span>{g.label}</span>
+                  {current && <span className="admin-visually-hidden"> (halaman ini)</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <dialog
+        ref={dialogRef}
+        className="studio-nav-sheet"
+        aria-labelledby="studio-nav-sheet-title"
+        onClose={() => setOpen(null)}
+        // A tap on the dimmed area outside the sheet lands on the dialog itself.
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setOpen(null);
+        }}
+      >
+        {group && (
+          <div className="studio-nav-sheet-body">
+            <header>
+              <h2 id="studio-nav-sheet-title">{group.label}</h2>
+              <button type="button" className="studio-nav-sheet-close" onClick={() => setOpen(null)} aria-label="Tutup">
+                <X size={20} aria-hidden="true" />
+              </button>
+            </header>
+            {/* Following a link closes the sheet. */}
+            <NavList items={group.items} currentHref={currentHref} onNavigate={() => setOpen(null)} />
+          </div>
+        )}
+      </dialog>
+    </>
+  );
+}
+
+/**
+ * The merchant's sections. With groups (Studio) it is a grouped sidebar on a wide screen and a bottom
+ * bar on a phone; with a flat list (the platform console) it is one column, or one scrolling row on
+ * a phone. The current section is marked for screen readers and gets the indicator.
+ */
 export function StudioNav({
   merchantName,
   logoUrl,
   roleName,
   items,
+  groups,
   switcher,
   label = "Bagian Studio",
 }: {
   merchantName: string;
   logoUrl: string | null;
   roleName: string;
-  items: StudioNavItem[];
+  items?: StudioNavItem[];
+  groups?: StudioNavGroup[];
   /** Shown under the merchant's name: the merchant and store switcher. */
   switcher?: ReactNode;
   label?: string;
 }) {
   const pathname = usePathname();
-  // The longest item address the page sits under is current, so a section home such as
-  // /admin/platform is not also current on /admin/platform/admins.
-  const currentHref = items
-    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
-  const listRef = useRef<HTMLUListElement>(null);
-  // On a phone the sections are one scrolling row; bring the current one into view after each navigation.
+  const all = groups ? groups.flatMap((g) => g.items) : (items ?? []);
+  const currentHref = currentNavHref(all, pathname);
+  const flatRef = useRef<HTMLDivElement>(null);
+  // On a phone the flat list is one scrolling row; bring the current section into view after each navigation.
   useEffect(() => {
-    const list = listRef.current;
+    const list = flatRef.current?.querySelector("ul");
     const current = list?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!list || !current || list.scrollWidth <= list.clientWidth) return;
-    const reduce = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const left =
-      current.offsetLeft - (list.clientWidth - current.offsetWidth) / 2;
-    list.scrollTo({
-      left: Math.max(0, left),
-      behavior: reduce ? "auto" : "smooth",
-    });
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const left = current.offsetLeft - (list.clientWidth - current.offsetWidth) / 2;
+    list.scrollTo({ left: Math.max(0, left), behavior: reduce ? "auto" : "smooth" });
   }, [pathname]);
+
   return (
-    <nav className="studio-nav" aria-label={label}>
+    <nav className="studio-nav" aria-label={label} data-grouped={groups ? "true" : undefined}>
       <div className="studio-nav-merchant" data-logo={Boolean(logoUrl)}>
         {logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -118,23 +233,23 @@ export function StudioNav({
         </span>
       </div>
       {switcher}
-      <ul ref={listRef}>
-        {items.map((item) => {
-          const Icon = ICONS[item.icon];
-          const current = item.href === currentHref;
-          return (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                aria-current={current ? "page" : undefined}
-              >
-                <Icon size={18} aria-hidden="true" />
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      {groups ? (
+        <>
+          <div className="studio-nav-groups">
+            {groups.map((g) => (
+              <div key={g.id} className="studio-nav-group">
+                <h2 id={`studio-nav-${g.id}`}>{g.label}</h2>
+                <NavList items={g.items} currentHref={currentHref} labelledBy={`studio-nav-${g.id}`} />
+              </div>
+            ))}
+          </div>
+          <TabBar groups={groups} currentHref={currentHref} />
+        </>
+      ) : (
+        <div ref={flatRef} className="studio-nav-flat">
+          <NavList items={all} currentHref={currentHref} />
+        </div>
+      )}
     </nav>
   );
 }

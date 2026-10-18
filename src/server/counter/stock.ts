@@ -11,7 +11,7 @@ import type { OrderLine } from "./orders";
  * `store_stock.qty_on_hand` in step.
  */
 
-const offlineColumns = (ctx: CounterContext) => ({
+export const offlineColumns = (ctx: CounterContext) => ({
   device_id: ctx.device.id,
   device_created_at: ctx.offline ? ctx.at : null,
   synced_at: ctx.offline ? ctx.now : null,

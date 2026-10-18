@@ -248,7 +248,8 @@ function readSettings(formData: FormData, keys: readonly SettingKey[], perStore:
     // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
     const values = formData.getAll(key).map(String);
     const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
-    const parsed = parseSetting(fieldDef, raw);
+    const saved = formData.get(`saved:${key}`);
+    const parsed = parseSetting(fieldDef, raw, typeof saved === "string" ? saved : undefined);
     if (!parsed.ok) throw new InputError(parsed.error);
     changes[key] = parsed.value;
   }

@@ -192,9 +192,11 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       });
       expect(report.daily).toEqual([{ date: DAY, orders: 4, net: 210000 }]);
       expect(report.stores).toEqual([
-        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, net: 154000 },
-        { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, net: 56000 },
+        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, discounts: 5000, charges: 9000, rounding: 0, net: 154000, averageOrder: Math.round(154000 / 3) },
+        { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, discounts: 0, charges: 0, rounding: 0, net: 56000, averageOrder: 56000 },
       ]);
+      // Each branch row adds up on its own (review of #205): gross − discount + tax & charges + rounding = net.
+      for (const row of report.stores) expect(row.gross - row.discounts + row.charges + row.rounding).toBe(row.net);
       expect(report.channels).toEqual([
         { channel: "dine_in", orders: 3, net: 111000 },
         { channel: "takeaway", orders: 1, net: 99000 },
@@ -209,6 +211,19 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
         { dishId: a.croissant, name: "Croissant", qty: 2, amount: 57000 },
         { dishId: a.americano, name: "Americano", qty: 1, amount: 25000 },
       ]);
+    });
+
+    it("adds each branch row up when its totals were rounded (review of #264)", async () => {
+      const ROUNDED = "2026-10-09";
+      await order({ key: "r-tebet", merchant: a.merchant, store: a.tebet, no: "TBT-0901", date: ROUNDED, placedAt: "2026-10-09T05:00:00Z", status: "completed", paymentStatus: "paid", subtotal: 45000, discount: 1000, charge: 4840, rounding: -40 });
+      await order({ key: "r-bali", merchant: a.merchant, store: a.bali, no: "CGU-0901", date: ROUNDED, placedAt: "2026-10-09T05:00:00Z", status: "completed", paymentStatus: "paid", subtotal: 30000, charge: 3330, rounding: 70 });
+      const report = await salesReport(db, owner(), parseReportFilter({ from: ROUNDED, to: ROUNDED }, ROUNDED));
+      expect(report.stores.map((r) => [r.name, r.gross, r.discounts, r.charges, r.rounding, r.net])).toEqual([
+        ["Nostro Tebet", 45000, 1000, 4840, -40, 48800],
+        ["Nostro Canggu", 30000, 0, 3330, 70, 33400],
+      ]);
+      for (const row of report.stores) expect(row.gross - row.discounts + row.charges + row.rounding).toBe(row.net);
+      expect(report.summary.rounding).toBe(30);
     });
 
     it("puts each sale in the hour of its own store's clock", async () => {
@@ -295,6 +310,9 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(result.total).toBe(7);
       expect(result.items.map((o) => o.orderNo)).toEqual(["TBT-0001", "CGU-0001", "TBT-0006", "TBT-0005", "TBT-0004", "TBT-0003", "TBT-0002"]);
       expect(result.items[0]).toMatchObject({ storeName: "Nostro Tebet", placedLocal: "2026-10-01 23:30", paymentMethods: "QRIS", grandTotal: 99000 });
+      // A cashier's discount reads with its reason (#188); an order without one has no note.
+      expect(result.items[0].discountNotes).toBe("Promo member: Member");
+      expect(result.items[1].discountNotes).toBeNull();
       expect(result.items[1]).toMatchObject({ storeName: "Nostro Canggu", placedLocal: "2026-10-02 00:29", businessDate: DAY });
       expect(result.items.find((o) => o.orderNo === "TBT-0004")?.paymentMethods).toBeNull();
     });
@@ -312,6 +330,29 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(await numbers({ q: "TBT_0001" })).toEqual([]);
       expect(await numbers({ q: "\\" })).toEqual([]);
       expect(await numbers({ q: "BT-000" })).toHaveLength(6);
+    });
+
+    it("says when a cashier's discount was given without a reason (#188)", async () => {
+      await sql`INSERT INTO order_discounts (order_id, name, amount, reason, applied_by) VALUES (${orders.bali}, 'Diskon kasir', 1000, '  ', ${a.staff})`.execute(db);
+      const result = await listStudioOrders(db, owner(), orderFilter({ q: "CGU" }));
+      expect(result.items[0].discountNotes).toBe("Diskon kasir: tanpa alasan");
+    });
+
+    it("names a per-line promo once in the note, in the list and the export (review of #205)", async () => {
+      // A promo that applies per line writes one row per line, all with its name.
+      const promo = async (name: string) =>
+        (await sql<{ id: string }>`INSERT INTO promotions (merchant_id, name, type, value) VALUES (${a.merchant}, ${name}, 'amount', 1000) RETURNING id`.execute(db)).rows[0].id;
+      const hemat = await promo("Promo hemat");
+      for (const amount of [1000, 2000, 3000]) {
+        await sql`INSERT INTO order_discounts (order_id, promotion_id, name, amount) VALUES (${orders.pending}, ${hemat}, 'Promo hemat', ${amount})`.execute(db);
+      }
+      await sql`INSERT INTO order_discounts (order_id, promotion_id, name, amount) VALUES (${orders.pending}, ${await promo("Voucher teman")}, 'Voucher teman', 500)`.execute(db);
+      const listed = await listStudioOrders(db, owner(), orderFilter({ q: "TBT-0004" }));
+      expect(listed.items.map((o) => o.discountNotes)).toEqual(["Promo hemat; Voucher teman"]);
+      const exported = [];
+      for await (const row of exportStudioOrders(db, owner(), orderFilter({ q: "TBT-0004" }))) exported.push(row.discountNotes);
+      expect(exported).toEqual(["Promo hemat; Voucher teman"]);
+      await sql`DELETE FROM order_discounts WHERE order_id = ${orders.pending}`.execute(db);
     });
 
     it("pages through the results", async () => {
@@ -349,7 +390,7 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
         ["Croissant", 1, 27000, []],
       ]);
       expect(order!.charges).toMatchObject([{ name: "PB1", amount: 9000 }]);
-      expect(order!.discounts).toMatchObject([{ name: "Promo member", amount: 5000 }]);
+      expect(order!.discounts).toMatchObject([{ name: "Promo member", amount: 5000, reason: "Member" }]);
       expect(order!.payments).toMatchObject([{ method: "qris", methodName: "QRIS", amount: 99000, status: "paid" }]);
       expect(order!.history.map((h) => [h.fromStatus, h.toStatus, h.actorType, h.actorName])).toEqual([
         [null, "placed", "customer", null],

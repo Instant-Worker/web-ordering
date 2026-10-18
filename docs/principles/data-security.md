@@ -25,3 +25,6 @@ Enforced by: review only.
 
 **D8. Raw external events are kept for audit, secrets redacted.**
 Enforced by: review only.
+
+**D9. A migration changes defaults, not what an existing merchant's guests already see.** Changing a settings default sets the column default for new merchants only; it never rewrites an existing merchant's settings. If a setting must change for existing merchants, the merchant decides, in Studio or by an explicit owner decision named in the migration.
+Enforced by: review; migration tests. (Lesson from 0053, restored by 0054.)
