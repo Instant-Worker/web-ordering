@@ -7,7 +7,7 @@ import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import { localizeOrderItems } from "@/lib/ordering/menu-locale";
 import type { OrderingCopy } from "@/lib/ordering/copy";
-import { orderBillRows } from "@/lib/ordering/order-bill";
+import { orderBill, type OrderBillInput, type OrderBillRow } from "@/lib/ordering/order-bill";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import { formatPickup } from "@/lib/ordering/pickup";
 import type { PlacedOrder } from "@/types/ordering";
@@ -67,8 +67,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
-        <OrderBill order={order} copy={copy} />
-        <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
+        <OrderBill order={order} copy={copy} totalLabel={copy.paymentStatus[order.paymentStatus] ?? copy.total} />
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
       {/* Only once the server has the order as paid; the card asks the server whether it may play. */}
@@ -122,17 +121,29 @@ export function OrderSuccessExperience() {
   );
 }
 
-/** The rows between the items and the total, so the guest sees where the total comes from (#288). */
-export function OrderBill({ order, copy }: { order: Pick<PlacedOrder, "subtotal" | "discounts" | "charges" | "roundingAmount">; copy: OrderingCopy }) {
+const BillRows = ({ rows, className }: { rows: readonly OrderBillRow[]; className: string }) => (
+  <dl className={className}>
+    {rows.map((row, index) => (
+      <div key={`${index}-${row.label}`} data-kind={row.kind}>
+        <dt>{row.label}</dt>
+        <dd>{row.amount}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
+/**
+ * Where the total comes from (#288): the rows that add up to it, the total, then any charge already
+ * inside the prices, apart so the rows above still add up (review of #291).
+ */
+export function OrderBill({ order, copy, totalLabel }: { order: OrderBillInput & { grandTotal: number }; copy: OrderingCopy; totalLabel: string }) {
+  const bill = orderBill(order, copy);
   return (
-    <dl className="success-card__bill">
-      {orderBillRows(order, copy).map((row, index) => (
-        <div key={`${index}-${row.label}`} data-kind={row.kind}>
-          <dt>{row.label}</dt>
-          <dd>{row.amount}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <BillRows rows={bill.rows} className="success-card__bill" />
+      <div><span>{totalLabel}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
+      {bill.included.length ? <BillRows rows={bill.included} className="success-card__bill success-card__bill--included" /> : null}
+    </>
   );
 }
 

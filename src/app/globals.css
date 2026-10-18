@@ -2230,6 +2230,11 @@ button.service-chip:active .service-chip__swap {
   font-weight: 800;
 }
 
+/* A charge already inside the prices, after the total and outside its sum (review of #291). */
+.checkout-bill__rows .checkout-bill__included {
+  font-size: 0.8rem;
+}
+
 .checkout-alert {
   margin-top: 14px;
   padding: 11px 12px;
@@ -2419,6 +2424,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 /* How the total adds up (#288): quieter rows than the card's own, one dashed line under them. */
 .success-card .success-card__bill { margin: 0; padding: 6px 0; border-bottom: 1px dashed #ded6ce; }
 .success-card .success-card__bill div { padding: 5px 0; border-bottom: 0; }
+.success-card .success-card__bill:last-child { border-bottom: 0; }
 .success-card__bill dt { color: var(--tenant-muted-ink); font-size: .8rem; }
 .success-card__bill dd { margin: 0; text-align: right; color: var(--tenant-ink); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .success-screen > .primary-button { width: min(100%, 440px); }
