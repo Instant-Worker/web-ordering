@@ -1922,7 +1922,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         .returning("id")
         .executeTakeFirstOrThrow();
       const busy = data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9");
-      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000 }]);
+      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000, businessDate: DAY, today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }]);
 
       await db.updateTable("orders").set({ status: "completed" }).where("id", "=", order.id).execute();
       expect(data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9").openOrders).toEqual([]);
