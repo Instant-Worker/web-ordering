@@ -16,8 +16,11 @@ export interface LeaveFailure {
   /** The merchant of that page (`/admin/m/<slug>/…`), or null outside one. */
   merchant: string | null;
   message: string;
-  /** Sends the same values again; the notice goes away and comes back only if that fails too. */
-  retry: () => Promise<void>;
+  /**
+   * Sends the same values again; the notice goes away and comes back only if that fails too. Null
+   * when the browser refused the values, so there is nothing to send: only "Buka editor" helps.
+   */
+  retry: (() => Promise<void>) | null;
 }
 
 /** At most this many notices; the oldest go first. */
@@ -120,13 +123,15 @@ type Send = () => Promise<{ error?: string }>;
  * Keeps a save that failed after its form went away, with a retry that sends the same values. It
  * replaces any earlier notice of the same form: a notice always describes that form's newest send.
  */
-export function recordLeaveFailure(send: Send, what: string, href: string, message: string): void {
+export function recordLeaveFailure(send: Send | null, what: string, href: string, message: string): void {
   const id = nextId++;
   const key = leaveKey(href, what);
-  const retry = async () => {
-    dismissLeaveFailure(id);
-    await sendOnLeave(send, what, href);
-  };
+  const retry = send
+    ? async () => {
+        dismissLeaveFailure(id);
+        await sendOnLeave(send, what, href);
+      }
+    : null;
   const others = failures.filter((failure) => failure.key !== key);
   failures = [...others, { id, key, what, href, merchant: merchantOfPath(href), message, retry }].slice(-MAX_LEAVE_FAILURES);
   emit();

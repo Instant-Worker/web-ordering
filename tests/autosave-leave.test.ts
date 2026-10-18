@@ -65,10 +65,10 @@ describe("saves sent while leaving the item editor", () => {
       return {};
     };
     await sendOnLeave(send, "Info dan harga", "/admin/m/cafe/menu/1");
-    await leaveFailures()[0].retry();
+    await leaveFailures()[0].retry!();
     expect(leaveFailures().map((f) => f.message)).toEqual(["koneksi terputus."]);
     online = true;
-    await leaveFailures()[0].retry();
+    await leaveFailures()[0].retry!();
     expect(leaveFailures()).toEqual([]);
     expect(sent).toEqual(["Rp28.000", "Rp28.000", "Rp28.000"]);
   });
@@ -130,7 +130,7 @@ describe("saves sent while leaving the item editor", () => {
     await sendOnLeave(async () => ({ error: "Isi harga." }), "Info dan harga", "/admin/m/cafe/menu/1");
     await sendOnLeave(offline("27400"), "Info dan harga", "/admin/m/cafe/menu/1");
     expect(leaveFailures().map((f) => [f.key, f.message])).toEqual([[leaveKey("/admin/m/cafe/menu/1", "Info dan harga"), "koneksi terputus."]]);
-    await leaveFailures()[0].retry();
+    await leaveFailures()[0].retry!();
     expect(written).toEqual(["27300", "27400", "27400"]);
     expect(leaveFailures()).toHaveLength(1);
   });
