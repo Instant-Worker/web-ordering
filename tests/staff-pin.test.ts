@@ -121,4 +121,8 @@ describe.skipIf(!testDatabaseUrl)("approval PIN against PostgreSQL", () => {
     expect(await row("sari")).toMatchObject({ pin_hash: null, pin_set_at: null, pin_failed_count: 0, pin_locked_until: null });
     expect(await check("sari", "135792", NOON)).toEqual({ ok: false, reason: "no_pin" });
   });
+
+  it("sends a member who wants their own PIN gone to set a new one", async () => {
+    await expect(clearMemberPin(db, actor("owner"), member.owner)).rejects.toThrow("Ganti PIN Anda sendiri di halaman PIN persetujuan.");
+  });
 });

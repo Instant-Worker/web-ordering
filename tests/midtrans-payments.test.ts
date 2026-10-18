@@ -209,10 +209,10 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const opened = new Promise<void>((resolve) => (open = resolve));
     return { opened, open };
   };
-  /** Waits until another connection is blocked on a lock, and says which kinds of lock it waits for. */
+  /** Waits until another connection to this database is blocked on a lock (other vitest workers share the server), and says which kinds of lock it waits for. */
   async function blockedOn(): Promise<string[]> {
     for (let i = 0; i < 200; i++) {
-      const { rows } = await sql<{ locktype: string }>`SELECT locktype FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()`.execute(db);
+      const { rows } = await sql<{ locktype: string }>`SELECT l.locktype FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.pid <> pg_backend_pid() AND a.datname = current_database()`.execute(db);
       if (rows.length) return rows.map((r) => r.locktype);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
