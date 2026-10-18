@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { StorePriceFields } from "@/components/admin/StorePriceFields";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
 import {
@@ -672,8 +673,8 @@ function StorePrices({
     <section aria-labelledby="store-prices-title" className="admin-panel">
       <h2 id="store-prices-title">
         {showPrice
-          ? "Harga dan ketersediaan per toko"
-          : "Ketersediaan per toko"}
+          ? "Harga dan ketersediaan per cabang"
+          : "Ketersediaan per cabang"}
       </h2>
       {showPrice && (
         <p className="admin-muted">
@@ -682,7 +683,7 @@ function StorePrices({
       )}
       {stores.size === 0 ? (
         <p className="admin-muted">
-          Belum ada toko aktif dengan channel yang menyala.
+          Belum ada cabang aktif dengan cara pesan yang menyala.
         </p>
       ) : (
         <ActionForm
@@ -690,64 +691,20 @@ function StorePrices({
           className="admin-form"
         >
           {[...stores.entries()].map(([storeId, store]) => (
-            <fieldset key={storeId} className="admin-store-prices">
-              <legend>{store.name}</legend>
-              {store.rows.map((row) => {
-                const key = `${row.storeId}:${row.channel}`;
-                const label = CHANNEL_LABELS[row.channel] ?? row.channel;
-                return (
-                  <div key={key} className="admin-store-price-row">
-                    <input type="hidden" name="row" value={key} />
-                    <span className="admin-store-channel">{label}</span>
-                    {showPrice ? (
-                      <input
-                        name={`price:${key}`}
-                        inputMode="numeric"
-                        defaultValue={
-                          row.price === null ? "" : String(row.price)
-                        }
-                        placeholder={String(basePrice)}
-                        readOnly={!canPrice}
-                        aria-label={`Harga ${label} di ${store.name}`}
-                      />
-                    ) : (
-                      <input
-                        type="hidden"
-                        name={`price:${key}`}
-                        value={row.price === null ? "" : String(row.price)}
-                      />
-                    )}
-                    {canAvailability ? (
-                      <label className="admin-check">
-                        <input
-                          type="checkbox"
-                          name={`available:${key}`}
-                          defaultChecked={row.isAvailable}
-                        />{" "}
-                        Tersedia
-                      </label>
-                    ) : (
-                      <>
-                        {row.isAvailable && (
-                          <input
-                            type="hidden"
-                            name={`available:${key}`}
-                            value="on"
-                          />
-                        )}
-                        <span className="admin-muted">
-                          {row.isAvailable ? "Tersedia" : "Habis"}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </fieldset>
+            <StorePriceFields
+              key={storeId}
+              storeId={storeId}
+              storeName={store.name}
+              basePrice={basePrice}
+              showPrice={showPrice}
+              rows={store.rows.map((row) => ({ channel: row.channel, label: CHANNEL_LABELS[row.channel] ?? row.channel, price: row.price, isAvailable: row.isAvailable }))}
+              canPrice={canPrice}
+              canAvailability={canAvailability}
+            />
           ))}
           {canSave && (
             <div>
-              <SubmitButton>Simpan per toko</SubmitButton>
+              <SubmitButton>Simpan harga per cabang</SubmitButton>
             </div>
           )}
         </ActionForm>

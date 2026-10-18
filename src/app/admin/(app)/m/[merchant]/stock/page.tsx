@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Boxes } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { SoldOutSwitch } from "@/components/admin/SoldOutSwitch";
 import { StockEntryForm } from "@/components/admin/StockEntryForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -13,8 +14,9 @@ import {
   listStoreStock,
   type StockRow,
 } from "@/server/menu/stock";
+import { listStoreItemAvailability } from "@/server/menu/store-prices";
 import { listStores } from "@/server/stores/config";
-import { recordStockAction, saveStockSettingsAction, setTrackStockAction, startTrackingAction } from "./actions";
+import { recordStockAction, saveStockSettingsAction, setSoldOutAction, setTrackStockAction, startTrackingAction } from "./actions";
 import { StockTabs } from "./StockTabs";
 
 export const metadata = { title: "Stok · Servana Studio" };
@@ -66,11 +68,14 @@ export default async function StockPage({
     );
   }
 
-  const [rows, movements, menu] = await Promise.all([
+  const [rows, movements, menu, availability] = await Promise.all([
     listStoreStock(db, actor, store.id),
     listStockMovements(db, actor, store.id, { limit: 20 }),
     getMenuOverview(db, access.merchantId),
+    listStoreItemAvailability(db, actor, store.id),
   ]);
+  const canAvailability = hasPermission(access, "menu.availability");
+  const soldOutFirst = [...availability].sort((a, b) => Number(b.soldOut) - Number(a.soldOut) || a.name.localeCompare(b.name, "id"));
   const tracked = new Set(rows.map((r) => r.dishId));
   const seen = new Set<string>();
   const untracked = [...menu.categories.flatMap((c) => c.dishes), ...menu.uncategorized].filter((d) => {
@@ -158,6 +163,32 @@ export default async function StockPage({
           </ul>
         )}
       </section>
+
+      {availability.length > 0 && (
+        <section aria-labelledby="stock-soldout-title" className="admin-panel">
+          <h2 id="stock-soldout-title">Tandai habis di {store.name}</h2>
+          <p className="admin-muted">
+            {canAvailability
+              ? "Tamu tidak bisa memesan item yang habis, di semua cara pesan cabang ini. Matikan lagi saat sudah tersedia."
+              : "Akun Anda tidak punya izin mengubah ketersediaan menu. Minta pemilik atau manajer menandai item yang habis."}
+          </p>
+          <ul className="studio-soldout-list">
+            {soldOutFirst.map((item) => (
+              <li key={item.dishId}>
+                <SoldOutSwitch
+                  action={setSoldOutAction.bind(null, slug)}
+                  storeId={store.id}
+                  dishId={item.dishId}
+                  name={item.name}
+                  soldOut={item.soldOut}
+                  mixed={item.mixed}
+                  disabled={!canAvailability}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {untracked.length > 0 && (
         <section aria-labelledby="stock-start-title" className="admin-panel">

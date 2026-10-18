@@ -37,6 +37,7 @@ import {
   type OptionChild,
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
+import { readStorePriceForm } from "@/lib/menu/store-price-form";
 import {
   DESCRIPTION_MAX_LENGTH,
   isUuid,
@@ -497,14 +498,15 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
     if (!canChangePrice && !canChangeAvailability) {
       throw new InputError("Akun Anda tidak punya izin mengubah harga atau ketersediaan.");
     }
-    const rows = formData.getAll("row").map((value) => {
-      const key = String(value);
-      const [storeId, channel] = key.split(":");
-      if (!storeId || !channel || !isUuid(storeId)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
-      const priceText = field(formData, `price:${key}`);
-      const price = priceText.trim() === "" ? null : take(parseRupiah(priceText));
-      return { storeId, channel, price, isAvailable: formData.get(`available:${key}`) === "on" };
-    });
+    // A store set "untuk semua cara pesan" sends one price and one "Tersedia" for all its channels (#188).
+    const read = readStorePriceForm(formData);
+    if (!read || read.some((row) => !isUuid(row.storeId))) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+    const rows = read.map(({ storeId, channel, priceText, isAvailable }) => ({
+      storeId,
+      channel,
+      price: priceText.trim() === "" ? null : take(parseRupiah(priceText)),
+      isAvailable,
+    }));
     await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability });
   });
 }
