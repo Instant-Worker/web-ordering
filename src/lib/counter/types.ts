@@ -140,6 +140,8 @@ export interface Snapshot {
 export interface OrderView {
   id: string;
   orderNo: string;
+  /** A test order from Studio's "Coba" (ADR-058): shown as UJI, never paid, can be deleted. */
+  isTest?: boolean;
   queueNumber: string | null;
   channel: Channel;
   /** Where it came from: `console`, `qr_table`, `web`, `kiosk`… */

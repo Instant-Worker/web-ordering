@@ -8,6 +8,7 @@ import { decodeEntryRequest } from "@/server/order/menu";
 import { MEMBER_COOKIE } from "@/server/order/loyalty";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, parseGuestOrderInput, placeGuestOrder } from "@/server/order/place";
+import { TEST_COOKIE } from "@/server/order/test-orders";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
 // Guest checkout: saves the order and sends it to the kitchen, or, for a store paid online first, opens
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       // The gateway returns the guest to the order's status page, which only asks the server to check.
       finishUrl: (orderId) => (origin ? `${origin}/order/${encodeURIComponent(tenantSlug)}/status/${orderId}` : null),
       memberToken: jar.get(MEMBER_COOKIE)?.value ?? null,
+      testToken: jar.get(TEST_COOKIE)?.value ?? null,
     });
     const { order } = result;
     trackServer(
@@ -57,6 +59,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
         item_count: order.items.reduce((sum, item) => sum + item.qty, 0),
         total_rupiah: order.grandTotal,
         replay: !result.created,
+        test: order.isTest,
       },
       { distinctId: `anonymous:${order.id}` },
     );

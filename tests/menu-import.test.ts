@@ -106,4 +106,27 @@ describe.skipIf(!testDatabaseUrl)("menu import against PostgreSQL", () => {
     const detail = await getDishDetail(db, actor.merchantId, mocha!.id);
     expect(detail?.groups[0].options.map((o) => o.priceDelta)).toEqual([0, 0]);
   });
+
+  it("saves an uncertain price inactive until the owner confirmed it (#159)", async () => {
+    const summary = await importMenuDraft(
+      db,
+      actor,
+      {
+        dishes: [
+          { category: "Pasta", name: "Agio Olio Salmon", description: null, price: 75000, priceAlternatives: [15000], groups: [] },
+          { category: "Pasta", name: "Agio Olio Tuna", description: null, price: 65000, priceAlternatives: [55000], priceConfirmed: true, groups: [] },
+          // "25" on the photo, posted without its alternatives: still unconfirmed.
+          { category: "Pasta", name: "Garlic Bread", description: null, price: 25, groups: [] },
+        ],
+      },
+      prices,
+    );
+    expect(summary.withoutPrice).toBe(2);
+    const pasta = (await getMenuOverview(db, actor.merchantId)).categories.find((c) => c.name === "Pasta")!;
+    expect(pasta.dishes.map((d) => [d.name, d.isActive])).toEqual([
+      ["Agio Olio Salmon", false],
+      ["Agio Olio Tuna", true],
+      ["Garlic Bread", false],
+    ]);
+  });
 });

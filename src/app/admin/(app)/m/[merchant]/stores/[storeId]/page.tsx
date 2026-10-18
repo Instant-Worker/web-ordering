@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BedDouble, CalendarClock, CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
+import { PayPerOrderFallbackNote } from "@/components/admin/PaymentFallbackBanner";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
@@ -11,6 +12,7 @@ import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { getPublicGateway } from "@/server/payments/gateway";
 import { isUuid } from "@/server/menu/validation";
 import { storePosPanel, type MenuPushStatus } from "@/server/pos/menu-jobs";
 import {
@@ -180,12 +182,15 @@ function ChannelCard({
   config,
   canWrite,
   templates,
+  gatewayOn,
 }: {
   slug: string;
   storeId: string;
   config: ChannelConfig;
   canWrite: boolean;
   templates: TemplateOption[];
+  /** Whether online payment can be taken now; without it "Bayar tiap pesan" is paid at the counter (ADR-034). */
+  gatewayOn: boolean;
 }) {
   const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
   const timings = config.channel === "dine_in" ? ["pay_per_order", "pay_at_counter", "open_bill"] : ["pay_per_order", "pay_at_counter"];
@@ -223,15 +228,29 @@ function ChannelCard({
         <fieldset>
           <legend>Cara bayar</legend>
           <div className="studio-choice-list">
-            {timings.map((timing) => (
-              <label key={timing} className="studio-choice">
-                <input type="radio" name="paymentTiming" value={timing} defaultChecked={config.paymentTiming === timing} disabled={!canWrite} />
-                <span>
-                  <strong>{PAYMENT_TIMING_NAMES[timing].label}</strong>
-                  <small>{PAYMENT_TIMING_NAMES[timing].help}</small>
-                </span>
-              </label>
-            ))}
+            {timings.map((timing) => {
+              // Without a gateway "Bayar tiap pesan" can still be chosen; guests pay at the counter until it is on (ADR-034).
+              const noteId = timing === "pay_per_order" && !gatewayOn ? `bayar-tiap-pesan-${config.channel}` : undefined;
+              return (
+                <div key={timing} className="studio-choice-item">
+                  <label className="studio-choice">
+                    <input
+                      type="radio"
+                      name="paymentTiming"
+                      value={timing}
+                      defaultChecked={config.paymentTiming === timing}
+                      disabled={!canWrite}
+                      aria-describedby={noteId}
+                    />
+                    <span>
+                      <strong>{PAYMENT_TIMING_NAMES[timing].label}</strong>
+                      <small>{PAYMENT_TIMING_NAMES[timing].help}</small>
+                    </span>
+                  </label>
+                  {noteId ? <PayPerOrderFallbackNote slug={slug} id={noteId} /> : null}
+                </div>
+              );
+            })}
           </div>
         </fieldset>
         {config.channel === "dine_in" && (
@@ -388,7 +407,7 @@ export default async function StorePage({
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, qr, devices, pos, reservations, templateRows, modes, baseUrl, copySources] = await Promise.all([
+  const [settings, channels, hours, closures, qr, devices, pos, reservations, templateRows, modes, baseUrl, copySources, gateway] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
@@ -401,6 +420,7 @@ export default async function StorePage({
     listOrderModes(db, access.merchantId, storeId),
     orderBaseUrl(),
     canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
+    getPublicGateway(db, access.merchantId),
   ]);
   const templates = templateRows.map((t) => ({ id: t.id, name: t.name }));
   const can = (code: string) => hasPermission(access, code);
@@ -541,7 +561,7 @@ export default async function StorePage({
         </header>
         <div className="studio-channel-grid">
           {channels.map((config) => (
-            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} templates={templates} />
+            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} templates={templates} gatewayOn={Boolean(gateway)} />
           ))}
         </div>
       </section>
