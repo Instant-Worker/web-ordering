@@ -28,3 +28,9 @@ Enforced by: review only.
 
 **D9. A migration changes defaults, not what an existing merchant's guests already see.** Changing a settings default sets the column default for new merchants only; it never rewrites an existing merchant's settings. If a setting must change for existing merchants, the merchant decides, in Studio or by an explicit owner decision named in the migration.
 Enforced by: review; migration tests. (Lesson from 0053, restored by 0054.)
+
+**D10. The server action body limit is app-wide; actions open without a Studio session refuse large forms themselves.** `serverActions.bodySizeLimit` in `next.config.ts` (32 MB, since #263) applies to every server action, the unauthenticated ones included: `login` and `signup` (`src/app/admin/actions.ts`), password reset, both invite acceptances and the summary consent link. It is sized for the largest upload, a dish photo straight from a phone camera of about 24 MB. That photo has to reach the action's own 10 MB check (`PHOTO_MAX_BYTES`), which answers with a sentence instead of the framework's 500. What bounds it:
+- every action outside `src/app/admin/(app)` first calls `smallFormTooLarge()` (`src/server/http/form-size.ts`). That refuses a declared `Content-Length` over 1 MB with an ordinary error before `formData` is read or the database is queried.
+- Next.js still reads up to 32 MB of the body before any action runs, and the per-IP sign-in and sign-up limits run inside the action, after the body is read. Neither of them caps that buffering. Whether the proxy in front of production caps request bodies is an assumption to check (D7).
+- A new upload needs the limit only for itself. Raise it only when the largest upload grows, and keep the 1 MB check in every new action that is open without a session.
+Enforced by: `tests/form-size.test.ts` (every such action checks the size first); review.
