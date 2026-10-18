@@ -114,8 +114,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           <div>
             <h2 id="judul-refund">Refund menunggu</h2>
             <p>
-              Pembayaran online yang masuk setelah pesanannya dibayar dengan cara lain, dibatalkan, atau diubah di kasir. Kembalikan
-              uangnya lewat dashboard Midtrans (cari dengan Order ID), lalu tandai di sini.
+              Uang yang dikembalikan dengan tangan: pembayaran online yang masuk setelah pesanannya dibayar dengan cara lain, dan
+              pembayaran QRIS atau kartu dari pesanan yang di-void atau dibatalkan di kasir. Kembalikan lewat dashboard Midtrans (cari
+              dengan Order ID) atau di mesin EDC (cari dengan kode approval), lalu tandai di sini. Refund tunai langsung keluar dari laci.
             </p>
           </div>
         </header>
@@ -129,7 +130,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                   <th scope="col">Pesanan</th>
                   <th scope="col" className="studio-stock-num">Jumlah</th>
                   <th scope="col">Alasan</th>
-                  <th scope="col">Order ID Midtrans</th>
+                  <th scope="col">Dibayar dengan</th>
+                  <th scope="col">Cari dengan</th>
                   <th scope="col">Dicatat</th>
                   <th scope="col"><span className="sr-only">Tindakan</span></th>
                 </tr>
@@ -144,8 +146,21 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                     </td>
                     <td className="studio-stock-num">Rp{refund.amount.toLocaleString("id-ID")}</td>
                     <td>{refund.reason}</td>
+                    <td>{refund.method}</td>
                     <td>
-                      <code>{refund.paymentRef ?? "-"}</code>
+                      {refund.viaGateway ? (
+                        <>
+                          <small className="admin-muted">Order ID Midtrans</small>
+                          <br />
+                          <code>{refund.paymentRef ?? "-"}</code>
+                        </>
+                      ) : (
+                        <>
+                          <small className="admin-muted">Kode approval EDC</small>
+                          <br />
+                          <code>{refund.referenceNo ?? "-"}</code>
+                        </>
+                      )}
                     </td>
                     <td>{refund.createdAt.toLocaleString("id-ID", { timeZone: refund.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
                     <td>
@@ -153,12 +168,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                         action={markRefundedAction.bind(null, slug)}
                         className="admin-form"
                         aria-label={`Tandai refund pesanan ${refund.orderNo}`}
-                        confirm={`Uang Rp${refund.amount.toLocaleString("id-ID")} untuk pesanan ${refund.orderNo} sudah dikembalikan lewat Midtrans?`}
+                        confirm={`Uang Rp${refund.amount.toLocaleString("id-ID")} untuk pesanan ${refund.orderNo} sudah dikembalikan lewat ${refund.viaGateway ? "Midtrans" : "mesin EDC"}?`}
                       >
                         <input type="hidden" name="refundId" value={refund.id} />
                         <input type="hidden" name="storeId" value={refund.storeId} />
                         <label>
-                          Nomor refund Midtrans (opsional)
+                          {refund.viaGateway ? "Nomor refund Midtrans (opsional)" : "Nomor refund EDC (opsional)"}
                           <input name="providerRef" maxLength={100} autoComplete="off" spellCheck={false} />
                         </label>
                         <SubmitButton>Tandai sudah direfund</SubmitButton>

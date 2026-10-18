@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { formatChange, percentChange } from "@/lib/reports/change";
 import type { DB } from "@/server/db/types";
 import { parseReportFilter } from "@/server/reports/filters";
-import { homePerformance, performancePeriods, weeklyPerformance } from "@/server/reports/performance";
+import { daySales, homePerformance, performancePeriods, weeklyPerformance } from "@/server/reports/performance";
 import { salesReport } from "@/server/reports/sales";
 import { listReportStores, type ReportScope } from "@/server/reports/scope";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
@@ -228,6 +228,27 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     const p = await homePerformance(db, { merchantId: a.merchant, membershipId: a.limited, permissions: new Set(["report.read"]) }, undefined, new Date("2026-10-08T05:00:00Z"));
     expect(p?.stores.map((s) => s.name)).toEqual(["Nostro Canggu"]);
     expect(p?.totals.current.net).toBe(90000);
+  });
+
+  it("counts today's sales so far like the sales report for today, within the viewer's stores (#188)", async () => {
+    await order(a.merchant, a.tebet, TODAY, "cancelled", "dine_in", 70000);
+    await order(a.merchant, a.tebet, TODAY, "pending_payment", "takeaway", 40000);
+    const scope = { merchantId: a.merchant, storeIds: null };
+    const today = await daySales(db, scope, TODAY);
+    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000 });
+    const report = await salesReport(db, scope, parseReportFilter({ from: TODAY, to: TODAY }, TODAY));
+    expect({ orders: today.orders, net: today.net }).toEqual({ orders: report.summary.orders, net: report.summary.net });
+    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0 });
+    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0 });
+    const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T05:00:00Z`));
+    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000 });
+  });
+
+  it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
+    // 20:30 UTC: 03:30 in Jakarta, still TODAY before the 04:00 cut-off; 04:30 in Makassar, already the next day.
+    const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T20:30:00Z`));
+    // Tebet's sale of TODAY counts, although Canggu, listed first, has moved on.
+    expect(home?.today).toMatchObject({ orders: 1, net: 500000 });
   });
 
   it("never mixes in another merchant's sales", async () => {

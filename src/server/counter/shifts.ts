@@ -111,7 +111,7 @@ export async function recountClosedShift(db: Kysely<DB>, storeId: string, shiftI
   const summary = await shiftSummary(db, storeId, shiftId);
   await db
     .updateTable("cashier_shifts")
-    .set({ expected_cash: summary.openingCash + summary.cashSales + summary.cashIn - summary.cashOut })
+    .set({ expected_cash: summary.openingCash + summary.cashSales + summary.cashIn - summary.cashOut - summary.cashRefunds })
     .where("id", "=", shiftId)
     .where("store_id", "=", storeId)
     .where("status", "=", "closed")
@@ -174,7 +174,7 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     .executeTakeFirst();
   if (!shift) throw notFound("Shift");
 
-  const [methods, terminals, movements, orders, otherShift] = await Promise.all([
+  const [methods, terminals, movements, orders, otherShift, refunds] = await Promise.all([
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
@@ -274,13 +274,21 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
       )
       .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
       .executeTakeFirstOrThrow(),
+    // Cash given back out of this drawer for a void or cancel after payment (#158).
+    db
+      .selectFrom("refunds")
+      .select([sql<number>`count(*)::int`.as("count"), sql<string>`coalesce(sum(amount), 0)`.as("amount")])
+      .where("shift_id", "=", shiftId)
+      .where("status", "=", "succeeded")
+      .executeTakeFirstOrThrow(),
   ]);
 
   const cashSales = methods.filter((m) => m.type === "cash").reduce((sum, m) => sum + Number(m.amount), 0);
   const cashIn = Number(movements.find((m) => m.type === "cash_in")?.amount ?? 0);
   const cashOut = Number(movements.find((m) => m.type === "cash_out")?.amount ?? 0);
   const openingCash = Number(shift.opening_cash);
-  const liveExpected = openingCash + cashSales + cashIn - cashOut;
+  const cashRefunds = Number(refunds.amount);
+  const liveExpected = openingCash + cashSales + cashIn - cashOut - cashRefunds;
 
   return {
     id: shift.id,
@@ -296,6 +304,8 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cashSales,
     cashIn,
     cashOut,
+    cashRefunds,
+    cashRefundCount: refunds.count,
     expectedCash: shift.status === "closed" ? Number(shift.expected_cash) : liveExpected,
     countedCash: shift.counted_cash === null ? null : Number(shift.counted_cash),
     cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),

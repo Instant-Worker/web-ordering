@@ -599,6 +599,13 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   font-weight: 650;
 }
 
+/* A saved value above the field's maximum (#216): shown before the owner saves anything else. */
+.studio-setting .studio-setting-warning {
+  margin-top: 6px;
+  color: var(--studio-warning);
+  font-weight: 600;
+}
+
 .studio-setting small {
   display: block;
   margin-top: 2px;
@@ -629,7 +636,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 
 .studio-sticky-save {
   position: sticky;
-  bottom: 12px;
+  bottom: calc(var(--studio-tabbar-h, 0px) + 12px);
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -2289,11 +2296,200 @@ details[open] > :not(summary) {
   font-weight: 750;
 }
 
+/* ---------------------------------------------------------------- grouped nav and phone bottom bar (#188) */
+
+/* Studio's sections in five groups: a grouped column from 960 px, a bottom bar with a sheet per group below. */
+.studio-nav-groups {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .studio-nav[data-grouped] {
+    max-height: calc(100dvh - 92px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .studio-nav-groups {
+    display: grid;
+    gap: 14px;
+  }
+}
+
+.studio-nav-group {
+  display: grid;
+  gap: 2px;
+}
+
+.studio-nav-group h2 {
+  margin: 0;
+  padding: 0 14px 2px;
+  color: var(--studio-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.studio-tabbar {
+  position: fixed;
+  z-index: 40;
+  inset: auto 0 0;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--studio-border);
+  background: color-mix(in srgb, var(--studio-surface) 94%, transparent);
+  box-shadow: 0 -8px 20px -14px rgb(29 28 26 / 28%);
+  backdrop-filter: blur(12px);
+}
+
+.studio-nav .studio-tabbar ul {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0;
+  overflow: visible;
+}
+
+.studio-nav .studio-tabbar a,
+.studio-nav .studio-tabbar button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 52px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--studio-muted);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    background var(--studio-fast) var(--ease-standard),
+    color var(--studio-fast) var(--ease-standard);
+}
+
+.studio-nav .studio-tabbar [data-current] {
+  background: var(--studio-primary-soft);
+  color: var(--studio-primary-strong);
+}
+
+.studio-nav .studio-tabbar a::before {
+  content: none;
+}
+
+@media (max-width: 959px) {
+  .studio-shell[data-tabbar] {
+    --studio-tabbar-h: calc(65px + env(safe-area-inset-bottom));
+    padding-bottom: var(--studio-tabbar-h);
+  }
+}
+
+@media (min-width: 960px) {
+  .studio-tabbar {
+    display: none;
+  }
+}
+
+.studio-nav-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 80dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  box-shadow: var(--studio-shadow-lg);
+}
+
+.studio-nav-sheet[open] {
+  animation: motion-rise-in var(--motion-emphasis) var(--ease-enter) both;
+}
+
+.studio-nav-sheet::backdrop {
+  background: rgb(29 28 26 / 45%);
+}
+
+.studio-nav-sheet-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+}
+
+.studio-nav-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.studio-nav-sheet h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.studio-nav-sheet-close {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--studio-sunken);
+  color: var(--studio-ink);
+  cursor: pointer;
+}
+
+.studio-nav .studio-nav-sheet ul {
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.studio-nav .studio-nav-sheet a {
+  min-height: 52px;
+  font-size: 1rem;
+}
+
+.studio-nav .studio-nav-sheet a[aria-current="page"]::before {
+  inset: 12px auto 12px 4px;
+  width: 3px;
+  height: auto;
+  animation-name: studio-grow-y;
+}
+
+.studio-reservation-store {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  color: var(--studio-ink);
+  text-decoration: none;
+}
+
+.studio-reservation-store > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+}
+
 /* ---------------------------------------------------------------- mobile nav edge fade */
 
 @media (max-width: 959px) {
   /* The row scrolls sideways; the fade says there is more past the edge. */
-  .studio-nav ul {
+  .studio-nav-flat ul {
     padding-inline: 12px;
     margin-inline: -12px;
     mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 28px), transparent);
@@ -5340,7 +5536,7 @@ details[open] > :not(summary) {
 
 .studio-banner-savebar {
   position: sticky;
-  bottom: 12px;
+  bottom: calc(var(--studio-tabbar-h, 0px) + 12px);
   display: flex;
   justify-content: end;
   gap: 8px;
@@ -6020,6 +6216,65 @@ fieldset.studio-dish-tags {
   padding-top: 12px;
 }
 
+/* ---------------------------------------------------------------- Stok: sold-out switches (#188) */
+
+.studio-soldout-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-soldout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-soldout-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.studio-soldout-name strong {
+  overflow-wrap: anywhere;
+}
+
+.studio-soldout .studio-switch {
+  min-height: 48px;
+}
+
+.studio-soldout > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.studio-soldout > p:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- invite: explicit store scope (#188) */
+
+.studio-scope-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-store-access .studio-chip-row > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 /* ---------------------------------------------------------------- ingredients and recipes (ADR-051) */
 
 .studio-stock-tabs {
@@ -6678,4 +6933,172 @@ fieldset.studio-dish-tags {
 .studio-shared-group p {
   margin: 0;
   flex: 1 1 16rem;
+}
+
+/* ---------------------------------------------------------------- item editor: autosave, rule, history */
+
+/* Always visible while editing: the design's "Tersimpan" status. */
+.studio-save-status {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 12px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: 999px;
+  background: var(--studio-surface);
+  box-shadow: var(--studio-shadow-sm);
+}
+.studio-save-status p {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--studio-muted);
+}
+.studio-save-status[data-state="saved"] p svg {
+  color: var(--studio-primary);
+}
+.studio-save-status[data-state="error"],
+.studio-save-status[data-state="invalid"] {
+  border-color: var(--studio-warning);
+  border-radius: var(--studio-radius-sm);
+}
+.studio-save-status[data-state="error"] p,
+.studio-save-status[data-state="invalid"] p {
+  color: var(--studio-ink);
+}
+.studio-save-status .admin-button {
+  min-height: 36px;
+}
+
+/* An edit sent while leaving a form that saves itself, and not saved (#257): on the next page. */
+.studio-leave-notices {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.studio-leave-notices .studio-save-status {
+  position: static;
+  margin: 0;
+}
+.studio-save-spin {
+  animation: motion-spin var(--motion-ambient) linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-save-spin {
+    animation: none;
+  }
+}
+
+.studio-rule-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 8px;
+}
+.studio-rule-choices label {
+  position: relative;
+  cursor: pointer;
+}
+.studio-rule-choices input {
+  position: absolute;
+  opacity: 0;
+}
+.studio-rule-choices span {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+  font-weight: 600;
+  transition:
+    border-color var(--studio-fast) var(--ease-standard),
+    background var(--studio-fast) var(--ease-standard);
+}
+.studio-rule-choices input:checked + span {
+  border-color: var(--studio-primary);
+  background: var(--studio-primary-soft);
+  box-shadow: inset 0 0 0 1px var(--studio-primary);
+}
+.studio-rule-choices input:focus-visible + span {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+.studio-rule-choices input:disabled + span {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.studio-history {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.studio-history li {
+  display: grid;
+  gap: 2px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--studio-border);
+}
+
+/* "Lihat seperti tamu" as a tab on a phone; both side by side from 1280 px. */
+.studio-preview-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--studio-sunken);
+}
+.studio-preview-tabs [role="tab"] {
+  flex: 1;
+  min-height: 48px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--studio-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.studio-preview-tabs [role="tab"][aria-selected="true"] {
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  box-shadow: var(--studio-shadow-sm);
+}
+.studio-preview-tabs [role="tab"]:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+}
+@media (max-width: 1279px) {
+  .studio-preview-layout[data-tabs] [data-tab-hidden] {
+    display: none;
+  }
+  .studio-preview-layout[data-tabs] .studio-preview:not([data-tab-hidden]) {
+    display: grid;
+  }
+  .studio-preview-layout[data-tabs] .studio-preview-close,
+  .studio-preview-layout[data-tabs] .studio-preview-open {
+    display: none;
+  }
+}
+@media (min-width: 1280px) {
+  .studio-preview-tabs {
+    display: none;
+  }
 }

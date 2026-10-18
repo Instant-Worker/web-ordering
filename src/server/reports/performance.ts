@@ -3,6 +3,7 @@ import { percentChange, type Change } from "@/lib/reports/change";
 import type { MerchantAccess } from "@/server/auth/service";
 import { hasPermission } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
+import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
 import { COUNTED } from "./sales";
@@ -132,8 +133,43 @@ export async function weeklyPerformance(db: Kysely<DB>, scope: ReportScope, stor
   };
 }
 
+export interface DaySales {
+  /** The business date. */
+  date: string;
+  orders: number;
+  net: number;
+}
+
+/** Orders and net sales so far on one business date, counted like the sales report for the same day. */
+export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string): Promise<DaySales> {
+  const { rows } = await sql<{ orders: number; net: string }>`
+    SELECT count(*)::int AS orders, coalesce(sum(o.grand_total), 0) AS net
+      FROM orders o
+     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${COUNTED}`.execute(db);
+  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
+}
+
 /**
- * The card for the signed-in staff member, or null without `report.read`: then nothing is read, not
+ * Today's sales across the viewer's stores, each store on its own business date: stores in another
+ * timezone or with another cut-off can be on a different day (review of #204). `date` is the first
+ * store's, as the card links to it.
+ */
+export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: readonly ReportStore[], now: Date): Promise<DaySales> {
+  const date = todayFor(stores, null, now);
+  if (stores.length === 0) return daySales(db, scope, date);
+  const byDate = new Map<string, string[]>();
+  for (const store of stores) {
+    const day = businessDateAt(now, store.timezone, store.cutoff);
+    byDate.set(day, [...(byDate.get(day) ?? []), store.id]);
+  }
+  const parts = await Promise.all([...byDate].map(([day, storeIds]) => daySales(db, { merchantId: scope.merchantId, storeIds }, day)));
+  return { date, orders: parts.reduce((sum, p) => sum + p.orders, 0), net: parts.reduce((sum, p) => sum + p.net, 0) };
+}
+
+export type HomePerformance = WeeklyPerformance & { today: DaySales };
+
+/**
+ * The cards for the signed-in staff member, or null without `report.read`: then nothing is read, not
  * even their store list. `reach` lets the page share the layout's request-cached store access.
  */
 export async function homePerformance(
@@ -141,10 +177,12 @@ export async function homePerformance(
   access: Pick<MerchantAccess, "merchantId" | "membershipId" | "permissions">,
   reach?: () => Promise<ReadonlySet<string> | null>,
   now = new Date(),
-): Promise<WeeklyPerformance | null> {
+): Promise<HomePerformance | null> {
   if (!hasPermission(access, "report.read")) return null;
   const ids = await (reach ? reach() : accessibleStoreIds(db, access.merchantId, access.membershipId));
   const scope: ReportScope = { merchantId: access.merchantId, storeIds: ids ? [...ids] : null };
   const stores = await listReportStores(db, scope);
-  return weeklyPerformance(db, scope, stores, todayFor(stores, null, now));
+  const today = todayFor(stores, null, now);
+  const [weekly, sales] = await Promise.all([weeklyPerformance(db, scope, stores, today), todaySales(db, scope, stores, now)]);
+  return { ...weekly, today: sales };
 }
