@@ -208,7 +208,11 @@ function invalidReason(form: HTMLFormElement): string {
     (element): element is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
       (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) && !element.validity.valid,
   );
-  const label = field?.labels?.[0]?.textContent?.trim() || "isian";
+  // `labels` is empty once React has taken the form out of the page (leaving the editor, #285), so
+  // the label is also looked up inside the form itself.
+  const labelElement =
+    field?.labels?.[0] ?? (field?.id ? form.querySelector(`label[for="${CSS.escape(field.id)}"]`) : null) ?? field?.closest("label");
+  const label = labelElement?.textContent?.trim() || "isian";
   // The browser's own message follows the browser's language; the common case is said here in Studio's.
   if (field?.validity.valueMissing) return `${label} belum diisi.`;
   return `periksa ${label}. ${field?.validationMessage ?? ""}`.trim();

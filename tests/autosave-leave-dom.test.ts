@@ -36,7 +36,9 @@ async function render(action: (state: ActionState, data: FormData) => Promise<Ac
         createElement(
           AutoSaveForm,
           { action, delay: 20, "aria-label": "Info dan harga" } as Parameters<typeof AutoSaveForm>[0],
-          createElement("label", null, "Harga jual (Rp)", createElement("input", { name: "basePrice", required: true, defaultValue: "25000" })),
+          // As in the item editor: the label points at the field by id, which a detached form no longer resolves.
+          createElement("label", { htmlFor: "dish-price" }, "Harga jual (Rp)"),
+          createElement("input", { id: "dish-price", name: "basePrice", required: true, defaultValue: "25000" }),
         ),
       ),
     );
