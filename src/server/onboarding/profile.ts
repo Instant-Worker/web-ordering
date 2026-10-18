@@ -152,7 +152,7 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
 }
 
 /**
- * Hides the "Siap terima pesanan" card for good. Kept apart from the answers, so a merchant that signed
+ * Hides the "Siap terima pesanan" card until "Tampilkan lagi". Kept apart from the answers, so a merchant that signed
  * up before "Ceritakan usaha" existed can hide it too. The first time wins.
  */
 export async function hideSetupCard(db: Db, merchantId: string, now = new Date()): Promise<void> {
@@ -162,6 +162,27 @@ export async function hideSetupCard(db: Db, merchantId: string, now = new Date()
     .where("merchant_id", "=", merchantId)
     .where(sql<boolean>`NOT (coalesce(extra, '{}'::jsonb) ? 'setupCardHiddenAt')`)
     .execute();
+}
+
+/**
+ * "Sembunyikan" from Studio: the card is the business's, so only an account that manages every store
+ * may hide it; a store manager is refused, as for the business answers (#332). False when refused.
+ */
+export async function hideSetupCardAs(db: Db, actor: Actor, now = new Date()): Promise<boolean> {
+  if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) return false;
+  await hideSetupCard(db, actor.merchantId, now);
+  return true;
+}
+
+/** "Tampilkan lagi" on Ringkasan: undoes the hide, with the same reach rule. False when refused. */
+export async function showSetupCardAgain(db: Db, actor: Actor): Promise<boolean> {
+  if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) return false;
+  await db
+    .updateTable("merchant_settings")
+    .set({ extra: sql`coalesce(extra, '{}'::jsonb) - 'setupCardHiddenAt'` })
+    .where("merchant_id", "=", actor.merchantId)
+    .execute();
+  return true;
 }
 
 /** When the owner hid the card, or null while it shows. */

@@ -17,7 +17,20 @@ interface StepView {
 }
 
 /** "Siap terima pesanan" (artboard on-5): the steps left before a first order, until all are done. */
-export function SetupCard({ slug, access, checklist, guestUrl }: { slug: string; access: MerchantAccess; checklist: Checklist; guestUrl: string | null }) {
+export function SetupCard({
+  slug,
+  access,
+  checklist,
+  guestUrl,
+  businessWide,
+}: {
+  slug: string;
+  access: MerchantAccess;
+  checklist: Checklist;
+  guestUrl: string | null;
+  /** Manages every store: only such an account may hide the card for the business (#332). */
+  businessWide: boolean;
+}) {
   const base = `/admin/m/${slug}`;
   const total = checklist.steps.length;
   const can = (permission: string) => hasPermission(access, permission);
@@ -45,6 +58,15 @@ export function SetupCard({ slug, access, checklist, guestUrl }: { slug: string;
                 extra: <SwitchPayButton action={switchToPayPerOrderAction.bind(null, slug)} />,
               }
             : { title: "QRIS tersambung" };
+        }
+        if (checklist.gatewaySandbox) {
+          return {
+            title: "Sambungkan QRIS",
+            tag: "akun masih mode uji coba",
+            tone: "suggested",
+            hint: "Kunci sandbox tidak menerima uang sungguhan. Simpan kunci production supaya tamu bisa bayar dari HP.",
+            action: can("payment.config") ? { href: `${base}/payments`, label: "Ganti kunci", main: true } : undefined,
+          };
         }
         return {
           title: "Sambungkan QRIS",
@@ -128,10 +150,16 @@ export function SetupCard({ slug, access, checklist, guestUrl }: { slug: string;
         })}
       </ol>
       <div className="setup-card-foot">
-        <span>Kartu ini hilang sendiri setelah semua langkah selesai.</span>
-        <form action={hideSetupCardAction.bind(null, slug)}>
-          <button type="submit">Sembunyikan</button>
-        </form>
+        <span>
+          {businessWide
+            ? "Kartu ini hilang sendiri setelah semua langkah selesai. Kalau disembunyikan, kartu hilang untuk semua staf dan bisa ditampilkan lagi dari Ringkasan."
+            : "Kartu ini hilang sendiri setelah semua langkah selesai."}
+        </span>
+        {businessWide && (
+          <form action={hideSetupCardAction.bind(null, slug)}>
+            <button type="submit">Sembunyikan</button>
+          </form>
+        )}
       </div>
     </section>
   );

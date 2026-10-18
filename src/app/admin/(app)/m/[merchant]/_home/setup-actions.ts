@@ -6,7 +6,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { SwitchError, switchToPayPerOrder } from "@/server/onboarding/checklist";
-import { hideSetupCard } from "@/server/onboarding/profile";
+import { hideSetupCardAs, showSetupCardAgain } from "@/server/onboarding/profile";
 import { createTestPass, deleteMerchantTestOrders } from "@/server/order/test-orders";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -18,11 +18,18 @@ export interface SwitchState {
   done?: number;
 }
 
+/** "Sembunyikan": the card is the business's, so a store manager is refused on the server (#332). */
 export async function hideSetupCardAction(slug: string): Promise<void> {
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.write")) return;
-  await hideSetupCard(getDb(), access.merchantId);
-  revalidatePath(`/admin/m/${slug}`);
+  if (await hideSetupCardAs(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId })) revalidatePath(`/admin/m/${slug}`);
+}
+
+/** "Tampilkan lagi" on Ringkasan, with the same rule. */
+export async function showSetupCardAction(slug: string): Promise<void> {
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "store.write")) return;
+  if (await showSetupCardAgain(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId })) revalidatePath(`/admin/m/${slug}`);
 }
 
 export async function switchToPayPerOrderAction(slug: string): Promise<SwitchState> {
