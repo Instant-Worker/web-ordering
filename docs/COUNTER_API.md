@@ -69,7 +69,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts, + `order.open_price` with an open-price dish) |
 | `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason, approvalId? }` (top-level items) | `order.create` for items the kitchen never got; after the ticket `order.void` or a manager's approval |
 | `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name?, approvalId? }` | `order.discount` or a manager's approval |
-| `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount` |
+| `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount`, or `order.create` for the cashier whose manager approval the discount carries |
 | `POST orders/:id/cancel` | `order.cancel` | `{ reason, approvalId? }` | `order.create` if the kitchen has nothing; otherwise `order.cancel` or a manager's approval |
 | `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
 | `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, printReceipt?, shiftId? }` | `payment.take` |
