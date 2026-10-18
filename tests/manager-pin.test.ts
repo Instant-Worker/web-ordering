@@ -161,7 +161,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
 
   it("asks for a manager once the kitchen has the item, and counts a wrong PIN even though it is refused", async () => {
     const order = await newOrder(true);
-    const refused = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal" } });
+    const refused = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false } });
     expect(refused.status).toBe(403);
     expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
 
@@ -180,34 +180,34 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // A right PIN resets the count of wrong ones.
     expect((await db.selectFrom("memberships").select("pin_failed_count").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_failed_count).toBe(0);
 
-    const other = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Tamu batal", approvalId: approval.approvalId } });
+    const other = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(other.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
-    const asCancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", approvalId: approval.approvalId } });
+    const asCancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(asCancel.body.error?.details).toMatchObject({ reason: "approval_invalid" });
-    const byAndi = await call("POST", `orders/${order.id}/void`, { session: andi, body: { itemIds: [order.items[0]], reason: "Tamu batal", approvalId: approval.approvalId } });
+    const byAndi = await call("POST", `orders/${order.id}/void`, { session: andi, body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(byAndi.body.error?.details).toMatchObject({ reason: "approval_invalid" });
 
-    const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } }));
     expect(voided.order.items.find((i: { id: string }) => i.id === order.items[0]).voided).toBe(true);
     const row = await db.selectFrom("manager_approvals").selectAll().where("id", "=", approval.approvalId).executeTakeFirstOrThrow();
     expect(row).toMatchObject({ action: "void", order_id: order.id, requested_by: member.rina, approved_by: member.budi, reason: "Tamu batal" });
     expect(row.used_at).not.toBeNull();
 
     // Used once: the same approval does not void the other item, even if asked for it.
-    const again = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0], order.items[1]], reason: "Tamu batal", approvalId: approval.approvalId } });
+    const again = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0], order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(again.status).toBe(403);
   });
 
   it("refuses a used or expired approval", async () => {
     const order = await newOrder(true);
     const first = data(await approve({ action: "cancel", orderId: order.id }));
-    const late = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", approvalId: first.approvalId }, now: later(6) });
+    const late = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: first.approvalId }, now: later(6) });
     expect(late.body.error?.details).toMatchObject({ reason: "approval_expired" });
 
     const second = data(await approve({ action: "cancel", orderId: order.id }, later(6)));
-    expect(data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", approvalId: second.approvalId }, now: later(7) })).status).toBe("cancelled");
+    expect(data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: second.approvalId }, now: later(7) })).status).toBe("cancelled");
     const other = await newOrder(true);
-    const reused = await call("POST", `orders/${other.id}/cancel`, { body: { reason: "Tamu batal", approvalId: second.approvalId }, now: later(7) });
+    const reused = await call("POST", `orders/${other.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: second.approvalId }, now: later(7) });
     expect(reused.body.error?.details).toMatchObject({ reason: "approval_invalid" });
   });
 
@@ -229,6 +229,11 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // Another cashier cannot take Rina's approved discount off (review of #213).
     const byAndi = await call("DELETE", `orders/${order.id}/discounts/${discountId}`, { session: andi });
     expect(byAndi.status).toBe(403);
+    // It says who can, not just "no" (review of #213).
+    expect(byAndi.body.error).toMatchObject({
+      message: "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya.",
+      details: { reason: "manager_required" },
+    });
     expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeDefined();
     // Rina typed the wrong amount: she takes her approved discount off again without a PIN.
     expect((await call("DELETE", `orders/${order.id}/discounts/${discountId}`)).status).toBe(200);
@@ -259,12 +264,26 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(outcomes).toEqual(["not_allowed", "not_allowed", "no_pin"]);
   });
 
+  it("keeps PIN attempts for 90 days per device, so requests that are never limited cannot grow the table", async () => {
+    const order = await newOrder(true);
+    // Any request prunes, even one that is never limited: asking a cashier to approve.
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(30))).status).toBe(403);
+    const recent = await db.selectFrom("manager_pin_attempts").selectAll().orderBy("id", "desc").executeTakeFirstOrThrow();
+    const row = { ...recent, id: undefined };
+    const days = (n: number) => new Date(later(30).getTime() - n * 24 * 60 * 60 * 1000);
+    const old = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(91) }).returning("id").executeTakeFirstOrThrow();
+    const kept = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(89) }).returning("id").executeTakeFirstOrThrow();
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(31))).status).toBe(403);
+    const ids = (await db.selectFrom("manager_pin_attempts").select("id").where("id", "in", [old.id, kept.id]).execute()).map((r) => r.id);
+    expect(ids).toEqual([kept.id]);
+  });
+
   it("offline, refuses with what the cashier can do; a manager signed in acts in their own name", async () => {
     const order = await newOrder(true);
     const pushed = data(
       await call("POST", "sync/push", {
         body: {
-          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.rina, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal" } }],
+          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.rina, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal", wasted: false } }],
         },
       }),
     );
@@ -275,7 +294,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       await call("POST", "sync/push", {
         session: budi,
         body: {
-          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.budi, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal" } }],
+          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.budi, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal", wasted: false } }],
         },
       }),
     );
@@ -296,7 +315,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     await clearMemberPin(db, { merchantId: MERCHANT, membershipId: member.owner }, member.budi);
     expect((await db.selectFrom("memberships").select("pin_hash").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_hash).toBeNull();
     const order = await newOrder(true);
-    const refused = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal" } });
+    const refused = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false } });
     expect(refused.body.error).toMatchObject({ message: NO_MANAGER_PIN_MESSAGE, details: { reason: "no_manager_pin" } });
   });
 

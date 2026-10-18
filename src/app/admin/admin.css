@@ -386,7 +386,7 @@ form > .admin-saved:empty {
 
 .admin-import-save {
   position: sticky;
-  bottom: 0;
+  bottom: var(--studio-tabbar-h, 0px);
   display: grid;
   gap: 8px;
   padding: 12px 0 16px;
@@ -603,4 +603,19 @@ form > .admin-saved:empty {
   width: 100%;
   min-width: 0;
   padding: 8px 12px;
+}
+
+/* The item editor's "Atur per cara pesan" toggle (#188): a text button, 48 px tall for touch. */
+.admin-link-button {
+  justify-self: start;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--studio-primary, #1f5c4b);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }

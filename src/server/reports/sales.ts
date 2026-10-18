@@ -44,7 +44,8 @@ export interface SalesReport {
   daily: { date: string; orders: number; net: number }[];
   /** Hour of day at the store, 0-23, every hour present. */
   hours: { hour: number; orders: number; net: number }[];
-  stores: { storeId: string; name: string; orders: number; gross: number; net: number }[];
+  /** Every store with a counted order, highest net sales first. `averageOrder` is integer rupiah, rounded. */
+  stores: { storeId: string; name: string; orders: number; gross: number; discounts: number; net: number; averageOrder: number }[];
   channels: { channel: string; orders: number; net: number }[];
   payments: { method: string; name: string; count: number; amount: number; refunded: number }[];
   dishes: { dishId: string; name: string; qty: number; amount: number }[];
@@ -74,8 +75,8 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
        WHERE ${where} AND ${COUNTED}
        GROUP BY 1`.execute(db),
-    sql<{ store_id: string; name: string; orders: number; gross: string; net: string }>`
-      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.grand_total) AS net
+    sql<{ store_id: string; name: string; orders: number; gross: string; discounts: string; net: string }>`
+      SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.discount_total) AS discounts, sum(o.grand_total) AS net
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
        WHERE ${where} AND ${COUNTED}
        GROUP BY s.id, s.name
@@ -152,7 +153,15 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
     },
     daily: days,
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, orders: byHour.get(hour)?.orders ?? 0, net: n(byHour.get(hour)?.net) })),
-    stores: stores.rows.map((r) => ({ storeId: r.store_id, name: r.name, orders: r.orders, gross: n(r.gross), net: n(r.net) })),
+    stores: stores.rows.map((r) => ({
+      storeId: r.store_id,
+      name: r.name,
+      orders: r.orders,
+      gross: n(r.gross),
+      discounts: n(r.discounts),
+      net: n(r.net),
+      averageOrder: r.orders ? Math.round(n(r.net) / r.orders) : 0,
+    })),
     channels: channels.rows.map((r) => ({ channel: r.channel, orders: r.orders, net: n(r.net) })),
     payments: payments.rows.map((r) => ({ method: r.method, name: r.name, count: r.count, amount: n(r.amount), refunded: n(r.refunded) })),
     dishes: dishes.rows.map((r) => ({ dishId: r.dish_id, name: r.name, qty: n(r.qty), amount: n(r.amount) })),

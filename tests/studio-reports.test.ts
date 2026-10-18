@@ -192,8 +192,8 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       });
       expect(report.daily).toEqual([{ date: DAY, orders: 4, net: 210000 }]);
       expect(report.stores).toEqual([
-        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, net: 154000 },
-        { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, net: 56000 },
+        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, discounts: 5000, net: 154000, averageOrder: Math.round(154000 / 3) },
+        { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, discounts: 0, net: 56000, averageOrder: 56000 },
       ]);
       expect(report.channels).toEqual([
         { channel: "dine_in", orders: 3, net: 111000 },
@@ -295,6 +295,9 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(result.total).toBe(7);
       expect(result.items.map((o) => o.orderNo)).toEqual(["TBT-0001", "CGU-0001", "TBT-0006", "TBT-0005", "TBT-0004", "TBT-0003", "TBT-0002"]);
       expect(result.items[0]).toMatchObject({ storeName: "Nostro Tebet", placedLocal: "2026-10-01 23:30", paymentMethods: "QRIS", grandTotal: 99000 });
+      // A cashier's discount reads with its reason (#188); an order without one has no note.
+      expect(result.items[0].discountNotes).toBe("Promo member: Member");
+      expect(result.items[1].discountNotes).toBeNull();
       expect(result.items[1]).toMatchObject({ storeName: "Nostro Canggu", placedLocal: "2026-10-02 00:29", businessDate: DAY });
       expect(result.items.find((o) => o.orderNo === "TBT-0004")?.paymentMethods).toBeNull();
     });
@@ -312,6 +315,12 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(await numbers({ q: "TBT_0001" })).toEqual([]);
       expect(await numbers({ q: "\\" })).toEqual([]);
       expect(await numbers({ q: "BT-000" })).toHaveLength(6);
+    });
+
+    it("says when a cashier's discount was given without a reason (#188)", async () => {
+      await sql`INSERT INTO order_discounts (order_id, name, amount, reason, applied_by) VALUES (${orders.bali}, 'Diskon kasir', 1000, '  ', ${a.staff})`.execute(db);
+      const result = await listStudioOrders(db, owner(), orderFilter({ q: "CGU" }));
+      expect(result.items[0].discountNotes).toBe("Diskon kasir: tanpa alasan");
     });
 
     it("pages through the results", async () => {
@@ -349,7 +358,7 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
         ["Croissant", 1, 27000, []],
       ]);
       expect(order!.charges).toMatchObject([{ name: "PB1", amount: 9000 }]);
-      expect(order!.discounts).toMatchObject([{ name: "Promo member", amount: 5000 }]);
+      expect(order!.discounts).toMatchObject([{ name: "Promo member", amount: 5000, reason: "Member" }]);
       expect(order!.payments).toMatchObject([{ method: "qris", methodName: "QRIS", amount: 99000, status: "paid" }]);
       expect(order!.history.map((h) => [h.fromStatus, h.toStatus, h.actorType, h.actorName])).toEqual([
         [null, "placed", "customer", null],
