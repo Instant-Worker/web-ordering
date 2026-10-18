@@ -9,13 +9,12 @@ import { formEntries } from "@/components/admin/PreviewShell";
 import { ReusableGroupPicker } from "@/components/admin/ReusableGroupPicker";
 import type { ActionState } from "@/components/admin/action-state";
 import { quickAddDraft, type FormEntries } from "@/lib/menu/dish-preview";
+import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE as TOO_LARGE, photoTooLarge } from "@/lib/menu/photo-upload";
 import { formatPriceInput } from "@/lib/menu/price-input";
 import type { ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { GuestLook } from "@/server/brand/guest-look";
 
 const PHOTO_TYPES = "image/jpeg,image/png,image/webp,image/avif,image/gif";
-/** The server takes photos up to 10 MB (PHOTO_MAX_BYTES). */
-const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 /** Larger still photos are scaled down on the phone first, so they upload fast on a mobile network. */
 const SHRINK_FROM_BYTES = 1.5 * 1024 * 1024;
 const SHRINK_TO_PX = 2000;
@@ -74,6 +73,8 @@ export function QuickAddForm({
   const id = useId();
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  // A photo is being made smaller: the form would send the large original, so saving waits (#263).
+  const [preparing, setPreparing] = useState(0);
   const [price, setPrice] = useState("");
   const [priceError, setPriceError] = useState<string | null>(null);
   const [category, setCategory] = useState(() =>
@@ -87,6 +88,7 @@ export function QuickAddForm({
   // A dropped connection must not wipe what was typed: the form stays as it is and says so.
   const submit = useCallback(
     async (state: ActionState, formData: FormData): Promise<ActionState> => {
+      if (photoTooLarge(formData)) return { error: `Belum tersimpan: ${TOO_LARGE}` };
       try {
         return await action(state, formData);
       } catch (error) {
@@ -108,7 +110,13 @@ export function QuickAddForm({
     }
     setPhotoError(null);
     if (file) {
-      const smaller = await shrinkPhoto(file);
+      setPreparing((count) => count + 1);
+      let smaller: File | null;
+      try {
+        smaller = await shrinkPhoto(file);
+      } finally {
+        setPreparing((count) => count - 1);
+      }
       if (smaller && typeof DataTransfer === "function") {
         const transfer = new DataTransfer();
         transfer.items.add(smaller);
@@ -118,7 +126,7 @@ export function QuickAddForm({
       if (file.size > PHOTO_MAX_BYTES) {
         input.value = "";
         file = undefined;
-        setPhotoError("Foto terlalu besar. Maksimal 10 MB, atau ambil ulang dengan kamera.");
+        setPhotoError(TOO_LARGE);
       }
     }
     setPhotoUrl(file ? URL.createObjectURL(file) : null);
@@ -146,7 +154,9 @@ export function QuickAddForm({
   const typedName = entries.find(([key]) => key === "name")?.[1].trim() ?? "";
   const free = canPrice && price !== "" && Number(price.replace(/\D/g, "")) === 0;
   // The save button says what is still missing instead of failing after a tap.
-  const missing = !typedName
+  const missing = preparing > 0
+    ? "Menyiapkan foto…"
+    : !typedName
     ? "Isi nama dulu"
     : canPrice && price === ""
       ? "Isi harga dulu"
