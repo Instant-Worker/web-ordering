@@ -41,6 +41,7 @@ export default async function OrderDetailPage({
   const showApprovals = canSeeApprovals(access, scope, order.storeId);
   const approvals = showApprovals ? await listOrderApprovals(db, scope, order.id) : [];
   const afterKitchen = new Set(order.voidedAfterKitchen);
+  const afterWindow = new Set(order.voidedAfterWindow);
 
   // Back to the list with the filters the viewer came from.
   const store = typeof query.store === "string" ? query.store : null;
@@ -132,6 +133,7 @@ export default async function OrderDetailPage({
                       <li>
                         Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}
                         {afterKitchen.has(item.id) && <span className="reports-tag">Setelah ke dapur</span>}
+                        {afterWindow.has(item.id) && <span className="reports-tag">Lewat 2 menit</span>}
                       </li>
                     )}
                   </ul>

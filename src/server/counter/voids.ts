@@ -46,9 +46,9 @@ export interface WindowOrder {
   placed_at: Date;
   synced_at: Date | null;
   device_id: string | null;
-  /** A scheduled order's hold (ADR-043): its kitchen tickets wait until then. Server time. */
+  /** A scheduled order's planned release (ADR-043): its kitchen tickets wait at least until then. */
   kitchen_release_at: Date | null;
-  /** When the server released it to the kitchen. */
+  /** When the server released it to the kitchen; null while it is still held. */
   kitchen_released_at: Date | null;
 }
 
@@ -62,12 +62,13 @@ export interface VoidClock {
 
 /** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
 export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
-  // A scheduled order reaches the kitchen at its release, not when it was placed (review 5565417893 of
-  // #305): until then a slip is fixed without a PIN however long ago it was rung up, and after it the
-  // 2 minutes run from the release. Both times are the server's, so this is measured on its clock.
+  // A scheduled order reaches the kitchen when the server releases it (`kitchen_released_at`), not
+  // when it was placed or when its release was planned (reviews of #305): the tick can be late, and a
+  // pay-first order waits for its payment. Until then a slip is fixed without a PIN however long ago
+  // it was rung up; after it the 2 minutes run from the release, on the server's clock.
   if (order.kitchen_release_at) {
-    const release = order.kitchen_released_at ?? order.kitchen_release_at;
-    return clock.now.getTime() - release.getTime() <= VOID_CORRECTION_WINDOW_MS;
+    if (!order.kitchen_released_at) return true;
+    return clock.now.getTime() - order.kitchen_released_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
   }
   if (!order.synced_at) return clock.now.getTime() - order.placed_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
   // Placed offline: only the tablet that placed it, offline too, and soon after the server got the order.

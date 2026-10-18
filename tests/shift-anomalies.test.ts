@@ -545,6 +545,15 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(await scoreShifts(db, b.merchant, [s.id])).toBe(1);
     const row = await db.selectFrom("shift_anomalies").select(["metrics"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
     expect(row.metrics).toMatchObject({ voidAfterPrintCount: 0, voidInWindowCount: 1 });
+
+    // Past its planned release but never released (review 5565575954 of #305): still not in the kitchen.
+    await db.updateTable("orders").set({ kitchen_release_at: new Date(placed.getTime() + 60 * 60_000) }).where("id", "=", preorder).execute();
+    await scoreShifts(db, b.merchant, [s.id]);
+    expect((await db.selectFrom("shift_anomalies").select("metrics").where("shift_id", "=", s.id).executeTakeFirstOrThrow()).metrics).toMatchObject({ voidAfterPrintCount: 0, voidInWindowCount: 1 });
+    // Released an hour in, the void 3 hours in is past the window.
+    await db.updateTable("orders").set({ kitchen_released_at: new Date(placed.getTime() + 60 * 60_000) }).where("id", "=", preorder).execute();
+    await scoreShifts(db, b.merchant, [s.id]);
+    expect((await db.selectFrom("shift_anomalies").select("metrics").where("shift_id", "=", s.id).executeTakeFirstOrThrow()).metrics).toMatchObject({ voidAfterPrintCount: 1, voidInWindowCount: 0 });
   });
 
   it("adds a little to the score only for a cashier whose window voids are far above the other cashiers' (#301)", async () => {

@@ -104,7 +104,9 @@ async function voidedItems(db: Kysely<DB>, shiftIds: readonly string[]): Promise
              NOT (coalesce(v.after_kitchen,
                            coalesce(oi.kitchen_printed_at <= oi.voided_at, false)
                            OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= oi.voided_at, false)
-                           OR oi.voided_at > coalesce(o.kitchen_released_at, o.kitchen_release_at, o.placed_at) + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond'
+                           OR CASE WHEN o.kitchen_release_at IS NULL THEN oi.voided_at > o.placed_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond'
+                                   -- A held pre-order is in the kitchen only once the server released it.
+                                   ELSE coalesce(oi.voided_at > o.kitchen_released_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond', false) END
                            OR EXISTS (SELECT 1 FROM order_status_history h
                                       WHERE h.order_id = o.id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= oi.voided_at))
                   OR EXISTS (SELECT 1 FROM print_jobs pj

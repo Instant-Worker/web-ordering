@@ -327,6 +327,29 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
         expect(await events(offline.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
       });
 
+      it("keeps the window open past the planned release until the server releases the order (review 5565575954 of #305)", async () => {
+        // The tick is late, or a pay-first order waits for its payment: 30 minutes past the release time, no ticket queued.
+        const order = await held();
+        data(await voidOne(order.id, order.items[0], at(11 * 3600 + 1800)));
+        const pushed = data(
+          await call("POST", "sync/push", {
+            now: at(11 * 3600 + 1900),
+            body: {
+              commands: [{
+                commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+                deviceCreatedAt: at(11 * 3600 + 1850).toISOString(),
+                payload: { orderId: order.id, itemIds: [order.items[1]], reason: "Salah input" },
+              }],
+            },
+          }),
+        );
+        expect(pushed.results[0].status).toBe("applied");
+        expect(await events(order.id)).toEqual([
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+        ]);
+      });
+
       it("runs the 2 minutes from the release, then asks for a manager", async () => {
         const order = await held(11 * 3600);
         data(await voidOne(order.id, order.items[0], at(11 * 3600 + 120)));
