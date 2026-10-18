@@ -459,8 +459,9 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const reward = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah 60 poin", pointsCost: 60 });
       const token = await typedNumber(phone);
       // A number typed alongside `verify` is ignored: the code still goes to the session's own number (#324 review).
+      // A minute earlier: two codes at the same instant tie on created_at and verifyOtp's id tie-break could pick the replaced one.
       const other = nextPhone();
-      await identifyGuest(db, SLUG, TAKEAWAY, { phone: other, verify: true, token, ip: nextIp() }, whatsapp, NOON);
+      await identifyGuest(db, SLUG, TAKEAWAY, { phone: other, verify: true, token, ip: nextIp() }, whatsapp, new Date(NOON.getTime() - 60_000));
       expect(whatsapp.sent.at(-1)!.to).toBe(phone);
       expect(whatsapp.sent.some((m) => m.to === other)).toBe(false);
       // "Verifikasi untuk pakai poin": the code goes to the session's own number; nothing else can be asked for.
