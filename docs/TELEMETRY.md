@@ -18,7 +18,7 @@ Both tools are optional. With no keys set, neither SDK starts and every telemetr
 | `NEXT_PUBLIC_POSTHOG_HOST` | build and runtime | PostHog region or a reverse proxy on the merchant-facing domain. Default `https://us.i.posthog.com`. |
 | `POSTHOG_SECRET_KEY` | runtime, server, secret | Optional. Lets the server evaluate flags locally instead of asking PostHog on each check. |
 
-`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables.
+`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables. On production, `scripts/deploy-coolify.sh` reads them from the running container and passes them as build arguments: the Sentry DSN and environment are required, while `SENTRY_AUTH_TOKEN`, `NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` are passed when set. A new value therefore takes effect only on a deploy that runs after the app has restarted with it: set it on the Coolify app, let the app restart, then deploy again. `POSTHOG_SECRET_KEY` is read only by the server at runtime, so it stays a container variable and must not be added to the build-argument list, where it would end up in the image's build history. The key lists live in `scripts/build-args.sh` (`DEFAULT_BUILD_ARG_KEYS`, `DEFAULT_OPTIONAL_BUILD_ARG_KEYS`).
 
 Browser errors are sent to `/monitoring` on the app's own domain, so ad blockers do not drop them. The route handler (`src/app/monitoring/route.ts`) forwards an envelope only when it names our own DSN, and refuses bodies over 1 MB, so it cannot relay events into another Sentry project.
 
@@ -140,8 +140,8 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 Studio form actions, each sent as `studio.<action>`:
 
 - menu: `category_created`, `category_renamed`, `category_deleted`, `category_moved`, `category_dishes_added`
-- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_updated`, `dish_deleted`, `dish_counter_settings_saved`
-- menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_moved`, `customization_groups_reused`
+- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_change_undone` ("Batalkan" in the item editor), `dish_updated`, `dish_deleted`, `dish_counter_settings_saved`
+- menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_unshared` (one item leaves a shared group, ADR-056), `customization_group_moved`, `customization_groups_reused`
 - menu: `customization_option_added`, `customization_option_updated`, `customization_option_removed`, `customization_option_moved`
 - menu: `suggested_group_added`, `store_prices_saved`
 - menu: `dish_photo_uploaded`, `dish_photo_made_primary`, `dish_photo_deleted`
@@ -164,8 +164,9 @@ Studio form actions, each sent as `studio.<action>`:
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
+- daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
 
@@ -192,7 +193,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `status_checked`, `status_updated`, `nightly_merchants`, `failed_steps` | Each minute's tick finished. `waiting` counts messages kept queued until staff finish their set-up (a WhatsApp template without a Qontak template id); `status_checked` and `status_updated` count delivery statuses asked of the provider and changed. |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `status_checked`, `status_updated`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until staff finish their set-up (a WhatsApp template without a Qontak template id); `status_checked` and `status_updated` count delivery statuses asked of the provider and changed. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 
 A failed maintenance step and a failed order relay also go to Sentry, tagged with the `step` or `job`.

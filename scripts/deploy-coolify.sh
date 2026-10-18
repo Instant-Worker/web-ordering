@@ -32,10 +32,6 @@ set -euo pipefail
 COOLIFY_URL=${COOLIFY_URL:-http://localhost:8000}
 API="${COOLIFY_URL%/}/api/v1"
 CONTAINER_FILTER=${COOLIFY_APP_CONTAINER:-$APP_UUID}
-BUILD_ARG_KEYS=${BUILD_ARG_KEYS:-STORAGE_S3_ENDPOINT,STORAGE_S3_BUCKET,STORAGE_PUBLIC_BASE_URL,NEXT_PUBLIC_SENTRY_DSN,NEXT_PUBLIC_SENTRY_ENVIRONMENT,STORAGE_S3_REGION}
-# SENTRY_AUTH_TOKEN only uploads source maps (next.config.ts); a build without it still works, so it
-# is optional. It reaches the builder stage only, never the runner image (Dockerfile).
-OPTIONAL_BUILD_ARG_KEYS=${OPTIONAL_BUILD_ARG_KEYS:-SENTRY_AUTH_TOKEN}
 HEALTH_PATH=${HEALTH_PATH:-/}
 REPO_DIR=${REPO_DIR:-$(git rev-parse --show-toplevel)}
 cd "$REPO_DIR"
@@ -54,6 +50,10 @@ echo "== commit: $(git log -1 --format='%h %s')"
 # ---------------------------------------------------------------- build arguments
 # shellcheck source=scripts/build-args.sh
 source "$REPO_DIR/scripts/build-args.sh"
+# Defaults (and why each key is there) live in build-args.sh, where tests/deploy-build-args.test.ts
+# runs them through the resolver.
+BUILD_ARG_KEYS=${BUILD_ARG_KEYS:-$DEFAULT_BUILD_ARG_KEYS}
+OPTIONAL_BUILD_ARG_KEYS=${OPTIONAL_BUILD_ARG_KEYS:-$DEFAULT_OPTIONAL_BUILD_ARG_KEYS}
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS"

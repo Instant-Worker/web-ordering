@@ -3,12 +3,14 @@
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { OrderItemView, OrderView } from "@/lib/counter/types";
+import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
 import { TablesScreen } from "./TablesScreen";
 import { OrderBoard } from "./OrderBoard";
 import { DiscountSheet } from "./PosScreen";
-import { CANCEL_REASONS, ReasonPicker, VoidSheet } from "./VoidSheet";
+import { useApproval, type ApprovalAsk } from "./ApprovalSheet";
+import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, moneyBack, refundNotice } from "./VoidSheet";
 import { GuestAnswers } from "./GuestAnswers";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
@@ -34,6 +36,9 @@ export interface OrderRow {
   placedAt: string | null;
   /** Pickup time of a scheduled takeaway order (ADR-043). */
   scheduledAt: string | null;
+  /** The order's business day and the store's current one, as YYYY-MM-DD. */
+  businessDate?: string;
+  today?: string;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -75,6 +80,12 @@ export function orderWhere(order: { table: { code: string } | null; modeName?: s
 }
 
 const KITCHEN_STATUS: Record<string, string> = { queued: "Antre", preparing: "Dibuat", ready: "Siap", served: "Diantar", cancelled: "Dibatalkan" };
+
+/** The day next to the number of an order from an earlier business day (#227); numbers restart daily. */
+function EarlierDay({ row }: { row: OrderRow }) {
+  const day = earlierDay(row.businessDate, row.today);
+  return day ? <span className="c-order-day">{day}</span> : null;
+}
 
 type View = "board" | "list" | "tables";
 
@@ -153,6 +164,7 @@ function OrderList() {
                 <span className="c-row-main">
                   <strong>
                     {row.orderNo}
+                    {row.scheduledAt ? null : <EarlierDay row={row} />}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
                     {row.customerName ? ` · ${row.customerName}` : ""}
                   </strong>
@@ -177,18 +189,6 @@ function OrderList() {
   );
 }
 
-/** Why an action is not offered here, said where the button would be (no dead ends, design rule 5). */
-type Blocked = { title: string; text: string } | null;
-
-const NEEDS = {
-  void: { title: "Butuh izin membatalkan item", text: "Akun Anda belum punya izin Batalkan item. Minta Owner atau Manajer toko masuk di perangkat ini untuk membatalkannya." },
-  cancel: { title: "Butuh izin membatalkan pesanan", text: "Akun Anda belum punya izin Batalkan pesanan. Minta Owner atau Manajer toko masuk di perangkat ini." },
-  discount: { title: "Butuh izin memberi diskon", text: "Akun Anda belum punya izin Diskon. Minta Owner atau Manajer toko masuk di perangkat ini." },
-  paid: {
-    title: "Pesanan sudah dibayar",
-    text: "Item dari pesanan yang sudah dibayar belum bisa dibatalkan di kasir, karena uangnya harus dikembalikan dulu. Fitur kembalikan uang sedang dibuat.",
-  },
-} as const;
 
 /** One order: its lines with their status, and what the cashier can do with it. A panel on the right on a till. */
 export function OrderSheet({
@@ -207,17 +207,30 @@ export function OrderSheet({
   const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`, { live: true });
   const [mode, setMode] = useState<"view" | "pay" | "cancel" | "discount">(startWith);
   const [voiding, setVoiding] = useState<OrderItemView | null>(null);
-  const [blocked, setBlocked] = useState<Blocked>(null);
   const [reason, setReason] = useState("");
+  // "Sudah dibuat?" per line the kitchen got, for a cancel (#158).
+  const [made, setMade] = useState<Record<string, boolean>>({});
   const [discountId] = useState(() => client.newId());
+  const approval = useApproval();
   const { busy, guard } = useBusy();
   const can = (p: string) => snapshot?.cashier.permissions.includes(p) ?? false;
+  const names = Object.fromEntries((snapshot?.paymentMethods ?? []).map((m) => [m.code, m.name]));
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
 
   async function run(label: string, action: () => Promise<unknown>) {
     const done = await guard(() => attempt(action));
     if (done === undefined) return false;
     notify("success", label);
+    void syncPrints().catch(() => undefined);
+    load();
+    onChanged();
+    return true;
+  }
+  /** A change the server may ask a manager to approve; `label` may add what went back to the guest. */
+  async function changeWithApproval<T>(label: string | ((result: T) => string), ask: ApprovalAsk, send: (approvalId?: string) => Promise<T>) {
+    const done = await guard(() => approval.run(ask, send));
+    if (done === undefined) return false;
+    notify("success", typeof label === "string" ? label : label(done));
     void syncPrints().catch(() => undefined);
     load();
     onChanged();
@@ -231,7 +244,7 @@ export function OrderSheet({
   if (mode === "pay" && order) {
     return (
       <PaySheet
-        title={`Bayar ${order.orderNo}`}
+        title={`Bayar ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
         onClose={() => {
@@ -241,6 +254,7 @@ export function OrderSheet({
       />
     );
   }
+  if (approval.sheet) return approval.sheet;
   if (mode === "discount" && order) {
     return (
       <DiscountSheet
@@ -249,12 +263,12 @@ export function OrderSheet({
         onClose={() => setMode("view")}
         onSave={(discount) => {
           if (!discount) return setMode("view");
-          void run("Diskon dipakai.", () =>
-            client.send("POST", `orders/${order.id}/discounts`, {
-              id: discountId,
-              ...(discount.kind === "amount" ? { amount: Number(discount.value) } : { percent: discount.value }),
-              reason: discount.reason,
-            }),
+          // Over the store's limit, or without the permission, the server asks for a manager's PIN.
+          const value = discount.kind === "amount" ? { amount: Number(discount.value) } : { percent: discount.value };
+          void changeWithApproval(
+            "Diskon dipakai.",
+            { action: "discount", orderId: order.id, reason: discount.reason, summary: `Diskon ${discount.kind === "amount" ? rupiah(Number(discount.value)) : `${discount.value}%`} · ${order.orderNo}`, ...value },
+            (approvalId) => client.send("POST", `orders/${order.id}/discounts`, { id: discountId, ...value, reason: discount.reason, ...(approvalId ? { approvalId } : {}) }),
           ).then((ok) => ok && setMode("view"));
         }}
       />
@@ -263,7 +277,7 @@ export function OrderSheet({
   if (voiding && order) {
     return (
       <VoidSheet
-        orderId={order.id}
+        order={order}
         where={orderWhere(order)}
         item={voiding}
         onClose={() => setVoiding(null)}
@@ -275,19 +289,19 @@ export function OrderSheet({
     );
   }
 
-  const title = order ? `${orderWhere(order)} · ${order.orderNo}` : "Pesanan";
-  const closed = order ? ["cancelled", "expired", "refunded", "completed"].includes(order.status) : true;
-  const paid = order ? order.paidTotal > 0 : false;
+  const title = order ? `${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
+  const paid = order ? keptByMethod(order).length > 0 : false;
+  // Cancelling gives money back only when the payments keep more than the rest of the bill owes.
+  const cancelRefunds = order ? moneyBack(order, order.grandTotal) > 0 : false;
+  // A completed order was paid and served: only giving the money back can still change it (#158).
+  const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) || (order.status === "completed" && !paid) : true;
   const live = order?.items.filter((i) => !i.voided) ?? [];
   // A void or discount would change what a guest is paying online right now; the server refuses it too.
   const changeable = Boolean(order && !closed && order.status !== "pending_payment");
+  const sentLines = live.filter((i) => i.sentToKitchen);
+  const allAnswered = sentLines.every((i) => made[i.id] !== undefined);
 
-  const tryVoid = (item: OrderItemView) => {
-    if (paid) return setBlocked(NEEDS.paid);
-    if (!can("order.void")) return setBlocked(NEEDS.void);
-    setBlocked(null);
-    setVoiding(item);
-  };
+  const tryVoid = (item: OrderItemView) => setVoiding(item);
 
   return (
     <Sheet
@@ -304,10 +318,21 @@ export function OrderSheet({
               <button
                 type="button"
                 className="c-btn c-btn-danger c-btn-xl"
-                disabled={busy || !reason}
-                onClick={() => void run("Pesanan dibatalkan.", () => client.send("POST", `orders/${order.id}/cancel`, { reason })).then((ok) => ok && setMode("view"))}
+                disabled={busy || !reason || !allAnswered}
+                onClick={() =>
+                  void changeWithApproval<OrderView>(
+                    (result) => `Pesanan dibatalkan.${refundNotice(result.refunds ?? [])}`,
+                    { action: "cancel", orderId: order.id, reason, summary: `Batalkan pesanan ${order.orderNo} · ${orderWhere(order)}` },
+                    (approvalId) =>
+                      client.send<OrderView>("POST", `orders/${order.id}/cancel`, {
+                        reason,
+                        ...(sentLines.length ? { lines: sentLines.map((i) => ({ itemId: i.id, wasted: made[i.id] })) } : {}),
+                        ...(approvalId ? { approvalId } : {}),
+                      }),
+                  ).then((ok) => ok && setMode("view"))
+                }
               >
-                Batalkan pesanan
+                {cancelRefunds ? "Batalkan dan kembalikan uang" : "Batalkan pesanan"}
               </button>
             </>
           ) : (
@@ -336,7 +361,7 @@ export function OrderSheet({
                 </button>
               ) : null}
               {changeable && !paid ? (
-                <button type="button" className="c-btn c-btn-quiet" onClick={() => (can("order.discount") ? (setBlocked(null), setMode("discount")) : setBlocked(NEEDS.discount))}>
+                <button type="button" className="c-btn c-btn-quiet" onClick={() => setMode("discount")}>
                   Diskon
                 </button>
               ) : null}
@@ -344,9 +369,13 @@ export function OrderSheet({
                 <button
                   type="button"
                   className="c-btn c-btn-quiet"
-                  onClick={() => (paid ? setBlocked(NEEDS.paid) : can("order.cancel") ? (setBlocked(null), setReason(""), setMode("cancel")) : setBlocked(NEEDS.cancel))}
+                  onClick={() => {
+                    setReason("");
+                    setMade({});
+                    setMode("cancel");
+                  }}
                 >
-                  Batalkan pesanan
+                  {cancelRefunds ? "Batalkan dan kembalikan uang" : "Batalkan pesanan"}
                 </button>
               ) : null}
               {order.outstanding > 0 && !order.tableSessionId && can("payment.take") ? (
@@ -415,12 +444,7 @@ export function OrderSheet({
               </li>
             ))}
           </ul>
-          {blocked ? (
-            <div className="c-alert c-alert-warning" role="alert">
-              <h3>{blocked.title}</h3>
-              <p>{blocked.text}</p>
-            </div>
-          ) : changeable ? (
+          {changeable ? (
             <p className="c-muted">Ketuk ⋯ di item untuk membatalkan satu item. Membatalkan seluruh pesanan ada di bawah.</p>
           ) : null}
           <dl className="c-totals">
@@ -462,8 +486,34 @@ export function OrderSheet({
                 <dd>{rupiah(order.paidTotal)}</dd>
               </div>
             ) : null}
+            {(order.refunds ?? []).map((r) => (
+              <div key={r.id}>
+                <dt>
+                  Dikembalikan · {names[r.method] ?? (r.method === "qris" ? "QRIS" : r.method)}
+                  {r.status === "pending" ? " (menunggu di Studio)" : ""}
+                </dt>
+                <dd>−{rupiah(r.amount)}</dd>
+              </div>
+            ))}
           </dl>
-          {mode === "cancel" ? <ReasonPicker reasons={CANCEL_REASONS} label="Alasan pembatalan" onChange={setReason} /> : null}
+          {mode === "cancel" ? (
+            <>
+              <ReasonPicker reasons={CANCEL_REASONS} label="Alasan pembatalan" onChange={setReason} />
+              {sentLines.length === 1 ? (
+                <WastedPicker value={made[sentLines[0].id] ?? null} onChange={(w) => setMade({ [sentLines[0].id]: w })} />
+              ) : (
+                sentLines.map((i) => (
+                  <WastedPicker
+                    key={i.id}
+                    item={`${i.qty}× ${i.name}`}
+                    value={made[i.id] ?? null}
+                    onChange={(w) => setMade((m) => ({ ...m, [i.id]: w }))}
+                  />
+                ))
+              )}
+              {cancelRefunds ? <RefundNote order={order} names={names} /> : null}
+            </>
+          ) : null}
         </>
       )}
     </Sheet>

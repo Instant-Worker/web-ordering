@@ -322,6 +322,12 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const numbers = await cashierNumbers(db, a.merchant, [cashiers.Agus, cashiers.Rina, b.cashier]);
     expect(numbers.has(b.cashier)).toBe(false);
     expect(numbers.get(cashiers.Rina)).not.toBe(numbers.get(cashiers.Agus));
+    // Only people who opened a shift take a number (Hermes on #200): the five cashiers are 1 to 5, and
+    // the owner and the Blok M manager, who never ran a till, take none.
+    const all = await cashierNumbers(db, a.merchant, [...Object.values(cashiers), a.owner, a.made]);
+    expect([...all.values()].sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(all.has(a.owner)).toBe(false);
+    expect(all.has(a.made)).toBe(false);
     // Asked alone, on the detail page, a cashier keeps the number the list gave.
     expect(await cashierNumbers(db, a.merchant, [cashiers.Rina])).toEqual(new Map([[cashiers.Rina, numbers.get(cashiers.Rina)]]));
     expect(await cashierNumbers(db, a.merchant, [cashiers.Agus])).toEqual(new Map([[cashiers.Agus, numbers.get(cashiers.Agus)]]));
@@ -449,6 +455,11 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
     const agus = await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow();
     expect(agus.rules_version).toBeGreaterThan(0);
+
+    // Rules 3 weigh manager-approved discounts (#158): a shift scored under rules 2 is scored again.
+    await db.updateTable("shift_anomalies").set({ rules_version: 2 }).where("shift_id", "=", agusShift).execute();
+    expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
+    expect((await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow()).rules_version).toBe(3);
   });
 
   it("counts voided portions, so one line of 8× Nasi Goreng after the kitchen ticket is judged (#191)", async () => {
@@ -464,7 +475,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const reasons = row.reasons as { signal: string; text: string }[];
     expect(reasons.map((r) => r.signal)).toEqual(["void_after_print"]);
     expect(reasons[0].text).toMatch(/^8 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp176\.000, /);
-    expect(row.rules_version).toBe(2);
+    expect(row.rules_version).toBe(3);
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {

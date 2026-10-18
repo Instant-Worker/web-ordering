@@ -146,9 +146,9 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     .leftJoin("memberships as m", "m.id", "d.applied_by")
     .leftJoin("users as u", "u.id", "m.user_id")
     .select(["o.shift_id", "o.id as order_id", "o.order_no", "d.name", "d.amount", "d.reason", "u.full_name"])
-    // Hook for #158: once the manager-PIN approval is recorded, this becomes that flag. Until then
-    // every manual discount counts in full.
-    .select(sql<boolean>`false`.as("approved_by_manager"))
+    // A manager entered their PIN for it on Counter (#158, ADR-057); a cashier who holds
+    // `order.discount` themselves applies it with no approval, and it counts in full.
+    .select(sql<boolean>`d.approval_id IS NOT NULL`.as("approved_by_manager"))
     .where("o.shift_id", "in", [...shiftIds])
     .where("o.status", "<>", "cancelled")
     .where("d.applied_by", "is not", null)
@@ -560,8 +560,11 @@ export function parseLabel(value: unknown): AnomalyLabel | null {
   throw new AnomalyError("Label tidak dikenal.");
 }
 
-/** The merchant's Owner: the system role "Owner" (src/server/onboarding/service.ts). */
-async function isOwner(db: Kysely<DB>, merchantId: string, membershipId: string): Promise<boolean> {
+/**
+ * The merchant's Owner: the system role "Owner" (src/server/onboarding/service.ts). labelShift and the
+ * shift detail page both ask this, so the button and the outcome cannot disagree.
+ */
+export async function isOwner(db: Kysely<DB>, merchantId: string, membershipId: string): Promise<boolean> {
   const row = await db
     .selectFrom("memberships as m")
     .innerJoin("roles as r", (join) => join.onRef("r.id", "=", "m.role_id").onRef("r.merchant_id", "=", "m.merchant_id"))
@@ -576,14 +579,19 @@ async function isOwner(db: Kysely<DB>, merchantId: string, membershipId: string)
 }
 
 /**
- * A stable "Kasir N" per cashier for viewers who may not see names: the cashier's place among the
- * merchant's memberships by join date, so the list and the detail page show the same number.
+ * A stable "Kasir N" per cashier for viewers who may not see names: the cashier's place among the people
+ * who have opened a shift at the merchant, by their first shift. The owner and managers who never ran a
+ * till take no number, and a new cashier only ever adds the next one, so the list and the detail page
+ * show the same number.
  */
 export async function cashierNumbers(db: Kysely<DB>, merchantId: string, cashierIds: readonly string[]): Promise<Map<string, number>> {
   if (cashierIds.length === 0) return new Map();
   const { rows } = await sql<{ id: string; n: number }>`
     SELECT id, n FROM (
-      SELECT id, row_number() OVER (ORDER BY created_at, id)::int AS n FROM memberships WHERE merchant_id = ${merchantId}
+      SELECT s.opened_by AS id, row_number() OVER (ORDER BY min(s.opened_at), s.opened_by)::int AS n
+      FROM cashier_shifts s JOIN stores st ON st.id = s.store_id
+      WHERE st.merchant_id = ${merchantId}
+      GROUP BY s.opened_by
     ) ranked WHERE id = ANY(${[...cashierIds]}::uuid[])`.execute(db);
   return new Map(rows.map((r) => [r.id, r.n]));
 }

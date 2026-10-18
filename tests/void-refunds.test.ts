@@ -1,0 +1,476 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect, sql } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+import { hashPassword } from "@/server/auth/password";
+import { registerCounterDevice } from "@/server/counter/auth";
+import { handleCounterRequest } from "@/server/counter/http";
+import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, attributeRefunds, splitByWeight } from "@/server/counter/refunds";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { listPendingRefunds } from "@/server/payments/refunds";
+import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
+import { setOwnPin } from "@/server/staff/pin";
+
+/*
+ * Void and cancel after payment (#158 unit 3): the difference goes back to the guest, newest payment
+ * first. Cash leaves the open shift's drawer at once; EDC and QRIS wait in Studio "Refund menunggu".
+ * A manager's PIN is always needed, and never offline. Refunds never go over what was paid, a replay
+ * never refunds twice, and the shift and the day close agree on the cash a drawer should hold.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const NOON = new Date("2026-10-17T12:00:00+07:00");
+const later = (minutes: number) => new Date(NOON.getTime() + minutes * 60_000);
+const PASSWORD = "kasir-nostro-2026";
+const PIN = "246813";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
+interface Reply {
+  status: number;
+  body: { data?: Loose; error?: { code: string; message: string; details: Loose } };
+}
+
+describe("attributeRefunds (review of #235)", () => {
+  it("names only what the change released on the lines, cut once over the refunds, newest first", () => {
+    // A bill gives back Rp30.000 while the voided line released Rp22.000: Rp8.000 names no line.
+    expect(attributeRefunds([30_000], [20_000], 22_000)).toEqual([[22_000]]);
+    // Two payments refund one release: the lines are not named twice.
+    expect(attributeRefunds([15_000, 10_000], [10_000, 10_000], 25_000)).toEqual([
+      [12_500, 2_500],
+      [0, 10_000],
+    ]);
+    expect(attributeRefunds([5_000], [], 5_000)).toEqual([[]]);
+    expect(attributeRefunds([5_000], [10_000], 0)).toEqual([[0]]);
+  });
+});
+
+describe("splitByWeight", () => {
+  it("cuts a refund over its lines by value, adding up exactly", () => {
+    expect(splitByWeight(10_000, [1, 1, 1])).toEqual([3_333, 3_333, 3_334]);
+    expect(splitByWeight(7, [20_000, 0])).toEqual([7, 0]);
+    expect(splitByWeight(5, [])).toEqual([]);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("void and cancel after payment against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const member: Record<string, string> = {};
+  const dish: Record<string, string> = {};
+  let shot = "";
+  let rice = "";
+  let deviceToken = "";
+  let rina = "";
+  let budi = "";
+
+  const call = async (method: string, route: string, opts: { body?: unknown; session?: string; now?: Date; key?: string } = {}): Promise<Reply> => {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken, authorization: `Bearer ${opts.session ?? budi}` };
+    if (method !== "GET") headers["idempotency-key"] = opts.key ?? randomUUID();
+    const request = new Request(`http://counter.test/api/counter/v1/${route}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), { now: opts.now ?? NOON });
+    return { status: response.status, body: await response.json() };
+  };
+  const data = (reply: Reply) => {
+    if (reply.status !== 200) throw new Error(`HTTP ${reply.status}: ${JSON.stringify(reply.body.error)}`);
+    return reply.body.data;
+  };
+
+  /** Three Nasi Goreng, each with two extra shots of sambal, and a croissant; `sent` marks the kitchen ticket. */
+  const newOrder = async (sent: boolean, extra: Record<string, unknown> = {}) => {
+    const id = randomUUID();
+    const nasi = randomUUID();
+    const order = data(
+      await call("POST", "orders", {
+        body: {
+          id,
+          channel: "takeaway",
+          printKitchen: false,
+          items: [
+            { id: nasi, dishId: dish.nasi, qty: 3, options: [{ id: randomUUID(), optionId: shot, qty: 2 }] },
+            { id: randomUUID(), dishId: dish.croissant, qty: 2 },
+          ],
+          ...extra,
+        },
+      }),
+    ).order;
+    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
+    return { id, nasi, croissant: order.items[1].id as string, order };
+  };
+  const pay = async (orderId: string, amount: number, method = "cash_at_counter", now?: Date) =>
+    data(
+      await call("POST", "payments", {
+        body: { id: randomUUID(), orderId, method, amount, ...(method === "edc_debit" ? { referenceNo: "APV 7781" } : {}) },
+        now,
+      }),
+    );
+  /** A QRIS payment as the gateway would have recorded it (the guest paid online). */
+  const payQris = async (orderId: string, amount: number, at: Date) => {
+    const method = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+    await db
+      .insertInto("payments")
+      .values({ order_id: orderId, merchant_payment_method_id: method.id, amount, status: "paid", idempotency_key: `test:${randomUUID()}`, provider_ref: `SRV-${orderId.slice(0, 8)}`, paid_at: at, created_at: at })
+      .execute();
+  };
+  const approve = (body: Record<string, unknown>, now?: Date) =>
+    call("POST", "approvals", { session: rina, body: { managerId: member.budi, pin: PIN, reason: "Tamu batal", ...body }, now });
+  const shift = async () => data(await call("GET", "shifts/current"));
+  const refundsOf = (orderId: string) =>
+    db.selectFrom("refunds").select(["amount", "status", "shift_id", "payment_id", "approval_id"]).where("order_id", "=", orderId).orderBy("amount").execute();
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    for (const [key, name, price, kind] of [["nasi", "Nasi Goreng", 30_000, "item"], ["croissant", "Croissant", 20_000, "item"], ["sambal", "Extra sambal", 0, "modifier"]] as const) {
+      dish[key] = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, base_price: price, kind }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    const group = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: MERCHANT, parent_dish_id: dish.nasi, name: "Tambahan", min_select: 0, max_select: 2, sort_order: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    shot = (
+      await db.insertInto("customization_options").values({ merchant_id: MERCHANT, group_id: group.id, child_dish_id: dish.sambal, price_delta: 2_000, max_qty: 2 }).returning("id").executeTakeFirstOrThrow()
+    ).id;
+    // 100 g of rice a plate at Rp1.000 per 3 kg: Rp33,33 a plate, so three plates do not divide evenly.
+    rice = (await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Beras", unit: "g", pack_cost: 1_000, pack_qty_milli: 3_000_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: dish.nasi, ingredient_id: rice, qty_milli: 100_000 }).execute();
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish.croissant).execute();
+
+    const role = async (name: string, codes: string[]) => {
+      const id = (await db.insertInto("roles").values({ merchant_id: MERCHANT, name }).returning("id").executeTakeFirstOrThrow()).id;
+      await db.insertInto("role_permissions").values(codes.map((code) => ({ role_id: id, permission_code: code }))).execute();
+      return id;
+    };
+    const kasir = await role("Kasir", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take"]);
+    const manajer = await role("Manajer toko", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take", "order.void", "order.cancel", "order.discount", "table.manage"]);
+    const hash = await hashPassword(PASSWORD);
+    for (const [key, roleId] of [["rina", kasir], ["budi", manajer]] as const) {
+      const user = await db.insertInto("users").values({ email: `${key}@nostro.test`, full_name: key, password_hash: hash }).returning("id").executeTakeFirstOrThrow();
+      member[key] = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: roleId, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, PIN, PIN);
+
+    const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
+    const pair = await handleCounterRequest(
+      db,
+      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
+      ["devices", "pair"],
+      { now: later(-240) },
+    );
+    deviceToken = (await pair.json()).data.deviceToken;
+    const login = async (email: string) => {
+      const response = await handleCounterRequest(
+        db,
+        new Request("http://counter.test/api/counter/v1/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-device-token": deviceToken },
+          body: JSON.stringify({ email, password: PASSWORD }),
+        }),
+        ["auth", "login"],
+        { now: later(-200) },
+      );
+      return (await response.json()).data.sessionToken as string;
+    };
+    rina = await login("rina@nostro.test");
+    budi = await login("budi@nostro.test");
+    await db
+      .insertInto("merchant_payment_methods")
+      .values([
+        { merchant_id: MERCHANT, payment_method_code: "cash_at_counter" },
+        { merchant_id: MERCHANT, payment_method_code: "edc_debit" },
+      ])
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+    data(await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 100_000 }, now: later(-180) }));
+    data(await call("POST", "stock/movements", { body: { id: randomUUID(), dishId: dish.croissant, type: "stock_in", qty: 50 }, now: later(-170) }));
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("gives a voided item's money back in cash from the open drawer, only with a manager's PIN", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const before = await shift();
+
+    // Budi holds order.void, and still needs the PIN to give money back.
+    const refused = await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal" } });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatchObject({ message: REFUND_PIN_MESSAGE, details: { reason: "approval_required", refund: true } });
+    expect(await refundsOf(order.id)).toEqual([]);
+    expect(await db.selectFrom("order_item_voids").select("id").where("order_id", "=", order.id).execute()).toEqual([]);
+
+    const approval = data(await approve({ action: "void", orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }] }));
+    const done = data(
+      await call("POST", `orders/${order.id}/void`, {
+        session: rina,
+        body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId },
+      }),
+    );
+    const back = order.order.grandTotal - done.order.grandTotal;
+    expect(back).toBeGreaterThanOrEqual(20_000);
+    expect(done.refunds).toEqual([expect.objectContaining({ amount: back, status: "succeeded", cash: true })]);
+    expect(done.order).toMatchObject({ paymentStatus: "partially_refunded", refundTotal: back, status: "placed" });
+    expect(done.order.refunds).toEqual([expect.objectContaining({ amount: back, method: "cash_at_counter", status: "succeeded" })]);
+
+    const [refund] = await refundsOf(order.id);
+    expect(refund).toMatchObject({ amount: String(back), status: "succeeded", shift_id: before.id, approval_id: approval.approvalId });
+    const items = await db.selectFrom("refund_items").select(["qty", "amount"]).execute();
+    expect(items.filter((i) => Number(i.amount) === back)).toEqual([{ qty: 1, amount: String(back) }]);
+    const event = await db.selectFrom("order_item_voids").select("approval_id").where("order_id", "=", order.id).executeTakeFirstOrThrow();
+    expect(event.approval_id).toBe(approval.approvalId);
+
+    const after = await shift();
+    expect(after.cashRefunds - before.cashRefunds).toBe(back);
+    expect(after.expectedCash).toBe(before.expectedCash - back);
+  });
+
+  it("cancels an EDC-paid order with a pending refund for Studio, and keeps the drawer as it was", async () => {
+    const order = await newOrder(true);
+    await pay(order.id, order.order.grandTotal, "edc_debit");
+    const before = await shift();
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId } }));
+    expect(cancelled).toMatchObject({ status: "cancelled", paymentStatus: "refunded", refundTotal: order.order.grandTotal });
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ amount: String(order.order.grandTotal), status: "pending", shift_id: null })]);
+    expect((await shift()).expectedCash).toBe(before.expectedCash);
+
+    const studio = await listPendingRefunds(db, { merchantId: MERCHANT, membershipId: member.budi, permissions: new Set(["payment.config"]) });
+    expect(studio.find((r) => r.orderId === order.id)).toMatchObject({
+      amount: order.order.grandTotal,
+      reason: "Salah pesan",
+      method: "Kartu debit (EDC)",
+      viaGateway: false,
+      referenceNo: "APV 7781",
+    });
+  });
+
+  it("splits the refund over the payments newest first: QRIS waits in Studio, cash leaves the drawer", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, 50_000);
+    await payQris(order.id, order.order.grandTotal - 50_000, later(5));
+    const approval = data(await approve({ action: "cancel", orderId: order.id }, later(10)));
+    data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Tamu pergi", approvalId: approval.approvalId }, now: later(10) }));
+    const rows = await refundsOf(order.id);
+    expect(rows.map((r) => [Number(r.amount), r.status])).toEqual(
+      [
+        [50_000, "succeeded"],
+        [order.order.grandTotal - 50_000, "pending"],
+      ].sort((a, b) => Number(a[0]) - Number(b[0])),
+    );
+    // One approval covers both refunds.
+    expect(new Set(rows.map((r) => r.approval_id))).toEqual(new Set([approval.approvalId]));
+  });
+
+  it("never refunds twice: a replay returns the stored answer, a second cancel or void changes nothing, and the database caps a refund at the payment", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    const key = randomUUID();
+    const send = async () => {
+      const request = new Request(`http://counter.test/api/counter/v1/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-device-token": deviceToken, authorization: `Bearer ${rina}`, "idempotency-key": key },
+        body: JSON.stringify({ reason: "Dobel", approvalId: approval.approvalId }),
+      });
+      const response = await handleCounterRequest(db, request, ["orders", order.id, "cancel"], { now: NOON });
+      return { status: response.status, body: await response.json() } as Reply;
+    };
+    data(await send());
+    data(await send());
+    expect(await refundsOf(order.id)).toHaveLength(1);
+
+    const again = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Dobel" } });
+    expect(again.status).toBe(200);
+    expect(await refundsOf(order.id)).toHaveLength(1);
+    // The lines are voided already, so a late void changes nothing.
+    data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.croissant], reason: "Dobel" } }));
+    expect(await refundsOf(order.id)).toHaveLength(1);
+
+    const [refund] = await refundsOf(order.id);
+    await expect(db.insertInto("refunds").values({ order_id: order.id, payment_id: refund.payment_id, amount: 1, reason: "Lebih" }).execute()).rejects.toThrow(/melebihi/);
+  });
+
+  it("asks nothing and gives nothing back while a part-paid order still owes more than was paid", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, 20_000);
+    // Rina has no order.void; the croissant never went to the kitchen.
+    const voided = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Salah input" } }));
+    expect(voided.refunds).toEqual([]);
+    expect(voided.order.paymentStatus).toBe("pay_at_counter");
+    expect(await refundsOf(order.id)).toEqual([]);
+  });
+
+  it("refuses to give money back offline, even to a holder of the permission", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const pushed = data(
+      await call("POST", "sync/push", {
+        body: {
+          commands: [
+            {
+              commandId: randomUUID(),
+              type: "order.void_items",
+              membershipId: member.budi,
+              deviceCreatedAt: later(-1).toISOString(),
+              payload: { orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal" },
+            },
+          ],
+        },
+      }),
+    );
+    expect(pushed.results[0]).toMatchObject({ status: "rejected", error: { message: REFUND_OFFLINE_MESSAGE } });
+    expect(await refundsOf(order.id)).toEqual([]);
+  });
+
+  it("adds an 'ubah di POS' row when the POS already has the order, which a manager ticks once in Studio", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb", status: "paused" }).returning("id").executeTakeFirstOrThrow();
+    await db
+      .insertInto("integration_jobs")
+      .values({ integration_id: integration.id, entity_type: "order", entity_id: order.id, action: "push_order", status: "succeeded", external_ref: "ESB-1" })
+      .execute();
+    const approval = data(await approve({ action: "void", orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }] }));
+    const voidOnce = { session: rina, key: randomUUID(), body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } };
+    data(await call("POST", `orders/${order.id}/void`, voidOnce));
+    // A retried command replays its stored answer and writes no second row (review of #222).
+    data(await call("POST", `orders/${order.id}/void`, voidOnce));
+    const rows = await db.selectFrom("pos_followups").select(["kind", "detail", "store_id", "done_at"]).where("order_id", "=", order.id).execute();
+    expect(rows).toEqual([{ kind: "void", detail: "Void 1× Croissant. Alasan: Tamu batal", store_id: STORE, done_at: null }]);
+
+    // Studio: a manager sees it and ticks it once; a cashier without void or cancel sees nothing and cannot tick it.
+    const manager = { merchantId: MERCHANT, membershipId: member.budi, permissions: new Set(["order.void"]) };
+    const cashier = { merchantId: MERCHANT, membershipId: member.rina, permissions: new Set(["order.create"]) };
+    const [listed] = (await listPosFollowups(db, manager)).filter((f) => f.orderNo === order.order.orderNo);
+    expect(listed).toMatchObject({ kind: "void", storeId: STORE, detail: "Void 1× Croissant. Alasan: Tamu batal" });
+    expect(await listPosFollowups(db, cashier)).toEqual([]);
+    await expect(markPosFollowupDone(db, cashier, { id: listed.id, storeId: STORE })).rejects.toThrow("tidak punya izin");
+    await expect(markPosFollowupDone(db, { ...manager, merchantId: randomUUID() }, { id: listed.id, storeId: STORE })).rejects.toThrow("sudah ditandai atau tidak ditemukan");
+    await markPosFollowupDone(db, manager, { id: listed.id, storeId: STORE });
+    await expect(markPosFollowupDone(db, manager, { id: listed.id, storeId: STORE })).rejects.toThrow("sudah ditandai");
+    expect((await listPosFollowups(db, manager)).some((f) => f.id === listed.id)).toBe(false);
+  });
+
+  it("refunds one order of a paid bill and leaves its paid sibling as it was (review of #235)", async () => {
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("code", "=", "1").executeTakeFirstOrThrow();
+    const sessionId = randomUUID();
+    data(await call("POST", "table-sessions", { body: { id: sessionId, tableId: table.id, guestCount: 2 } }));
+    const a = await newOrder(false, { channel: "dine_in", tableSessionId: sessionId });
+    const b = await newOrder(false, { channel: "dine_in", tableSessionId: sessionId });
+    const bill = await db.selectFrom("table_sessions").select("grand_total").where("id", "=", sessionId).executeTakeFirstOrThrow();
+    expect(Number(bill.grand_total)).toBe(a.order.grandTotal + b.order.grandTotal);
+    data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: Number(bill.grand_total) } }));
+    const before = await shift();
+
+    // Counter sees the bill's payment on each of its orders, so the sheet knows money goes back (review of #236).
+    const viewB = data(await call("GET", `orders/${b.id}`));
+    expect(viewB.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: Number(bill.grand_total), kept: Number(bill.grand_total), status: "paid" })]);
+    expect(viewB).toMatchObject({ keptTotal: Number(bill.grand_total), owedTotal: Number(bill.grand_total), paidTotal: 0 });
+    expect(viewB.payments[0].orderId).toBeNull();
+    // A receipt for one order of the bill lists only that order's own money, not the bill's (review of #236).
+    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk uji", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
+    try {
+      const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: b.id, printerId: printer.id, reprint: true } }));
+      expect(receipt.document).toMatchObject({ kind: "receipt", grandTotal: b.order.grandTotal, payments: [] });
+    } finally {
+      await db.deleteFrom("print_jobs").where("printer_id", "=", printer.id).execute();
+      await db.deleteFrom("printers").where("id", "=", printer.id).execute();
+    }
+
+    const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
+    const done = data(
+      await call("POST", `orders/${a.id}/void`, { session: rina, body: { lines: [{ itemId: a.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } }),
+    );
+    const back = a.order.grandTotal - done.order.grandTotal;
+    expect(back).toBeGreaterThanOrEqual(20_000);
+    expect(done.refunds).toEqual([expect.objectContaining({ amount: back, status: "succeeded", cash: true })]);
+
+    const [refund] = await db.selectFrom("refunds").select(["id", "amount", "table_session_id"]).where("order_id", "=", a.id).execute();
+    expect(refund).toMatchObject({ amount: String(back), table_session_id: sessionId });
+    const items = await db.selectFrom("refund_items").select(["qty", "amount"]).where("refund_id", "=", refund.id).execute();
+    expect(items).toEqual([{ qty: 1, amount: String(back) }]);
+
+    // Only the order changed reads "Refund sebagian"; B was paid in full and is untouched.
+    const statuses = await db.selectFrom("orders").select(["id", "payment_status"]).where("table_session_id", "=", sessionId).execute();
+    expect(new Map(statuses.map((o) => [o.id, o.payment_status]))).toEqual(
+      new Map([
+        [a.id, "partially_refunded"],
+        [b.id, "paid"],
+      ]),
+    );
+    const after = await shift();
+    expect(after.expectedCash).toBe(before.expectedCash - back);
+    // B's view counts the refund A took from the shared payment: nothing more is kept than is owed.
+    const viewAfter = data(await call("GET", `orders/${b.id}`));
+    expect(viewAfter.payments[0].kept).toBe(Number(bill.grand_total) - back);
+    expect(viewAfter.keptTotal - viewAfter.owedTotal).toBe(0);
+  });
+
+  it("closes the day with the open drawer's expected cash less its cash refunds, as the shift shows", async () => {
+    const current = await shift();
+    expect(current.cashRefunds).toBeGreaterThan(0);
+    const closing = await sql<{ id: string }>`SELECT close_business_day(${STORE}::uuid, ${current.businessDate}::date, ${member.budi}::uuid, 'console') AS id`.execute(db);
+    const row = await db.selectFrom("daily_closings").select(["open_shift_cash_expected", "open_shift_count"]).where("id", "=", closing.rows[0].id).executeTakeFirstOrThrow();
+    expect(row.open_shift_count).toBe(1);
+    expect(Number(row.open_shift_cash_expected)).toBe(current.expectedCash);
+  });
+  it("closes the day with one body whether or not 0048 and 0050 have landed (0058, review of #235)", async () => {
+    const trial = await newOrder(false);
+    const card = await newOrder(false);
+    await pay(card.id, card.order.grandTotal, "edc_debit");
+    const current = await shift();
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const close = async () => {
+        const { id } = (await client.query("SELECT close_business_day($1::uuid, $2::date, $3::uuid, 'console') AS id", [STORE, current.businessDate, member.budi])).rows[0];
+        return (await client.query("SELECT id, order_count, net_sales, open_shift_cash_expected FROM daily_closings WHERE id = $1", [id])).rows[0];
+      };
+      // Before 0048 and 0050: every order is real and no EDC row is written; cash refunds still come off.
+      const plain = await close();
+      expect(Number(plain.open_shift_cash_expected)).toBe(current.expectedCash);
+
+      // 0048 adds orders.is_test: a test order drops out of the close.
+      await client.query("ALTER TABLE orders ADD COLUMN is_test boolean NOT NULL DEFAULT false");
+      await client.query("UPDATE orders SET is_test = true WHERE id = $1", [trial.id]);
+      const tested = await close();
+      expect(tested.order_count).toBe(plain.order_count - 1);
+      expect(Number(tested.net_sales)).toBe(Number(plain.net_sales) - trial.order.grandTotal);
+
+      // 0050 adds the terminals: the card payment is written per terminal.
+      await client.query("CREATE TABLE store_edc_terminals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bank text NOT NULL, name text NOT NULL)");
+      await client.query("ALTER TABLE payments ADD COLUMN edc_terminal_id uuid REFERENCES store_edc_terminals(id)");
+      await client.query(
+        "CREATE TABLE daily_closing_edc_terminals (closing_id uuid NOT NULL, edc_terminal_id uuid, bank text, terminal_name text, payment_count int NOT NULL, amount bigint NOT NULL, refund_amount bigint NOT NULL)",
+      );
+      const { id: terminal } = (await client.query("INSERT INTO store_edc_terminals (bank, name) VALUES ('BCA', 'EDC BCA') RETURNING id")).rows[0];
+      await client.query("UPDATE payments SET edc_terminal_id = $1 WHERE order_id = $2", [terminal, card.id]);
+      const full = await close();
+      const rows = (await client.query("SELECT edc_terminal_id, bank, terminal_name, payment_count, amount FROM daily_closing_edc_terminals WHERE closing_id = $1", [full.id])).rows;
+      expect(rows).toContainEqual({ edc_terminal_id: terminal, bank: "BCA", terminal_name: "EDC BCA", payment_count: 1, amount: String(card.order.grandTotal) });
+      expect(full.order_count).toBe(tested.order_count);
+      expect(Number(full.open_shift_cash_expected)).toBe(current.expectedCash);
+    } finally {
+      await client.query("ROLLBACK");
+      await client.end();
+    }
+  });
+});

@@ -1201,6 +1201,17 @@
   gap: 8px;
 }
 
+/* Choices with a line of explanation (was it made, the manager): one per row, the note under the name. */
+.c-methods.c-choices {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.counter .c-choices .c-option {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+
 .c-quick {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -2308,6 +2319,19 @@ select.c-input {
   font-size: 13px;
   font-weight: 700;
   color: var(--c-ink-2);
+}
+
+/* The business day of an order from an earlier day (#227), next to its number. */
+.c-order-day {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .c-order-card[data-late] .c-order-card-top span {

@@ -51,7 +51,7 @@ export interface SnapshotTable {
   capacity: number | null;
   session?: TableSessionSummary | null;
   /** Open orders on the table outside a bill (a guest's QR order paid per order or at the counter). */
-  openOrders?: { id: string; orderNo: string; grandTotal: number }[];
+  openOrders?: { id: string; orderNo: string; grandTotal: number; businessDate?: string; today?: string }[];
 }
 
 export interface TableSessionSummary {
@@ -107,6 +107,8 @@ export interface ShiftSummary {
   salesTotal: number;
   cashIn: number;
   cashOut: number;
+  /** Cash given back from this drawer for a void or cancel after payment (#158). */
+  cashRefunds?: number;
   cashSales: number;
   payments: { method: string; name: string; count: number; amount: number }[];
 }
@@ -142,6 +144,9 @@ export interface OrderView {
   paymentStatus: string;
   table: { id: string; code: string } | null;
   tableSessionId: string | null;
+  /** The order's business day and the store's current one, as YYYY-MM-DD (#227). */
+  businessDate?: string;
+  today?: string;
   customerName: string | null;
   /** The store's order mode the guest used, such as "Room Service" (ADR-038). */
   modeName?: string | null;
@@ -162,7 +167,23 @@ export interface OrderView {
   items: OrderItemView[];
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
-  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string }[];
+  /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
+  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number; orderId?: string | null }[];
+  /** What the payments keep, and what the order (or its bill) owes: a void gives back the difference. */
+  keptTotal?: number;
+  owedTotal?: number;
+  /** Money given back (#158): cash at once ("succeeded"), EDC and QRIS waiting in Studio ("pending"). */
+  refunds?: RefundEntry[];
+  refundTotal?: number;
+}
+
+export interface RefundEntry {
+  id: string;
+  paymentId: string;
+  method: string;
+  amount: number;
+  status: "succeeded" | "pending";
+  reason: string;
 }
 
 export interface OrderItemView {
@@ -173,6 +194,8 @@ export interface OrderItemView {
   voided: boolean;
   voidReason?: string | null;
   kitchenStatus: string | null;
+  /** The kitchen ticket went out: a void or cancel must say whether the food was made (#158). */
+  sentToKitchen?: boolean;
   note: string | null;
   unitPrice: number;
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */

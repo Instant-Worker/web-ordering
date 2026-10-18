@@ -6,6 +6,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { undoLastDishChange } from "@/server/menu/history";
 import { getMenuAssistant } from "@/server/ai/anthropic";
 import { AI_LIMIT_MESSAGE, MenuAssistantError } from "@/server/ai/menu-assistant";
 import { consumeRate } from "@/server/limits";
@@ -20,6 +21,7 @@ import {
   deleteCategory,
   deleteDish,
   deleteGroup,
+  leaveSharedGroup,
   moveCategory,
   moveGroup,
   moveOption,
@@ -35,6 +37,7 @@ import {
   type OptionChild,
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
+import { readStorePriceForm } from "@/lib/menu/store-price-form";
 import {
   DESCRIPTION_MAX_LENGTH,
   isUuid,
@@ -249,6 +252,13 @@ export async function updateDishAction(slug: string, dishId: string, _prev: Acti
   });
 }
 
+export async function undoDishChangeAction(slug: string, dishId: string, changeId: string) {
+  return run("dish_change_undone", slug, "menu.write", async ({ actor, access }) => {
+    if (!isUuid(dishId) || !/^\d{1,19}$/.test(changeId)) throw new InputError("Perubahan tidak ditemukan.");
+    await undoLastDishChange(getDb(), actor, dishId, changeId, { canChangePrice: hasPermission(access, "menu.price") });
+  });
+}
+
 export async function saveDishCounterSettingsAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("dish_counter_settings_saved", slug, "menu.write", async ({ actor, access }) => {
     if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
@@ -325,6 +335,10 @@ export async function updateGroupAction(slug: string, _prev: ActionState, formDa
 
 export async function deleteGroupAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("customization_group_deleted", slug, "menu.write", ({ actor }) => deleteGroup(getDb(), actor, id(formData, "groupId")));
+}
+
+export async function leaveSharedGroupAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("customization_group_unshared", slug, "menu.write", ({ actor }) => leaveSharedGroup(getDb(), actor, id(formData, "groupId")));
 }
 
 export async function moveGroupAction(slug: string, _prev: ActionState, formData: FormData) {
@@ -484,14 +498,15 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
     if (!canChangePrice && !canChangeAvailability) {
       throw new InputError("Akun Anda tidak punya izin mengubah harga atau ketersediaan.");
     }
-    const rows = formData.getAll("row").map((value) => {
-      const key = String(value);
-      const [storeId, channel] = key.split(":");
-      if (!storeId || !channel || !isUuid(storeId)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
-      const priceText = field(formData, `price:${key}`);
-      const price = priceText.trim() === "" ? null : take(parseRupiah(priceText));
-      return { storeId, channel, price, isAvailable: formData.get(`available:${key}`) === "on" };
-    });
+    // A store set "untuk semua cara pesan" sends one price and one "Tersedia" for all its channels (#188).
+    const read = readStorePriceForm(formData);
+    if (!read || read.some((row) => !isUuid(row.storeId))) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+    const rows = read.map(({ storeId, channel, priceText, isAvailable }) => ({
+      storeId,
+      channel,
+      price: priceText.trim() === "" ? null : take(parseRupiah(priceText)),
+      isAvailable,
+    }));
     await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability });
   });
 }

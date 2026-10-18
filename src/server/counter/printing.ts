@@ -320,8 +320,10 @@ async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: b
     charges: order.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
     roundingAmount: order.roundingAmount,
     grandTotal: order.grandTotal,
+    // The order's own money only: on a table bill the view also lists the bill's payments, which
+    // belong on the bill document, not under one order's total (review of #236).
     payments: order.payments
-      .filter((p) => p.status === "paid")
+      .filter((p) => p.status === "paid" && p.orderId === order.id)
       .map((p) => ({ method: names.get(p.method) ?? p.method, amount: p.amount, tendered: p.tendered, change: p.change, referenceNo: p.referenceNo })),
     paidTotal: order.paidTotal,
     outstanding: order.outstanding,
@@ -385,6 +387,8 @@ export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date =
 }
 
 async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boolean) {
+  // The wall clock for `today`: origin.at is the device clock of an offline command, and a ticket
+  // does not print the day label anyway.
   const order = await getOrder(origin.db, origin.storeId, orderId);
   // A scheduled order's first tickets wait for its release time (ADR-043); a reprint is a person's call.
   if (!reprint) {
@@ -560,7 +564,7 @@ export async function queueAvailabilityNotices(
 
 /** Tells each kitchen station that already had the items that they were voided. */
 export async function printVoidTickets(ctx: CounterContext, input: { orderId: string; itemIds: string[]; reason: string }) {
-  const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId);
+  const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId, ctx.now);
   const printedRows = await ctx.db
     .selectFrom("order_items")
     .select("id")
@@ -603,20 +607,20 @@ export async function printDocument(
   };
 
   if (input.kind === "receipt") {
-    const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"));
+    const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"), ctx.now);
     const printer = await receiptPrinter(ctx, input.printerId);
     return insertJob(ctx, printer, { type: "receipt", orderId: order.id, isReprint: reprint, document: await receiptDocument(ctx, order, reprint) });
   }
 
   if (input.kind === "table_checker") {
-    const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"));
+    const order = await getOrder(ctx.db, ctx.device.storeId, need(input.orderId, "orderId"), ctx.now);
     if (!order.table) throw new CounterError("unprocessable", "Table Checker hanya untuk pesanan meja.", { reason: "no_table" });
     const printer = await receiptPrinter(ctx, input.printerId);
     return insertJob(ctx, printer, { type: "table_checker", orderId: order.id, isReprint: reprint, document: tableCheckerDocument(order, reprint) });
   }
 
   if (input.kind === "bill") {
-    const session = await getTableSession(ctx.db, ctx.device.storeId, need(input.tableSessionId, "tableSessionId"));
+    const session = await getTableSession(ctx.db, ctx.device.storeId, need(input.tableSessionId, "tableSessionId"), ctx.now);
     const names = await paymentNames(ctx.db);
     const printer = await receiptPrinter(ctx, input.printerId);
     return insertJob(ctx, printer, {

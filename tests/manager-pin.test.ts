@@ -1,0 +1,337 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+import { hashPassword } from "@/server/auth/password";
+import { NO_MANAGER_PIN_MESSAGE, OFFLINE_APPROVAL_MESSAGE } from "@/server/counter/approvals";
+import { registerCounterDevice } from "@/server/counter/auth";
+import { handleCounterRequest } from "@/server/counter/http";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { PIN_LOCK_MS, setOwnPin } from "@/server/staff/pin";
+import { clearMemberPin } from "@/server/staff/staff";
+
+/*
+ * Manager PIN approvals on Counter (#158, ADR-057): a cashier without the permission voids an item the
+ * kitchen already has, cancels, or discounts only with a manager's PIN entered on the device. Each
+ * approval is single use, short lived and bound to the device, cashier, order and exact change.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
+const NOON = new Date("2026-10-17T12:00:00+07:00");
+const later = (minutes: number) => new Date(NOON.getTime() + minutes * 60_000);
+const PASSWORD = "kasir-nostro-2026";
+const BUDI_PIN = "246813";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
+interface Reply {
+  status: number;
+  body: { data?: Loose; error?: { code: string; message: string; details: Loose } };
+}
+
+describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const member: Record<string, string> = {};
+  const dish: Record<string, string> = {};
+  let deviceToken = "";
+  let rina = "";
+  let andi = "";
+  let budi = "";
+
+  const call = async (method: string, route: string, opts: { body?: unknown; session?: string; now?: Date } = {}): Promise<Reply> => {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken };
+    headers.authorization = `Bearer ${opts.session ?? rina}`;
+    if (method !== "GET") headers["idempotency-key"] = randomUUID();
+    const request = new Request(`http://counter.test/api/counter/v1/${route}`, {
+      method,
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    });
+    const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), { now: opts.now ?? NOON });
+    return { status: response.status, body: await response.json() };
+  };
+  const data = (reply: Reply) => {
+    if (reply.status !== 200) throw new Error(`HTTP ${reply.status}: ${JSON.stringify(reply.body.error)}`);
+    return reply.body.data;
+  };
+
+  /** A takeaway order of one Nasi Goreng and one Es Teh; `sent` marks both as gone to the kitchen. */
+  const newOrder = async (sent: boolean) => {
+    const id = randomUUID();
+    const order = data(
+      await call("POST", "orders", {
+        body: { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: dish.nasi, qty: 1 }, { id: randomUUID(), dishId: dish.teh, qty: 1 }], printKitchen: false },
+      }),
+    ).order;
+    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
+    return { id, items: order.items.map((item: { id: string }) => item.id) as string[] };
+  };
+  const approve = (body: Record<string, unknown>, now?: Date) =>
+    call("POST", "approvals", { body: { managerId: member.budi, pin: BUDI_PIN, reason: "Tamu batal", ...body }, now });
+  const attempts = () =>
+    db.selectFrom("manager_pin_attempts").select(["outcome", "manager_id", "requested_by"]).orderBy("id").execute();
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    for (const [key, name, price] of [["nasi", "Nasi Goreng", 30_000], ["teh", "Es Teh", 8_000]] as const) {
+      dish[key] = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, base_price: price }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    const kemang = await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "KMG", name: "Nostro Cafe Kemang" }).returning("id").executeTakeFirstOrThrow();
+
+    const role = async (name: string, codes: string[]) => {
+      const id = (await db.insertInto("roles").values({ merchant_id: MERCHANT, name }).returning("id").executeTakeFirstOrThrow()).id;
+      await db.insertInto("role_permissions").values(codes.map((code) => ({ role_id: id, permission_code: code }))).execute();
+      return id;
+    };
+    const kasir = await role("Kasir", ["counter.access", "order.create", "shift.manage"]);
+    const manajer = await role("Manajer toko", ["counter.access", "order.create", "order.void", "order.cancel", "order.discount"]);
+    const hash = await hashPassword(PASSWORD);
+    for (const [key, roleId] of [["rina", kasir], ["andi", kasir], ["budi", manajer], ["sari", manajer], ["kemang", manajer], ["owner", OWNER_ROLE]] as const) {
+      const user = await db.insertInto("users").values({ email: `${key}@nostro.test`, full_name: key, password_hash: hash }).returning("id").executeTakeFirstOrThrow();
+      member[key] = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: roleId, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    // A manager who works only at Kemang cannot approve at Tebet.
+    await db.insertInto("membership_stores").values({ membership_id: member.kemang, merchant_id: MERCHANT, store_id: kemang.id }).execute();
+    await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, BUDI_PIN, BUDI_PIN);
+    await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.kemang }, "135792", "135792");
+
+    const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
+    const pair = await handleCounterRequest(
+      db,
+      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
+      ["devices", "pair"],
+      { now: later(-240) },
+    );
+    deviceToken = (await pair.json()).data.deviceToken;
+    const login = async (email: string) => {
+      const response = await handleCounterRequest(
+        db,
+        new Request("http://counter.test/api/counter/v1/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-device-token": deviceToken },
+          body: JSON.stringify({ email, password: PASSWORD }),
+        }),
+        ["auth", "login"],
+        { now: later(-200) },
+      );
+      return (await response.json()).data.sessionToken as string;
+    };
+    rina = await login("rina@nostro.test");
+    andi = await login("andi@nostro.test");
+    budi = await login("budi@nostro.test");
+    data(await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 0 }, now: later(-180) }));
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("lists only managers of this store with the permission and a PIN", async () => {
+    const { approvers } = data(await call("GET", "approvers?action=void"));
+    expect(approvers.map((a: { membershipId: string }) => a.membershipId)).toEqual([member.budi]);
+    expect(JSON.stringify(approvers)).not.toContain("pin_hash");
+  });
+
+  it("lets a cashier take off an item the kitchen never got, with no PIN", async () => {
+    const order = await newOrder(false);
+    const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Salah input" } }));
+    expect(voided.order.subtotal).toBe(30_000);
+    expect(voided.order.items.find((i: { id: string }) => i.id === order.items[1]).voided).toBe(true);
+    const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal" } }));
+    expect(cancelled.status).toBe("cancelled");
+    expect(await db.selectFrom("manager_approvals").select("id").execute()).toEqual([]);
+  });
+
+  it("asks for a manager once the kitchen has the item, and counts a wrong PIN even though it is refused", async () => {
+    const order = await newOrder(true);
+    const refused = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false } });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+
+    const wrong = await approve({ action: "void", orderId: order.id, itemIds: [order.items[0]], pin: "975318" });
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.error).toMatchObject({ details: { reason: "wrong_pin", left: 4 } });
+    expect(wrong.body.error?.message).toContain("Sisa 4");
+    expect(await attempts()).toEqual([{ outcome: "wrong_pin", manager_id: member.budi, requested_by: member.rina }]);
+    expect((await db.selectFrom("memberships").select("pin_failed_count").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_failed_count).toBe(1);
+  });
+
+  it("spends a right PIN's approval once, only on the change it was given for", async () => {
+    const order = await newOrder(true);
+    const approval = data(await approve({ action: "void", orderId: order.id, itemIds: [order.items[0]] }));
+    expect(approval).toMatchObject({ approvedBy: { membershipId: member.budi } });
+    // A right PIN resets the count of wrong ones.
+    expect((await db.selectFrom("memberships").select("pin_failed_count").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_failed_count).toBe(0);
+
+    const other = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
+    expect(other.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
+    const asCancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
+    expect(asCancel.body.error).toMatchObject({ message: "Izin manajer ini untuk tindakan lain. Minta lagi.", details: { reason: "approval_invalid" } });
+    const byAndi = await call("POST", `orders/${order.id}/void`, { session: andi, body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
+    expect(byAndi.body.error).toMatchObject({ message: "Izin manajer ini bukan untuk pesanan atau kasir ini.", details: { reason: "approval_invalid" } });
+
+    const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } }));
+    expect(voided.order.items.find((i: { id: string }) => i.id === order.items[0]).voided).toBe(true);
+    const row = await db.selectFrom("manager_approvals").selectAll().where("id", "=", approval.approvalId).executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ action: "void", order_id: order.id, requested_by: member.rina, approved_by: member.budi, reason: "Tamu batal" });
+    expect(row.used_at).not.toBeNull();
+
+    // Used once: the same approval does not void the other item, even if asked for it.
+    const again = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0], order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
+    expect(again.status).toBe(403);
+  });
+
+  it("refuses a used or expired approval", async () => {
+    const order = await newOrder(true);
+    const first = data(await approve({ action: "cancel", orderId: order.id }));
+    const late = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: first.approvalId }, now: later(6) });
+    expect(late.body.error?.details).toMatchObject({ reason: "approval_expired" });
+
+    const second = data(await approve({ action: "cancel", orderId: order.id }, later(6)));
+    expect(data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: second.approvalId }, now: later(7) })).status).toBe("cancelled");
+    const other = await newOrder(true);
+    const reused = await call("POST", `orders/${other.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: second.approvalId }, now: later(7) });
+    expect(reused.body.error?.details).toMatchObject({ reason: "approval_invalid" });
+  });
+
+  it("binds a discount approval to the amount, records it on the discount, and logs rupiah and percent", async () => {
+    const order = await newOrder(false);
+    const asked = await call("POST", `orders/${order.id}/discounts`, { body: { id: randomUUID(), amount: 10_000, reason: "Pelanggan tetap" } });
+    expect(asked.body.error?.details).toMatchObject({ reason: "approval_required" });
+    const approval = data(await approve({ action: "discount", orderId: order.id, amount: 10_000, reason: "Pelanggan tetap" }));
+    const mismatch = await call("POST", `orders/${order.id}/discounts`, { body: { id: randomUUID(), amount: 15_000, reason: "Pelanggan tetap", approvalId: approval.approvalId } });
+    expect(mismatch.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
+    const discountId = randomUUID();
+    data(await call("POST", `orders/${order.id}/discounts`, { body: { id: discountId, amount: 10_000, reason: "Pelanggan tetap", approvalId: approval.approvalId } }));
+    const stored = await db.selectFrom("order_discounts").select(["approval_id", "applied_by"]).where("id", "=", discountId).executeTakeFirstOrThrow();
+    expect(stored).toEqual({ approval_id: approval.approvalId, applied_by: member.rina });
+    const row = await db.selectFrom("manager_approvals").select("payload").where("id", "=", approval.approvalId).executeTakeFirstOrThrow();
+    // 10.000 of a 38.000 subtotal.
+    expect(row.payload).toMatchObject({ match: { amount: 10_000 }, amount: 10_000, percentOfSubtotal: 26.3, subtotal: 38_000 });
+
+    // Another cashier cannot take Rina's approved discount off (review of #213).
+    const byAndi = await call("DELETE", `orders/${order.id}/discounts/${discountId}`, { session: andi });
+    expect(byAndi.status).toBe(403);
+    // It says who can, not just "no" (review of #213).
+    expect(byAndi.body.error).toMatchObject({
+      message: "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya.",
+      details: { reason: "manager_required" },
+    });
+    expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeDefined();
+    // Rina typed the wrong amount: she takes her approved discount off again without a PIN.
+    expect((await call("DELETE", `orders/${order.id}/discounts/${discountId}`)).status).toBe(200);
+    expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeUndefined();
+  });
+
+  it("locks a PIN after five wrong tries for 15 minutes, and opens again after", async () => {
+    const order = await newOrder(true);
+    const body = { action: "cancel", orderId: order.id };
+    for (let i = 0; i < 4; i++) expect((await approve({ ...body, pin: "975318" })).body.error?.details.reason).toBe("wrong_pin");
+    const fifth = await approve({ ...body, pin: "975318" });
+    expect(fifth.body.error?.details).toMatchObject({ reason: "locked" });
+    expect(fifth.body.error?.message).toMatch(/terkunci sampai \d{2}[.:]\d{2}/);
+    // Even the right PIN waits out the lock.
+    expect((await approve(body, later(1))).body.error?.details.reason).toBe("locked");
+    expect((await approve(body, new Date(NOON.getTime() + PIN_LOCK_MS + 60_000))).status).toBe(200);
+  });
+
+  it("refuses an approver without the permission, without the store, or without a PIN", async () => {
+    const order = await newOrder(true);
+    const andiTries = await approve({ action: "cancel", orderId: order.id, managerId: member.andi });
+    expect(andiTries.body.error?.details).toMatchObject({ reason: "not_allowed" });
+    const kemang = await approve({ action: "cancel", orderId: order.id, managerId: member.kemang, pin: "135792" });
+    expect(kemang.body.error?.details).toMatchObject({ reason: "not_allowed" });
+    const sari = await approve({ action: "cancel", orderId: order.id, managerId: member.sari });
+    expect(sari.body.error?.details).toMatchObject({ reason: "no_pin" });
+    const outcomes = (await attempts()).slice(-3).map((a) => a.outcome);
+    expect(outcomes).toEqual(["not_allowed", "not_allowed", "no_pin"]);
+  });
+
+  it("keeps PIN attempts for 90 days per device, so requests that are never limited cannot grow the table", async () => {
+    const order = await newOrder(true);
+    // Any request prunes, even one that is never limited: asking a cashier to approve.
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(30))).status).toBe(403);
+    const recent = await db.selectFrom("manager_pin_attempts").selectAll().orderBy("id", "desc").executeTakeFirstOrThrow();
+    const row = { ...recent, id: undefined };
+    const days = (n: number) => new Date(later(30).getTime() - n * 24 * 60 * 60 * 1000);
+    const old = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(91) }).returning("id").executeTakeFirstOrThrow();
+    const kept = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(89) }).returning("id").executeTakeFirstOrThrow();
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(31))).status).toBe(403);
+    const ids = (await db.selectFrom("manager_pin_attempts").select("id").where("id", "in", [old.id, kept.id]).execute()).map((r) => r.id);
+    expect(ids).toEqual([kept.id]);
+  });
+
+  it("offline, refuses with what the cashier can do; a manager signed in acts in their own name", async () => {
+    const order = await newOrder(true);
+    const pushed = data(
+      await call("POST", "sync/push", {
+        body: {
+          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.rina, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal", wasted: false } }],
+        },
+      }),
+    );
+    expect(pushed.results[0].status).toBe("rejected");
+    expect(pushed.results[0].error.message).toBe(OFFLINE_APPROVAL_MESSAGE.cancel);
+
+    const own = data(
+      await call("POST", "sync/push", {
+        session: budi,
+        body: {
+          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.budi, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal", wasted: false } }],
+        },
+      }),
+    );
+    expect(own.results[0].status).toBe("applied");
+    const history = await db.selectFrom("order_status_history").select(["to_status", "actor_id"]).where("order_id", "=", order.id).where("to_status", "=", "cancelled").executeTakeFirstOrThrow();
+    expect(history.actor_id).toBe(member.budi);
+  });
+
+  it("does not count approvals that succeed towards the device's limit", async () => {
+    // A lunch rush: 25 right PINs on one till inside 15 minutes, more than the limit of failed tries.
+    const order = await newOrder(true);
+    const statuses: number[] = [];
+    for (let i = 0; i < 25; i++) statuses.push((await approve({ action: "cancel", orderId: order.id }, later(300 + i / 2))).status);
+    expect(statuses).toEqual(Array(25).fill(200));
+  });
+
+  it("says no manager has a PIN when the owner has cleared the last one", async () => {
+    await clearMemberPin(db, { merchantId: MERCHANT, membershipId: member.owner }, member.budi);
+    expect((await db.selectFrom("memberships").select("pin_hash").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_hash).toBeNull();
+    const order = await newOrder(true);
+    const refused = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false } });
+    expect(refused.body.error).toMatchObject({ message: NO_MANAGER_PIN_MESSAGE, details: { reason: "no_manager_pin" } });
+  });
+
+  it("limits wrong PINs per device across managers, and only wrong PINs", async () => {
+    await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, BUDI_PIN, BUDI_PIN);
+    const order = await newOrder(true);
+    // Asking someone who cannot approve, or a manager with no PIN yet, types no PIN: never limited.
+    for (let i = 0; i < 25; i++) {
+      const managerId = i % 2 ? member.andi : member.sari;
+      expect((await approve({ action: "cancel", orderId: order.id, managerId }, later(600))).status).toBe(403);
+    }
+    // Wrong PINs are: Budi's locks at five, and the tries against the lock count on until the device stops.
+    let last: Reply | null = null;
+    for (let i = 0; i < 25 && last?.status !== 429; i++) last = await approve({ action: "cancel", orderId: order.id, pin: "975318" }, later(600));
+    expect(last?.status).toBe(429);
+    expect(last?.body.error?.details).toMatchObject({ reason: "rate_limited" });
+    expect((await attempts()).at(-1)?.outcome).toBe("rate_limited");
+  });
+});

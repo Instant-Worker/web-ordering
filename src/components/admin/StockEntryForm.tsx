@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { costOf, formatQuantity, parseQuantity, priceJumps, type IngredientUnit } from "@/lib/costing/quantity";
-import { formatIdr } from "@/lib/ordering/cart";
+import { parseQuantity, priceJumps, type IngredientUnit } from "@/lib/costing/quantity";
+import { deliveryPriceText } from "@/lib/costing/badge";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -64,12 +64,12 @@ export function StockEntryForm({
     return () => form?.removeEventListener("reset", clear);
   }, []);
 
-  // What the delivery makes the unit price, per the same quantity as the price in use ("per 1.000 g").
+  // The price this delivery would set, for the quantity typed, next to the price in use for that quantity.
   const parsedQty = unit ? parseQuantity(qty, "Jumlah") : null;
   const totalRupiah = /^\d{1,3}(\.\d{3})+$|^\d+$/.test(total.trim()) ? Number(total.trim().replaceAll(".", "")) : null;
   const implied =
     unit && price && parsedQty?.ok && parsedQty.value > 0 && totalRupiah !== null && totalRupiah > 0 && Number.isSafeInteger(totalRupiah)
-      ? { packCost: costOf(price.packQtyMilli, totalRupiah, parsedQty.value), packQtyMilli: price.packQtyMilli, jumps: priceJumps(price, { packCost: totalRupiah, packQtyMilli: parsedQty.value }) }
+      ? { packCost: totalRupiah, packQtyMilli: parsedQty.value, jumps: priceJumps(price, { packCost: totalRupiah, packQtyMilli: parsedQty.value }) }
       : null;
 
   return (
@@ -122,7 +122,7 @@ export function StockEntryForm({
             <p id={`${id}-cost-preview`} className="studio-stock-span studio-price-preview" aria-live="polite" data-tone={implied?.jumps ? "warning" : undefined}>
               {implied && price && unit && (
                 <>
-                  Harga baru {formatIdr(implied.packCost)} per {formatQuantity(implied.packQtyMilli, unit)}, sekarang {formatIdr(price.packCost)}.
+                  {deliveryPriceText(price, implied, unit)}
                   {implied.jumps && " Lebih dari 3 kali berbeda: periksa total dan jumlahnya."}
                 </>
               )}

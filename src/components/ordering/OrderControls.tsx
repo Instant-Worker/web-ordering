@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, Clock, ConciergeBell, Minus, PauseCircle, Plus, ReceiptText, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
-import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
+import { dishRoom, findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { GuestPayment, MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import type { CSSProperties } from "react";
 import { flyToCart } from "./motion";
@@ -124,7 +124,7 @@ export function DishAddControl({
   menuItem: MenuItem;
   onCustomize: (menuItem: MenuItem) => void;
 }) {
-  const { cart, copy, quickAdd, quickRemove, orderingBlock } = useOrder();
+  const { cart, copy, quickAdd, quickRemove, orderingBlock, entry } = useOrder();
   if (!menuItem.available || orderingBlock) return null;
 
   const needsChoices = menuItem.modifierGroups.length > 0;
@@ -133,6 +133,10 @@ export function DishAddControl({
     flyToCart(button, menuItem.imageSrc);
   };
   const plainLine = needsChoices ? undefined : findPlainLine(cart.lines, menuItem.id);
+  // The store's maximum per dish (#216) counts every line of the dish, noted or with choices.
+  const limit = entry.maxQtyPerItem;
+  const limitText = limit !== undefined && dishRoom(cart.lines, menuItem.id, limit) === 0 ? copy.qtyLimit(limit, menuItem.name) : undefined;
+  const atLimit = limitText !== undefined;
 
   if (plainLine) {
     const DecreaseIcon = plainLine.quantity === 1 ? Trash2 : Minus;
@@ -146,7 +150,13 @@ export function DishAddControl({
           <DecreaseIcon size={16} aria-hidden="true" />
         </button>
         <span className="dish-stepper__count" key={plainLine.quantity} aria-live="polite" aria-label={`${menuItem.name}, ${copy.quantity(plainLine.quantity)}`}>{plainLine.quantity}</span>
-        <button type="button" onClick={(event) => add(event.currentTarget)} aria-label={`${copy.increase}: ${menuItem.name}`}>
+        <button
+          type="button"
+          onClick={(event) => add(event.currentTarget)}
+          disabled={atLimit}
+          aria-label={`${copy.increase}: ${menuItem.name}`}
+          title={limitText}
+        >
           <Plus size={16} aria-hidden="true" />
         </button>
       </span>
@@ -158,6 +168,9 @@ export function DishAddControl({
       className={needsChoices ? "dish-add dish-add--choices" : "dish-add"}
       type="button"
       onClick={(event) => (needsChoices ? onCustomize(menuItem) : add(event.currentTarget))}
+      // A dish with choices still opens its sheet, which says why it cannot be added.
+      disabled={!needsChoices && atLimit}
+      title={needsChoices ? undefined : limitText}
       aria-label={copy.addDish(menuItem.name)}
     >
       <Plus size={18} aria-hidden="true" />
