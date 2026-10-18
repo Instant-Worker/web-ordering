@@ -169,9 +169,59 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
   }));
 }
 
+export interface DoubleUsedVoucher {
+  shiftId: string;
+  orderId: string;
+  orderNo: string;
+  name: string;
+  code: string | null;
+  amount: number;
+  /** When the late payment settled and the discount was found given twice. */
+  at: Date;
+  /** A guest's order (QR) without a shift of its own. */
+  guestOrder: boolean;
+}
+
+/**
+ * Member voucher discounts given twice (#145, ADR-062), for a batch of shifts. One counts for its
+ * order's shift; a guest order (no shift) counts for the store's shift that was open when the late
+ * payment settled, the earliest opened if several were, else the next one to open. Nobody at the till
+ * caused it, so the reason says what happened, not who did it.
+ */
+async function doubleUsedVouchers(db: Kysely<DB>, shiftIds: readonly string[]): Promise<DoubleUsedVoucher[]> {
+  if (shiftIds.length === 0) return [];
+  const { rows } = await sql<{
+    shift_id: string; order_id: string; order_no: string; name: string; code: string | null; amount: string; at: Date; guest_order: boolean;
+  }>`
+    SELECT x.shift_id, o.id AS order_id, o.order_no, d.name, d.code, d.amount::text AS amount, d.double_used_at AS at,
+           (o.shift_id IS NULL) AS guest_order
+    FROM order_discounts d
+    JOIN orders o ON o.id = d.order_id
+    CROSS JOIN LATERAL (
+      SELECT coalesce(o.shift_id, (
+        SELECT s.id FROM cashier_shifts s
+        WHERE s.store_id = o.store_id AND (s.closed_at IS NULL OR s.closed_at >= d.double_used_at)
+        ORDER BY (s.opened_at <= d.double_used_at) DESC, s.opened_at, s.id
+        LIMIT 1)) AS shift_id
+    ) x
+    WHERE d.double_used_at IS NOT NULL
+      AND x.shift_id = ANY(${[...shiftIds]}::uuid[])
+    ORDER BY d.double_used_at, d.id`.execute(db);
+  return rows.map((r) => ({
+    shiftId: r.shift_id,
+    orderId: r.order_id,
+    orderNo: r.order_no,
+    name: r.name,
+    code: r.code,
+    amount: Number(r.amount),
+    at: r.at,
+    guestOrder: r.guest_order,
+  }));
+}
+
 async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promise<Map<string, ShiftMetrics>> {
   const ids = shifts.map((s) => s.id);
-  const [sales, voids, discounts] = await Promise.all([
+  const [sales, voids, discounts, doubleUsed] = await Promise.all([
     sql<{ shift_id: string; rung_up: string; subtotal: string }>`
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
@@ -179,6 +229,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) GROUP BY o.shift_id`.execute(db),
     voidedAfterPrint(db, ids),
     manualDiscounts(db, ids),
+    doubleUsedVouchers(db, ids),
   ]);
   const bySales = new Map(sales.rows.map((r) => [r.shift_id, r]));
   const out = new Map<string, ShiftMetrics>();
@@ -198,6 +249,8 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       manualDiscountValue: d.reduce((sum, row) => sum + row.amount, 0),
       manualDiscountApprovedValue: d.filter((row) => row.approvedByManager).reduce((sum, row) => sum + row.amount, 0),
       cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
+      voucherDoubleUseCount: doubleUsed.filter((row) => row.shiftId === shift.id).length,
+      voucherDoubleUseValue: doubleUsed.filter((row) => row.shiftId === shift.id).reduce((sum, row) => sum + row.amount, 0),
     });
   }
   return out;
@@ -414,7 +467,7 @@ export interface FlaggedShift {
   label: AnomalyLabel | null;
   /** One neutral line without the cashier's name, for the daily WhatsApp summary (#153). */
   summary: string;
-  reasons: { signal: Signal; text: string }[];
+  reasons: { signal: Reason["signal"]; text: string }[];
 }
 
 /**
@@ -508,9 +561,10 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .where(sql<boolean>`${storeLimit("a.store_id", scope.storeIds)}`)
     .executeTakeFirst();
   if (!row) return null;
-  const [voids, discounts, movements] = await Promise.all([
+  const [voids, discounts, doubleUsed, movements] = await Promise.all([
     voidedAfterPrint(db, [shiftId]),
     manualDiscounts(db, [shiftId]),
+    doubleUsedVouchers(db, [shiftId]),
     db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);
   const n = (value: string | number | bigint | null) => (value === null ? null : Number(value));
@@ -542,6 +596,7 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     cash: { opening: Number(row.opening_cash), expected: n(row.expected_cash), counted: n(row.counted_cash), difference: n(row.cash_difference) },
     voids,
     discounts,
+    doubleUsedVouchers: doubleUsed,
     movements: movements.map((m) => ({ type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.created_at })),
   };
 }

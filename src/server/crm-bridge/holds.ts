@@ -2,7 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import type { CrmTx } from "@/server/crm/db";
 import { settlePointHolds } from "@/server/crm/points";
-import { commitOrderVouchers, settleVoucherHolds } from "@/server/crm/vouchers";
+import { commitOrderVouchers, holdOrderVouchersUntil, settleVoucherHolds } from "@/server/crm/vouchers";
 import type { DB } from "@/server/db/types";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 
@@ -17,9 +17,16 @@ import { captureServerMessage } from "@/server/telemetry/posthog";
 /** `trx` is a transaction on the application database; CRM code only sees its own tables (ADR-018). */
 const crm = (trx: Kysely<DB>) => trx as unknown as CrmTx;
 
+/** What a voucher discount given twice is called on the order (#145, PM decision 18 Oct 2026). */
+export const DOUBLE_USED_NOTE = "Voucher terpakai ganda";
+
 /**
  * The order is paid: its point holds are posted and its vouchers committed, including a voucher its
  * discount was priced with whose hold was released before the payment settled.
+ *
+ * When that voucher went to another order meanwhile, the order stays paid at what the guest paid and
+ * nobody is charged again. Its discount is marked `double_used_at` with a line in the order's history,
+ * "Voucher terpakai ganda", and counts in the cashier shift anomaly score (ADR-062, ADR-053).
  */
 export async function commitOrderLoyalty(trx: Kysely<DB>, merchantId: string, orderId: string, now: Date): Promise<void> {
   const discounts = await trx
@@ -30,12 +37,46 @@ export async function commitOrderLoyalty(trx: Kysely<DB>, merchantId: string, or
     .execute();
   const pricedWith = discounts.map((d) => d.crm_voucher_redemption_id!);
   await settlePointHolds(crm(trx), merchantId, orderId, "commit", now);
-  const { conflicts } = await commitOrderVouchers(crm(trx), merchantId, orderId, pricedWith, now);
+  const { conflicts, doubleUsed } = await commitOrderVouchers(crm(trx), merchantId, orderId, pricedWith, now);
+  if (doubleUsed.length) {
+    const marked = await trx
+      .updateTable("order_discounts")
+      .set({ double_used_at: now })
+      .where("order_id", "=", orderId)
+      .where("crm_voucher_redemption_id", "in", doubleUsed)
+      .where("double_used_at", "is", null)
+      .returning(["name", "amount"])
+      .execute();
+    if (marked.length) {
+      const order = await trx.selectFrom("orders").select("status").where("id", "=", orderId).executeTakeFirstOrThrow();
+      const idr = (value: string | number) => `Rp${Number(value).toLocaleString("id-ID")}`;
+      await trx
+        .insertInto("order_status_history")
+        .values({
+          order_id: orderId,
+          from_status: order.status,
+          to_status: order.status,
+          actor_type: "system",
+          note: `${DOUBLE_USED_NOTE}: ${marked.map((d) => `${JSON.stringify(d.name)} ${idr(d.amount)}`).join(", ")}; vouchernya sudah dipakai pesanan lain sebelum pembayaran ini lunas.`,
+          created_at: now,
+        })
+        .execute();
+    }
+  }
   if (conflicts) {
     // The guest paid the discounted total, but the voucher went to another order after this one's
     // hold was released. Staff decide; the payment is not held up for it.
     captureServerMessage("paid order's voucher was redeemed again before its payment settled", { service: "crm", tags: { order_id: orderId, conflicts } });
   }
+}
+
+/**
+ * A payment for the order opened: its voucher holds last until `until`, that payment's time plus the
+ * margin (`voucherHoldUntil`), so they follow the payment timeout and not a hold time of their own
+ * (ADR-062). Point holds keep their own 15 minutes.
+ */
+export async function holdOrderVouchersForPayment(trx: Kysely<DB>, merchantId: string, orderId: string, until: Date): Promise<void> {
+  await holdOrderVouchersUntil(crm(trx), merchantId, orderId, until);
 }
 
 /** The order's payment ended without paying it: its point holds and voucher holds are given back. */
