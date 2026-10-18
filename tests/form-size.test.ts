@@ -1,90 +1,40 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const { SMALL_FORM_MAX_BYTES, declaredTooLarge } = await import("@/server/http/form-size");
 
 /**
- * The source with the bodies of block comments and template literals blanked out (newlines kept, so
- * line numbers stay): a "use server" written inside one is text, not a directive.
+ * The "use server" directives in a source file, with their line numbers, read by the TypeScript
+ * parser: the directive prologue of the module (module-level) and of every function body (inline).
+ * A comment, a string, a template literal or a regular expression holding the words is not a
+ * directive. A file the parser cannot read cleanly fails the test instead of being skipped.
  */
-function blankCommentsAndTemplates(source: string): string {
-  let out = "";
-  let state: "code" | "line" | "block" | "single" | "double" | "template" = "code";
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i];
-    const next = source[i + 1];
-    const blank = char === "\n" ? "\n" : " ";
-    switch (state) {
-      case "code":
-        if (char === "/" && next === "/") state = "line";
-        else if (char === "/" && next === "*") {
-          state = "block";
-          out += "  ";
-          i++;
-          continue;
-        } else if (char === "'") state = "single";
-        else if (char === '"') state = "double";
-        else if (char === "`") {
-          state = "template";
-          out += " ";
-          continue;
-        }
-        out += char;
-        break;
-      case "line":
-        if (char === "\n") state = "code";
-        out += char;
-        break;
-      case "block":
-        if (char === "*" && next === "/") {
-          state = "code";
-          out += "  ";
-          i++;
-        } else out += blank;
-        break;
-      case "single":
-      case "double":
-        if (char === "\\") {
-          out += char + (next ?? "");
-          i++;
-          break;
-        }
-        if ((state === "single" && char === "'") || (state === "double" && char === '"') || char === "\n") state = "code";
-        out += char;
-        break;
-      case "template":
-        if (char === "\\") {
-          out += blank + (next === "\n" ? "\n" : " ");
-          i++;
-        } else if (char === "`") {
-          state = "code";
-          out += " ";
-        } else out += blank;
-        break;
-    }
+function serverDirectives(source: string, fileName = "source.tsx"): { line: number; kind: "module-level" | "inline" }[] {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  // parseDiagnostics is not in the public typings, but it is what the parser reports syntax errors in.
+  const errors = (file as unknown as { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics;
+  if (errors.length > 0) {
+    throw new Error(`${fileName}: cannot be read: ${ts.flattenDiagnosticMessageText(errors[0].messageText, " ")}`);
   }
-  return out;
-}
-
-/**
- * The "use server" directives in a source file: a statement of its own on its line, optionally
- * followed by a line or block comment, with the line number. Module-level when nothing but comments
- * and blank lines come before it, inline otherwise (a directive inside a function body). Text in a
- * comment, a string or a template literal is not a directive.
- */
-function serverDirectives(source: string): { line: number; kind: "module-level" | "inline" }[] {
-  let codeSeen = false;
-  return blankCommentsAndTemplates(source)
-    .split("\n")
-    .flatMap((text, index) => {
-      const match = /^\s*(["'])use server\1;?\s*(?:\/\/.*|\/\*.*\*\/\s*)?$/.exec(text);
-      const code = text.replace(/\/\/.*$/, "").trim() !== "";
-      const found = match ? [{ line: index + 1, kind: codeSeen ? ("inline" as const) : ("module-level" as const) }] : [];
-      if (code) codeSeen = true;
-      return found;
-    });
+  const found: { line: number; kind: "module-level" | "inline" }[] = [];
+  const prologue = (statements: ts.NodeArray<ts.Statement>, kind: "module-level" | "inline") => {
+    for (const statement of statements) {
+      if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+      if (statement.expression.text === "use server") {
+        found.push({ line: file.getLineAndCharacterOfPosition(statement.getStart(file)).line + 1, kind });
+      }
+    }
+  };
+  prologue(file.statements, "module-level");
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node) && "body" in node && node.body && ts.isBlock(node.body)) prologue(node.body.statements, "inline");
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
 }
 
 // #263 (Hermes review 5562668693): the server action body limit is app-wide (32 MB, for photos), so
@@ -122,6 +72,23 @@ describe("forms without files, reachable without a Studio session", () => {
     expect(serverDirectives(["// header", "export async function f() {", '"use server";', "}"].join("\n"))).toEqual([{ line: 3, kind: "inline" }]);
   });
 
+  // Hermes review of #314: a regular expression holding a slash and a star is not a comment, so the
+  // directive after it still counts; and a file the parser cannot read fails instead of passing.
+  it("counts a directive after a regular expression, and refuses a file it cannot read", () => {
+    const regexStar = [
+      "const isSlashOrStar = /[/*]/;",
+      "",
+      "export async function openActionAfterRegex() {",
+      '  "use server";',
+      '  return isSlashOrStar.test("x");',
+      "}",
+    ].join("\n");
+    expect(serverDirectives(regexStar, "regex_star.ts")).toEqual([{ line: 4, kind: "inline" }]);
+    expect(serverDirectives('const close = /\\*\\//;\nexport const f = async () => {\n  "use server";\n};', "arrow.ts")).toEqual([{ line: 3, kind: "inline" }]);
+    expect(() => serverDirectives(["/* never closed", '"use server";'].join("\n"), "open_block.ts")).toThrow(/open_block\.ts: cannot be read/);
+    expect(() => serverDirectives(["const doc = `never closed", '"use server";'].join("\n"), "open_template.ts")).toThrow(/cannot be read/);
+  });
+
   it("has no server action outside src/app/admin", () => {
     const outside: string[] = [];
     const walk = (dir: string) => {
@@ -130,7 +97,7 @@ describe("forms without files, reachable without a Studio session", () => {
         if (statSync(full).isDirectory()) {
           if (path.relative(process.cwd(), full) !== path.join("src", "app", "admin")) walk(full);
         } else if (/\.(tsx?|jsx?|mjs)$/.test(name)) {
-          for (const found of serverDirectives(readFileSync(full, "utf8"))) {
+          for (const found of serverDirectives(readFileSync(full, "utf8"), full)) {
             outside.push(`${path.relative(process.cwd(), full)}:${found.line} (${found.kind})`);
           }
         }
@@ -153,7 +120,7 @@ describe("forms without files, reachable without a Studio session", () => {
     };
     walk(root);
     // The same reading of a directive as the test above: a module whose own directive marks it as server actions.
-    const actions = files.filter((file) => serverDirectives(readFileSync(file, "utf8")).some((found) => found.kind === "module-level"));
+    const actions = files.filter((file) => serverDirectives(readFileSync(file, "utf8"), file).some((found) => found.kind === "module-level"));
     expect(actions.length).toBeGreaterThanOrEqual(5);
     // Every export of these modules is a server action anyone can call, whatever its shape or its
     // parameters' names: each one checks the size first, or is listed here with the reason.
