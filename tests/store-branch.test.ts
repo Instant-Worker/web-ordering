@@ -40,11 +40,19 @@ describe("new store helpers", () => {
     expect(timezoneFromAddress("Jl. Sulawesi 12, Jakarta Pusat")).toBe("Asia/Jakarta");
     expect(timezoneFromAddress("Jl. Ambon 7, Jakarta")).toBe("Asia/Jakarta");
     expect(timezoneFromAddress("Jl. Kemang Raya 5, Jakarta Selatan")).toBe("Asia/Jakarta");
-    // The city and province still count, also with a postcode or a country after them, or no comma.
+    // The city and province still count, also with a postcode glued on or a country after them, or no comma.
     expect(timezoneFromAddress("Jl. Gatot Subroto 1, Denpasar, Bali")).toBe("Asia/Makassar");
     expect(timezoneFromAddress("Jl. Raya 2, Makassar, Sulawesi Selatan 90111")).toBe("Asia/Makassar");
     expect(timezoneFromAddress("Jl. Sudirman, Jakarta, Indonesia")).toBe("Asia/Jakarta");
     expect(timezoneFromAddress("Jayapura")).toBe("Asia/Jayapura");
+    // A pasted Maps address: the postcode and the country are their own parts (review 5564817177).
+    expect(timezoneFromAddress("Jl. Pantai Kuta No. 8, Kuta, Kabupaten Badung, Bali, 80361, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Danau Tamblingan 12, Denpasar Selatan, Denpasar, Bali, 80226, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Sultan Hasanuddin 5, Makassar, Sulawesi Selatan, 90111, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Teuku Umar 9, Denpasar, Bali, 80113, Indonesia")).toBe("Asia/Makassar");
+    expect(timezoneFromAddress("Jl. Bali 8, Bandung, 40115, Indonesia")).toBe("Asia/Jakarta");
+    // Only a street and a postcode: the street is still not read.
+    expect(timezoneFromAddress("Jl. Bali 8, 40115")).toBe("Asia/Jakarta");
   });
 
   it("refuses a form without a way to order, a bad table count or key", () => {
