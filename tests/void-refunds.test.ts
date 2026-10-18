@@ -383,6 +383,16 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     const viewB = data(await call("GET", `orders/${b.id}`));
     expect(viewB.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: Number(bill.grand_total), kept: Number(bill.grand_total), status: "paid" })]);
     expect(viewB).toMatchObject({ keptTotal: Number(bill.grand_total), owedTotal: Number(bill.grand_total), paidTotal: 0 });
+    expect(viewB.payments[0].orderId).toBeNull();
+    // A receipt for one order of the bill lists only that order's own money, not the bill's (review of #236).
+    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk uji", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
+    try {
+      const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: b.id, printerId: printer.id, reprint: true } }));
+      expect(receipt.document).toMatchObject({ kind: "receipt", grandTotal: b.order.grandTotal, payments: [] });
+    } finally {
+      await db.deleteFrom("print_jobs").where("printer_id", "=", printer.id).execute();
+      await db.deleteFrom("printers").where("id", "=", printer.id).execute();
+    }
 
     const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
     const done = data(

@@ -1,5 +1,6 @@
 "use server";
 
+import { FORM_TOO_LARGE, smallFormTooLarge } from "@/server/http/form-size";
 import { redirect } from "next/navigation";
 import { PASSWORD_MAX_LENGTH } from "@/server/auth/password";
 import { createSession } from "@/server/auth/service";
@@ -15,6 +16,7 @@ export interface ResetState {
 
 /** Sets the new password, signs the person out everywhere else, and signs them in here. */
 export async function resetPasswordAction(token: string, _state: ResetState, formData: FormData): Promise<ResetState> {
+  if (await smallFormTooLarge()) return { error: FORM_TOO_LARGE };
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
   if (password.length > PASSWORD_MAX_LENGTH) return { error: "Password terlalu panjang." };

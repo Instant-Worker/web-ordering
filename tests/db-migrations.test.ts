@@ -11,6 +11,23 @@ import {
 
 const migrationsDir = path.join(process.cwd(), "db/migrations");
 
+/** The migration that owns close_business_day (0058, review of #235): every part of the day close is in it. */
+const DAY_CLOSE_OWNER = "0058_close_business_day_combined.sql";
+const DAY_CLOSE_PARTS = ["'is_test'", "daily_closing_edc_terminals", "r.shift_id"];
+
+/**
+ * Structural, not a frozen list: a sibling body that sorts before 0058 is allowed, a definer after it is
+ * not, and the owner must carry every part. A later change to the day close starts from 0058's body,
+ * keeps the parts and moves DAY_CLOSE_OWNER.
+ */
+function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
+  const definers = migrations.filter((m) => /CREATE (OR REPLACE )?FUNCTION close_business_day\(/i.test(m.sql));
+  const problems = definers.filter((m) => m.name > DAY_CLOSE_OWNER).map((m) => `${m.name} defines close_business_day after ${DAY_CLOSE_OWNER}`);
+  const owner = definers.find((m) => m.name === DAY_CLOSE_OWNER);
+  if (!owner) return [...problems, `${DAY_CLOSE_OWNER} does not define close_business_day`];
+  return [...problems, ...DAY_CLOSE_PARTS.filter((part) => !owner.sql.includes(part)).map((part) => `${DAY_CLOSE_OWNER} lacks ${part}`)];
+}
+
 function file(name: string, sql: string): MigrationFile {
   return { name, sql, checksum: checksumOf(sql) };
 }
@@ -43,19 +60,23 @@ describe("db/migrations", () => {
     ]);
   });
 
-  it("has one owner for close_business_day, so no merge order can drop part of the day close (0058, review of #235)", async () => {
-    const definers = (await readMigrations(migrationsDir)).filter((m) => /CREATE (OR REPLACE )?FUNCTION close_business_day\(/i.test(m.sql));
-    // A new migration that replaces the function starts from 0058's body and is added here. 0048 (#218)
-    // and 0050 (#208) must not replace it: 0058 already carries their changes, and applied after it
-    // they would drop the others.
-    expect(definers.map((m) => m.name)).toEqual([
-      "0004_counter_offline_kitchen_daily_close.sql",
-      "0021_crm_review_fixes.sql",
-      "0057_day_close_cash_refunds.sql",
-      "0058_close_business_day_combined.sql",
+  it("keeps 0058 as the last body of close_business_day, so the day close keeps all its parts (0058, review of #235)", async () => {
+    expect(dayCloseOwnerProblems(await readMigrations(migrationsDir))).toEqual([]);
+  });
+
+  it("lets a sibling body sort before 0058 but refuses one after it, or a last body missing a part", () => {
+    const body = (parts: string) => `CREATE OR REPLACE FUNCTION close_business_day(p_store uuid) ${parts}`;
+    const full = body("'is_test' daily_closing_edc_terminals r.shift_id");
+    const owner = file("0058_close_business_day_combined.sql", full);
+    // #208 landing with its own body, before 0058 in name order: main stays green.
+    expect(dayCloseOwnerProblems([file("0021_crm_review_fixes.sql", body("")), file("0050_edc_terminals.sql", body("")), owner])).toEqual([]);
+    expect(dayCloseOwnerProblems([owner, file("0070_close_again.sql", body("r.shift_id"))])).toEqual([
+      "0070_close_again.sql defines close_business_day after 0058_close_business_day_combined.sql",
     ]);
-    const last = definers[definers.length - 1].sql;
-    for (const part of ["'is_test'", "daily_closing_edc_terminals", "r.shift_id"]) expect(last).toContain(part);
+    expect(dayCloseOwnerProblems([file("0058_close_business_day_combined.sql", body("r.shift_id"))])).toEqual([
+      "0058_close_business_day_combined.sql lacks 'is_test'",
+      "0058_close_business_day_combined.sql lacks daily_closing_edc_terminals",
+    ]);
   });
 });
 

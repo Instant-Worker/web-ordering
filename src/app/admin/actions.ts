@@ -1,5 +1,6 @@
 "use server";
 
+import { FORM_TOO_LARGE, smallFormTooLarge } from "@/server/http/form-size";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/server/db/client";
@@ -20,6 +21,7 @@ export interface LoginState {
 }
 
 export async function login(_previous: LoginState, formData: FormData): Promise<LoginState> {
+  if (await smallFormTooLarge()) return { error: FORM_TOO_LARGE };
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
@@ -74,6 +76,7 @@ export interface SignupState {
 }
 
 export async function signup(_previous: SignupState, formData: FormData): Promise<SignupState> {
+  if (await smallFormTooLarge()) return { error: FORM_TOO_LARGE };
   const values = {
     businessName: String(formData.get("businessName") ?? "").trim().replace(/\s+/g, " "),
     fullName: String(formData.get("fullName") ?? "").trim().replace(/\s+/g, " "),

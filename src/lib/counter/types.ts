@@ -170,7 +170,7 @@ export interface OrderView {
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
   /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
-  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number }[];
+  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number; orderId?: string | null }[];
   /** What the payments keep, and what the order (or its bill) owes: a void gives back the difference. */
   keptTotal?: number;
   owedTotal?: number;

@@ -1,5 +1,6 @@
 "use server";
 
+import { FORM_TOO_LARGE, smallFormTooLarge } from "@/server/http/form-size";
 import { redirect } from "next/navigation";
 import type { AcceptState } from "@/components/admin/AcceptForms";
 import { PASSWORD_MAX_LENGTH } from "@/server/auth/password";
@@ -12,6 +13,7 @@ import { trackServer } from "@/server/telemetry/posthog";
 
 /** A new person sets their name and password; the account is made, signed in and sent to the merchant. */
 export async function acceptWithNewAccount(token: string, _state: AcceptState, formData: FormData): Promise<AcceptState> {
+  if (await smallFormTooLarge()) return { error: FORM_TOO_LARGE };
   const fullName = String(formData.get("fullName") ?? "");
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");

@@ -30,21 +30,23 @@ export function LeaveSaveNotice() {
             <CloudOff size={16} aria-hidden="true" />{" "}
             {leaveNoticeText(failure, path)}
           </p>
-          <button
-            type="button"
-            className="admin-button admin-button-quiet"
-            disabled={retrying === failure.id}
-            onClick={async () => {
-              setRetrying(failure.id);
-              try {
-                await failure.retry();
-              } finally {
-                setRetrying(null);
-              }
-            }}
-          >
-            {retrying === failure.id ? "Menyimpan…" : "Simpan lagi"}
-          </button>
+          {failure.retry && (
+            <button
+              type="button"
+              className="admin-button admin-button-quiet"
+              disabled={retrying === failure.id}
+              onClick={async () => {
+                setRetrying(failure.id);
+                try {
+                  await failure.retry?.();
+                } finally {
+                  setRetrying(null);
+                }
+              }}
+            >
+              {retrying === failure.id ? "Menyimpan…" : "Simpan lagi"}
+            </button>
+          )}
           {!onFormPage(failure, path) && (
             <Link className="admin-button admin-button-quiet" href={failure.href} onClick={() => dismissLeaveFailure(failure.id)}>
               Buka editor
