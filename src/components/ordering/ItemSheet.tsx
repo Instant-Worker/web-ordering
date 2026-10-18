@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import {
-  capQuantity,
+  dishRoom,
   formatIdr,
   resolveSelectedModifierOptions,
   validateModifierSelections,
@@ -33,7 +33,10 @@ export function ItemSheet({
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
 }) {
-  const { tenant, copy, addCartLine, showToast, orderingBlock, entry } = useOrder();
+  const { tenant, cart, copy, addCartLine, showToast, orderingBlock, entry } = useOrder();
+  // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
+  const limit = entry.maxQtyPerItem;
+  const room = dishRoom(cart.lines, item.id, limit);
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   const [selectionsByGroup, setSelectionsByGroup] = useState<Record<string, string[]>>({});
@@ -230,14 +233,27 @@ export function ItemSheet({
         </div>
 
         <footer className="item-sheet__footer">
+          {limit !== undefined && quantity >= room ? (
+            <p className="qty-limit-note" id="item-qty-limit">
+              {copy.qtyLimit(limit, item.name)}
+            </p>
+          ) : null}
           <QuantityControl
             quantity={quantity}
             allowRemove={false}
-            max={entry.maxQtyPerItem}
+            max={Math.max(1, room)}
+            limit={limit}
+            dishName={item.name}
             onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
-            onIncrease={() => setQuantity((current) => capQuantity(current + 1, entry.maxQtyPerItem))}
+            onIncrease={() => setQuantity((current) => Math.min(current + 1, room))}
           />
-          <button className="primary-button" type="button" onClick={addItem} disabled={!item.available || Boolean(orderingBlock)}>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={addItem}
+            disabled={!item.available || Boolean(orderingBlock) || quantity > room}
+            aria-describedby={limit !== undefined && quantity >= room ? "item-qty-limit" : undefined}
+          >
             {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr((unitPrice - promoSaving) * quantity))}
           </button>
         </footer>

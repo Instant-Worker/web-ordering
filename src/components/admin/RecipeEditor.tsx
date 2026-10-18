@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, X } from "lucide-react";
 import { costOf, foodCostShare, formatQuantity, formatQuantityNumber, formatShare, parseQuantity, type IngredientUnit } from "@/lib/costing/quantity";
+import { priceBasisText, type SellingPrice } from "@/lib/costing/badge";
 import { formatIdr } from "@/lib/ordering/cart";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
@@ -42,10 +43,11 @@ export interface RecipePriceSet {
   prices: Record<string, RecipePrice>;
   optionCosts: Record<string, number>;
   /**
-   * What the item sells for at this store (its own price, else the base price), so the share divides
-   * by the same store's price as the cost; null keeps the base price (no store, or not an item).
+   * What the item sells for at this store and on which channel (its own price, else the base price),
+   * so the share divides by the same store's price as the cost and can name it; null keeps the base
+   * price (no store, or not an item).
    */
-  sellingPrice: number | null;
+  sellingPrice: SellingPrice | null;
 }
 
 interface Row {
@@ -101,7 +103,8 @@ export function RecipeEditor({
   const [storeId, setStoreId] = useState(priceSets[0]?.storeId ?? "");
   const set = priceSets.find((p) => p.storeId === storeId) ?? priceSets[0];
   const showCost = set !== undefined;
-  const price = basePrice === null ? null : (set?.sellingPrice ?? basePrice);
+  const selling: SellingPrice | null = basePrice === null ? null : (set?.sellingPrice ?? { price: basePrice, channel: null });
+  const price = selling?.price ?? null;
   const byId = new Map(ingredients.map((i) => [i.id, i]));
   const update = (key: number, patch: Partial<Row>) => setRows((list) => list.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const add = () => setRows((list) => [...list, { key: next.current++, ingredientId: "", qty: "" }]);
@@ -150,7 +153,8 @@ export function RecipeEditor({
                 <p>
                   <span>{perOption ? "Biaya per pilihan" : "Modal per porsi"}</span>
                   <strong>{formatIdr(total)}</strong>
-                  {share !== null && <span>{formatShare(share)} dari harga</span>}
+                  {/* Names the price it is a share of, so the owner can check it against a price list (#256). */}
+                  {share !== null && selling !== null && <span>{formatShare(share)} dari {priceBasisText(selling)}</span>}
                 </p>
                 {price !== null && (
                   <p>
@@ -161,7 +165,7 @@ export function RecipeEditor({
                 )}
               </div>
               {share !== null && price !== null && (
-                <div className="studio-recipe-bar" role="img" aria-label={`Food cost ${formatShare(share)} dari harga ${formatIdr(price)}`}>
+                <div className="studio-recipe-bar" role="img" aria-label={`Food cost ${formatShare(share)} dari ${selling ? priceBasisText(selling) : `harga ${formatIdr(price)}`}`}>
                   <span style={{ width: `${Math.min(100, share / 100)}%` }} />
                 </div>
               )}
@@ -216,8 +220,8 @@ export function RecipeEditor({
                     <strong>{cost === null ? "—" : formatIdr(cost)}</strong>
                     {priceOf && (
                       <span className="studio-price-date" data-stale={stale ? "true" : undefined}>
-                        harga {priceDate(priceOf.pricedAt)}
-                        <span className="admin-visually-hidden">
+                        {/* No whitespace before the hidden part, or it reads "17 Okt , harga merchant" (#256). */}
+                        harga {priceDate(priceOf.pricedAt)}<span className="admin-visually-hidden">
                           {priceOf.source === "store" ? ", harga beli terakhir cabang ini" : ", harga merchant"}
                           {stale ? ", sudah lebih dari 30 hari" : ""}
                         </span>

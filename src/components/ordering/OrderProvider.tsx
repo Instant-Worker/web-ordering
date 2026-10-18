@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { capQuantity, exceedsMaxQty, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
+import { dishOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
 import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
@@ -119,6 +119,14 @@ export function OrderProvider({
   // already placed, never a second one. It is kept with the cart, so this holds across a reload too.
   const attemptRef = useRef<StoredCheckout | null>(null);
 
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimeoutRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string) => {
+    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    setToastMessage(message);
+    toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+
   // The cart survives a reload in this browser (#164). It is read after the first render, so the server
   // page and the first client render agree, and saved only once it was read.
   const cartKey = cartStorageKey(tenant.id, entry.storeId, entry.table?.id);
@@ -139,6 +147,10 @@ export function OrderProvider({
       if (restored) {
         setCart(restored.cart);
         attemptRef.current = restored.attempt;
+        // A cart saved before the store lowered its maximum comes back as it was, never trimmed, and
+        // says so when it loads rather than at checkout (#267).
+        const over = dishOverLimit(restored.cart.lines, entry.maxQtyPerItem);
+        if (over && entry.maxQtyPerItem !== undefined) showToast(getOrderingCopy(locale).qtyOver(entry.maxQtyPerItem, over.name));
       }
       setCartRestored(true);
     });
@@ -195,9 +207,7 @@ export function OrderProvider({
       // Keep the choice for this visit only.
     }
   }, [locale]);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [demoOrder, setDemoOrder] = useState<DemoOrder | null>(null);
-  const toastTimeoutRef = useRef<number | null>(null);
 
   const setServiceMode = useCallback((serviceMode: ServiceMode) => {
     if (cart.serviceMode !== serviceMode) track("order.service_mode_changed", { from: cart.serviceMode, to: serviceMode });
@@ -205,16 +215,17 @@ export function OrderProvider({
     setCart((current) => ({ ...current, serviceMode, lines: priced ? repriceCartLines(current.lines, priced) : current.lines }));
   }, [cart.serviceMode, menus]);
 
-  const showToast = useCallback((message: string) => {
-    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
-    setToastMessage(message);
-    toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
-  }, []);
   const maxQty = entry.maxQtyPerItem;
 
   const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
-    // The store's "Jumlah maksimal per dish" (#216): the line stops there and the guest is told why.
-    if (maxQty !== undefined && exceedsMaxQty(cart.lines, line, maxQty)) showToast(getOrderingCopy(locale).qtyLimit(maxQty));
+    // The store's "Jumlah maksimal per dish" (#216), counted over every line of the dish: an add past it
+    // is refused whole, never trimmed, and the guest is told why. An add that fills it exactly is a
+    // success; the disabled "+" and its note say the rest (#267).
+    const refused = refusedAddNotice(cart.lines, line, maxQty, getOrderingCopy(locale));
+    if (refused) {
+      showToast(refused);
+      return;
+    }
     track("order.cart_item_added", {
       dish_id: line.menuItemId,
       dish_name: line.menuItemName,
@@ -273,13 +284,7 @@ export function OrderProvider({
     const line = cart.lines.find((existing) => existing.id === lineId);
     if (line && quantity < 1) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
     else if (line && quantity !== line.quantity) track("order.cart_quantity_changed", { dish_id: line.menuItemId, from: line.quantity, to: quantity });
-    setCart((current) => ({
-      ...current,
-      lines:
-        quantity < 1
-          ? current.lines.filter((line) => line.id !== lineId)
-          : current.lines.map((line) => (line.id === lineId ? { ...line, quantity: capQuantity(quantity, maxQty) } : line)),
-    }));
+    setCart((current) => ({ ...current, lines: setLineQuantity(current.lines, lineId, quantity, maxQty) }));
   }, [cart.lines, maxQty]);
 
   const removeLine = useCallback((lineId: string) => {
