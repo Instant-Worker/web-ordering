@@ -115,6 +115,9 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: 0 })).rejects.toThrow("Harga beli harus lebih dari 0.");
     await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: -1 })).rejects.toThrow("Harga beli harus lebih dari 0.");
     await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: 1.5 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    // One validator for every purchase price (second review of #185): the pack size is held to it too.
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packQtyMilli: 0 })).rejects.toThrow("Isi jumlah per kemasan lebih dari 0.");
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packQtyMilli: 0.5 })).rejects.toThrow("Isi jumlah per kemasan lebih dari 0.");
     // Another merchant may use the same name.
     await createIngredient(db, other, beans);
     const list = await listIngredients(db, owner, tebet);
