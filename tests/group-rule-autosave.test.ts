@@ -139,6 +139,11 @@ describe("a group's rule in a form that saves itself", () => {
     await wait(80);
     expect(sent.slice(0, 2)).toEqual(["0-1", "0-1"]);
     expect(host.textContent).not.toContain("koneksi terputus");
+    // Saved now: the browser coming online again sends nothing more.
+    const after = sent.length;
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await wait(80);
+    expect(sent.length).toBe(after);
   });
 });
 
