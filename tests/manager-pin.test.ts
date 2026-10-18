@@ -200,9 +200,34 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       // With the PIN it goes through, and the void names the approval.
       const approval = data(await approve({ action: "void", orderId: order.id, itemIds: [order.items[0]] }, at(150)));
       data(await voidOne(order.id, order.items[0], at(180), approval.approvalId));
-      expect(await events(order.id)).toEqual([{ approval_id: approval.approvalId, after_kitchen: false, voided_by: member.rina }]);
+      // Past the window the kitchen has it, whether or not a ticket printed.
+      expect(await events(order.id)).toEqual([{ approval_id: approval.approvalId, after_kitchen: true, voided_by: member.rina }]);
       // A holder of `order.void` acts in their own name, as after a printed ticket.
       data(await call("POST", `orders/${order.id}/void`, { session: budi, body: { itemIds: [order.items[1]], reason: "Salah input" }, now: at(600) }));
+    });
+
+    it("measures the window on the server's clock, so an offline void dated before the order still needs a PIN (review of #305)", async () => {
+      const offlineVoid = (orderId: string, itemId: string, serverNow: Date) =>
+        call("POST", "sync/push", {
+          now: serverNow,
+          body: {
+            commands: [{
+              commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+              // A device clock set back: a minute before the order was placed.
+              deviceCreatedAt: at(-60).toISOString(),
+              payload: { orderId, itemIds: [itemId], reason: "Salah input" },
+            }],
+          },
+        });
+      const order = await newOrder(false);
+      const late = data(await offlineVoid(order.id, order.items[0], at(300)));
+      expect(late.results[0].status).toBe("rejected");
+      expect(late.results[0].error.message).toBe(OFFLINE_APPROVAL_MESSAGE.void);
+      expect(await events(order.id)).toEqual([]);
+      // Synced inside the window by the server's clock, it is still a slip fixed without a PIN.
+      const early = data(await offlineVoid(order.id, order.items[1], at(90)));
+      expect(early.results[0].status).toBe("applied");
+      expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
     });
 
     it("asks for a manager inside the 2 minutes once the item or its order moved on from the queue", async () => {

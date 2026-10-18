@@ -809,10 +809,10 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   // Taking off an item the kitchen does not have yet is still editing the order (owner decision, ADR-057).
   // Once it has it (a ticket, the order moving on, or two minutes, #301) it needs `order.void` or a
   // manager's approval; only a printed ticket also asks "was it made?" (resolveMadeAnswers).
-  const sent = asked.some((line) => kitchenHasItem(items.find((item) => item.id === line.itemId)!, order, ctx.at));
+  const sent = asked.some((line) => kitchenHasItem(items.find((item) => item.id === line.itemId)!, order, ctx.now));
   const lines = resolveMadeAnswers(items, asked, input.wasted);
 
-  const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
+  const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order, lines, { reason: input.reason, wasted: false, approvalId: null });
   await repriceOrder(ctx.db, order.id);
 
   const remaining = await ctx.db
@@ -971,9 +971,9 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
     ? normalizeVoidLines(items, { lines: open.map((item) => ({ itemId: item.id, qty: item.qty, wasted: answers.get(item.id) })) })
     : [];
   // As with a void: an order the kitchen does not have yet (#301) can be dropped like a cart.
-  const sent = open.some((item) => kitchenHasItem(item, order, ctx.at));
+  const sent = open.some((item) => kitchenHasItem(item, order, ctx.now));
   const lines = resolveMadeAnswers(items, asked, input.wasted);
-  const { lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
+  const { lineIds, eventIds } = await voidLines(ctx, order, lines, { reason: input.reason, wasted: false, approvalId: null });
   await ctx.db
     .updateTable("orders")
     .set({ cancelled_at: ctx.at, cancel_reason: input.reason, payment_status: order.table_session_id ? "on_bill" : "unpaid" })

@@ -238,7 +238,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     // Five dishes voided after the kitchen ticket.
     await order(a.tebet, s, date, rina, [{ dish: nasi, printedAfterMin: 1, voidAfterMin: 20 }, { dish: nasi, printedAfterMin: 1, voidAfterMin: 20 }, { dish: matcha, printedAfterMin: 1, voidAfterMin: 25 }], { minute: 60 });
     await order(a.tebet, s, date, rina, [{ dish: nasi, printedAfterMin: 2, voidAfterMin: 40 }, { dish: americano, printedAfterMin: 2, voidAfterMin: 40 }], { minute: 120, cancelled: true });
-    // Voided in the 2-minute correction window, before the kitchen had it: no PIN, and it still counts (#301).
+    // Voided in the 2-minute correction window, before the kitchen had it: no PIN, counted on its own (#301).
     await order(a.tebet, s, date, rina, [{ dish: kopi, printedAfterMin: 1 }, { dish: matcha, voidAfterMin: 0 }], { minute: 150 });
     // No kitchen ticket, but the bill was printed before the void.
     const billed = await order(a.tebet, s, date, rina, [{ dish: croissant }, { dish: kopi, voidAfterMin: 30 }], { minute: 180 });
@@ -270,8 +270,9 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
       cashDifference: -85_000,
     });
     const reasons = row.reasons as { signal: string; text: string }[];
+    // One slip fixed in the window is what the other cashiers do too: it adds nothing (#301).
     expect(reasons.map((r) => r.signal).sort()).toEqual(["cash_difference", "manual_discount", "void_after_print"]);
-    expect(reasons.find((r) => r.signal === "void_after_print")!.text).toMatch(/^8 item dibatalkan: 7 setelah sampai di dapur atau tercetak, 1 dalam masa koreksi 2 menit\. Nilainya Rp295\.000, /);
+    expect(reasons.find((r) => r.signal === "void_after_print")!.text).toMatch(/^7 item dibatalkan setelah sampai di dapur atau tercetak: Rp260\.000, /);
     expect(reasons.find((r) => r.signal === "cash_difference")!.text).toMatch(/^Selisih kas kurang Rp85\.000 saat tutup shift\. Biasanya \(median 28 hari\) Rp0 di cabang ini dan Rp0 untuk kasir ini\.$/);
   });
 
@@ -393,13 +394,11 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
 
   it("relaxes a signal the owner keeps calling normal at that store", async () => {
     const date = "2026-10-14";
-    const [kopi, americano, matcha, croissant] = a.dishes;
+    const [kopi, americano, matcha] = a.dishes;
     const borderline = async (name: string, hour: number) => {
       const s = await shift(a.tebet, a.deviceTebet, cashiers[name], date, hour);
       for (let o = 0; o < 11; o += 1) await order(a.tebet, s, date, cashiers[name], [{ dish: kopi, printedAfterMin: 1 }, { dish: matcha, printedAfterMin: 1 }], { minute: 20 + o * 30 });
-      // Four dishes: the store's usual shift now has its correction-window voids in it too (#301).
-      const voided = [kopi, americano, matcha, croissant].map((dish) => ({ dish, printedAfterMin: 1, voidAfterMin: 10 }));
-      await order(a.tebet, s, date, cashiers[name], voided, { minute: 300 });
+      await order(a.tebet, s, date, cashiers[name], [{ dish: kopi, printedAfterMin: 1, voidAfterMin: 10 }, { dish: americano, printedAfterMin: 1, voidAfterMin: 10 }], { minute: 300 });
       await scoreShifts(db, a.merchant, [s.id]);
       return s.id;
     };
@@ -507,6 +506,24 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(row.metrics).toMatchObject({ voidAfterPrintCount: 2, voidAfterPrintValue: 30_000, voidInWindowCount: 2, voidInWindowValue: 30_000 });
     const detail = (await shiftAnomalyDetail(db, { merchantId: b.merchant, storeIds: null }, s.id))!;
     expect(detail.voids.map((v) => [v.qty, v.inWindow])).toEqual([[2, true], [1, false], [1, false]]);
+  });
+
+  it("adds a little to the score only for a cashier whose window voids are far above the other cashiers' (#301)", async () => {
+    const date = "2026-10-20";
+    const [kopi, americano, matcha] = a.dishes;
+    const s = await shift(a.tebet, a.deviceTebet, cashiers.Sari, date, 7);
+    for (let o = 0; o < 10; o += 1) await order(a.tebet, s, date, cashiers.Sari, [{ dish: kopi, printedAfterMin: 1 }, { dish: matcha, printedAfterMin: 1 }], { minute: 20 + o * 30 });
+    // Six dishes taken off within a minute: the others fix one now and then.
+    const fixes = [kopi, americano, matcha, kopi, americano, matcha].map((dish) => ({ dish, voidAfterMin: 1 }));
+    await order(a.tebet, s, date, cashiers.Sari, [{ dish: kopi, printedAfterMin: 1 }, ...fixes], { minute: 340 });
+    await scoreShifts(db, a.merchant, [s.id]);
+    const row = await db.selectFrom("shift_anomalies").select(["score", "flagged", "reasons", "metrics"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
+    expect(row.metrics).toMatchObject({ voidInWindowCount: 6, voidAfterPrintCount: 0 });
+    const reasons = row.reasons as { signal: string; points: number; text: string }[];
+    expect(reasons).toEqual([expect.objectContaining({ signal: "void_in_window", points: 15 })]);
+    expect(reasons[0].text).toMatch(/^6 item dibatalkan dalam masa koreksi 2 menit, tanpa PIN: Rp176\.000, .* untuk kasir lain di cabang ini\.$/);
+    // Lighter than a void after the kitchen: on its own it does not flag the shift.
+    expect(row).toMatchObject({ score: 15, flagged: false });
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {

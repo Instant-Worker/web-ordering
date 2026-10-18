@@ -23,23 +23,24 @@ import { offlineColumns } from "./stock";
  * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
  * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
  * longer open to a void without PIN after the food was served. Items enter an order only when it is
- * placed, so the order's `placed_at` (the device clock for an offline sale) is when the item came in.
+ * placed, so the order's `placed_at` is when the item came in. The window is measured to the server's
+ * clock (`ctx.now`), never the device's: a device clock set back cannot reopen it (review of #305).
  * A void inside the window is still recorded and still counts in the cashier's shift score (ADR-053).
  */
 export const VOID_CORRECTION_WINDOW_MS = 2 * 60_000;
 const ITEM_MOVED_ON = new Set(["preparing", "ready", "served"]);
 const ORDER_MOVED_ON = new Set(["preparing", "ready", "completed"]);
 
-/** Whether voiding this item at `at` needs `order.void` or a manager's PIN. */
+/** Whether voiding this item at `now` (server time) needs `order.void` or a manager's PIN. */
 export function kitchenHasItem(
   item: { kitchen_printed_at: Date | null; kitchen_status: string | null },
   order: { status: string; placed_at: Date },
-  at: Date,
+  now: Date,
 ): boolean {
   if (item.kitchen_printed_at) return true;
   if (item.kitchen_status && ITEM_MOVED_ON.has(item.kitchen_status)) return true;
   if (ORDER_MOVED_ON.has(order.status)) return true;
-  return at.getTime() - order.placed_at.getTime() > VOID_CORRECTION_WINDOW_MS;
+  return now.getTime() - order.placed_at.getTime() > VOID_CORRECTION_WINDOW_MS;
 }
 
 export interface VoidLine {
@@ -66,6 +67,7 @@ interface ItemRow {
   unit_price: string | number;
   voided_at: Date | null;
   kitchen_printed_at: Date | null;
+  kitchen_status: string | null;
 }
 
 /** Rounds half away from zero, so a negative movement rounds like its positive twin. */
@@ -101,13 +103,14 @@ async function unitsVoidedBefore(ctx: CounterContext, sourceId: string): Promise
  */
 export async function voidLines(
   ctx: CounterContext,
-  orderId: string,
+  order: { id: string; status: string; placed_at: Date },
   lines: readonly VoidLine[],
   opts: VoidOptions,
 ): Promise<{ itemIds: string[]; lineIds: string[]; eventIds: string[] }> {
+  const orderId = order.id;
   const items = (await ctx.db
     .selectFrom("order_items")
-    .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at"])
+    .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at", "kitchen_status"])
     .where("order_id", "=", orderId)
     .execute()) as ItemRow[];
   const voided: string[] = [];
@@ -119,7 +122,9 @@ export async function voidLines(
     const rows = subtree(items, top.id);
     const before = await unitsVoidedBefore(ctx, top.id);
     const units = before + top.qty;
+    // Only a printed ticket asks "was it made?" (PM, #301); `after_kitchen` follows the same rule as the PIN.
     const sent = Boolean(top.kitchen_printed_at);
+    const afterKitchen = kitchenHasItem(top, order, ctx.now);
     const wasted = sent && (line.wasted ?? opts.wasted);
     const eventId = randomUUID();
 
@@ -175,7 +180,7 @@ export async function voidLines(
         reason: opts.reason,
         wasted,
         answer_defaulted: sent && (line.answerDefaulted ?? false),
-        after_kitchen: sent,
+        after_kitchen: afterKitchen,
         approval_id: opts.approvalId,
         voided_by: ctx.actor.membershipId,
         created_at: ctx.at,

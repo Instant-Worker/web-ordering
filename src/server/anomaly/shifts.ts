@@ -10,12 +10,14 @@ import {
   SIGNAL_RULES,
   SIGNALS,
   signalValue,
+  THRESHOLD_SIGNALS,
   type AnomalyLabel,
   type Baselines,
   type Reason,
   type ShiftMetrics,
   type Signal,
   type Thresholds,
+  type ThresholdSignal,
 } from "@/lib/anomaly/rules";
 import type { DB, Json } from "@/server/db/types";
 import { VOID_CORRECTION_WINDOW_MS } from "@/server/counter/voids";
@@ -290,7 +292,11 @@ function history(rows: Map<string, HistoryRow>, shift: ShiftRow) {
   const baselines = {} as Baselines;
   for (const signal of SIGNALS) {
     const values = (list: HistoryRow[]) => list.map((row) => signalValue(signal, row.metrics)).filter((v): v is number => v !== null);
-    baselines[signal] = { store: values(earlier), cashier: values(earlier.filter((row) => row.cashierId === shift.opened_by)) };
+    // Correction-window voids are judged against the other cashiers of the store only (#301).
+    baselines[signal] =
+      signal === "void_in_window"
+        ? { store: values(earlier.filter((row) => row.cashierId !== shift.opened_by)), cashier: [] }
+        : { store: values(earlier), cashier: values(earlier.filter((row) => row.cashierId === shift.opened_by)) };
   }
   const relaxed = relaxedSignals(labelled.map((row) => ({ label: row.label!, signals: signalsOf(row.reasons) })));
   return { baselines, relaxed };
@@ -654,7 +660,7 @@ export async function merchantThresholds(db: Kysely<DB>, merchantId: string): Pr
     .orderBy("id", "desc")
     .execute();
   const out = { ...DEFAULT_THRESHOLDS };
-  for (const row of rows) if (SIGNALS.includes(row.signal as Signal) && row.value !== null) out[row.signal as Signal] = Number(row.value);
+  for (const row of rows) if ((THRESHOLD_SIGNALS as readonly string[]).includes(row.signal) && row.value !== null) out[row.signal as Signal] = Number(row.value);
   return out;
 }
 
@@ -681,9 +687,10 @@ export async function thresholdPanel(db: Kysely<DB>, merchantId: string) {
       .limit(10)
       .execute(),
   ]);
+  // Only the thresholds the owner sets; `void_in_window` keeps its fixed rule (#301).
   return {
-    values,
-    changed: Object.fromEntries(SIGNALS.map((signal) => [signal, values[signal] !== DEFAULT_THRESHOLDS[signal]])) as Record<Signal, boolean>,
+    values: Object.fromEntries(THRESHOLD_SIGNALS.map((signal) => [signal, values[signal]])) as Record<ThresholdSignal, number>,
+    changed: Object.fromEntries(THRESHOLD_SIGNALS.map((signal) => [signal, values[signal] !== DEFAULT_THRESHOLDS[signal]])) as Record<ThresholdSignal, boolean>,
     history: history.map(
       (row): ThresholdChange => ({
         signal: row.signal as Signal,
@@ -728,7 +735,7 @@ export async function setThresholds(
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`anomaly-thresholds:${actor.merchantId}`}, 0))`.execute(trx);
     const current = await merchantThresholds(trx, actor.merchantId);
     const changed: Signal[] = [];
-    for (const signal of SIGNALS) {
+    for (const signal of THRESHOLD_SIGNALS) {
       if (!(signal in next)) continue;
       const value = next[signal] ?? null;
       if ((value ?? DEFAULT_THRESHOLDS[signal]) === current[signal]) continue;

@@ -7,8 +7,15 @@ import { formatIdr } from "@/lib/ordering/cart";
  * list can be a group order changed at the table.
  */
 
-export const SIGNALS = ["void_after_print", "manual_discount", "cash_difference"] as const;
+export const SIGNALS = ["void_after_print", "manual_discount", "cash_difference", "void_in_window"] as const;
 export type Signal = (typeof SIGNALS)[number];
+/**
+ * The signals whose warning threshold the owner sets in Studio (`shift_anomaly_threshold_changes`).
+ * `void_in_window` keeps its fixed rule: it only adds to the score when a cashier's correction-window
+ * voids are far above the other cashiers' at the store (#301, PM decision).
+ */
+export const THRESHOLD_SIGNALS = ["void_after_print", "manual_discount", "cash_difference"] as const satisfies readonly Signal[];
+export type ThresholdSignal = (typeof THRESHOLD_SIGNALS)[number];
 
 /** What one closed shift did, in integer rupiah. */
 export interface ShiftMetrics {
@@ -23,8 +30,8 @@ export interface ShiftMetrics {
   voidAfterPrintCount: number;
   voidAfterPrintValue: number;
   /**
-   * Portions voided in the 2-minute correction window, with no PIN (#301). They count with the voids
-   * above. Absent on rows scored before RULES_VERSION 4, which left them out.
+   * Portions voided in the 2-minute correction window, with no PIN (#301): their own, lighter signal
+   * (`void_in_window`). Absent on rows scored before RULES_VERSION 4, which left them out.
    */
   voidInWindowCount?: number;
   voidInWindowValue?: number;
@@ -51,6 +58,9 @@ export const SIGNAL_RULES: Record<Signal, { unit: "count" | "rupiah"; threshold:
   void_after_print: { unit: "count", threshold: 2, min: 1, max: 50, minIqr: 300, large: 150_000 },
   manual_discount: { unit: "rupiah", threshold: 50_000, min: 1_000, max: 5_000_000, minIqr: 300, large: 150_000 },
   cash_difference: { unit: "rupiah", threshold: 20_000, min: 1_000, max: 5_000_000, minIqr: 10_000, large: 50_000 },
+  // Fixing a slip is normal: nothing below three dishes, never judged without other cashiers'
+  // history (no `large`), and only far above their usual (#301).
+  void_in_window: { unit: "count", threshold: 3, min: 1, max: 50, minIqr: 300, large: Number.POSITIVE_INFINITY },
 };
 
 /** The warning threshold per signal a merchant uses: its own value, or the default. */
@@ -59,6 +69,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   void_after_print: SIGNAL_RULES.void_after_print.threshold,
   manual_discount: SIGNAL_RULES.manual_discount.threshold,
   cash_difference: SIGNAL_RULES.cash_difference.threshold,
+  void_in_window: SIGNAL_RULES.void_in_window.threshold,
 };
 
 /** "≥ 2 item per shift", "≥ Rp20.000". */
@@ -72,15 +83,15 @@ export const MIN_CASHIER_SHIFTS = 5;
 /** Tukey's fence: above Q3 + 1.5 × IQR. A signal the owner keeps calling normal uses 3. */
 export const FENCE_K = 1.5;
 export const RELAXED_FENCE_K = 3;
-export const POINTS = { store: 30, cashier: 20, far: 10, noHistory: 30 } as const;
+export const POINTS = { store: 30, cashier: 20, far: 10, noHistory: 30, inWindow: 15 } as const;
 export const FLAG_AT = 30;
 /**
  * 2: voids count portions, not lines, and a void of at least `large` rupiah is judged even under the
  * item threshold (#191).
  * 3: a manual discount a manager approved with a PIN counts at `APPROVED_DISCOUNT_WEIGHT_PERCENT` (#158),
  * so shifts scored before it are scored again.
- * 4: a void in the 2-minute correction window counts too (#301), and one more than 2 minutes after the
- * order counts as after the kitchen even without a ticket.
+ * 4: a void more than 2 minutes after the order counts as after the kitchen even without a ticket, and
+ * voids in the 2-minute correction window are their own lighter signal, `void_in_window` (#301).
  */
 export const RULES_VERSION = 4;
 /** A manual discount a manager approved counts for this share of its rupiah. */
@@ -92,21 +103,18 @@ export function weightedDiscount(m: ShiftMetrics): number {
   return m.manualDiscountValue - approved + Math.floor((approved * APPROVED_DISCOUNT_WEIGHT_PERCENT) / 100);
 }
 
-/** Every voided portion and its rupiah: after the kitchen or a print, and in the correction window (#301). */
-export function voidTotals(m: ShiftMetrics): { count: number; value: number } {
-  return { count: m.voidAfterPrintCount + (m.voidInWindowCount ?? 0), value: m.voidAfterPrintValue + (m.voidInWindowValue ?? 0) };
-}
-
 /** The number a signal is judged on: a rate in basis points, or rupiah for the cash difference. */
 export function signalValue(signal: Signal, m: ShiftMetrics): number | null {
-  if (signal === "void_after_print") return m.rungUp > 0 ? Math.round((voidTotals(m).value * 10_000) / m.rungUp) : 0;
+  if (signal === "void_after_print") return m.rungUp > 0 ? Math.round((m.voidAfterPrintValue * 10_000) / m.rungUp) : 0;
+  if (signal === "void_in_window") return m.rungUp > 0 ? Math.round(((m.voidInWindowValue ?? 0) * 10_000) / m.rungUp) : 0;
   if (signal === "manual_discount") return m.subtotal > 0 ? Math.round((weightedDiscount(m) * 10_000) / m.subtotal) : 0;
   return m.cashDifference === null ? null : Math.abs(m.cashDifference);
 }
 
 /** The rupiah amount a signal is about. */
 function signalAmount(signal: Signal, m: ShiftMetrics): number {
-  if (signal === "void_after_print") return voidTotals(m).value;
+  if (signal === "void_after_print") return m.voidAfterPrintValue;
+  if (signal === "void_in_window") return m.voidInWindowValue ?? 0;
   if (signal === "manual_discount") return weightedDiscount(m);
   return Math.abs(m.cashDifference ?? 0);
 }
@@ -165,12 +173,11 @@ function describe(signal: Signal, m: ShiftMetrics, value: number, store: Quartil
   let text: string;
   let short: string;
   if (signal === "void_after_print") {
-    const all = voidTotals(m);
-    const early = m.voidInWindowCount ?? 0;
-    text = early
-      ? `${all.count} item dibatalkan: ${m.voidAfterPrintCount} setelah sampai di dapur atau tercetak, ${early} dalam masa koreksi 2 menit. Nilainya ${formatIdr(all.value)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`
-      : `${all.count} item dibatalkan setelah sampai di dapur atau tercetak: ${formatIdr(all.value)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`;
+    text = `${m.voidAfterPrintCount} item dibatalkan setelah sampai di dapur atau tercetak: ${formatIdr(m.voidAfterPrintValue)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`;
     short = `item batal ${formatBasisPoints(value)}`;
+  } else if (signal === "void_in_window") {
+    text = `${m.voidInWindowCount ?? 0} item dibatalkan dalam masa koreksi 2 menit, tanpa PIN: ${formatIdr(m.voidInWindowValue ?? 0)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`;
+    short = `koreksi 2 menit ${formatBasisPoints(value)}`;
   } else if (signal === "manual_discount") {
     const approved = m.manualDiscountApprovedValue ?? 0;
     text = `Diskon manual ${m.manualDiscountCount} kali: ${formatIdr(m.manualDiscountValue)}${
@@ -183,7 +190,7 @@ function describe(signal: Signal, m: ShiftMetrics, value: number, store: Quartil
     short = `selisih kas ${diff < 0 ? "kurang" : "lebih"} ${formatIdr(Math.abs(diff))}`;
   }
   const usual = [
-    store && store.n >= MIN_STORE_SHIFTS ? `${shown(signal, store.median)} di cabang ini` : null,
+    store && store.n >= MIN_STORE_SHIFTS ? `${shown(signal, store.median)} ${signal === "void_in_window" ? "untuk kasir lain di cabang ini" : "di cabang ini"}` : null,
     cashier && cashier.n >= MIN_CASHIER_SHIFTS ? `${shown(signal, cashier.median)} untuk kasir ini` : null,
   ].filter(Boolean);
   if (usual.length) {
@@ -209,7 +216,11 @@ export function scoreShift(
     const value = signalValue(signal, metrics);
     const amount = signalAmount(signal, metrics);
     const rule = SIGNAL_RULES[signal];
-    const count = signal === "void_after_print" ? voidTotals(metrics).count : signal === "manual_discount" ? metrics.manualDiscountCount : null;
+    const count =
+      signal === "void_after_print" ? metrics.voidAfterPrintCount
+      : signal === "void_in_window" ? (metrics.voidInWindowCount ?? 0)
+      : signal === "manual_discount" ? metrics.manualDiscountCount
+      : null;
     if (value === null) continue;
     // Under the threshold nothing is said, except that a void worth `large` or more is always judged:
     // one line of eight dishes is one large void, not a normal day (#191).
@@ -221,6 +232,17 @@ export function scoreShift(
     const storeUsable = store !== null && store.n >= MIN_STORE_SHIFTS;
     const cashierUsable = cashier !== null && cashier.n >= MIN_CASHIER_SHIFTS;
     let points = 0;
+    if (signal === "void_in_window") {
+      // Its baseline is the other cashiers' shifts at the store (see `history`). It adds a little,
+      // and only far above their usual: an honest slip never moves the score (#301).
+      if (storeUsable && value > fence(store, 2 * k, rule.minIqr)) points = POINTS.inWindow;
+      if (points === 0) continue;
+      reasons.push({
+        signal, points, value, amount, count, storeMedian: store!.median, cashierMedian: null,
+        ...describe(signal, metrics, value, store, null, false),
+      });
+      continue;
+    }
     if (storeUsable && value > fence(store, k, rule.minIqr)) {
       points += POINTS.store;
       if (value > fence(store, 2 * k, rule.minIqr)) points += POINTS.far;

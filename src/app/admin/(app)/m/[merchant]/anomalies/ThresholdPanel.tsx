@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { DEFAULT_THRESHOLDS, formatThreshold, SIGNAL_RULES, SIGNALS, type Signal } from "@/lib/anomaly/rules";
+import { DEFAULT_THRESHOLDS, formatThreshold, SIGNAL_RULES, THRESHOLD_SIGNALS, type Signal, type ThresholdSignal } from "@/lib/anomaly/rules";
 import type { thresholdPanel } from "@/server/anomaly/shifts";
 import { resetThresholdsAction, saveThresholdsAction } from "./actions";
 
@@ -8,9 +8,10 @@ export const SIGNAL_NAME: Record<Signal, string> = {
   void_after_print: "Item dibatalkan",
   manual_discount: "Diskon manual",
   cash_difference: "Selisih kas",
+  void_in_window: "Item dibatalkan dalam 2 menit",
 };
 
-const HINT: Record<Signal, string> = {
+const HINT: Record<ThresholdSignal, string> = {
   void_after_print: "Jumlah item per shift, 1 sampai 50.",
   manual_discount: "Rupiah per shift.",
   cash_difference: "Rupiah, kurang atau lebih.",
@@ -20,12 +21,12 @@ const day = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", t
 
 /** "Ambang peringatan": what starts a warning, who changed it and back to the defaults (ADR-053). */
 export function ThresholdPanel({ slug, panel, canEdit }: { slug: string; panel: Awaited<ReturnType<typeof thresholdPanel>>; canEdit: boolean }) {
-  const anyChanged = SIGNALS.some((s) => panel.changed[s]);
+  const anyChanged = THRESHOLD_SIGNALS.some((s) => panel.changed[s]);
   return (
     <section className="crm-card crm-section crm-rise" style={{ "--i": 12 } as CSSProperties} aria-labelledby="thresholds">
       <h2 id="thresholds">Ambang peringatan</h2>
       <ul className="anomaly-thresholds">
-        {SIGNALS.map((signal) => (
+        {THRESHOLD_SIGNALS.map((signal) => (
           <li key={signal}>
             <span>{SIGNAL_NAME[signal]}</span>
             <strong>
@@ -39,7 +40,7 @@ export function ThresholdPanel({ slug, panel, canEdit }: { slug: string; panel: 
           <summary>Ubah ambang</summary>
           <ActionForm action={saveThresholdsAction.bind(null, slug)} className="anomaly-threshold-form" aria-label="Ubah ambang peringatan">
             <div className="reports-fields">
-              {SIGNALS.map((signal) => (
+              {THRESHOLD_SIGNALS.map((signal) => (
                 <ActionField
                   key={signal}
                   name={signal}
