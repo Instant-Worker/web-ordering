@@ -23,7 +23,7 @@ export interface OrderRow {
   source: string;
   status: string;
   paymentStatus: string;
-  /** Methods of the paid payments, e.g. "QRIS" or "Bayar di kasir, QRIS"; null when nothing is paid. */
+  /** Methods of the paid payments, e.g. "QRIS" or "Tunai, QRIS"; null when nothing is paid. */
   paymentMethods: string | null;
   tableCode: string | null;
   customerName: string | null;
