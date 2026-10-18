@@ -156,7 +156,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     // Reached only when every store sold today and last week, each within the band.
     if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
   }
-  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length ? page(`sales?${range}`) : null, linkPriority: 2 };
+  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length || fresh.length ? page(`sales?${range}`) : null, linkPriority: 2 };
 
   // 3. Cancellations and voids.
   const cancelParts: string[] = [];
