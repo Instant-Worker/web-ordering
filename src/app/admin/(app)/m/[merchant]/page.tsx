@@ -9,6 +9,7 @@ import { storeReach } from "@/server/stores/reach";
 import { getOnboardingChecklist } from "@/server/onboarding/checklist";
 import { PerformanceCard } from "./_home/PerformanceCard";
 import { SetupCard } from "./_home/SetupCard";
+import { showSetupCardAction } from "./_home/setup-actions";
 import { orderBaseUrl } from "./order-base-url";
 import { TodayCard } from "./_home/TodayCard";
 import "./crm/crm.css";
@@ -57,7 +58,22 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
       </header>
       {fallback && <PaymentFallbackBanner slug={slug} />}
       {checklist && !checklist.finished && (
-        <SetupCard slug={slug} access={access} checklist={checklist} guestUrl={baseUrl ? `${baseUrl.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}` : null} />
+        <SetupCard
+          slug={slug}
+          access={access}
+          checklist={checklist}
+          businessWide={reach === null}
+          guestUrl={baseUrl ? `${baseUrl.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}` : null}
+        />
+      )}
+      {/* Hidden with steps left: the card holds the only way to a test order, so it can come back (#332). */}
+      {checklist && checklist.hidden && checklist.doneCount < checklist.steps.length && reach === null && (
+        <form className="setup-card-restore" action={showSetupCardAction.bind(null, slug)}>
+          <span className="admin-muted">Kartu &ldquo;Siap terima pesanan&rdquo; disembunyikan.</span>
+          <button type="submit" className="setup-go-quiet">
+            Tampilkan lagi
+          </button>
+        </form>
       )}
       <TodayCard slug={slug} today={performance.today} />
       <PerformanceCard slug={slug} performance={performance} />

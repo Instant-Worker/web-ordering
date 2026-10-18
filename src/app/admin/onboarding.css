@@ -583,6 +583,16 @@ a.onb-back:hover {
   opacity: 0.6;
 }
 
+/* "Tampilkan lagi" after the owner hid the card with steps left (#332). */
+.setup-card-restore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
 .setup-card-foot {
   display: flex;
   flex-wrap: wrap;

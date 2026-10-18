@@ -9,7 +9,7 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const { getOnboardingChecklist, switchToPayPerOrder } = await import("@/server/onboarding/checklist");
-const { parseBusinessProfile, saveBusinessProfile, hideSetupCard } = await import("@/server/onboarding/profile");
+const { parseBusinessProfile, saveBusinessProfile, hideSetupCard, hideSetupCardAs, showSetupCardAgain } = await import("@/server/onboarding/profile");
 const { createMerchantAccount } = await import("@/server/onboarding/service");
 const { saveMidtransAccount } = await import("@/server/payments/gateway");
 
@@ -72,7 +72,7 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
     expect((await timings(merchantId)).map((c) => c.payment_timing)).toEqual(["pay_at_counter", "pay_at_counter"]);
   });
 
-  it("with the gateway on, switches every counter channel once and leaves the other merchant alone", async () => {
+  it("does not count a sandbox account as connected, and refuses the switch on it (#332)", async () => {
     await saveMidtransAccount(db, { merchantId, membershipId, permissions: new Set(["payment.config", "integration.manage"]) }, {
       enabled: true,
       environment: "sandbox",
@@ -80,7 +80,23 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
       serverKey: "SB-Mid-server-TESTONLYabcdWXYZ",
       merchantCode: "",
     });
-    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ gatewayOn: true, counterChannels: 2 });
+    // A sandbox gateway takes no money: guests sent to it would think they paid.
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ gatewaySandbox: true, counterChannels: 0 });
+    expect((await done(merchantId)).payment).toBe(false);
+    await expect(switchToPayPerOrder(db, { merchantId, membershipId })).rejects.toThrow(/uji coba/);
+    expect((await timings(merchantId)).map((c) => c.payment_timing)).toEqual(["pay_at_counter", "pay_at_counter"]);
+  });
+
+  it("with a production gateway on, switches every counter channel once and leaves the other merchant alone", async () => {
+    // Fake production-shaped keys; the test never calls Midtrans.
+    await saveMidtransAccount(db, { merchantId, membershipId, permissions: new Set(["payment.config", "integration.manage"]) }, {
+      enabled: true,
+      environment: "production",
+      clientKey: "Mid-client-TESTONLY12345678",
+      serverKey: "Mid-server-TESTONLYabcdWXYZ",
+      merchantCode: "",
+    });
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ gatewayOn: true, gatewaySandbox: false, counterChannels: 2 });
     expect((await done(merchantId)).payment).toBe(true);
 
     expect(await switchToPayPerOrder(db, { merchantId, membershipId })).toBe(2);
@@ -106,5 +122,28 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
     expect(await getOnboardingChecklist(db, otherId)).toMatchObject({ hidden: true, finished: true });
     await hideSetupCard(db, merchantId);
     expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: true, finished: true });
+  });
+
+  it("lets only a business-wide account hide the card, and shows it again (#332)", async () => {
+    const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).execute();
+    const user = await db.insertInto("users").values({ email: "manajer@warung.test", full_name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.insertInto("roles").values({ merchant_id: merchantId, name: "Manajer toko uji" }).returning("id").executeTakeFirstOrThrow();
+    const manager = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: merchantId, role_id: role.id, status: "active" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("membership_stores").values({ merchant_id: merchantId, membership_id: manager.id, store_id: store.id }).execute();
+    const limited = { merchantId, membershipId: manager.id };
+    const owner = { merchantId, membershipId };
+
+    // Shown again by the owner, the card is back; a store manager cannot hide it for the whole business.
+    expect(await showSetupCardAgain(db, owner)).toBe(true);
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: false });
+    expect(await hideSetupCardAs(db, limited)).toBe(false);
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: false });
+    expect(await hideSetupCardAs(db, owner)).toBe(true);
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: true });
+    // Nor can the store manager undo the owner's choice.
+    expect(await showSetupCardAgain(db, limited)).toBe(false);
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: true });
+    expect(await showSetupCardAgain(db, owner)).toBe(true);
+    expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ hidden: false });
   });
 });
