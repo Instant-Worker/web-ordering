@@ -94,6 +94,8 @@ jobs:
           # (commit count, number); the lower one is the base and merges first, the other waits. A PR
           # whose commits are all inside the other one never waits on it. The rank is a total order, so
           # no two PRs can wait on each other (#202 and #210 share 14 commits, and each has its own).
+          # The rank can make a base wait for a smaller PR branched from it earlier; that is a wait, never
+          # a leak. Do not turn it into a containment test: that is what deadlocked #202 and #210.
           carried_by() {
             local mine="${dir}/$1" other n
             # Opened after the list was read: fail closed, the next event re-reads it.
