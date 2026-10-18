@@ -214,7 +214,7 @@ export function OrderProvider({
 
   const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
     // The store's "Jumlah maksimal per dish" (#216): the line stops there and the guest is told why.
-    if (exceedsMaxQty(cart.lines, line, maxQty)) showToast(getOrderingCopy(locale).qtyLimit(maxQty!));
+    if (maxQty !== undefined && exceedsMaxQty(cart.lines, line, maxQty)) showToast(getOrderingCopy(locale).qtyLimit(maxQty));
     track("order.cart_item_added", {
       dish_id: line.menuItemId,
       dish_name: line.menuItemName,
