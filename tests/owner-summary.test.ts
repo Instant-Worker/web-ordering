@@ -18,7 +18,7 @@ import {
   saveSetting,
   SummaryError,
 } from "@/server/owner-summary/settings";
-import { salesReport } from "@/server/reports/sales";
+import { NOT_AT_TILL, NOT_COUNTED, REACHED_TILL, salesReport } from "@/server/reports/sales";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -163,6 +163,9 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const facts = await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL);
     expect(facts).toMatchObject({ cancelledOrders: 2, voidedItems: 2, voidedValue: 32_000 + 56_000 });
     expect(buildSummary(facts).body).toContain("Batal: 2 pesanan dibatalkan, 2 item dibatalkan (Rp88 rb).");
+    // The rule comes from the reports' own list, less cancelled: one place to add a new status.
+    expect(NOT_AT_TILL).toEqual(NOT_COUNTED.filter((s) => s !== "cancelled"));
+    expect(REACHED_TILL.compile(db).sql).toBe("o.status NOT IN ('pending_payment', 'expired')");
     await sql`DELETE FROM orders WHERE id IN (${gone}, ${waiting})`.execute(db);
   });
 
