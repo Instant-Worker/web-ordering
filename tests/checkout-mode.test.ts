@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
+import { PaymentFallbackBanner, PayPerOrderFallbackNote } from "@/components/admin/PaymentFallbackBanner";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { demoPrefix } from "@/lib/ordering/demo-payment";
 
@@ -39,5 +39,15 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
     expect(html).toContain(">Sambungkan QRIS<");
     expect(html).toContain('role="note"');
+  });
+});
+
+describe("The line under 'Bayar tiap pesan' while no gateway is on (ADR-034)", () => {
+  it("says guests pay at the counter until QRIS is connected and links to the same place as the banner", () => {
+    const html = renderToStaticMarkup(createElement(PayPerOrderFallbackNote, { slug: "kedai-qa-satu", id: "bayar-tiap-pesan-takeaway" }));
+    expect(html).toContain("QRIS belum tersambung. Sampai tersambung, tamu membayar di kasir.");
+    expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
+    expect(html).toContain(">Sambungkan QRIS<");
+    expect(html).toContain('id="bayar-tiap-pesan-takeaway"');
   });
 });

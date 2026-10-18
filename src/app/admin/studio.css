@@ -6306,6 +6306,7 @@ fieldset.studio-dish-tags {
 .studio-quick-actions p {
   margin: 0;
   font-size: 0.85rem;
+}
 
 /* The Midtrans account is folded until connected; long keys and the notification URL wrap on a phone (#154). */
 .studio-gateway-details > summary {
@@ -6339,4 +6340,17 @@ fieldset.studio-dish-tags {
 
 .admin .studio-fallback .admin-button {
   color: #fff;
+}
+
+/* The line under "Bayar tiap pesan" while no gateway is on (ADR-034). */
+.studio-choice-item {
+  display: grid;
+  gap: 4px;
+}
+
+.studio-choice-note {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--studio-muted);
+  font-size: 0.84rem;
 }

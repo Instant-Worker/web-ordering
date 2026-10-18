@@ -1,3 +1,4 @@
+import { effectiveTiming } from "@/lib/stores/channel-rules";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
@@ -512,12 +513,12 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
       { channel: "dine_in", isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0, callWaiter: true, requestBill: false, formTemplateId: null, preorder: null },
       { channel: "takeaway", isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25000, callWaiter: false, requestBill: false, formTemplateId: null, preorder: preorderOff },
     ]);
-    // Without a working payment gateway a channel cannot be switched to paid per order (#162).
+    // Without a working payment gateway a channel can still be switched to paid per order (PM, 18 Okt 2026):
+    // it is stored as chosen, with no confirm step, and guests pay at the counter until a gateway is on (ADR-034).
     const perOrder = { channel: "takeaway" as const, isEnabled: true, paymentTiming: "pay_per_order" as const, dineInMode: null, minOrderAmount: 0, callWaiter: false, requestBill: false, formTemplateId: null };
-    await expect(config.saveStoreChannel(db, owner, mainStore, perOrder)).rejects.toThrow(/Bayar tiap pesan butuh pembayaran online/);
-    expect((await config.getStoreChannels(db, mainStore))[1].paymentTiming).toBe("pay_at_counter");
-    // One already paid per order (set before this rule) can still be saved, to change anything else.
-    await db.updateTable("store_channels").set({ payment_timing: "pay_per_order" }).where("store_id", "=", mainStore).where("channel", "=", "takeaway").execute();
+    await config.saveStoreChannel(db, owner, mainStore, perOrder);
+    expect((await config.getStoreChannels(db, mainStore))[1].paymentTiming).toBe("pay_per_order");
+    expect(effectiveTiming("pay_per_order", false)).toBe("pay_at_counter");
     await config.saveStoreChannel(db, owner, mainStore, { ...perOrder, minOrderAmount: 10000 });
     expect((await config.getStoreChannels(db, mainStore))[1]).toMatchObject({ paymentTiming: "pay_per_order", minOrderAmount: 10000 });
     // Pre-order is saved with the takeaway channel, and kept when a save leaves it out.
