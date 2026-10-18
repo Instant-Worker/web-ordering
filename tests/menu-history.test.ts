@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -9,7 +9,8 @@ import { overallSave } from "@/components/admin/AutoSave";
 
 vi.mock("server-only", () => ({}));
 
-const { MenuError, addGroupWithOptions, createCategory, createDish, getDishDetail, updateDish, updateGroup } = await import("@/server/menu/service");
+const { MenuError, addDishesToCategory, addGroupWithOptions, addOption, audit, createCategory, createDish, getDishDetail, removeOption, updateDish, updateGroup } = await import("@/server/menu/service");
+const { copyGroupsToDish } = await import("@/server/menu/quick-add");
 const { dishHistory, undoLastDishChange, undoableDishChange } = await import("@/server/menu/history");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -139,5 +140,88 @@ describe.skipIf(!testDatabaseUrl)("undo in the item editor against PostgreSQL", 
       "Grup Pedas ditambah",
       "Item dibuat",
     ]);
+  });
+
+  /** Resolves once some statement in this database is waiting on a row lock. */
+  async function untilSomeoneWaits() {
+    for (let i = 0; i < 200; i++) {
+      const { rows } = await db.executeQuery<{ n: string }>(
+        sql`select count(*)::text as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`.compile(db),
+      );
+      if (Number(rows[0].n) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("nothing waited on a lock");
+  }
+
+  it("refuses an undo once the item was put in another category from the Categories screen", async () => {
+    const food = await createCategory(db, actor, "Makanan H2");
+    const promo = await createCategory(db, actor, "Promo H2");
+    const dish = await createDish(db, actor, item("Nasi H2", 20000), [food]);
+    await updateDish(db, actor, dish, item("Nasi H2", 9000), [food], may);
+    const last = (await undoableDishChange(db, actor.merchantId, dish))!;
+    await addDishesToCategory(db, actor, promo, [dish]);
+    expect(await undoableDishChange(db, actor.merchantId, dish)).toBeNull();
+    await expect(undoLastDishChange(db, actor, dish, last.id, may)).rejects.toThrow("sudah berubah lagi");
+    expect([...(await getDishDetail(db, actor.merchantId, dish))!.categoryIds].sort()).toEqual([food, promo].sort());
+  });
+
+  it("refuses an undo when a save commits while the undo waits for the item", async () => {
+    const dish = await createDish(db, actor, item("Kopi H3", 15000), []);
+    await updateDish(db, actor, dish, item("Kopi H3", 18000), [], may);
+    const last = (await undoableDishChange(db, actor.merchantId, dish))!;
+    const other = new Client({ connectionString: testDatabaseUrl });
+    await other.connect();
+    try {
+      // Another save holds the item: the undo passes its first check, then waits for the row.
+      await other.query("BEGIN");
+      await other.query("SELECT id FROM dishes WHERE id = $1 FOR UPDATE", [dish]);
+      const undo = undoLastDishChange(db, actor, dish, last.id, may);
+      const settled = undo.then(
+        () => "saved",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      await untilSomeoneWaits();
+      await other.query("UPDATE dishes SET name = 'Kopi H3 Hitam' WHERE id = $1", [dish]);
+      await other.query(
+        `INSERT INTO settings_audit_log (merchant_id, table_name, record_id, old_value, new_value)
+         VALUES ($1, 'dishes', $2, $3, $4)`,
+        [
+          actor.merchantId,
+          dish,
+          JSON.stringify({ name: "Kopi H3", kind: "item", base_price: 18000, is_active: true, categoryIds: [] }),
+          JSON.stringify({ name: "Kopi H3 Hitam", kind: "item", basePrice: 18000, isActive: true, categoryIds: [] }),
+        ],
+      );
+      await other.query("COMMIT");
+      expect(await settled).toContain("sudah berubah lagi");
+    } finally {
+      await other.end();
+    }
+    expect((await getDishDetail(db, actor.merchantId, dish))!).toMatchObject({ name: "Kopi H3 Hitam", basePrice: 18000 });
+  });
+
+  it("keeps offering the undo after a stock toggle, and stops after a hide", async () => {
+    const dish = await createDish(db, actor, item("Teh H5", 8000), []);
+    await updateDish(db, actor, dish, item("Teh H5", 9000), [], may);
+    const last = (await undoableDishChange(db, actor.merchantId, dish))!;
+    await audit(db, actor, "dishes", dish, { trackStock: false }, { trackStock: true });
+    expect(await undoableDishChange(db, actor.merchantId, dish)).toMatchObject({ id: last.id });
+    await audit(db, actor, "dishes", dish, { is_active: true }, { is_active: false, source: "quick_add_undo" });
+    expect(await undoableDishChange(db, actor.merchantId, dish)).toBeNull();
+  });
+
+  it("lists a removed choice, and a shared-group edit made from the other item", async () => {
+    const nasi = await createDish(db, actor, item("Nasi H4", 25000), []);
+    const topping = await addGroupWithOptions(db, actor, nasi, { name: "Topping H4", minSelect: 0, maxSelect: 2, options: [{ name: "Telur H4", priceDelta: 0 }] });
+    const keju = await addOption(db, actor, topping, { newModifier: { name: "Keju H4", basePrice: 0 } }, { priceDelta: 3000, isDefault: false, maxQty: 1 });
+    await removeOption(db, actor, keju);
+    expect((await dishHistory(db, actor.merchantId, nasi)).map((entry) => entry.summary).slice(0, 2)).toEqual(["Pilihan dikeluarkan", "Pilihan ditambah"]);
+
+    const mie = await createDish(db, actor, item("Mie H4", 22000), []);
+    await copyGroupsToDish(db, actor, mie, [topping], { canChangePrice: true });
+    const copy = (await getDishDetail(db, actor.merchantId, mie))!.groups[0].id;
+    await updateGroup(db, actor, copy, { name: "Tambahan H4", minSelect: 0, maxSelect: 2 });
+    expect((await dishHistory(db, actor.merchantId, nasi))[0].summary).toBe("Grup Tambahan H4 diubah");
   });
 });

@@ -101,7 +101,7 @@ export function describeHistoryRow(row: HistoryRow): string {
   }
   if (row.tableName === "customization_options") {
     if (!before) return "Pilihan ditambah";
-    if (!after || "removedWith" in after) return "Pilihan dikeluarkan";
+    if (!after) return "Pilihan dikeluarkan";
     return "Pilihan diubah";
   }
   return "Diubah";
