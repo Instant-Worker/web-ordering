@@ -364,7 +364,19 @@ function Summary({
   // Spending needs a number verified by code, whatever the store's sign-in setting (ADR-064): the balance
   // shows, the buttons that spend do not.
   const canSpend = view.canSpend;
+  const unverifiedSession = Boolean(view.session && !view.session.verified);
   const n = (value: number) => value.toLocaleString("id-ID");
+  const verifyBlock = (note: string) => (
+    <div className="loyalty-sheet__verify">
+      <p className="loyalty-sheet__note">{note}</p>
+      {view.verificationAvailable && unverifiedSession ? (
+        <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
+          {busy === "verify" ? <ServingSpinner /> : null}
+          {copy.loyalty.sendCode}
+        </button>
+      ) : null}
+    </div>
+  );
   return (
     <div className="loyalty-summary">
       <div className="loyalty-summary__who">
@@ -375,7 +387,13 @@ function Summary({
         </button>
       </div>
       {!member ? (
-        <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
+        // A session signed in without a code, after the store started asking for one, sees no balance;
+        // it can still ask for a code to its own number instead of signing out (#324 review).
+        unverifiedSession && view.verificationAvailable ? (
+          verifyBlock(view.requiresVerification ? copy.loyalty.verifyToView : copy.loyalty.noMember)
+        ) : (
+          <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
+        )
       ) : (
         <>
           <div className="loyalty-card">
@@ -396,17 +414,7 @@ function Summary({
           </div>
           {member.nextTier ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
           {member.nextExpiry ? <p className="loyalty-sheet__note">{copy.loyalty.expiring(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}</p> : null}
-          {!canSpend ? (
-            <div className="loyalty-sheet__verify">
-              <p className="loyalty-sheet__note">{view.verificationAvailable ? copy.loyalty.verifyToSpend : copy.loyalty.spendUnavailable}</p>
-              {view.verificationAvailable ? (
-                <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
-                  {busy === "verify" ? <ServingSpinner /> : null}
-                  {copy.loyalty.sendCode}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+          {!canSpend ? verifyBlock(view.verificationAvailable ? copy.loyalty.verifyToSpend : copy.loyalty.spendUnavailable) : null}
 
           <h3 className="loyalty-summary__heading">{copy.loyalty.vouchers}</h3>
           {member.vouchers.length ? (

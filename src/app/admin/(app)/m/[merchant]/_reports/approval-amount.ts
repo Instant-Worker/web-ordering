@@ -21,3 +21,13 @@ export function approvalAmount(entry: Pick<ApprovalEntry, "action" | "amount" | 
   }
   return parts.join("; ") || "-";
 }
+
+/**
+ * A refund row in the order's totals, worded as the approval log words it (review of #306): a refund
+ * still waiting in Studio is not money back yet, so it is not subtracted with a minus.
+ */
+export function refundRow(refund: { status: string; amount: number; methodName: string }): { label: string; amount: string } {
+  return refund.status === "pending"
+    ? { label: `Menunggu dikembalikan · ${refund.methodName}`, amount: formatIdr(refund.amount) }
+    : { label: `Uang dikembalikan · ${refund.methodName}`, amount: `−${formatIdr(refund.amount)}` };
+}

@@ -682,6 +682,16 @@ export interface DailyClosingDishes {
   qty: number;
 }
 
+export interface DailyClosingEdcTerminals {
+  amount: Int8;
+  bank: string | null;
+  closing_id: string;
+  edc_terminal_id: string | null;
+  payment_count: number;
+  refund_amount: Int8;
+  terminal_name: string | null;
+}
+
 export interface DailyClosingPayments {
   amount: Int8;
   closing_id: string;
@@ -1491,11 +1501,13 @@ export interface PaymentMethods {
 export interface Payments {
   amount: Int8;
   amount_tendered: Int8 | null;
+  card_last4: string | null;
   change_amount: Generated<Int8 | null>;
   checkout_url: string | null;
   created_at: Generated<Timestamp>;
   device_created_at: Timestamp | null;
   device_id: string | null;
+  edc_terminal_id: string | null;
   expires_at: Timestamp | null;
   fee_amount: Generated<Int8>;
   id: Generated<string>;
@@ -1887,6 +1899,18 @@ export interface StoreDishPrices {
   store_id: string;
 }
 
+export interface StoreEdcTerminals {
+  bank: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface StoreHours {
   channel: string | null;
   close_time: string;
@@ -2161,6 +2185,7 @@ export interface DB {
   daily_closing_cashiers: DailyClosingCashiers;
   daily_closing_channels: DailyClosingChannels;
   daily_closing_dishes: DailyClosingDishes;
+  daily_closing_edc_terminals: DailyClosingEdcTerminals;
   daily_closing_payments: DailyClosingPayments;
   daily_closings: DailyClosings;
   device_sync_rejects: DeviceSyncRejects;
@@ -2244,6 +2269,7 @@ export interface DB {
   store_closures: StoreClosures;
   store_copies: StoreCopies;
   store_dish_prices: StoreDishPrices;
+  store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;
   store_order_modes: StoreOrderModes;
   store_payment_methods: StorePaymentMethods;

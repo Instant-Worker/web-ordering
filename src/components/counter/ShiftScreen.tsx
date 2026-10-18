@@ -3,13 +3,14 @@
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
+import { edcTerminalLabel } from "@/lib/printing/layout";
 import { useCounter } from "./CounterProvider";
 import { DayCloseButton } from "./DayClose";
 import { OpenShiftScreen } from "./Gates";
 import { parseRupiah, rupiah, timeOf } from "./format";
 
 /*
- * The cashier's shift: cash expected in the drawer, sales per payment method, cash in and out during
+ * The cashier's shift: cash expected in the drawer, sales per payment method and per EDC machine, cash in and out during
  * the shift, and closing it with the counted cash. Each form keeps its command id until the server
  * answers, so a retry after a lost answer is the same command.
  */
@@ -17,9 +18,12 @@ import { parseRupiah, rupiah, timeOf } from "./format";
 export function ShiftScreen() {
   const { snapshot } = useCounter();
   const shift = snapshot?.shift ?? null;
+  // The cash typed in the close form, shared with the table so the cash difference shows as it is typed.
+  const [countedText, setCountedText] = useState("");
   if (!shift) return <OpenShiftScreen />;
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
   const canManage = snapshot?.cashier.permissions.includes("shift.manage") ?? false;
+  const counted = shift.countedCash ?? (countedText ? parseRupiah(countedText) : null);
 
   return (
     <div className="c-page c-page-split">
@@ -38,10 +42,12 @@ export function ShiftScreen() {
             <dt>Kas masuk</dt>
             <dd>{rupiah(shift.cashIn)}</dd>
           </div>
-          <div>
-            <dt>Kas keluar</dt>
-            <dd>−{rupiah(shift.cashOut)}</dd>
-          </div>
+          {shift.cashOut ? (
+            <div>
+              <dt>Kas keluar</dt>
+              <dd>−{rupiah(shift.cashOut)}</dd>
+            </div>
+          ) : null}
           {shift.cashRefunds ? (
             <div>
               <dt>Uang dikembalikan (tunai)</dt>
@@ -53,7 +59,6 @@ export function ShiftScreen() {
             <dd>{rupiah(shift.expectedCash)}</dd>
           </div>
         </dl>
-        <h3>Penjualan</h3>
         <dl className="c-totals c-totals-plain">
           <div>
             <dt>Pesanan</dt>
@@ -63,21 +68,20 @@ export function ShiftScreen() {
             <dt>Total penjualan</dt>
             <dd>{rupiah(shift.salesTotal)}</dd>
           </div>
-          {shift.payments.map((p) => (
-            <div key={p.method}>
-              <dt>
-                {p.name} ({p.count})
-              </dt>
-              <dd>{rupiah(p.amount)}</dd>
-            </div>
-          ))}
         </dl>
+        {shift.otherShiftPayments?.count ? (
+          <p className="c-muted c-method-note">
+            Pembayaran dari pesanan shift lain: {shift.otherShiftPayments.count} ({rupiah(shift.otherShiftPayments.amount)}). Uangnya masuk shift ini;
+            pesanan dan penjualannya dihitung di shift asalnya.
+          </p>
+        ) : null}
+        <MethodTable shift={shift} counted={counted} />
         <DayCloseButton />
       </section>
       {canManage ? (
         <div className="c-stack">
           <CashMovement />
-          <CloseShift shift={shift} />
+          <CloseShift shift={shift} text={countedText} setText={setCountedText} />
         </div>
       ) : (
         <p className="c-muted">Hanya supervisor yang bisa mencatat kas dan menutup shift.</p>
@@ -138,10 +142,101 @@ function CashMovement() {
   );
 }
 
-function CloseShift({ shift }: { shift: ShiftSummary }) {
+/*
+ * Sales per way of paying (board f1-tutup-shift): Tunai with the drawer count and its difference, QRIS, and
+ * Kartu split per EDC machine so each machine's settlement slip can be matched. Only cash has a difference.
+ */
+function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number | null }) {
+  const sum = (rows: ShiftSummary["payments"]) => rows.reduce((a, p) => ({ count: a.count + p.count, amount: a.amount + p.amount }), { count: 0, amount: 0 });
+  const typeOf = (p: ShiftSummary["payments"][number]) => p.type ?? (p.method === "cash_at_counter" ? "cash" : p.method.startsWith("edc") ? "card_present" : "other");
+  const cash = sum(shift.payments.filter((p) => typeOf(p) === "cash"));
+  const card = sum(shift.payments.filter((p) => typeOf(p) === "card_present"));
+  const qris = sum(shift.payments.filter((p) => typeOf(p) === "qris"));
+  const others = shift.payments.filter((p) => !["cash", "card_present", "qris"].includes(typeOf(p)));
+  const all = sum(shift.payments);
+  const difference = counted === null ? null : (shift.cashDifference ?? counted - shift.expectedCash);
+  const signed = (n: number) => (n === 0 ? rupiah(0) : n > 0 ? `+${rupiah(n)}` : `−${rupiah(-n)}`);
+
+  return (
+    <div className="c-method-wrap">
+      <table className="c-method-table">
+        <caption>Per cara bayar</caption>
+        <thead>
+          <tr>
+            <th scope="col">Cara bayar</th>
+            <th scope="col">Transaksi</th>
+            <th scope="col">Total</th>
+            <th scope="col">Selisih</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Tunai</th>
+            <td>{cash.count}</td>
+            <td>{rupiah(cash.amount)}</td>
+            <td className={difference === null ? "c-muted" : difference === 0 ? "c-ok" : "c-bad"}>{difference === null ? "—" : signed(difference)}</td>
+          </tr>
+          {counted !== null ? (
+            <tr className="c-method-sub">
+              <th scope="row">Dihitung di laci</th>
+              <td />
+              <td>{rupiah(counted)}</td>
+              <td />
+            </tr>
+          ) : null}
+          {/* Counter takes no QRIS yet (#194): the row shows once there is a figure, not as a standing Rp0. */}
+          {qris.count > 0 ? (
+            <tr>
+              <th scope="row">
+                QRIS <span className="c-muted">dari Midtrans</span>
+              </th>
+              <td>{qris.count}</td>
+              <td>{rupiah(qris.amount)}</td>
+              <td className="c-muted">—</td>
+            </tr>
+          ) : null}
+          <tr>
+            <th scope="row">
+              Kartu <span className="c-muted">cocokkan struk EDC</span>
+            </th>
+            <td>{card.count}</td>
+            <td>{rupiah(card.amount)}</td>
+            <td className="c-muted">—</td>
+          </tr>
+          {(shift.edcTerminals ?? []).map((t) => (
+            <tr key={t.terminalId ?? "none"} className="c-method-sub">
+              <th scope="row">{edcTerminalLabel(t)}</th>
+              <td>{t.count}</td>
+              <td>{rupiah(t.amount)}</td>
+              <td />
+            </tr>
+          ))}
+          {others.map((p) => (
+            <tr key={p.method}>
+              <th scope="row">{p.name}</th>
+              <td>{p.count}</td>
+              <td>{rupiah(p.amount)}</td>
+              <td className="c-muted">—</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Semua</th>
+            <td>{all.count}</td>
+            <td>{rupiah(all.amount)}</td>
+            <td />
+          </tr>
+        </tfoot>
+      </table>
+      <p className="c-muted c-method-note">Total Kartu per mesin dicocokkan dengan struk settlement EDC. Selisih hanya dihitung untuk tunai.</p>
+    </div>
+  );
+}
+
+function CloseShift({ shift, text, setText }: { shift: ShiftSummary; text: string; setText: (v: string) => void }) {
   const { client, attempt, notify, refresh, syncPrints, snapshot } = useCounter();
   const salesOnPaper = snapshot?.config?.printing?.shiftSalesInfo !== false;
-  const [text, setText] = useState("");
   const [note, setNote] = useState("");
   const [print, setPrint] = useState(true);
   const [confirming, setConfirming] = useState(false);

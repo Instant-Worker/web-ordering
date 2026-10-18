@@ -7,6 +7,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { saveMidtransAccount, type GatewayActor } from "@/server/payments/gateway";
+import { EdcTerminalError, saveEdcTerminal } from "@/server/payments/edc-terminals";
 import { markRefunded } from "@/server/payments/refunds";
 import {
   FEE_FIXED_MAX,
@@ -39,7 +40,7 @@ async function run(action: StudioAction, slug: string, change: (actor: GatewayAc
     const actor: GatewayActor = { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions };
     await change(actor);
   } catch (error) {
-    if (error instanceof PaymentConfigError || error instanceof PaymentOrderError) {
+    if (error instanceof PaymentConfigError || error instanceof PaymentOrderError || error instanceof EdcTerminalError) {
       trackStaffActionRejected(action, context, "rule");
       return { error: error.message };
     }
@@ -145,4 +146,20 @@ export async function markRefundedAction(slug: string, _prev: ActionState, formD
   return run("payment_refund_marked", slug, (actor) =>
     markRefunded(getDb(), actor, { refundId: field(formData, "refundId"), storeId: field(formData, "storeId"), providerRef: field(formData, "providerRef") }),
   );
+}
+
+/** Adds or changes one of a store's EDC machines (ADR-055). Leaving the id blank adds a new one. */
+export async function saveEdcTerminalAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_edc_terminal_saved", slug, (actor) => {
+    const storeId = field(formData, "storeId");
+    const id = field(formData, "terminalId");
+    if (!isUuid(storeId) || (id && !isUuid(id))) throw new EdcTerminalError("Mesin EDC tidak ditemukan.");
+    return saveEdcTerminal(getDb(), actor, storeId, {
+      ...(id ? { id } : {}),
+      bank: field(formData, "bank"),
+      name: field(formData, "name"),
+      // A new machine is always active; an existing one keeps the switch it shows.
+      isActive: !id || formData.get("isActive") === "on",
+    }).then(() => undefined);
+  });
 }

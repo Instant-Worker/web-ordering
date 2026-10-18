@@ -8,6 +8,7 @@ import { filterQuery, parseOrderFilter } from "@/server/reports/filters";
 import { getStudioOrder } from "@/server/reports/orders";
 import { todayFor } from "@/server/reports/scope";
 import { requireReportAccess } from "../../_reports/access";
+import { refundRow } from "../../_reports/approval-amount";
 import { ApprovalLog } from "../../_reports/ApprovalLog";
 import { formatIdr } from "../../crm/_ui/format";
 import "../../crm/crm.css";
@@ -173,11 +174,10 @@ export default async function OrderDetailPage({
             {order.refunds.map((refund) => (
               <Fragment key={refund.id}>
                 <dt>
-                  Uang dikembalikan · {refund.methodName}
-                  {refund.status === "pending" && " (menunggu)"}
+                  {refundRow(refund).label}
                   {refund.reason.trim() && <span className="reports-discount-note">Alasan: {refund.reason.trim()}</span>}
                 </dt>
-                <dd>−{formatIdr(refund.amount)}</dd>
+                <dd>{refundRow(refund).amount}</dd>
               </Fragment>
             ))}
           </dl>
