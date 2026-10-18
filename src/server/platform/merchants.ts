@@ -484,6 +484,20 @@ export async function renameMerchant(db: Kysely<DB>, adminId: string, merchantId
       .executeTakeFirst();
     if (!before) throw new PlatformError("Merchant tidak ditemukan.");
     if (before.name === name) return;
+    // A main brand with no name of its own shows the merchant's, so the new name must not be another
+    // brand's (#146, review of #287). Same lock as the brand writers and the triggers of 0061/0064.
+    if (name.trim().toLowerCase() !== before.name.trim().toLowerCase()) {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`brand_names:${merchantId}`}, 0))`.execute(trx);
+      const taken = await trx
+        .selectFrom("brands as b")
+        .leftJoin("merchant_brand as mb", "mb.merchant_id", "b.merchant_id")
+        .select("b.id")
+        .where("b.merchant_id", "=", merchantId)
+        .where("mb.brand_name", "is", null)
+        .where(sql<boolean>`lower(btrim(b.brand_name)) = lower(btrim(${name}))`)
+        .executeTakeFirst();
+      if (taken) throw new PlatformError(`Nama "${name}" sudah dipakai brand lain di merchant ini, dan brand utamanya memakai nama merchant.`);
+    }
     await trx.updateTable("merchants").set({ name, updated_at: now }).where("id", "=", merchantId).execute();
     await platformAudit(trx, adminId, { action: "merchant_updated", merchantId, detail: { from: before.name, to: name } }, now);
   });

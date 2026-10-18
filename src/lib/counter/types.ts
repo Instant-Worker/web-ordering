@@ -122,7 +122,12 @@ export interface Snapshot {
   store: { id: string; code: string; name: string; timezone: string; merchant: { id: string; name: string; slug: string } };
   device: { id: string; code: string; name: string };
   channels: Channel[];
-  menu: { categories: { id: string; name: string; dishIds: string[] }[]; dishes: SnapshotDish[] };
+  menu: {
+    categories: { id: string; name: string; dishIds: string[] }[];
+    dishes: SnapshotDish[];
+    /** How many of one dish an order may hold, across its lines ("Jumlah maksimal per dish" in Studio). Missing from snapshots saved before #272. */
+    maxQtyPerItem?: number;
+  };
   pricing: Partial<Record<Channel, { rules: ChargeRuleInput[]; rounding: TotalRounding }>>;
   paymentMethods: PaymentMethod[];
   printers: CounterPrinter[];

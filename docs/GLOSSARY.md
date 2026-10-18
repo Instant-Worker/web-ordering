@@ -47,6 +47,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | ingredient | bahan | Something a recipe uses, with one unit (g, ml, pcs) and a purchase price per pack; its stock per store changes only through ingredient movements. | `ingredients`, `ingredient_stock`, `ingredient_movements` | raw material, inventory item |
 | recipe | resep | The ingredients and quantities one dish uses; a customization option uses the recipe of its child dish. | `recipe_lines` | BOM |
 | food cost | food cost | What a dish costs in ingredients: by its recipe at today's prices, or what a paid order actually took (ADR-051). | | COGS |
+| operating cost | biaya operasional | What a store spends besides ingredients (rent, salaries, utilities, marketing, other), monthly or once; a monthly cost is prorated per day in a period (ADR-052). | `operating_costs` | expense, overhead |
+| head-office cost | biaya pusat | An operating cost of the merchant with no store; counted only in the all-stores column of profit and loss. | `operating_costs.store_id IS NULL` | |
+| profit and loss | laba rugi | Per store and period: net sales, food cost, gross profit, operating costs and operating profit (ADR-052). | | P&L statement, income statement |
 | flattening | perataan | Converting multi-level customizations to the one level a POS such as ESB accepts. Happens only when pushing to that POS. | | |
 
 ## Orders and payments
