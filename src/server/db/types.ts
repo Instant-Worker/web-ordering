@@ -1335,6 +1335,59 @@ export interface OrderStatusHistory {
   to_status: string;
 }
 
+export interface OwnerSummaries {
+  body: string;
+  built_at: Generated<Timestamp>;
+  business_date: Timestamp;
+  header: string;
+  id: Generated<string>;
+  lines: Json;
+  merchant_id: string;
+}
+
+export interface OwnerSummaryMessages {
+  attempts: Generated<number>;
+  body: string;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  id: Generated<string>;
+  idempotency_key: string;
+  kind: string;
+  merchant_id: string;
+  provider_log: Json | null;
+  provider_message_id: string | null;
+  recipient_id: string;
+  send_after: Generated<Timestamp>;
+  sent_at: Timestamp | null;
+  sent_mode: string | null;
+  status: Generated<string>;
+  summary_id: string | null;
+  to_phone: string;
+  variables: Json;
+}
+
+export interface OwnerSummaryRecipients {
+  added_by: string | null;
+  answered_at: Timestamp | null;
+  consent_expires_at: Timestamp | null;
+  consent_token_hash: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  name: string;
+  phone: string;
+  removed_at: Timestamp | null;
+  status: Generated<string>;
+}
+
+export interface OwnerSummarySettings {
+  enabled: Generated<boolean>;
+  merchant_id: string;
+  send_time: string | null;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+}
+
 export interface PairingRules {
   id: Generated<string>;
   merchant_id: string;
@@ -2033,6 +2086,10 @@ export interface DB {
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;
   orders: Orders;
+  owner_summaries: OwnerSummaries;
+  owner_summary_messages: OwnerSummaryMessages;
+  owner_summary_recipients: OwnerSummaryRecipients;
+  owner_summary_settings: OwnerSummarySettings;
   pairing_rules: PairingRules;
   password_reset_links: PasswordResetLinks;
   payment_methods: PaymentMethods;

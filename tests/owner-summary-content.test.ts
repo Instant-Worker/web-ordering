@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildSummary,
+  consentBody,
+  dayLabel,
+  MAX_BODY,
+  percentChange,
+  renderBody,
+  shortIdr,
+  summaryVariables,
+  SUMMARY_TEMPLATE_TEXT,
+  type SummaryFacts,
+} from "@/lib/owner-summary/content";
+
+/** A Thursday at three Nostro stores: Tebet steady, RSPI Bintaro down 22%, Kemang closed. */
+function nostroDay(overrides: Partial<SummaryFacts> = {}): SummaryFacts {
+  return {
+    merchantName: "Nostro Cafe",
+    merchantSlug: "nostro",
+    businessDate: "2026-10-15",
+    studioBaseUrl: "https://servana.example.id",
+    totals: { orders: 412, net: 18_420_000, lastWeekOrders: 380, lastWeekNet: 17_050_000 },
+    stores: [
+      { storeId: "t", name: "Nostro Tebet", closed: false, orders: 260, net: 11_800_000, lastWeekNet: 11_000_000 },
+      { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 152, net: 6_620_000, lastWeekNet: 8_490_000 },
+      { storeId: "k", name: "Nostro Kemang", closed: true, orders: 0, net: 0, lastWeekNet: 0 },
+    ],
+    cancelledOrders: 2,
+    voidedItems: 5,
+    voidedValue: 137_000,
+    flaggedShifts: [{ storeName: "Nostro Tebet", openedAt: "15.00" }],
+    foodCost: { foodCost: 3_100_000, costedSales: 10_000_000, itemSales: 13_900_000, uncostedItems: 41 },
+    soldOut: [{ dish: "Almond Croissant", store: "Nostro Tebet" }],
+    lowIngredients: [{ ingredient: "Susu UHT", store: "RSPI Bintaro" }],
+    ...overrides,
+  };
+}
+
+describe("daily summary content", () => {
+  it("writes the six lines of a Nostro day from its figures", () => {
+    const summary = buildSummary(nostroDay());
+    expect(summary.header).toBe("Nostro Cafe · Kamis 15 Okt");
+    expect(summary.lines).toHaveLength(6);
+    expect(summary.lines[0]).toBe(
+      "Penjualan bersih Rp18,4 jt dari 412 pesanan, naik 8% dari Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
+    );
+    expect(summary.lines[1]).toMatch(/^RSPI Bintaro turun 22%; Nostro Kemang tutup hari ini\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/sales\?/);
+    // Voided items sit on orders that went through, so the link opens the day's orders, not only cancelled ones.
+    expect(summary.lines[2]).toMatch(/^Batal: 2 pesanan dibatalkan, 5 item dibatalkan \(Rp137 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15$/);
+    expect(summary.lines[3]).toMatch(/^1 shift perlu dilihat: Nostro Tebet 15\.00\. Lihat .*\/anomalies\?from=2026-10-15&to=2026-10-15$/);
+    // 3.1 jt of 10 jt costed; recipes cover 10 of 13.9 jt: the uncosted part is named, not counted as 0.
+    expect(summary.lines[4]).toMatch(/^Food cost 31% dari penjualan berresep \(resep mencakup 72% penjualan\); habis: Almond Croissant \(Nostro Tebet\); 1 bahan menipis\. Lihat .*\/stock$/);
+    expect(summary.lines[5]).toBe("Saran: buka shift Nostro Tebet 15.00 di Studio dan tanyakan ke kasirnya sebelum menilai.");
+  });
+
+  it("is the template filled with its parameters, so preview, outbox and WhatsApp agree", () => {
+    const summary = buildSummary(nostroDay());
+    const values = Object.values(summaryVariables(summary));
+    expect(values).toHaveLength(7);
+    expect(SUMMARY_TEMPLATE_TEXT.replace(/\{\{(\d)\}\}/g, (_, n) => values[Number(n) - 1])).toBe(summary.body);
+    expect(renderBody(summary.header, summary.lines)).toBe(summary.body);
+    // A WhatsApp parameter cannot hold a line break.
+    for (const value of values) expect(value).not.toMatch(/[\n\t]| {4}/);
+    expect(summary.body.split("\n").filter((line) => /^\d\. /.test(line))).toHaveLength(6);
+  });
+
+  it("never carries text that is not in the facts, such as a cashier's name", () => {
+    const facts = nostroDay();
+    const body = buildSummary(facts).body;
+    expect(body).not.toMatch(/kasir [A-Z]/);
+    // Every figure in the body comes from the facts or the date.
+    const numbers = body.replace(/https?:\/\/\S+/g, "").match(/\d+(,\d+)?/g) ?? [];
+    const allowed = new Set(["18,4", "412", "8", "22", "2", "5", "137", "1", "15.00", "15", "00", "31", "72", "3", "4", "6"]);
+    for (const n of numbers) expect(allowed.has(n), n).toBe(true);
+  });
+
+  it("puts store names on one line", () => {
+    const facts = nostroDay({ stores: [{ storeId: "t", name: "Nostro\nTebet   Raya", closed: true, orders: 0, net: 0, lastWeekNet: 0 }] });
+    const summary = buildSummary({ ...facts, flaggedShifts: [], soldOut: [], lowIngredients: [] });
+    expect(summary.lines[1]).toBe("Toko ditandai tutup hari ini.");
+    expect(summary.body).not.toMatch(/Nostro\n/);
+  });
+
+  it("covers a single store and a quiet day", () => {
+    const summary = buildSummary(
+      nostroDay({
+        totals: { orders: 40, net: 1_760_000, lastWeekOrders: 40, lastWeekNet: 1_760_000 },
+        stores: [{ storeId: "t", name: "Nostro Tebet", closed: false, orders: 40, net: 1_760_000, lastWeekNet: 1_760_000 }],
+        cancelledOrders: 0,
+        voidedItems: 0,
+        voidedValue: 0,
+        flaggedShifts: [],
+        foodCost: { foodCost: 0, costedSales: 0, itemSales: 0, uncostedItems: 0 },
+        soldOut: [],
+        lowIngredients: [],
+      }),
+    );
+    expect(summary.lines).toEqual([
+      "Penjualan bersih Rp1,8 jt dari 40 pesanan, sama dengan Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
+      "Rata-rata per pesanan Rp44 rb.",
+      "Tidak ada pesanan atau item yang dibatalkan.",
+      "Tidak ada shift kasir yang perlu dilihat.",
+      "Stok: tidak ada menu habis atau bahan menipis.",
+      "Saran: tidak ada yang perlu ditindak hari ini.",
+    ]);
+  });
+
+  it("flags a store that is open without a sale, and says so when nothing sold at all", () => {
+    const summary = buildSummary(
+      nostroDay({
+        totals: { orders: 0, net: 0, lastWeekOrders: 30, lastWeekNet: 1_200_000 },
+        stores: [{ storeId: "t", name: "Nostro Tebet", closed: false, orders: 0, net: 0, lastWeekNet: 1_200_000 }],
+        flaggedShifts: [],
+        soldOut: [],
+        lowIngredients: [],
+        foodCost: { foodCost: 0, costedSales: 0, itemSales: 0, uncostedItems: 0 },
+      }),
+    );
+    expect(summary.lines[0]).toMatch(/^Belum ada penjualan tercatat, Kamis lalu Rp1,2 jt\./);
+    expect(summary.lines[1]).toMatch(/^Toko buka tapi tanpa penjualan, perlu dicek \(kasir atau internet\)\. Lihat /);
+  });
+
+  it("names a missing recipe instead of a 0% food cost", () => {
+    const summary = buildSummary(nostroDay({ foodCost: { foodCost: 0, costedSales: 0, itemSales: 5_000_000, uncostedItems: 120 }, soldOut: [], lowIngredients: [] }));
+    expect(summary.lines[4]).toBe("Food cost belum dihitung: 120 item terjual belum punya resep.");
+    expect(summary.body).not.toMatch(/Food cost 0%/);
+  });
+
+  it("never claims a comparison for stores that sold nothing on the same day last week", () => {
+    const empty = { flaggedShifts: [], soldOut: [], lowIngredients: [], cancelledOrders: 0, voidedItems: 0, voidedValue: 0 };
+    // Two stores, both new: Rp3 jt today, Rp0 last Thursday.
+    const both = buildSummary(
+      nostroDay({
+        ...empty,
+        totals: { orders: 30, net: 3_000_000, lastWeekOrders: 0, lastWeekNet: 0 },
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 20, net: 2_000_000, lastWeekNet: 0 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 0 },
+        ],
+      }),
+    );
+    expect(both.lines[0]).toMatch(/^Penjualan bersih Rp3 jt dari 30 pesanan, Kamis lalu belum ada penjualan\./);
+    expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu.");
+    expect(both.body).not.toMatch(/±/);
+    // One new store beside one steady store: only the new one is named, and no "Semua ... ±20%".
+    const mixed = buildSummary(
+      nostroDay({
+        ...empty,
+        totals: { orders: 30, net: 3_000_000, lastWeekOrders: 20, lastWeekNet: 2_000_000 },
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 20, net: 2_000_000, lastWeekNet: 2_000_000 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 0 },
+        ],
+      }),
+    );
+    expect(mixed.lines[1]).toBe("RSPI Bintaro belum ada pembanding Kamis lalu.");
+    // Every store with a baseline and within the band: the "Semua" sentence still applies.
+    const steady = buildSummary(
+      nostroDay({
+        ...empty,
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 20, net: 2_000_000, lastWeekNet: 2_000_000 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 950_000 },
+        ],
+      }),
+    );
+    expect(steady.lines[1]).toBe("Semua 2 cabang dalam ±20% dari Kamis lalu.");
+  });
+
+  it("links the cancellation line to what it reports", () => {
+    const only = (cancelledOrders: number, voidedItems: number) =>
+      buildSummary(nostroDay({ cancelledOrders, voidedItems, voidedValue: voidedItems * 25_000, flaggedShifts: [], soldOut: [], lowIngredients: [] })).lines[2];
+    expect(only(2, 0)).toMatch(/\/orders\?from=2026-10-15&to=2026-10-15&status=cancelled$/);
+    expect(only(0, 5)).toMatch(/^Batal: 5 item dibatalkan \(Rp125 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15$/);
+    expect(only(0, 0)).toBe("Tidak ada pesanan atau item yang dibatalkan.");
+  });
+
+  it("picks one suggestion by priority", () => {
+    const base = { flaggedShifts: [], soldOut: [], lowIngredients: [] };
+    expect(buildSummary(nostroDay(base)).lines[5]).toBe("Saran: cari tahu apa yang berbeda di RSPI Bintaro dibanding Kamis lalu.");
+    const steady = nostroDay({ ...base, stores: [nostroDay().stores[0]] });
+    expect(buildSummary({ ...steady, soldOut: [{ dish: "Almond Croissant", store: "Nostro Tebet" }] }).lines[5]).toBe(
+      "Saran: siapkan stok Almond Croissant di Nostro Tebet untuk besok.",
+    );
+    expect(buildSummary({ ...steady, lowIngredients: [{ ingredient: "Susu UHT", store: "Nostro Tebet" }] }).lines[5]).toBe("Saran: belanja Susu UHT untuk Nostro Tebet.");
+  });
+
+  it("drops links before going over WhatsApp's limit", () => {
+    const long = "Cabang Dengan Nama Yang Sangat Panjang Sekali";
+    const summary = buildSummary(
+      nostroDay({
+        studioBaseUrl: `https://${"x".repeat(40)}.example.id`,
+        stores: [1, 2, 3, 4].map((i) => ({ storeId: String(i), name: `${long} ${i}`, closed: false, orders: 10, net: 100_000 * i, lastWeekNet: 900_000 })),
+        flaggedShifts: [1, 2, 3].map((i) => ({ storeName: `${long} ${i}`, openedAt: "07.00" })),
+        soldOut: [1, 2, 3].map((i) => ({ dish: `Menu Panjang Sekali ${i}`, store: `${long} ${i}` })),
+      }),
+    );
+    expect(summary.body.length).toBeLessThanOrEqual(MAX_BODY);
+    expect(summary.lines[0]).toContain("Lihat https://");
+  });
+
+  it("leaves links out when Studio's address is unknown", () => {
+    expect(buildSummary(nostroDay({ studioBaseUrl: null })).body).not.toContain("Lihat");
+  });
+
+  it("formats money and change in whole numbers", () => {
+    expect(shortIdr(850_400)).toBe("Rp850 rb");
+    expect(shortIdr(999_600)).toBe("Rp1 jt");
+    expect(shortIdr(18_420_000)).toBe("Rp18,4 jt");
+    expect(shortIdr(1_250_000_000)).toBe("Rp1,3 M");
+    expect(shortIdr(500)).toBe("Rp500");
+    expect(() => shortIdr(1.5)).toThrow();
+    expect(percentChange(78, 100)).toBe(-22);
+    expect(percentChange(5, 0)).toBeNull();
+    expect(dayLabel("2026-10-16")).toBe("Jumat 16 Okt");
+  });
+
+  it("writes the confirmation with the merchant's name only", () => {
+    expect(consentBody("Sari", "Nostro Cafe", "https://servana.example.id/ringkasan-harian/setuju/abc")).toBe(
+      "Halo Sari, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp. Setuju atau tolak di sini: https://servana.example.id/ringkasan-harian/setuju/abc",
+    );
+  });
+});
