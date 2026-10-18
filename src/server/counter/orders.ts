@@ -899,7 +899,16 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   // A discount a manager approved can be taken off again by the cashier who asked for it, without a
   // second PIN: removing it only raises what the guest pays (ADR-057). Anyone else, and any other
   // discount, needs the permission, so one cashier cannot undo another's approved discount.
-  if (!discount?.approvalRequestedBy || discount.approvalRequestedBy !== ctx.actor.membershipId) requirePermission(ctx.actor, "order.discount");
+  if (!ctx.actor.permissions.has("order.discount") && discount?.approvalRequestedBy !== ctx.actor.membershipId) {
+    // Say what to do next (review of #213): the cashier who asked, or a manager, can remove it.
+    throw new CounterError(
+      "forbidden",
+      discount?.approvalRequestedBy
+        ? "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya."
+        : "Menghapus diskon perlu izin manajer. Minta manajer menghapus diskon ini.",
+      { permission: "order.discount", reason: "manager_required" },
+    );
+  }
   if (discount?.crm_voucher_redemption_id) {
     throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
   }

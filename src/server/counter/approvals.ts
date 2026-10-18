@@ -123,10 +123,23 @@ function clock(at: Date, timeZone: string) {
   return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(at);
 }
 
+/** How long PIN attempts are kept: enough for the owner to ask who approved what (review of #213). */
+export const ATTEMPT_RETENTION_DAYS = 90;
+
+async function pruneAttempts(db: Kysely<DB>, deviceId: string, now: Date) {
+  await db
+    .deleteFrom("manager_pin_attempts")
+    .where("device_id", "=", deviceId)
+    .where("created_at", "<", new Date(now.getTime() - ATTEMPT_RETENTION_DAYS * 24 * 60 * 60 * 1000))
+    .execute();
+}
+
 /**
  * Checks a manager's PIN for one stated change and, when it is right, records a single-use approval.
  * Every attempt is recorded, right or wrong, and committed before a refusal is thrown, so wrong PINs
- * always count. One device may try 20 PINs in 15 minutes, across managers.
+ * always count. One device may get 20 PINs wrong in 15 minutes, across managers. Attempts older than
+ * `ATTEMPT_RETENTION_DAYS` are pruned per device on each request, so requests that are never limited
+ * (no PIN set, not a manager) cannot grow the table without bound.
  */
 export async function requestApproval(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, input: ApprovalInput, now: Date) {
   const action = input.request.action;
@@ -138,6 +151,7 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
     .where("merchant_id", "=", device.merchantId)
     .executeTakeFirst();
   if (!order) throw new CounterError("not_found", "Pesanan tidak ditemukan.");
+  await pruneAttempts(db, device.id, now);
 
   const payload: Record<string, unknown> = { match: approvalMatch(input.request) };
   if (input.request.action === "discount") {
