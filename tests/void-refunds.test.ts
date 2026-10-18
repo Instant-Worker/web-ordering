@@ -13,6 +13,7 @@ import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, attributeRefunds, splitByWe
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { listPendingRefunds } from "@/server/payments/refunds";
+import { profitAndLoss } from "@/server/pnl/report";
 import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
 import { setOwnPin } from "@/server/staff/pin";
 
@@ -105,10 +106,13 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
     return { id, nasi, croissant: order.items[1].id as string, order };
   };
+  // An EDC payment needs an approval code of 4 to 8 letters or digits, and one code twice in a day on the
+  // same machine is questioned (ADR-055), so each card payment here gets its own.
+  let approval = 7780;
   const pay = async (orderId: string, amount: number, method = "cash_at_counter", now?: Date) =>
     data(
       await call("POST", "payments", {
-        body: { id: randomUUID(), orderId, method, amount, ...(method === "edc_debit" ? { referenceNo: "APV 7781" } : {}) },
+        body: { id: randomUUID(), orderId, method, amount, ...(method === "edc_debit" ? { referenceNo: `APV${++approval}` } : {}) },
         now,
       }),
     );
@@ -272,6 +276,47 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(after.expectedCash - before.expectedCash).toBe(kept.order.grandTotal);
   });
 
+  it("keeps a paid order cancelled at the Counter in the P&L as sale and refund, from its money (review of #312)", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const day = { storeId: STORE, from: order.order.businessDate, to: order.order.businessDate, channel: null };
+    const pnl = async () => (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, day)).stores.find((s) => s.storeId === STORE)!;
+    const before = await pnl();
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", approvalId: approval.approvalId } }));
+    // The cancel wrote Rp0 totals, yet the order still counts: what the guest paid and got back.
+    expect(cancelled).toMatchObject({ status: "cancelled", grandTotal: 0, refundTotal: order.order.grandTotal });
+    // The sale it made stays in "Penjualan kotor"; the cancel adds its refund to "Batal dan refund".
+    // (On the totals alone, the repriced order would drop out of both.)
+    const after = await pnl();
+    expect(after.gross - before.gross).toBe(0);
+    expect(after.refunds - before.refunds).toBe(order.order.grandTotal);
+    expect(after.discounts - before.discounts).toBe(0);
+    expect(after.net - before.net).toBe(-order.order.grandTotal);
+  });
+
+  it("shows a pending card refund on the shift apart from money given back, and keeps it in bersih (review of #312)", async () => {
+    const before = await shift();
+    const card = (s: Loose) => s.payments.find((p: { method: string }) => p.method === "edc_debit") ?? { amount: 0, refunded: 0, refundPending: 0 };
+    const order = await newOrder(true);
+    await pay(order.id, order.order.grandTotal, "edc_debit");
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId } }));
+    const after = await shift();
+    expect(card(after).amount - card(before).amount).toBe(order.order.grandTotal);
+    // Not given back yet: Studio still has to return it on the terminal (ADR-057).
+    expect(card(after).refunded - card(before).refunded).toBe(0);
+    expect(card(after).refundPending - card(before).refundPending).toBe(order.order.grandTotal);
+    expect(after.cashRefunds).toBe(before.cashRefunds);
+    expect(after.expectedCash).toBe(before.expectedCash);
+
+    // Marked returned in Studio: now it is money given back.
+    await db.updateTable("refunds").set({ status: "succeeded", completed_at: NOON }).where("order_id", "=", order.id).execute();
+    const done = await shift();
+    expect(card(done).refunded - card(before).refunded).toBe(order.order.grandTotal);
+    expect(card(done).refundPending - card(before).refundPending).toBe(0);
+  });
+
   it("cancels an EDC-paid order with a pending refund for Studio, and keeps the drawer as it was", async () => {
     const order = await newOrder(true);
     await pay(order.id, order.order.grandTotal, "edc_debit");
@@ -291,7 +336,7 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       reason: "Salah pesan",
       method: "Kartu debit (EDC)",
       viaGateway: false,
-      referenceNo: "APV 7781",
+      referenceNo: expect.stringMatching(/^APV\d{4}$/),
     });
   });
 
@@ -497,13 +542,24 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       expect(tested.order_count).toBe(plain.order_count - 1);
       expect(Number(tested.net_sales)).toBe(Number(plain.net_sales) - trial.order.grandTotal);
 
-      // 0050 adds the terminals: the card payment is written per terminal.
-      await client.query("CREATE TABLE store_edc_terminals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bank text NOT NULL, name text NOT NULL)");
-      await client.query("ALTER TABLE payments ADD COLUMN edc_terminal_id uuid REFERENCES store_edc_terminals(id)");
-      await client.query(
-        "CREATE TABLE daily_closing_edc_terminals (closing_id uuid NOT NULL, edc_terminal_id uuid, bank text, terminal_name text, payment_count int NOT NULL, amount bigint NOT NULL, refund_amount bigint NOT NULL)",
-      );
-      const { id: terminal } = (await client.query("INSERT INTO store_edc_terminals (bank, name) VALUES ('BCA', 'EDC BCA') RETURNING id")).rows[0];
+      // 0050 adds the terminals: the card payment is written per terminal. With 0050 on the branch the
+      // tables are there already, so the stand-ins are made only when they are missing.
+      const has050 = (await client.query("SELECT to_regclass('daily_closing_edc_terminals') IS NOT NULL AS ok")).rows[0].ok;
+      if (!has050) {
+        await client.query("CREATE TABLE store_edc_terminals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bank text NOT NULL, name text NOT NULL)");
+        await client.query("ALTER TABLE payments ADD COLUMN edc_terminal_id uuid REFERENCES store_edc_terminals(id)");
+        await client.query(
+          "CREATE TABLE daily_closing_edc_terminals (closing_id uuid NOT NULL, edc_terminal_id uuid, bank text, terminal_name text, payment_count int NOT NULL, amount bigint NOT NULL, refund_amount bigint NOT NULL)",
+        );
+      }
+      const { id: terminal } = (
+        await client.query(
+          has050
+            ? "INSERT INTO store_edc_terminals (merchant_id, store_id, bank, name) VALUES ($1, $2, 'BCA', 'EDC BCA') RETURNING id"
+            : "INSERT INTO store_edc_terminals (bank, name) VALUES ('BCA', 'EDC BCA') RETURNING id",
+          has050 ? [MERCHANT, STORE] : [],
+        )
+      ).rows[0];
       await client.query("UPDATE payments SET edc_terminal_id = $1 WHERE order_id = $2", [terminal, card.id]);
       const full = await close();
       const rows = (await client.query("SELECT edc_terminal_id, bank, terminal_name, payment_count, amount FROM daily_closing_edc_terminals WHERE closing_id = $1", [full.id])).rows;

@@ -430,6 +430,18 @@ describe("layout", () => {
     expect(text).toMatch(/Penjualan bersih\s+90\.000/);
     expect(text).toMatch(/Tunai \(4\)\s+122\.000/);
     expect(text).toMatch(/dikembalikan\s+-32\.000\n\s*bersih\s+90\.000/);
+
+    // A card refund still waiting in Studio prints apart and stays in "bersih" (review of #312).
+    const card = renderText(
+      layoutDocument(
+        { ...doc, shift: { ...doc.shift, payments: [{ name: "Kartu debit (EDC)", count: 1, amount: 60_000, refunded: 0, refundPending: 60_000 }] } },
+        { paperWidthMm: 58, timeZone: "Asia/Jakarta" },
+      ),
+      58,
+    );
+    expect(card).toMatch(/menunggu dikembalikan\s+60\.000/);
+    expect(card).not.toMatch(/^\s*dikembalikan/m);
+    expect(card).not.toMatch(/^\s*bersih/m);
   });
 });
 

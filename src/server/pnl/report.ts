@@ -1,5 +1,6 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
+import { formatIdr } from "@/lib/ordering/cart";
 import { COST_CATEGORIES, COST_CATEGORY_LABELS, costInPeriod, periodMonths, type CostCategory } from "@/lib/pnl/proration";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
@@ -16,8 +17,14 @@ import { listCosts } from "./costs";
  *   ADR-058) plus cancelled orders that were paid and refunded, which stay as "batal dan refund".
  * - Penjualan kotor: subtotal less the PB1 and service charges included in prices. Charges added on
  *   top (`charge_total`) and rounding are never sales.
+ * - A cancelled order is read from its money, not its totals: a cancel reprices the order to Rp0
+ *   (QA round 1, as a void of every item always did), so `orders.subtotal`/`grand_total` no longer
+ *   record what was sold. Its sales are the succeeded refunds on it, which are what the guest paid and
+ *   got back, charges included, and the same amount is its "batal dan refund", so it nets to Rp0
+ *   (review of #312). A pending refund is not money back yet and adds nothing until it succeeds.
  * - Batal dan refund: succeeded refunds of those orders in sales terms: refund × the order's sales
- *   after discount / its grand total, rounded half up per refund, at most the order's sales.
+ *   after discount / its grand total, rounded half up per refund, at most the order's sales; for a
+ *   cancelled order, the refunds themselves.
  * - Food cost: what orders took from ingredient stock (`foodCostSummary`, ADR-051), with the share of
  *   item sales it covers; an item without a recipe is uncosted, never 0.
  * - Operating costs prorated per day (`costInPeriod`). Head-office costs only in the all-stores column,
@@ -53,8 +60,10 @@ export interface ProfitAndLoss {
   stores: PnlColumn[];
   /** The sum of the stores plus head-office costs; null when only one store is shown and there is no head office. */
   all: PnlColumn | null;
-  /** Head-office costs of the period, or null when the viewer may not see them. */
+  /** Head-office costs of the period, or null when the viewer may not see them or filtered to one store. */
   headOffice: { costs: CostRows; total: number } | null;
+  /** The viewer is limited to some stores, so head-office costs are never theirs to see. */
+  storeLimited: boolean;
   /** Top-level dishes sold in the period without food cost on at least one item. */
   uncostedDishes: number;
 }
@@ -73,36 +82,62 @@ function finish(column: Omit<PnlColumn, "net" | "grossProfit" | "opex" | "operat
 /** Gross, discounts and refunds per store, in sales terms. */
 async function salesByStore(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter) {
   const where = ordersWhere(scope, filter);
+  const whereAnyDate = ordersWhere(scope, filter, { dates: false });
   const { rows } = await sql<{ store_id: string; gross: string; discounts: string; refunds: string }>`
     WITH good_refunds AS (
       SELECT r.id, r.amount, coalesce(r.order_id, p.order_id) AS order_id, coalesce(r.table_session_id, p.table_session_id) AS session_id
         FROM refunds r JOIN payments p ON p.id = r.payment_id
        WHERE r.status = 'succeeded'),
     sold AS (
-      SELECT o.id, o.store_id, o.table_session_id, o.subtotal, o.discount_total, o.grand_total
+      SELECT o.id, o.store_id, o.table_session_id, o.subtotal, o.discount_total, o.grand_total, o.status = 'cancelled' AS cancelled
         FROM orders o
        WHERE ${where}
          AND (${COUNTED} OR (o.status = 'cancelled' AND EXISTS (SELECT 1 FROM good_refunds g WHERE g.order_id = o.id)))),
+    -- What a cancelled order's guest paid and got back: its sales and its refund, from the money.
+    cancelled_money AS (
+      SELECT g.order_id, sum(g.amount) AS amount
+        FROM good_refunds g
+       WHERE g.order_id IN (SELECT id FROM sold WHERE cancelled)
+       GROUP BY g.order_id),
     included AS (
       SELECT oc.order_id, sum(oc.amount) AS amount
         FROM order_charges oc
        WHERE oc.order_id IN (SELECT id FROM sold) AND oc.is_inclusive AND oc.type IN ('tax', 'service')
        GROUP BY oc.order_id),
     priced AS (
-      SELECT s.*, s.subtotal - coalesce(i.amount, 0) AS gross, s.subtotal - coalesce(i.amount, 0) - s.discount_total AS sales
-        FROM sold s LEFT JOIN included i ON i.order_id = s.id),
-    -- A refund of one order, in that order's sales terms.
+      SELECT s.id, s.store_id, s.table_session_id, s.grand_total, s.cancelled,
+             CASE WHEN s.cancelled THEN 0 ELSE s.discount_total END AS discount_total,
+             CASE WHEN s.cancelled THEN coalesce(c.amount, 0) ELSE s.subtotal - coalesce(i.amount, 0) END AS gross,
+             CASE WHEN s.cancelled THEN coalesce(c.amount, 0) ELSE s.subtotal - coalesce(i.amount, 0) - s.discount_total END AS sales
+        FROM sold s LEFT JOIN included i ON i.order_id = s.id LEFT JOIN cancelled_money c ON c.order_id = s.id),
+    -- A refund of one order, in that order's sales terms; a cancelled order's refund is its sales.
     order_refunds AS (
+      SELECT p.store_id, p.sales AS amount FROM priced p WHERE p.cancelled
+      UNION ALL
       SELECT p.store_id,
              least(greatest(p.sales, 0), sum(round(g.amount::numeric * greatest(p.sales, 0) / p.grand_total))) AS amount
         FROM priced p JOIN good_refunds g ON g.order_id = p.id
-       WHERE p.grand_total > 0
+       WHERE NOT p.cancelled AND p.grand_total > 0
        GROUP BY p.id, p.store_id, p.sales),
-    -- A table session's refund, in terms of the session's sold orders at the store in the period.
+    -- A table session's refund, in terms of the session's whole bill at the store, in the period of the
+    -- session's first order there, as the sales report and the day close date a session (sales.ts). A
+    -- bill open across midnight is so counted once, not in each period that holds one of its rounds.
+    session_sold AS (
+      SELECT o.id, o.store_id, o.table_session_id, o.business_date, o.subtotal, o.discount_total, o.grand_total
+        FROM orders o
+       WHERE ${whereAnyDate} AND o.table_session_id IS NOT NULL
+         AND (${COUNTED} OR (o.status = 'cancelled' AND EXISTS (SELECT 1 FROM good_refunds g WHERE g.order_id = o.id)))),
     sessions AS (
-      SELECT store_id, table_session_id AS id, greatest(sum(sales), 0) AS sales, sum(grand_total) AS grand_total
-        FROM priced WHERE table_session_id IS NOT NULL
-       GROUP BY store_id, table_session_id),
+      SELECT s.store_id, s.table_session_id AS id,
+             greatest(sum(s.subtotal - coalesce(i.amount, 0) - s.discount_total), 0) AS sales, sum(s.grand_total) AS grand_total
+        FROM session_sold s
+        LEFT JOIN (
+          SELECT oc.order_id, sum(oc.amount) AS amount FROM order_charges oc
+           WHERE oc.order_id IN (SELECT id FROM session_sold) AND oc.is_inclusive AND oc.type IN ('tax', 'service')
+           GROUP BY oc.order_id
+        ) i ON i.order_id = s.id
+       GROUP BY s.store_id, s.table_session_id
+      HAVING min(s.business_date) BETWEEN ${filter.from}::date AND ${filter.to}::date),
     session_refunds AS (
       SELECT s.store_id, least(s.sales, sum(round(g.amount::numeric * s.sales / s.grand_total))) AS amount
         FROM sessions s JOIN good_refunds g ON g.order_id IS NULL AND g.session_id = s.id
@@ -193,6 +228,7 @@ export async function profitAndLoss(db: Kysely<DB>, scope: ReportScope, input: R
     stores: storeColumns,
     all,
     headOffice,
+    storeLimited: scope.storeIds !== null,
     uncostedDishes: food.dishes.filter((d) => d.uncostedQty > 0).length,
   };
 }
@@ -230,13 +266,26 @@ export function pnlRows(report: ProfitAndLoss): { label: string; key: string; va
 /** The notes under the table, the same on screen and in the CSV. */
 export function pnlNotes(report: ProfitAndLoss): string[] {
   const prorata = report.months.filter((m) => m.days < m.of).map((m) => `${m.days} dari ${m.of} hari (${m.month})`);
-  return [
+  const notes = [
     "PB1 dan service charge tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
     "Batal dan refund: uang yang dikembalikan untuk pesanan periode ini, tanpa bagian pajak dan biaya.",
     prorata.length ? `Biaya bulanan diprorata per hari: ${prorata.join(", ")}.` : "Biaya bulanan dihitung penuh untuk bulan yang lengkap.",
-    report.headOffice ? "Biaya pusat hanya masuk kolom Semua." : "Biaya pusat tidak ditampilkan untuk akses per cabang.",
+    // Head-office money is said once, with its amount, and only when there is a Semua column holding it.
+    headOfficeShown(report)
+      ? `Biaya pusat periode ini ${formatIdr(report.headOffice!.total)}, hanya masuk kolom Semua.`
+      : report.headOffice
+        ? null
+        : report.storeLimited
+          ? "Biaya pusat tidak ditampilkan untuk akses per cabang."
+          : "Biaya pusat hanya masuk kolom Semua, tanpa filter cabang.",
     "Food cost hanya dari menu yang punya resep saat dipesan; lihat baris Cakupan resep.",
   ];
+  return notes.filter((note): note is string => note !== null);
+}
+
+/** Head-office costs appear only in the Semua column, so only when that column exists and holds some. */
+function headOfficeShown(report: ProfitAndLoss): boolean {
+  return Boolean(report.all && report.headOffice && report.headOffice.total > 0);
 }
 
 /** The P&L as CSV, the same numbers as the screen: one row per line, one column per store and Semua. */
@@ -245,6 +294,6 @@ export function* pnlCsvLines(report: ProfitAndLoss): Generator<string> {
   yield csvLine(["Laba rugi", ...cols.map((c) => c.name)]);
   yield csvLine(["Periode", `${report.from} s/d ${report.to}`]);
   for (const r of pnlRows(report)) yield csvLine([r.label, ...r.values]);
-  if (report.headOffice) yield csvLine(["Biaya pusat (dalam Semua)", ...cols.map((c) => (c.storeId === null ? -report.headOffice!.total : null))]);
+  if (headOfficeShown(report)) yield csvLine(["Biaya pusat (dalam Semua)", ...cols.map((c) => (c.storeId === null ? -report.headOffice!.total : null))]);
   for (const note of pnlNotes(report)) yield csvLine(["Catatan", note]);
 }

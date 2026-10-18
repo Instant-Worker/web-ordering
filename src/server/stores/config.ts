@@ -621,11 +621,12 @@ async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, conf
       .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
-    // Guests paying at the till pay cash there: Tunai is switched on with the channel.
-    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) {
-      const already = Boolean(before?.isEnabled && (before.paymentTiming === "pay_at_counter" || before.paymentTiming === "open_bill"));
-      await ensureCounterCash(trx, actor, storeId, mayConfigurePayments, !already);
-    }
+    // Guests paying at the till pay cash there: Tunai is switched on when the save turns paying at the
+    // till on. An edit to a channel that already pays there (its minimum order, say) leaves the methods
+    // alone, for the owner as for anyone else, so a Tunai switched off on Pembayaran stays off.
+    const paysAtTill = (c: { isEnabled: boolean; paymentTiming: string } | null | undefined) =>
+      Boolean(c?.isEnabled && (c.paymentTiming === "pay_at_counter" || c.paymentTiming === "open_bill"));
+    if (paysAtTill(config) && !paysAtTill(before)) await ensureCounterCash(trx, actor, storeId, mayConfigurePayments);
   });
 }
 

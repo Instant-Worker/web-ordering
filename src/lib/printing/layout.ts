@@ -441,6 +441,11 @@ function tableQr(sheet: Sheet, doc: TableQrDocument, opts: LayoutOptions) {
   sheet.cut();
 }
 
+/** "BCA · EDC 1", or "Tanpa mesin" for card payments taken before the store listed its machines. */
+export function edcTerminalLabel(t: { bank: string | null; name: string | null }): string {
+  return t.bank && t.name ? `${t.bank} · ${t.name}` : "Tanpa mesin";
+}
+
 function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions) {
   const s = doc.shift;
   storeHeader(sheet, doc);
@@ -471,11 +476,17 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
       sheet.rule();
       for (const p of s.payments) {
         sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
-        if (p.refunded) {
-          sheet.row(`  dikembalikan`, formatRupiah(-p.refunded));
-          sheet.row(`  bersih`, formatRupiah(p.amount - p.refunded));
-        }
+        // "dikembalikan" is money that left; what still waits in Studio is printed apart and not taken
+        // off "bersih" (review of #312).
+        if (p.refunded) sheet.row(`  dikembalikan`, formatRupiah(-p.refunded));
+        if (p.refundPending) sheet.row(`  menunggu dikembalikan`, formatRupiah(p.refundPending));
+        if (p.refunded) sheet.row(`  bersih`, formatRupiah(p.amount - p.refunded));
       }
+    }
+    if (s.edcTerminals?.length) {
+      sheet.rule();
+      sheet.text("EDC per mesin", { bold: true });
+      for (const t of s.edcTerminals) sheet.row(`${edcTerminalLabel(t)} (${t.count})`, formatRupiah(t.amount));
     }
   }
   sheet.cut();

@@ -131,7 +131,14 @@ export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {
   return shift ? shiftSummary(ctx.db, ctx.device.storeId, shift.id) : null;
 }
 
-/** True when `p` is the first paid till payment (one with a shift) on its order or bill. */
+/**
+ * True when `p` is the first paid till payment (one with a shift) on its order or bill. "First" is by
+ * `paid_at`, which for an offline payment is the device clock (CounterContext.at); `created_at` is the
+ * same value and payment ids come from the device, so the server holds no receipt order to use instead.
+ * That is acceptable: it only decides which shift's report carries the sale, never the cash each shift
+ * expects; an offline payment older than the offline window is refused, which bounds any skew; and the
+ * tiebreak on `id` makes the answer stable across reads.
+ */
 function firstTillPayment(column: "order_id" | "table_session_id") {
   const ref = sql.ref(`p2.${column}`);
   return sql<boolean>`NOT EXISTS (
@@ -168,7 +175,7 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     .executeTakeFirst();
   if (!shift) throw notFound("Shift");
 
-  const [methods, movements, orders, refunds] = await Promise.all([
+  const [methods, terminals, movements, orders, otherShift, refunds] = await Promise.all([
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
@@ -179,14 +186,32 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         "pm.type",
         sql<number>`count(*)::int`.as("count"),
         sql<string>`sum(p.amount)`.as("amount"),
-        // Given back since on these payments, from any drawer or in Studio: the gross above less this is
-        // what the shift's payments still keep (QA round 1: gross and net side by side, labelled).
-        sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status <> 'failed')), 0)`.as("refunded"),
+        // Given back since on these payments (QA round 1: gross and net side by side, labelled). Only a
+        // `succeeded` refund is money that left; a `pending` one (EDC, QRIS) still waits in Studio "Refund
+        // menunggu" (ADR-057) and is counted apart, never taken off the net (review of #312).
+        sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0)`.as("refunded"),
+        sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'pending')), 0)`.as("refund_pending"),
       ])
       .where("p.shift_id", "=", shiftId)
       .where("p.status", "=", "paid")
       .groupBy(["pm.code", "pm.display_name", "pm.type"])
       .orderBy("pm.code")
+      .execute(),
+    // Card payments per EDC machine, so each machine's settlement slip can be checked (ADR-055).
+    db
+      .selectFrom("payments as p")
+      .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+      .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
+      .leftJoin("store_edc_terminals as t", "t.id", "p.edc_terminal_id")
+      .select(["t.id", "t.bank", "t.name", sql<number>`count(*)::int`.as("count"), sql<string>`sum(p.amount)`.as("amount")])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .where("pm.type", "=", "card_present")
+      .where("p.integration_id", "is", null)
+      .groupBy(["t.id", "t.bank", "t.name"])
+      .orderBy(sql`t.id IS NULL`)
+      .orderBy("t.bank")
+      .orderBy("t.name")
       .execute(),
     db
       .selectFrom("cash_movements")
@@ -238,6 +263,25 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
       // A test order (ADR-058) never counts in a shift.
       .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
+    // Money this shift took for orders that count in another shift (taken there, or paid there first),
+    // so the screen can say why the cash is here while the order and the sale are not.
+    db
+      .selectFrom("payments as p")
+      .select([sql<number>`count(*)::int`.as("count"), sql<string>`coalesce(sum(p.amount), 0)`.as("amount")])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .where(
+        sql<boolean>`NOT EXISTS (
+          SELECT 1 FROM orders o
+          WHERE o.store_id = ${storeId}
+            AND ((p.order_id IS NOT NULL AND o.id = p.order_id) OR (p.table_session_id IS NOT NULL AND o.table_session_id = p.table_session_id))
+            AND (o.shift_id = ${shiftId} OR (o.shift_id IS NULL AND (
+              (p.order_id IS NOT NULL AND ${firstTillPayment("order_id")}) OR (p.table_session_id IS NOT NULL AND ${firstTillPayment("table_session_id")})
+            )))
+        )`,
+      )
+      .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
+      .executeTakeFirstOrThrow(),
     // Cash given back out of this drawer for a void or cancel after payment (#158).
     db
       .selectFrom("refunds")
@@ -279,10 +323,23 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     discountTotal: Number(orders.discounts),
     /**
      * Per method, what the shift's payments took (`amount`, gross, counting a payment for an order later
-     * cancelled) and what was given back on them since (`refunded`). `salesTotal` is net: it leaves out
-     * cancelled orders and counts each order at its total after voids.
+     * cancelled), what was given back on them since (`refunded`, money that left: `succeeded`) and what
+     * still waits in Studio "Refund menunggu" (`refundPending`, EDC and QRIS; review of #312). `salesTotal`
+     * is net: it leaves out cancelled orders and counts each order at its total after voids.
      */
-    payments: methods.map((m) => ({ method: m.code, name: m.display_name, count: m.count, amount: Number(m.amount), refunded: Number(m.refunded) })),
+    payments: methods.map((m) => ({
+      method: m.code,
+      name: m.display_name,
+      type: m.type,
+      count: m.count,
+      amount: Number(m.amount),
+      refunded: Number(m.refunded),
+      refundPending: Number(m.refund_pending),
+    })),
+    /** Card payments per EDC machine; `terminalId` null holds card payments taken without one. */
+    edcTerminals: terminals.map((t) => ({ terminalId: t.id, bank: t.bank, name: t.name, count: t.count, amount: Number(t.amount) })),
+    /** Payments this shift took for orders that count in another shift; already inside `payments`. */
+    otherShiftPayments: { count: otherShift.count, amount: Number(otherShift.amount) },
   };
 }
 

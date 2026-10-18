@@ -255,13 +255,13 @@ export interface Authorization {
   approvedBy: string | null;
 }
 
-/** A manager's approval for this order and cashier, but given for another action. */
 /**
  * A cashier without `order.discount` needs a PIN for every discount, 20% too, so the over-limit
  * message ("Diskon di atas 20%…") would mislead them (QA round 1, QA-PIN-D07).
  */
 export const DISCOUNT_NO_PERMISSION_MESSAGE = "Akun Anda tidak punya izin diskon, jadi setiap diskon perlu PIN manajer.";
 
+/** A manager's approval for this order and cashier, but given for another action. */
 export const APPROVAL_OTHER_ACTION_MESSAGE = "Izin manajer ini untuk tindakan lain. Minta lagi.";
 
 /**

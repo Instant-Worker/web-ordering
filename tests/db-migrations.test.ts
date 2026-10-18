@@ -28,12 +28,21 @@ function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
   return [...problems, ...DAY_CLOSE_PARTS.filter((part) => !owner.sql.includes(part)).map((part) => `${DAY_CLOSE_OWNER} lacks ${part}`)];
 }
 
+/** The SQL without comments and dollar-quoted bodies, so text inside them is never read as a statement. */
+function statementsOnly(sql: string): string {
+  return sql
+    .replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "$$$$")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ");
+}
+
 /**
- * Whether a migration defines the function `name`: with or without OR REPLACE, any spacing, the name
- * schema-qualified (`public.`) or quoted, and a space before the parenthesis (review of #315).
+ * Whether a migration defines the function `name`: with or without OR REPLACE, any spacing between
+ * keywords and around the name, the name schema-qualified (`public.`) or quoted (review of #315). A
+ * definer written in a comment or inside a `$$` body does not count (review of #319).
  */
 function definesFunction(sql: string, name: string): boolean {
-  return new RegExp(`CREATE\\s+(OR\\s+REPLACE\\s+)?FUNCTION\\s+("?public"?\\.)?"?${name}"?\\s*\\(`, "i").test(sql);
+  return new RegExp(`CREATE\\s+(OR\\s+REPLACE\\s+)?FUNCTION\\s+("?public"?\\.)?"?${name}"?\\s*\\(`, "i").test(statementsOnly(sql));
 }
 
 function file(name: string, sql: string): MigrationFile {
@@ -89,6 +98,13 @@ describe("db/migrations", () => {
       expect(definesFunction(sql, "brand_name_taken_check"), sql).toBe(true);
     }
     expect(definesFunction("SELECT brand_name_taken_check()", "brand_name_taken_check")).toBe(false);
+    // In a comment or inside another function's body it is text, not a definer (review of #319).
+    expect(definesFunction("-- CREATE OR REPLACE FUNCTION brand_name_taken_check() was 0061's\nSELECT 1;", "brand_name_taken_check")).toBe(false);
+    expect(definesFunction("/* CREATE FUNCTION brand_name_taken_check() */ SELECT 1;", "brand_name_taken_check")).toBe(false);
+    expect(definesFunction("CREATE FUNCTION other() RETURNS text LANGUAGE sql AS $$ SELECT 'CREATE FUNCTION brand_name_taken_check()' $$;", "brand_name_taken_check")).toBe(false);
+    expect(definesFunction("CREATE FUNCTION other() RETURNS void AS $body$ BEGIN -- CREATE FUNCTION brand_name_taken_check(\n END $body$;", "brand_name_taken_check")).toBe(false);
+    // A real definer after a body that mentions it still counts.
+    expect(definesFunction("CREATE FUNCTION other() AS $$ x $$;\nCREATE OR REPLACE FUNCTION brand_name_taken_check() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$;", "brand_name_taken_check")).toBe(true);
     expect(definesFunction("CREATE FUNCTION brand_name_taken_check_v2()", "brand_name_taken_check")).toBe(false);
     expect(dayCloseOwnerProblems([file("0070_close_again.sql", "CREATE OR REPLACE FUNCTION public.close_business_day (p_store uuid)")])).toContain(
       "0070_close_again.sql defines close_business_day after 0058_close_business_day_combined.sql",

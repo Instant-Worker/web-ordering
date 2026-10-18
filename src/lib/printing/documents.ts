@@ -194,8 +194,10 @@ export interface ShiftReportDocument extends StoreHeader {
     cancelledOrderCount: number;
     salesTotal: number;
     discountTotal: number;
-    /** `amount` is what the payments took; `refunded` what went back on them since (absent on older jobs). */
-    payments: { name: string; count: number; amount: number; refunded?: number }[];
+    /** `amount` is what the payments took; `refunded` what went back and `refundPending` what still waits (absent on older jobs). */
+    payments: { name: string; count: number; amount: number; refunded?: number; refundPending?: number }[];
+    /** Card payments per EDC machine (ADR-055). Missing on older jobs. */
+    edcTerminals?: { bank: string | null; name: string | null; count: number; amount: number }[];
   };
 }
 
