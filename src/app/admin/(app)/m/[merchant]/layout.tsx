@@ -5,11 +5,11 @@ import { MerchantSwitcher } from "@/components/admin/MerchantSwitcher";
 import { StudioNav } from "@/components/admin/StudioNav";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { brandCssVars } from "@/lib/brand/palette";
-import { studioNavGroups } from "@/lib/studio/nav";
 import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
+import { studioNavFor } from "@/server/studio/nav-access";
 import { summaryAllowed } from "@/server/owner-summary/access";
 import { listStores } from "@/server/stores/config";
 import { storeReach } from "@/server/stores/reach";
@@ -30,7 +30,7 @@ export default async function MerchantLayout({
   ]);
   // The WhatsApp summary covers every store, so staff limited to some stores get a 404 there (ADR-054).
   const summary = hasPermission(access, "report.read") && summaryAllowed(access, reach);
-  const groups = studioNavGroups(base, (permission) => hasPermission(access, permission), { summary });
+  const groups = studioNavFor(base, access, { summary });
   // Staff limited to some stores see which ones under their role, so a store login names its store. The
   // store list already holds those stores when the login may read them; only without it ask for the names.
   const reachNames =

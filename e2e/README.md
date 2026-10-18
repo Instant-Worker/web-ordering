@@ -13,6 +13,15 @@ These tests drive the production build against a real PostgreSQL database, throu
 9. While the store is paused, a guest who already had a cart is refused at checkout. A guest who opens the menu now sees that online orders are paused and has nothing to add. After the Owner reopens the store, the order goes through.
 10. When the Owner switches the store to e-menu, guests see the menu with a note to order at the cashier, in Indonesian and English, and cannot add anything.
 
+`studio-autosave.spec.ts` checks that the item editor, which saves itself, loses no edit (#257). It holds one save at a time in the browser, then:
+
+1. types again while the first save is running, and the newer price is saved after it;
+2. leaves the editor with an edit queued behind a running save, and the editor sends it after that save;
+3. leaves while a save the server refuses is running, and the menu page says which form did not save and why;
+4. leaves while a save is cut off, and "Simpan lagi" on the menu page sends the same price again.
+
+It signs in by itself and only changes Hot Americano's price, so it runs on its own: `npx playwright test e2e/studio-autosave.spec.ts`.
+
 `studio-photo.spec.ts` checks large photos from a phone camera (#263). Quick add makes them smaller on the phone, the save button reads "Menyiapkan foto…" until that is done, and the smaller copy is what is sent. A photo over 10 MB sent from the item editor is refused with a sentence. It needs photo upload switched on (`STORAGE_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`). Both checks run before anything is stored, so an endpoint nothing listens on is enough. Without these settings the spec is skipped.
 
 ## Running them

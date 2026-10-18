@@ -54,6 +54,8 @@ export default async function SalesReportPage({
     },
     { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "sudah termasuk di penjualan bersih, tidak dikurangkan", color: "var(--crm-bad)" },
   ];
+  // "Pembulatan" only when some branch rounded, so each row reads gross − discount + charges + rounding = net.
+  const storeRounding = report.stores.some((r) => r.rounding !== 0);
   const busiest = report.hours.reduce((top, h) => (h.orders > top.orders ? h : top), report.hours[0]);
 
   return (
@@ -141,6 +143,8 @@ export default async function SalesReportPage({
                       <th scope="col" className="crm-num">Pesanan</th>
                       <th scope="col" className="crm-num">Kotor</th>
                       <th scope="col" className="crm-num">Diskon</th>
+                      <th scope="col" className="crm-num">Pajak &amp; biaya</th>
+                      {storeRounding && <th scope="col" className="crm-num">Pembulatan</th>}
                       <th scope="col" className="crm-num">Bersih</th>
                       <th scope="col" className="crm-num">Rata-rata</th>
                     </tr>
@@ -152,6 +156,8 @@ export default async function SalesReportPage({
                         <td className="crm-num">{formatNumber(r.orders)}</td>
                         <td className="crm-num">{formatIdr(r.gross)}</td>
                         <td className="crm-num">{r.discounts ? `−${formatIdr(r.discounts)}` : "-"}</td>
+                        <td className="crm-num">{r.charges ? formatIdr(r.charges) : "-"}</td>
+                        {storeRounding && <td className="crm-num">{r.rounding ? formatIdr(r.rounding) : "-"}</td>}
                         <td className="crm-num">{formatIdr(r.net)}</td>
                         <td className="crm-num">{formatIdr(r.averageOrder)}</td>
                       </tr>
@@ -163,6 +169,8 @@ export default async function SalesReportPage({
                       <td className="crm-num">{formatNumber(s.orders)}</td>
                       <td className="crm-num">{formatIdr(s.gross)}</td>
                       <td className="crm-num">{s.discounts ? `−${formatIdr(s.discounts)}` : "-"}</td>
+                      <td className="crm-num">{s.charges ? formatIdr(s.charges) : "-"}</td>
+                      {storeRounding && <td className="crm-num">{s.rounding ? formatIdr(s.rounding) : "-"}</td>}
                       <td className="crm-num">{formatIdr(s.net)}</td>
                       <td className="crm-num">{formatIdr(s.averageOrder)}</td>
                     </tr>

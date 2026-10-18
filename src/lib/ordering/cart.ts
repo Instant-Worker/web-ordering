@@ -133,16 +133,18 @@ export function dishRoom(lines: CartLine[], menuItemId: string, maxQty: number |
 }
 
 /**
- * The first dish the cart holds more of than the store's maximum, e.g. a cart saved before the store
- * lowered it. The page says so when the cart comes back and in the cart; it never trims it (#267).
+ * Every dish the cart holds more of than the store's maximum, once each, e.g. a cart saved before the
+ * store lowered it. The page names them all when the cart comes back and in the cart; it never trims (#272).
  */
-export function dishOverLimit(lines: CartLine[], maxQty: number | undefined): { menuItemId: string; name: string; quantity: number } | null {
-  if (maxQty === undefined) return null;
+export function dishesOverLimit(lines: CartLine[], maxQty: number | undefined): { menuItemId: string; name: string; quantity: number }[] {
+  if (maxQty === undefined) return [];
+  const over: { menuItemId: string; name: string; quantity: number }[] = [];
   for (const line of lines) {
+    if (over.some((dish) => dish.menuItemId === line.menuItemId)) continue;
     const quantity = dishQuantity(lines, line.menuItemId);
-    if (quantity > maxQty) return { menuItemId: line.menuItemId, name: line.menuItemName, quantity };
+    if (quantity > maxQty) over.push({ menuItemId: line.menuItemId, name: line.menuItemName, quantity });
   }
-  return null;
+  return over;
 }
 
 /**
