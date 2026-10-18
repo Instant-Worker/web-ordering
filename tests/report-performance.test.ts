@@ -251,6 +251,52 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     expect(home?.today).toMatchObject({ orders: 1, net: 500000 });
   });
 
+  it("reads each store's week on its own business date when the stores' days differ (#140)", async () => {
+    // 20:30 UTC: 03:30 in Jakarta, still TODAY before the 04:00 cut-off; 04:30 in Makassar, already the next day.
+    // Canggu (Makassar) is listed first, so the card's dates are its; Tebet's week still ends at its own yesterday.
+    const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T20:30:00Z`));
+    expect(home!.current).toEqual({ from: "2026-10-02", to: "2026-10-08" });
+    // The same totals as with one clock on TODAY: Tebet's sale of TODAY (still running there) is not in its week,
+    // and its 2026-10-01 sale is in its current week, not its previous one.
+    expect(home!.totals).toEqual({
+      current: { orders: 5, net: 330000, averageOrder: 66000 },
+      previous: { orders: 2, net: 120000, averageOrder: 60000 },
+    });
+    expect(home!.stores.map((s) => [s.name, s.current.net, s.previous.net])).toEqual([
+      ["Nostro Tebet", 240000, 120000],
+      ["Nostro Canggu", 90000, 0],
+    ]);
+    // Tebet's days are drawn on Canggu's calendar: its yesterday (2026-10-07) is the card's yesterday (2026-10-08).
+    expect(home!.daily).toEqual([
+      { date: "2026-10-02", orders: 2, net: 190000 },
+      { date: "2026-10-03", orders: 0, net: 0 },
+      { date: "2026-10-04", orders: 1, net: 60000 },
+      { date: "2026-10-05", orders: 1, net: 30000 },
+      { date: "2026-10-06", orders: 0, net: 0 },
+      { date: "2026-10-07", orders: 0, net: 0 },
+      { date: "2026-10-08", orders: 1, net: 50000 },
+    ]);
+    expect(home!.topDish).toEqual({ dishId: a.americano, name: "Americano", qty: 3 });
+    expect(home!.topChannel).toEqual({ channel: "dine_in", orders: 3, net: 220000 });
+    // Each store matches the sales report for that store on its own dates.
+    const tebet = await salesReport(db, { merchantId: a.merchant, storeIds: null }, parseReportFilter({ store: a.tebet, from: "2026-10-01", to: "2026-10-07" }, TODAY));
+    expect(tebet.summary.net).toBe(home!.stores.find((s) => s.storeId === a.tebet)!.current.net);
+  });
+
+  it("reads the card's 14 days through an index on merchant and business date (#140)", async () => {
+    const index = await sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE indexname = 'orders_merchant_business_date'`.execute(db);
+    expect(index.rows.map((r) => r.indexdef)).toEqual(["CREATE INDEX orders_merchant_business_date ON public.orders USING btree (merchant_id, business_date)"]);
+    // The planner may still pick a scan on a table this small, so seq scans are switched off for the check.
+    const plan = await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL enable_seqscan = off`.execute(trx);
+      return sql<{ "QUERY PLAN": string }>`
+        EXPLAIN SELECT o.business_date, count(*) FROM orders o
+         WHERE o.merchant_id = ${a.merchant}::uuid AND o.business_date BETWEEN '2026-09-24'::date AND '2026-10-07'::date
+         GROUP BY 1`.execute(trx);
+    });
+    expect(plan.rows.map((r) => r["QUERY PLAN"]).join("\n")).toContain("orders_merchant_business_date");
+  });
+
   it("never mixes in another merchant's sales", async () => {
     const p = await performanceOf({ merchantId: b.merchant, storeIds: null });
     expect(p.totals.current).toEqual({ orders: 1, net: 999000, averageOrder: 999000 });
