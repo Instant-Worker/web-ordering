@@ -1424,6 +1424,7 @@ export interface OwnerSummaryRecipients {
   consent_token_hash: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  membership_id: string | null;
   merchant_id: string;
   name: string;
   phone: string;

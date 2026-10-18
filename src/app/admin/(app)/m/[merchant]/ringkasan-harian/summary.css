@@ -140,3 +140,19 @@
 .summary-consent .admin-button {
   min-height: 48px;
 }
+
+/* "Owner" next to the owner's own number (#247). */
+.summary-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--crm-soft);
+  color: var(--crm-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.summary-form h3 {
+  margin: 0;
+  font-size: 1rem;
+}

@@ -4,11 +4,14 @@ import { sql, type Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { consentBody, CONSENT_TEMPLATE_VARIABLES, maskConsentLink } from "@/lib/owner-summary/content";
 import type { DB } from "@/server/db/types";
+import { zoneLabel } from "@/lib/owner-summary/schedule";
 import { studioBaseUrl } from "./facts";
 
 /*
- * The daily summary's setting and recipients (ADR-054). Who may call these is checked by the caller
- * (`report.read` across every store); every query here is the merchant's own.
+ * The daily summary's setting and recipients (ADR-054). The caller lets in `report.read` across every
+ * store; what each person may change is checked here, inside the transaction (#247): the owner or a
+ * role with `staff.manage` changes the setting and other people's numbers, everyone else only their
+ * own number. Every query here is the merchant's own.
  */
 
 export class SummaryError extends Error {
@@ -20,12 +23,31 @@ export class SummaryError extends Error {
 export const MAX_RECIPIENTS = 5;
 /** How long a confirmation link works. */
 export const CONSENT_DAYS = 7;
+/** Resends after the first confirmation, for someone who has not answered (#247). */
+export const MAX_RESENDS = 3;
+const RESEND_GAP_MS = 24 * 3_600_000;
 const SEND_TIME = /^([01]\d|2[0-3]):(00|15|30|45)$/;
+
+/** Who is acting on the page. */
+export interface SummaryActor {
+  membershipId: string | null;
+  /** The owner, or a role with `staff.manage`: the setting and other people's numbers. */
+  canManageAll: boolean;
+}
+
+const NOT_ALLOWED = "Hanya owner atau peran yang boleh mengelola staf yang bisa mengubah ini.";
 
 export interface SummarySetting {
   enabled: boolean;
   /** "22:30", or null for 30 minutes after the last store closes. */
   sendTime: string | null;
+}
+
+export interface ResendState {
+  /** Resends still allowed. */
+  left: number;
+  /** From when the next resend may go; null when none may. */
+  availableAt: Date | null;
 }
 
 export interface SummaryRecipient {
@@ -35,6 +57,82 @@ export interface SummaryRecipient {
   status: "pending" | "active" | "declined";
   consentExpiresAt: Date | null;
   answeredAt: Date | null;
+  /** The staff member whose own number this is; null for a number someone else added. */
+  membershipId: string | null;
+  /** The number belongs to an active Owner: only that owner removes it. */
+  ownerNumber: boolean;
+  resend: ResendState;
+}
+
+/** At most one resend per 24 hours after the last confirmation, and MAX_RESENDS after the first. */
+export function resendState(consentsSent: number, lastSentAt: Date | null): ResendState {
+  const left = Math.max(0, MAX_RESENDS - Math.max(0, consentsSent - 1));
+  if (left === 0) return { left, availableAt: null };
+  return { left, availableAt: lastSentAt ? new Date(lastSentAt.getTime() + RESEND_GAP_MS) : new Date(0) };
+}
+
+export interface RecipientRights {
+  remove: boolean;
+  /** May ask this number again at all (the 24-hour and total limits come on top). */
+  resend: boolean;
+}
+
+/**
+ * What the actor may do with one number; the page shows only these buttons and the server checks the
+ * same rule. Someone who declined is asked again only by themselves, never by someone else.
+ */
+export function recipientRights(actor: SummaryActor, r: Pick<SummaryRecipient, "membershipId" | "ownerNumber" | "status">): RecipientRights {
+  const own = actor.membershipId !== null && r.membershipId === actor.membershipId;
+  return {
+    remove: own || (actor.canManageAll && !r.ownerNumber),
+    resend: r.status !== "active" && (own || (actor.canManageAll && r.status === "pending")),
+  };
+}
+
+/** "Jumat, 16 Okt pukul 22.05 WIB", in the merchant's zone. */
+export function whenText(at: Date, timeZone: string): string {
+  const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "short", timeZone }).format(at);
+  const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(at);
+  return `${day} pukul ${time} ${zoneLabel(timeZone)}`;
+}
+
+/** Why a resend may not go now, or null when it may. */
+export function resendBlockedReason(state: ResendState, now: Date, timeZone: string): string | null {
+  if (!state.availableAt) return `Konfirmasi sudah dikirim ulang ${MAX_RESENDS} kali, batasnya. Tidak bisa dikirim ulang lagi.`;
+  if (state.availableAt > now) return `Konfirmasi baru bisa dikirim ulang lagi ${whenText(state.availableAt, timeZone)}.`;
+  return null;
+}
+
+async function merchantZone(db: Kysely<DB>, merchantId: string): Promise<string> {
+  const store = await db
+    .selectFrom("stores")
+    .select("timezone")
+    .where("merchant_id", "=", merchantId)
+    .where("deleted_at", "is", null)
+    .where("is_active", "=", true)
+    .orderBy("created_at")
+    .orderBy("id")
+    .executeTakeFirst();
+  return store?.timezone ?? "Asia/Jakarta";
+}
+
+/** True when the recipient row `r` is the number of an active Owner of the merchant. */
+const OWNER_NUMBER = sql<boolean>`EXISTS (
+  SELECT 1 FROM memberships om JOIN roles ro ON ro.id = om.role_id AND ro.merchant_id = om.merchant_id
+  WHERE om.id = r.membership_id AND om.merchant_id = r.merchant_id AND om.status = 'active' AND ro.is_system AND ro.name = 'Owner')`;
+
+/** Confirmations queued so far for each recipient, and when the last one was. */
+async function consentCounts(db: Kysely<DB>, merchantId: string, recipientIds: string[]) {
+  if (recipientIds.length === 0) return new Map<string, { sent: number; last: Date | null }>();
+  const rows = await db
+    .selectFrom("owner_summary_messages")
+    .select(["recipient_id", (eb) => eb.fn.countAll<string>().as("n"), (eb) => eb.fn.max("created_at").as("last")])
+    .where("merchant_id", "=", merchantId)
+    .where("recipient_id", "in", recipientIds)
+    .where("kind", "=", "consent")
+    .groupBy("recipient_id")
+    .execute();
+  return new Map(rows.map((r) => [r.recipient_id, { sent: Number(r.n), last: r.last ? new Date(r.last) : null }]));
 }
 
 export async function getSetting(db: Kysely<DB>, merchantId: string): Promise<SummarySetting> {
@@ -54,8 +152,10 @@ export function parseSendTime(value: unknown): string | null {
   return text;
 }
 
-export async function saveSetting(db: Kysely<DB>, merchantId: string, membershipId: string | null, setting: SummarySetting, now = new Date()) {
-  const values = { enabled: setting.enabled, send_time: setting.sendTime, updated_by: membershipId, updated_at: now };
+/** On/off and the send time: the owner or `staff.manage` only. */
+export async function saveSetting(db: Kysely<DB>, merchantId: string, actor: SummaryActor, setting: SummarySetting, now = new Date()) {
+  if (!actor.canManageAll) throw new SummaryError(NOT_ALLOWED);
+  const values = { enabled: setting.enabled, send_time: setting.sendTime, updated_by: actor.membershipId, updated_at: now };
   await db
     .insertInto("owner_summary_settings")
     .values({ merchant_id: merchantId, ...values })
@@ -65,12 +165,13 @@ export async function saveSetting(db: Kysely<DB>, merchantId: string, membership
 
 export async function listRecipients(db: Kysely<DB>, merchantId: string): Promise<SummaryRecipient[]> {
   const rows = await db
-    .selectFrom("owner_summary_recipients")
-    .select(["id", "name", "phone", "status", "consent_expires_at", "answered_at"])
-    .where("merchant_id", "=", merchantId)
-    .where("removed_at", "is", null)
-    .orderBy("created_at")
+    .selectFrom("owner_summary_recipients as r")
+    .select(["r.id", "r.name", "r.phone", "r.status", "r.consent_expires_at", "r.answered_at", "r.membership_id", OWNER_NUMBER.as("owner_number")])
+    .where("r.merchant_id", "=", merchantId)
+    .where("r.removed_at", "is", null)
+    .orderBy("r.created_at")
     .execute();
+  const counts = await consentCounts(db, merchantId, rows.map((r) => r.id));
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -78,20 +179,30 @@ export async function listRecipients(db: Kysely<DB>, merchantId: string): Promis
     status: r.status as SummaryRecipient["status"],
     consentExpiresAt: r.consent_expires_at,
     answeredAt: r.answered_at,
+    membershipId: r.membership_id,
+    ownerNumber: r.owner_number,
+    resend: resendState(counts.get(r.id)?.sent ?? 0, counts.get(r.id)?.last ?? null),
   }));
 }
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** Adds a number and queues its confirmation message. The number receives nothing else until it agrees. */
+/**
+ * Adds a number and queues its confirmation message. The number receives nothing else until it agrees.
+ * `self` adds the actor's own number, which anyone on the page may do once; any other number needs
+ * the owner or `staff.manage`, and may not be a number whose owner declined (only they sign up again).
+ */
 export async function addRecipient(
   db: Kysely<DB>,
   merchantId: string,
-  membershipId: string | null,
-  input: { name: unknown; phone: unknown },
+  actor: SummaryActor,
+  input: { name: unknown; phone: unknown; self?: boolean },
   now = new Date(),
 ): Promise<string> {
-  const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
+  const self = input.self === true;
+  if (self && !actor.membershipId) throw new SummaryError("Akun ini tidak punya keanggotaan di merchant ini.");
+  if (!self && !actor.canManageAll) throw new SummaryError(NOT_ALLOWED);
+  const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim().slice(0, self ? 60 : undefined) : "";
   if (!name || name.length > 60) throw new SummaryError("Isi nama penerima, paling panjang 60 huruf.", "name");
   const phone = normalizePhone(typeof input.phone === "string" ? input.phone : null);
   if (!phone) throw new SummaryError("Nomor WhatsApp tidak valid. Contoh: 0812-3456-7890.", "phone");
@@ -100,15 +211,52 @@ export async function addRecipient(
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`owner-summary:recipients:${merchantId}`}, 0))`.execute(trx);
     const current = await trx
       .selectFrom("owner_summary_recipients")
-      .select(["phone"])
+      .select(["id", "phone", "membership_id"])
       .where("merchant_id", "=", merchantId)
       .where("removed_at", "is", null)
       .execute();
-    if (current.some((r) => r.phone === phone)) throw new SummaryError("Nomor ini sudah ada di daftar penerima.", "phone");
+    if (self && current.some((r) => r.membership_id === actor.membershipId)) {
+      throw new SummaryError("Nomor Anda sudah ada di daftar. Hapus dulu kalau mau ganti nomor.", "phone");
+    }
+    const same = current.find((r) => r.phone === phone);
+    if (same) {
+      // The owner or a manager may mark a number they added before as their own; nobody else may take
+      // over a number in the list, since their own number is one they may remove.
+      if (self && same.membership_id === null && actor.canManageAll) {
+        await trx.updateTable("owner_summary_recipients").set({ membership_id: actor.membershipId }).where("merchant_id", "=", merchantId).where("id", "=", same.id).execute();
+        return same.id;
+      }
+      throw new SummaryError("Nomor ini sudah ada di daftar penerima.", "phone");
+    }
     if (current.length >= MAX_RECIPIENTS) throw new SummaryError(`Paling banyak ${MAX_RECIPIENTS} penerima.`, "phone");
+    if (!self) {
+      const last = await trx
+        .selectFrom("owner_summary_recipients")
+        .select("status")
+        .where("merchant_id", "=", merchantId)
+        .where("phone", "=", phone)
+        .orderBy("created_at", "desc")
+        .orderBy("id", "desc")
+        .executeTakeFirst();
+      if (last?.status === "declined") {
+        throw new SummaryError('Pemilik nomor ini sudah menolak. Nomornya hanya bisa ikut lagi kalau ia sendiri mendaftar lewat "Nomor saya".', "phone");
+      }
+      // Removing and adding a number again is not a way around the 24-hour limit on resends.
+      const recent = await trx
+        .selectFrom("owner_summary_messages")
+        .select((eb) => eb.fn.max("created_at").as("last"))
+        .where("merchant_id", "=", merchantId)
+        .where("to_phone", "=", phone)
+        .where("kind", "=", "consent")
+        .executeTakeFirst();
+      const nextAt = recent?.last ? new Date(new Date(recent.last).getTime() + RESEND_GAP_MS) : null;
+      if (nextAt && nextAt > now) {
+        throw new SummaryError(`Nomor ini baru dikirimi konfirmasi. Bisa ditambahkan lagi ${whenText(nextAt, await merchantZone(trx, merchantId))}.`, "phone");
+      }
+    }
     const row = await trx
       .insertInto("owner_summary_recipients")
-      .values({ merchant_id: merchantId, name, phone, added_by: membershipId, created_at: now })
+      .values({ merchant_id: merchantId, name, phone, added_by: actor.membershipId, membership_id: self ? actor.membershipId : null, created_at: now })
       .returning("id")
       .executeTakeFirstOrThrow();
     await queueConsent(trx, merchantId, row.id, now);
@@ -116,23 +264,40 @@ export async function addRecipient(
   });
 }
 
-/** A new confirmation link for a recipient who has not agreed yet (the old one stops working). */
-export async function resendConsent(db: Kysely<DB>, merchantId: string, recipientId: string, now = new Date()): Promise<void> {
+/** Locks a listed recipient for the rest of the transaction, with what the rights rule needs. */
+async function lockRecipient(trx: Kysely<DB>, merchantId: string, recipientId: string) {
+  const row = await trx
+    .selectFrom("owner_summary_recipients as r")
+    .select(["r.status", "r.membership_id", OWNER_NUMBER.as("owner_number")])
+    .where("r.merchant_id", "=", merchantId)
+    .where("r.id", "=", recipientId)
+    .where("r.removed_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!row) throw new SummaryError("Penerima tidak ditemukan.");
+  return { status: row.status as SummaryRecipient["status"], membershipId: row.membership_id, ownerNumber: row.owner_number };
+}
+
+/**
+ * A new confirmation link for a recipient who has not agreed yet (the old one stops working). Someone
+ * who declined is asked again only at their own request; anyone else at most once per 24 hours and
+ * MAX_RESENDS times. The row lock makes a double click or a second tab wait and then see the first.
+ */
+export async function resendConsent(db: Kysely<DB>, merchantId: string, actor: SummaryActor, recipientId: string, now = new Date()): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    const row = await trx
-      .selectFrom("owner_summary_recipients")
-      .select("status")
-      .where("merchant_id", "=", merchantId)
-      .where("id", "=", recipientId)
-      .where("removed_at", "is", null)
-      .forUpdate()
-      .executeTakeFirst();
-    if (!row) throw new SummaryError("Penerima tidak ditemukan.");
+    const row = await lockRecipient(trx, merchantId, recipientId);
     if (row.status === "active") throw new SummaryError("Penerima ini sudah setuju.");
+    if (!recipientRights(actor, row).resend) {
+      throw new SummaryError(
+        row.status === "declined" ? "Penerima ini sudah menolak. Hanya ia sendiri yang bisa ikut lagi." : "Anda hanya bisa mengirim ulang konfirmasi ke nomor Anda sendiri.",
+      );
+    }
+    const count = (await consentCounts(trx, merchantId, [recipientId])).get(recipientId);
+    const blocked = resendBlockedReason(resendState(count?.sent ?? 0, count?.last ?? null), now, await merchantZone(trx, merchantId));
+    if (blocked) throw new SummaryError(blocked);
     await queueConsent(trx, merchantId, recipientId, now);
   });
 }
-
 async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: string, now: Date) {
   const token = randomBytes(24).toString("base64url");
   const recipient = await trx
@@ -172,18 +337,23 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
     .execute();
 }
 
-/** Removes a number: it gets nothing more, and any message still queued for it is dropped. */
-export async function removeRecipient(db: Kysely<DB>, merchantId: string, recipientId: string, now = new Date()): Promise<void> {
+/**
+ * Removes a number: it gets nothing more, and any message still queued for it is dropped. Anyone removes
+ * their own number; the owner or `staff.manage` removes others, except an owner's, which only that
+ * owner removes.
+ */
+export async function removeRecipient(db: Kysely<DB>, merchantId: string, actor: SummaryActor, recipientId: string, now = new Date()): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    const row = await trx
+    const row = await lockRecipient(trx, merchantId, recipientId);
+    if (!recipientRights(actor, row).remove) {
+      throw new SummaryError(row.ownerNumber ? "Nomor owner hanya bisa dihapus oleh owner itu sendiri." : "Anda hanya bisa menghapus nomor Anda sendiri.");
+    }
+    await trx
       .updateTable("owner_summary_recipients")
       .set({ removed_at: now, consent_token_hash: null })
       .where("merchant_id", "=", merchantId)
       .where("id", "=", recipientId)
-      .where("removed_at", "is", null)
-      .returning("id")
-      .executeTakeFirst();
-    if (!row) throw new SummaryError("Penerima tidak ditemukan.");
+      .execute();
     await trx
       .updateTable("owner_summary_messages")
       .set({ status: "failed", error: "Penerima dihapus sebelum pesan terkirim." })
