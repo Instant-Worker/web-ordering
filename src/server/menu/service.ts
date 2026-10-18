@@ -925,7 +925,7 @@ function assertFamilyPricesAgree(
   if (distinct.size <= 1) return;
   const items = rows.map((row) => names.get(row.group_id) ?? "item lain");
   throw new MenuError(
-    `Pilihan ini punya harga berbeda di ${items.join(", ")}. Samakan harganya dulu, lalu simpan lagi.`,
+    `Pilihan ini sudah ada di ${items.join(", ")} dengan harga lain. Pakai harga yang sama, atau lepas grup ini dari grup bersama dulu.`,
   );
 }
 
@@ -991,12 +991,16 @@ async function assertRuleFitsOptions(
 ) {
   // An optional group (0) can always be left unpicked, whatever it holds.
   if (groupIds.length === 0 || minSelect === 0) return;
+  // Count what the guest menu shows: an option whose dish is switched off or deleted is hidden there.
   const counts = await trx
-    .selectFrom("customization_options")
-    .select((eb) => ["group_id", eb.fn.countAll<string>().as("n")])
-    .where("merchant_id", "=", merchantId)
-    .where("group_id", "in", groupIds)
-    .groupBy("group_id")
+    .selectFrom("customization_options as o")
+    .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
+    .select((eb) => ["o.group_id", eb.fn.countAll<string>().as("n")])
+    .where("o.merchant_id", "=", merchantId)
+    .where("o.group_id", "in", groupIds)
+    .where("child.deleted_at", "is", null)
+    .where("child.is_active", "=", true)
+    .groupBy("o.group_id")
     .execute();
   const have = new Map(counts.map((row) => [row.group_id, Number(row.n)]));
   const short = groupIds.filter((id) => (have.get(id) ?? 0) < minSelect);
@@ -1238,16 +1242,19 @@ export async function updateOption(
       const before = await getOwnedOption(trx, actor.merchantId, optionId);
       const same = await sameOptionOn(trx, actor.merchantId, copies, before.child_dish_id);
       const siblings = same.filter((o) => o.id !== optionId);
-      // A sibling that disagrees with the price staff see here would be overwritten without anyone
-      // looking at it: refuse, naming the items. Setting this row to the sibling's price is allowed,
-      // because that is how staff align a family that disagrees (review of #180).
-      const overwritten = siblings.filter((o) => toNumber(o.price_delta) !== toNumber(before.price_delta) && toNumber(o.price_delta) !== input.priceDelta);
-      assertFamilyPricesAgree(overwritten, await groupItemNames(trx, actor.merchantId, overwritten.map((o) => o.group_id)), toNumber(before.price_delta));
-      // The fan-out writes this price onto every copy, so the gate judges every row it writes, not
-      // only the row being edited.
+      // The fan-out writes this one price onto every copy, so the gate judges every row it writes,
+      // not only the row being edited (review of #180). With menu.price, saving is how staff bring a
+      // family that disagrees (an old container's write, or old data) back to one price; the copies'
+      // old prices go into the audit row. Without it, any row whose price would move is refused.
       const touching = [optionId, ...siblings.map((o) => o.id)];
-      if (!canChangePrice && [before, ...siblings].some((o) => toNumber(o.price_delta) !== input.priceDelta)) {
-        throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+      const repriced = siblings.filter((o) => toNumber(o.price_delta) !== input.priceDelta);
+      const disagreeing = siblings.filter((o) => toNumber(o.price_delta) !== toNumber(before.price_delta));
+      if (!canChangePrice && (repriced.length > 0 || toNumber(before.price_delta) !== input.priceDelta)) {
+        if (disagreeing.length === 0) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+        const names = await groupItemNames(trx, actor.merchantId, disagreeing.map((o) => o.group_id));
+        throw new MenuError(
+          `Harga pilihan ini berbeda di ${disagreeing.map((o) => names.get(o.group_id) ?? "item lain").join(", ")}, dan menyimpannya mengubah harga di sana. Minta akun yang boleh mengubah harga untuk menyimpannya, atau lepas grup ini dari grup bersama.`,
+        );
       }
       await trx
         .updateTable("customization_options")
@@ -1275,7 +1282,7 @@ export async function updateOption(
         }
       }
       if (input.isDefault) await applyDefault(trx, actor.merchantId, before.group_id, optionId);
-      await audit(trx, actor, "customization_options", optionId, before, same.length ? { ...input, sharedWith: same.map((o) => o.id) } : input);
+      await audit(trx, actor, "customization_options", optionId, before, same.length ? { ...input, sharedWith: same.map((o) => o.id), ...(disagreeing.length ? { alignedFrom: disagreeing.map((o) => ({ id: o.id, priceDelta: toNumber(o.price_delta) })) } : {}) } : input);
     });
   } catch (error) {
     friendlyDbError(error);
@@ -1300,14 +1307,19 @@ export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: strin
         .where("merchant_id", "=", actor.merchantId)
         .where("id", "=", before.group_id)
         .executeTakeFirstOrThrow();
-      const others = await trx
-        .selectFrom("customization_options")
-        .select((eb) => eb.fn.countAll<string>().as("n"))
-        .where("merchant_id", "=", actor.merchantId)
-        .where("group_id", "=", before.group_id)
-        .where("id", "!=", optionId)
-        .executeTakeFirstOrThrow();
-      if (Number(others.n) < group.min_select) {
+      // Counted as the guest menu counts: only options whose dish is on. Removing a hidden option
+      // changes nothing guests see, so it is always allowed.
+      const visible = await trx
+        .selectFrom("customization_options as o")
+        .innerJoin("dishes as child", (join) => join.onRef("child.id", "=", "o.child_dish_id").onRef("child.merchant_id", "=", "o.merchant_id"))
+        .select(["o.id"])
+        .where("o.merchant_id", "=", actor.merchantId)
+        .where("o.group_id", "=", before.group_id)
+        .where("child.deleted_at", "is", null)
+        .where("child.is_active", "=", true)
+        .execute();
+      const removesVisible = visible.some((o) => o.id === optionId);
+      if (removesVisible && visible.length - 1 < group.min_select) {
         throw new MenuError(
           `Grup ini wajib dipilih ${group.min_select}, jadi pilihan ini tidak bisa dihapus. Kurangi jumlah wajibnya dulu, atau hapus grupnya.`,
         );
