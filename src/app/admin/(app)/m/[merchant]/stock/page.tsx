@@ -99,11 +99,7 @@ export default async function StockPage({
       <>
         {header}
         {storeNav}
-        {availability.length > 0 ? (
-          <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />
-        ) : (
-          <p className="studio-empty">{soldOutEmptyText(store.name, store.channels.length)}</p>
-        )}
+        <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />
       </>
     );
   }
@@ -194,7 +190,7 @@ export default async function StockPage({
         )}
       </section>
 
-      {availability.length > 0 && <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />}
+      <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />
 
       {untracked.length > 0 && (
         <section aria-labelledby="stock-start-title" className="admin-panel">
@@ -276,10 +272,19 @@ function SoldOutSection({
   canAvailability,
 }: {
   slug: string;
-  store: { id: string; name: string };
+  store: { id: string; name: string; channels: readonly string[] };
   items: readonly StoreItemAvailability[];
   canAvailability: boolean;
 }) {
+  // Empty for two reasons, said apart for both the Kasir view and the stock.manage view (review of #280).
+  if (items.length === 0) {
+    return (
+      <section aria-labelledby="stock-soldout-title" className="admin-panel">
+        <h2 id="stock-soldout-title">Tandai habis di {store.name}</h2>
+        <p className="studio-empty">{soldOutEmptyText(store.name, store.channels.length)}</p>
+      </section>
+    );
+  }
   const soldOutFirst = [...items].sort((a, b) => Number(b.soldOut) - Number(a.soldOut) || a.name.localeCompare(b.name, "id"));
   return (
     <section aria-labelledby="stock-soldout-title" className="admin-panel">
