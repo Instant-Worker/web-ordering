@@ -66,15 +66,23 @@ async function unitsVoidedBefore(ctx: CounterContext, sourceId: string): Promise
 
 /**
  * Voids the given top-level lines, each fully or in part, as one event per line. Returns the ids of
- * the voided rows (the split-off copies for a part), for the kitchen void ticket.
+ * the voided rows (the split-off copies for a part), for the kitchen void ticket, and of the voided
+ * top-level rows alone, for a refund's lines, and the void events.
  */
-export async function voidLines(ctx: CounterContext, orderId: string, lines: readonly VoidLine[], opts: VoidOptions): Promise<string[]> {
+export async function voidLines(
+  ctx: CounterContext,
+  orderId: string,
+  lines: readonly VoidLine[],
+  opts: VoidOptions,
+): Promise<{ itemIds: string[]; lineIds: string[]; eventIds: string[] }> {
   const items = (await ctx.db
     .selectFrom("order_items")
     .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at"])
     .where("order_id", "=", orderId)
     .execute()) as ItemRow[];
   const voided: string[] = [];
+  const lineIds: string[] = [];
+  const eventIds: string[] = [];
 
   for (const line of lines) {
     const top = items.find((item) => item.id === line.itemId)!;
@@ -146,8 +154,10 @@ export async function voidLines(ctx: CounterContext, orderId: string, lines: rea
     await settleIngredients(ctx, orderId, eventId, pairs, { before, own: line.qty, units, wasted });
     await settleStock(ctx, pairs, { before, own: line.qty, units, wasted });
     voided.push(...pairs.map((pair) => pair.target));
+    lineIds.push(pairs[0].target);
+    eventIds.push(eventId);
   }
-  return voided;
+  return { itemIds: voided, lineIds, eventIds };
 }
 
 interface Share {
@@ -238,4 +248,10 @@ export function normalizeVoidLines(
     out.set(itemId, { itemId, qty: want });
   }
   return [...out.values()];
+}
+
+/** Records the manager's approval on void events written before it was checked (a refund's PIN, #158). */
+export async function setVoidApproval(ctx: CounterContext, eventIds: readonly string[], approvalId: string) {
+  if (eventIds.length === 0) return;
+  await ctx.db.updateTable("order_item_voids").set({ approval_id: approvalId }).where("id", "in", [...eventIds]).execute();
 }

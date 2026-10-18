@@ -201,9 +201,9 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       table: "order_items",
       recordId: (i) => i.orderId,
       run: async (ctx, input) => {
-        const { order, voidedItemIds } = await voidItems(ctx, input);
+        const { order, voidedItemIds, refunds } = await voidItems(ctx, input);
         const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, { orderId: input.orderId, itemIds: voidedItemIds, reason: input.reason });
-        return { order, printJobs };
+        return { order, printJobs, refunds };
       },
     },
   ),

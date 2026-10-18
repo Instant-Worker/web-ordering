@@ -532,7 +532,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const paidAgain = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 1 } });
     expect(paidAgain.body.error?.code).toBe("invalid_state");
     const voidPaid = await call("POST", `orders/${takeawayId}/void`, { session: budi, body: { itemIds: [cash.order.items[0].id], reason: "Salah input", wasted: false } });
-    expect(voidPaid.body.error?.details).toMatchObject({ reason: "has_payments" });
+    // Taking an item off a paid order gives money back, which needs a manager's PIN (#158); no one here has one.
+    expect(voidPaid.status).toBe(403);
+    expect(voidPaid.body.error?.details).toMatchObject({ reason: "no_manager_pin" });
+    expect(data(await call("GET", `orders/${takeawayId}`)).items[0].voided).toBe(false);
   });
 
   it("moves each item through the kitchen and completes the paid order when all is served", async () => {

@@ -106,6 +106,10 @@ A cashier without `order.void`, `order.cancel` or `order.discount` gets `403` wi
 
 Each void is one event: a whole line, or part of it ("1 dari 3"), which splits the voided quantity off as its own voided item with its customizations. After the kitchen ticket the body must say `wasted`: `true` ("Sudah dibuat / bahan terbuang") keeps stock and ingredients out and records them as waste; `false` gives them back. Before the ticket everything comes back. Without `wasted` the answer is `400` with `details.reason` `reason_required`.
 
+### Void and cancel after payment
+
+A void or cancel of a paid order, or of an order on a paid bill, gives back what the order (or bill) then holds above what it owes, from the newest payment first (ADR-057). It always needs a manager's approval, from holders of the permission too: without one the answer is `403` `approval_required` with `details.refund: true` and the message "Pengembalian uang perlu PIN manajer." Offline it is refused ("Internet putus. Pengembalian uang hanya bisa saat online."). Cash goes back from the drawer of the shift open on the device, and is refused with `422` when the drawer holds less. EDC and QRIS refunds wait in Studio "Refund menunggu". `order.void_items` answers `refunds: [{ id, paymentId, amount, status: "succeeded" | "pending", cash }]`. The order view carries `refunds` (`{ id, paymentId, method, amount, status, reason, createdAt }`) and `refundTotal`, and its `paymentStatus` becomes `partially_refunded` or `refunded`. The shift summary has `cashRefunds` and `cashRefundCount`, and `expectedCash` is net of them. A discount on a paid order is still `409` `has_payments`.
+
 ### Creating an order
 
 ```json

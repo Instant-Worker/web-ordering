@@ -1,0 +1,349 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect, sql } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+import { hashPassword } from "@/server/auth/password";
+import { registerCounterDevice } from "@/server/counter/auth";
+import { handleCounterRequest } from "@/server/counter/http";
+import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, splitByWeight } from "@/server/counter/refunds";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { listPendingRefunds } from "@/server/payments/refunds";
+import { setOwnPin } from "@/server/staff/pin";
+
+/*
+ * Void and cancel after payment (#158 unit 3): the difference goes back to the guest, newest payment
+ * first. Cash leaves the open shift's drawer at once; EDC and QRIS wait in Studio "Refund menunggu".
+ * A manager's PIN is always needed, and never offline. Refunds never go over what was paid, a replay
+ * never refunds twice, and the shift and the day close agree on the cash a drawer should hold.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const NOON = new Date("2026-10-17T12:00:00+07:00");
+const later = (minutes: number) => new Date(NOON.getTime() + minutes * 60_000);
+const PASSWORD = "kasir-nostro-2026";
+const PIN = "246813";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
+interface Reply {
+  status: number;
+  body: { data?: Loose; error?: { code: string; message: string; details: Loose } };
+}
+
+describe("splitByWeight", () => {
+  it("cuts a refund over its lines by value, adding up exactly", () => {
+    expect(splitByWeight(10_000, [1, 1, 1])).toEqual([3_333, 3_333, 3_334]);
+    expect(splitByWeight(7, [20_000, 0])).toEqual([7, 0]);
+    expect(splitByWeight(5, [])).toEqual([]);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("void and cancel after payment against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  const member: Record<string, string> = {};
+  const dish: Record<string, string> = {};
+  let shot = "";
+  let rice = "";
+  let deviceToken = "";
+  let rina = "";
+  let budi = "";
+
+  const call = async (method: string, route: string, opts: { body?: unknown; session?: string; now?: Date } = {}): Promise<Reply> => {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken, authorization: `Bearer ${opts.session ?? budi}` };
+    if (method !== "GET") headers["idempotency-key"] = randomUUID();
+    const request = new Request(`http://counter.test/api/counter/v1/${route}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    const response = await handleCounterRequest(db, request, route.split("?")[0].split("/"), { now: opts.now ?? NOON });
+    return { status: response.status, body: await response.json() };
+  };
+  const data = (reply: Reply) => {
+    if (reply.status !== 200) throw new Error(`HTTP ${reply.status}: ${JSON.stringify(reply.body.error)}`);
+    return reply.body.data;
+  };
+
+  /** Three Nasi Goreng, each with two extra shots of sambal, and a croissant; `sent` marks the kitchen ticket. */
+  const newOrder = async (sent: boolean, extra: Record<string, unknown> = {}) => {
+    const id = randomUUID();
+    const nasi = randomUUID();
+    const order = data(
+      await call("POST", "orders", {
+        body: {
+          id,
+          channel: "takeaway",
+          printKitchen: false,
+          items: [
+            { id: nasi, dishId: dish.nasi, qty: 3, options: [{ id: randomUUID(), optionId: shot, qty: 2 }] },
+            { id: randomUUID(), dishId: dish.croissant, qty: 2 },
+          ],
+          ...extra,
+        },
+      }),
+    ).order;
+    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
+    return { id, nasi, croissant: order.items[1].id as string, order };
+  };
+  const pay = async (orderId: string, amount: number, method = "cash_at_counter", now?: Date) =>
+    data(
+      await call("POST", "payments", {
+        body: { id: randomUUID(), orderId, method, amount, ...(method === "edc_debit" ? { referenceNo: "APV 7781" } : {}) },
+        now,
+      }),
+    );
+  /** A QRIS payment as the gateway would have recorded it (the guest paid online). */
+  const payQris = async (orderId: string, amount: number, at: Date) => {
+    const method = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+    await db
+      .insertInto("payments")
+      .values({ order_id: orderId, merchant_payment_method_id: method.id, amount, status: "paid", idempotency_key: `test:${randomUUID()}`, provider_ref: `SRV-${orderId.slice(0, 8)}`, paid_at: at, created_at: at })
+      .execute();
+  };
+  const approve = (body: Record<string, unknown>, now?: Date) =>
+    call("POST", "approvals", { session: rina, body: { managerId: member.budi, pin: PIN, reason: "Tamu batal", ...body }, now });
+  const shift = async () => data(await call("GET", "shifts/current"));
+  const refundsOf = (orderId: string) =>
+    db.selectFrom("refunds").select(["amount", "status", "shift_id", "payment_id", "approval_id"]).where("order_id", "=", orderId).orderBy("amount").execute();
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    for (const [key, name, price, kind] of [["nasi", "Nasi Goreng", 30_000, "item"], ["croissant", "Croissant", 20_000, "item"], ["sambal", "Extra sambal", 0, "modifier"]] as const) {
+      dish[key] = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, base_price: price, kind }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    const group = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: MERCHANT, parent_dish_id: dish.nasi, name: "Tambahan", min_select: 0, max_select: 2, sort_order: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    shot = (
+      await db.insertInto("customization_options").values({ merchant_id: MERCHANT, group_id: group.id, child_dish_id: dish.sambal, price_delta: 2_000, max_qty: 2 }).returning("id").executeTakeFirstOrThrow()
+    ).id;
+    // 100 g of rice a plate at Rp1.000 per 3 kg: Rp33,33 a plate, so three plates do not divide evenly.
+    rice = (await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Beras", unit: "g", pack_cost: 1_000, pack_qty_milli: 3_000_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: dish.nasi, ingredient_id: rice, qty_milli: 100_000 }).execute();
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish.croissant).execute();
+
+    const role = async (name: string, codes: string[]) => {
+      const id = (await db.insertInto("roles").values({ merchant_id: MERCHANT, name }).returning("id").executeTakeFirstOrThrow()).id;
+      await db.insertInto("role_permissions").values(codes.map((code) => ({ role_id: id, permission_code: code }))).execute();
+      return id;
+    };
+    const kasir = await role("Kasir", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take"]);
+    const manajer = await role("Manajer toko", ["counter.access", "order.create", "shift.manage", "stock.manage", "payment.take", "order.void", "order.cancel", "order.discount"]);
+    const hash = await hashPassword(PASSWORD);
+    for (const [key, roleId] of [["rina", kasir], ["budi", manajer]] as const) {
+      const user = await db.insertInto("users").values({ email: `${key}@nostro.test`, full_name: key, password_hash: hash }).returning("id").executeTakeFirstOrThrow();
+      member[key] = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: roleId, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, PIN, PIN);
+
+    const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
+    const pair = await handleCounterRequest(
+      db,
+      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
+      ["devices", "pair"],
+      { now: later(-240) },
+    );
+    deviceToken = (await pair.json()).data.deviceToken;
+    const login = async (email: string) => {
+      const response = await handleCounterRequest(
+        db,
+        new Request("http://counter.test/api/counter/v1/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-device-token": deviceToken },
+          body: JSON.stringify({ email, password: PASSWORD }),
+        }),
+        ["auth", "login"],
+        { now: later(-200) },
+      );
+      return (await response.json()).data.sessionToken as string;
+    };
+    rina = await login("rina@nostro.test");
+    budi = await login("budi@nostro.test");
+    await db
+      .insertInto("merchant_payment_methods")
+      .values([
+        { merchant_id: MERCHANT, payment_method_code: "cash_at_counter" },
+        { merchant_id: MERCHANT, payment_method_code: "edc_debit" },
+      ])
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+    data(await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 100_000 }, now: later(-180) }));
+    data(await call("POST", "stock/movements", { body: { id: randomUUID(), dishId: dish.croissant, type: "stock_in", qty: 50 }, now: later(-170) }));
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("gives a voided item's money back in cash from the open drawer, only with a manager's PIN", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const before = await shift();
+
+    // Budi holds order.void, and still needs the PIN to give money back.
+    const refused = await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal" } });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatchObject({ message: REFUND_PIN_MESSAGE, details: { reason: "approval_required", refund: true } });
+    expect(await refundsOf(order.id)).toEqual([]);
+    expect(await db.selectFrom("order_item_voids").select("id").where("order_id", "=", order.id).execute()).toEqual([]);
+
+    const approval = data(await approve({ action: "void", orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }] }));
+    const done = data(
+      await call("POST", `orders/${order.id}/void`, {
+        session: rina,
+        body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId },
+      }),
+    );
+    const back = order.order.grandTotal - done.order.grandTotal;
+    expect(back).toBeGreaterThanOrEqual(20_000);
+    expect(done.refunds).toEqual([expect.objectContaining({ amount: back, status: "succeeded", cash: true })]);
+    expect(done.order).toMatchObject({ paymentStatus: "partially_refunded", refundTotal: back, status: "placed" });
+    expect(done.order.refunds).toEqual([expect.objectContaining({ amount: back, method: "cash_at_counter", status: "succeeded" })]);
+
+    const [refund] = await refundsOf(order.id);
+    expect(refund).toMatchObject({ amount: String(back), status: "succeeded", shift_id: before.id, approval_id: approval.approvalId });
+    const items = await db.selectFrom("refund_items").select(["qty", "amount"]).execute();
+    expect(items.filter((i) => Number(i.amount) === back)).toEqual([{ qty: 1, amount: String(back) }]);
+    const event = await db.selectFrom("order_item_voids").select("approval_id").where("order_id", "=", order.id).executeTakeFirstOrThrow();
+    expect(event.approval_id).toBe(approval.approvalId);
+
+    const after = await shift();
+    expect(after.cashRefunds - before.cashRefunds).toBe(back);
+    expect(after.expectedCash).toBe(before.expectedCash - back);
+  });
+
+  it("cancels an EDC-paid order with a pending refund for Studio, and keeps the drawer as it was", async () => {
+    const order = await newOrder(true);
+    await pay(order.id, order.order.grandTotal, "edc_debit");
+    const before = await shift();
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId } }));
+    expect(cancelled).toMatchObject({ status: "cancelled", paymentStatus: "refunded", refundTotal: order.order.grandTotal });
+    expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ amount: String(order.order.grandTotal), status: "pending", shift_id: null })]);
+    expect((await shift()).expectedCash).toBe(before.expectedCash);
+
+    const studio = await listPendingRefunds(db, { merchantId: MERCHANT, membershipId: member.budi, permissions: new Set(["payment.config"]) });
+    expect(studio.find((r) => r.orderId === order.id)).toMatchObject({
+      amount: order.order.grandTotal,
+      reason: "Salah pesan",
+      method: "Kartu debit (EDC)",
+      viaGateway: false,
+      referenceNo: "APV 7781",
+    });
+  });
+
+  it("splits the refund over the payments newest first: QRIS waits in Studio, cash leaves the drawer", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, 50_000);
+    await payQris(order.id, order.order.grandTotal - 50_000, later(5));
+    const approval = data(await approve({ action: "cancel", orderId: order.id }, later(10)));
+    data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Tamu pergi", approvalId: approval.approvalId }, now: later(10) }));
+    const rows = await refundsOf(order.id);
+    expect(rows.map((r) => [Number(r.amount), r.status])).toEqual(
+      [
+        [50_000, "succeeded"],
+        [order.order.grandTotal - 50_000, "pending"],
+      ].sort((a, b) => Number(a[0]) - Number(b[0])),
+    );
+    // One approval covers both refunds.
+    expect(new Set(rows.map((r) => r.approval_id))).toEqual(new Set([approval.approvalId]));
+  });
+
+  it("never refunds twice: a replay returns the stored answer, a second cancel or void changes nothing, and the database caps a refund at the payment", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    const key = randomUUID();
+    const send = async () => {
+      const request = new Request(`http://counter.test/api/counter/v1/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-device-token": deviceToken, authorization: `Bearer ${rina}`, "idempotency-key": key },
+        body: JSON.stringify({ reason: "Dobel", approvalId: approval.approvalId }),
+      });
+      const response = await handleCounterRequest(db, request, ["orders", order.id, "cancel"], { now: NOON });
+      return { status: response.status, body: await response.json() } as Reply;
+    };
+    data(await send());
+    data(await send());
+    expect(await refundsOf(order.id)).toHaveLength(1);
+
+    const again = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Dobel" } });
+    expect(again.status).toBe(200);
+    expect(await refundsOf(order.id)).toHaveLength(1);
+    // The lines are voided already, so a late void changes nothing.
+    data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.croissant], reason: "Dobel" } }));
+    expect(await refundsOf(order.id)).toHaveLength(1);
+
+    const [refund] = await refundsOf(order.id);
+    await expect(db.insertInto("refunds").values({ order_id: order.id, payment_id: refund.payment_id, amount: 1, reason: "Lebih" }).execute()).rejects.toThrow(/melebihi/);
+  });
+
+  it("asks nothing and gives nothing back while a part-paid order still owes more than was paid", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, 20_000);
+    // Rina has no order.void; the croissant never went to the kitchen.
+    const voided = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Salah input" } }));
+    expect(voided.refunds).toEqual([]);
+    expect(voided.order.paymentStatus).toBe("pay_at_counter");
+    expect(await refundsOf(order.id)).toEqual([]);
+  });
+
+  it("refuses to give money back offline, even to a holder of the permission", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const pushed = data(
+      await call("POST", "sync/push", {
+        body: {
+          commands: [
+            {
+              commandId: randomUUID(),
+              type: "order.void_items",
+              membershipId: member.budi,
+              deviceCreatedAt: later(-1).toISOString(),
+              payload: { orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal" },
+            },
+          ],
+        },
+      }),
+    );
+    expect(pushed.results[0]).toMatchObject({ status: "rejected", error: { message: REFUND_OFFLINE_MESSAGE } });
+    expect(await refundsOf(order.id)).toEqual([]);
+  });
+
+  it("adds an 'ubah di POS' row when the POS already has the order", async () => {
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb", status: "paused" }).returning("id").executeTakeFirstOrThrow();
+    await db
+      .insertInto("integration_jobs")
+      .values({ integration_id: integration.id, entity_type: "order", entity_id: order.id, action: "push_order", status: "succeeded", external_ref: "ESB-1" })
+      .execute();
+    const approval = data(await approve({ action: "void", orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }] }));
+    data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const rows = await db.selectFrom("pos_followups").select(["kind", "detail", "store_id", "done_at"]).where("order_id", "=", order.id).execute();
+    expect(rows).toEqual([{ kind: "void", detail: "Void 1× Croissant. Alasan: Tamu batal", store_id: STORE, done_at: null }]);
+  });
+
+  it("closes the day with the open drawer's expected cash less its cash refunds, as the shift shows", async () => {
+    const current = await shift();
+    expect(current.cashRefunds).toBeGreaterThan(0);
+    const closing = await sql<{ id: string }>`SELECT close_business_day(${STORE}::uuid, ${current.businessDate}::date, ${member.budi}::uuid, 'console') AS id`.execute(db);
+    const row = await db.selectFrom("daily_closings").select(["open_shift_cash_expected", "open_shift_count"]).where("id", "=", closing.rows[0].id).executeTakeFirstOrThrow();
+    expect(row.open_shift_count).toBe(1);
+    expect(Number(row.open_shift_cash_expected)).toBe(current.expectedCash);
+  });
+});
