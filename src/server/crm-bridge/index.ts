@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadMenuSnapshot } from "@/server/order/menu";
+import { realOrder } from "@/server/order/test-orders";
 import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource } from "@/server/crm/contracts";
 import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
@@ -16,7 +17,7 @@ type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
  * OrderSnapshot and the menu as CatalogDish; this file builds both.
  */
 
-/** The order as CRM needs it, read fresh. Null when the order no longer exists. */
+/** The order as CRM needs it, read fresh. Null when the order no longer exists or is a test order. */
 export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promise<OrderSnapshot | null> {
   const order = await db
     .selectFrom("orders as o")
@@ -45,6 +46,8 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
       "c.name as c_name",
     ])
     .where("o.id", "=", orderId)
+    // A test order (ADR-058) is not CRM's: no points, no member, as if it did not exist.
+    .where(realOrder("o"))
     .executeTakeFirst();
   if (!order) return null;
   const [items, refunds, paid] = await Promise.all([

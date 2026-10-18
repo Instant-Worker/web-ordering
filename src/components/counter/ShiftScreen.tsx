@@ -184,14 +184,17 @@ function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number 
               <td />
             </tr>
           ) : null}
-          <tr>
-            <th scope="row">
-              QRIS <span className="c-muted">dari Midtrans</span>
-            </th>
-            <td>{qris.count}</td>
-            <td>{rupiah(qris.amount)}</td>
-            <td className="c-muted">—</td>
-          </tr>
+          {/* Counter takes no QRIS yet (#194): the row shows once there is a figure, not as a standing Rp0. */}
+          {qris.count > 0 ? (
+            <tr>
+              <th scope="row">
+                QRIS <span className="c-muted">dari Midtrans</span>
+              </th>
+              <td>{qris.count}</td>
+              <td>{rupiah(qris.amount)}</td>
+              <td className="c-muted">—</td>
+            </tr>
+          ) : null}
           <tr>
             <th scope="row">
               Kartu <span className="c-muted">cocokkan struk EDC</span>

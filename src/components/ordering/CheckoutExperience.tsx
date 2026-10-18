@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
@@ -493,7 +494,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
             aria-describedby="customer-phone-hint"
           />
           <small id="customer-phone-hint" className={phoneError || phoneMissing ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
-            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : copy.phoneHint}
+            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : tenant.testMode === "on" ? copy.testPhoneHint : copy.phoneHint}
           </small>
         </label>
         )}
@@ -597,9 +598,12 @@ export function CheckoutExperience() {
   const router = useMotionRouter();
   const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
-  const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
-  // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is connected; otherwise the demo.
-  const serverPayment = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && tenant.onlinePayment) ? guestPayment : null;
+  // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is
+  // connected; without one the guest pays at the counter (ADR-034). The demo is for the fixture menu in
+  // development only (#162).
+  const mode = checkoutMode(tenant, serviceMode, process.env.NODE_ENV);
+  const serverPayment = mode.kind === "server" ? mode.payment : null;
+  const demoCheckout = mode.kind === "demo";
   const total = getCartTotal(cart.lines);
   // Channels where no method's range in Studio covers this total are left out.
   const paymentChannels = tenant.paymentChannels.filter((channel) => {
@@ -637,7 +641,15 @@ export function CheckoutExperience() {
         <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
-      {serverPayment ? <ServerCheckout payment={serverPayment} /> : <>
+      {serverPayment ? <ServerCheckout payment={serverPayment} /> : !demoCheckout ? (
+        <section className="checkout-section" aria-labelledby="checkout-off-heading">
+          <div className="empty-state empty-state--checkout" role="status">
+            <h2 id="checkout-off-heading">{copy.checkoutOffTitle}</h2>
+            <p>{copy.checkoutOffBody}</p>
+            <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>{copy.browseMenu}</button>
+          </div>
+        </section>
+      ) : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
         {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}<div className="payment-options">{paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>

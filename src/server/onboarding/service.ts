@@ -3,6 +3,7 @@ import { hashPassword } from "@/server/auth/password";
 import { normalizeEmail } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
 import { addStarterRoles } from "@/server/staff/roles";
+import { starterChannels, type StarterTiming } from "@/server/stores/starter-channels";
 import { firstFreeSlug, slugify } from "./slug";
 
 export interface SignupInput {
@@ -17,7 +18,7 @@ export type SignupResult = { ok: true; userId: string; merchantId: string; merch
 /**
  * Creates everything a new merchant needs to take a first order, so sign-up is the only setup step
  * before the menu: the owner account, the merchant with default settings, an Owner role with every
- * permission plus the starting staff roles, one store named after the business with dine-in (table QR) and takeaway, and QRIS.
+ * permission plus the starting staff roles, one store with dine-in (table QR) and takeaway paid at the counter, cash and QRIS.
  * Everything else keeps the schema defaults and can be changed later in Servana Studio.
  */
 export async function createMerchantAccount(db: Kysely<DB>, input: SignupInput): Promise<SignupResult> {
@@ -83,12 +84,13 @@ export interface SeededMerchant {
 
 /**
  * A merchant with everything it needs to take a first order: default settings, an Owner role with every
- * permission plus the starting staff roles, one store with dine-in (table QR) and takeaway, and QRIS.
+ * permission plus the starting staff roles, one store with dine-in (table QR) and takeaway (paid at the counter unless
+ * `paymentTiming` says otherwise), cash at the counter and QRIS.
  * Used by sign-up and by a platform admin adding a merchant for a client. Nobody is a member yet.
  */
 export async function seedMerchant(
   trx: Transaction<DB>,
-  input: { name: string; slug: string; storeName?: string; storeCode?: string },
+  input: { name: string; slug: string; storeName?: string; storeCode?: string; paymentTiming?: StarterTiming },
 ): Promise<SeededMerchant> {
   const merchant = await trx
     .insertInto("merchants")
@@ -118,56 +120,18 @@ export async function seedMerchant(
     .executeTakeFirstOrThrow();
   await trx
     .insertInto("store_channels")
+    .values(starterChannels(store.id, input.paymentTiming ?? "pay_at_counter"))
+    .execute();
+
+  // Cash at the counter and QRIS are on from the start; the payment gateway is connected later, and
+  // until then guests pay at the counter. The store has no list of its own, so it follows the merchant.
+  await trx
+    .insertInto("merchant_payment_methods")
     .values([
-      { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-      { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
+      { merchant_id: merchant.id, payment_method_code: "cash_at_counter" },
+      { merchant_id: merchant.id, payment_method_code: "qris" },
     ])
     .execute();
 
-  // QRIS is on from the start; the payment gateway integration is connected later. The store has no
-  // list of its own, so it follows the merchant: a method turned on later (cash) works there at once.
-  await trx.insertInto("merchant_payment_methods").values({ merchant_id: merchant.id, payment_method_code: "qris" }).execute();
-
   return { merchantId: merchant.id, slug: input.slug, ownerRoleId: role.id, storeId: store.id };
-}
-
-export interface SetupProgress {
-  stores: { name: string; channels: string[] }[];
-  dishCount: number;
-  tableCount: number;
-}
-
-export async function getSetupProgress(db: Kysely<DB>, merchantId: string): Promise<SetupProgress> {
-  const [storeRows, dishes, tables] = await Promise.all([
-    db
-      .selectFrom("stores as s")
-      .leftJoin("store_channels as sc", (join) => join.onRef("sc.store_id", "=", "s.id").on("sc.is_enabled", "=", true))
-      .select(["s.id", "s.name", "sc.channel"])
-      .where("s.merchant_id", "=", merchantId)
-      .where("s.deleted_at", "is", null)
-      .orderBy("s.name")
-      .orderBy("sc.channel")
-      .execute(),
-    db
-      .selectFrom("dishes")
-      .select((eb) => eb.fn.countAll<string>().as("n"))
-      .where("merchant_id", "=", merchantId)
-      .where("kind", "=", "item")
-      .where("deleted_at", "is", null)
-      .executeTakeFirstOrThrow(),
-    db
-      .selectFrom("dining_tables as t")
-      .innerJoin("stores as s", "s.id", "t.store_id")
-      .select((eb) => eb.fn.countAll<string>().as("n"))
-      .where("s.merchant_id", "=", merchantId)
-      .where("t.is_active", "=", true)
-      .executeTakeFirstOrThrow(),
-  ]);
-  const stores = new Map<string, { name: string; channels: string[] }>();
-  for (const row of storeRows) {
-    const store = stores.get(row.id) ?? { name: row.name, channels: [] };
-    if (row.channel) store.channels.push(row.channel);
-    stores.set(row.id, store);
-  }
-  return { stores: [...stores.values()], dishCount: Number(dishes.n), tableCount: Number(tables.n) };
 }

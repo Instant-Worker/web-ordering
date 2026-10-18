@@ -136,6 +136,17 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
     await db?.destroy();
   });
 
+  it("takes a card as before while the store has no machine listed, counted without one (review of #208)", async () => {
+    // Every store starts here at deploy: no machine in Studio yet. The card goes through as it did before
+    // ADR-055, with no edcTerminalId, and the shift counts it under "Tanpa mesin".
+    expect((await data(call("GET", "sync/pull"))).edcTerminals).toEqual([]);
+    const orderId = await newOrder(150_000);
+    const paid = await data(call("POST", "payments", { body: card(orderId, 25_000) }));
+    expect(paid.payment).toMatchObject({ amount: 25_000, edcTerminalId: null, referenceNo: "A25000" });
+    const shift = await data(call("GET", `shifts/${shiftId}`));
+    expect(shift.edcTerminals).toEqual([{ terminalId: null, bank: null, name: null, count: 1, amount: 25_000 }]);
+  });
+
   it("keeps each store's machines in Studio, with one active machine per name", async () => {
     terminal.bca = await saveEdcTerminal(db, owner(), STORE, { bank: " BCA ", name: "EDC  1", isActive: true });
     terminal.mandiri = await saveEdcTerminal(db, owner(), STORE, { bank: "Mandiri", name: "EDC 2", isActive: true });
@@ -225,6 +236,7 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
     expect(shift.edcTerminals).toEqual([
       { terminalId: terminal.bca, bank: "BCA", name: "EDC 1", count: 1, amount: 50_000 },
       { terminalId: terminal.mandiri, bank: "Mandiri", name: "EDC 2", count: 1, amount: 60_000 },
+      { terminalId: null, bank: null, name: null, count: 1, amount: 25_000 },
     ]);
     expect(shift.cashSales).toBe(40_000);
   });
@@ -275,7 +287,7 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
       { terminalId: terminal.bca, bank: "BCA", name: "EDC 1", count: 3, amount: 210_000 },
       { terminalId: terminal.old, bank: "BRI", name: "EDC lama", count: 1, amount: 70_000 },
       { terminalId: terminal.mandiri, bank: "Mandiri", name: "EDC 2", count: 2, amount: 70_000 },
-      { terminalId: null, bank: null, name: null, count: 1, amount: 80_000 },
+      { terminalId: null, bank: null, name: null, count: 2, amount: 105_000 },
     ]);
   });
 
@@ -285,10 +297,10 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
       { terminalId: terminal.bca, bank: "BCA", name: "EDC 1", count: 3, amount: 210_000, refundAmount: 0 },
       { terminalId: terminal.old, bank: "BRI", name: "EDC lama", count: 1, amount: 70_000, refundAmount: 0 },
       { terminalId: terminal.mandiri, bank: "Mandiri", name: "EDC 2", count: 2, amount: 70_000, refundAmount: 0 },
-      { terminalId: null, bank: null, name: null, count: 1, amount: 80_000, refundAmount: 0 },
+      { terminalId: null, bank: null, name: null, count: 2, amount: 105_000, refundAmount: 0 },
     ]);
     // Per method still adds up to the same card total.
-    expect(closed.payments.find((p: Loose) => p.method === "edc_debit")).toMatchObject({ count: 7, amount: 430_000 });
+    expect(closed.payments.find((p: Loose) => p.method === "edc_debit")).toMatchObject({ count: 8, amount: 455_000 });
     // A renamed machine does not change a closed day.
     await saveEdcTerminal(db, owner(), STORE, { id: terminal.bca, bank: "BCA", name: "EDC kasir", isActive: true });
     const again = await data(call("GET", `day-closings/${DAY}`));

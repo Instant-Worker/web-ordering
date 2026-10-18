@@ -176,7 +176,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
   const found = await query.executeTakeFirst();
   if (!found) return null;
 
-  const [order, history, methods] = await Promise.all([
+  const [order, history, methods, afterKitchen] = await Promise.all([
     getOrder(db, found.store_id, orderId),
     db
       .selectFrom("order_status_history as h")
@@ -190,13 +190,24 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .orderBy("h.id")
       .execute(),
     db.selectFrom("payment_methods").select(["code", "display_name"]).execute(),
+    // Lines voided after their kitchen ticket printed (#299): "Setelah ke dapur" on the item.
+    db
+      .selectFrom("order_item_voids")
+      .select("order_item_id")
+      .where("order_id", "=", orderId)
+      .where("merchant_id", "=", scope.merchantId)
+      .where("after_kitchen", "=", true)
+      .execute(),
   ]);
   const methodName = new Map(methods.map((m) => [m.code, m.display_name]));
   return {
     ...order,
+    storeId: found.store_id,
     storeName: found.store_name,
     timezone: found.timezone,
     payments: order.payments.map((p) => ({ ...p, methodName: methodName.get(p.method) ?? p.method })),
+    refunds: order.refunds.map((r) => ({ ...r, methodName: methodName.get(r.method) ?? r.method })),
+    voidedAfterKitchen: [...new Set(afterKitchen.map((v) => v.order_item_id))],
     history: history.map((h) => ({
       id: String(h.id),
       fromStatus: h.from_status,

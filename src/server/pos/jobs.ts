@@ -33,7 +33,9 @@ export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_c
 export const PUSHABLE_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"];
 
 /** Why an order must not go to the POS now, or null when it may. Checked when queued and again just before sending. */
-export function pushBlocker(order: { status: string; payment_status: string }): string | null {
+export function pushBlocker(order: { status: string; payment_status: string; is_test?: boolean }): string | null {
+  // A test order (ADR-058) never reaches the POS; checked first, whatever its status says.
+  if (order.is_test) return "test order is never pushed";
   if (!PUSHABLE_ORDER_STATUS.includes(order.status)) return `order ${order.status}${BLOCKED}`;
   if (!PUSHABLE_PAYMENT.includes(order.payment_status)) return `order payment ${order.payment_status}${BLOCKED}`;
   return null;
@@ -83,15 +85,18 @@ export async function findPosIntegration(db: Kysely<DB>, merchantId: string, sto
 }
 
 /**
- * Queues the POS push for an order and returns the job id, or null when the store has no POS.
+ * Queues the POS push for an order and returns the job id, or null when the store has no POS or the
+ * order is a test order.
  * Calling it again for the same order returns the existing live job.
  */
 export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise<string | null> {
   const order = await db
     .selectFrom("orders")
-    .select(["id", "merchant_id", "store_id", "payment_status", "status", "kitchen_release_at"])
+    .select(["id", "merchant_id", "store_id", "payment_status", "status", "kitchen_release_at", "is_test"])
     .where("id", "=", orderId)
     .executeTakeFirstOrThrow();
+  // A test order (ADR-058) never goes to the POS: no job, as for a store without one.
+  if (order.is_test) return null;
   // A scheduled order goes to the POS with its kitchen ticket, shortly before pickup (ADR-043): its job
   // is queued now, due then. Payment finality is unchanged: an unpaid paid-first order is refused above.
   // A release time already past is simply due at once.
@@ -428,7 +433,7 @@ export async function runOrderPushJob(db: Kysely<DB>, jobId: string, adapter: Po
       const current = await trx
         .selectFrom("orders as o")
         .innerJoin("integrations as i", "i.merchant_id", "o.merchant_id")
-        .select(["o.status", "o.payment_status"])
+        .select(["o.status", "o.payment_status", "o.is_test"])
         .where("i.id", "=", job.integration_id)
         .where("o.id", "=", job.entity_id)
         .where((eb) => eb.or([eb("i.store_id", "is", null), eb("i.store_id", "=", eb.ref("o.store_id"))]))

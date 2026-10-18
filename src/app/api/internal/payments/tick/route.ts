@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { getDb } from "@/server/db/client";
 import { sweepCounterQris } from "@/server/counter/qris";
+import { sweepExpiredTestOrders } from "@/server/order/test-orders";
 import { sweepExpiredPayments } from "@/server/payments/online";
 import { isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
 
@@ -9,7 +10,8 @@ const PAYMENTS_JOB = systemActor("payments");
 
 // Ends online payments past their time (ADR-034): each one is checked with its gateway once more, so a
 // late payment is still accepted, and the rest become `expired` with their orders. A scheduler calls it
-// every minute with `Authorization: Bearer $PAYMENTS_CRON_SECRET`; overlapping calls are safe.
+// every minute with `Authorization: Bearer $PAYMENTS_CRON_SECRET`; overlapping calls are safe. The same
+// tick deletes test orders whose time is up.
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
@@ -21,8 +23,14 @@ export async function POST(request: NextRequest) {
     trackServer("order.payment_tick_skipped", { reason: "flag_off" }, PAYMENTS_JOB);
     return Response.json({ skipped: "payments-background-jobs is off" });
   }
-  const report = await sweepExpiredPayments(getDb());
+  const db = getDb();
+  const report = await sweepExpiredPayments(db);
   // QRIS shown at the counter (#154) end the same way.
-  const counterQris = await sweepCounterQris(getDb());
-  return Response.json({ ...report, counterQris }, { status: report.failed || counterQris.failed ? 500 : 200 });
+  const counterQris = await sweepCounterQris(db);
+  // Test orders past their 24 hours go on the same minute tick (ADR-058).
+  const testOrders = await sweepExpiredTestOrders(db);
+  return Response.json(
+    { ...report, counterQris, testOrdersDeleted: testOrders.deleted },
+    { status: report.failed || counterQris.failed ? 500 : 200 },
+  );
 }

@@ -176,6 +176,7 @@ route("POST", "orders/:id/void", command("order.void_items", (body, [id]) => ({ 
 route("POST", "orders/:id/discounts", command("order.discount", (body, [id]) => ({ ...body, orderId: id })));
 route("DELETE", "orders/:id/discounts/:discountId", command("order.remove_discount", (_body, [id, discountId]) => ({ orderId: id, discountId })));
 route("POST", "orders/:id/cancel", command("order.cancel", (body, [id]) => ({ ...body, orderId: id })));
+route("DELETE", "orders/:id", command("order.delete_test", (_body, [id]) => ({ orderId: id })));
 
 // Manager approval (ADR-057): online only and not commands, so a wrong PIN is recorded and counted
 // even though the answer is a refusal, and nothing about a PIN is ever queued on the device.

@@ -22,7 +22,7 @@ The Android cashier app (Servana Counter) uses this API. Decisions behind it are
 | `forbidden` | 403 | The cashier lacks the permission in `details.permission`. |
 | `not_found` | 404 | Not found at this store (other merchants' data answers the same). |
 | `conflict` | 409 | Id or order number already used. |
-| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_closed`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`. |
+| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_closed`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`, `test_order`. |
 | `price_changed` | 409 | `expectedGrandTotal` differs; `details.totals` has the new totals. |
 | `unavailable` | 409 | A dish or option is off or out of stock. |
 | `unprocessable` | 422 | Against a business rule (customization rules, overpayment, gateway-only method). |
@@ -43,7 +43,7 @@ Reads:
 | `GET me` | Device, store, merchant, brand (name, logos, palette, display font, social links; ADR-023), cashier and permissions. |
 | `GET sync/pull?cursor=` | Offline snapshot: store config, brand, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
 | `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
-| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. Each row has `modeName` when the guest ordered through a store order mode such as room service (ADR-038). |
+| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. Each row has `modeName` when the guest ordered through a store order mode such as room service (ADR-038). Rows and the order carry `isTest`: a test order from Studio's "Coba" (ADR-058), shown as UJI; it takes no payment (`payment.create` answers `invalid_state`), no void, cancel, discount or manager approval (`invalid_state`, `details.reason` `test_order`), and is gone from the list once its 24 hours are up. |
 | `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`, plus `modeName` and `formAnswers` (`[{ label, value }]`, the guest's answers to the order form as saved on the order, ADR-038). Each payment has `kept` (its amount less every refund on it not marked failed) and `orderId` (null for a bill payment). On an order of a table bill, `payments` are the bill's too; `paidTotal` stays the order's own. `keptTotal` is what the payments keep and `owedTotal` what the order, or its bill, owes now: a void or cancel gives back the difference (#158). |
 | `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
 | `GET payments/:id` | A counter QRIS payment: checks it with Midtrans when it is still waiting, then returns `{ payment, order, tableSession }` like a payment command; `payment.qrString` is set only while the code can still be paid (#154). |
@@ -72,6 +72,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name?, approvalId? }` | `order.discount` or a manager's approval; above the store's limit (default 20% of the subtotal, counting every manual discount on the order) a manager's approval even with `order.discount`, except offline |
 | `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount`, or `order.create` for the cashier whose manager approval the discount carries; anyone else gets `403` with `details.reason` `manager_required` and a message naming who can |
 | `POST orders/:id/cancel` | `order.cancel` | `{ reason, wasted?, lines?: [{ itemId, wasted }], approvalId? }` (`wasted` per line in `lines`, else the body's, else `false`) | `order.create` if the kitchen has nothing; otherwise `order.cancel` or a manager's approval |
+| `DELETE orders/:id` | `order.delete_test` | none; online only; test orders only (`invalid_state` for any other order) | `order.cancel` |
 | `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
 | `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, edcTerminalId?, cardLast4?, confirmDuplicateReference?, printReceipt?, shiftId? }` | `payment.take` |
 | `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
