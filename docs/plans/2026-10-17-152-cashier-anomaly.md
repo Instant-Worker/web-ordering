@@ -41,7 +41,8 @@ listFlaggedShifts(db: Kysely<DB>, input: {
   merchantId: string;
   storeIds: readonly string[] | null; // null = every store of the merchant
   from: string; to: string;           // business dates, inclusive, YYYY-MM-DD
-  withCashierName?: boolean;          // default false; only Studio passes true, after its own check
+  labeled?: boolean;                  // true: labelled only; false: not labelled; left out: both
+  withCashierName?: boolean | readonly string[]; // default false; Studio passes the stores it may name
 }): Promise<FlaggedShift[]>
 
 interface FlaggedShift {
