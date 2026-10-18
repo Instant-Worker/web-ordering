@@ -28,9 +28,10 @@ describe("Studio navigation groups (#188)", () => {
     const cashier = studioNavGroups(BASE, only("menu.read"));
     // A Kasir login: no Cabang group, since "Meja & QR" asks for store.read like its page (review of #204).
     expect(cashier.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["Menu", ["Menu", "Banner"]]]);
-    // The starter Kasir role also has menu.availability, which opens Stok for its "Habis" switches. Built
-    // the way the merchant layout builds it (studioNavFor), from the role itself, so a layout that went
-    // back to can("stock.manage") for Stok fails here (review of #264).
+    // The starter Kasir role also has menu.availability, which opens Stok for its "Habis" switches. This
+    // tests studioNavFor, from the role itself; the source check below pins that the merchant layout
+    // builds its nav with it (a layout file may export only Next's own names), so together a layout
+    // that went back to can("stock.manage") for Stok fails here (reviews of #264 and #280).
     const kasir = { permissions: new Set(STARTER_ROLES.find((r) => r.name === "Kasir")!.permissions) };
     expect(kasir.permissions.has("stock.manage")).toBe(false);
     const kasirNav = studioNavFor(BASE, kasir, { summary: false });
@@ -54,5 +55,15 @@ describe("Studio navigation groups (#188)", () => {
     // Ringkasan is current only on itself: /setup is not in the nav and marks nothing (review of #204).
     expect(currentNavHref(items, `${BASE}/setup`)).toBeUndefined();
     expect(currentNavHref(items, "/admin/m/lain/menu")).toBeUndefined();
+  });
+});
+
+describe("merchant layout nav wiring (review of #280)", () => {
+  it("builds the nav with studioNavFor, not its own permission checks", async () => {
+    const { readFileSync } = await import("node:fs");
+    const layout = readFileSync("src/app/admin/(app)/m/[merchant]/layout.tsx", "utf8");
+    expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary \}\);/);
+    expect(layout).not.toMatch(/studioNavGroups\(/);
+    expect(layout).not.toMatch(/"stock\.manage"/);
   });
 });

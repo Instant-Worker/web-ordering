@@ -44,7 +44,7 @@ Reads:
 | `GET sync/pull?cursor=` | Offline snapshot: store config, brand, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
 | `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
 | `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. Each row has `modeName` when the guest ordered through a store order mode such as room service (ADR-038). |
-| `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`, plus `modeName` and `formAnswers` (`[{ label, value }]`, the guest's answers to the order form as saved on the order, ADR-038). |
+| `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`, plus `modeName` and `formAnswers` (`[{ label, value }]`, the guest's answers to the order form as saved on the order, ADR-038). Each payment has `kept` (its amount less every refund on it not marked failed) and `orderId` (null for a bill payment). On an order of a table bill, `payments` are the bill's too; `paidTotal` stays the order's own. `keptTotal` is what the payments keep and `owedTotal` what the order, or its bill, owes now: a void or cancel gives back the difference (#158). |
 | `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
 | `GET tables` | Tables with their open bill, if any. |
 | `GET table-sessions/:id` | A table's bill with its orders and payments. |
@@ -100,7 +100,7 @@ A cashier without `order.void`, `order.cancel` or `order.discount` gets `403` wi
 - `GET approvers?action=void|cancel|discount` lists who can approve at this store: `[{ membershipId, name, roleName, lockedUntil }]`.
 - `POST approvals` with `{ action, orderId, managerId, pin, reason, itemIds? | lines? (void: whole items, or `[{ itemId, qty }]`), amount? | percent? (discount) }` answers `{ approvalId, expiresAt, approvedBy }`. Not a command and never queued offline: every attempt is recorded and counted, right or wrong. Refusals are `403` with `details.reason` `wrong_pin` (and `left`), `locked` (and `lockedUntil`), `no_pin` or `not_allowed`, and `429` `rate_limited` after 20 tries on the device in 15 minutes.
 - A void approval names `lines` (`[{ itemId, qty }]`) or whole `itemIds`; the command must void exactly those quantities.
-- The command then carries `approvalId`. It is used once, within 5 minutes, by the same cashier on the same device, for exactly the items, amount or percent it was given for; otherwise `403` with `approval_invalid`, `approval_used`, `approval_expired` or `approval_mismatch`.
+- The command then carries `approvalId`. It is used once, within 5 minutes, by the same cashier on the same device, for exactly the items, amount or percent it was given for; otherwise `403` with `approval_invalid`, `approval_used`, `approval_expired` or `approval_mismatch`. An approval for this order and cashier but another action (a void's, sent with a cancel) is `approval_invalid` with "Izin manajer ini untuk tindakan lain. Minta lagi."
 
 ### Void events
 

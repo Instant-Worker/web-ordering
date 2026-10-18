@@ -126,12 +126,18 @@ describe("channel words in food-cost sentences (review of #265)", () => {
     const { readFileSync } = await import("node:fs");
     const { channelWord, priceBasisText } = await import("@/lib/costing/badge");
     const { CHANNEL_LABELS } = await import("@/lib/reports/labels");
-    // Every channel the database knows has a label, so none falls through to its raw code.
-    const seeded = [...readFileSync("db/migrations/0002_reference_data.sql", "utf8").matchAll(/\('([a-z_]+)', '(?:own|aggregator)'\)/g)].map((m) => m[1]);
-    expect(seeded.length).toBeGreaterThan(0);
-    for (const code of seeded) {
+    // Every channel the database knows has a label, so none falls through to its raw code. Compared
+    // per kind, so a channel put in the wrong group fails (review of #279): an own channel reads as a
+    // lower-cased word, a partner keeps its brand exactly.
+    const seeded = [...readFileSync("db/migrations/0002_reference_data.sql", "utf8").matchAll(/\('([a-z_]+)', '(own|aggregator)'\)/g)].map((m) => ({
+      code: m[1],
+      kind: m[2],
+    }));
+    expect(seeded.filter((c) => c.kind === "own").length).toBeGreaterThan(0);
+    expect(seeded.filter((c) => c.kind === "aggregator").length).toBeGreaterThan(0);
+    for (const { code, kind } of seeded) {
       expect(CHANNEL_LABELS[code], code).toBeDefined();
-      expect(channelWord(code).toLowerCase()).toBe(CHANNEL_LABELS[code].toLowerCase());
+      expect(channelWord(code), code).toBe(kind === "own" ? CHANNEL_LABELS[code].toLowerCase() : CHANNEL_LABELS[code]);
     }
     expect(channelWord("takeaway")).toBe("bawa pulang");
     expect(channelWord("dine_in")).toBe("makan di tempat");
