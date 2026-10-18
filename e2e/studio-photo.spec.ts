@@ -31,9 +31,9 @@ test.beforeAll(async ({ browser }) => {
       new Promise<void>((resolve) => (w.releaseShrink = resolve)).then(() => original(...args))) as typeof createImageBitmap;
   });
   await signInToStudio(owner, OWNER.email, OWNER.password);
-  // A 5000 × 4000 camera-sized JPEG, as QA used: noise does not compress, so it is well over 10 MB.
+  // A 5000 × 4000 JPEG of about 23 MB, as QA used: noise does not compress, so it is well over 10 MB.
   const noise = randomBytes(5000 * 4000 * 3);
-  large = await sharp(noise, { raw: { width: 5000, height: 4000, channels: 3 } }).jpeg({ quality: 100 }).toBuffer();
+  large = await sharp(noise, { raw: { width: 5000, height: 4000, channels: 3 } }).jpeg({ quality: 98 }).toBuffer();
   expect(large.length).toBeGreaterThan(12 * MB);
 });
 
