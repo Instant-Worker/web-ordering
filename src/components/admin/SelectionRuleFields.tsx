@@ -4,14 +4,31 @@ import { useId, useState } from "react";
 import {
   SELECTION_LIMIT,
   describeRange,
+  guestRuleSentence,
   rangeFromRule,
   ruleFromRange,
   type SelectionRule,
 } from "@/lib/menu/selection-rule";
+import { defaultLocale, getOrderingCopy } from "@/lib/ordering/copy";
+
+type Choice = "one" | "skip-one" | "some" | "must-some";
+
+const CHOICES: { value: Choice; label: string; rule: Pick<SelectionRule, "required" | "multiple"> }[] = [
+  { value: "one", label: "Wajib pilih satu", rule: { required: true, multiple: false } },
+  { value: "skip-one", label: "Boleh dilewati, pilih satu", rule: { required: false, multiple: false } },
+  { value: "some", label: "Boleh pilih beberapa", rule: { required: false, multiple: true } },
+  { value: "must-some", label: "Wajib pilih beberapa", rule: { required: true, multiple: true } },
+];
+
+const choiceOf = (rule: SelectionRule): Choice =>
+  CHOICES.find((choice) => choice.rule.required === rule.required && choice.rule.multiple === rule.multiple)!.value;
+
+const guestCopy = getOrderingCopy(defaultLocale);
 
 /**
- * The selection rule of a customization group as two plain questions, "must the guest choose?" and
- * "one or several?", with the resulting rule said back in words. Submits `minSelect` and `maxSelect`.
+ * The selection rule of a customization group in plain words ("Wajib pilih satu", "Boleh dilewati,
+ * pilih satu", "Boleh pilih beberapa" with a limit), with "Yang tamu lihat" saying back what the
+ * guest sees. Submits `minSelect` and `maxSelect`.
  */
 export function SelectionRuleFields({
   min = 0,
@@ -27,57 +44,19 @@ export function SelectionRuleFields({
   const range = rangeFromRule(rule);
   const change = (patch: Partial<SelectionRule>) => setRule((current) => ({ ...current, ...patch }));
   const count = (value: string) => Number.parseInt(value, 10) || 0;
+  const chosen = choiceOf(rule);
 
   return (
     <div className="studio-rule admin-span">
       <fieldset className="studio-rule-question">
-        <legend>Tamu wajib memilih?</legend>
-        <div className="studio-segments">
-          <label>
-            <input
-              type="radio"
-              name={`${id}-required`}
-              checked={rule.required}
-              onChange={() => change({ required: true })}
-              disabled={disabled}
-            />
-            <span>Wajib</span>
-          </label>
-          <label>
-            <input
-              type="radio"
-              name={`${id}-required`}
-              checked={!rule.required}
-              onChange={() => change({ required: false })}
-              disabled={disabled}
-            />
-            <span>Boleh dilewati</span>
-          </label>
-        </div>
-      </fieldset>
-      <fieldset className="studio-rule-question">
-        <legend>Berapa pilihan yang boleh diambil?</legend>
-        <div className="studio-segments">
-          <label>
-            <input
-              type="radio"
-              name={`${id}-multiple`}
-              checked={!rule.multiple}
-              onChange={() => change({ multiple: false })}
-              disabled={disabled}
-            />
-            <span>Satu saja</span>
-          </label>
-          <label>
-            <input
-              type="radio"
-              name={`${id}-multiple`}
-              checked={rule.multiple}
-              onChange={() => change({ multiple: true })}
-              disabled={disabled}
-            />
-            <span>Lebih dari satu</span>
-          </label>
+        <legend>Aturan pilihan</legend>
+        <div className="studio-rule-choices">
+          {CHOICES.map((choice) => (
+            <label key={choice.value}>
+              <input type="radio" name={`${id}-rule`} checked={chosen === choice.value} onChange={() => change(choice.rule)} disabled={disabled} />
+              <span>{choice.label}</span>
+            </label>
+          ))}
         </div>
       </fieldset>
       {rule.multiple && (
@@ -111,7 +90,7 @@ export function SelectionRuleFields({
         </div>
       )}
       <p className="studio-rule-preview" aria-live="polite">
-        Yang tamu lihat: <strong>{describeRange(range.min, range.max)}</strong>
+        <strong>{describeRange(range.min, range.max)}.</strong> Yang tamu lihat: {guestRuleSentence(range.min, range.max, guestCopy)}
       </p>
       <input type="hidden" name="minSelect" value={range.min} />
       <input type="hidden" name="maxSelect" value={range.max} />
