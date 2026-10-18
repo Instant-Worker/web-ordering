@@ -150,6 +150,7 @@ Studio form actions, each sent as `studio.<action>`:
 - menu: `banner_saved`, `banner_deleted`
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - ingredients and recipes: `ingredient_saved`, `ingredient_archived`, `ingredient_stock_recorded`, `ingredient_store_price_saved`, `recipe_saved`
+- operating costs: `operating_cost_saved`, `operating_cost_deleted`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied`
