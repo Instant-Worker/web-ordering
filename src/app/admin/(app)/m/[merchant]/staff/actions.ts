@@ -9,6 +9,7 @@ import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import {
   StaffError,
+  clearMemberPin,
   createInvite,
   createRole,
   deleteRole,
@@ -113,6 +114,10 @@ export async function updateMemberAction(slug: string, _state: ActionState, form
 
 export async function memberActiveAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
   return run("staff_member_active_changed", slug, (actor) => setMemberActive(getDb(), actor, field(formData, "membershipId"), field(formData, "active") === "true"));
+}
+
+export async function clearPinAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return run("staff_pin_cleared", slug, (actor) => clearMemberPin(getDb(), actor, field(formData, "membershipId")));
 }
 
 function readRole(formData: FormData) {

@@ -188,7 +188,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       return { order: created, printJobs: kitchen?.jobs ?? [], unroutedItemIds: kitchen?.unroutedItemIds ?? [] };
     },
   }),
-  "order.void_items": define(object({ orderId: uuid, itemIds: array(uuid, { min: 1, max: 200 }), reason }), {
+  "order.void_items": define(object({ orderId: uuid, itemIds: array(uuid, { min: 1, max: 200 }), reason, approvalId: optional(uuid) }), {
     table: "order_items",
     recordId: (i) => i.orderId,
     run: async (ctx, input) => {
@@ -197,7 +197,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       return { order, printJobs };
     },
   }),
-  "order.discount": define(object({ orderId: uuid, id: uuid, name: optional(string({ max: 80 })), amount: optional(positiveRupiah), percent: optional(percent), reason }), {
+  "order.discount": define(object({ orderId: uuid, id: uuid, name: optional(string({ max: 80 })), amount: optional(positiveRupiah), percent: optional(percent), reason, approvalId: optional(uuid) }), {
     table: "order_discounts",
     recordId: (i) => i.id,
     run: applyDiscount,
@@ -207,7 +207,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.discountId,
     run: removeDiscount,
   }),
-  "order.cancel": define(object({ orderId: uuid, reason }), {
+  "order.cancel": define(object({ orderId: uuid, reason, approvalId: optional(uuid) }), {
     table: "orders",
     recordId: (i) => i.orderId,
     run: cancelOrder,

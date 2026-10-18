@@ -3,6 +3,7 @@ import { percentChange, type Change } from "@/lib/reports/change";
 import type { MerchantAccess } from "@/server/auth/service";
 import { hasPermission } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
+import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
 import { COUNTED } from "./sales";
@@ -148,6 +149,23 @@ export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string)
   return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
 }
 
+/**
+ * Today's sales across the viewer's stores, each store on its own business date: stores in another
+ * timezone or with another cut-off can be on a different day (review of #204). `date` is the first
+ * store's, as the card links to it.
+ */
+export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: readonly ReportStore[], now: Date): Promise<DaySales> {
+  const date = todayFor(stores, null, now);
+  if (stores.length === 0) return daySales(db, scope, date);
+  const byDate = new Map<string, string[]>();
+  for (const store of stores) {
+    const day = businessDateAt(now, store.timezone, store.cutoff);
+    byDate.set(day, [...(byDate.get(day) ?? []), store.id]);
+  }
+  const parts = await Promise.all([...byDate].map(([day, storeIds]) => daySales(db, { merchantId: scope.merchantId, storeIds }, day)));
+  return { date, orders: parts.reduce((sum, p) => sum + p.orders, 0), net: parts.reduce((sum, p) => sum + p.net, 0) };
+}
+
 export type HomePerformance = WeeklyPerformance & { today: DaySales };
 
 /**
@@ -165,6 +183,6 @@ export async function homePerformance(
   const scope: ReportScope = { merchantId: access.merchantId, storeIds: ids ? [...ids] : null };
   const stores = await listReportStores(db, scope);
   const today = todayFor(stores, null, now);
-  const [weekly, sales] = await Promise.all([weeklyPerformance(db, scope, stores, today), daySales(db, scope, today)]);
+  const [weekly, sales] = await Promise.all([weeklyPerformance(db, scope, stores, today), todaySales(db, scope, stores, now)]);
   return { ...weekly, today: sales };
 }

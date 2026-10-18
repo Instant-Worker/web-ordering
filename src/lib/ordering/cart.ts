@@ -110,12 +110,25 @@ export function mergeCartLine(
   lines: CartLine[],
   line: Omit<CartLine, "id">,
   createId: () => string,
+  maxQty?: number,
 ): CartLine[] {
   const match = lines.find((existing) => sameChoices(existing, line));
-  if (!match) return [...lines, { ...line, id: createId() }];
+  if (!match) return [...lines, { ...line, quantity: capQuantity(line.quantity, maxQty), id: createId() }];
   return lines.map((existing) =>
-    existing.id === match.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing,
+    existing.id === match.id ? { ...existing, quantity: capQuantity(existing.quantity + line.quantity, maxQty) } : existing,
   );
+}
+
+/** True when adding `line` would take its cart line past the store's maximum, so it will be capped. */
+export function exceedsMaxQty(lines: CartLine[], line: Omit<CartLine, "id">, maxQty: number | undefined): boolean {
+  if (maxQty === undefined) return false;
+  const match = lines.find((existing) => sameChoices(existing, line));
+  return (match?.quantity ?? 0) + line.quantity > maxQty;
+}
+
+/** A line's quantity held to the store's "Jumlah maksimal per dish"; the server refuses more (#216). */
+export function capQuantity(quantity: number, maxQty: number | undefined): number {
+  return maxQty === undefined ? quantity : Math.min(quantity, maxQty);
 }
 
 /** The line a quick "+" or "−" on the menu acts on: the dish with no choices and no note. */

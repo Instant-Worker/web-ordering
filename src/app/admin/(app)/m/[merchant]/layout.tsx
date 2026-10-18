@@ -10,6 +10,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
+import { summaryAllowed } from "@/server/owner-summary/access";
 import { listStores } from "@/server/stores/config";
 import { storeReach } from "@/server/stores/reach";
 
@@ -20,8 +21,6 @@ export default async function MerchantLayout({
   const { merchant: slug } = await params;
   const { user, access } = await requireMerchant(slug);
   const base = `/admin/m/${slug}`;
-  const groups = studioNavGroups(base, (permission) => hasPermission(access, permission));
-
   const db = getDb();
   const [brand, merchants, stores, reach] = await Promise.all([
     getBrand(db, access.merchantId),
@@ -29,6 +28,9 @@ export default async function MerchantLayout({
     hasPermission(access, "store.read") ? listStores(db, access.merchantId, access.membershipId) : Promise.resolve([]),
     storeReach(access.merchantId, access.membershipId),
   ]);
+  // The WhatsApp summary covers every store, so staff limited to some stores get a 404 there (ADR-054).
+  const summary = hasPermission(access, "report.read") && summaryAllowed(access, reach);
+  const groups = studioNavGroups(base, (permission) => hasPermission(access, permission), { summary });
   // Staff limited to some stores see which ones under their role, so a store login names its store. The
   // store list already holds those stores when the login may read them; only without it ask for the names.
   const reachNames =

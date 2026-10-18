@@ -244,6 +244,13 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000 });
   });
 
+  it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
+    // 20:30 UTC: 03:30 in Jakarta, still TODAY before the 04:00 cut-off; 04:30 in Makassar, already the next day.
+    const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T20:30:00Z`));
+    // Tebet's sale of TODAY counts, although Canggu, listed first, has moved on.
+    expect(home?.today).toMatchObject({ orders: 1, net: 500000 });
+  });
+
   it("never mixes in another merchant's sales", async () => {
     const p = await performanceOf({ merchantId: b.merchant, storeIds: null });
     expect(p.totals.current).toEqual({ orders: 1, net: 999000, averageOrder: 999000 });

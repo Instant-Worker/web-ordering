@@ -25,6 +25,7 @@ export type StudioNavIcon =
   | "staff"
   | "settings"
   | "anomalies"
+  | "summary"
   | "merchants"
   | "admins"
   | "people"
@@ -47,8 +48,12 @@ export interface StudioNavGroup {
 
 type Entry = StudioNavItem & { when: boolean };
 
-/** `can` answers whether the signed-in staff member holds a permission code. */
-export function studioNavGroups(base: string, can: (permission: string) => boolean): StudioNavGroup[] {
+/**
+ * `can` answers whether the signed-in staff member holds a permission code. `allow` carries what a
+ * permission alone does not decide: `summary` is the WhatsApp daily summary, which also needs reach
+ * over every store (ADR-054, `summaryAllowed`).
+ */
+export function studioNavGroups(base: string, can: (permission: string) => boolean, allow: { summary?: boolean } = {}): StudioNavGroup[] {
   const reports = can("report.read");
   const stores = can("store.read");
   const groups: { id: string; label: string; icon: StudioNavGroupIcon; entries: Entry[] }[] = [
@@ -59,6 +64,7 @@ export function studioNavGroups(base: string, can: (permission: string) => boole
       entries: [
         // The home page shows sales; without `report.read` it only sends the visitor on.
         { href: base, label: "Ringkasan", icon: "home", when: reports },
+        { href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary", when: reports && Boolean(allow.summary) },
         { href: `${base}/orders`, label: "Pesanan", icon: "orders", when: reports },
         { href: `${base}/reservations`, label: "Reservasi", icon: "reservations", when: stores },
         { href: `${base}/closures`, label: "Tutup sementara", icon: "closures", when: stores },
@@ -81,8 +87,8 @@ export function studioNavGroups(base: string, can: (permission: string) => boole
       icon: "stores",
       entries: [
         { href: `${base}/stores`, label: "Cabang", icon: "stores", when: stores },
-        // The QR page lists only what the staff member may see; it has always been open to every login.
-        { href: `${base}/qr`, label: "Meja & QR", icon: "qr", when: true },
+        // The QR page asks for `store.read`, like the rest of this group (review of #204).
+        { href: `${base}/qr`, label: "Meja & QR", icon: "qr", when: stores },
         { href: `${base}/forms`, label: "Form pesanan", icon: "forms", when: stores },
       ],
     },
@@ -103,8 +109,9 @@ export function studioNavGroups(base: string, can: (permission: string) => boole
       icon: "more",
       entries: [
         { href: `${base}/crm`, label: "Pelanggan", icon: "crm", when: can("crm.read") },
-        { href: `${base}/brand`, label: "Brand", icon: "brand", when: can("brand.manage") || can("store.write") },
-        { href: `${base}/receipt`, label: "Struk", icon: "receipt", when: can("brand.manage") || can("store.write") },
+        // As the pages: `brand.manage` edits, `store.read` may look.
+        { href: `${base}/brand`, label: "Brand", icon: "brand", when: can("brand.manage") || stores },
+        { href: `${base}/receipt`, label: "Struk", icon: "receipt", when: can("brand.manage") || stores },
         { href: `${base}/staff`, label: "Staf & izin", icon: "staff", when: can("staff.manage") },
         { href: `${base}/settings`, label: "Pengaturan", icon: "settings", when: stores },
       ],
@@ -115,9 +122,13 @@ export function studioNavGroups(base: string, can: (permission: string) => boole
     .filter((group) => group.items.length > 0);
 }
 
-/** The item the page sits under: the longest address that is the path or a parent of it, so the home address is not current everywhere. */
+/**
+ * The item the page sits under: the longest address that is the path or a parent of it. Ringkasan
+ * (the merchant's home) is current only on itself, since every Studio page sits below its address:
+ * pages outside the nav, such as /setup, mark nothing.
+ */
 export function currentNavHref(items: readonly StudioNavItem[], pathname: string): string | undefined {
   return items
-    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .filter((item) => pathname === item.href || (item.icon !== "home" && pathname.startsWith(`${item.href}/`)))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 }

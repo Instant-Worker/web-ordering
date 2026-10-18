@@ -21,6 +21,7 @@ const tables = await import("@/server/stores/tables");
 const forms = await import("@/server/stores/forms");
 const { StoreAccessError } = await import("@/server/stores/access");
 const { StoreConfigError } = config;
+const { GUEST_LIMITS } = await import("@/server/order/place");
 
 const field = (key: string) => FIELD_BY_KEY.get(key as never)!;
 
@@ -38,6 +39,9 @@ describe("setting fields", () => {
     expect(parseSetting(field("accept_mode"), "later").ok).toBe(false);
     expect(parseSetting(field("business_day_cutoff"), "04:00:00")).toEqual({ ok: true, value: "04:00" });
     expect(parseSetting(field("business_day_cutoff"), "24:00").ok).toBe(false);
+    // "Jumlah maksimal per dish" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
+    expect(parseSetting(field("max_qty_per_item"), String(GUEST_LIMITS.qty))).toEqual({ ok: true, value: GUEST_LIMITS.qty });
+    expect(parseSetting(field("max_qty_per_item"), String(GUEST_LIMITS.qty + 1)).ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
     expect(parseSetting(field("queue_prefix"), "ABCDE").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), "A-").ok).toBe(false);

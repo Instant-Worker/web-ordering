@@ -365,8 +365,17 @@ jobs:
   # merge commit, not on the branch.
   deploy:
     name: Deploy production
-    needs: [changes, report]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.changes.outputs.product == 'true'
+    needs: [report]
+    # `always()` is required, not decoration: a job whose `if:` does not contain it is skipped when any
+    # job it `needs` was skipped, and the check runs before the expression is even evaluated. `build`
+    # is legitimately `skipped` on a push to main, so without `always()` the deploy job was silently
+    # skipped on every merge (runs 39098014263 through 39103139699, 2026-10-18) while `report` itself
+    # was green. The deploy is still gated on a green report — explicitly, below.
+    if: |
+      always()
+      && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main'
+      && needs.report.result == 'success'
     runs-on: self-hosted
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
@@ -385,8 +394,43 @@ jobs:
       DOMAIN: servana.jamalullail.id
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits: the merge commit and its first parent, which is the change set this push
+          # puts on the server.
+          fetch-depth: 2
+
+      # The product/docs decision lives in a STEP, never in the job's `if:`. A job-level `if:` that
+      # reads `needs.<job>.outputs` silently skipped this job on every push to main once the
+      # single-job workflow was split (runs 39098014263, 39099476207, 39100868140 and 39102046595,
+      # 2026-10-18 — `Test` evaluated the same flag, ran and passed, while `Deploy production` was
+      # `skipped`). `env.PRODUCT_AREA` is the shape the pre-split workflow used for this exact
+      # decision and it is proven here.
+      - name: Classify the change set
+        shell: bash
+        run: |-
+          set -uo pipefail
+          files="$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)"
+          if [ -z "$files" ]; then
+            echo "::warning::could not diff the change set — treating it as product code"
+            files="__unknown__"
+          fi
+          product=false
+          while read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              docs/*|LICENSE|*.md) : ;;
+              *) product=true ;;
+            esac
+          done <<< "$files"
+          echo "PRODUCT_AREA=$product" >> "$GITHUB_ENV"
+          if [ "$product" = "true" ]; then
+            echo "Product code changed: this push builds and deploys." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Documentation only: no image is built and nothing is deployed." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Require the Coolify API token
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         run: |-
           if [ -z "${COOLIFY_TOKEN:-}" ]; then
@@ -403,6 +447,7 @@ jobs:
       # this one, and a block on any of them has to stop the deploy (issue #70). A read that fails
       # refuses the deploy — an unreadable answer must never look like "nothing to check".
       - name: Refuse a deploy the reviewer blocked
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -490,5 +535,6 @@ jobs:
           echo "No blocked review among the ${checked} pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."
 
       - name: Build, deploy and verify
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         run: bash scripts/deploy-coolify.sh
