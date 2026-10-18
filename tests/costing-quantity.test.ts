@@ -90,3 +90,33 @@ describe("food cost as a share of the price", () => {
     expect(foodCostShare(0, 30_000)).toBe(0);
   });
 });
+
+describe("delivery price preview (#256)", () => {
+  it("quotes the new price for the quantity typed, next to the price in use for that quantity", async () => {
+    const { deliveryPriceText } = await import("@/lib/costing/badge");
+    // In use: Rp75.000 per 5.000 g (Rp15 per g). Typed: Rp50.000 for 1.000 g. The old text said
+    // "Harga baru Rp250.000 per 5.000 g", a number nobody typed.
+    const text = deliveryPriceText({ packCost: 75_000, packQtyMilli: 5_000_000 }, { packCost: 50_000, packQtyMilli: 1_000_000 }, "g");
+    expect(text).toMatch(/^Harga baru Rp\s?50\.000 per 1\.000 g \(sekarang Rp\s?15\.000 per 1\.000 g\)\.$/);
+    expect(text).not.toContain("250.000");
+    expect(text).not.toContain("5.000 g");
+    // Same pack size: both sides read per that size.
+    expect(deliveryPriceText({ packCost: 250_000, packQtyMilli: 1_000_000 }, { packCost: 240_000, packQtyMilli: 1_000_000 }, "g")).toMatch(
+      /^Harga baru Rp\s?240\.000 per 1\.000 g \(sekarang Rp\s?250\.000 per 1\.000 g\)\.$/,
+    );
+  });
+});
+
+describe("items without a recipe (#254)", () => {
+  it("counts menu items with no cost, once each, and leaves customization choices out", async () => {
+    const { itemsWithoutRecipe } = await import("@/lib/costing/badge");
+    const dishes = [
+      { id: "latte", kind: "item" },
+      { id: "teh", kind: "item" },
+      { id: "nasi", kind: "item" },
+      { id: "less-ice", kind: "modifier" },
+    ];
+    expect(itemsWithoutRecipe(dishes, new Map([["latte", {}]]))).toBe(2);
+    expect(itemsWithoutRecipe(dishes, new Set(["latte", "teh", "nasi"]))).toBe(0);
+  });
+});
