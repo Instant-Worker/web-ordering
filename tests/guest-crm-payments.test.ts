@@ -28,6 +28,7 @@ const { applyProviderStatus, checkOverduePayment, sweepExpiredPayments, EXPIRY_G
 const { takePayment } = await import("@/server/counter/payments");
 const { cancelOrder } = await import("@/server/counter/orders");
 const { registerCounterDevice } = await import("@/server/counter/auth");
+const { scoreShifts } = await import("@/server/anomaly/shifts");
 const { relayOrderEvents } = await import("@/server/crm-bridge");
 const { loadPromotionUsage } = await import("@/server/promotions/runtime");
 
@@ -321,6 +322,45 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       expect(await doubleUsed(second.id)).toEqual([{ amount: "10000", double_used_at: null }]);
       const notes = await db.selectFrom("order_status_history").select("note").where("order_id", "=", first.id).execute();
       expect(notes.map((n) => n.note).filter((n) => n?.includes("Voucher terpakai ganda"))).toHaveLength(1);
+    });
+
+    it("flags the shift it counts for when the late payment settles after that shift was scored (review of #307)", async () => {
+      // A cashier's shift in the afternoon, apart from the other tests' times, that ran from before the orders
+      // until after the late payment, and was closed and scored before the payment settled.
+      const user = await db.insertInto("users").values({ email: `kasir-${randomUUID()}@nostro.test`, full_name: "Kasir Pagi" }).returning("id").executeTakeFirstOrThrow();
+      const membership = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).returning("id").executeTakeFirstOrThrow();
+      const { deviceId } = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: `POS-${phoneSeq}`, name: "Kasir sore" }, minutes(100));
+      const shift = await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, device_id: deviceId, opened_by: membership.id, opened_at: minutes(120), status: "closed", closed_by: membership.id, closed_at: minutes(230) })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      try {
+        const member = await guest();
+        const first = await place(member, 2, minutes(200));
+        const firstPayment = await paymentOf(first.id);
+        await sweepExpiredPayments(db, deps(), minutes(215));
+        await place(member, 2, minutes(216));
+        // The shift closed at minutes(230) and was scored then: nothing to see yet.
+        expect(await scoreShifts(db, MERCHANT, [shift.id], minutes(230))).toBe(1);
+        const anomaly = () => db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics", "computed_at"]).where("shift_id", "=", shift.id).executeTakeFirstOrThrow();
+        // Earlier tests' guest orders with no shift open at their time count for the next shift to open: this one.
+        const before = await anomaly();
+        const count = (row: { metrics: unknown }) => (row.metrics as { voucherDoubleUseCount?: number }).voucherDoubleUseCount ?? 0;
+
+        // The first order's payment settles late, after the shift was scored; the double use falls in the shift.
+        expect(await applyProviderStatus(db, MERCHANT, firstPayment.id, settled(firstPayment.id, first.grandTotal), "notification", minutes(225))).toMatchObject({ outcome: "paid" });
+        expect((await doubleUsed(first.id))[0].double_used_at).toEqual(minutes(225));
+        // Scored again by the settlement, with this double use in it, and flagged.
+        const after = await anomaly();
+        expect(after.computed_at).toEqual(minutes(225));
+        expect(count(after)).toBe(count(before) + 1);
+        expect(after.flagged).toBe(true);
+        expect((after.reasons as { signal: string }[]).map((r) => r.signal)).toContain("voucher_double_use");
+      } finally {
+        await db.deleteFrom("shift_anomalies").where("shift_id", "=", shift.id).execute();
+        await db.deleteFrom("cashier_shifts").where("id", "=", shift.id).execute();
+      }
     });
 
     it("stays held for as long as its payment waits, past the old 15 minutes (#145 decision)", async () => {

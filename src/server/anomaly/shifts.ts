@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type RawBuilder } from "kysely";
 import {
   BASELINE_DAYS,
   DEFAULT_THRESHOLDS,
@@ -183,11 +183,28 @@ export interface DoubleUsedVoucher {
 }
 
 /**
- * Member voucher discounts given twice (#145, ADR-062), for a batch of shifts. One counts for its
- * order's shift; a guest order (no shift) counts for the store's shift that was open when the late
- * payment settled, the earliest opened if several were, else the next one to open. Nobody at the till
- * caused it, so the reason says what happened, not who did it.
+ * The shift a voucher discount given twice counts for (#145, ADR-062), as SQL over the order's alias
+ * `o` and the moment `at`: the order's own shift; for a guest order (no shift), the store's shift
+ * that was open then (the earliest opened, if several were), else the next one to open, else the last
+ * one before it. NULL only for a store that never opened a shift (a known gap, ADR-062). Nobody at the
+ * till caused it, so the reason says what happened, not who did it.
  */
+const doubleUseShift = (at: RawBuilder<unknown>) => sql<string | null>`coalesce(
+  o.shift_id,
+  (SELECT s.id FROM cashier_shifts s WHERE s.store_id = o.store_id AND s.opened_at <= ${at} AND (s.closed_at IS NULL OR s.closed_at >= ${at})
+    ORDER BY s.opened_at, s.id LIMIT 1),
+  (SELECT s.id FROM cashier_shifts s WHERE s.store_id = o.store_id AND s.opened_at > ${at} ORDER BY s.opened_at, s.id LIMIT 1),
+  (SELECT s.id FROM cashier_shifts s WHERE s.store_id = o.store_id AND s.opened_at <= ${at} ORDER BY s.opened_at DESC, s.id DESC LIMIT 1))`;
+
+/** The shift a double use on this order at `at` counts for, or null when the store has none. */
+export async function shiftForDoubleUse(db: Kysely<DB>, merchantId: string, orderId: string, at: Date): Promise<string | null> {
+  const { rows } = await sql<{ shift_id: string | null }>`
+    SELECT ${doubleUseShift(sql`${at}::timestamptz`)} AS shift_id
+    FROM orders o WHERE o.id = ${orderId} AND o.merchant_id = ${merchantId}`.execute(db);
+  return rows[0]?.shift_id ?? null;
+}
+
+/** Member voucher discounts given twice, for a batch of shifts, each on the shift `doubleUseShift` picks. */
 async function doubleUsedVouchers(db: Kysely<DB>, shiftIds: readonly string[]): Promise<DoubleUsedVoucher[]> {
   if (shiftIds.length === 0) return [];
   const { rows } = await sql<{
@@ -197,13 +214,7 @@ async function doubleUsedVouchers(db: Kysely<DB>, shiftIds: readonly string[]): 
            (o.shift_id IS NULL) AS guest_order
     FROM order_discounts d
     JOIN orders o ON o.id = d.order_id
-    CROSS JOIN LATERAL (
-      SELECT coalesce(o.shift_id, (
-        SELECT s.id FROM cashier_shifts s
-        WHERE s.store_id = o.store_id AND (s.closed_at IS NULL OR s.closed_at >= d.double_used_at)
-        ORDER BY (s.opened_at <= d.double_used_at) DESC, s.opened_at, s.id
-        LIMIT 1)) AS shift_id
-    ) x
+    CROSS JOIN LATERAL (SELECT ${doubleUseShift(sql`d.double_used_at`)} AS shift_id) x
     WHERE d.double_used_at IS NOT NULL
       AND x.shift_id = ANY(${[...shiftIds]}::uuid[])
     ORDER BY d.double_used_at, d.id`.execute(db);

@@ -8,6 +8,7 @@ import {
   scoreClosedShiftSafely,
   parseThreshold,
   scoreShifts,
+  shiftForDoubleUse,
   cashierNumbers,
   setThresholds,
   shiftAnomalyDetail,
@@ -512,6 +513,11 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(detail!.doubleUsedVouchers).toEqual([expect.objectContaining({ orderId: guest, name: "Potongan 10rb", amount: 10_000, guestOrder: true })]);
     // Never through another merchant.
     expect(await shiftAnomalyDetail(db, { merchantId: a.merchant, storeIds: null }, morning.id)).toBeNull();
+    // With no shift open then: the next to open, else the last one before (review of #307).
+    expect(await shiftForDoubleUse(db, b.merchant, guest, new Date("2026-10-17T06:00:00+07:00"))).toBe(morning.id);
+    expect(await shiftForDoubleUse(db, b.merchant, guest, new Date("2026-10-17T23:30:00+07:00"))).toBe(evening.id);
+    expect(await shiftForDoubleUse(db, b.merchant, counter, new Date("2026-10-17T08:00:00+07:00"))).toBe(evening.id);
+    expect(await shiftForDoubleUse(db, a.merchant, guest, new Date("2026-10-17T10:00:00+07:00"))).toBeNull();
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {

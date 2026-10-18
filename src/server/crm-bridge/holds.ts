@@ -4,6 +4,7 @@ import type { CrmTx } from "@/server/crm/db";
 import { settlePointHolds } from "@/server/crm/points";
 import { commitOrderVouchers, holdOrderVouchersUntil, settleVoucherHolds } from "@/server/crm/vouchers";
 import type { DB } from "@/server/db/types";
+import { scoreClosedShiftSafely, shiftForDoubleUse } from "@/server/anomaly/shifts";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 
 /*
@@ -61,6 +62,10 @@ export async function commitOrderLoyalty(trx: Kysely<DB>, merchantId: string, or
           created_at: now,
         })
         .execute();
+      // The shift it counts for was usually closed and scored before this late payment, so it is
+      // scored again here; under a savepoint, so a scoring error never fails the settlement.
+      const shiftId = await shiftForDoubleUse(trx, merchantId, orderId, now);
+      if (shiftId) await scoreClosedShiftSafely(trx, merchantId, shiftId, now);
     }
   }
   if (conflicts) {
