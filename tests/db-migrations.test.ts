@@ -21,11 +21,19 @@ const DAY_CLOSE_PARTS = ["'is_test'", "daily_closing_edc_terminals", "r.shift_id
  * keeps the parts and moves DAY_CLOSE_OWNER.
  */
 function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
-  const definers = migrations.filter((m) => /CREATE (OR REPLACE )?FUNCTION close_business_day\(/i.test(m.sql));
+  const definers = migrations.filter((m) => definesFunction(m.sql, "close_business_day"));
   const problems = definers.filter((m) => m.name > DAY_CLOSE_OWNER).map((m) => `${m.name} defines close_business_day after ${DAY_CLOSE_OWNER}`);
   const owner = definers.find((m) => m.name === DAY_CLOSE_OWNER);
   if (!owner) return [...problems, `${DAY_CLOSE_OWNER} does not define close_business_day`];
   return [...problems, ...DAY_CLOSE_PARTS.filter((part) => !owner.sql.includes(part)).map((part) => `${DAY_CLOSE_OWNER} lacks ${part}`)];
+}
+
+/**
+ * Whether a migration defines the function `name`: with or without OR REPLACE, any spacing, the name
+ * schema-qualified (`public.`) or quoted, and a space before the parenthesis (review of #315).
+ */
+function definesFunction(sql: string, name: string): boolean {
+  return new RegExp(`CREATE\\s+(OR\\s+REPLACE\\s+)?FUNCTION\\s+("?public"?\\.)?"?${name}"?\\s*\\(`, "i").test(sql);
 }
 
 function file(name: string, sql: string): MigrationFile {
@@ -62,6 +70,29 @@ describe("db/migrations", () => {
 
   it("keeps 0058 as the last body of close_business_day, so the day close keeps all its parts (0058, review of #235)", async () => {
     expect(dayCloseOwnerProblems(await readMigrations(migrationsDir))).toEqual([]);
+  });
+
+  it("defines brand_name_taken_check only in 0061 and 0064, so no later migration replaces the brand guard unseen (review of #300)", async () => {
+    // A later change to the guard starts from 0064's body and adds its file here, with saveBrand
+    // (src/server/brand/brand.ts) and renameMerchant (src/server/platform/merchants.ts) kept in step.
+    const definers = (await readMigrations(migrationsDir)).filter((m) => definesFunction(m.sql, "brand_name_taken_check"));
+    expect(definers.map((m) => m.name)).toEqual(["0061_brand_name_unique_across.sql", "0064_brand_name_shown_guard.sql"]);
+  });
+
+  it("finds a definer however it is written: schema-qualified, quoted, spaced or on several lines (review of #315)", () => {
+    for (const sql of [
+      "CREATE OR REPLACE FUNCTION brand_name_taken_check() RETURNS trigger",
+      "CREATE FUNCTION public.brand_name_taken_check() RETURNS trigger",
+      'create or replace function "public"."brand_name_taken_check" () returns trigger',
+      "CREATE  OR\n  REPLACE FUNCTION\n  brand_name_taken_check\n(",
+    ]) {
+      expect(definesFunction(sql, "brand_name_taken_check"), sql).toBe(true);
+    }
+    expect(definesFunction("SELECT brand_name_taken_check()", "brand_name_taken_check")).toBe(false);
+    expect(definesFunction("CREATE FUNCTION brand_name_taken_check_v2()", "brand_name_taken_check")).toBe(false);
+    expect(dayCloseOwnerProblems([file("0070_close_again.sql", "CREATE OR REPLACE FUNCTION public.close_business_day (p_store uuid)")])).toContain(
+      "0070_close_again.sql defines close_business_day after 0058_close_business_day_combined.sql",
+    );
   });
 
   it("lets a sibling body sort before 0058 but refuses one after it, or a last body missing a part", () => {

@@ -1,3 +1,5 @@
+import { effectiveTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
+import { getPublicGateway } from "@/server/payments/gateway";
 import { sql } from "kysely";
 import type { PrinterRole } from "@/lib/printing/roles";
 import type { Json } from "@/server/db/types";
@@ -72,6 +74,8 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
       .orderBy("channel")
       .execute(),
   ]);
+  // What guests get right now (ADR-034): pay-first channels are paid at the counter while no gateway is on.
+  const gatewayOn = channels.some((c) => c.payment_timing === "pay_per_order") && Boolean(await getPublicGateway(ctx.db, ctx.device.merchantId));
   const merchant = await ctx.db
     .selectFrom("merchant_settings")
     .select(["receipt_footer", "allow_item_notes", "max_qty_per_item", "print_takeaway_receipt", "print_shift_sales", "print_table_checker", "print_sold_out"])
@@ -92,7 +96,12 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
     maxModifierDepth: settings.max_modifier_depth,
     // What Counter prints by itself, from Studio (#122).
     printing: resolvePrintSettings(own, merchant),
-    channels: channels.map((c) => ({ channel: c.channel, isEnabled: c.is_enabled, paymentTiming: c.payment_timing, dineInMode: c.dine_in_mode })),
+    channels: channels.map((c) => ({
+      channel: c.channel,
+      isEnabled: c.is_enabled,
+      paymentTiming: isPaymentTiming(c.payment_timing) ? effectiveTiming(c.payment_timing, gatewayOn) : c.payment_timing,
+      dineInMode: c.dine_in_mode,
+    })),
     updatedAt: own?.updated_at ?? null,
   };
 }

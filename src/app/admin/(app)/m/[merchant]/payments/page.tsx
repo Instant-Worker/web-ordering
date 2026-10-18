@@ -3,12 +3,14 @@ import type { EdcTerminal } from "@/server/payments/edc-terminals";
 import { headers } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { MethodOrderEditor } from "@/components/admin/MethodOrderEditor";
+import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { StorePaymentEditor } from "@/components/admin/StorePaymentEditor";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { publicOrigin } from "@/server/http/public-origin";
 import { EDC_BANK_MAX, EDC_NAME_MAX, listEdcTerminals } from "@/server/payments/edc-terminals";
+import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { getGatewayAccount } from "@/server/payments/gateway";
 import { secretsConfigured } from "@/server/payments/secrets";
 import { getMerchantMethods, getStoreMethods, listCatalog, type MerchantMethod } from "@/server/payments/methods";
@@ -54,7 +56,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
     return <p className="admin-error">Akun Anda tidak punya izin mengatur pembayaran {access.merchantName}.</p>;
   }
   const db = getDb();
-  const [catalog, merchantMethods, stores, restricted, account, requestHeaders, refunds] = await Promise.all([
+  const [catalog, merchantMethods, stores, restricted, account, requestHeaders, refunds, fallback] = await Promise.all([
     listCatalog(db),
     getMerchantMethods(db, access.merchantId),
     listStores(db, access.merchantId, access.membershipId),
@@ -62,6 +64,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
     getGatewayAccount(db, access.merchantId),
     headers(),
     listPendingRefunds(db, { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions }),
+    onlinePaymentFallback(db, access.merchantId),
   ]);
   const byCode = new Map(merchantMethods.map((m) => [m.code, m]));
   const canEditAll = !restricted;
@@ -101,12 +104,14 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
         <p>Pilih metode yang tampil saat checkout, biayanya, dan metode mana yang dipakai tiap toko.</p>
       </header>
 
-      {!gatewayConnected && (
+      {fallback ? (
+        <PaymentFallbackBanner slug={slug} />
+      ) : !gatewayConnected ? (
         <p className="studio-callout" role="note">
-          Akun Midtrans {access.merchantName} belum tersambung atau sedang dimatikan. Toko yang dibayar tiap pesan memakai
-          pembayaran demo sampai akun di bawah diisi dan diaktifkan. Pilihan metode tetap tersimpan.
+          Akun Midtrans {access.merchantName} belum tersambung atau sedang dimatikan. Tamu membayar di kasir sampai akun di bawah
+          diisi dan diaktifkan. Pilihan metode tetap tersimpan.
         </p>
-      )}
+      ) : null}
 
       <section className="studio-section" aria-labelledby="judul-refund">
         <header>

@@ -54,13 +54,18 @@ export interface TenantConfig {
    * open bill, or online first. Absent for the fixture tenant, whose checkout is a demo.
    */
   guestPayment?: Partial<Record<ServiceMode, GuestPayment>>;
+  /**
+   * Test mode from Studio's "Coba" (ADR-058): "on" places test orders, paid at the counter, whatever the
+   * store's hours; "ended" means the pass ran out or is for another store, so ordering is refused.
+   */
+  testMode?: "on" | "ended";
   /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
   contact?: { nameRequired: boolean; phoneRequired: boolean };
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
    * The merchant's payment gateway for orders paid online first (ADR-034): only what a browser may
-   * know. Absent when no account is connected, and online checkout then runs the demo.
+   * know. Absent when no account is connected; pay-first channels are then paid at the counter (ADR-034).
    */
   onlinePayment?: { provider: "midtrans"; clientKey: string; scriptUrl: string };
   /** The merchant's "Back URL": an https link to its own site, shown as "Kembali ke <host>". */

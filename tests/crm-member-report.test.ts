@@ -151,6 +151,9 @@ describe("CSV", () => {
     expect(csvCell("\r\n+62 812")).toBe('"\'\r\n\'+62 812"');
     // A formula after an interior line break is guarded too (#147).
     expect(csvCell("Rani\n=HYPERLINK(\"http://x\")")).toBe('"Rani\n\'=HYPERLINK(""http://x"")"');
+    // U+2028/U+2029 are quoted like CR and LF (review of #276).
+    expect(csvCell("Rani\u2028=1")).toBe('"Rani\u2028\'=1"');
+    expect(csvCell("Rani\u2029teman")).toBe('"Rani\u2029teman"');
     expect(csvCell("Rani =1")).toBe("Rani =1");
   });
 

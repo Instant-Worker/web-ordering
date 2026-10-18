@@ -1212,6 +1212,23 @@ export interface MerchantSettings {
   web_ordering_mode: Generated<string>;
 }
 
+export interface OperatingCosts {
+  amount: Int8;
+  category: string;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  deleted_at: Timestamp | null;
+  description: Generated<string>;
+  ends_on: Timestamp | null;
+  id: Generated<string>;
+  merchant_id: string;
+  recurrence: string;
+  starts_on: Timestamp;
+  store_id: string | null;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+}
+
 export interface OptionPriceOverrides {
   channel: string | null;
   option_id: string;
@@ -1361,6 +1378,7 @@ export interface Orders {
   guest_count: number | null;
   id: Generated<string>;
   idempotency_key: string | null;
+  is_test: Generated<boolean>;
   kitchen_release_at: Timestamp | null;
   kitchen_released_at: Timestamp | null;
   merchant_id: string;
@@ -1385,6 +1403,7 @@ export interface Orders {
   synced_at: Timestamp | null;
   table_id: string | null;
   table_session_id: string | null;
+  test_expires_at: Timestamp | null;
 }
 
 export interface OrderStatusHistory {
@@ -2051,6 +2070,16 @@ export interface TaxCategories {
   name: string;
 }
 
+export interface TestOrderPasses {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  store_id: string;
+  token_hash: string;
+}
+
 export interface Users {
   created_at: Generated<Timestamp>;
   disabled_at: Timestamp | null;
@@ -2174,6 +2203,7 @@ export interface DB {
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
   merchants: Merchants;
+  operating_costs: OperatingCosts;
   option_price_overrides: OptionPriceOverrides;
   order_charges: OrderCharges;
   order_discounts: OrderDiscounts;
@@ -2231,6 +2261,7 @@ export interface DB {
   table_service_requests: TableServiceRequests;
   table_sessions: TableSessions;
   tax_categories: TaxCategories;
+  test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
   webhook_events: WebhookEvents;

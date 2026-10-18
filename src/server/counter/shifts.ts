@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import { scoreClosedShiftSafely } from "@/server/anomaly/shifts";
 import type { DB } from "@/server/db/types";
+import { realOrder } from "@/server/order/test-orders";
 import { requirePermission } from "./auth";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
@@ -254,6 +255,8 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
               .where(firstTillPayment("table_session_id")),
           ),
       )
+      // A test order (ADR-058) never counts in a shift.
+      .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
     // Money this shift took for orders that count in another shift (taken there, or paid there first),
     // so the screen can say why the cash is here while the order and the sale are not.

@@ -110,6 +110,16 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   }
 
   const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
+  // No money is taken for a test order (ADR-058); the database refuses it too.
+  if (input.orderId) {
+    const order = await ctx.db
+      .selectFrom("orders")
+      .select("is_test")
+      .where("id", "=", input.orderId)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .executeTakeFirst();
+    if (order?.is_test) throw new CounterError("invalid_state", "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.");
+  }
   await lockKey(ctx.db, `${target.kind}:${target.id}`);
   const { grandTotal, paid } = await balance(ctx, target);
   const outstanding = grandTotal - paid;

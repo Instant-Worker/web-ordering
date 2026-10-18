@@ -316,6 +316,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const snapshot = data(await call("GET", "sync/pull"));
     expect(snapshot.unchanged).toBe(false);
     expect(snapshot.channels).toEqual(["dine_in", "takeaway"]);
+    // The till caps its add buttons at the store's maximum per dish (#272); the merchant's default is 20.
+    expect(snapshot.menu.maxQtyPerItem).toBe(20);
     const kopiDish = snapshot.menu.dishes.find((d: { name: string }) => d.name === "Kopi Susu Gula Aren");
     expect(kopiDish.price).toEqual({ dine_in: 20_000, takeaway: 20_000 });
     expect(kopiDish.groups.map((g: { name: string }) => g.name)).toEqual(["Gula", "Susu", "Tambahan"]);
@@ -1823,6 +1825,23 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(await db.selectFrom("order_charges").select(["charge_rule_id", "code"]).where("order_id", "=", kept).execute()).toEqual([
         { charge_rule_id: rule.id, code: "pb1" },
       ]);
+    });
+
+    it("keeps an offline sale of more of one dish than the store's maximum: it already happened at the till (#272)", async () => {
+      const id = randomUUID();
+      // 21 Rice, over the default maximum of 20, that POST orders would refuse online.
+      const pushed = await push([
+        budiCmd("order.create", "23:52:30", {
+          id,
+          channel: "takeaway",
+          items: [{ id: randomUUID(), dishId: dish["Rice"], qty: 21, unitPrice: 5_000 }],
+          offline: { orderSeq: 18, charges: [pb1(105_000)], roundingAmount: 0, grandTotal: 115_500 },
+        }),
+      ]);
+      expect(pushed.results.map((r: { status: string; error?: { code: string } }) => r.error?.code ?? r.status)).toEqual(["applied"]);
+      const order = data(await as("GET", `orders/${id}`));
+      expect(order).toMatchObject({ offline: true, subtotal: 105_000, grandTotal: 115_500 });
+      expect(order.items.map((i: { qty: number }) => i.qty)).toEqual([21]);
     });
 
     it("marks only the items an offline kitchen ticket carried as sent to the kitchen", async () => {
