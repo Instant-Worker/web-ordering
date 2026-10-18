@@ -3,6 +3,7 @@ import { Boxes } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { SoldOutSwitch } from "@/components/admin/SoldOutSwitch";
 import { StockEntryForm } from "@/components/admin/StockEntryForm";
+import { soldOutEmptyText } from "@/lib/studio/soldout";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -101,7 +102,7 @@ export default async function StockPage({
         {availability.length > 0 ? (
           <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />
         ) : (
-          <p className="studio-empty">Belum ada menu aktif di {store.name}.</p>
+          <p className="studio-empty">{soldOutEmptyText(store.name, store.channels.length)}</p>
         )}
       </>
     );
