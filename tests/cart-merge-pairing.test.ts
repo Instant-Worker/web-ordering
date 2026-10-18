@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nostroFixtureMenu } from "@/lib/catalog/fixture";
-import { dishQuantity, dishRoom, exceedsMaxQty, findPlainLine, getMenuItemQuantity, mergeCartLine, setLineQuantity } from "@/lib/ordering/cart";
+import { dishOverLimit, dishQuantity, dishRoom, exceedsMaxQty, findPlainLine, getMenuItemQuantity, mergeCartLine, refusedAddNotice, setLineQuantity } from "@/lib/ordering/cart";
+import { getOrderingCopy } from "@/lib/ordering/copy";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuSnapshot } from "@/types/ordering";
 
@@ -54,6 +55,26 @@ describe("merging cart lines", () => {
     // The demo menu has no maximum.
     expect(dishRoom(first, "dish-a", undefined)).toBe(Infinity);
     expect(exceedsMaxQty(first, line({ quantity: 50 }), undefined)).toBe(false);
+  });
+
+  it("tells the guest only about a refused add, naming the dish (#267)", () => {
+    const copy = getOrderingCopy("id");
+    const lines = mergeCartLine([], line({ quantity: 18 }), createId, 20);
+    // Filling the room exactly is a success: no "Maksimal" toast.
+    expect(refusedAddNotice(lines, line({ quantity: 2 }), 20, copy)).toBeNull();
+    expect(refusedAddNotice(lines, line({ quantity: 3 }), 20, copy)).toBe(`Maksimal 20 ${line().menuItemName} per pesanan.`);
+    expect(refusedAddNotice(lines, line({ quantity: 99 }), undefined, copy)).toBeNull();
+    expect(getOrderingCopy("en").qtyLimit(20, "Ice Americano")).toBe("Up to 20 Ice Americano per order.");
+  });
+
+  it("finds a dish a restored cart holds more of than the maximum, without trimming it (#267)", () => {
+    // Saved when the limit was 20; the store now allows 10.
+    let lines = mergeCartLine([], line({ quantity: 8 }), createId);
+    lines = mergeCartLine(lines, line({ quantity: 6, note: "tanpa es" }), createId);
+    expect(dishOverLimit(lines, 10)).toEqual({ menuItemId: "dish-a", name: line().menuItemName, quantity: 14 });
+    expect(dishOverLimit(lines, 14)).toBeNull();
+    expect(dishOverLimit(lines, undefined)).toBeNull();
+    expect(getOrderingCopy("id").qtyOver(10, "Kopi")).toBe("Maksimal 10 Kopi per pesanan. Kurangi jumlahnya di keranjang.");
   });
 
   it("raises a line in the cart only while the dish is under the maximum (#216)", () => {

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { foodCostBadgeText } from "@/lib/costing/badge";
+import { foodCostBadge, itemsWithoutRecipe, type SellingPrice } from "@/lib/costing/badge";
 import { formatIdr } from "@/lib/ordering/cart";
 import { dishFoodCosts, dishSellingPrices, type DishFoodCost } from "@/server/costing/report";
 import { costStore } from "@/server/costing/ingredients";
@@ -22,19 +22,27 @@ export const metadata = { title: "Menu · Servana Studio" };
 /** Food cost per dish and what each dish sells for, both at the one branch the badges are priced at. */
 interface MenuCosts {
   foodCosts: Map<string, DishFoodCost>;
-  prices: Map<string, number>;
+  prices: Map<string, SellingPrice>;
+  /** The branch both come from; null when the viewer may open no active branch (merchant prices). */
+  branchName: string | null;
 }
 
 /**
  * The dish's food cost by its recipe (ADR-051): a share of the branch's price for a dish, rupiah for
- * a customization dish. Hidden without costs (no permission, or the merchant keeps no recipes yet);
- * a dish without a recipe is marked, never shown as 0%.
+ * a customization dish. Hidden without costs (no permission, or the merchant keeps no recipes yet)
+ * and for a dish without a recipe, which the page counts in one line instead (#254). The badge's
+ * accessible name and tooltip say which price and which branch the number is of.
  */
 function FoodCostBadge({ dish, costs }: { dish: DishSummary; costs: MenuCosts | null }) {
-  if (!costs) return null;
-  const cost = costs.foodCosts.get(dish.id);
-  if (!cost) return <span className="admin-badge studio-badge-todo">Belum ada resep</span>;
-  return <span className="admin-badge studio-badge-cost">{foodCostBadgeText(dish, cost.foodCost, costs.prices.get(dish.id))}</span>;
+  const cost = costs?.foodCosts.get(dish.id);
+  if (!costs || !cost) return null;
+  const badge = foodCostBadge(dish, cost.foodCost, costs.prices.get(dish.id), costs.branchName);
+  return (
+    <span className="admin-badge studio-badge-cost" title={badge.label}>
+      <span aria-hidden="true">{badge.text}</span>
+      <span className="admin-visually-hidden">{badge.label}</span>
+    </span>
+  );
 }
 
 function DishRow({
@@ -109,13 +117,13 @@ export default async function MenuPage({
   const [menu, menuCosts] = await Promise.all([
     getMenuOverview(db, access.merchantId),
     canCost
-      ? costStore(db, access.merchantId, access.membershipId).then(async (storeId) => {
+      ? costStore(db, access.merchantId, access.membershipId).then(async (store) => {
           // The cost and the price it is a share of come from the same branch.
           const [foodCosts, prices] = await Promise.all([
-            dishFoodCosts(db, access.merchantId, { storeId }),
-            dishSellingPrices(db, access.merchantId, storeId),
+            dishFoodCosts(db, access.merchantId, { storeId: store?.id ?? null }),
+            dishSellingPrices(db, access.merchantId, store?.id ?? null),
           ]);
-          return { foodCosts, prices };
+          return { foodCosts, prices, branchName: store?.name ?? null };
         })
       : null,
   ]);
@@ -130,6 +138,8 @@ export default async function MenuPage({
     ).values(),
   ];
   const remindEnglish = menuDishes.some((d) => d.hasEnglish);
+  // Items on the menu without a recipe, counted once instead of a badge on every row (#254).
+  const withoutRecipe = costs ? itemsWithoutRecipe(menuDishes, costs.foodCosts) : 0;
   const withoutEnglish = remindEnglish ? menuDishes.filter((d) => !d.hasEnglish).length : 0;
 
   return (
@@ -141,9 +151,17 @@ export default async function MenuPage({
         <p className="studio-eyebrow">Menu</p>
         <h1>Menu {access.merchantName}</h1>
         <p>
-          Menu ini berlaku untuk semua toko. Harga dan ketersediaan per toko
+          Menu ini berlaku untuk semua cabang. Harga dan ketersediaan per cabang
           diatur terpisah.
         </p>
+        {costs && (
+          <p className="admin-muted" data-testid="food-cost-basis">
+            {costs.branchName
+              ? `Food cost dihitung dengan harga beli dan harga jual cabang ${costs.branchName}.`
+              : "Food cost dihitung dengan harga beli merchant dan harga dasar menu."}
+            {withoutRecipe > 0 && ` ${withoutRecipe} item menu belum punya resep.`}
+          </p>
+        )}
         {withoutEnglish > 0 && (
           <p className="admin-muted">
             {withoutEnglish} dari {menuDishes.length} item menu belum punya nama

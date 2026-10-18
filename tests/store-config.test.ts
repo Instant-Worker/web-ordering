@@ -127,12 +127,26 @@ describe("setting fields", () => {
     expect(html).toMatch(/id="setting-max_qty_per_item"[^>]*aria-describedby="setting-max_qty_per_item-hint"|aria-describedby="setting-max_qty_per_item-hint"[^>]*id="setting-max_qty_per_item"/);
     expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base }))).not.toContain("Turunkan dulu");
 
+    // The form also sends the number it was shown with, so the save it blocks can name it (#267).
+    expect(html).toContain('name="saved:max_qty_per_item" value="100"');
+
     // Saving the page sends every field, as the form does. Changing another setting with the old value
     // still on the page is refused with the same sentence, never a bare range error; at 50 it goes through.
-    const send = (values: SettingValues) =>
-      SETTING_FIELDS.map((f) => parseSetting(f, values[f.key] === null ? "" : String(values[f.key]))).find((r) => !r.ok);
+    const send = (values: SettingValues, saved: Partial<Record<string, string>> = { max_qty_per_item: "100" }) =>
+      SETTING_FIELDS.map((f) => parseSetting(f, values[f.key] === null ? "" : String(values[f.key]), saved[f.key])).find((r) => !r.ok);
     expect(send({ ...stale, payment_timeout_min: 20 })).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: ${hint}` });
     expect(send({ ...stale, payment_timeout_min: 20, max_qty_per_item: 50 })).toBeUndefined();
+  });
+
+  it("gives a number the owner just typed the plain range, not \"Sekarang\" (#267)", () => {
+    const range = { ok: false, error: `${field("max_qty_per_item").label}: antara 1 dan 50.` };
+    // Typed over a saved 20, or with nothing saved to compare: the plain range.
+    expect(parseSetting(field("max_qty_per_item"), "100", "20")).toEqual(range);
+    expect(parseSetting(field("max_qty_per_item"), "100")).toEqual(range);
+    expect(parseSetting(field("payment_timeout_min"), "121").ok).toBe(false);
+    expect(parseSetting(field("payment_timeout_min"), "121")).not.toEqual(expect.objectContaining({ error: expect.stringContaining("Sekarang") }));
+    // The saved number left as it was names itself.
+    expect(parseSetting(field("max_qty_per_item"), "100", "100")).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: Sekarang 100, maksimal 50. Turunkan dulu.` });
   });
 
   it("checks combinations across settings", () => {

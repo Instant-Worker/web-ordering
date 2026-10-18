@@ -101,9 +101,13 @@ function Control({ field, value, disabled }: { field: SettingField; value: Setti
           {kind.unit && <span aria-hidden="true">{kind.unit}</span>}
         </span>
         {hint && (
-          <small className="studio-setting-warning" id={`${id}-hint`}>
-            {hint}
-          </small>
+          <>
+            {/* What the field was shown with, so a save it blocks names the saved number (#267). */}
+            <input type="hidden" name={`saved:${field.key}`} value={String(value)} />
+            <small className="studio-setting-warning" id={`${id}-hint`}>
+              {hint}
+            </small>
+          </>
         )}
       </>
     );

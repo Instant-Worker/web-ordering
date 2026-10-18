@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { currentNavHref, studioNavGroups } from "@/lib/studio/nav";
+import { stockPageAccess } from "@/server/menu/stock-access";
 
 const BASE = "/admin/m/kedai";
 const every = () => true;
@@ -26,6 +27,10 @@ describe("Studio navigation groups (#188)", () => {
     const cashier = studioNavGroups(BASE, only("menu.read"));
     // A Kasir login: no Cabang group, since "Meja & QR" asks for store.read like its page (review of #204).
     expect(cashier.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["Menu", ["Menu", "Banner"]]]);
+    // The starter Kasir role also has menu.availability, which opens Stok for its "Habis" switches (review of #264).
+    const kasir = { permissions: new Set(["menu.read", "menu.availability"]) };
+    const kasirNav = studioNavGroups(BASE, only("menu.read", "menu.availability"), { stock: Boolean(stockPageAccess(kasir)) });
+    expect(kasirNav.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["Menu", ["Menu", "Stok", "Banner"]]]);
     // Brand and Struk open to store.read, as the pages do.
     expect(studioNavGroups(BASE, only("store.read")).find((g) => g.id === "more")?.items.map((i) => i.label)).toEqual(["Brand", "Struk", "Pengaturan"]);
     // The WhatsApp summary needs report.read and reach over every store (summaryAllowed).

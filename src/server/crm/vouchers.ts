@@ -412,6 +412,18 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
     }
     if (personal.status === "used") return { ok: false, reason: "Voucher ini sudah dipakai.", code: "used" };
     if (personal.status !== "active" || personal.expires_at <= now) return { ok: false, reason: "Voucher ini sudah tidak berlaku.", code: "expired" };
+    // A hold writes only a redemption row; the voucher stays active until the payment commits it. Any
+    // live redemption (the same predicate as crm_voucher_redemptions_voucher_uq) means another order
+    // has it, so this order cannot take it (#145).
+    const live = await db
+      .selectFrom("crm_voucher_redemptions")
+      .select("id")
+      .where("merchant_id", "=", ctx.merchantId)
+      .where("voucher_id", "=", personal.id)
+      .where("status", "<>", "released")
+      .$if(Boolean(ctx.orderId), (q) => q.where("source_order_id", "<>", ctx.orderId!))
+      .executeTakeFirst();
+    if (live) return { ok: false, reason: "Voucher ini sedang dipakai di pesanan lain yang menunggu pembayaran.", code: "held" };
     program = await getVoucherProgram(db, ctx.merchantId, personal.program_id);
   } else {
     const row = await db
