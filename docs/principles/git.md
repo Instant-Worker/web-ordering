@@ -9,7 +9,7 @@ Enforced by: review only.
 **P3. Fill in the PR template.** Issue, what changed, verification, rollout and migration order, manual steps after merge with an owner, rules checked, lesson.
 Enforced by: `.github/pull_request_template.md`; Hermes (`review.md`).
 
-**P4. Size.** Under about 1,000 changed lines (`process.md`, Size). Split with stacked PRs.
+**P4. Size, and every PR targets `main`.** Under about 1,000 changed lines (`process.md`, Size). Split larger work into PRs that each target `main`, one plan unit each: open the next unit when the one it depends on has merged, or make the units independent. Stacked PRs (a PR based on another feature branch) are not allowed (owner, 2026-10-18): #182 was merged into a feature branch and never reached production, and #192 was closed when its base branch was deleted. PR hygiene fails a PR whose base is not `main`.
 Enforced by: the `PR hygiene` CI job warns; it does not fail.
 
 **P5. Never rewrite someone else's branch.** No force-push, rebase or amend on a branch you did not create; merge `main` in instead. Never skip or disable a test to get green.

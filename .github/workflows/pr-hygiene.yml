@@ -1,13 +1,14 @@
 name: PR hygiene
 
 # Checks that follow the written standard in docs/principles/ and need nothing but the PR itself:
-# the PR names an existing issue (G1, git.md P1), and a soft warning when the diff is large (G4).
+# the PR targets `main` (git.md P4, no stacked PRs), the PR names an existing issue (G1, git.md P1),
+# and a soft warning when the diff is large (G4).
 #
 # A separate workflow from CI on purpose: it re-runs when the PR body or labels change, and that
 # must not re-run the full suite on the self-hosted runner.
 
 on:
-  # Every base branch, so a stacked PR is checked too.
+  # Every base branch, so a stacked PR is caught and fails. `edited` covers a retarget.
   pull_request:
     types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
@@ -25,6 +26,20 @@ jobs:
       issues: read
       pull-requests: read
     steps:
+      # Owner rule 2026-10-18: every PR goes straight to `main`. A PR based on another feature branch
+      # was merged into that branch and never reached production (#182), or was closed when that
+      # branch was deleted (#192).
+      - name: Require base main
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [ "${BASE}" != "main" ]; then
+            echo "::error::This PR targets '${BASE}'. Every PR targets main; stacked PRs are not allowed (docs/principles/git.md P4). Retarget it to main, or wait and open it once the PR it depends on has merged."
+            exit 1
+          fi
+          echo "Base OK: main"
+
       # The body and labels come from the event through env, never interpolated into the script,
       # so a PR body cannot inject shell.
       - name: Require an existing issue
@@ -103,7 +118,7 @@ jobs:
           done
           echo "Changed lines (counted): ${total} (soft limit ${LIMIT})" >> "$GITHUB_STEP_SUMMARY"
           if [ "${total}" -gt "${LIMIT}" ]; then
-            echo "::warning::This PR changes ${total} lines (soft limit ${LIMIT}). Consider stacked PRs, one plan unit each (docs/principles/process.md, Size)."
+            echo "::warning::This PR changes ${total} lines (soft limit ${LIMIT}). Consider splitting it into PRs to main, one plan unit each, opened one after another (docs/principles/process.md, Size)."
           else
             echo "Size OK: ${total} changed lines."
           fi

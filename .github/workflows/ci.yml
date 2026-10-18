@@ -11,9 +11,9 @@ name: CI
 on:
   push:
     branches: [main]
-  # Every pull request, whatever its base: a stacked PR (based on another feature branch) needs a
-  # `CI Report` on its head too, and the check carries over when its base merges and it retargets.
+  # Every PR targets `main` (git.md P4, no stacked PRs); PR hygiene fails any other base.
   pull_request:
+    branches: [main]
   # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
   # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
   workflow_dispatch:
