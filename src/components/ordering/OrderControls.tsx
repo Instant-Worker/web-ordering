@@ -135,7 +135,7 @@ export function DishAddControl({
   const plainLine = needsChoices ? undefined : findPlainLine(cart.lines, menuItem.id);
   // The store's maximum per dish (#216) counts every line of the dish, noted or with choices.
   const limit = entry.maxQtyPerItem;
-  const limitText = limit !== undefined && dishRoom(cart.lines, menuItem.id, limit) === 0 ? copy.qtyLimit(limit) : undefined;
+  const limitText = limit !== undefined && dishRoom(cart.lines, menuItem.id, limit) === 0 ? copy.qtyLimit(limit, menuItem.name) : undefined;
   const atLimit = limitText !== undefined;
 
   if (plainLine) {

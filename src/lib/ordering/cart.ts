@@ -132,6 +132,32 @@ export function dishRoom(lines: CartLine[], menuItemId: string, maxQty: number |
   return maxQty === undefined ? Infinity : Math.max(0, maxQty - dishQuantity(lines, menuItemId, exceptLineId));
 }
 
+/**
+ * The first dish the cart holds more of than the store's maximum, e.g. a cart saved before the store
+ * lowered it. The page says so when the cart comes back and in the cart; it never trims it (#267).
+ */
+export function dishOverLimit(lines: CartLine[], maxQty: number | undefined): { menuItemId: string; name: string; quantity: number } | null {
+  if (maxQty === undefined) return null;
+  for (const line of lines) {
+    const quantity = dishQuantity(lines, line.menuItemId);
+    if (quantity > maxQty) return { menuItemId: line.menuItemId, name: line.menuItemName, quantity };
+  }
+  return null;
+}
+
+/**
+ * What the page says about an add under the store's maximum: the refusal when it would pass it, and
+ * nothing when it fits, filling the room exactly included; the disabled "+" says that part (#267).
+ */
+export function refusedAddNotice(
+  lines: CartLine[],
+  line: Omit<CartLine, "id">,
+  maxQty: number | undefined,
+  copy: { qtyLimit: (max: number, dish: string) => string },
+): string | null {
+  return maxQty !== undefined && exceedsMaxQty(lines, line, maxQty) ? copy.qtyLimit(maxQty, line.menuItemName) : null;
+}
+
 /** True when adding `line` would take its dish past the store's maximum, so the add is refused. */
 export function exceedsMaxQty(lines: CartLine[], line: Omit<CartLine, "id">, maxQty: number | undefined): boolean {
   return line.quantity > dishRoom(lines, line.menuItemId, maxQty);

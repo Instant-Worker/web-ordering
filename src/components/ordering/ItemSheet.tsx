@@ -235,7 +235,7 @@ export function ItemSheet({
         <footer className="item-sheet__footer">
           {limit !== undefined && quantity >= room ? (
             <p className="qty-limit-note" id="item-qty-limit">
-              {copy.qtyLimit(limit)}
+              {copy.qtyLimit(limit, item.name)}
             </p>
           ) : null}
           <QuantityControl
@@ -243,6 +243,7 @@ export function ItemSheet({
             allowRemove={false}
             max={Math.max(1, room)}
             limit={limit}
+            dishName={item.name}
             onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
             onIncrease={() => setQuantity((current) => Math.min(current + 1, room))}
           />
