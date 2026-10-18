@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { capQuantity, exceedsMaxQty, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
+import { dishRoom, exceedsMaxQty, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
 import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder } from "@/lib/ordering/demo-payment";
@@ -213,8 +213,13 @@ export function OrderProvider({
   const maxQty = entry.maxQtyPerItem;
 
   const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
-    // The store's "Jumlah maksimal per dish" (#216): the line stops there and the guest is told why.
-    if (exceedsMaxQty(cart.lines, line, maxQty)) showToast(getOrderingCopy(locale).qtyLimit(maxQty!));
+    // The store's "Jumlah maksimal per dish" (#216), counted over every line of the dish: an add past it
+    // is refused whole, never trimmed, and the guest is told why. Reaching it exactly says so too.
+    if (maxQty !== undefined && exceedsMaxQty(cart.lines, line, maxQty)) {
+      showToast(getOrderingCopy(locale).qtyLimit(maxQty));
+      return;
+    }
+    if (maxQty !== undefined && dishRoom(cart.lines, line.menuItemId, maxQty) === line.quantity) showToast(getOrderingCopy(locale).qtyLimit(maxQty));
     track("order.cart_item_added", {
       dish_id: line.menuItemId,
       dish_name: line.menuItemName,
@@ -273,13 +278,7 @@ export function OrderProvider({
     const line = cart.lines.find((existing) => existing.id === lineId);
     if (line && quantity < 1) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
     else if (line && quantity !== line.quantity) track("order.cart_quantity_changed", { dish_id: line.menuItemId, from: line.quantity, to: quantity });
-    setCart((current) => ({
-      ...current,
-      lines:
-        quantity < 1
-          ? current.lines.filter((line) => line.id !== lineId)
-          : current.lines.map((line) => (line.id === lineId ? { ...line, quantity: capQuantity(quantity, maxQty) } : line)),
-    }));
+    setCart((current) => ({ ...current, lines: setLineQuantity(current.lines, lineId, quantity, maxQty) }));
   }, [cart.lines, maxQty]);
 
   const removeLine = useCallback((lineId: string) => {

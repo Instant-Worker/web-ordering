@@ -2,7 +2,7 @@
 
 import { ArrowLeft, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
@@ -105,11 +105,15 @@ export function CartExperience() {
                       <QuantityControl
                         compact
                         quantity={line.quantity}
-                        max={entry.maxQtyPerItem}
+                        max={line.quantity + dishRoom(cart.lines, line.menuItemId, entry.maxQtyPerItem)}
+                        limit={entry.maxQtyPerItem}
                         onDecrease={() => changeQuantity(line.id, line.quantity - 1)}
                         onIncrease={() => changeQuantity(line.id, line.quantity + 1)}
                       />
                     </div>
+                    {entry.maxQtyPerItem !== undefined && dishRoom(cart.lines, line.menuItemId, entry.maxQtyPerItem) === 0 ? (
+                      <p className="qty-limit-note">{copy.qtyLimit(entry.maxQtyPerItem)}</p>
+                    ) : null}
                   </article>
                 );
               })}
