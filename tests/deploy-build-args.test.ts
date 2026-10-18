@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -60,5 +60,13 @@ describe("deploy build arguments", () => {
     const none = resolve("A", "", [], { NO_CONTAINER: "1" });
     expect(none.status).toBe(1);
     expect(none.stderr).toContain("no running container for app");
+  });
+
+  it("builds the browser's telemetry keys into the image (they are inlined at build time)", () => {
+    const script = readFileSync("scripts/deploy-coolify.sh", "utf8");
+    const keys = (name: string) => (script.match(new RegExp(`^${name}=\\$\\{${name}:-([^}]*)\\}`, "m"))?.[1] ?? "").split(",");
+    expect(keys("BUILD_ARG_KEYS")).toEqual(expect.arrayContaining(["NEXT_PUBLIC_SENTRY_DSN", "NEXT_PUBLIC_SENTRY_ENVIRONMENT"]));
+    // PostHog stays optional: without a key the browser SDK never starts (docs/TELEMETRY.md).
+    expect(keys("OPTIONAL_BUILD_ARG_KEYS")).toEqual(expect.arrayContaining(["SENTRY_AUTH_TOKEN", "NEXT_PUBLIC_POSTHOG_KEY", "NEXT_PUBLIC_POSTHOG_HOST"]));
   });
 });

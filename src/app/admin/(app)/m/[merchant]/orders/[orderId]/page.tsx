@@ -132,7 +132,10 @@ export default async function OrderDetailPage({
             <dd>{formatIdr(order.subtotal)}</dd>
             {order.discounts.map((discount) => (
               <Fragment key={discount.id}>
-                <dt>Diskon · {discount.name}</dt>
+                <dt>
+                  Diskon · {discount.name}
+                  {discount.reason?.trim() && <span className="reports-discount-note">Alasan: {discount.reason.trim()}</span>}
+                </dt>
                 <dd>−{formatIdr(discount.amount)}</dd>
               </Fragment>
             ))}

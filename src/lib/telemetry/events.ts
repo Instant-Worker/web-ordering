@@ -143,8 +143,8 @@ export type EventCatalog = {
 export const STUDIO_ACTIONS = [
   // menu
   "category_created", "category_renamed", "category_deleted", "category_moved", "category_dishes_added",
-  "dish_quick_added", "dish_quick_add_undone", "dish_updated", "dish_deleted", "dish_counter_settings_saved",
-  "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_moved", "customization_groups_reused",
+  "dish_quick_added", "dish_quick_add_undone", "dish_change_undone", "dish_updated", "dish_deleted", "dish_counter_settings_saved",
+  "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_unshared", "customization_group_moved", "customization_groups_reused",
   "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
   "suggested_group_added", "store_prices_saved",
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
@@ -154,7 +154,7 @@ export const STUDIO_ACTIONS = [
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // ingredients and recipes (ADR-051)
-  "ingredient_saved", "ingredient_archived", "ingredient_stock_recorded", "recipe_saved",
+  "ingredient_saved", "ingredient_archived", "ingredient_stock_recorded", "ingredient_store_price_saved", "recipe_saved",
   // stores, channels, tables
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
@@ -178,9 +178,12 @@ export const STUDIO_ACTIONS = [
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
+  "staff_pin_set", "staff_pin_cleared",
   "role_created", "role_updated", "role_deleted",
   // reports
   "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
+  // daily summary
+  "owner_summary_saved", "owner_summary_recipient_added", "owner_summary_consent_resent", "owner_summary_recipient_removed", "owner_summary_sample_sent",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
@@ -274,6 +277,8 @@ type SystemEvents = {
     status_checked: number;
     status_updated: number;
     nightly_merchants: number;
+    owner_summaries_built: number;
+    owner_summaries_sent: number;
     failed_steps: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };
