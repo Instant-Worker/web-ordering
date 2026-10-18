@@ -264,11 +264,6 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     const stock = await croissantStock();
     const order = await newOrder(true);
     expect(await croissantStock()).toBe(stock - 2);
-    // One answer missing for a line the kitchen got: refused, naming that line.
-    const missing = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu pergi", lines: [{ itemId: order.nasi, wasted: true }] } });
-    expect(missing.status).toBe(400);
-    expect(missing.body.error?.details).toMatchObject({ reason: "reason_required", itemId: order.croissant });
-
     // The nasi goreng was cooked; the croissants were still waiting.
     data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu pergi", lines: [{ itemId: order.nasi, wasted: true }, { itemId: order.croissant, wasted: false }] } }));
     const events = await db.selectFrom("order_item_voids").select(["order_item_id", "wasted"]).where("order_id", "=", order.id).execute();
@@ -278,12 +273,21 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     expect(await croissantStock()).toBe(stock);
   });
 
-  it("asks whether the food was made only after the kitchen ticket", async () => {
+  it("gives the food back when an older app sends no answer after the kitchen ticket (review of #222)", async () => {
+    // The body Counter sent before #158: { itemIds, reason }, on a line whose ticket printed.
+    const stock = await croissantStock();
     const sent = await newOrder(true);
-    const refused = await call("POST", `orders/${sent.id}/void`, { body: { itemIds: [sent.croissant], reason: "Tamu batal" } });
-    expect(refused.status).toBe(400);
-    expect(refused.body.error?.details).toMatchObject({ field: "wasted", reason: "reason_required" });
-    expect((await call("POST", `orders/${sent.id}/cancel`, { body: { reason: "Tamu batal" } })).body.error?.details).toMatchObject({ reason: "reason_required" });
+    data(await call("POST", `orders/${sent.id}/void`, { body: { itemIds: [sent.croissant], reason: "Tamu batal" } }));
+    expect(await croissantStock()).toBe(stock);
+    data(await call("POST", `orders/${sent.id}/cancel`, { body: { reason: "Tamu batal" } }));
+    expect(await sumRice(sent.id)).toEqual({ qty: 0, value: 0 });
+    const answered = await db.selectFrom("order_item_voids").select(["wasted", "after_kitchen"]).where("order_id", "=", sent.id).execute();
+    expect(answered).toEqual([{ wasted: false, after_kitchen: true }, { wasted: false, after_kitchen: true }]);
+    // A cancel with an answer for one line only: the rest come back.
+    const mixed = await newOrder(true);
+    data(await call("POST", `orders/${mixed.id}/cancel`, { body: { reason: "Tamu pergi", lines: [{ itemId: mixed.nasi, wasted: true }] } }));
+    const mixedEvents = await db.selectFrom("order_item_voids").select(["order_item_id", "wasted"]).where("order_id", "=", mixed.id).execute();
+    expect(new Map(mixedEvents.map((e) => [e.order_item_id, e.wasted]))).toEqual(new Map([[mixed.nasi, true], [mixed.croissant, false]]));
 
     // Before the kitchen the food was not made, whatever is sent: everything comes back.
     const fresh = await newOrder(false);
