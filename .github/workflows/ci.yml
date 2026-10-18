@@ -173,19 +173,21 @@ jobs:
       # deliberately. Do not raise it to 6 without re-measuring: at 6 the midtrans suite times out.
       VITEST_MAX_WORKERS: 4
     steps:
-      # `postgres:16-alpine` keeps its data in an anonymous volume, and until 2026-10-18 the job
-      # removed the container without `-v`, so every run left its database on the disk until the
-      # runner box was full (initdb: "No space left on device"). This sweeps those leftovers: only
-      # anonymous volumes (64-hex names) that no container, running or stopped, still uses. Named
-      # volumes, such as the production containers' on the same box, are never touched.
+      # The database lives in a named volume labelled `webord-ci=1`, removed by name when the job
+      # ends. Until 2026-10-18 it was the image's anonymous volume, left behind by every run (~750 MB
+      # each) until initdb failed with "No space left on device" (#292). A job that is killed before
+      # its stop step still leaves one, so this removes every labelled volume no container uses.
+      # Only the label is swept: the same Docker daemon runs the production containers, and their
+      # volumes, anonymous or named, never carry it.
       - name: Remove database volumes left by earlier runs
         shell: bash
         run: |-
           set -euo pipefail
-          before="$(df -h --output=avail /var/lib/docker 2>/dev/null | tail -1 || true)"
-          docker volume ls -q --filter dangling=true | grep -E '^[0-9a-f]{64}$' | xargs -r docker volume rm >/dev/null || true
-          after="$(df -h --output=avail /var/lib/docker 2>/dev/null | tail -1 || true)"
-          echo "Docker disk free: ${before:-?} before, ${after:-?} after the sweep" >> "$GITHUB_STEP_SUMMARY"
+          left="$(docker volume ls -q --filter label=webord-ci=1 --filter dangling=true || true)"
+          if [ -n "${left}" ]; then
+            xargs -r docker volume rm >/dev/null 2>&1 <<<"${left}" || true
+            echo "Removed $(wc -l <<<"${left}") leftover CI database volume(s)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -202,11 +204,14 @@ jobs:
         shell: bash
         run: |-
           set -euo pipefail
-          docker rm -f -v "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          docker volume rm -f "${PG_CONTAINER}-data" >/dev/null 2>&1 || true
+          docker volume create --label webord-ci=1 "${PG_CONTAINER}-data" >/dev/null
           # Every test worker drops and rebuilds its own schema of 50+ migrations at once, and the
           # lock table is shared by the whole server (max_locks_per_transaction x max_connections).
           # The default 64 runs out with parallel workers: "out of shared memory", code 53200.
           docker run -d --name "${PG_CONTAINER}" \
+            -v "${PG_CONTAINER}-data:/var/lib/postgresql/data" \
             -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=webord_ci \
             -p 127.0.0.1:0:5432 postgres:16-alpine \
             -c max_locks_per_transaction=1024 >/dev/null
@@ -244,8 +249,10 @@ jobs:
       - name: Stop disposable PostgreSQL
         if: always()
         shell: bash
-        # `-v` removes the container's anonymous data volume with it (see the first step).
-        run: docker rm -f -v "${PG_CONTAINER}" >/dev/null 2>&1 || true
+        # `docker rm -v` does not remove a named volume, so the data volume goes by name.
+        run: |-
+          docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          docker volume rm -f "${PG_CONTAINER}-data" >/dev/null 2>&1 || true
 
       - name: Upload logs
         if: always()
