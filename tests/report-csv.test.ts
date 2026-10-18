@@ -40,8 +40,10 @@ describe("CSV fields", () => {
     expect(csvField('Rani\n=HYPERLINK("http://evil","klik")')).toBe('"Rani\n\'=HYPERLINK(""http://evil"",""klik"")"');
     expect(csvField("Rani\r\n  +62812")).toBe("\"Rani\r\n'  +62812\"");
     expect(csvField("Rani\r@sum")).toBe("\"Rani\r'@sum\"");
-    expect(csvField("Rani\u2028-2")).toBe("Rani\u2028'-2");
-    expect(csvField("Rani\u2029=1")).toBe("Rani\u2029'=1");
+    expect(csvField("Rani\u2028-2")).toBe("\"Rani\u2028'-2\"");
+    expect(csvField("Rani\u2029=1")).toBe("\"Rani\u2029'=1\"");
+    // Quoted like any other line break, also without a formula (review of #276).
+    expect(csvField("Meja 4\u2028teras")).toBe('"Meja 4\u2028teras"');
     expect(csvField("Rani\n\tcmd")).toBe("\"Rani\n'\tcmd\"");
     expect(csvField("=1\n=2")).toBe("\"'=1\n'=2\"");
     // Lines that do not start a formula are left as typed.

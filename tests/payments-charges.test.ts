@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -435,6 +435,17 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
         .execute();
     }
     const byId = (id: string) => db.selectFrom("charge_rules").select(["id", "code", "is_active", "archived_at", "store_id"]).where("id", "=", id).executeTakeFirst();
+    /** Resolves once a session of this database waits on a lock while deleting from charge_rules. */
+    async function waitForBlockedDelete() {
+      for (let tries = 0; tries < 500; tries++) {
+        const { rows } = await sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE 'delete from "charge_rules"%'`.execute(db);
+        if (rows[0].n > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error("the delete never blocked on the rule's row lock");
+    }
     const live = (storeId: string | null, code: string) =>
       db
         .selectFrom("charge_rules")
@@ -533,8 +544,9 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
             () => "deleted",
             (error: unknown) => error,
           );
-          // Give the delete time to reach its DELETE and block on the row lock.
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          // Wait until the delete has reached its DELETE and is blocked on the row lock (review of #274:
+          // a fixed sleep could let the order land before the delete's own check on a busy runner).
+          await waitForBlockedDelete();
           await chargedOrder(tebet, id, trx as unknown as Kysely<DB>);
         });
         const result = await outcome;
