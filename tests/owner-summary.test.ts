@@ -7,6 +7,7 @@ import { isoWeekday } from "@/lib/owner-summary/schedule";
 import { loadSummaryFacts, merchantClock } from "@/server/owner-summary/facts";
 import { mayUseSummary, summaryActor, summaryAllowed } from "@/server/owner-summary/access";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
+import { ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
   addRecipient,
@@ -534,6 +535,25 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, reader(c.budi), again, at(4));
     });
 
+    it("PM decision on the lock: the activation link goes to the sender number with the keyword, and only a locked number gets one", async () => {
+      expect(ACTIVATION_KEYWORD).toBe("AKTIFKAN RINGKASAN");
+      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
+      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
+      // No number, or not a phone number: no link is made up.
+      expect(activationLink({})).toBeNull();
+      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
+
+      const locked = { left: 0, availableAt: null };
+      expect(isLocked({ status: "pending", resend: locked })).toBe(true);
+      expect(isLocked({ status: "declined", resend: locked })).toBe(true);
+      expect(isLocked({ status: "active", resend: locked })).toBe(false);
+      expect(isLocked({ status: "pending", resend: { left: 1, availableAt: at(24) } })).toBe(false);
+      // A new number is not locked.
+      const fresh = await addRecipient(db, c.merchant, manager(c.owner), { name: "Wati", phone: "0812-0000-0066" }, T0);
+      expect(isLocked(await row(fresh))).toBe(false);
+      await removeRecipient(db, c.merchant, manager(c.owner), fresh, at(1));
+    });
+
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
       const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);
       await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(1))).rejects.toThrow("Konfirmasi baru bisa dikirim ulang lagi Rabu, 21 Okt pukul 10.00 WIB.");
@@ -545,6 +565,8 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await resendConsent(db, c.merchant, manager(c.owner), dewi, at(75));
       await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(200))).rejects.toThrow(`dikirim ulang ${MAX_RESENDS} kali`);
       expect((await row(dewi)).resend).toEqual({ left: 0, availableAt: null });
+      // Locked: Studio shows "Terkunci" and no resend goes, the owner's included (ADR-054).
+      expect(isLocked(await row(dewi))).toBe(true);
       const sent = await db.selectFrom("owner_summary_messages").select("idempotency_key").where("recipient_id", "=", dewi).orderBy("created_at").execute();
       expect(sent.map((m) => m.idempotency_key)).toEqual([1, 2, 3, 4].map((n) => `consent:${dewi}:${n}`));
 
