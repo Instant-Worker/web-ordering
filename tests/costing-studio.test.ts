@@ -7,7 +7,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { MenuError, createDish } = await import("@/server/menu/service");
+const { MenuError, createDish, deleteDish } = await import("@/server/menu/service");
 const {
   archiveIngredient,
   costStore,
@@ -165,6 +165,15 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect((await getDishRecipe(db, owner.merchantId, latte, tebet))[1]).toMatchObject({ cost: 4_320, price: { source: "store", packCost: 240_000, packQtyMilli: 1_000_000 } });
     expect((await dishFoodCosts(db, owner.merchantId)).get(latte)).toMatchObject({ foodCost: 8_280, lines: 2 });
     expect((await dishFoodCosts(db, owner.merchantId, { storeId: tebet })).get(latte)).toMatchObject({ foodCost: 8_100 });
+    // An archived dish keeps its recipe lines, but it is off the menu, so it is not costed and cannot
+    // turn the menu's badges on by itself (Codex review of #186).
+    const retired = await createDish(db, owner, item("Kopi lama", 20_000), []);
+    await saveDishRecipe(db, owner, retired, [{ ingredientId: coffee, qtyMilli: 18_000 }]);
+    expect((await dishFoodCosts(db, owner.merchantId)).has(retired)).toBe(true);
+    await deleteDish(db, owner, retired);
+    expect((await db.selectFrom("recipe_lines").select("dish_id").where("dish_id", "=", retired).execute()).length).toBe(1);
+    expect((await dishFoodCosts(db, owner.merchantId)).has(retired)).toBe(false);
+    expect((await dishFoodCosts(db, owner.merchantId, { dishIds: [retired] })).size).toBe(0);
 
     // The menu badge divides Tebet's cost by Tebet's price for the latte, not the base price (review of
     // #186). Without a channel enabled, or without a store, the base price is the price.
@@ -188,6 +197,15 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     await db.insertInto("store_channels").values({ store_id: tebet, channel: "dine_in" }).execute();
     await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: latte, channel: "dine_in", price: 36_000 }).execute();
     expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)).toBe(36_000);
+    // The channel is picked per dish from the ones where it is on sale (Codex review of #186): a latte
+    // off the dine-in menu sells at its takeaway price, not the dine-in one.
+    await db.updateTable("store_dish_prices").set({ is_available: false }).where("store_id", "=", tebet).where("dish_id", "=", latte).where("channel", "=", "dine_in").execute();
+    expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)).toBe(38_000);
+    expect((await dishSellingPrices(db, owner.merchantId, tebet, [latte])).get(latte)).toBe(38_000);
+    // On sale nowhere: the first enabled channel's price, rather than no price at all.
+    await db.updateTable("store_dish_prices").set({ is_available: false }).where("store_id", "=", tebet).where("dish_id", "=", latte).execute();
+    expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)).toBe(36_000);
+    await db.updateTable("store_dish_prices").set({ is_available: true }).where("store_id", "=", tebet).where("dish_id", "=", latte).execute();
     // A disabled channel is skipped.
     await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", tebet).where("channel", "=", "dine_in").execute();
     const latteSummary = { kind: "item", basePrice: 30_000, openPrice: null };
