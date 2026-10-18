@@ -24,7 +24,7 @@ import { CounterError, notFound } from "./errors";
 import { businessDateAt } from "./time";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
-import { flagForPos, isPaid, overpaid, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
+import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
@@ -771,7 +771,9 @@ export interface VoidInput {
  * #158): one dish of a cancel can be made while another is still queued. A line's own answer wins,
  * else the command's. With no answer at all the food comes back, as before #158 (review of #222): an
  * app that does not ask yet keeps voiding, and nothing is recorded as waste unless someone said so.
- * Food the kitchen never got always comes back.
+ * Food the kitchen never got always comes back. A printed line nobody answered for is marked
+ * `answerDefaulted` (`order_item_voids.answer_defaulted`, 0060), so a defaulted "not made" can be told
+ * apart from a cashier's real one.
  */
 function resolveMadeAnswers(
   items: readonly { id: string; kitchen_printed_at: Date | null }[],
@@ -779,8 +781,9 @@ function resolveMadeAnswers(
   fallback: boolean | undefined,
 ): VoidLine[] {
   return lines.map((line) => {
-    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false };
-    return { ...line, wasted: line.wasted ?? fallback ?? false };
+    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false, answerDefaulted: false };
+    const answerDefaulted = line.wasted === undefined && fallback === undefined;
+    return { ...line, wasted: line.wasted ?? fallback ?? false, answerDefaulted };
   });
 }
 
@@ -1033,6 +1036,7 @@ export interface OrderItemView {
   lineTotal: number;
   note: string | null;
   kitchenStatus: string | null;
+  sentToKitchen: boolean;
   voided: boolean;
   voidReason: string | null;
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
@@ -1094,15 +1098,29 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     .executeTakeFirst();
   if (!order) throw notFound("Pesanan");
 
-  const [items, charges, discounts, payments, refunds] = await Promise.all([
+  // The order's money is its bill's when it is on one: a bill payment has no order id (review of #236).
+  const target = paymentTarget(order);
+  const [items, charges, discounts, payments, refunds, bill] = await Promise.all([
     db.selectFrom("order_items").selectAll().where("order_id", "=", orderId).orderBy("depth").orderBy("sort_order").execute(),
     db.selectFrom("order_charges").selectAll().where("order_id", "=", orderId).orderBy("sequence").execute(),
     db.selectFrom("order_discounts").selectAll().where("order_id", "=", orderId).execute(),
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as m", "m.id", "p.merchant_payment_method_id")
-      .select(["p.id", "m.payment_method_code as method", "p.amount", "p.amount_tendered", "p.change_amount", "p.reference_no", "p.status", "p.paid_at"])
-      .where("p.order_id", "=", orderId)
+      .select([
+        "p.id",
+        "p.order_id",
+        "m.payment_method_code as method",
+        "p.amount",
+        "p.amount_tendered",
+        "p.change_amount",
+        "p.reference_no",
+        "p.status",
+        "p.paid_at",
+        // What the payment still keeps after every refund on it, from any order of its bill.
+        sql<string>`p.amount - coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status <> 'failed'), 0)`.as("kept"),
+      ])
+      .where((eb) => (target.kind === "session" ? eb.or([eb("p.order_id", "=", orderId), eb("p.table_session_id", "=", target.id)]) : eb("p.order_id", "=", orderId)))
       .orderBy("p.created_at")
       .execute(),
     // Money given back for this order (#158): cash at once, other methods waiting in Studio.
@@ -1116,6 +1134,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       .orderBy("r.created_at")
       .orderBy("r.id")
       .execute(),
+    target.kind === "session" ? db.selectFrom("table_sessions").select("grand_total").where("id", "=", target.id).executeTakeFirst() : undefined,
   ]);
 
   const nodes = new Map<string, OrderItemView>();
@@ -1134,6 +1153,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       lineTotal: Number(row.line_total),
       note: row.note,
       kitchenStatus: row.kitchen_status,
+      sentToKitchen: row.kitchen_printed_at !== null,
       voided: row.voided_at !== null,
       voidReason: row.void_reason,
       openPrice,
@@ -1145,7 +1165,11 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     else roots.push(node);
   }
 
-  const paidTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Number(p.amount), 0);
+  // The order's own payments; a bill's are counted on the bill.
+  const paidTotal = payments.filter((p) => p.status === "paid" && p.order_id === orderId).reduce((sum, p) => sum + Number(p.amount), 0);
+  // What a void or cancel could give back: what the payments keep less what the order (or its bill) owes.
+  const keptTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Math.max(Number(p.kept), 0), 0);
+  const owedTotal = bill ? Number(bill.grand_total) : order.status === "cancelled" ? 0 : Number(order.grand_total);
   return {
     id: order.id,
     orderNo: order.order_no,
@@ -1202,7 +1226,10 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       referenceNo: p.reference_no,
       status: p.status,
       paidAt: p.paid_at,
+      kept: Number(p.kept),
     })),
+    keptTotal,
+    owedTotal,
     refunds: refunds.map((r) => ({
       id: r.id,
       paymentId: r.payment_id,
