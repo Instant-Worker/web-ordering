@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
+import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
 import { readFormAnswers } from "@/lib/ordering/forms";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
@@ -399,6 +400,18 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
 
   const runtime = await loadStoreRuntime(db, device.storeId);
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
+  // The store's "Jumlah maksimal per dish" counts the dish across every line of the order, as guest
+  // orders do (#272). An order synced from offline was already sold at the till, so it is never refused
+  // after the fact.
+  const over = ctx.offline ? null : firstDishOverLimit(input.items, runtime.maxQtyPerItem);
+  if (over) {
+    const name = catalog.dishes.get(over.dishId)?.name ?? "menu ini";
+    throw new CounterError(
+      "unprocessable",
+      `Maksimal ${runtime.maxQtyPerItem} ${name} per pesanan, sesuai pengaturan toko. Kurangi jumlahnya (sekarang ${over.qty}).`,
+      { reason: "qty_limit", dishId: over.dishId, qty: over.qty, maxQty: runtime.maxQtyPerItem },
+    );
+  }
   const lines = buildOrderLines(catalog, input.channel, input.items, {
     offline: ctx.offline,
     maxDepth: runtime.maxModifierDepth,
