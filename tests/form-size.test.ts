@@ -5,6 +5,18 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const { SMALL_FORM_MAX_BYTES, declaredTooLarge } = await import("@/server/http/form-size");
 
+/**
+ * The "use server" directives in a source file: a statement of its own, on its own line, with the
+ * line number. Unindented is the module's directive, indented one inside a function body. A comment
+ * or a string that mentions it is not a directive.
+ */
+function serverDirectives(source: string): { line: number; kind: "module-level" | "inline" }[] {
+  return source.split("\n").flatMap((text, index) => {
+    const match = /^(\s*)(["'])use server\2;?\s*$/.exec(text);
+    return match ? [{ line: index + 1, kind: match[1] === "" ? ("module-level" as const) : ("inline" as const) }] : [];
+  });
+}
+
 // #263 (Hermes review 5562668693): the server action body limit is app-wide (32 MB, for photos), so
 // actions anyone can reach without a Studio session refuse a large form themselves.
 describe("forms without files, reachable without a Studio session", () => {
@@ -21,6 +33,14 @@ describe("forms without files, reachable without a Studio session", () => {
 
   // Hermes review of #303: the check below walks src/app/admin only, so a server action anywhere else
   // would be open and unchecked. There is none; this keeps it so.
+  it("counts a directive, at the top of a module or inside a function, and not a comment or a string about one", () => {
+    const source = ['"use server";', "", "// a comment that says \"use server\";", "const note = 'use server';", "export async function f() {", "  'use server'", "}"].join("\n");
+    expect(serverDirectives(source)).toEqual([
+      { line: 1, kind: "module-level" },
+      { line: 6, kind: "inline" },
+    ]);
+  });
+
   it("has no server action outside src/app/admin", () => {
     const outside: string[] = [];
     const walk = (dir: string) => {
@@ -28,8 +48,10 @@ describe("forms without files, reachable without a Studio session", () => {
         const full = path.join(dir, name);
         if (statSync(full).isDirectory()) {
           if (path.relative(process.cwd(), full) !== path.join("src", "app", "admin")) walk(full);
-        } else if (/\.(tsx?|jsx?|mjs)$/.test(name) && /["']use server["']/.test(readFileSync(full, "utf8"))) {
-          outside.push(path.relative(process.cwd(), full));
+        } else if (/\.(tsx?|jsx?|mjs)$/.test(name)) {
+          for (const found of serverDirectives(readFileSync(full, "utf8"))) {
+            outside.push(`${path.relative(process.cwd(), full)}:${found.line} (${found.kind})`);
+          }
         }
       }
     };
