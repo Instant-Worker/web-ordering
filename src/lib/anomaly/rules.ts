@@ -16,9 +16,18 @@ export interface ShiftMetrics {
   rungUp: number;
   /** Subtotal of the shift's orders that were not cancelled. */
   subtotal: number;
-  /** Portions (sum of qty) of dishes voided after their kitchen ticket, bill or receipt was printed. */
+  /**
+   * Portions (sum of qty) of dishes voided once the kitchen had them (ticket out, moved on from the
+   * queue, or past the 2-minute correction window, #301) or their bill or receipt was printed.
+   */
   voidAfterPrintCount: number;
   voidAfterPrintValue: number;
+  /**
+   * Portions voided in the 2-minute correction window, with no PIN (#301). They count with the voids
+   * above. Absent on rows scored before RULES_VERSION 4, which left them out.
+   */
+  voidInWindowCount?: number;
+  voidInWindowValue?: number;
   /** Discounts a cashier typed (not a promo, not a member voucher). */
   manualDiscountCount: number;
   manualDiscountValue: number;
@@ -70,8 +79,10 @@ export const FLAG_AT = 30;
  * item threshold (#191).
  * 3: a manual discount a manager approved with a PIN counts at `APPROVED_DISCOUNT_WEIGHT_PERCENT` (#158),
  * so shifts scored before it are scored again.
+ * 4: a void in the 2-minute correction window counts too (#301), and one more than 2 minutes after the
+ * order counts as after the kitchen even without a ticket.
  */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 /** A manual discount a manager approved counts for this share of its rupiah. */
 export const APPROVED_DISCOUNT_WEIGHT_PERCENT = 50;
 
@@ -81,16 +92,21 @@ export function weightedDiscount(m: ShiftMetrics): number {
   return m.manualDiscountValue - approved + Math.floor((approved * APPROVED_DISCOUNT_WEIGHT_PERCENT) / 100);
 }
 
+/** Every voided portion and its rupiah: after the kitchen or a print, and in the correction window (#301). */
+export function voidTotals(m: ShiftMetrics): { count: number; value: number } {
+  return { count: m.voidAfterPrintCount + (m.voidInWindowCount ?? 0), value: m.voidAfterPrintValue + (m.voidInWindowValue ?? 0) };
+}
+
 /** The number a signal is judged on: a rate in basis points, or rupiah for the cash difference. */
 export function signalValue(signal: Signal, m: ShiftMetrics): number | null {
-  if (signal === "void_after_print") return m.rungUp > 0 ? Math.round((m.voidAfterPrintValue * 10_000) / m.rungUp) : 0;
+  if (signal === "void_after_print") return m.rungUp > 0 ? Math.round((voidTotals(m).value * 10_000) / m.rungUp) : 0;
   if (signal === "manual_discount") return m.subtotal > 0 ? Math.round((weightedDiscount(m) * 10_000) / m.subtotal) : 0;
   return m.cashDifference === null ? null : Math.abs(m.cashDifference);
 }
 
 /** The rupiah amount a signal is about. */
 function signalAmount(signal: Signal, m: ShiftMetrics): number {
-  if (signal === "void_after_print") return m.voidAfterPrintValue;
+  if (signal === "void_after_print") return voidTotals(m).value;
   if (signal === "manual_discount") return weightedDiscount(m);
   return Math.abs(m.cashDifference ?? 0);
 }
@@ -149,8 +165,12 @@ function describe(signal: Signal, m: ShiftMetrics, value: number, store: Quartil
   let text: string;
   let short: string;
   if (signal === "void_after_print") {
-    text = `${m.voidAfterPrintCount} item dibatalkan setelah tiket dapur, bill atau struknya tercetak: ${formatIdr(m.voidAfterPrintValue)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`;
-    short = `item batal setelah cetak ${formatBasisPoints(value)}`;
+    const all = voidTotals(m);
+    const early = m.voidInWindowCount ?? 0;
+    text = early
+      ? `${all.count} item dibatalkan: ${m.voidAfterPrintCount} setelah sampai di dapur atau tercetak, ${early} dalam masa koreksi 2 menit. Nilainya ${formatIdr(all.value)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`
+      : `${all.count} item dibatalkan setelah sampai di dapur atau tercetak: ${formatIdr(all.value)}, ${formatBasisPoints(value)} dari nilai pesanan shift.`;
+    short = `item batal ${formatBasisPoints(value)}`;
   } else if (signal === "manual_discount") {
     const approved = m.manualDiscountApprovedValue ?? 0;
     text = `Diskon manual ${m.manualDiscountCount} kali: ${formatIdr(m.manualDiscountValue)}${
@@ -189,7 +209,7 @@ export function scoreShift(
     const value = signalValue(signal, metrics);
     const amount = signalAmount(signal, metrics);
     const rule = SIGNAL_RULES[signal];
-    const count = signal === "void_after_print" ? metrics.voidAfterPrintCount : signal === "manual_discount" ? metrics.manualDiscountCount : null;
+    const count = signal === "void_after_print" ? voidTotals(metrics).count : signal === "manual_discount" ? metrics.manualDiscountCount : null;
     if (value === null) continue;
     // Under the threshold nothing is said, except that a void worth `large` or more is always judged:
     // one line of eight dishes is one large void, not a normal day (#191).

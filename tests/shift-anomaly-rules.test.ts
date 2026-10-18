@@ -11,6 +11,7 @@ import {
   scoreShift,
   SIGNALS,
   signalValue,
+  voidTotals,
   weightedDiscount,
   type Baselines,
   type ShiftMetrics,
@@ -121,10 +122,23 @@ describe("scoring a shift against six weeks of normal shifts", () => {
     expect(result.flagged).toBe(true);
     const reason = result.reasons.find((r) => r.signal === "void_after_print")!;
     expect(reason.points).toBeGreaterThanOrEqual(FLAG_AT);
-    expect(reason.text).toContain("6 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp228.000, 7,1% dari nilai pesanan shift.");
+    expect(reason.text).toContain("6 item dibatalkan setelah sampai di dapur atau tercetak: Rp228.000, 7,1% dari nilai pesanan shift.");
     expect(reason.text).toMatch(/Biasanya \(median 28 hari\) 0,0% di cabang ini dan 0,0% untuk kasir ini\./);
-    expect(reason.short).toBe("item batal setelah cetak 7,1% (biasanya 0,0%)");
+    expect(reason.short).toBe("item batal 7,1% (biasanya 0,0%)");
     for (const r of result.reasons) expect(r.text).not.toMatch(/curang|mencuri|pelaku|salah kasir/i);
+  });
+
+  it("counts voids in the 2-minute correction window with the others, and says how many (#301)", () => {
+    // The same six dishes, four of them taken off in the window without a PIN: judged exactly the same.
+    const split = { ...quiet, voidAfterPrintCount: 2, voidAfterPrintValue: 76_000, voidInWindowCount: 4, voidInWindowValue: 152_000 };
+    expect(voidTotals(split)).toEqual({ count: 6, value: 228_000 });
+    const whole = scoreShift({ ...quiet, voidAfterPrintCount: 6, voidAfterPrintValue: 228_000 }, baselinesFrom(history, 2));
+    const result = scoreShift(split, baselinesFrom(history, 2));
+    expect(result.score).toBe(whole.score);
+    const reason = result.reasons.find((r) => r.signal === "void_after_print")!;
+    expect(reason).toMatchObject({ count: 6, amount: 228_000, value: whole.reasons.find((r) => r.signal === "void_after_print")!.value });
+    expect(reason.text).toContain("6 item dibatalkan: 2 setelah sampai di dapur atau tercetak, 4 dalam masa koreksi 2 menit. Nilainya Rp228.000, 7,1% dari nilai pesanan shift.");
+    expect(signalValue("void_after_print", { ...quiet, voidInWindowCount: 2, voidInWindowValue: 64_000 })).toBe(signalValue("void_after_print", { ...quiet, voidAfterPrintCount: 2, voidAfterPrintValue: 64_000 }));
   });
 
   it("flags a cash shortage far outside the store's usual small change", () => {

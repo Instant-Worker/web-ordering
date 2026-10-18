@@ -16,6 +16,32 @@ import { offlineColumns } from "./stock";
  * events of one line always add up to its sale exactly.
  */
 
+/*
+ * When the kitchen has an item (#301, amending ADR-057): whichever comes first of its kitchen ticket
+ * going out, the item or its order moving on from the queue (preparing, ready, served or completed),
+ * and two minutes after it entered the order. Until then a cashier takes it off without a PIN, to fix
+ * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
+ * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
+ * longer open to a void without PIN after the food was served. Items enter an order only when it is
+ * placed, so the order's `placed_at` (the device clock for an offline sale) is when the item came in.
+ * A void inside the window is still recorded and still counts in the cashier's shift score (ADR-053).
+ */
+export const VOID_CORRECTION_WINDOW_MS = 2 * 60_000;
+const ITEM_MOVED_ON = new Set(["preparing", "ready", "served"]);
+const ORDER_MOVED_ON = new Set(["preparing", "ready", "completed"]);
+
+/** Whether voiding this item at `at` needs `order.void` or a manager's PIN. */
+export function kitchenHasItem(
+  item: { kitchen_printed_at: Date | null; kitchen_status: string | null },
+  order: { status: string; placed_at: Date },
+  at: Date,
+): boolean {
+  if (item.kitchen_printed_at) return true;
+  if (item.kitchen_status && ITEM_MOVED_ON.has(item.kitchen_status)) return true;
+  if (ORDER_MOVED_ON.has(order.status)) return true;
+  return at.getTime() - order.placed_at.getTime() > VOID_CORRECTION_WINDOW_MS;
+}
+
 export interface VoidLine {
   itemId: string;
   qty: number;

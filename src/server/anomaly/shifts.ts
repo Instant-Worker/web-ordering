@@ -18,11 +18,13 @@ import {
   type Thresholds,
 } from "@/lib/anomaly/rules";
 import type { DB, Json } from "@/server/db/types";
+import { VOID_CORRECTION_WINDOW_MS } from "@/server/counter/voids";
 import { captureServerError } from "@/server/telemetry/posthog";
 
 /*
- * Cashier shift anomalies (ADR-053). A closed shift is scored from Counter's own rows: dishes voided
- * after their kitchen ticket, bill or receipt was printed, manual discounts, and the cash count. Each
+ * Cashier shift anomalies (ADR-053). A closed shift is scored from Counter's own rows: voided dishes
+ * (those the kitchen had or whose bill was printed, and those taken off in the 2-minute correction
+ * window, #301), manual discounts, and the cash count. Each
  * shift's numbers are stored, so the next shift's history is a read of `shift_anomalies` rather than
  * a recount of 28 days of orders. Shifts are scored oldest first, so their history is already there.
  */
@@ -70,22 +72,38 @@ export interface VoidedItem {
   voidedBy: string | null;
   /** A guest's order (QR) the cashier voided during the shift; it has no shift of its own. */
   guestOrder: boolean;
+  /**
+   * Taken off in the correction window (#301): before the kitchen had it (no ticket, nothing moved on
+   * from the queue) and within 2 minutes of the order, with no bill or receipt printed. No PIN was
+   * needed, and it still counts.
+   */
+  inWindow: boolean;
 }
 
 /**
- * Dishes voided after printing, for a batch of shifts. A dish counts when its kitchen ticket was sent,
- * or a bill or receipt of its order was printed, before the void. The order belongs to the shift; a
- * guest order (no shift) counts for the shift whose cashier voided it while the shift was open.
+ * Voided dishes, for a batch of shifts. Every void counts (#301): one the kitchen had (its ticket went
+ * out, it or its order moved on from the queue, or it was more than 2 minutes old) or whose bill or
+ * receipt was printed, and one taken off in the correction window before that (`inWindow`). The order
+ * belongs to the shift; a guest order (no shift) counts for the shift whose cashier voided it while
+ * the shift was open.
  */
-async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Promise<VoidedItem[]> {
+async function voidedItems(db: Kysely<DB>, shiftIds: readonly string[]): Promise<VoidedItem[]> {
   if (shiftIds.length === 0) return [];
   const { rows } = await sql<{
     shift_id: string; order_id: string; order_no: string; name: string; qty: number; value: string;
-    reason: string | null; voided_at: Date; voided_by: string | null; guest_order: boolean;
+    reason: string | null; voided_at: Date; voided_by: string | null; guest_order: boolean; in_window: boolean;
   }>`
     WITH RECURSIVE roots AS (
       SELECT s.id AS shift_id, oi.id, o.id AS order_id, o.order_no, oi.name_snapshot AS name, oi.qty,
-             oi.void_reason AS reason, oi.voided_at, u.full_name AS voided_by, (o.shift_id IS NULL) AS guest_order
+             oi.void_reason AS reason, oi.voided_at, u.full_name AS voided_by, (o.shift_id IS NULL) AS guest_order,
+             NOT (coalesce(oi.kitchen_printed_at <= oi.voided_at, false)
+                  OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= oi.voided_at, false)
+                  OR oi.voided_at > o.placed_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond'
+                  OR EXISTS (SELECT 1 FROM order_status_history h
+                             WHERE h.order_id = o.id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= oi.voided_at)
+                  OR EXISTS (SELECT 1 FROM print_jobs pj
+                             WHERE pj.order_id = o.id AND pj.type IN ('receipt','bill') AND pj.status = 'printed'
+                               AND pj.printed_at <= oi.voided_at)) AS in_window
       FROM cashier_shifts s
       JOIN orders o ON o.store_id = s.store_id
        AND (o.shift_id = s.id OR (o.shift_id IS NULL AND o.business_date BETWEEN s.business_date AND s.business_date + 1))
@@ -94,16 +112,12 @@ async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Pr
       LEFT JOIN users u ON u.id = m.user_id
       WHERE s.id = ANY(${[...shiftIds]}::uuid[])
         AND (o.shift_id = s.id OR (oi.voided_by = s.opened_by AND oi.voided_at BETWEEN s.opened_at AND s.closed_at))
-        AND (oi.kitchen_printed_at <= oi.voided_at
-             OR EXISTS (SELECT 1 FROM print_jobs pj
-                        WHERE pj.order_id = o.id AND pj.type IN ('receipt','bill') AND pj.status = 'printed'
-                          AND pj.printed_at <= oi.voided_at))
     ), tree AS (
       SELECT id AS root_id, id FROM roots
       UNION ALL
       SELECT t.root_id, c.id FROM order_items c JOIN tree t ON c.parent_order_item_id = t.id
     )
-    SELECT r.shift_id, r.order_id, r.order_no, r.name, r.qty, r.reason, r.voided_at, r.voided_by, r.guest_order,
+    SELECT r.shift_id, r.order_id, r.order_no, r.name, r.qty, r.reason, r.voided_at, r.voided_by, r.guest_order, r.in_window,
            (SELECT sum(oi.line_total) FROM tree JOIN order_items oi ON oi.id = tree.id WHERE tree.root_id = r.id)::text AS value
     FROM roots r
     ORDER BY r.voided_at, r.id`.execute(db);
@@ -118,6 +132,7 @@ async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Pr
     voidedAt: r.voided_at,
     voidedBy: r.voided_by,
     guestOrder: r.guest_order,
+    inWindow: r.in_window,
   }));
 }
 
@@ -177,7 +192,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
              coalesce(sum(o.subtotal) FILTER (WHERE o.status <> 'cancelled'), 0)::text AS subtotal
       FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) GROUP BY o.shift_id`.execute(db),
-    voidedAfterPrint(db, ids),
+    voidedItems(db, ids),
     manualDiscounts(db, ids),
   ]);
   const bySales = new Map(sales.rows.map((r) => [r.shift_id, r]));
@@ -185,15 +200,18 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
   for (const shift of shifts) {
     const v = voids.filter((row) => row.shiftId === shift.id);
     const d = discounts.filter((row) => row.shiftId === shift.id);
-    const voidValue = v.reduce((sum, row) => sum + row.value, 0);
+    const late = v.filter((row) => !row.inWindow);
+    const early = v.filter((row) => row.inWindow);
     // A guest order's voided dish is not in the shift's own orders; add it so the rate stays a share.
     const guestVoids = v.filter((row) => row.guestOrder).reduce((sum, row) => sum + row.value, 0);
     out.set(shift.id, {
       rungUp: Number(bySales.get(shift.id)?.rung_up ?? 0) + guestVoids,
       subtotal: Number(bySales.get(shift.id)?.subtotal ?? 0),
       // Portions, not lines: one line of 8× Nasi Goreng is eight dishes (#191).
-      voidAfterPrintCount: v.reduce((sum, row) => sum + row.qty, 0),
-      voidAfterPrintValue: voidValue,
+      voidAfterPrintCount: late.reduce((sum, row) => sum + row.qty, 0),
+      voidAfterPrintValue: late.reduce((sum, row) => sum + row.value, 0),
+      voidInWindowCount: early.reduce((sum, row) => sum + row.qty, 0),
+      voidInWindowValue: early.reduce((sum, row) => sum + row.value, 0),
       manualDiscountCount: d.length,
       manualDiscountValue: d.reduce((sum, row) => sum + row.amount, 0),
       manualDiscountApprovedValue: d.filter((row) => row.approvedByManager).reduce((sum, row) => sum + row.amount, 0),
@@ -509,7 +527,7 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .executeTakeFirst();
   if (!row) return null;
   const [voids, discounts, movements] = await Promise.all([
-    voidedAfterPrint(db, [shiftId]),
+    voidedItems(db, [shiftId]),
     manualDiscounts(db, [shiftId]),
     db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);

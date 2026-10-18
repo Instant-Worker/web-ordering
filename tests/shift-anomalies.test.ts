@@ -238,7 +238,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     // Five dishes voided after the kitchen ticket.
     await order(a.tebet, s, date, rina, [{ dish: nasi, printedAfterMin: 1, voidAfterMin: 20 }, { dish: nasi, printedAfterMin: 1, voidAfterMin: 20 }, { dish: matcha, printedAfterMin: 1, voidAfterMin: 25 }], { minute: 60 });
     await order(a.tebet, s, date, rina, [{ dish: nasi, printedAfterMin: 2, voidAfterMin: 40 }, { dish: americano, printedAfterMin: 2, voidAfterMin: 40 }], { minute: 120, cancelled: true });
-    // Voided before printing: a typing fix, not counted.
+    // Voided in the 2-minute correction window, before the kitchen had it: no PIN, and it still counts (#301).
     await order(a.tebet, s, date, rina, [{ dish: kopi, printedAfterMin: 1 }, { dish: matcha, voidAfterMin: 0 }], { minute: 150 });
     // No kitchen ticket, but the bill was printed before the void.
     const billed = await order(a.tebet, s, date, rina, [{ dish: croissant }, { dish: kopi, voidAfterMin: 30 }], { minute: 180 });
@@ -260,10 +260,18 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const row = await db.selectFrom("shift_anomalies").selectAll().where("shift_id", "=", s.id).executeTakeFirstOrThrow();
     expect(row.flagged).toBe(true);
     expect(row.cashier_id).toBe(rina);
-    expect(row.metrics).toMatchObject({ voidAfterPrintCount: 7, voidAfterPrintValue: 48000 * 3 + 35000 + 25000 + 28000 * 2, manualDiscountCount: 1, manualDiscountValue: 60_000, cashDifference: -85_000 });
+    expect(row.metrics).toMatchObject({
+      voidAfterPrintCount: 7,
+      voidAfterPrintValue: 48000 * 3 + 35000 + 25000 + 28000 * 2,
+      voidInWindowCount: 1,
+      voidInWindowValue: matcha.price,
+      manualDiscountCount: 1,
+      manualDiscountValue: 60_000,
+      cashDifference: -85_000,
+    });
     const reasons = row.reasons as { signal: string; text: string }[];
     expect(reasons.map((r) => r.signal).sort()).toEqual(["cash_difference", "manual_discount", "void_after_print"]);
-    expect(reasons.find((r) => r.signal === "void_after_print")!.text).toMatch(/^7 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp260\.000, /);
+    expect(reasons.find((r) => r.signal === "void_after_print")!.text).toMatch(/^8 item dibatalkan: 7 setelah sampai di dapur atau tercetak, 1 dalam masa koreksi 2 menit\. Nilainya Rp295\.000, /);
     expect(reasons.find((r) => r.signal === "cash_difference")!.text).toMatch(/^Selisih kas kurang Rp85\.000 saat tutup shift\. Biasanya \(median 28 hari\) Rp0 di cabang ini dan Rp0 untuk kasir ini\.$/);
   });
 
@@ -292,7 +300,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const named = await listFlaggedShifts(db, { merchantId: a.merchant, storeIds: null, from: "2026-10-13", to: "2026-10-13", withCashierName: true });
     expect(named.map((f) => f.cashierName)).toEqual(["Rina", "Agus"]);
     // No cashier name in the line the WhatsApp summary sends.
-    expect(all[0].summary).toMatch(/^Tebet, shift 13 Okt 07\.00: item batal setelah cetak \d+,\d% \(biasanya \d+,\d%\); diskon manual .*; selisih kas kurang Rp85\.000 \(biasanya Rp0\)$/);
+    expect(all[0].summary).toMatch(/^Tebet, shift 13 Okt 07\.00: item batal \d+,\d% \(biasanya \d+,\d%\); diskon manual .*; selisih kas kurang Rp85\.000 \(biasanya Rp0\)$/);
     expect(all[0].summary).not.toContain("Rina");
     expect(all[0].cashierId).toBe(cashiers.Rina);
     expect(all[0].reasons).toHaveLength(3);
@@ -337,7 +345,8 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(await shiftAnomalyDetail(db, { merchantId: a.merchant, storeIds: [a.blokm] }, rinaShift)).toBeNull();
     expect(await shiftAnomalyDetail(db, { merchantId: b.merchant, storeIds: null }, rinaShift)).toBeNull();
     const detail = (await shiftAnomalyDetail(db, { merchantId: a.merchant, storeIds: null }, rinaShift))!;
-    expect(detail.voids).toHaveLength(7);
+    expect(detail.voids).toHaveLength(8);
+    expect(detail.voids.filter((v) => v.inWindow).map((v) => v.name)).toEqual(["Matcha Latte"]);
     expect(detail.voids.filter((v) => v.guestOrder)).toHaveLength(1);
     expect(detail.voids.every((v) => v.voidedBy === "Rina" && v.reason === "Tamu batal")).toBe(true);
     expect(detail.discounts).toEqual([expect.objectContaining({ amount: 60_000, appliedBy: "Rina", reason: "Teman owner" })]);
@@ -384,11 +393,13 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
 
   it("relaxes a signal the owner keeps calling normal at that store", async () => {
     const date = "2026-10-14";
-    const [kopi, americano, matcha] = a.dishes;
+    const [kopi, americano, matcha, croissant] = a.dishes;
     const borderline = async (name: string, hour: number) => {
       const s = await shift(a.tebet, a.deviceTebet, cashiers[name], date, hour);
       for (let o = 0; o < 11; o += 1) await order(a.tebet, s, date, cashiers[name], [{ dish: kopi, printedAfterMin: 1 }, { dish: matcha, printedAfterMin: 1 }], { minute: 20 + o * 30 });
-      await order(a.tebet, s, date, cashiers[name], [{ dish: kopi, printedAfterMin: 1, voidAfterMin: 10 }, { dish: americano, printedAfterMin: 1, voidAfterMin: 10 }], { minute: 300 });
+      // Four dishes: the store's usual shift now has its correction-window voids in it too (#301).
+      const voided = [kopi, americano, matcha, croissant].map((dish) => ({ dish, printedAfterMin: 1, voidAfterMin: 10 }));
+      await order(a.tebet, s, date, cashiers[name], voided, { minute: 300 });
       await scoreShifts(db, a.merchant, [s.id]);
       return s.id;
     };
@@ -456,10 +467,10 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const agus = await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow();
     expect(agus.rules_version).toBeGreaterThan(0);
 
-    // Rules 3 weigh manager-approved discounts (#158): a shift scored under rules 2 is scored again.
+    // Rules 3 weigh manager-approved discounts (#158), rules 4 count correction-window voids (#301): a shift scored under rules 2 is scored again.
     await db.updateTable("shift_anomalies").set({ rules_version: 2 }).where("shift_id", "=", agusShift).execute();
     expect(await refreshShiftAnomalies(db, { merchantId: a.merchant, storeIds: [a.blokm], from: "2026-10-16", to: "2026-10-16" })).toBe(1);
-    expect((await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow()).rules_version).toBe(3);
+    expect((await db.selectFrom("shift_anomalies").select("rules_version").where("shift_id", "=", agusShift).executeTakeFirstOrThrow()).rules_version).toBe(4);
   });
 
   it("counts voided portions, so one line of 8× Nasi Goreng after the kitchen ticket is judged (#191)", async () => {
@@ -474,8 +485,28 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(row.flagged).toBe(true);
     const reasons = row.reasons as { signal: string; text: string }[];
     expect(reasons.map((r) => r.signal)).toEqual(["void_after_print"]);
-    expect(reasons[0].text).toMatch(/^8 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp176\.000, /);
-    expect(row.rules_version).toBe(3);
+    expect(reasons[0].text).toMatch(/^8 item dibatalkan setelah sampai di dapur atau tercetak: Rp176\.000, /);
+    expect(row.rules_version).toBe(4);
+  });
+
+  it("counts a void inside the 2-minute correction window, and one after it as after the kitchen, printer or not (#301)", async () => {
+    const teh = { id: (await db.insertInto("dishes").values({ merchant_id: b.merchant, name: "Teh Tarik", base_price: 15_000 }).returning("id").executeTakeFirstOrThrow()).id, name: "Teh Tarik", price: 15_000 };
+    const s = await shift(b.store, b.device, b.cashier, "2026-10-17", 8);
+    // No kitchen printer: nothing is ever printed.
+    await order(b.store, s, "2026-10-17", b.cashier, [{ dish: teh, qty: 4 }], { merchant: b.merchant, minute: 10 });
+    // Fixed a minute after it was rung up: inside the window.
+    await order(b.store, s, "2026-10-17", b.cashier, [{ dish: teh }, { dish: teh, qty: 2, voidAfterMin: 1 }], { merchant: b.merchant, minute: 30 });
+    // Voided 5 minutes after: past the window, so after the kitchen although no ticket printed.
+    await order(b.store, s, "2026-10-17", b.cashier, [{ dish: teh }, { dish: teh, voidAfterMin: 5 }], { merchant: b.merchant, minute: 60 });
+    // Voided after one minute, but the kitchen had already started it.
+    const started = await order(b.store, s, "2026-10-17", b.cashier, [{ dish: teh }, { dish: teh, voidAfterMin: 1 }], { merchant: b.merchant, minute: 90 });
+    await db.updateTable("order_items").set({ preparing_at: s.opened_at }).where("order_id", "=", started).where("voided_at", "is not", null).execute();
+
+    expect(await scoreShifts(db, b.merchant, [s.id])).toBe(1);
+    const row = await db.selectFrom("shift_anomalies").select(["metrics"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
+    expect(row.metrics).toMatchObject({ voidAfterPrintCount: 2, voidAfterPrintValue: 30_000, voidInWindowCount: 2, voidInWindowValue: 30_000 });
+    const detail = (await shiftAnomalyDetail(db, { merchantId: b.merchant, storeIds: null }, s.id))!;
+    expect(detail.voids.map((v) => [v.qty, v.inWindow])).toEqual([[2, true], [1, false], [1, false]]);
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {

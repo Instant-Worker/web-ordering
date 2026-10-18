@@ -54,7 +54,7 @@ export default async function ShiftAnomaliesPage({
         <div>
           <h1>Shift perlu dilihat</h1>
           <p className="admin-muted">
-            Shift yang sudah ditutup dengan angka yang berbeda dari biasanya: item dibatalkan setelah tercetak, diskon manual, dan selisih kas.
+            Shift yang sudah ditutup dengan angka yang berbeda dari biasanya: item dibatalkan, diskon manual, dan selisih kas.
             Pembandingnya kebiasaan kasir itu sendiri dan cabangnya dalam 28 hari sebelumnya. Ini bukan tuduhan: tanyakan dulu ke kasir, karena
             banyak alasannya wajar, seperti tamu rombongan yang mengubah pesanan.
             {scope.storeIds && " Hanya cabang yang Anda kelola."}
