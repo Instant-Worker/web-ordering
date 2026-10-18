@@ -159,7 +159,7 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
       ) : (
         <fieldset className="c-reasons">
           <legend>Manajer</legend>
-          <div className="c-methods" role="radiogroup" aria-label="Manajer">
+          <div className="c-methods c-choices" role="radiogroup" aria-label="Manajer">
             {approvers.map((a) => (
               <button
                 key={a.membershipId}
@@ -194,7 +194,6 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
               disabled={!chosen || checking}
               aria-invalid={problem ? true : undefined}
               aria-describedby={problem ? "pin-problem" : undefined}
-              data-autofocus
               onChange={(e) => type(e.target.value)}
             />
           </label>

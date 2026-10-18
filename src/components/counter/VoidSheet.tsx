@@ -61,7 +61,7 @@ export function WastedPicker({ value, onChange }: { value: boolean | null; onCha
   return (
     <fieldset className="c-reasons">
       <legend>Dapur sudah menerima tiketnya. Sudah dibuat?</legend>
-      <div className="c-methods" role="radiogroup" aria-label="Sudah dibuat?">
+      <div className="c-methods c-choices" role="radiogroup" aria-label="Sudah dibuat?">
         <button type="button" role="radio" aria-checked={value === true} className="c-option" onClick={() => onChange(true)}>
           <span className="c-option-name">Sudah dibuat, bahan terbuang</span>
           <span className="c-option-price">Dicatat sebagai terbuang, tidak kembali ke stok</span>
