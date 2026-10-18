@@ -194,14 +194,23 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
     db.selectFrom("payment_methods").select(["code", "display_name"]).execute(),
     // A member voucher whose discount was given twice (#145, ADR-062).
     db.selectFrom("order_discounts").select("id").where("order_id", "=", orderId).where("double_used_at", "is not", null).execute(),
-    // Lines voided after their kitchen ticket printed (#299): "Setelah ke dapur" on the item.
+    // Lines voided once the kitchen had them (#299, #301). The gate's stored answer also covers a void
+    // past the 2-minute window with no ticket, so `in_kitchen` tells "Setelah ke dapur" (a ticket
+    // printed, or the item or its order moved on before the void) from "Lewat 2 menit" (review of #305).
     db
-      .selectFrom("order_item_voids")
-      .select("order_item_id")
-      .where("order_id", "=", orderId)
-      .where("merchant_id", "=", scope.merchantId)
-      .where("store_id", "=", found.store_id)
-      .where("after_kitchen", "=", true)
+      .selectFrom("order_item_voids as v")
+      .innerJoin("order_items as oi", "oi.id", "v.order_item_id")
+      .select([
+        "v.order_item_id",
+        sql<boolean>`(coalesce(oi.kitchen_printed_at <= v.created_at, false)
+          OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= v.created_at, false)
+          OR EXISTS (SELECT 1 FROM order_status_history h
+                     WHERE h.order_id = v.order_id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= v.created_at))`.as("in_kitchen"),
+      ])
+      .where("v.order_id", "=", orderId)
+      .where("v.merchant_id", "=", scope.merchantId)
+      .where("v.store_id", "=", found.store_id)
+      .where("v.after_kitchen", "=", true)
       .execute(),
   ]);
   const doubleUsedIds = new Set(doubleUsed.map((d) => d.id));
@@ -214,7 +223,10 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
     timezone: found.timezone,
     payments: order.payments.map((p) => ({ ...p, methodName: methodName.get(p.method) ?? p.method })),
     refunds: order.refunds.map((r) => ({ ...r, methodName: methodName.get(r.method) ?? r.method })),
-    voidedAfterKitchen: [...new Set(afterKitchen.map((v) => v.order_item_id))],
+    /** Voided once the kitchen had it: its ticket printed, or it or its order moved on ("Setelah ke dapur"). */
+    voidedAfterKitchen: [...new Set(afterKitchen.filter((v) => v.in_kitchen).map((v) => v.order_item_id))],
+    /** Voided past the 2-minute window although the kitchen never showed it had it ("Lewat 2 menit"). */
+    voidedAfterWindow: [...new Set(afterKitchen.filter((v) => !v.in_kitchen).map((v) => v.order_item_id))],
     history: history.map((h) => ({
       id: String(h.id),
       fromStatus: h.from_status,

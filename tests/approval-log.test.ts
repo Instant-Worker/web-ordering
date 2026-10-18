@@ -255,6 +255,22 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
     expect(cancelled.refunds).toEqual([expect.objectContaining({ amount: cancelOrder.total, methodName: "Tunai", status: "succeeded" })]);
   });
 
+  it("tags a void past the 2 minutes with no ticket \"Lewat 2 menit\", not \"Setelah ke dapur\" (review of #305)", async () => {
+    // A store without a kitchen printer: nothing printed. One dish voided 3 minutes in, untouched by the
+    // kitchen; the other after the kitchen started it. The gate stored both as after the kitchen.
+    const order = await newOrder(later(40));
+    const [late, started] = order.items;
+    await db.updateTable("order_items").set({ preparing_at: later(41) }).where("id", "=", started).execute();
+    await db.updateTable("order_items").set({ voided_at: later(43), voided_by: member.rina, void_reason: "Salah input" }).where("id", "in", [late, started]).execute();
+    await db
+      .insertInto("order_item_voids")
+      .values([late, started].map((id) => ({ merchant_id: MERCHANT, store_id: STORE, order_id: order.id, order_item_id: id, qty: 1, reason: "Salah input", after_kitchen: true, created_at: later(43) })))
+      .execute();
+    const studio = (await getStudioOrder(db, scope, order.id))!;
+    expect(studio.voidedAfterKitchen).toEqual([started]);
+    expect(studio.voidedAfterWindow).toEqual([late]);
+  });
+
   it("reads only the merchant's and the viewer's stores", async () => {
     expect(await listOrderApprovals(db, { merchantId: MERCHANT, storeIds: [STORE] }, voidOrder.id)).toHaveLength(1);
     expect(await listOrderApprovals(db, { merchantId: MERCHANT, storeIds: [kemang] }, voidOrder.id)).toEqual([]);
