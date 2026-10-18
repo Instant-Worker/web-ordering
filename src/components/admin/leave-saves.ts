@@ -16,8 +16,11 @@ export interface LeaveFailure {
   /** The merchant of that page (`/admin/m/<slug>/…`), or null outside one. */
   merchant: string | null;
   message: string;
-  /** Sends the same values again; the notice goes away and comes back only if that fails too. */
-  retry: () => Promise<void>;
+  /**
+   * Sends the same values again; the notice goes away and comes back only if that fails too. Null
+   * when the browser refused the values, so there is nothing to send: only "Buka editor" helps.
+   */
+  retry: (() => Promise<void>) | null;
 }
 
 /** At most this many notices; the oldest go first. */
@@ -31,8 +34,22 @@ let failures: LeaveFailure[] = [];
 let nextId = 1;
 // The newest send of each form. An answer to an older send arrives too late to say anything: a newer
 // send of that form already decides the notice, whatever order the answers come back in.
+// "Newer" means started, not answered: an older failure is dropped as soon as a newer save of that
+// form starts, even before that save answers. That newer save is on the form the person has open
+// again, whose own status line says how it went, so nothing goes unsaid. It is not a promise that
+// the newer save succeeded.
+// A form's entry goes once its newest send saved (settleLeaveFailures): an answer still on its way
+// from an older send then finds no entry, which is the same "too late" verdict.
 const latest = new Map<string, number>();
 let nextSend = 1;
+
+/**
+ * How many forms have a send whose answer still decides their notice. Only for tests
+ * (tests/autosave-leave.test.ts): no component reads it.
+ */
+export function pendingSends(): number {
+  return latest.size;
+}
 
 /** Marks a send of the form `key` as its newest; the returned check says whether it still is. */
 export function beginSend(key: string): () => boolean {
@@ -68,9 +85,10 @@ export function leaveKey(href: string, what: string): string {
 
 /**
  * Drops the notices of a form whose newer values just saved, so "Simpan lagi" can never send older
- * values over them.
+ * values over them. Called only for the form's newest send, so its entry in `latest` goes too.
  */
 export function settleLeaveFailures(key: string): void {
+  latest.delete(key);
   if (!failures.some((failure) => failure.key === key)) return;
   failures = failures.filter((failure) => failure.key !== key);
   emit();
@@ -108,13 +126,15 @@ type Send = () => Promise<{ error?: string }>;
  * Keeps a save that failed after its form went away, with a retry that sends the same values. It
  * replaces any earlier notice of the same form: a notice always describes that form's newest send.
  */
-export function recordLeaveFailure(send: Send, what: string, href: string, message: string): void {
+export function recordLeaveFailure(send: Send | null, what: string, href: string, message: string): void {
   const id = nextId++;
   const key = leaveKey(href, what);
-  const retry = async () => {
-    dismissLeaveFailure(id);
-    await sendOnLeave(send, what, href);
-  };
+  const retry = send
+    ? async () => {
+        dismissLeaveFailure(id);
+        await sendOnLeave(send, what, href);
+      }
+    : null;
   const others = failures.filter((failure) => failure.key !== key);
   failures = [...others, { id, key, what, href, merchant: merchantOfPath(href), message, retry }].slice(-MAX_LEAVE_FAILURES);
   emit();

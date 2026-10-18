@@ -10,6 +10,7 @@ import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
+import { loadStoreRuntime } from "./context";
 
 /*
  * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding
@@ -30,6 +31,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
 
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
   const brand = await getStoreBrand(db, device.merchantId, device.storeId);
+  const runtime = await loadStoreRuntime(db, device.storeId);
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
   );
@@ -42,6 +44,9 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
 
   const perChannel = <T>(fn: (channel: string) => T) => Object.fromEntries(channels.map((channel) => [channel, fn(channel)]));
   const menu = {
+    // "Jumlah maksimal per dish" from Studio, the store's own or the merchant's: the till caps its add
+    // buttons at it, and POST orders refuses an online order over it (#272).
+    maxQtyPerItem: runtime.maxQtyPerItem,
     categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),
     dishes: [...catalog.dishes.values()]
       .filter((dish) => dish.isActive)

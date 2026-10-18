@@ -42,6 +42,12 @@ export function ShiftScreen() {
             <dt>Kas keluar</dt>
             <dd>−{rupiah(shift.cashOut)}</dd>
           </div>
+          {shift.cashRefunds ? (
+            <div>
+              <dt>Uang dikembalikan (tunai)</dt>
+              <dd>−{rupiah(shift.cashRefunds)}</dd>
+            </div>
+          ) : null}
           <div className="c-grand">
             <dt>Seharusnya di laci</dt>
             <dd>{rupiah(shift.expectedCash)}</dd>
