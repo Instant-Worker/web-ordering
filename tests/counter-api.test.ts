@@ -1672,7 +1672,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           await spooler.sync();
           await new Promise((r) => setTimeout(r, 5));
         }
-        spooler.stop();
+        // Waits for a job an earlier sync started for an older ticket, so it cannot write the journal after this (#231).
+        await spooler.stop();
         const row = await db.selectFrom("print_jobs").select(["status", "attempts"]).where("id", "=", receipt.id).executeTakeFirstOrThrow();
         expect(row).toEqual({ status: "printed", attempts: 1 });
         const printed = tickets.find((t) => t.text.includes(paid.order.orderNo));
@@ -1921,7 +1922,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         .returning("id")
         .executeTakeFirstOrThrow();
       const busy = data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9");
-      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000 }]);
+      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000, businessDate: DAY, today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }]);
 
       await db.updateTable("orders").set({ status: "completed" }).where("id", "=", order.id).execute();
       expect(data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9").openOrders).toEqual([]);
