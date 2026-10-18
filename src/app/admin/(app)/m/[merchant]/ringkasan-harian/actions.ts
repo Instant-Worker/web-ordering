@@ -6,20 +6,17 @@ import type { StudioAction } from "@/lib/telemetry/events";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { dispatchOwnerSummaryMessages, queueSample } from "@/server/owner-summary/job";
-import { summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
+import { sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { addRecipient, parseSendTime, removeRecipient, resendConsent, saveSetting, SummaryError } from "@/server/owner-summary/settings";
 import { configuredSender } from "@/server/crm/messaging";
-import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { requireSummaryAccess } from "./access";
 
 type Context = Awaited<ReturnType<typeof requireSummaryAccess>>;
 
 async function run(action: StudioAction, slug: string, change: (context: Context) => Promise<unknown>): Promise<ActionState> {
+  // Staff without report.read across every store get a 404 here, as on the page.
   const context = await requireSummaryAccess(slug);
-  if (!context.canManage) {
-    trackStaffActionDenied(action, context);
-    return { error: "Hanya pemilik atau staf yang mengelola semua cabang yang bisa mengatur ringkasan harian." };
-  }
   try {
     await change(context);
   } catch (error) {
@@ -68,7 +65,8 @@ export async function sendSummarySampleAction(slug: string, _prev: ActionState, 
   const nonce = String(formData.get("nonce") ?? "");
   if (!isUuid(recipientId)) return { error: "Pilih penerima yang sudah setuju.", field: "recipient" };
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return { error: "Muat ulang halaman, lalu coba lagi." };
-  if (!whatsAppConnection().connected) return { error: "Belum bisa dikirim karena WhatsApp belum tersambung." };
+  const notReady = sampleBlockedReason(whatsAppConnection());
+  if (notReady) return { error: notReady };
   return run("owner_summary_sample_sent", slug, async ({ access }) => {
     const db = getDb();
     const preview = await summaryPreview(db, access.merchantId);

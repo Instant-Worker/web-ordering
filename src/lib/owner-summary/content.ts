@@ -278,6 +278,14 @@ export function consentBody(name: string, merchantName: string, link: string): s
   return fillTemplate(CONSENT_TEMPLATE_TEXT, [oneLine(name), oneLine(merchantName), link]);
 }
 
+/**
+ * The confirmation link as Studio may show it: the token is the only thing that lets someone answer
+ * for the recipient, so the stored body masks it and the real link lives only in the variables.
+ */
+export function maskConsentLink(link: string): string {
+  return link.replace(/\/setuju\/[^/\s]+$/, "/setuju/•••");
+}
+
 /** Text from staff (store, dish, ingredient names) on one line, as a template parameter must be. */
 export function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();

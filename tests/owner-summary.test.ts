@@ -4,7 +4,8 @@ import { buildSummary } from "@/lib/owner-summary/content";
 import { FakeMessageSender } from "@/server/crm/sender";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts } from "@/server/owner-summary/facts";
-import { summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
+import { mayUseSummary } from "@/server/owner-summary/access";
+import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
   addRecipient,
@@ -165,7 +166,17 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const [jamal] = await listRecipients(db, a.merchant);
     const consent = (await listOutbox(db, a.merchant)).find((m) => m.kind === "consent");
     expect(consent?.body).toMatch(/^Halo Jamal, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp\. Setuju atau tolak di sini: http/);
-    const token = consent!.body.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
+    // Studio's outbox shows the link masked: the token answers for the recipient, so it lives only in
+    // the variables, and only the message that goes out carries it.
+    expect(consent!.body).toMatch(/\/admin\/ringkasan-harian\/setuju\/•••$/);
+    const row = await db.selectFrom("owner_summary_messages").select(["id", "body", "variables"]).where("id", "=", consent!.id).executeTakeFirstOrThrow();
+    const link = (row.variables as Record<string, string>).tautan;
+    const token = link.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
+    expect(row.body).not.toContain(token);
+    const sender = new FakeMessageSender();
+    expect(await dispatchOwnerSummaryMessages(db, sender, new Date(), ENV, { ids: [row.id] })).toMatchObject({ sent: 1 });
+    expect(sender.sent[0].body).toBe(`Halo Jamal, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp. Setuju atau tolak di sini: ${link}`);
+    expect(sender.sent[0].variables).toMatchObject({ tautan: link });
     expect(await findConsent(db, token)).toEqual({ merchantName: "Nostro Cafe", recipientName: "Jamal", status: "pending" });
     expect(await answerConsent(db, `${token}x`, true)).toBe(false);
     expect(await answerConsent(db, token, true, new Date(Date.now() + 8 * 86_400_000))).toBe(false); // expired
@@ -256,7 +267,39 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(whatsAppConnection({ NODE_ENV: "test" })).toMatchObject({ mode: "fake", connected: false });
     expect(whatsAppConnection({ NODE_ENV: "production" })).toMatchObject({ mode: "off", connected: false });
     const qontak = { NODE_ENV: "production", QONTAK_ACCESS_TOKEN: "t", QONTAK_CHANNEL_INTEGRATION_ID: "c" };
-    expect(whatsAppConnection(qontak)).toMatchObject({ mode: "live", templateReady: false, connected: false });
+    expect(whatsAppConnection(qontak)).toMatchObject({ mode: "live", summaryTemplateReady: false, consentTemplateReady: false, connected: false });
     expect(whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x", OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" }).connected).toBe(true);
+  });
+
+  it("names the template that is missing, and lets a sample go once the summary template is set", () => {
+    const qontak = { NODE_ENV: "production", QONTAK_ACCESS_TOKEN: "t", QONTAK_CHANNEL_INTEGRATION_ID: "c" };
+    // Only the summary template: the sample (a summary) can go; the banner names the confirmation template.
+    const summaryOnly = whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x" });
+    expect(summaryOnly).toMatchObject({ summaryTemplateReady: true, consentTemplateReady: false, connected: true });
+    expect(sampleBlockedReason(summaryOnly)).toBeNull();
+    expect(connectionNote(summaryOnly)).toMatch(/template konfirmasi belum diatur/);
+    expect(connectionNote(summaryOnly)).not.toMatch(/template ringkasan/);
+    // Only the confirmation template: the sample is blocked, and both texts name the summary template.
+    const consentOnly = whatsAppConnection({ ...qontak, OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" });
+    expect(consentOnly).toMatchObject({ summaryTemplateReady: false, consentTemplateReady: true, connected: false });
+    expect(sampleBlockedReason(consentOnly)).toMatch(/template ringkasan belum diatur/);
+    expect(connectionNote(consentOnly)).toMatch(/template ringkasan belum diatur/);
+    expect(connectionNote(consentOnly)).not.toMatch(/konfirmasi/);
+    expect(connectionNote(whatsAppConnection(qontak))).toMatch(/template ringkasan dan template konfirmasi belum diatur/);
+    expect(connectionNote(whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x", OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" }))).toBeNull();
+    // Not connected at all: the reason is the connection, not a template.
+    expect(sampleBlockedReason(whatsAppConnection({ NODE_ENV: "production" }))).toMatch(/WhatsApp belum tersambung/);
+  });
+
+  it("opens only for report.read across every store: a store-limited manager gets nothing", async () => {
+    const all = new Set(["report.read"]);
+    const owner = await member(a.merchant, "Pemilik");
+    expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: owner, permissions: all })).toBe(true);
+    const manager = await member(a.merchant, "Manajer");
+    await db.insertInto("membership_stores").values({ merchant_id: a.merchant, membership_id: manager, store_id: a.tebet }).execute();
+    expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: manager, permissions: all })).toBe(false);
+    expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: owner, permissions: new Set(["menu.manage"]) })).toBe(false);
+    // A platform admin without a membership is not limited.
+    expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: null, isPlatformAdmin: true, permissions: new Set() })).toBe(true);
   });
 });

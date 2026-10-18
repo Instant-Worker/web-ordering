@@ -7,7 +7,7 @@ import { chosenOffset, offsetLabel, zoneLabel } from "@/lib/owner-summary/schedu
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
-import { summaryPreview, whatsAppConnection, type WhatsAppConnection } from "@/server/owner-summary/preview";
+import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { listRecipients, MAX_RECIPIENTS, type SummaryRecipient } from "@/server/owner-summary/settings";
 import { requireSummaryAccess } from "./access";
 import {
@@ -40,15 +40,6 @@ const TIMES = Array.from({ length: 41 }, (_, i) => {
 
 const clock = (timeZone: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone });
 
-function connectionNote(connection: WhatsAppConnection): string | null {
-  if (connection.connected) return null;
-  if (connection.mode === "live") {
-    return "WhatsApp tersambung, tetapi template ringkasan belum diatur. Ringkasan tetap dibuat setiap hari dan bisa dibaca di sini.";
-  }
-  const base = "WhatsApp belum tersambung. Ringkasan tetap dibuat setiap hari dan bisa dibaca di sini. Pengiriman mulai setelah akun WhatsApp bisnis disambungkan.";
-  return connection.mode === "fake" ? `${base} Mode uji: pesan ditandai terkirim tanpa benar-benar keluar.` : base;
-}
-
 function outboxStatus(row: OutboxRow): { text: string; tone: string } {
   if (row.status === "sent") return row.sentMode === "fake" ? { text: "Mode uji, tidak benar-benar terkirim", tone: "warn" } : { text: "Terkirim", tone: "good" };
   if (row.status === "failed") return { text: `Gagal: ${row.error ?? "ditolak penyedia"}`, tone: "bad" };
@@ -57,7 +48,7 @@ function outboxStatus(row: OutboxRow): { text: string; tone: string } {
 
 export default async function DailySummaryPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access, canManage } = await requireSummaryAccess(slug);
+  const { access } = await requireSummaryAccess(slug);
   const db = getDb();
   const [preview, recipients, outbox, stores] = await Promise.all([
     summaryPreview(db, access.merchantId),
@@ -69,8 +60,9 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
   const note = connectionNote(connection);
   const zone = zoneLabel(preview.timeZone);
   const agreed = recipients.filter((r) => r.status === "active");
-  const sampleBlocked = !connection.connected
-    ? "Belum bisa dikirim karena WhatsApp belum tersambung. Setelah tersambung, penerima harus setuju dulu lewat pesan konfirmasi pertama."
+  const notReady = sampleBlockedReason(connection);
+  const sampleBlocked = notReady
+    ? `${notReady} Setelah itu, penerima harus setuju dulu lewat pesan konfirmasi pertama.`
     : agreed.length === 0
       ? "Belum ada penerima yang setuju. Penerima setuju lewat pesan konfirmasi pertama."
       : null;
@@ -116,12 +108,6 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
         <p className="admin-muted summary-rules">Paling banyak 6 baris. Tautan membuka Studio dan tetap minta login. Nama kasir tidak pernah disebut di WhatsApp.</p>
       </section>
 
-      {!canManage && (
-        <p className="summary-banner" role="note">
-          Hanya pemilik atau staf yang mengelola semua cabang yang bisa mengatur ringkasan ini, karena isinya mencakup semua cabang.
-        </p>
-      )}
-
       <section className="crm-card crm-section crm-rise" style={{ "--i": 2 } as CSSProperties} aria-labelledby="summary-setting">
         <h2 id="summary-setting">Pengiriman</h2>
         <ul className="summary-facts">
@@ -138,28 +124,26 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
             <strong>Semua ({stores.length})</strong>
           </li>
         </ul>
-        {canManage && (
-          <ActionForm action={saveSummarySettingAction.bind(null, slug)} className="summary-form" aria-label="Atur pengiriman">
-            <label className="summary-switch">
-              <input type="checkbox" name="enabled" defaultChecked={preview.setting.enabled} />
-              <span>Kirim ringkasan setiap hari</span>
-            </label>
-            <label>
-              Jam kirim ({zone})
-              <select name="sendTime" defaultValue={preview.setting.sendTime ?? "auto"}>
-                <option value="auto">30 menit setelah toko terakhir tutup</option>
-                {TIMES.map((time) => (
-                  <option key={time} value={time}>
-                    {offsetLabel(chosenOffset(time))}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="reports-actions">
-              <SubmitButton>Simpan</SubmitButton>
-            </div>
-          </ActionForm>
-        )}
+        <ActionForm action={saveSummarySettingAction.bind(null, slug)} className="summary-form" aria-label="Atur pengiriman">
+          <label className="summary-switch">
+            <input type="checkbox" name="enabled" defaultChecked={preview.setting.enabled} />
+            <span>Kirim ringkasan setiap hari</span>
+          </label>
+          <label>
+            Jam kirim ({zone})
+            <select name="sendTime" defaultValue={preview.setting.sendTime ?? "auto"}>
+              <option value="auto">30 menit setelah toko terakhir tutup</option>
+              {TIMES.map((time) => (
+                <option key={time} value={time}>
+                  {offsetLabel(chosenOffset(time))}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="reports-actions">
+            <SubmitButton>Simpan</SubmitButton>
+          </div>
+        </ActionForm>
       </section>
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="summary-recipients">
@@ -183,25 +167,23 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
                 <span className="crm-status" data-tone={STATUS[r.status].tone}>
                   {STATUS[r.status].text}
                 </span>
-                {canManage && (
-                  <div className="summary-row-actions">
-                    {r.status !== "active" && (
-                      <ActionForm action={resendSummaryConsentAction.bind(null, slug, r.id)} aria-label={`Kirim ulang konfirmasi ke ${r.name}`}>
-                        <SubmitButton variant="quiet">Kirim ulang konfirmasi</SubmitButton>
-                      </ActionForm>
-                    )}
-                    <ActionForm action={removeSummaryRecipientAction.bind(null, slug, r.id)} aria-label={`Hapus ${r.name}`} confirm={`Hapus ${r.name} dari penerima?`}>
-                      <SubmitButton variant="danger" aria-label={`Hapus ${r.name}`}>
-                        Hapus
-                      </SubmitButton>
+                <div className="summary-row-actions">
+                  {r.status !== "active" && (
+                    <ActionForm action={resendSummaryConsentAction.bind(null, slug, r.id)} aria-label={`Kirim ulang konfirmasi ke ${r.name}`}>
+                      <SubmitButton variant="quiet">Kirim ulang konfirmasi</SubmitButton>
                     </ActionForm>
-                  </div>
-                )}
+                  )}
+                  <ActionForm action={removeSummaryRecipientAction.bind(null, slug, r.id)} aria-label={`Hapus ${r.name}`} confirm={`Hapus ${r.name} dari penerima?`}>
+                    <SubmitButton variant="danger" aria-label={`Hapus ${r.name}`}>
+                      Hapus
+                    </SubmitButton>
+                  </ActionForm>
+                </div>
               </li>
             ))}
           </ul>
         )}
-        {canManage && recipients.length < MAX_RECIPIENTS && (
+        {recipients.length < MAX_RECIPIENTS && (
           <ActionForm action={addSummaryRecipientAction.bind(null, slug)} className="summary-form" aria-label="Tambah penerima" resetOnSave>
             <div className="reports-fields">
               <ActionField name="name" label="Nama" hint="Agar Anda tahu nomor siapa." placeholder="mis. Sari" maxLength={60} autoComplete="off" required />
@@ -214,32 +196,30 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
         )}
       </section>
 
-      {canManage && (
-        <section className="crm-card crm-section crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="summary-sample">
-          <h2 id="summary-sample">Kirim contoh</h2>
-          <ActionForm action={sendSummarySampleAction.bind(null, slug)} className="summary-form" aria-label="Kirim contoh">
-            <input type="hidden" name="nonce" value={randomUUID()} />
-            <label>
-              Penerima
-              <select name="recipient" disabled={Boolean(sampleBlocked)} aria-describedby="summary-sample-reason">
-                {agreed.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} · {formatPhone(r.phone)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="reports-actions">
-              <button type="submit" className="admin-button" disabled={Boolean(sampleBlocked)} aria-describedby="summary-sample-reason">
-                Kirim contoh ke WhatsApp
-              </button>
-            </div>
-            <p id="summary-sample-reason" className="admin-muted">
-              {sampleBlocked ?? "Pesan di pratinjau dikirim sekarang ke penerima yang dipilih."}
-            </p>
-          </ActionForm>
-        </section>
-      )}
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="summary-sample">
+        <h2 id="summary-sample">Kirim contoh</h2>
+        <ActionForm action={sendSummarySampleAction.bind(null, slug)} className="summary-form" aria-label="Kirim contoh">
+          <input type="hidden" name="nonce" value={randomUUID()} />
+          <label>
+            Penerima
+            <select name="recipient" disabled={Boolean(sampleBlocked)} aria-describedby="summary-sample-reason">
+              {agreed.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} · {formatPhone(r.phone)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="reports-actions">
+            <button type="submit" className="admin-button" disabled={Boolean(sampleBlocked)} aria-describedby="summary-sample-reason">
+              Kirim contoh ke WhatsApp
+            </button>
+          </div>
+          <p id="summary-sample-reason" className="admin-muted">
+            {sampleBlocked ?? "Pesan di pratinjau dikirim sekarang ke penerima yang dipilih."}
+          </p>
+        </ActionForm>
+      </section>
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="summary-outbox">
         <h2 id="summary-outbox">Pesan terakhir</h2>

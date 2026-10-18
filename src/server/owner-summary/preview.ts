@@ -13,16 +13,41 @@ type Env = Record<string, string | undefined>;
 export interface WhatsAppConnection {
   mode: SenderMode;
   provider: "qontak" | "meta";
-  /** The approved summary template is set, so a live message can go out. */
-  templateReady: boolean;
-  /** Messages really reach WhatsApp. */
+  /** The approved summary template is set: the daily summary and "Kirim contoh" can go out. */
+  summaryTemplateReady: boolean;
+  /** The approved confirmation template is set: a new recipient can be asked to agree. */
+  consentTemplateReady: boolean;
+  /** Summaries really reach WhatsApp. */
   connected: boolean;
 }
 
 export function whatsAppConnection(env: Env = process.env): WhatsAppConnection {
   const mode = senderModes(env).whatsapp;
-  const templateReady = Boolean(env.OWNER_SUMMARY_WHATSAPP_TEMPLATE?.trim() && env.OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE?.trim());
-  return { mode, provider: whatsAppProvider(env), templateReady, connected: mode === "live" && templateReady };
+  const summaryTemplateReady = Boolean(env.OWNER_SUMMARY_WHATSAPP_TEMPLATE?.trim());
+  const consentTemplateReady = Boolean(env.OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE?.trim());
+  return { mode, provider: whatsAppProvider(env), summaryTemplateReady, consentTemplateReady, connected: mode === "live" && summaryTemplateReady };
+}
+
+const KEPT = "Ringkasan tetap dibuat setiap hari dan bisa dibaca di sini.";
+
+/** The banner over the page: what is not set up yet, naming the template that is actually missing. */
+export function connectionNote(connection: WhatsAppConnection): string | null {
+  if (connection.mode === "live") {
+    const { summaryTemplateReady: summary, consentTemplateReady: consent } = connection;
+    if (summary && consent) return null;
+    if (!summary && !consent) return `WhatsApp tersambung, tetapi template ringkasan dan template konfirmasi belum diatur. ${KEPT}`;
+    if (!summary) return `WhatsApp tersambung, tetapi template ringkasan belum diatur, jadi ringkasan dan contoh belum bisa dikirim. ${KEPT}`;
+    return "WhatsApp tersambung, tetapi template konfirmasi belum diatur, jadi penerima baru belum mendapat pesan untuk menyetujui. Penerima yang sudah setuju tetap menerima ringkasan.";
+  }
+  const base = `WhatsApp belum tersambung. ${KEPT} Pengiriman mulai setelah akun WhatsApp bisnis disambungkan.`;
+  return connection.mode === "fake" ? `${base} Mode uji: pesan ditandai terkirim tanpa benar-benar keluar.` : base;
+}
+
+/** Why "Kirim contoh" cannot send a summary now, or null when it can. */
+export function sampleBlockedReason(connection: WhatsAppConnection): string | null {
+  if (connection.connected) return null;
+  if (connection.mode === "live") return "Belum bisa dikirim karena template ringkasan belum diatur.";
+  return "Belum bisa dikirim karena WhatsApp belum tersambung.";
 }
 
 export interface SummaryPreview {
