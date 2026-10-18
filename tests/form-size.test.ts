@@ -6,15 +6,85 @@ vi.mock("server-only", () => ({}));
 const { SMALL_FORM_MAX_BYTES, declaredTooLarge } = await import("@/server/http/form-size");
 
 /**
- * The "use server" directives in a source file: a statement of its own, on its own line, with the
- * line number. Unindented is the module's directive, indented one inside a function body. A comment
- * or a string that mentions it is not a directive.
+ * The source with the bodies of block comments and template literals blanked out (newlines kept, so
+ * line numbers stay): a "use server" written inside one is text, not a directive.
+ */
+function blankCommentsAndTemplates(source: string): string {
+  let out = "";
+  let state: "code" | "line" | "block" | "single" | "double" | "template" = "code";
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    const next = source[i + 1];
+    const blank = char === "\n" ? "\n" : " ";
+    switch (state) {
+      case "code":
+        if (char === "/" && next === "/") state = "line";
+        else if (char === "/" && next === "*") {
+          state = "block";
+          out += "  ";
+          i++;
+          continue;
+        } else if (char === "'") state = "single";
+        else if (char === '"') state = "double";
+        else if (char === "`") {
+          state = "template";
+          out += " ";
+          continue;
+        }
+        out += char;
+        break;
+      case "line":
+        if (char === "\n") state = "code";
+        out += char;
+        break;
+      case "block":
+        if (char === "*" && next === "/") {
+          state = "code";
+          out += "  ";
+          i++;
+        } else out += blank;
+        break;
+      case "single":
+      case "double":
+        if (char === "\\") {
+          out += char + (next ?? "");
+          i++;
+          break;
+        }
+        if ((state === "single" && char === "'") || (state === "double" && char === '"') || char === "\n") state = "code";
+        out += char;
+        break;
+      case "template":
+        if (char === "\\") {
+          out += blank + (next === "\n" ? "\n" : " ");
+          i++;
+        } else if (char === "`") {
+          state = "code";
+          out += " ";
+        } else out += blank;
+        break;
+    }
+  }
+  return out;
+}
+
+/**
+ * The "use server" directives in a source file: a statement of its own on its line, optionally
+ * followed by a line or block comment, with the line number. Module-level when nothing but comments
+ * and blank lines come before it, inline otherwise (a directive inside a function body). Text in a
+ * comment, a string or a template literal is not a directive.
  */
 function serverDirectives(source: string): { line: number; kind: "module-level" | "inline" }[] {
-  return source.split("\n").flatMap((text, index) => {
-    const match = /^(\s*)(["'])use server\2;?\s*$/.exec(text);
-    return match ? [{ line: index + 1, kind: match[1] === "" ? ("module-level" as const) : ("inline" as const) }] : [];
-  });
+  let codeSeen = false;
+  return blankCommentsAndTemplates(source)
+    .split("\n")
+    .flatMap((text, index) => {
+      const match = /^\s*(["'])use server\1;?\s*(?:\/\/.*|\/\*.*\*\/\s*)?$/.exec(text);
+      const code = text.replace(/\/\/.*$/, "").trim() !== "";
+      const found = match ? [{ line: index + 1, kind: codeSeen ? ("inline" as const) : ("module-level" as const) }] : [];
+      if (code) codeSeen = true;
+      return found;
+    });
 }
 
 // #263 (Hermes review 5562668693): the server action body limit is app-wide (32 MB, for photos), so
@@ -39,6 +109,17 @@ describe("forms without files, reachable without a Studio session", () => {
       { line: 1, kind: "module-level" },
       { line: 6, kind: "inline" },
     ]);
+  });
+
+  // Hermes review of #310: a trailing comment does not hide a directive, and a block comment or a
+  // template literal holding the words is not one.
+  it("counts a directive with a trailing comment, and not one inside a block comment or a template literal", () => {
+    expect(serverDirectives('"use server"; // open to everyone')).toEqual([{ line: 1, kind: "module-level" }]);
+    expect(serverDirectives("'use server' /* reason */")).toEqual([{ line: 1, kind: "module-level" }]);
+    expect(serverDirectives(["/*", '"use server";', "*/", "export const x = 1;"].join("\n"))).toEqual([]);
+    expect(serverDirectives(["const doc = `", '"use server";', "`;"].join("\n"))).toEqual([]);
+    // Kind is by position, not indentation: an unindented directive inside a function is inline.
+    expect(serverDirectives(["// header", "export async function f() {", '"use server";', "}"].join("\n"))).toEqual([{ line: 3, kind: "inline" }]);
   });
 
   it("has no server action outside src/app/admin", () => {
@@ -71,7 +152,8 @@ describe("forms without files, reachable without a Studio session", () => {
       }
     };
     walk(root);
-    const actions = files.filter((file) => readFileSync(file, "utf8").startsWith('"use server"'));
+    // The same reading of a directive as the test above: a module whose own directive marks it as server actions.
+    const actions = files.filter((file) => serverDirectives(readFileSync(file, "utf8")).some((found) => found.kind === "module-level"));
     expect(actions.length).toBeGreaterThanOrEqual(5);
     // Every export of these modules is a server action anyone can call, whatever its shape or its
     // parameters' names: each one checks the size first, or is listed here with the reason.
