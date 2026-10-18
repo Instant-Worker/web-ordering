@@ -185,6 +185,8 @@ export interface ShiftReportDocument extends StoreHeader {
     cashSales: number;
     cashIn: number;
     cashOut: number;
+    /** Cash given back from this drawer (#158); absent on jobs from before it. */
+    cashRefunds?: number;
     expectedCash: number;
     countedCash: number | null;
     cashDifference: number | null;
@@ -192,7 +194,8 @@ export interface ShiftReportDocument extends StoreHeader {
     cancelledOrderCount: number;
     salesTotal: number;
     discountTotal: number;
-    payments: { name: string; count: number; amount: number }[];
+    /** `amount` is what the payments took; `refunded` what went back on them since (absent on older jobs). */
+    payments: { name: string; count: number; amount: number; refunded?: number }[];
   };
 }
 

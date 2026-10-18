@@ -737,8 +737,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     // 200.000 opening + cash 79.800 + 40.900 + in 50.000 - out 25.000.
     expect(summary).toMatchObject({ cashSales: 120_700, cashIn: 50_000, cashOut: 25_000, expectedCash: 345_700 });
     expect(summary.payments).toEqual([
-      { method: "cash_at_counter", name: "Tunai", count: 2, amount: 120_700 },
-      { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000 },
+      { method: "cash_at_counter", name: "Tunai", count: 2, amount: 120_700, refunded: 0 },
+      { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000, refunded: 0 },
     ]);
   });
 

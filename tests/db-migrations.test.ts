@@ -20,12 +20,16 @@ const DAY_CLOSE_PARTS = ["'is_test'", "daily_closing_edc_terminals", "r.shift_id
  * not, and the owner must carry every part. A later change to the day close starts from 0058's body,
  * keeps the parts and moves DAY_CLOSE_OWNER.
  */
+const DEFINES_DAY_CLOSE = /CREATE (OR REPLACE )?FUNCTION close_business_day\(/i;
+
 function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
-  const definers = migrations.filter((m) => /CREATE (OR REPLACE )?FUNCTION close_business_day\(/i.test(m.sql));
+  const definers = migrations.filter((m) => DEFINES_DAY_CLOSE.test(m.sql));
   const problems = definers.filter((m) => m.name > DAY_CLOSE_OWNER).map((m) => `${m.name} defines close_business_day after ${DAY_CLOSE_OWNER}`);
   const owner = definers.find((m) => m.name === DAY_CLOSE_OWNER);
   if (!owner) return [...problems, `${DAY_CLOSE_OWNER} does not define close_business_day`];
-  return [...problems, ...DAY_CLOSE_PARTS.filter((part) => !owner.sql.includes(part)).map((part) => `${DAY_CLOSE_OWNER} lacks ${part}`)];
+  // The parts are looked for in the function, not the file: the header comment names them too (review of #298).
+  const body = owner.sql.slice(owner.sql.search(DEFINES_DAY_CLOSE));
+  return [...problems, ...DAY_CLOSE_PARTS.filter((part) => !body.includes(part)).map((part) => `${DAY_CLOSE_OWNER} lacks ${part}`)];
 }
 
 function file(name: string, sql: string): MigrationFile {
@@ -75,6 +79,11 @@ describe("db/migrations", () => {
     ]);
     expect(dayCloseOwnerProblems([file("0058_close_business_day_combined.sql", body("r.shift_id"))])).toEqual([
       "0058_close_business_day_combined.sql lacks 'is_test'",
+      "0058_close_business_day_combined.sql lacks daily_closing_edc_terminals",
+    ]);
+    // A header comment that names every part does not stand in for a body without the EDC rows.
+    const header = "-- adds 'is_test', the daily_closing_edc_terminals rows and r.shift_id\n";
+    expect(dayCloseOwnerProblems([file("0058_close_business_day_combined.sql", header + body("'is_test' r.shift_id"))])).toEqual([
       "0058_close_business_day_combined.sql lacks daily_closing_edc_terminals",
     ]);
   });

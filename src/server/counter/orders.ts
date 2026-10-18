@@ -973,6 +973,9 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const sent = open.some((item) => item.kitchen_printed_at);
   const lines = resolveMadeAnswers(items, asked, input.wasted);
   const { lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
+  // As when every item is voided: the order's totals drop to what is left, Rp0, so a cancelled order
+  // reads the same whichever way it was cancelled, paid or not (QA round 1). The lines stay, struck.
+  await repriceOrder(ctx.db, order.id);
   await ctx.db
     .updateTable("orders")
     .set({ cancelled_at: ctx.at, cancel_reason: input.reason, payment_status: order.table_session_id ? "on_bill" : "unpaid" })

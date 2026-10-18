@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
+import { DISCOUNT_NO_PERMISSION_MESSAGE } from "@/server/counter/approvals";
 import { registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
 import { repriceOrder } from "@/server/counter/orders";
@@ -367,6 +368,15 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
       expect(over.body.error).toMatchObject({ message: "Diskon di atas 20% dari subtotal perlu PIN manajer.", details: { reason: "approval_required", limitPercent: 20 } });
       const approval = data(await call("POST", "approvals", { body: { action: "discount", orderId: order.id, managerId: member.budi, pin: PIN, reason: "Pelanggan tetap", amount: 10_000 } }));
       data(await discount(order.id, { amount: 10_000, approvalId: approval.approvalId }));
+    });
+
+    it("tells a cashier without order.discount that every discount needs a PIN, not only one above the limit (QA round 1)", async () => {
+      const order = await newOrder(false);
+      for (const body of [{ amount: 1_000 }, { percent: "20" }, { percent: "25" }]) {
+        const asked = await call("POST", `orders/${order.id}/discounts`, { session: rina, body: { id: randomUUID(), reason: "Pelanggan tetap", ...body } });
+        expect(asked.status).toBe(403);
+        expect(asked.body.error).toMatchObject({ message: DISCOUNT_NO_PERMISSION_MESSAGE, details: { reason: "approval_required", action: "discount" } });
+      }
     });
 
     it("follows the store's own setting: 'selalu' asks for every discount, 'tidak pernah' for none", async () => {

@@ -384,15 +384,52 @@ describe("layout", () => {
     expect(text).toMatch(/Kas dihitung\s+378\.000/);
     expect(text).toMatch(/Selisih\s+-700/);
     expect(text).toMatch(/EDC Debit \(1\)\s+45\.000/);
-    expect(text).toMatch(/Penjualan\s+243\.700/);
+    expect(text).toMatch(/Penjualan bersih\s+243\.700/);
 
     // The store prints the cash count only (Studio, #122): the drawer section stays, the sales go.
     const cashOnly = renderText(layoutDocument({ ...doc, salesInfo: false }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
-    expect(cashOnly).toMatch(/Penjualan tunai\s+198\.700/);
+    expect(cashOnly).toMatch(/Tunai diterima\s+198\.700/);
     expect(cashOnly).toMatch(/Kas seharusnya\s+378\.700/);
     expect(cashOnly).toMatch(/Selisih\s+-700/);
-    expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan\s+\d/m);
+    expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan bersih/m);
     expect(renderText(layoutDocument({ ...doc, salesInfo: true }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toBe(text);
+  });
+
+  it("adds up on paper after cash went back: received, refunded and expected, gross and net labelled (QA round 1)", () => {
+    // QA's shift: four cash payments took Rp122.000; Rp6.000 and Rp26.000 went back for A002, which
+    // was then cancelled. Three orders remain at Rp90.000, and the drawer holds 200.000 + 122.000 - 32.000.
+    const doc: ShiftReportDocument = {
+      kind: "shift_report",
+      ...header,
+      reprint: false,
+      shift: {
+        businessDate: "2026-10-17",
+        openedBy: { name: "Kasir QA Prod" },
+        openedAt: "2026-10-17T01:00:00.000Z",
+        closedAt: null,
+        status: "open",
+        openingCash: 200_000,
+        cashSales: 122_000,
+        cashIn: 0,
+        cashOut: 0,
+        cashRefunds: 32_000,
+        expectedCash: 290_000,
+        countedCash: null,
+        cashDifference: null,
+        orderCount: 3,
+        cancelledOrderCount: 1,
+        salesTotal: 90_000,
+        discountTotal: 0,
+        payments: [{ name: "Tunai", count: 4, amount: 122_000, refunded: 32_000 }],
+      },
+    };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toMatch(/Tunai diterima\s+122\.000/);
+    expect(text).toMatch(/Uang dikembalikan\s+-32\.000/);
+    expect(text).toMatch(/Kas seharusnya\s+290\.000/);
+    expect(text).toMatch(/Penjualan bersih\s+90\.000/);
+    expect(text).toMatch(/Tunai \(4\)\s+122\.000/);
+    expect(text).toMatch(/dikembalikan\s+-32\.000\n\s*bersih\s+90\.000/);
   });
 });
 

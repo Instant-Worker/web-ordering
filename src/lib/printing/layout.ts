@@ -453,9 +453,11 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
   if (s.closedAt) sheet.row("Tutup", formatDateTime(s.closedAt, opts.timeZone));
   sheet.rule();
   sheet.row("Kas awal", formatRupiah(s.openingCash));
-  sheet.row("Penjualan tunai", formatRupiah(s.cashSales));
+  sheet.row("Tunai diterima", formatRupiah(s.cashSales));
   sheet.row("Kas masuk", formatRupiah(s.cashIn));
   sheet.row("Kas keluar", formatRupiah(-s.cashOut));
+  // Cash given back from this drawer: without the row the paper did not add up to "Kas seharusnya" (QA round 1).
+  if (s.cashRefunds) sheet.row("Uang dikembalikan", formatRupiah(-s.cashRefunds));
   sheet.row("Kas seharusnya", formatRupiah(s.expectedCash), { bold: true });
   if (s.countedCash !== null) sheet.row("Kas dihitung", formatRupiah(s.countedCash), { bold: true });
   if (s.cashDifference !== null) sheet.row("Selisih", formatRupiah(s.cashDifference), { bold: true });
@@ -463,11 +465,17 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
     sheet.rule();
     sheet.row("Pesanan", String(s.orderCount));
     if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
-    sheet.row("Penjualan", formatRupiah(s.salesTotal));
+    sheet.row("Penjualan bersih", formatRupiah(s.salesTotal));
     if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
     if (s.payments.length) {
       sheet.rule();
-      for (const p of s.payments) sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+      for (const p of s.payments) {
+        sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+        if (p.refunded) {
+          sheet.row(`  dikembalikan`, formatRupiah(-p.refunded));
+          sheet.row(`  bersih`, formatRupiah(p.amount - p.refunded));
+        }
+      }
     }
   }
   sheet.cut();

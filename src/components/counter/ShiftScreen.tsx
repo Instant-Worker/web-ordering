@@ -31,7 +31,7 @@ export function ShiftScreen() {
             <dd>{rupiah(shift.openingCash)}</dd>
           </div>
           <div>
-            <dt>Penjualan tunai</dt>
+            <dt>Tunai diterima</dt>
             <dd>{rupiah(shift.cashSales)}</dd>
           </div>
           <div>
@@ -59,19 +59,28 @@ export function ShiftScreen() {
             <dt>Pesanan</dt>
             <dd>{shift.orderCount}</dd>
           </div>
+          {shift.cancelledOrderCount ? (
+            <div>
+              <dt>Dibatalkan</dt>
+              <dd>{shift.cancelledOrderCount}</dd>
+            </div>
+          ) : null}
           <div>
-            <dt>Total penjualan</dt>
+            {/* Net: cancelled orders left out, each order at its total after voids (QA round 1). */}
+            <dt>Penjualan bersih</dt>
             <dd>{rupiah(shift.salesTotal)}</dd>
           </div>
-          {shift.payments.map((p) => (
-            <div key={p.method}>
-              <dt>
-                {p.name} ({p.count})
-              </dt>
-              <dd>{rupiah(p.amount)}</dd>
-            </div>
-          ))}
         </dl>
+        {shift.payments.length ? (
+          <>
+            <h3>Pembayaran diterima</h3>
+            <dl className="c-totals c-totals-plain">
+              {shift.payments.map((p) => (
+                <ShiftPaymentRows key={p.method} payment={p} />
+              ))}
+            </dl>
+          </>
+        ) : null}
         <DayCloseButton />
       </section>
       {canManage ? (
@@ -83,6 +92,32 @@ export function ShiftScreen() {
         <p className="c-muted">Hanya supervisor yang bisa mencatat kas dan menutup shift.</p>
       )}
     </div>
+  );
+}
+
+/** One method: what its payments took, and, when money went back on them, how much and what is left. */
+function ShiftPaymentRows({ payment: p }: { payment: ShiftSummary["payments"][number] }) {
+  return (
+    <>
+      <div>
+        <dt>
+          {p.name} ({p.count})
+        </dt>
+        <dd>{rupiah(p.amount)}</dd>
+      </div>
+      {p.refunded ? (
+        <>
+          <div>
+            <dt>{p.name} dikembalikan</dt>
+            <dd>−{rupiah(p.refunded)}</dd>
+          </div>
+          <div>
+            <dt>{p.name} bersih</dt>
+            <dd>{rupiah(p.amount - p.refunded)}</dd>
+          </div>
+        </>
+      ) : null}
+    </>
   );
 }
 

@@ -178,6 +178,9 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         "pm.type",
         sql<number>`count(*)::int`.as("count"),
         sql<string>`sum(p.amount)`.as("amount"),
+        // Given back since on these payments, from any drawer or in Studio: the gross above less this is
+        // what the shift's payments still keep (QA round 1: gross and net side by side, labelled).
+        sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status <> 'failed')), 0)`.as("refunded"),
       ])
       .where("p.shift_id", "=", shiftId)
       .where("p.status", "=", "paid")
@@ -271,7 +274,12 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cancelledOrderCount: orders.cancelled,
     salesTotal: Number(orders.sales),
     discountTotal: Number(orders.discounts),
-    payments: methods.map((m) => ({ method: m.code, name: m.display_name, count: m.count, amount: Number(m.amount) })),
+    /**
+     * Per method, what the shift's payments took (`amount`, gross, counting a payment for an order later
+     * cancelled) and what was given back on them since (`refunded`). `salesTotal` is net: it leaves out
+     * cancelled orders and counts each order at its total after voids.
+     */
+    payments: methods.map((m) => ({ method: m.code, name: m.display_name, count: m.count, amount: Number(m.amount), refunded: Number(m.refunded) })),
   };
 }
 

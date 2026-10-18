@@ -104,13 +104,15 @@ export interface ShiftSummary {
   countedCash: number | null;
   cashDifference: number | null;
   orderCount: number;
+  cancelledOrderCount?: number;
   salesTotal: number;
   cashIn: number;
   cashOut: number;
   /** Cash given back from this drawer for a void or cancel after payment (#158). */
   cashRefunds?: number;
   cashSales: number;
-  payments: { method: string; name: string; count: number; amount: number }[];
+  /** `amount` is what the payments took; `refunded` what was given back on them since (absent from older servers). */
+  payments: { method: string; name: string; count: number; amount: number; refunded?: number }[];
 }
 
 export interface Snapshot {
