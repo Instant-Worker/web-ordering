@@ -19,6 +19,24 @@ describe("forms without files, reachable without a Studio session", () => {
     expect(declaredTooLarge("-1")).toBe(true);
   });
 
+  // Hermes review of #303: the check below walks src/app/admin only, so a server action anywhere else
+  // would be open and unchecked. There is none; this keeps it so.
+  it("has no server action outside src/app/admin", () => {
+    const outside: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (path.relative(process.cwd(), full) !== path.join("src", "app", "admin")) walk(full);
+        } else if (/\.(tsx?|jsx?|mjs)$/.test(name) && /["']use server["']/.test(readFileSync(full, "utf8"))) {
+          outside.push(path.relative(process.cwd(), full));
+        }
+      }
+    };
+    walk(path.join(process.cwd(), "src"));
+    expect(outside).toEqual([]);
+  });
+
   it("checks it first in every server action outside the signed-in Studio pages", () => {
     const root = path.join(process.cwd(), "src/app/admin");
     const files: string[] = [];
