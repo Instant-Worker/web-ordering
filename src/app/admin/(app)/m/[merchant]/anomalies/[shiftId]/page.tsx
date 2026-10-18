@@ -217,15 +217,47 @@ export default async function ShiftAnomalyPage({
         )}
       </section>
 
+      {shift.doubleUsedVouchers.length > 0 && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="double-used">
+          <h2 id="double-used">Voucher terpakai ganda ({shift.doubleUsedVouchers.length})</h2>
+          <p className="admin-muted">Pembayarannya lunas setelah vouchernya dipakai pesanan lain. Tamu tidak ditagih lagi.</p>
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col" className="crm-num">
+                  Potongan
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.doubleUsedVouchers.map((d) => (
+                <tr key={`${d.orderId}-${d.code ?? d.name}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link> · {d.name}
+                      </strong>
+                      <small>{d.guestOrder ? "Pesanan tamu (QR)" : "Pesanan kasir"}</small>
+                    </span>
+                  </td>
+                  <td className="crm-num">{formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       {approvals && (
-        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="approvals">
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="approvals">
           <h2 id="approvals">Persetujuan manajer ({approvals.entries.length})</h2>
           <ApprovalCounts byManager={approvals.byManager} />
           <ApprovalLog entries={approvals.entries} timezone={shift.timezone} orderHref={(orderId) => `/admin/m/${slug}/orders/${orderId}`} />
         </section>
       )}
 
-      <section className="crm-card crm-section crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="cash">
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties} aria-labelledby="cash">
         <h2 id="cash">Kas</h2>
         <dl className="reports-totals">
           <dt>Kas awal</dt>

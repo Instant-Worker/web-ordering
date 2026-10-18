@@ -1357,9 +1357,16 @@ export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: strin
           `Grup ini wajib dipilih ${group.min_select}, jadi pilihan ini tidak bisa dihapus. Kurangi jumlah wajibnya dulu, atau hapus grupnya.`,
         );
       }
+      // The option's name is its dish's: kept in the row so the history can say which option went (#268).
+      const child = await trx
+        .selectFrom("dishes")
+        .select(["name"])
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", before.child_dish_id)
+        .executeTakeFirst();
       await trx.deleteFrom("customization_options").where("merchant_id", "=", actor.merchantId).where("id", "=", optionId).execute();
       // The item goes in the row, so the item's history still finds the removal once the option row is gone.
-      await audit(trx, actor, "customization_options", optionId, { ...before, dishId: group.parent_dish_id }, undefined);
+      await audit(trx, actor, "customization_options", optionId, { ...before, dishId: group.parent_dish_id, name: child?.name ?? null }, undefined);
     });
   } catch (error) {
     friendlyDbError(error);

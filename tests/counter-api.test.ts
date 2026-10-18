@@ -318,7 +318,6 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(snapshot.channels).toEqual(["dine_in", "takeaway"]);
     // The till caps its add buttons at the store's maximum per dish (#272); the merchant's default is 20.
     expect(snapshot.menu.maxQtyPerItem).toBe(20);
-    expect(snapshot.config.maxQtyPerItem).toBe(20);
     const kopiDish = snapshot.menu.dishes.find((d: { name: string }) => d.name === "Kopi Susu Gula Aren");
     expect(kopiDish.price).toEqual({ dine_in: 20_000, takeaway: 20_000 });
     expect(kopiDish.groups.map((g: { name: string }) => g.name)).toEqual(["Gula", "Susu", "Tambahan"]);

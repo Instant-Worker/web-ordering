@@ -10,6 +10,7 @@ import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
 import { dayChipName, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
+import { orderBill, quoteBillInput } from "@/lib/ordering/order-bill";
 import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
@@ -396,6 +397,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     quoteState === "ready" && quote !== null && !voucherRefused && (!online || Boolean(selectedChannel)) && (!scheduled || Boolean(slotAt));
   // The one reason the button waits that is not shown next to it: a pickup time still to pick.
   const waitingForSlot = scheduled && !slotAt && quoteState === "ready";
+  const bill = quote ? orderBill(quoteBillInput(quote), copy) : null;
 
   return (
     <>
@@ -554,12 +556,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
         {quoteState === "failed" && !failure ? <div className="checkout-bill__loading"><p>{copy.quoteFailed}</p><button className="secondary-button" type="button" onClick={() => void loadQuote()}>{copy.retry}</button></div> : null}
         {quote ? (
           <dl className={quoteState === "loading" ? "checkout-bill__rows checkout-bill__rows--stale" : "checkout-bill__rows"}>
-            <div><dt>{copy.subtotal}</dt><dd>{formatIdr(quote.subtotal)}</dd></div>
-            {quote.discounts.map((discount, index) => <div className="checkout-bill__discount" key={`${index}-${discount.name}`}><dt>{discount.name}</dt><dd>−{formatIdr(discount.amount)}</dd></div>)}
-            {quote.discount ? <div className="checkout-bill__discount"><dt>{copy.discountRow(quote.discount.name)}</dt><dd>−{formatIdr(quote.discount.amount)}</dd></div> : null}
-            {quote.charges.map((charge) => <div key={charge.name}><dt>{charge.isInclusive ? copy.includedCharge(charge.name) : charge.name}</dt><dd>{formatIdr(charge.amount)}</dd></div>)}
-            {quote.roundingAmount ? <div><dt>{copy.rounding}</dt><dd>{formatIdr(quote.roundingAmount)}</dd></div> : null}
+            {/* The same rows as the guest's order screens (#288): they add up to the total; a charge already inside the prices comes after it. */}
+            {bill?.rows.map((row, index) => <div className={row.kind === "discount" ? "checkout-bill__discount" : undefined} key={`${index}-${row.label}`}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}
             <div className="checkout-bill__total"><dt>{copy.total}</dt><dd><AnimatedRupiah value={quote.grandTotal} /></dd></div>
+            {bill?.included.map((row, index) => <div className="checkout-bill__included" key={`${index}-${row.label}`}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}
           </dl>
         ) : null}
         {quote?.discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(quote.discountTotal))}</p> : null}
