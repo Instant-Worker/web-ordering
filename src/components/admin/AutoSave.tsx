@@ -325,6 +325,8 @@ export function AutoSaveForm({
         }
       } else {
         savedSnapshot.current = current;
+        // Saved: coming back online has nothing left to retry (Hermes review 5564633254 on #295).
+        lostConnection.current = false;
         // Newer values saved: a notice of this form's older, failed send must not offer them again.
         if (newest()) settleLeaveFailures(key);
         if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
