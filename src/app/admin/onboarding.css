@@ -378,6 +378,12 @@ a.onb-back:hover {
   background: var(--studio-warning-soft);
 }
 
+/* No price was read: nothing to choose between, only a field to fill. Outlined, not filled, so it reads apart
+   from an uncertain price. */
+.admin-import-list > li[data-unread] {
+  border: 1px dashed var(--studio-warning);
+}
+
 .import-unsure {
   display: grid;
   gap: 8px;
