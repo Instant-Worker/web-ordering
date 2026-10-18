@@ -52,7 +52,7 @@ import {
   parseSelectionRange,
   type Parsed,
 } from "@/server/menu/validation";
-import { PhotoError, processDishPhoto } from "@/server/menu/photo";
+import { PHOTO_MAX_BYTES, PhotoError, processDishPhoto } from "@/server/menu/photo";
 import { copyGroupsToDish, hideDish, quickAddDish } from "@/server/menu/quick-add";
 import { deleteAllDishPhotos, deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
 import { StorageError, getObjectStorage } from "@/server/storage/object-storage";
@@ -202,6 +202,8 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
     if (categoryIds.length === 0 && !newCategory) throw new InputError("Pilih kategori atau buat kategori baru supaya item ini tampil ke tamu.");
     // The camera and the gallery are two inputs; the page empties one when the other is used.
     const file = formData.getAll("photo").find((value): value is File => value instanceof File && value.size > 0);
+    // Refused before it is read, with a sentence; the body limit is above this so it gets here (#263).
+    if (file && file.size > PHOTO_MAX_BYTES) throw new InputError("Foto terlalu besar. Maksimal 10 MB, atau ambil ulang dengan kamera.");
     const tidy = formData.get("tidy") === "on";
     const storage = file ? photoStorage() : null;
     const photo = file ? await processDishPhoto(new Uint8Array(await file.arrayBuffer()), { tidy }) : null;
@@ -524,6 +526,7 @@ export async function uploadPhotoAction(slug: string, dishId: string, _prev: Act
     if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
     const file = formData.get("photo");
     if (!(file instanceof File) || file.size === 0) throw new InputError("Pilih foto dulu.");
+    if (file.size > PHOTO_MAX_BYTES) throw new InputError("Foto terlalu besar. Maksimal 10 MB.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     await uploadDishPhoto(getDb(), photoStorage(), actor, dishId, bytes, { tidy: formData.get("tidy") === "on" });
   });
