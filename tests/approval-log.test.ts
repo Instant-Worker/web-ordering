@@ -6,7 +6,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-import { approvalAmount } from "@/app/admin/(app)/m/[merchant]/_reports/approval-amount";
+import { approvalAmount, refundRow } from "@/app/admin/(app)/m/[merchant]/_reports/approval-amount";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hashPassword } from "@/server/auth/password";
 import { registerCounterDevice } from "@/server/counter/auth";
@@ -63,6 +63,14 @@ describe("who sees the approval log", () => {
       approvalAmount({ action: "cancel", amount: null, percent: null, lines: [], refund: { amount: 10_000, methods: ["Tunai"], pending: { amount: 20_000, methods: ["QRIS"] } } }),
     ).toBe(`dikembalikan ${formatIdr(10_000)} · Tunai; menunggu dikembalikan ${formatIdr(20_000)} · QRIS`);
     expect(approvalAmount({ action: "cancel", amount: null, percent: null, lines: [], refund: null })).toBe("-");
+  });
+
+  it("words the order's refund rows as the log does: waiting is not subtracted (review of #306)", () => {
+    expect(refundRow({ status: "succeeded", amount: 6_000, methodName: "Tunai" })).toEqual({ label: "Uang dikembalikan · Tunai", amount: `−${formatIdr(6_000)}` });
+    expect(refundRow({ status: "pending", amount: 30_000, methodName: "Kartu debit (EDC)" })).toEqual({
+      label: "Menunggu dikembalikan · Kartu debit (EDC)",
+      amount: formatIdr(30_000),
+    });
   });
 
   it("splits an approval's refunds into paid out and still waiting", () => {
@@ -232,6 +240,17 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
     expect(order.storeId).toBe(STORE);
     expect(order.items.find((item) => item.id === voidOrder.items[0])).toMatchObject({ voided: true, voidReason: "Tamu tidak jadi" });
     expect(order.voidedAfterKitchen).toEqual([voidOrder.items[0]]);
+    // A void event carrying another store is not read for this order (review of #306).
+    const stray = await db
+      .insertInto("order_item_voids")
+      .values({ merchant_id: MERCHANT, store_id: kemang, order_id: voidOrder.id, order_item_id: voidOrder.items[1], qty: 1, reason: "x", after_kitchen: true })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    try {
+      expect((await getStudioOrder(db, scope, voidOrder.id))!.voidedAfterKitchen).toEqual([voidOrder.items[0]]);
+    } finally {
+      await db.deleteFrom("order_item_voids").where("id", "=", stray.id).execute();
+    }
     const cancelled = (await getStudioOrder(db, scope, cancelOrder.id))!;
     expect(cancelled.refunds).toEqual([expect.objectContaining({ amount: cancelOrder.total, methodName: "Tunai", status: "succeeded" })]);
   });
