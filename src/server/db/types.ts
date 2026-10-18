@@ -106,6 +106,7 @@ export interface Channels {
 }
 
 export interface ChargeRules {
+  archived_at: Timestamp | null;
   base: string;
   channels: string[] | null;
   code: string;
