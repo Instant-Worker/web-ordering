@@ -224,17 +224,12 @@ export class PromotionUnavailableError extends Error {
  * promo waits instead of counting around this order.
  */
 export async function promotionsOverLimit(trx: Transaction<DB>, merchantId: string, orderId: string): Promise<string[]> {
-  const held = await trx
-    .selectFrom("order_discounts as d")
-    .innerJoin("orders as o", "o.id", "d.order_id")
-    .select(["d.promotion_id", "o.customer_phone"])
-    .where("o.merchant_id", "=", merchantId)
-    .where("d.order_id", "=", orderId)
-    .where("d.promotion_id", "is not", null)
-    .execute();
+  const order = await trx.selectFrom("orders").select("customer_phone").where("merchant_id", "=", merchantId).where("id", "=", orderId).executeTakeFirst();
+  if (!order) return [];
+  const held = await trx.selectFrom("order_discounts").select("promotion_id").where("order_id", "=", orderId).where("promotion_id", "is not", null).execute();
   if (!held.length) return [];
   const ids = [...new Set(held.map((d) => d.promotion_id!))].sort();
-  const phone = held[0].customer_phone;
+  const phone = order.customer_phone;
   const locked = await trx
     .selectFrom("promotions")
     .select(["id", "name", "usage_limit", "per_customer_limit"])
