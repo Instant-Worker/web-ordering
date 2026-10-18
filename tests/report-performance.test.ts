@@ -283,6 +283,39 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     expect(tebet.summary.net).toBe(home!.stores.find((s) => s.storeId === a.tebet)!.current.net);
   });
 
+  it("keeps a store whose day is ahead of the first store's, with cut-offs 04:00 and 00:00 at 00:30 WIB (review of #294)", async () => {
+    const d = (await insert(sql<{ id: string }>`INSERT INTO merchants (name, slug) VALUES ('dua-cutoff', 'dua-cutoff') RETURNING id`)).id;
+    await sql`INSERT INTO merchant_settings (merchant_id) VALUES (${d})`.execute(db);
+    const store = async (code: string, name: string, cutoff: string) => {
+      const id = (await insert(sql<{ id: string }>`INSERT INTO stores (merchant_id, code, name, timezone) VALUES (${d}, ${code}, ${name}, 'Asia/Jakarta') RETURNING id`)).id;
+      await sql`INSERT INTO store_settings (store_id, business_day_cutoff) VALUES (${id}, ${cutoff}::time)`.execute(db);
+      return id;
+    };
+    // Alpha sorts first, so it is the card's anchor; its day still is TODAY at 00:30 (cut-off 04:00).
+    const alpha = await store("ALPHA", "Alpha", "04:00");
+    // Beta's day turned at midnight, so it is a day ahead of Alpha.
+    const beta = await store("BETA", "Beta", "00:00");
+    await order(d, alpha, "2026-10-07", "completed", "dine_in", 10000);
+    // Beta's yesterday, and the first day of its window: both belong in its week.
+    await order(d, beta, TODAY, "completed", "dine_in", 70000);
+    await order(d, beta, "2026-10-02", "completed", "dine_in", 5000);
+    // Beta's own today, still running: not in the card.
+    await order(d, beta, "2026-10-09", "completed", "dine_in", 900000);
+    // 00:30 WIB on 2026-10-09.
+    const home = await homePerformance(db, { merchantId: d, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date("2026-10-08T17:30:00Z"));
+    expect(home!.current).toEqual({ from: "2026-10-01", to: "2026-10-07" });
+    expect(home!.stores.map((s) => [s.name, s.current.net])).toEqual([
+      ["Beta", 75000],
+      ["Alpha", 10000],
+    ]);
+    expect(home!.totals.current).toMatchObject({ orders: 3, net: 85000 });
+    // Beta's yesterday is drawn on the card's yesterday, next to Alpha's.
+    expect(home!.daily.at(-1)).toEqual({ date: "2026-10-07", orders: 2, net: 80000 });
+    expect(home!.daily.reduce((sum, day) => sum + day.net, 0)).toBe(85000);
+    const own = await salesReport(db, { merchantId: d, storeIds: null }, parseReportFilter({ store: beta, from: "2026-10-02", to: TODAY }, "2026-10-09"));
+    expect(own.summary.net).toBe(75000);
+  });
+
   it("reads the card's 14 days through an index on merchant and business date (#140)", async () => {
     const index = await sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE indexname = 'orders_merchant_business_date'`.execute(db);
     expect(index.rows.map((r) => r.indexdef)).toEqual(["CREATE INDEX orders_merchant_business_date ON public.orders USING btree (merchant_id, business_date)"]);
