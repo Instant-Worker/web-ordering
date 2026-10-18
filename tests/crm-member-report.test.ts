@@ -147,8 +147,10 @@ describe("CSV", () => {
     // Leading spaces and line breaks do not hide a formula from a spreadsheet.
     expect(csvCell(" =1+1")).toBe("' =1+1");
     expect(csvCell("   @SUM(A1)")).toBe("'   @SUM(A1)");
-    expect(csvCell("\n=1+1")).toBe('"\'\n=1+1"');
-    expect(csvCell("\r\n+62 812")).toBe('"\'\r\n+62 812"');
+    expect(csvCell("\n=1+1")).toBe('"\'\n\'=1+1"');
+    expect(csvCell("\r\n+62 812")).toBe('"\'\r\n\'+62 812"');
+    // A formula after an interior line break is guarded too (#147).
+    expect(csvCell("Rani\n=HYPERLINK(\"http://x\")")).toBe('"Rani\n\'=HYPERLINK(""http://x"")"');
     expect(csvCell("Rani =1")).toBe("Rani =1");
   });
 

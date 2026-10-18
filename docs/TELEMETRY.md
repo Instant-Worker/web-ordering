@@ -18,7 +18,7 @@ Both tools are optional. With no keys set, neither SDK starts and every telemetr
 | `NEXT_PUBLIC_POSTHOG_HOST` | build and runtime | PostHog region or a reverse proxy on the merchant-facing domain. Default `https://us.i.posthog.com`. |
 | `POSTHOG_SECRET_KEY` | runtime, server, secret | Optional. Lets the server evaluate flags locally instead of asking PostHog on each check. |
 
-`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables.
+`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables. On production, `scripts/deploy-coolify.sh` reads them from the running container and passes them as build arguments: the Sentry DSN and environment are required, while `SENTRY_AUTH_TOKEN`, `NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` are passed when set. A new value therefore takes effect on the deploy after it is set on the Coolify app.
 
 Browser errors are sent to `/monitoring` on the app's own domain, so ad blockers do not drop them. The route handler (`src/app/monitoring/route.ts`) forwards an envelope only when it names our own DSN, and refuses bodies over 1 MB, so it cannot relay events into another Sentry project.
 
@@ -163,7 +163,7 @@ Studio form actions, each sent as `studio.<action>`:
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
 

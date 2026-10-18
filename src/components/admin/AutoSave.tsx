@@ -4,6 +4,7 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
+import { beginSend, holdsUnsentEdit, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -242,6 +243,13 @@ export function AutoSaveForm({
   useEffect(() => {
     if (formRef.current) savedSnapshot.current = snapshot(formRef.current);
   }, [generation]);
+  // The save in flight, so a form that is going away can send its queued edit after it.
+  const inflight = useRef<Promise<void>>(Promise.resolve());
+  // Set when the form unmounts: a save still running then reports to the next page, not here.
+  const leaving = useRef(false);
+  // Read by a save after the form is gone, so set while it renders (see the effect below).
+  const labelRef = useRef(ariaLabel);
+  const typedOn = useRef("");
   // The latest save, for a retry button or a queued save to call.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -250,12 +258,13 @@ export function AutoSaveForm({
     timer.current = null;
     const form = formRef.current;
     if (!form) return;
-    // From here the edit is either running, refused or saved, each of which the provider tracks.
-    typed(formId, null);
     if (running.current) {
+      // Queued behind the running save: still unsent, so leaving the page asks first (#257).
       again.current = true;
       return;
     }
+    // From here the edit is either running, refused or saved, each of which the provider tracks.
+    typed(formId, null);
     if (!form.checkValidity()) {
       report(formId, { kind: "invalid", message: invalidMessage(form) });
       return;
@@ -268,18 +277,42 @@ export function AutoSaveForm({
     }
     running.current = true;
     report(formId, { kind: "saving" });
+    let settle = () => {};
+    inflight.current = new Promise<void>((resolve) => (settle = resolve));
+    const data = new FormData(form);
+    // Once the form is gone its status line is gone too: a failure goes to the next page instead.
+    const send = () => action({}, data);
+    // Read now, while this is still the form's page: once it is gone, location is the next page.
+    const what = labelRef.current ?? "formulir";
+    const href = typedOn.current || window.location.pathname + window.location.search;
+    const key = leaveKey(href, what);
+    // A send that leaves the editor later is newer than this one: then this answer decides no notice.
+    const newest = beginSend(key);
+    const leftWith = (message: string) => {
+      if (newest()) recordLeaveFailure(send, what, href, message);
+    };
     try {
-      const result = await action({}, new FormData(form));
-      if (result.error) report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
-      else {
+      const result = await send();
+      if (result.error) {
+        if (leaving.current) leftWith(result.error);
+        else report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
+      } else {
         savedSnapshot.current = current;
-        report(formId, { kind: "saved", at: Date.now(), undoable });
+        // Newer values saved: a notice of this form's older, failed send must not offer them again.
+        if (newest()) settleLeaveFailures(key);
+        if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
       }
     } catch (error) {
-      unstable_rethrow(error);
-      report(formId, { kind: "error", message: OFFLINE, retry: () => void saveRef.current() });
+      if (leaving.current) {
+        const message = leaveMessageFor(error);
+        if (message !== null) leftWith(message);
+      } else {
+        unstable_rethrow(error);
+        report(formId, { kind: "error", message: OFFLINE, retry: () => void saveRef.current() });
+      }
     } finally {
       running.current = false;
+      settle();
       if (again.current) {
         again.current = false;
         void saveRef.current();
@@ -291,12 +324,14 @@ export function AutoSaveForm({
     saveRef.current = save;
   }, [save]);
 
-  // The form's values at the last key, so leaving the editor in the app can still send them.
+  // The form's values at the last key, and the page they were typed on, so leaving the editor in
+  // the app can still send them and say where they belong if that fails.
   const lastTyped = useRef<FormData | null>(null);
   const schedule = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void save(), delay);
     if (formRef.current) lastTyped.current = new FormData(formRef.current);
+    typedOn.current = window.location.pathname + window.location.search;
     typed(formId, () => void save());
   }, [delay, save, typed, formId]);
 
@@ -313,26 +348,39 @@ export function AutoSaveForm({
     return () => form?.removeEventListener("change", onCommit);
   }, [save]);
 
-  // Leaving the editor inside the app (a link, the back button) unmounts the form: an edit still
-  // waiting is sent then, unless it is what was saved or the browser would refuse it.
+  // Leaving the editor inside the app (a link, the back button) unmounts the form. The page is in
+  // the browser still, so every request runs to its end, and each one's refusal or lost connection
+  // is shown on the page the person went to (LeaveSaveNotice, #257):
+  // - a save already running finishes, and `leaving` sends its failure there (see save());
+  // - an edit still waiting, or queued behind that save, is sent now (after the running one),
+  //   unless it is what was saved or the browser would refuse it.
   const actionRef = useRef(action);
   useEffect(() => {
     actionRef.current = action;
-  }, [action]);
-  useEffect(
-    () => () => {
-      if (timer.current === null) return;
-      window.clearTimeout(timer.current);
+    labelRef.current = ariaLabel;
+  }, [action, ariaLabel]);
+  useEffect(() => {
+    leaving.current = false;
+    // The form element as mounted: React has detached the ref by the time the cleanup runs.
+    const mountedForm = formRef.current;
+    return () => {
+      leaving.current = true;
+      const waiting = timer.current !== null;
+      const queued = again.current;
+      if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = null;
+      again.current = false;
       typed(formId, null);
       const data = lastTyped.current;
-      const form = formRef.current;
+      const form = mountedForm;
       if (!data || (form && !form.checkValidity())) return;
       const current = JSON.stringify([...data.entries()].map(([key, value]) => [key, String(value)]));
-      if (current !== savedSnapshot.current) void actionRef.current({}, data).catch(() => undefined);
-    },
-    [formId, typed],
-  );
+      if (!holdsUnsentEdit(waiting, queued, current, savedSnapshot.current)) return;
+      const send = () => actionRef.current({}, data);
+      // A queued edit goes after the save it waited for, so the last values still win.
+      void inflight.current.then(() => sendOnLeave(send, labelRef.current ?? "formulir", typedOn.current));
+    };
+  }, [formId, typed]);
 
   return (
     <form

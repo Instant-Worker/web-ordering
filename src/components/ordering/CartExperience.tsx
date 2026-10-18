@@ -116,7 +116,7 @@ export function CartExperience() {
                       <p className="qty-limit-note">
                         {/* Over the limit only when the cart was saved before the store lowered it (#267). */}
                         {dishQuantity(cart.lines, line.menuItemId) > entry.maxQtyPerItem
-                          ? copy.qtyOver(entry.maxQtyPerItem, line.menuItemName)
+                          ? copy.qtyOver(entry.maxQtyPerItem, [line.menuItemName])
                           : copy.qtyLimit(entry.maxQtyPerItem, line.menuItemName)}
                       </p>
                     ) : null}
