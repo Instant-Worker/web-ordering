@@ -64,6 +64,13 @@ describe("db/migrations", () => {
     expect(dayCloseOwnerProblems(await readMigrations(migrationsDir))).toEqual([]);
   });
 
+  it("defines brand_name_taken_check only in 0061 and 0064, so no later migration replaces the brand guard unseen (review of #300)", async () => {
+    // A later change to the guard starts from 0064's body and adds its file here, with saveBrand
+    // (src/server/brand/brand.ts) and renameMerchant (src/server/platform/merchants.ts) kept in step.
+    const definers = (await readMigrations(migrationsDir)).filter((m) => /CREATE (OR REPLACE )?FUNCTION brand_name_taken_check\(/i.test(m.sql));
+    expect(definers.map((m) => m.name)).toEqual(["0061_brand_name_unique_across.sql", "0064_brand_name_shown_guard.sql"]);
+  });
+
   it("lets a sibling body sort before 0058 but refuses one after it, or a last body missing a part", () => {
     const body = (parts: string) => `CREATE OR REPLACE FUNCTION close_business_day(p_store uuid) ${parts}`;
     const full = body("'is_test' daily_closing_edc_terminals r.shift_id");
