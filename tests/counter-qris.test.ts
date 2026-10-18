@@ -342,6 +342,80 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
     expect((await paymentRow(refusedId)).status).toBe("failed");
   });
 
+  it("refuses a QRIS on a test order with the answer Counter shows, not a server error (review of #194)", async () => {
+    const order = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: MERCHANT, store_id: STORE, channel: "takeaway", order_no: "UJI-QRIS-1", business_date: DAY, rounding_mode: "none",
+        status: "placed", payment_status: "pay_at_counter", subtotal: 50_000, discount_total: 0, charge_total: 0, grand_total: 50_000,
+        is_test: true, test_expires_at: new Date(NOON.getTime() + 86_400_000),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const id = randomUUID();
+    const refused = await qris({ orderId: order.id }, 50_000, id);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({ code: "invalid_state", details: { reason: "test_order" } });
+    expect(await db.selectFrom("payments").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
+    expect(midtrans.charges).toHaveLength(0);
+  });
+
+  it("keeps QRIS inside the store's range for it, as cash and card are (review of #194)", async () => {
+    const methods = await db.selectFrom("merchant_payment_methods").select(["id", "payment_method_code"]).where("merchant_id", "=", MERCHANT).where("payment_method_code", "in", ["cash_at_counter", "qris"]).execute();
+    const qrisMethod = methods.find((m) => m.payment_method_code === "qris")!.id;
+    const cashMethod = methods.find((m) => m.payment_method_code === "cash_at_counter")!.id;
+    await db
+      .insertInto("store_payment_methods")
+      .values([
+        { store_id: STORE, merchant_payment_method_id: cashMethod, is_enabled: true },
+        { store_id: STORE, merchant_payment_method_id: qrisMethod, is_enabled: true, min_amount: 60_000, max_amount: 120_000 },
+      ])
+      .execute();
+    try {
+      const created = await data(call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [{ id: randomUUID(), dishId: dish, qty: 3 }], printKitchen: false } }));
+      const orderId = created.order.id as string;
+      const below = await qris({ orderId }, 50_000);
+      expect(below.status).toBe(422);
+      expect(below.body.error).toMatchObject({ code: "unprocessable", message: "Pembayaran dengan metode ini minimal Rp60.000.", details: { min: 60_000 } });
+      const above = await qris({ orderId }, 150_000);
+      expect(above.status).toBe(422);
+      expect(above.body.error).toMatchObject({ code: "unprocessable", message: "Pembayaran dengan metode ini maksimal Rp120.000.", details: { max: 120_000 } });
+      expect(midtrans.charges).toHaveLength(0);
+      // The last part of a bill may be below the minimum, or it could never be paid with QRIS.
+      await data(call("POST", "payments", { body: { id: randomUUID(), orderId, method: "cash_at_counter", amount: 100_000 } }));
+      const last = await data(qris({ orderId }, 50_000));
+      expect(last.payment).toMatchObject({ status: "pending", amount: 50_000 });
+      await data(call("POST", `payments/${last.payment.id}/cancel`));
+    } finally {
+      await db.deleteFrom("store_payment_methods").where("store_id", "=", STORE).execute();
+    }
+  });
+
+  it("keeps a table bill as its open QRIS shows it: no void and no new round meanwhile (review of #194)", async () => {
+    const sessionId = randomUUID();
+    // Another table: the first one's bill was paid in an earlier case and is still taken.
+    const freeTable = (await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("id", "<>", tableId).orderBy("code").executeTakeFirstOrThrow()).id;
+    await data(call("POST", "table-sessions", { body: { id: sessionId, tableId: freeTable, guestCount: 2 } }));
+    const round = await data(call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [{ id: randomUUID(), dishId: dish, qty: 2 }], printKitchen: false } }));
+    await data(call("POST", `table-sessions/${sessionId}/bill`, { body: {} }));
+    const id = randomUUID();
+    await data(qris({ tableSessionId: sessionId }, 100_000, id));
+
+    const voided = await call("POST", `orders/${round.order.id}/void`, { body: { itemIds: [round.order.items[0].id], reason: "Tamu batal", wasted: false } });
+    expect(voided.status).toBe(409);
+    expect(voided.body.error).toMatchObject({ code: "invalid_state", details: { reason: "counter_qris_open", paymentId: id } });
+    const another = await call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [{ id: randomUUID(), dishId: dish, qty: 1 }], printKitchen: false } });
+    expect(another.status).toBe(409);
+    expect(another.body.error).toMatchObject({ code: "invalid_state", details: { reason: "counter_qris_open" } });
+    const bill = await db.selectFrom("table_sessions").select(["status", "grand_total"]).where("id", "=", sessionId).executeTakeFirstOrThrow();
+    expect(bill).toMatchObject({ status: "bill_requested" });
+    expect(Number(bill.grand_total)).toBe(100_000);
+
+    // Once the QR is cancelled, the bill changes again.
+    await data(call("POST", `payments/${id}/cancel`));
+    await data(call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [{ id: randomUUID(), dishId: dish, qty: 1 }], printKitchen: false } }));
+  });
+
   it("never shows one store's QRIS to another store's counter", async () => {
     const orderId = await newOrder();
     const id = randomUUID();

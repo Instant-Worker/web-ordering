@@ -105,9 +105,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
 
   // The range set for this method in Studio applies to each payment, so a split can bring a part into
   // range. The minimum is checked below, once the balance is known.
-  if (method.range.max !== null && input.amount > method.range.max) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(method.range.max)}.`, { max: method.range.max });
-  }
+  checkMethodRange(method.range, input.amount);
 
   const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
   // No money is taken for a test order (ADR-058); the database refuses it too.
@@ -127,11 +125,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   if (input.amount > outstanding) {
     throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
   }
-  // A payment that clears the bill is never below the minimum: otherwise the last part of a split
-  // could not be paid with this method at all.
-  if (method.range.min !== null && input.amount < method.range.min && input.amount !== outstanding) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(method.range.min)}.`, { min: method.range.min, outstanding });
-  }
+  checkMethodRange(method.range, input.amount, outstanding);
 
   await ctx.db
     .insertInto("payments")
@@ -363,3 +357,17 @@ export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" |
 }
 
 const rupiah = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;
+
+/**
+ * The range set for a method in Studio, for every counter payment: cash, card and QRIS (review of #194).
+ * The maximum always applies; the minimum once the outstanding amount is known, and never to a payment
+ * that clears the bill, or the last part of a split could not be paid with this method at all.
+ */
+export function checkMethodRange(range: { min: number | null; max: number | null }, amount: number, outstanding?: number) {
+  if (range.max !== null && amount > range.max) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(range.max)}.`, { max: range.max });
+  }
+  if (outstanding !== undefined && range.min !== null && amount < range.min && amount !== outstanding) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(range.min)}.`, { min: range.min, outstanding });
+  }
+}

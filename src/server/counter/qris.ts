@@ -7,8 +7,8 @@ import { EXPIRY_GRACE_MS, keptAmount } from "@/server/payments/settlement";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { loadActor, lockKey, requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import { requireShift, type CounterContext } from "./context";
-import { CounterError, notFound } from "./errors";
-import { balance, paymentResult, settle } from "./payments";
+import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
+import { balance, checkMethodRange, paymentResult, settle } from "./payments";
 import { recountClosedShift } from "./shifts";
 
 /*
@@ -55,12 +55,18 @@ export async function counterQrisAvailability(db: Db, device: Pick<CounterDevice
   if (!method) return null;
   const gateway = await isGatewayOn(db, device.merchantId);
   if (!gateway || !gatewayCanTake(gateway.providerCode, "qris")) return null;
-  const storeRows = await db.selectFrom("store_payment_methods").select(["merchant_payment_method_id", "is_enabled", "sources"]).where("store_id", "=", device.storeId).execute();
+  const storeRows = await db
+    .selectFrom("store_payment_methods")
+    .select(["merchant_payment_method_id", "is_enabled", "sources", "min_amount", "max_amount"])
+    .where("store_id", "=", device.storeId)
+    .execute();
+  let range: { min: number | null; max: number | null } = { min: null, max: null };
   if (storeRows.length) {
     const row = storeRows.find((r) => r.merchant_payment_method_id === method.id);
     if (!row?.is_enabled || (row.sources && !row.sources.includes("console"))) return null;
+    range = { min: row.min_amount === null ? null : Number(row.min_amount), max: row.max_amount === null ? null : Number(row.max_amount) };
   }
-  return { merchantPaymentMethodId: method.id, integrationId: gateway.integrationId };
+  return { merchantPaymentMethodId: method.id, integrationId: gateway.integrationId, range };
 }
 
 /** One counter QRIS of this store, or undefined. */
@@ -144,11 +150,19 @@ export async function startCounterQris(db: Kysely<DB>, device: CounterDevice, ac
         const ctx: CounterContext = { db: trx, device, actor, now, at: now, offline: false, orderBaseUrl: null };
         const shift = await requireShift(ctx, input.shiftId);
         await lockKey(trx, `${target.kind}:${target.id}`);
+        // No money is taken for a test order (ADR-058). The database refuses the row too, but as a 500;
+        // this is the answer Counter knows how to show (review of #194).
+        if (input.orderId) {
+          const order = await trx.selectFrom("orders").select("is_test").where("id", "=", input.orderId).where("merchant_id", "=", device.merchantId).executeTakeFirst();
+          if (order?.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
+        }
         // Under the bill's locks; also refuses while another QRIS or a guest's online payment is open on it.
         const { grandTotal, paid } = await balance(ctx, target);
         const outstanding = grandTotal - paid;
         if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.", { outstanding: 0 });
         if (input.amount > outstanding) throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
+        // The store's range for QRIS, as for cash and card (review of #194).
+        checkMethodRange(available.range, input.amount, outstanding);
         await trx
           .insertInto("payments")
           .values({

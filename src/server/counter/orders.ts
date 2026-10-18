@@ -24,7 +24,7 @@ import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, typ
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { businessDateAt } from "./time";
-import { refuseWhilePayingOnline } from "./online-payment";
+import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
@@ -396,6 +396,9 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     tableId = session.table_id;
     // A new round after the bill was asked for reopens the bill.
     if (session.status === "bill_requested") {
+      // Not while a QRIS for the bill is open: its code is for the bill as it was asked for (review of
+      // #194). An order synced from offline was already sold at the till, so it still goes on the bill.
+      if (!ctx.offline) await refuseWhileCounterQrisOpen(ctx, "table_session_id", session.id);
       await db.updateTable("table_sessions").set({ status: "open" }).where("id", "=", session.id).execute();
     }
   }
@@ -745,6 +748,9 @@ async function assertChangeable(
   }
   // A void, discount or cancel would change the total the guest is paying online right now.
   await refuseWhilePayingOnline(ctx, order.id);
+  // A QRIS shown for the whole table bill is for the bill's total: changing one of its orders would
+  // change that total under a code the guest may be paying (review of #194).
+  if (order.table_session_id) await refuseWhileCounterQrisOpen(ctx, "table_session_id", order.table_session_id);
   const paid = await isPaid(ctx, order);
   // A completed order was paid and served; only giving money back can still change it.
   if (order.status === "completed" && !(paid && change === "void")) {
