@@ -23,7 +23,7 @@ import { offlineColumns } from "./stock";
  * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
  * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
  * longer open to a void without PIN after the food was served. Items enter an order only when it is
- * placed, so the order is when the item came in.
+ * placed, so the order is when the item came in; a scheduled order (ADR-043) comes in at its release.
  *
  * One clock per measurement (reviews of #305). An order placed online has the server's `placed_at`,
  * and the window runs to the server's `ctx.now` when the void arrives; a void that arrives late
@@ -46,6 +46,10 @@ export interface WindowOrder {
   placed_at: Date;
   synced_at: Date | null;
   device_id: string | null;
+  /** A scheduled order's hold (ADR-043): its kitchen tickets wait until then. Server time. */
+  kitchen_release_at: Date | null;
+  /** When the server released it to the kitchen. */
+  kitchen_released_at: Date | null;
 }
 
 /** When the void happened, as the command carries it (`CounterContext`). */
@@ -58,6 +62,13 @@ export interface VoidClock {
 
 /** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
 export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
+  // A scheduled order reaches the kitchen at its release, not when it was placed (review 5565417893 of
+  // #305): until then a slip is fixed without a PIN however long ago it was rung up, and after it the
+  // 2 minutes run from the release. Both times are the server's, so this is measured on its clock.
+  if (order.kitchen_release_at) {
+    const release = order.kitchen_released_at ?? order.kitchen_release_at;
+    return clock.now.getTime() - release.getTime() <= VOID_CORRECTION_WINDOW_MS;
+  }
   if (!order.synced_at) return clock.now.getTime() - order.placed_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
   // Placed offline: only the tablet that placed it, offline too, and soon after the server got the order.
   if (!clock.offline || order.device_id !== clock.device.id) return false;

@@ -289,6 +289,53 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       });
     });
 
+    describe("on a scheduled pre-order, held until its release (ADR-043, review 5565417893 of #305)", () => {
+      // Placed at NOON for a pickup that evening: the kitchen gets it at NOON+11:00.
+      const held = async (releasedAt?: number) => {
+        const order = await newOrder(false);
+        await db
+          .updateTable("orders")
+          .set({ scheduled_at: at(11.5 * 3600), kitchen_release_at: at(11 * 3600), kitchen_released_at: releasedAt === undefined ? null : at(releasedAt) })
+          .where("id", "=", order.id)
+          .execute();
+        return order;
+      };
+
+      it("fixes a slip with no PIN 3 minutes and 10 hours after it was placed, before the release, online and offline", async () => {
+        const order = await held();
+        data(await voidOne(order.id, order.items[0], at(180)));
+        data(await voidOne(order.id, order.items[1], at(10 * 3600)));
+        expect(await events(order.id)).toEqual([
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+        ]);
+        // Offline the same: no "Internet putus" refusal for food the kitchen does not have.
+        const offline = await held();
+        const pushed = data(
+          await call("POST", "sync/push", {
+            now: at(3 * 3600),
+            body: {
+              commands: [{
+                commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+                deviceCreatedAt: at(3 * 3600 - 30).toISOString(),
+                payload: { orderId: offline.id, itemIds: [offline.items[0]], reason: "Salah input" },
+              }],
+            },
+          }),
+        );
+        expect(pushed.results[0].status).toBe("applied");
+        expect(await events(offline.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      });
+
+      it("runs the 2 minutes from the release, then asks for a manager", async () => {
+        const order = await held(11 * 3600);
+        data(await voidOne(order.id, order.items[0], at(11 * 3600 + 120)));
+        const refused = await voidOne(order.id, order.items[1], at(11 * 3600 + 121));
+        expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+        expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      });
+    });
+
     it("asks for a manager inside the 2 minutes once the item or its order moved on from the queue", async () => {
       const item = await newOrder(false);
       await db.updateTable("order_items").set({ kitchen_status: "preparing" }).where("id", "=", item.items[0]).execute();

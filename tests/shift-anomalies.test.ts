@@ -533,6 +533,20 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(detail.voids.map((v) => [v.orderId, v.inWindow])).toEqual([[fast, false], [slow, true]]);
   });
 
+  it("measures an older void with no stored answer from a scheduled order's release, not from when it was placed", async () => {
+    const date = "2026-10-12";
+    const roti = { id: (await db.insertInto("dishes").values({ merchant_id: b.merchant, name: "Roti Bakar", base_price: 18_000 }).returning("id").executeTakeFirstOrThrow()).id, name: "Roti Bakar", price: 18_000 };
+    const s = await shift(b.store, b.device, b.cashier, date, 8);
+    await order(b.store, s, date, b.cashier, [{ dish: roti, qty: 4 }], { merchant: b.merchant, minute: 10 });
+    // Rung up for the evening and fixed 3 hours later, before its release: no event row, so the times decide.
+    const preorder = await order(b.store, s, date, b.cashier, [{ dish: roti }, { dish: roti, voidAfterMin: 180 }], { merchant: b.merchant, minute: 30 });
+    const placed = (await db.selectFrom("orders").select("placed_at").where("id", "=", preorder).executeTakeFirstOrThrow()).placed_at;
+    await db.updateTable("orders").set({ scheduled_at: new Date(placed.getTime() + 8.5 * 3600_000), kitchen_release_at: new Date(placed.getTime() + 8 * 3600_000) }).where("id", "=", preorder).execute();
+    expect(await scoreShifts(db, b.merchant, [s.id])).toBe(1);
+    const row = await db.selectFrom("shift_anomalies").select(["metrics"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
+    expect(row.metrics).toMatchObject({ voidAfterPrintCount: 0, voidInWindowCount: 1 });
+  });
+
   it("adds a little to the score only for a cashier whose window voids are far above the other cashiers' (#301)", async () => {
     const date = "2026-10-20";
     const [kopi, americano, matcha] = a.dishes;
