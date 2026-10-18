@@ -160,12 +160,24 @@ function checkInput(input: IngredientInput) {
   const name = input.name.trim();
   if (!name) throw new MenuError("Isi nama bahan.");
   if (name.length > 80) throw new MenuError("Nama bahan paling panjang 80 huruf.");
-  // The same rule as a store's own purchase price (checkPurchasePrice): a merchant price of 0 would
-  // make every dish using this ingredient free at every branch that has no price of its own, and
-  // priceJumps cannot flag the jump because it returns false when the current price is 0.
-  if (!Number.isSafeInteger(input.packCost) || input.packCost <= 0) throw new MenuError("Harga beli harus lebih dari 0.");
-  if (input.packQtyMilli <= 0) throw new MenuError("Isi jumlah per kemasan lebih dari 0.");
+  // The same rule as a store's own purchase price: a merchant price of 0 would make every dish using
+  // this ingredient free at every branch that has no price of its own, and priceJumps cannot flag the
+  // jump because it returns false when the current price is 0.
+  checkPurchasePrice(input, { cost: "Harga beli harus lebih dari 0.", qty: "Isi jumlah per kemasan lebih dari 0." });
   return { ...input, name };
+}
+
+/**
+ * The one rule for any purchase price (the merchant's, a delivery's, a branch correction): a whole
+ * rupiah amount above 0 for a quantity above 0. Every caller goes through it, so none can pick a
+ * weaker check.
+ */
+function checkPurchasePrice(
+  price: { packCost: number; packQtyMilli: number },
+  messages: { cost: string; qty: string } = { cost: "Total harga harus lebih dari 0.", qty: "Jumlah harus lebih dari 0." },
+) {
+  if (!Number.isSafeInteger(price.packCost) || price.packCost <= 0) throw new MenuError(messages.cost);
+  if (!Number.isSafeInteger(price.packQtyMilli) || price.packQtyMilli <= 0) throw new MenuError(messages.qty);
 }
 
 async function ingredientOf(db: Kysely<DB>, actor: Actor, id: string) {
@@ -285,10 +297,6 @@ export interface IngredientStockChange {
   confirmPrice?: boolean;
 }
 
-function checkPurchasePrice(price: { packCost: number; packQtyMilli: number }) {
-  if (!Number.isSafeInteger(price.packCost) || price.packCost <= 0) throw new MenuError("Total harga harus lebih dari 0.");
-  if (!Number.isSafeInteger(price.packQtyMilli) || price.packQtyMilli <= 0) throw new MenuError("Jumlah harus lebih dari 0.");
-}
 
 const JUMP_MESSAGE =
   "Harga per satuan ini lebih dari 3 kali berbeda dari harga sekarang. Periksa total dan jumlahnya, lalu centang konfirmasi kalau memang benar.";
