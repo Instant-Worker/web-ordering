@@ -23,7 +23,8 @@ const {
   setStorePrice,
   updateIngredient,
 } = await import("@/server/costing/ingredients");
-const { dishFoodCosts } = await import("@/server/costing/report");
+const { dishFoodCosts, dishSellingPrices } = await import("@/server/costing/report");
+const { foodCostBadgeText } = await import("@/lib/costing/badge");
 const { isPriceStale, priceJumps } = await import("@/lib/costing/quantity");
 
 /*
@@ -161,6 +162,39 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect((await getDishRecipe(db, owner.merchantId, latte, tebet))[1]).toMatchObject({ cost: 4_320, price: { source: "store", packCost: 240_000, packQtyMilli: 1_000_000 } });
     expect((await dishFoodCosts(db, owner.merchantId)).get(latte)).toMatchObject({ foodCost: 8_280, lines: 2 });
     expect((await dishFoodCosts(db, owner.merchantId, { storeId: tebet })).get(latte)).toMatchObject({ foodCost: 8_100 });
+
+    // The menu badge divides Tebet's cost by Tebet's price for the latte, not the base price (review of
+    // #186). Without a channel enabled, or without a store, the base price is the price.
+    expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)).toBe(30_000);
+    await db.insertInto("store_channels").values([{ store_id: tebet, channel: "takeaway" }, { store_id: tebet, channel: "gofood" }]).execute();
+    // Takeaway is enabled but has no price of its own: the base price, as the guest menu falls back.
+    expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)).toBe(30_000);
+    await db
+      .insertInto("store_dish_prices")
+      .values([
+        { store_id: tebet, dish_id: latte, channel: "takeaway", price: 38_000 },
+        { store_id: tebet, dish_id: latte, channel: "gofood", price: 45_000 },
+      ])
+      .execute();
+    const atTebet = await dishSellingPrices(db, owner.merchantId, tebet);
+    expect(atTebet.get(latte)).toBe(38_000);
+    expect(atTebet.has(foreignDish)).toBe(false);
+    expect((await dishSellingPrices(db, owner.merchantId, null)).get(latte)).toBe(30_000);
+    expect([...(await dishSellingPrices(db, owner.merchantId, tebet, [latte])).keys()]).toEqual([latte]);
+    // Dine in comes first once the store enables it.
+    await db.insertInto("store_channels").values({ store_id: tebet, channel: "dine_in" }).execute();
+    await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: latte, channel: "dine_in", price: 36_000 }).execute();
+    expect((await dishSellingPrices(db, owner.merchantId, tebet)).get(latte)).toBe(36_000);
+    // A disabled channel is skipped.
+    await db.updateTable("store_channels").set({ is_enabled: false }).where("store_id", "=", tebet).where("channel", "=", "dine_in").execute();
+    const latteSummary = { kind: "item", basePrice: 30_000, openPrice: null };
+    // Rp8.100 of Tebet's Rp38.000 is 21,3%; of the base Rp30.000 it would be 27,0%, a share no branch sells at.
+    expect(foodCostBadgeText(latteSummary, 8_100, (await dishSellingPrices(db, owner.merchantId, tebet)).get(latte))).toBe("Food cost 21,3%");
+    expect(foodCostBadgeText(latteSummary, 8_100, undefined)).toBe("Food cost 27,0%");
+    // An open-price item has no fixed price to divide by, so its badge is rupiah.
+    const openPrice = foodCostBadgeText({ ...latteSummary, openPrice: { min: 1, max: 2 } }, 8_100, 38_000);
+    expect(openPrice).toContain("8.100");
+    expect(openPrice).not.toContain("%");
 
     await expect(saveDishRecipe(db, owner, latte, [{ ingredientId: foreign.id, qtyMilli: 1_000 }])).rejects.toThrow(/tidak ditemukan/);
     await expect(saveDishRecipe(db, owner, foreignDish, [{ ingredientId: coffee, qtyMilli: 1_000 }])).rejects.toThrow(/Item menu tidak ditemukan/);

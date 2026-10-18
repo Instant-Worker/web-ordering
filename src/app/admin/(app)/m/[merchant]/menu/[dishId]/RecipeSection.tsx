@@ -5,6 +5,7 @@ import { isPriceStale } from "@/lib/costing/quantity";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { getRecipes, listIngredientChoices, type IngredientChoice } from "@/server/costing/ingredients";
+import { dishSellingPrices } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { DishDetail } from "@/server/menu/service";
 import { listStores } from "@/server/stores/config";
@@ -37,6 +38,7 @@ export async function RecipeSection({
   const canCost = hasPermission(access, "stock.manage") || hasPermission(access, "report.read");
   const canStock = hasPermission(access, "stock.manage");
   const canWrite = hasPermission(access, "menu.write");
+  const isItem = dish.kind === "item" && !dish.openPrice;
   const optionIds = [...new Set(dish.groups.flatMap((g) => g.options.map((o) => o.childDishId)))];
   const [choices, base, stores] = await Promise.all([
     listIngredientChoices(db, access.merchantId, null),
@@ -47,9 +49,10 @@ export async function RecipeSection({
 
   const priceSets: RecipePriceSet[] = await Promise.all(
     priceStores.map(async (store) => {
-      const [atStore, optionRecipes] = await Promise.all([
+      const [atStore, optionRecipes, selling] = await Promise.all([
         listIngredientChoices(db, access.merchantId, store.id),
         getRecipes(db, access.merchantId, optionIds, store.id),
+        isItem ? dishSellingPrices(db, access.merchantId, store.id, [dish.id]) : null,
       ]);
       return {
         storeId: store.id,
@@ -57,6 +60,8 @@ export async function RecipeSection({
         timezone: store.timezone,
         prices: pricesOf(atStore),
         optionCosts: Object.fromEntries([...optionRecipes].map(([id, lines]) => [id, lines.reduce((sum, l) => sum + l.cost, 0)])),
+        // The share divides by this branch's price for the item, as the menu list's badge does.
+        sellingPrice: selling?.get(dish.id) ?? null,
       };
     }),
   );
@@ -68,6 +73,7 @@ export async function RecipeSection({
       timezone: "Asia/Jakarta",
       prices: pricesOf(choices),
       optionCosts: Object.fromEntries(optionIds.flatMap((id) => (base.has(id) ? [[id, base.get(id)!.reduce((s, l) => s + l.cost, 0)]] : []))),
+      sellingPrice: null,
     });
   }
 
@@ -100,7 +106,7 @@ export async function RecipeSection({
           dishName={dish.name}
           ingredients={choices.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))}
           lines={(base.get(dish.id) ?? []).map((line) => ({ ingredientId: line.ingredientId, qtyMilli: line.qtyMilli }))}
-          price={dish.kind === "item" && !dish.openPrice ? dish.basePrice : null}
+          price={isItem ? dish.basePrice : null}
           perOption={dish.kind !== "item"}
           canEdit={canWrite}
           priceSets={priceSets}

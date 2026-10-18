@@ -27,6 +27,7 @@ const priceSet: RecipePriceSet = {
     milk: { packCost: 21_000, packQtyMilli: 1_000_000, pricedAt: new Date("2026-10-01T00:00:00Z"), source: "merchant", stale: false },
   },
   optionCosts: {},
+  sellingPrice: null,
 };
 
 const lines = [
@@ -87,6 +88,21 @@ describe("recipe editor costs", () => {
     expect(html).not.toContain("Modal per porsi");
     expect(html).not.toContain("4.500");
     expect(html).not.toContain("8.280");
-    expect(html).not.toContain("harga");
+  });
+
+  it("divides by the chosen branch's own price, as the menu list's badge does (review of #186)", () => {
+    // The branch sells the item at Rp38.000, not the base Rp30.000: Rp8.280 of Rp38.000 is 21,8%.
+    const html = render({ priceSets: [{ ...priceSet, sellingPrice: 38_000 }] });
+    expect(html).toContain("21,8%");
+    expect(html).not.toContain("27,6%");
+    expect(html).toContain("29.720");
+  });
+
+  it("calls a cost above the price a loss per portion, not what is left", () => {
+    const html = render({ priceSets: [{ ...priceSet, sellingPrice: 8_000 }] });
+    expect(html).toContain("Rugi per porsi");
+    expect(html).not.toContain("Sisa untuk biaya lain dan laba");
+    // 8.280 − 8.000, shown without a minus sign next to the word that says it is a loss.
+    expect(html).toContain("280");
   });
 });

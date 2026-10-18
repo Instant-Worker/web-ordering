@@ -41,6 +41,11 @@ export interface RecipePriceSet {
   timezone: string;
   prices: Record<string, RecipePrice>;
   optionCosts: Record<string, number>;
+  /**
+   * What the item sells for at this store (its own price, else the base price), so the share divides
+   * by the same store's price as the cost; null keeps the base price (no store, or not an item).
+   */
+  sellingPrice: number | null;
 }
 
 interface Row {
@@ -60,7 +65,7 @@ export function RecipeEditor({
   dishName,
   ingredients,
   lines,
-  price,
+  price: basePrice,
   canEdit,
   priceSets,
   options,
@@ -71,7 +76,10 @@ export function RecipeEditor({
   dishName: string;
   ingredients: RecipeIngredient[];
   lines: { ingredientId: string; qtyMilli: number }[];
-  /** The item's base price; null for a customization item or an open price. */
+  /**
+   * The item's base price; null for a customization item or an open price. The share divides by the
+   * chosen branch's own price for the item (its price set's `sellingPrice`) when it has one.
+   */
   price: number | null;
   canEdit: boolean;
   /** One per store the viewer can open; empty when the viewer may not see costs. */
@@ -93,6 +101,7 @@ export function RecipeEditor({
   const [storeId, setStoreId] = useState(priceSets[0]?.storeId ?? "");
   const set = priceSets.find((p) => p.storeId === storeId) ?? priceSets[0];
   const showCost = set !== undefined;
+  const price = basePrice === null ? null : (set?.sellingPrice ?? basePrice);
   const byId = new Map(ingredients.map((i) => [i.id, i]));
   const update = (key: number, patch: Partial<Row>) => setRows((list) => list.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const add = () => setRows((list) => [...list, { key: next.current++, ingredientId: "", qty: "" }]);
@@ -145,8 +154,9 @@ export function RecipeEditor({
                 </p>
                 {price !== null && (
                   <p>
-                    <span>Sisa untuk biaya lain dan laba</span>
-                    <strong data-tone={price - total < 0 ? "danger" : undefined}>{formatIdr(price - total)}</strong>
+                    {/* Below zero the item loses money; "Sisa ... laba" would read as profit. */}
+                    <span>{price - total < 0 ? "Rugi per porsi" : "Sisa untuk biaya lain dan laba"}</span>
+                    <strong data-tone={price - total < 0 ? "danger" : undefined}>{formatIdr(Math.abs(price - total))}</strong>
                   </p>
                 )}
               </div>

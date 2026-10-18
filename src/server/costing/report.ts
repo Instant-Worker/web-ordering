@@ -83,6 +83,53 @@ export async function dishFoodCosts(
   return costs;
 }
 
+/** The channels whose price a food-cost share divides by, in order: the first a store has enabled. */
+const SHARE_CHANNELS = ["dine_in", "takeaway", "delivery", "grabfood", "gofood", "shopeefood"] as const;
+
+/**
+ * What each of the merchant's dishes sells for at one store: the denominator of a food-cost share
+ * whose cost is priced at that same store (dishFoodCosts with the same store). It is the store's price
+ * on its first enabled channel (dine in, then takeaway, then the others), falling back to the dish's
+ * base price as the guest menu does (`price ?? base_price`). Without a store, or for a store with no
+ * channel enabled, every dish takes its base price.
+ */
+export async function dishSellingPrices(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string | null,
+  dishIds?: readonly string[],
+): Promise<Map<string, number>> {
+  if (dishIds && dishIds.length === 0) return new Map();
+  let channel: string | null = null;
+  if (storeId) {
+    const enabled = await db
+      .selectFrom("store_channels as sc")
+      .innerJoin("stores as s", "s.id", "sc.store_id")
+      .select("sc.channel")
+      .where("s.merchant_id", "=", merchantId)
+      .where("sc.store_id", "=", storeId)
+      .where("sc.is_enabled", "=", true)
+      .execute();
+    const codes = new Set(enabled.map((row) => row.channel));
+    channel = SHARE_CHANNELS.find((code) => codes.has(code)) ?? null;
+  }
+  const rows = await db
+    .selectFrom("dishes as d")
+    // Without a store or a channel no price row matches the nil id, so every dish takes its base price.
+    .leftJoin("store_dish_prices as p", (join) =>
+      join
+        .onRef("p.dish_id", "=", "d.id")
+        .on("p.store_id", "=", channel && storeId ? storeId : "00000000-0000-0000-0000-000000000000")
+        .on("p.channel", "=", channel ?? "dine_in"),
+    )
+    .select(["d.id", "d.base_price", "p.price"])
+    .where("d.merchant_id", "=", merchantId)
+    .where("d.deleted_at", "is", null)
+    .$if(dishIds !== undefined, (query) => query.where("d.id", "in", [...dishIds!]))
+    .execute();
+  return new Map(rows.map((row) => [row.id, Number(row.price ?? row.base_price)]));
+}
+
 /**
  * Each counted top-level item of the period: what it sold for (with its customizations) and what its
  * lines took from ingredient stock, null when none did.
