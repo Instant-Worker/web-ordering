@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { defaultPicks, openPriceProblem, pickProblems, unitPrice, type MenuIndex, type OptionPick } from "@/lib/counter/cart";
+import { defaultPicks, openPriceProblem, pickProblems, qtyLimitMessage, unitPrice, type MenuIndex, type OptionPick } from "@/lib/counter/cart";
 import type { Channel, SnapshotGroup } from "@/lib/counter/types";
 import { formatRupiah } from "@/lib/printing/layout";
 import { Sheet } from "./Sheet";
@@ -32,6 +32,7 @@ export function DishSheet({
   channel,
   initial,
   editing,
+  maxQty = Number.POSITIVE_INFINITY,
   onClose,
   onSave,
 }: {
@@ -39,6 +40,8 @@ export function DishSheet({
   channel: Channel;
   initial: DishDraft;
   editing: boolean;
+  /** How many of this dish the order can still take, this line included (the store's maximum per dish). */
+  maxQty?: number;
   onClose: () => void;
   onSave: (draft: DishDraft) => void;
 }) {
@@ -50,9 +53,12 @@ export function DishSheet({
   const unit = unitPrice(index, draft.dishId, draft.picks, channel, typed ?? undefined);
   if (!dish) return null;
   const priceProblem = openPriceProblem(dish, typed);
+  const cap = Math.min(999, maxQty);
+  const atLimit = index.maxQtyPerItem !== null && draft.qty >= maxQty;
+  const overLimit = index.maxQtyPerItem !== null && draft.qty > maxQty;
 
   const save = () => {
-    if (problems.length || priceProblem) return setTried(true);
+    if (problems.length || priceProblem || overLimit) return setTried(true);
     onSave(dish.openPrice && typed !== null ? { ...draft, price: typed } : draft);
   };
 
@@ -62,12 +68,12 @@ export function DishSheet({
       onClose={onClose}
       footer={
         <>
-          <div className="c-stepper c-stepper-inline" role="group" aria-label="Jumlah">
+          <div className="c-stepper c-stepper-inline" role="group" aria-label="Jumlah" aria-describedby={atLimit ? "dish-qty-limit" : undefined}>
             <button type="button" onClick={() => setDraft({ ...draft, qty: Math.max(1, draft.qty - 1) })} aria-label="Kurangi jumlah" disabled={draft.qty <= 1}>
               −
             </button>
             <output aria-live="polite">{draft.qty}</output>
-            <button type="button" onClick={() => setDraft({ ...draft, qty: Math.min(999, draft.qty + 1) })} aria-label="Tambah jumlah">
+            <button type="button" onClick={() => setDraft({ ...draft, qty: Math.min(cap, draft.qty + 1) })} aria-label="Tambah jumlah" disabled={draft.qty >= cap}>
               +
             </button>
           </div>
@@ -107,6 +113,12 @@ export function DishSheet({
         <span>Catatan untuk dapur</span>
         <textarea className="c-input" rows={2} maxLength={200} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Contoh: tanpa es" />
       </label>
+      {atLimit && index.maxQtyPerItem !== null ? (
+        <p id="dish-qty-limit" className="c-muted" role={overLimit ? "alert" : undefined}>
+          {qtyLimitMessage(index.maxQtyPerItem, dish.name)}
+          {overLimit ? " Kurangi jumlahnya." : ""}
+        </p>
+      ) : null}
       {tried && (problems.length || priceProblem) ? (
         <ul id="dish-problems" className="c-problems" role="alert">
           {priceProblem ? <li>{priceProblem}</li> : null}
