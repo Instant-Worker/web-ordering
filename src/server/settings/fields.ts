@@ -298,8 +298,13 @@ export function overMaxHint(field: SettingField, value: SettingValue): string | 
   return `Sekarang ${value}${unit}, maksimal ${kind.max}${unit}. Turunkan dulu.`;
 }
 
-/** Reads one submitted value. Empty means "no value": allowed for optional fields only. */
-export function parseSetting(field: SettingField, raw: string): ParsedSetting {
+/**
+ * Reads one submitted value. Empty means "no value": allowed for optional fields only. `saved` is the
+ * value the form was shown with: when the refused number is that saved one, the error says so ("Sekarang
+ * 100, maksimal 50"); a number the owner just typed gets the plain range (#267). It only picks the
+ * wording, never whether the value is accepted.
+ */
+export function parseSetting(field: SettingField, raw: string, saved?: string): ParsedSetting {
   const input = raw.trim();
   const kind = field.kind;
   switch (kind.type) {
@@ -315,7 +320,7 @@ export function parseSetting(field: SettingField, raw: string): ParsedSetting {
       if (input === "" && kind.optional) return { ok: true, value: null };
       if (!/^\d+$/.test(input)) return { ok: false, error: `${field.label}: isi angka bulat.` };
       const value = Number(input);
-      if (value > kind.max) return { ok: false, error: `${field.label}: ${overMaxHint(field, value)}` };
+      if (value > kind.max && saved !== undefined && saved.trim() === input) return { ok: false, error: `${field.label}: ${overMaxHint(field, value)}` };
       if (value < kind.min || value > kind.max) {
         return { ok: false, error: `${field.label}: antara ${kind.min} dan ${kind.max}${kind.unit ? ` ${kind.unit}` : ""}.` };
       }

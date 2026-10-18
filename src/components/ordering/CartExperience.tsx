@@ -2,7 +2,7 @@
 
 import { ArrowLeft, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
@@ -107,12 +107,18 @@ export function CartExperience() {
                         quantity={line.quantity}
                         max={line.quantity + dishRoom(cart.lines, line.menuItemId, entry.maxQtyPerItem)}
                         limit={entry.maxQtyPerItem}
+                        dishName={line.menuItemName}
                         onDecrease={() => changeQuantity(line.id, line.quantity - 1)}
                         onIncrease={() => changeQuantity(line.id, line.quantity + 1)}
                       />
                     </div>
                     {entry.maxQtyPerItem !== undefined && dishRoom(cart.lines, line.menuItemId, entry.maxQtyPerItem) === 0 ? (
-                      <p className="qty-limit-note">{copy.qtyLimit(entry.maxQtyPerItem)}</p>
+                      <p className="qty-limit-note">
+                        {/* Over the limit only when the cart was saved before the store lowered it (#267). */}
+                        {dishQuantity(cart.lines, line.menuItemId) > entry.maxQtyPerItem
+                          ? copy.qtyOver(entry.maxQtyPerItem, line.menuItemName)
+                          : copy.qtyLimit(entry.maxQtyPerItem, line.menuItemName)}
+                      </p>
                     ) : null}
                   </article>
                 );
