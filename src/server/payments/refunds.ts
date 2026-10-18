@@ -9,9 +9,11 @@ import { PaymentConfigError } from "./methods";
 
 /*
  * Refunds waiting for staff (ADR-034). A gateway payment that settled for more than its order could
- * take gets a pending `refunds` row (online.ts). Servana does not call a refund API: staff return the
- * money in the gateway's own dashboard, then mark the row done here, which records when and by whom
- * (the settings audit log) and, optionally, the gateway's refund reference.
+ * take gets a pending `refunds` row (online.ts), and so does a QRIS or EDC payment when Counter voids
+ * or cancels after payment (#158; cash goes back from the drawer at once). Servana does not call a
+ * refund API: staff return the money in the gateway's dashboard or on the EDC terminal, then mark the
+ * row done here, which records when and by whom (the settings audit log) and, optionally, the refund
+ * reference.
  */
 
 /** Staff acting on refunds, with their permissions: refunds need `payment.config`. */
@@ -34,6 +36,11 @@ export interface PendingRefund {
   paymentRef: string | null;
   /** The gateway's transaction id, when it settled. */
   transactionId: string | null;
+  /** How the guest paid ("QRIS", "Kartu debit (EDC)"), and whether it went through the gateway. */
+  method: string;
+  viaGateway: boolean;
+  /** The EDC approval code of a card payment taken at Counter, to find it on the terminal. */
+  referenceNo: string | null;
 }
 
 function requireRefundPermission(actor: RefundActor) {
@@ -50,7 +57,12 @@ export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Pr
   let query = db
     .selectFrom("refunds as r")
     .innerJoin("orders as o", "o.id", "r.order_id")
-    .innerJoin("payments as p", (join) => join.onRef("p.id", "=", "r.payment_id").onRef("p.order_id", "=", "o.id"))
+    // The payment was for the order itself, or for the table bill it is on (a void or cancel at Counter, #158).
+    .innerJoin("payments as p", (join) =>
+      join.onRef("p.id", "=", "r.payment_id").on((eb) => eb.or([eb("p.order_id", "=", eb.ref("o.id")), eb("p.table_session_id", "=", eb.ref("o.table_session_id"))])),
+    )
+    .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+    .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
     .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "o.store_id").onRef("s.merchant_id", "=", "o.merchant_id"))
     .select([
       "r.id",
@@ -64,6 +76,9 @@ export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Pr
       "s.timezone",
       "p.provider_ref",
       "p.provider_transaction_id",
+      "p.integration_id",
+      "p.reference_no",
+      "pm.display_name as method",
     ])
     .where("o.merchant_id", "=", actor.merchantId)
     .where("r.status", "=", "pending");
@@ -81,6 +96,9 @@ export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Pr
     createdAt: row.created_at,
     paymentRef: row.provider_ref,
     transactionId: row.provider_transaction_id,
+    method: row.method,
+    viaGateway: row.integration_id !== null,
+    referenceNo: row.reference_no,
   }));
 }
 

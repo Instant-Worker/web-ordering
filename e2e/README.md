@@ -13,6 +13,15 @@ These tests drive the production build against a real PostgreSQL database, throu
 9. While the store is paused, a guest who already had a cart is refused at checkout. A guest who opens the menu now sees that online orders are paused and has nothing to add. After the Owner reopens the store, the order goes through.
 10. When the Owner switches the store to e-menu, guests see the menu with a note to order at the cashier, in Indonesian and English, and cannot add anything.
 
+`studio-autosave.spec.ts` checks that the item editor, which saves itself, loses no edit (#257). It holds one save at a time in the browser, then:
+
+1. types again while the first save is running, and the newer price is saved after it;
+2. leaves the editor with an edit queued behind a running save, and the editor sends it after that save;
+3. leaves while a save the server refuses is running, and the menu page says which form did not save and why;
+4. leaves while a save is cut off, and "Simpan lagi" on the menu page sends the same price again.
+
+It signs in by itself and only changes Hot Americano's price, so it runs on its own: `npx playwright test e2e/studio-autosave.spec.ts`.
+
 ## Running them
 
 You need Node 24, a disposable PostgreSQL 16 database, and Chromium for Playwright.

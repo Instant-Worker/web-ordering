@@ -54,6 +54,8 @@ export default async function SalesReportPage({
     },
     { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "sudah termasuk di penjualan bersih, tidak dikurangkan", color: "var(--crm-bad)" },
   ];
+  // "Pembulatan" only when some branch rounded, so each row reads gross − discount + charges + rounding = net.
+  const storeRounding = report.stores.some((r) => r.rounding !== 0);
   const busiest = report.hours.reduce((top, h) => (h.orders > top.orders ? h : top), report.hours[0]);
 
   return (
@@ -64,7 +66,7 @@ export default async function SalesReportPage({
           <p className="admin-muted">
             Order dihitung sama seperti tutup hari di Counter: semua order di tanggal usaha ini, kecuali yang masih menunggu bayar, kedaluwarsa,
             atau batal. Order yang di-refund tetap masuk penjualan bersih, seperti di tutup hari; jumlah refund-nya ditampilkan terpisah.
-            {scope.storeIds && " Hanya toko yang Anda kelola."}
+            {scope.storeIds && " Hanya cabang yang Anda kelola."}
           </p>
         </div>
       </header>
@@ -109,13 +111,13 @@ export default async function SalesReportPage({
 
           <section className="crm-card crm-section crm-rise" style={{ "--i": 8 } as CSSProperties}>
             <header>
-              <h2>Order per jam (jam lokal tiap toko)</h2>
+              <h2>Order per jam (jam lokal tiap cabang)</h2>
               <span className="admin-muted">
                 paling ramai {String(busiest.hour).padStart(2, "0")}.00-{String(busiest.hour).padStart(2, "0")}.59
               </span>
             </header>
             <BarChart
-              label={`Order per jam menurut jam lokal tiap toko, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} order`}
+              label={`Order per jam menurut jam lokal tiap cabang, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} order`}
               axisEvery={3}
               data={report.hours.map((h) => ({
                 key: String(h.hour),
@@ -126,19 +128,62 @@ export default async function SalesReportPage({
             />
           </section>
 
+          {report.stores.length > 1 && (
+            <section className="crm-card crm-section crm-rise reports-stores" style={{ "--i": 9, padding: "6px 8px" } as CSSProperties} aria-labelledby="sales-stores-title">
+              <header style={{ padding: "12px 10px 0" }}>
+                <h2 id="sales-stores-title">Per cabang</h2>
+                <span className="admin-muted">dari penjualan bersih terbesar</span>
+              </header>
+              {/* Stores side by side; on a phone the table scrolls inside its card. */}
+              <div className="reports-table-scroll" tabIndex={0} role="region" aria-label="Tabel per cabang, geser ke samping">
+                <table className="crm-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Cabang</th>
+                      <th scope="col" className="crm-num">Pesanan</th>
+                      <th scope="col" className="crm-num">Kotor</th>
+                      <th scope="col" className="crm-num">Diskon</th>
+                      <th scope="col" className="crm-num">Pajak &amp; biaya</th>
+                      {storeRounding && <th scope="col" className="crm-num">Pembulatan</th>}
+                      <th scope="col" className="crm-num">Bersih</th>
+                      <th scope="col" className="crm-num">Rata-rata</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.stores.map((r) => (
+                      <tr key={r.storeId}>
+                        <th scope="row">{r.name}</th>
+                        <td className="crm-num">{formatNumber(r.orders)}</td>
+                        <td className="crm-num">{formatIdr(r.gross)}</td>
+                        <td className="crm-num">{r.discounts ? `−${formatIdr(r.discounts)}` : "-"}</td>
+                        <td className="crm-num">{r.charges ? formatIdr(r.charges) : "-"}</td>
+                        {storeRounding && <td className="crm-num">{r.rounding ? formatIdr(r.rounding) : "-"}</td>}
+                        <td className="crm-num">{formatIdr(r.net)}</td>
+                        <td className="crm-num">{formatIdr(r.averageOrder)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">Semua cabang</th>
+                      <td className="crm-num">{formatNumber(s.orders)}</td>
+                      <td className="crm-num">{formatIdr(s.gross)}</td>
+                      <td className="crm-num">{s.discounts ? `−${formatIdr(s.discounts)}` : "-"}</td>
+                      <td className="crm-num">{s.charges ? formatIdr(s.charges) : "-"}</td>
+                      {storeRounding && <td className="crm-num">{s.rounding ? formatIdr(s.rounding) : "-"}</td>}
+                      <td className="crm-num">{formatIdr(s.net)}</td>
+                      <td className="crm-num">{formatIdr(s.averageOrder)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </section>
+          )}
+
           <div className="crm-grid crm-two crm-section">
-            {report.stores.length > 1 && (
-              <section className="crm-card crm-rise" style={{ "--i": 9 } as CSSProperties}>
-                <header>
-                  <h2>Per toko</h2>
-                  <span className="admin-muted">penjualan bersih</span>
-                </header>
-                <Meters rows={report.stores.map((r) => ({ label: r.name, value: r.net, display: `${formatIdr(r.net)} · ${formatNumber(r.orders)} order` }))} />
-              </section>
-            )}
             <section className="crm-card crm-rise" style={{ "--i": 10 } as CSSProperties}>
               <header>
-                <h2>Per channel</h2>
+                <h2>Per cara pesan</h2>
                 <span className="admin-muted">penjualan bersih</span>
               </header>
               <Meters
@@ -172,15 +217,15 @@ export default async function SalesReportPage({
 
           <section className="crm-card crm-section crm-rise" style={{ "--i": 12, padding: "6px 8px" } as CSSProperties}>
             <header style={{ padding: "12px 10px 0" }}>
-              <h2>Per dish</h2>
+              <h2>Per item menu</h2>
               <span className="admin-muted">
-                {report.dishes.length > DISHES_SHOWN ? `${DISHES_SHOWN} teratas dari ${formatNumber(report.dishes.length)}, semua ada di CSV` : "harga dish termasuk kustomisasinya"}
+                {report.dishes.length > DISHES_SHOWN ? `${DISHES_SHOWN} teratas dari ${formatNumber(report.dishes.length)}, semua ada di CSV` : "harga item termasuk pilihan tamu"}
               </span>
             </header>
             <table className="crm-table">
               <thead>
                 <tr>
-                  <th scope="col">Dish</th>
+                  <th scope="col">Item menu</th>
                   <th scope="col" className="crm-num">
                     Qty
                   </th>
