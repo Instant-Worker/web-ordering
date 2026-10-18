@@ -154,7 +154,7 @@ export const STUDIO_ACTIONS = [
   // stock
   "dish_stock_tracking_changed", "stock_recorded", "stock_settings_saved",
   // ingredients and recipes (ADR-051)
-  "ingredient_saved", "ingredient_archived", "ingredient_stock_recorded", "recipe_saved",
+  "ingredient_saved", "ingredient_archived", "ingredient_stock_recorded", "ingredient_store_price_saved", "recipe_saved",
   // operating costs (ADR-052)
   "operating_cost_saved", "operating_cost_deleted",
   // stores, channels, tables
