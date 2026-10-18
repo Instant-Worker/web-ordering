@@ -1252,6 +1252,7 @@ export interface OrderDiscounts {
   approval_id: string | null;
   code: string | null;
   crm_voucher_redemption_id: string | null;
+  double_used_at: Timestamp | null;
   id: Generated<string>;
   name: string;
   order_id: string | null;

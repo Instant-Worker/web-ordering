@@ -78,7 +78,7 @@ export default async function CostsPage({ params }: { params: Promise<{ merchant
                 </div>
                 <details>
                   <summary>Ubah atau hapus</summary>
-                  <CostForm action={save.bind(null, cost.id)} stores={stores} headOffice={headOffice} initial={cost} submitLabel="Simpan perubahan" today={today} />
+                  <CostForm key={cost.id} action={save.bind(null, cost.id)} stores={stores} headOffice={headOffice} initial={cost} submitLabel="Simpan perubahan" today={today} />
                   <ActionForm action={deleteCostAction.bind(null, slug, cost.id)} confirm="Hapus biaya ini dari laba rugi semua periode?" className="pnl-cost-delete">
                     <SubmitButton variant="danger">Hapus biaya</SubmitButton>
                   </ActionForm>
