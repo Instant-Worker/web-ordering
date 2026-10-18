@@ -13,12 +13,15 @@ export function Sheet({
   children,
   footer,
   wide = false,
+  side = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** On a till, a panel docked on the right next to what opened it; a bottom sheet on a phone. */
+  side?: boolean;
 }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -59,8 +62,8 @@ export function Sheet({
   }, []);
 
   return (
-    <div className="c-scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div ref={ref} className={`c-sheet${wide ? " c-sheet-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <div className={`c-scrim${side ? " c-scrim-side" : ""}`} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div ref={ref} className={`c-sheet${wide ? " c-sheet-wide" : ""}${side ? " c-sheet-side" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="c-sheet-head">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Tutup">
