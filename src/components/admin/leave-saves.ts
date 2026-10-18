@@ -1,7 +1,8 @@
 /*
- * Saves sent as staff leave a form that saves itself (#257). The form is gone by the time the
- * answer comes back, so a refused or failed save is kept here, outside React, and the Studio layout
- * says so on the page the person went to.
+ * Saves that finish after staff left a form that saves itself (#257): one sent as the form went
+ * away, or one that was already running then. The form is gone by the time the answer comes back,
+ * so a refused or failed save is kept here, outside React, with the values it carried, and the
+ * Studio layout says so on the page the person went to, with "Simpan lagi".
  */
 
 export interface LeaveFailure {
@@ -10,8 +11,17 @@ export interface LeaveFailure {
   what: string;
   /** The page the edit was typed on, to go back to. */
   href: string;
+  /** The merchant of that page (`/admin/m/<slug>/…`), or null outside one. */
+  merchant: string | null;
   message: string;
+  /** Sends the same values again; the notice goes away and comes back only if that fails too. */
+  retry: () => Promise<void>;
 }
+
+/** At most this many notices; the oldest go first. */
+export const MAX_LEAVE_FAILURES = 3;
+/** A notice nobody dismisses goes away after this long. */
+export const LEAVE_FAILURE_MS = 10 * 60 * 1000;
 
 const OFFLINE = "koneksi terputus.";
 
@@ -33,28 +43,57 @@ export function subscribeLeaveFailures(listener: () => void): () => void {
 }
 
 export function dismissLeaveFailure(id: number): void {
+  if (!failures.some((failure) => failure.id === id)) return;
   failures = failures.filter((failure) => failure.id !== id);
   emit();
+}
+
+/** The merchant slug of a Studio path, or null outside a merchant's pages. */
+export function merchantOfPath(path: string): string | null {
+  return /^\/admin\/m\/([^/?#]+)/.exec(path)?.[1] ?? null;
+}
+
+/** The notices to show on `path`: inside a merchant's pages only that merchant's, elsewhere all. */
+export function failuresFor(all: LeaveFailure[], path: string): LeaveFailure[] {
+  const merchant = merchantOfPath(path);
+  return merchant === null ? all : all.filter((failure) => failure.merchant === merchant);
+}
+
+type Send = () => Promise<{ error?: string }>;
+
+/** Keeps a save that failed after its form went away, with a retry that sends the same values. */
+export function recordLeaveFailure(send: Send, what: string, href: string, message: string): void {
+  const id = nextId++;
+  const retry = async () => {
+    dismissLeaveFailure(id);
+    await sendOnLeave(send, what, href);
+  };
+  failures = [...failures, { id, what, href, merchant: merchantOfPath(href), message, retry }].slice(-MAX_LEAVE_FAILURES);
+  emit();
+  setTimeout(() => dismissLeaveFailure(id), LEAVE_FAILURE_MS);
 }
 
 /** Next.js signals a redirect or a not-found by throwing; that is navigation, not a failed save. */
 const isNavigation = (error: unknown) => typeof (error as { digest?: unknown })?.digest === "string" && (error as { digest: string }).digest.startsWith("NEXT_");
 
+/** The message for a save that threw: null for navigation, else a lost connection. */
+export function leaveMessageFor(error: unknown): string | null {
+  return isNavigation(error) ? null : OFFLINE;
+}
+
 /**
  * Sends a save for a form that is going away and keeps a failure where the next page can show it.
  * Resolves once the answer is in; it never throws.
  */
-export async function sendOnLeave(send: () => Promise<{ error?: string }>, what: string, href: string): Promise<void> {
+export async function sendOnLeave(send: Send, what: string, href: string): Promise<void> {
   let message: string | null = null;
   try {
     const result = await send();
     if (result.error) message = result.error;
   } catch (error) {
-    if (!isNavigation(error)) message = OFFLINE;
+    message = leaveMessageFor(error);
   }
-  if (message === null) return;
-  failures = [...failures, { id: nextId++, what, href, message }];
-  emit();
+  if (message !== null) recordLeaveFailure(send, what, href, message);
 }
 
 /**
