@@ -269,7 +269,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // Any request prunes, even one that is never limited: asking a cashier to approve.
     expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(30))).status).toBe(403);
     const recent = await db.selectFrom("manager_pin_attempts").selectAll().orderBy("id", "desc").executeTakeFirstOrThrow();
-    const { id: _id, ...row } = recent;
+    const row = { ...recent, id: undefined };
     const days = (n: number) => new Date(later(30).getTime() - n * 24 * 60 * 60 * 1000);
     const old = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(91) }).returning("id").executeTakeFirstOrThrow();
     const kept = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(89) }).returning("id").executeTakeFirstOrThrow();
