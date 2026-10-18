@@ -4133,6 +4133,12 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   line-height: 1.5;
 }
 
+.loyalty-sheet__verify {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+}
+
 .loyalty-form {
   display: grid;
 }
