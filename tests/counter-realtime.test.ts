@@ -349,7 +349,7 @@ describe.skipIf(!testDatabaseUrl)(
     afterAll(async () => {
       for (const device of devices) {
         device.live.stop();
-        device.spooler.stop();
+        await device.spooler.stop();
         if (device.poll) clearInterval(device.poll);
       }
       await server?.close();

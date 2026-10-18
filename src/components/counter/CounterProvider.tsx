@@ -269,7 +269,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     void tick();
     return () => {
       unsubscribe();
-      spooler.stop();
+      void spooler.stop();
       spoolerRef.current = null;
       printSyncRef.current = null;
     };

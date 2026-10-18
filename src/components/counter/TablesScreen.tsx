@@ -3,6 +3,7 @@
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
 import type { SnapshotTable, TableSessionView } from "@/lib/counter/types";
+import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { OrderSheet } from "./OrdersScreen";
 import { PaySheet } from "./PaySheet";
@@ -48,7 +49,7 @@ export function TablesScreen() {
                     table.session
                       ? `Meja ${table.code}, bill ${rupiah(table.session.grandTotal)}`
                       : table.openOrders?.length
-                        ? `Meja ${table.code}, pesanan ${table.openOrders.map((o) => o.orderNo).join(", ")}`
+                        ? `Meja ${table.code}, pesanan ${table.openOrders.map((o) => orderRef(o.orderNo, earlierDay(o.businessDate, o.today))).join(", ")}`
                         : `Meja ${table.code}, kosong`
                   }
                 >
@@ -57,7 +58,7 @@ export function TablesScreen() {
                     <>
                       <span>{rupiah(table.openOrders.reduce((sum, o) => sum + o.grandTotal, 0))}</span>
                       <small>
-                        {table.openOrders.length === 1 ? table.openOrders[0].orderNo : `${table.openOrders.length} pesanan`}
+                        {table.openOrders.length === 1 ? orderRef(table.openOrders[0].orderNo, earlierDay(table.openOrders[0].businessDate, table.openOrders[0].today)) : `${table.openOrders.length} pesanan`}
                       </small>
                     </>
                   ) : table.session ? (
@@ -204,7 +205,7 @@ function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () =
           {live.map((order) => (
             <section key={order.id} className="c-card c-card-flat">
               <h3>
-                {order.orderNo} · {timeOf(order.placedAt, snapshot?.store.timezone ?? "Asia/Jakarta")}
+                {orderRef(order.orderNo, earlierDay(order.businessDate, order.today))} · {timeOf(order.placedAt, snapshot?.store.timezone ?? "Asia/Jakarta")}
               </h3>
               <ul className="c-rows">
                 {order.items

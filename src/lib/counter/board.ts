@@ -53,3 +53,35 @@ export function waitedMinutes(placedAt: string | null, now: number): number {
  * assumption (15 minutes) until Studio has one.
  */
 export const LATE_AFTER_MIN = 15;
+
+/*
+ * Order numbers restart each business day, so yesterday's unserved A001 and today's A001 can share
+ * the board (QA round 1b, #227). A card from an earlier business day names its day; the toast and the
+ * buttons' accessible names name the order the same way. Display only: nothing here closes an order.
+ */
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The day of an order from an earlier business day: "Kemarin", or the date ("16 Okt", with the year
+ * when it differs). Null for today's order, or when either date is missing or malformed.
+ */
+export function earlierDay(businessDate: string | null | undefined, today: string | null | undefined): string | null {
+  const day = Date.parse(`${businessDate}T00:00:00Z`);
+  const now = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(day) || !Number.isFinite(now) || day >= now) return null;
+  if (now - day === DAY_MS) return "Kemarin";
+  const sameYear = businessDate!.slice(0, 4) === today!.slice(0, 4);
+  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric", timeZone: "UTC" }).format(day);
+}
+
+/** The order named in a sentence: "A001", "A001 kemarin" or "A001 tanggal 16 Okt". */
+export function orderRef(orderNo: string, day: string | null): string {
+  if (!day) return orderNo;
+  return day === "Kemarin" ? `${orderNo} kemarin` : `${orderNo} tanggal ${day}`;
+}
+
+/** The accessible name of a card's button: "Mulai buat pesanan A001", "Siap pesanan A001 kemarin". */
+export function actionName(label: string, orderNo: string, day: string | null): string {
+  return `${label} pesanan ${orderRef(orderNo, day)}`;
+}
