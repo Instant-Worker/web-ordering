@@ -10,9 +10,11 @@ import {
   canSell,
   cartTotals,
   dishPriceFor,
+  dishRoom,
   lineTotal,
   orderItems,
   pickLabels,
+  qtyLimitMessage,
   setQty,
   type CartDiscount,
   type CartLine,
@@ -90,11 +92,16 @@ export function PosScreen() {
     dish.openPrice ? `${rupiah(dish.openPrice.min)}–${rupiah(dish.openPrice.max)}` : rupiah(dishPriceFor(dish, channel) ?? 0);
 
   const countFor = (dishId: string) => lines.filter((l) => l.dishId === dishId).reduce((sum, l) => sum + l.qty, 0);
+  // The store's maximum per dish, counted across lines the way the server counts it (#272).
+  const roomFor = (dishId: string, exceptKey?: string | null) => dishRoom(menu, lines, dishId, exceptKey);
+  const refuseOverLimit = (dishName: string) => notify("error", qtyLimitMessage(menu.maxQtyPerItem ?? 0, dishName));
 
   function tapDish(dish: SnapshotDish) {
     if (!menu || !canAdd(dish)) return;
+    if (roomFor(dish.id) <= 0) return refuseOverLimit(dish.name);
     if (dish.groups.length === 0 && !dish.openPrice) {
-      setLines((current) => addLine(current, { key: client.newId(), dishId: dish.id, qty: 1, note: "", picks: [] }));
+      // Checked again on the latest cart, so two quick taps cannot pass the maximum together.
+      setLines((current) => (dishRoom(menu, current, dish.id) <= 0 ? current : addLine(current, { key: client.newId(), dishId: dish.id, qty: 1, note: "", picks: [] })));
       return;
     }
     setEditing({ draft: newDraft(menu, dish.id), key: null });
@@ -109,6 +116,7 @@ export function PosScreen() {
   }
 
   function saveDraft(draft: DishDraft) {
+    if (draft.qty > roomFor(draft.dishId, editing?.key)) return refuseOverLimit(menu?.dishes.get(draft.dishId)?.name ?? "menu ini");
     setLines((current) => {
       const without = editing?.key ? current.filter((l) => l.key !== editing.key) : current;
       return addLine(without, { key: editing?.key ?? client.newId(), ...draft });
@@ -248,7 +256,7 @@ export function PosScreen() {
                     <span key={count} aria-live="polite">
                       {count}
                     </span>
-                    <button type="button" disabled={!sellable} onClick={() => tapDish(dish)} aria-label={`Tambah ${dish.name}`}>
+                    <button type="button" disabled={!sellable || roomFor(dish.id) <= 0} onClick={() => tapDish(dish)} aria-label={`Tambah ${dish.name}`}>
                       +
                     </button>
                   </div>
@@ -359,7 +367,12 @@ export function PosScreen() {
                       −
                     </button>
                     <output aria-live="polite">{line.qty}</output>
-                    <button type="button" onClick={() => setLines((c) => setQty(c, line.key, Math.min(999, line.qty + 1)))} aria-label="Tambah">
+                    <button
+                      type="button"
+                      disabled={roomFor(line.dishId) <= 0}
+                      onClick={() => setLines((c) => (dishRoom(menu, c, line.dishId) <= 0 ? c : setQty(c, line.key, Math.min(999, line.qty + 1))))}
+                      aria-label="Tambah"
+                    >
                       +
                     </button>
                     <button type="button" className="c-btn c-btn-quiet" onClick={() => setLines((c) => setQty(c, line.key, 0))}>
@@ -430,7 +443,15 @@ export function PosScreen() {
       </section>
 
       {editing ? (
-        <DishSheet index={menu} channel={channel} initial={editing.draft} editing={editing.key !== null} onClose={() => setEditing(null)} onSave={saveDraft} />
+        <DishSheet
+          index={menu}
+          channel={channel}
+          initial={editing.draft}
+          editing={editing.key !== null}
+          maxQty={roomFor(editing.draft.dishId, editing.key)}
+          onClose={() => setEditing(null)}
+          onSave={saveDraft}
+        />
       ) : null}
 
       {discountOpen ? (
