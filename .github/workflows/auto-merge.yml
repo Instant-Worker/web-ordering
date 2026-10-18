@@ -10,8 +10,8 @@ name: Auto merge
 #   - commit status `servana-reviewer` (Hermes, bound to the head) is `success`;
 #   - check runs `CI Report` and `PR hygiene` completed with `success`;
 #   - no label `do-not-merge` (the reviewer's or the owner's hold);
-#   - it carries no commit of another open pull request, unless all of its own commits are part of
-#     that other one (then it is the base, and the other one is built on it). A pull request built on
+#   - it carries no commit of another open pull request that ranks before it (see `carried_by`);
+#     a PR whose commits are all inside the other one never waits on it. A pull request built on
 #     another branch targets `main` but brings that branch along: #217 merged #203 with changes
 #     requested, and #218 merged #201, #206, #207 and #209 before any of them was reviewed.
 # A push after the review moves the head, the status and checks are missing on the new head, and the
@@ -90,17 +90,24 @@ jobs:
             done
             loaded=1
           }
+          # Open PRs whose commits this PR brings along. Two PRs that share commits are ranked by
+          # (commit count, number); the lower one is the base and merges first, the other waits. A PR
+          # whose commits are all inside the other one never waits on it. The rank is a total order, so
+          # no two PRs can wait on each other (#202 and #210 share 14 commits, and each has its own).
           carried_by() {
             local mine="${dir}/$1" other n
             # Opened after the list was read: fail closed, the next event re-reads it.
             [ -f "${mine}" ] || { echo "(not read yet)"; return; }
+            local size; size="$(wc -l < "${mine}")"
             for other in "${dir}"/*; do
               n="$(basename "${other}")"
               [ "${n}" = "$1" ] && continue
               [ -n "$(comm -12 "${mine}" "${other}")" ] || continue
-              # Every commit of this PR is in the other one: this PR is the base, not the stacked one.
               [ -z "$(comm -23 "${mine}" "${other}")" ] && continue
-              echo "#${n}"
+              local osize; osize="$(wc -l < "${other}")"
+              if [ "${osize}" -lt "${size}" ] || { [ "${osize}" -eq "${size}" ] && [ "${n}" -lt "$1" ]; }; then
+                echo "#${n}"
+              fi
             done
           }
 
