@@ -146,6 +146,9 @@ export default async function OrderDetailPage({
                 <dt>
                   Diskon · {discount.name}
                   {discount.reason?.trim() && <span className="reports-discount-note">Alasan: {discount.reason.trim()}</span>}
+                  {discount.doubleUsed && (
+                    <span className="reports-discount-note">Voucher terpakai ganda: vouchernya sudah dipakai pesanan lain sebelum pesanan ini lunas.</span>
+                  )}
                 </dt>
                 <dd>−{formatIdr(discount.amount)}</dd>
               </Fragment>

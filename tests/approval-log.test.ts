@@ -277,7 +277,7 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
 
   it("says a refund still waiting in Studio is waiting, not given back (review of #306)", async () => {
     const order = await newOrder(later(20));
-    data(await call("POST", "payments", { body: { id: randomUUID(), orderId: order.id, method: "edc_debit", amount: order.order.grandTotal, referenceNo: "APV 7781" }, now: later(20) }));
+    data(await call("POST", "payments", { body: { id: randomUUID(), orderId: order.id, method: "edc_debit", amount: order.order.grandTotal, referenceNo: "APV7781" }, now: later(20) }));
     const approval = await approve({ action: "cancel", orderId: order.id, reason: "Salah pesan" }, later(21));
     data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId }, now: later(21) }));
     const [entry] = await listOrderApprovals(db, scope, order.id);
