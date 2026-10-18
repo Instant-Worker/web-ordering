@@ -2779,6 +2779,21 @@ details[open] > :not(summary) {
   color: var(--studio-warning);
 }
 
+/* "Cabang dibuat" on a new store's page: lines and a list, one under the other (review of #202). */
+.studio-notice.studio-notice-stack {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-notice-stack p,
+.studio-notice-stack ul {
+  margin: 0;
+}
+
+.studio-notice-stack ul {
+  padding-left: 1.2em;
+}
+
 .studio-notice svg {
   flex: none;
   margin-top: 2px;

@@ -167,6 +167,24 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
     expect(await config.getStoreHours(db, tebet)).toHaveLength(1);
   });
 
+  it("says which groups a manager without the money permissions could not copy, and leaves them out (review of #202)", async () => {
+    const dish = await db.insertInto("dishes").values({ merchant_id: owner.merchantId, name: "Kopi Susu", base_price: 20000 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: dish.id, channel: "takeaway", price: 18000 }).execute();
+    // The starter "Manajer toko" role: store.write and availability, none of the money permissions.
+    const manager = (code: string) => !["charge.config", "payment.config", "menu.price"].includes(code);
+    const result = await createBranch(db, owner, manager, "Nostro Cafe", form({ name: "Nostro Cafe Pajajaran", source: tebet, tables: "" }));
+    expect(result.skipped).toEqual(["charges", "payments", "prices"]);
+    expect(result.copied).toEqual(["hours", "channels", "settings", "menu"]);
+    expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", result.storeId).execute()).toEqual([]);
+    expect(await config.getStoreHours(db, result.storeId)).toEqual([{ day: 1, open: "08:00", close: "22:00" }]);
+
+    // The owner's copy brings the special price along.
+    const full = await createBranch(db, owner, all, "Nostro Cafe", form({ name: "Nostro Cafe Bintaro", source: tebet, tables: "" }));
+    expect(full.skipped).toEqual([]);
+    expect(full.copied).toContain("prices");
+    expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", full.storeId).execute()).toEqual([{ price: "18000" }]);
+  });
+
   it("refuses store-limited staff and a source of another merchant, leaving nothing", async () => {
     await expect(createBranch(db, limited, all, "Nostro Cafe", form({ name: "Nostro Cafe Depok" }))).rejects.toThrow(/cabang tertentu/);
     await expect(createBranch(db, owner, all, "Nostro Cafe", form({ name: "Nostro Cafe Depok", source: otherStore }))).rejects.toThrow(/sumber/);
