@@ -25,19 +25,32 @@ export const APPROVAL_TTL_MS = 5 * 60 * 1000;
 
 /** What an approval covers. The command's own input is turned into the same shape and must equal it. */
 export type ApprovalRequest =
-  | { action: "void"; itemIds: readonly string[] }
+  | { action: "void"; lines: readonly { itemId: string; qty: number }[] }
   | { action: "cancel" }
   | { action: "discount"; amount?: number; percent?: string };
 
 export function approvalMatch(request: ApprovalRequest): Record<string, unknown> {
-  if (request.action === "void") return { itemIds: [...new Set(request.itemIds.map((id) => id.toLowerCase()))].sort() };
+  if (request.action === "void") {
+    const lines = request.lines.map((line) => ({ itemId: line.itemId.toLowerCase(), qty: line.qty }));
+    return { lines: lines.sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0)) };
+  }
   if (request.action === "discount") {
     return request.percent !== undefined ? { percent: String(Number(request.percent)) } : { amount: request.amount ?? null };
   }
   return {};
 }
 
-const sameMatch = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** JSON with object keys sorted: jsonb stores keys in its own order, so plain JSON.stringify differs. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+const sameMatch = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
 export const NO_MANAGER_PIN_MESSAGE = "Belum ada PIN manajer. Minta owner mengatur di Studio.";
 /** Offline, a PIN cannot be checked; say what the cashier can do instead (owner decision, ADR-057). */
@@ -110,10 +123,23 @@ function clock(at: Date, timeZone: string) {
   return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(at);
 }
 
+/** How long PIN attempts are kept: enough for the owner to ask who approved what (review of #213). */
+export const ATTEMPT_RETENTION_DAYS = 90;
+
+async function pruneAttempts(db: Kysely<DB>, deviceId: string, now: Date) {
+  await db
+    .deleteFrom("manager_pin_attempts")
+    .where("device_id", "=", deviceId)
+    .where("created_at", "<", new Date(now.getTime() - ATTEMPT_RETENTION_DAYS * 24 * 60 * 60 * 1000))
+    .execute();
+}
+
 /**
  * Checks a manager's PIN for one stated change and, when it is right, records a single-use approval.
  * Every attempt is recorded, right or wrong, and committed before a refusal is thrown, so wrong PINs
- * always count. One device may try 20 PINs in 15 minutes, across managers.
+ * always count. One device may get 20 PINs wrong in 15 minutes, across managers. Attempts older than
+ * `ATTEMPT_RETENTION_DAYS` are pruned per device on each request, so requests that are never limited
+ * (no PIN set, not a manager) cannot grow the table without bound.
  */
 export async function requestApproval(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, input: ApprovalInput, now: Date) {
   const action = input.request.action;
@@ -125,6 +151,7 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
     .where("merchant_id", "=", device.merchantId)
     .executeTakeFirst();
   if (!order) throw new CounterError("not_found", "Pesanan tidak ditemukan.");
+  await pruneAttempts(db, device.id, now);
 
   const payload: Record<string, unknown> = { match: approvalMatch(input.request) };
   if (input.request.action === "discount") {
@@ -237,13 +264,18 @@ export async function authorize(
   orderId: string,
   request: ApprovalRequest,
   approvalId: string | undefined,
+  /** Set when even a holder of the permission needs a PIN online (a discount over the store's limit). */
+  overLimit?: { message: string; details: Record<string, unknown> },
 ): Promise<Authorization> {
   const permission = APPROVAL_PERMISSION[request.action];
-  if (ctx.actor.permissions.has(permission)) return { approvalId: null, approvedBy: null };
+  const holds = ctx.actor.permissions.has(permission);
+  // A holder acts in their own name, offline too (owner decision, ADR-057); the command is logged and synced.
+  if (holds && (!overLimit || ctx.offline)) return { approvalId: null, approvedBy: null };
   if (!approvalId) {
     if (ctx.offline) throw new CounterError("forbidden", OFFLINE_APPROVAL_MESSAGE[request.action], { permission, reason: "offline" });
     const approvers = await listApprovers(ctx.db, ctx.device, request.action, ctx.now);
     if (approvers.length === 0) throw new CounterError("forbidden", NO_MANAGER_PIN_MESSAGE, { permission, reason: "no_manager_pin" });
+    if (overLimit) throw new CounterError("forbidden", overLimit.message, { permission, reason: "approval_required", action: request.action, ...overLimit.details });
     throw new CounterError("forbidden", "Butuh izin manajer.", { permission, reason: "approval_required", action: request.action });
   }
   const approval = await ctx.db

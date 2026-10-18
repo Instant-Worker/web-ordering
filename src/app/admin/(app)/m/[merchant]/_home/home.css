@@ -303,3 +303,49 @@
     justify-self: start;
   }
 }
+
+/* "Penjualan hari ini" (#188): one row, the whole card is the link to today's sales report. */
+
+.admin .home .home-today {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  max-width: 960px;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  color: inherit;
+  text-decoration: none;
+  transition: box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.admin .home .home-today:hover {
+  box-shadow: var(--studio-shadow-md);
+}
+
+.home .home-today-text {
+  display: grid;
+  gap: 2px;
+}
+
+.home .home-today-label {
+  color: var(--crm-muted, var(--studio-muted));
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.home .home-today-text strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.home .home-today-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--crm-accent);
+  font-weight: 650;
+}

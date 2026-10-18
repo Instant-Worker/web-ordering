@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { MERCHANT_SLUG, OWNER, STORE_ID } from "./env";
-import { counterApi, counterRp, counterTokens, crmTick, openSheet, rp, save, signInToStudio, studio } from "./helpers";
+import { autoSave, counterApi, counterRp, counterTokens, crmTick, openSheet, rp, save, signInToStudio, studio } from "./helpers";
 
 /*
  * One working day at Nostro Cafe Tebet, from set-up to loyalty points, through the real screens:
@@ -160,6 +160,7 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   const invite = owner.getByRole("form", { name: "Undang staf" });
   await invite.getByLabel("Email").fill(CASHIER.email);
   await invite.getByLabel("Nama (opsional)").fill(CASHIER.name);
+  await invite.getByLabel("Semua cabang, termasuk cabang baru nanti").check();
   await invite.getByRole("button", { name: "Buat link undangan" }).click();
   const link = await owner.getByRole("region", { name: `Link undangan untuk ${CASHIER.email}` }).getByLabel("Link undangan").inputValue();
   const { context, page: joining } = await newPage();
@@ -388,14 +389,13 @@ test("Counter: a walk-in pays at the till with a phone number, and the points jo
 });
 
 test("Order: a sold-out dish cannot be added, and a price changed during checkout is shown before sending", async () => {
-  // The Owner marks Ice Americano sold out at Tebet on both channels.
+  // The Owner marks Ice Americano sold out at Tebet, on both channels at once.
   await owner.goto(studio("/menu"));
   await owner.getByRole("link", { name: /^Ice Americano Rp/ }).first().click();
   const tebet = owner.locator("fieldset", { has: owner.locator("legend", { hasText: "Nostro Cafe Tebet" }) });
-  for (const channel of ["Makan di tempat", "Bawa pulang"]) {
-    await tebet.locator(".admin-store-price-row", { hasText: channel }).getByLabel("Tersedia").setChecked(false, { force: true });
-  }
-  await save(owner.locator("form", { has: tebet }), "Simpan per toko");
+  // One "Tersedia" covers every channel of the store (#188).
+  await tebet.getByRole("checkbox", { name: "Tersedia di Nostro Cafe Tebet" }).setChecked(false, { force: true });
+  await save(owner.locator("form", { has: tebet }), "Simpan harga per cabang");
 
   const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
@@ -413,7 +413,7 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   await owner.getByRole("link", { name: /^Hot Americano Rp/ }).first().click();
   const detail = owner.getByRole("region", { name: "Info & harga" });
   await detail.getByLabel("Harga jual (Rp)").fill("27000");
-  await save(detail, "Simpan info & harga");
+  await autoSave(detail.getByLabel("Harga jual (Rp)"));
 
   // The guest is told before anything is sent, and sends with the new total: 27.000 + 2.700.
   // The store asks for a name and phone number (the default, #164).
