@@ -84,6 +84,9 @@ interface CounterState {
   serviceRequests: ServiceRequestView[];
   /** Marks a table request done; it leaves every till's list. */
   resolveServiceRequest(request: ServiceRequestView): Promise<void>;
+  /** Guest orders that arrived since the cashier last opened Pesanan: the tab badge and the Jual banner. */
+  unseenOrders: string[];
+  markOrdersSeen(): void;
   /** Runs an action and turns any failure into a notice; returns undefined when it failed. */
   attempt<T>(action: () => Promise<T>): Promise<T | undefined>;
 }
@@ -122,6 +125,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [storeVersion, setStoreVersion] = useState(0);
   const [reservationVersion, setReservationVersion] = useState(0);
   const [reservations, setReservations] = useState<ReservationList | null>(null);
+  const [unseenOrders, setUnseenOrders] = useState<string[]>([]);
   const knownReservations = useRef<Map<string, ReservationStatus> | null>(null);
   const [serviceVersion, setServiceVersion] = useState(0);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestView[]>([]);
@@ -352,8 +356,13 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       .get<{ id: string; source: string }[]>("orders?scope=open")
       .then((rows) => {
         if (cancelled) return;
-        const { known, incoming } = newIncomingOrders(knownOrders.current, rows);
+        const { known, incoming, incomingIds } = newIncomingOrders(knownOrders.current, rows);
         knownOrders.current = known;
+        // An order settled or cancelled elsewhere stops counting as new.
+        setUnseenOrders((list) => {
+          const next = [...list.filter((id) => known.has(id)), ...incomingIds.filter((id) => !list.includes(id))];
+          return next.length === list.length && next.every((id, i) => id === list[i]) ? list : next;
+        });
         const settings = soundsRef.current;
         if (incoming > 0) {
           notify("info", incoming === 1 ? "Pesanan baru masuk." : `${incoming} pesanan baru masuk.`);
@@ -463,6 +472,8 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   );
 
   const value: CounterState = {
+    unseenOrders: phase === "ready" ? unseenOrders : [],
+    markOrdersSeen: () => setUnseenOrders((list) => (list.length ? [] : list)),
     phase,
     client,
     snapshot,
