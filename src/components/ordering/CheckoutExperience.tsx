@@ -509,6 +509,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
                 <button className="icon-button icon-button--plain" type="button" onClick={removeVoucher} aria-label={copy.loyalty.removeVoucher(voucherCode)}><X size={18} aria-hidden="true" /></button>
               </div>
               {quote?.voucherError ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{locale === "id" ? quote.voucherError.message : copy.orderError.voucher_unavailable}</p> : null}
+              {/* A personal voucher from a number signed in without a code: the sheet sends the code (ADR-064). */}
+              {quote?.voucherError?.code === "verification_required" ? <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.verifyForVoucher}</button> : null}
             </div>
           ) : signedIn ? (
             <div className="voucher-field">
