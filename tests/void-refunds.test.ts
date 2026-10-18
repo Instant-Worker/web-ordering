@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
 import { registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
-import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, splitByWeight } from "@/server/counter/refunds";
+import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, attributeRefunds, splitByWeight } from "@/server/counter/refunds";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { listPendingRefunds } from "@/server/payments/refunds";
@@ -38,6 +38,20 @@ interface Reply {
   status: number;
   body: { data?: Loose; error?: { code: string; message: string; details: Loose } };
 }
+
+describe("attributeRefunds (review of #235)", () => {
+  it("names only what the change released on the lines, cut once over the refunds, newest first", () => {
+    // A bill gives back Rp30.000 while the voided line released Rp22.000: Rp8.000 names no line.
+    expect(attributeRefunds([30_000], [20_000], 22_000)).toEqual([[22_000]]);
+    // Two payments refund one release: the lines are not named twice.
+    expect(attributeRefunds([15_000, 10_000], [10_000, 10_000], 25_000)).toEqual([
+      [12_500, 2_500],
+      [0, 10_000],
+    ]);
+    expect(attributeRefunds([5_000], [], 5_000)).toEqual([[]]);
+    expect(attributeRefunds([5_000], [10_000], 0)).toEqual([[0]]);
+  });
+});
 
 describe("splitByWeight", () => {
   it("cuts a refund over its lines by value, adding up exactly", () => {
@@ -341,6 +355,42 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(rows).toEqual([{ kind: "void", detail: "Void 1× Croissant. Alasan: Tamu batal", store_id: STORE, done_at: null }]);
   });
 
+  it("refunds one order of a paid bill and leaves its paid sibling as it was (review of #235)", async () => {
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("code", "=", "1").executeTakeFirstOrThrow();
+    const sessionId = randomUUID();
+    data(await call("POST", "table-sessions", { body: { id: sessionId, tableId: table.id, guestCount: 2 } }));
+    const a = await newOrder(false, { channel: "dine_in", tableSessionId: sessionId });
+    const b = await newOrder(false, { channel: "dine_in", tableSessionId: sessionId });
+    const bill = await db.selectFrom("table_sessions").select("grand_total").where("id", "=", sessionId).executeTakeFirstOrThrow();
+    expect(Number(bill.grand_total)).toBe(a.order.grandTotal + b.order.grandTotal);
+    data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: Number(bill.grand_total) } }));
+    const before = await shift();
+
+    const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
+    const done = data(
+      await call("POST", `orders/${a.id}/void`, { session: rina, body: { lines: [{ itemId: a.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } }),
+    );
+    const back = a.order.grandTotal - done.order.grandTotal;
+    expect(back).toBeGreaterThanOrEqual(20_000);
+    expect(done.refunds).toEqual([expect.objectContaining({ amount: back, status: "succeeded", cash: true })]);
+
+    const [refund] = await db.selectFrom("refunds").select(["id", "amount", "table_session_id"]).where("order_id", "=", a.id).execute();
+    expect(refund).toMatchObject({ amount: String(back), table_session_id: sessionId });
+    const items = await db.selectFrom("refund_items").select(["qty", "amount"]).where("refund_id", "=", refund.id).execute();
+    expect(items).toEqual([{ qty: 1, amount: String(back) }]);
+
+    // Only the order changed reads "Refund sebagian"; B was paid in full and is untouched.
+    const statuses = await db.selectFrom("orders").select(["id", "payment_status"]).where("table_session_id", "=", sessionId).execute();
+    expect(new Map(statuses.map((o) => [o.id, o.payment_status]))).toEqual(
+      new Map([
+        [a.id, "partially_refunded"],
+        [b.id, "paid"],
+      ]),
+    );
+    const after = await shift();
+    expect(after.expectedCash).toBe(before.expectedCash - back);
+  });
+
   it("closes the day with the open drawer's expected cash less its cash refunds, as the shift shows", async () => {
     const current = await shift();
     expect(current.cashRefunds).toBeGreaterThan(0);
@@ -348,5 +398,47 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     const row = await db.selectFrom("daily_closings").select(["open_shift_cash_expected", "open_shift_count"]).where("id", "=", closing.rows[0].id).executeTakeFirstOrThrow();
     expect(row.open_shift_count).toBe(1);
     expect(Number(row.open_shift_cash_expected)).toBe(current.expectedCash);
+  });
+  it("closes the day with one body whether or not 0048 and 0050 have landed (0058, review of #235)", async () => {
+    const trial = await newOrder(false);
+    const card = await newOrder(false);
+    await pay(card.id, card.order.grandTotal, "edc_debit");
+    const current = await shift();
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const close = async () => {
+        const { id } = (await client.query("SELECT close_business_day($1::uuid, $2::date, $3::uuid, 'console') AS id", [STORE, current.businessDate, member.budi])).rows[0];
+        return (await client.query("SELECT id, order_count, net_sales, open_shift_cash_expected FROM daily_closings WHERE id = $1", [id])).rows[0];
+      };
+      // Before 0048 and 0050: every order is real and no EDC row is written; cash refunds still come off.
+      const plain = await close();
+      expect(Number(plain.open_shift_cash_expected)).toBe(current.expectedCash);
+
+      // 0048 adds orders.is_test: a test order drops out of the close.
+      await client.query("ALTER TABLE orders ADD COLUMN is_test boolean NOT NULL DEFAULT false");
+      await client.query("UPDATE orders SET is_test = true WHERE id = $1", [trial.id]);
+      const tested = await close();
+      expect(tested.order_count).toBe(plain.order_count - 1);
+      expect(Number(tested.net_sales)).toBe(Number(plain.net_sales) - trial.order.grandTotal);
+
+      // 0050 adds the terminals: the card payment is written per terminal.
+      await client.query("CREATE TABLE store_edc_terminals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bank text NOT NULL, name text NOT NULL)");
+      await client.query("ALTER TABLE payments ADD COLUMN edc_terminal_id uuid REFERENCES store_edc_terminals(id)");
+      await client.query(
+        "CREATE TABLE daily_closing_edc_terminals (closing_id uuid NOT NULL, edc_terminal_id uuid, bank text, terminal_name text, payment_count int NOT NULL, amount bigint NOT NULL, refund_amount bigint NOT NULL)",
+      );
+      const { id: terminal } = (await client.query("INSERT INTO store_edc_terminals (bank, name) VALUES ('BCA', 'EDC BCA') RETURNING id")).rows[0];
+      await client.query("UPDATE payments SET edc_terminal_id = $1 WHERE order_id = $2", [terminal, card.id]);
+      const full = await close();
+      const rows = (await client.query("SELECT edc_terminal_id, bank, terminal_name, payment_count, amount FROM daily_closing_edc_terminals WHERE closing_id = $1", [full.id])).rows;
+      expect(rows).toContainEqual({ edc_terminal_id: terminal, bank: "BCA", terminal_name: "EDC BCA", payment_count: 1, amount: String(card.order.grandTotal) });
+      expect(full.order_count).toBe(tested.order_count);
+      expect(Number(full.open_shift_cash_expected)).toBe(current.expectedCash);
+    } finally {
+      await client.query("ROLLBACK");
+      await client.end();
+    }
   });
 });

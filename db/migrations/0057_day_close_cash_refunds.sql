@@ -1,9 +1,9 @@
 -- Counter cash refunds in the day close (#158, ADR-057). A cash refund taken at Counter leaves the
 -- drawer of the open shift that paid it out (`refunds.shift_id`, status `succeeded`), so the cash a
 -- still-open shift should hold goes down by it, as Counter's live shift summary already shows.
--- The body is close_business_day as of 0021 with only that subtraction added. 0048 (#218) and 0050
--- (#208) also replace this function; 0058 combines the three bodies once they are all on main, so a
--- later change to this function starts from 0058, not from this file.
+-- The body is close_business_day as of 0021 with only that subtraction added. 0058, in the same PR,
+-- replaces it again with the one body that also carries 0048's test orders (#218) and 0050's EDC
+-- terminals (#208), so a later change to this function starts from 0058, not from this file.
 CREATE OR REPLACE FUNCTION close_business_day(
   p_store uuid, p_business_date date, p_closed_by uuid, p_closed_via text,
   p_device uuid DEFAULT NULL, p_note text DEFAULT NULL
