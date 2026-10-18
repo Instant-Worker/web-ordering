@@ -6,7 +6,7 @@ import { listFlaggedShifts } from "@/server/anomaly/shifts";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
-import { COUNTED, salesReport } from "@/server/reports/sales";
+import { salesReport } from "@/server/reports/sales";
 import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 
 /*
@@ -45,6 +45,8 @@ export async function merchantClock(db: Kysely<DB>, merchantId: string, sendTime
           .where("s.merchant_id", "=", merchantId)
           .where("s.deleted_at", "is", null)
           .where("s.is_active", "=", true)
+          // The store's own hours, as Studio reads them (stores/availability.ts), not a channel's.
+          .where("h.channel", "is", null)
           .execute(),
   ]);
   return {
@@ -140,10 +142,15 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
   };
 }
 
-/** Top-level items voided on the day's counted orders, and what they were worth with their customizations. */
+/**
+ * Top-level items voided on the day's orders, and what they were worth with their customizations.
+ * Cancelled orders count too: Counter cancels an order when its last item is voided, and those voids
+ * are the ones the owner most needs to see. Only orders that never existed for the till (waiting for
+ * or past an online payment) are left out.
+ */
 async function voidedItems(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<{ items: number; value: number }> {
   const { rows } = await sql<{ items: number; value: string }>`
-    WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${ordersWhere(scope, filter)} AND ${COUNTED}),
+    WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${ordersWhere(scope, filter)} AND o.status NOT IN ('pending_payment', 'expired')),
     roots AS (SELECT oi.id FROM order_items oi WHERE oi.order_id IN (SELECT id FROM counted) AND oi.depth = 0 AND oi.voided_at IS NOT NULL),
     tree AS (
       SELECT r.id AS root_id, r.id FROM roots r
