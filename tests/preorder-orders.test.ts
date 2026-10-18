@@ -400,4 +400,14 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(await getOrder(db, STORE, sooner.id)).toMatchObject({ scheduledAt: new Date("2026-10-07T03:00:00.000Z"), kitchenHeldUntil: new Date("2026-10-07T02:30:00.000Z") });
     await expect(getOrder(db, STORE, foreign.id)).rejects.toThrow();
   });
+
+  it("gives each open order its business day and the store's current one, so Counter can tell yesterday's A001 from today's (#227)", async () => {
+    const order = (await place(null)).order;
+    const device = { id: randomUUID(), storeId: STORE, merchantId: MERCHANT } as Parameters<typeof listOrders>[0]["device"];
+    const nextDay = new Date(NOW.getTime() + 86_400_000);
+    const row = (await listOrders({ db, device, now: nextDay }, { scope: "open" })).find((r) => r.id === order.id);
+    expect(row).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
+    const sameDay = (await listOrders({ db, device, now: NOW }, { scope: "open" })).find((r) => r.id === order.id);
+    expect(sameDay).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-06" });
+  });
 });
