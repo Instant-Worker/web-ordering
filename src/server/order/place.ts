@@ -1377,9 +1377,14 @@ export async function placeGuestOrder(
         ...fresh.quote,
       });
     }
-    // Two taps that raced past the first check: the one that lost returns the order the other saved.
     const code = (error as { code?: string; constraint?: string }).code;
     const constraint = (error as { constraint?: string }).constraint;
+    // Another order took the same personal voucher between the check and the hold: nothing was saved,
+    // and the guest is told the voucher is in use instead of getting a server error (#145).
+    if (code === "23505" && constraint === "crm_voucher_redemptions_voucher_uq") {
+      throw new GuestOrderError("voucher_unavailable", "Voucher ini sedang dipakai di pesanan lain yang menunggu pembayaran.", { reason: "held" });
+    }
+    // Two taps that raced past the first check: the one that lost returns the order the other saved.
     if (code === "23505" && constraint === "orders_store_id_idempotency_key_key") {
       const winner = await existingOrder(db, storeId, input.idempotencyKey);
       if (winner) return { order: await resumeOnlineOrder(db, merchant.id, entry, winner.id, input, options, now), created: false };
