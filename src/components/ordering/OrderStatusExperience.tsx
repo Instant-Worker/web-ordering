@@ -9,7 +9,7 @@ import { formatPickup } from "@/lib/ordering/pickup";
 import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
-import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
+import { CancelledOrder, OrderBill, PlacedOrderStatus } from "./OrderSuccessExperience";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -114,6 +114,7 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
         <p className="success-screen__lead">{copy.paymentWaitingBody}</p>
         <section className="success-card" aria-label={copy.yourItems}>
+          <OrderBill order={order} copy={copy} />
           <div><span>{copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
           {deadline ? <div><span>{copy.orderStatusLabel}</span><strong>{copy.payBefore(deadline)}</strong></div> : null}
           {order.pickup ? <div><span>{copy.pickup.label}</span><strong>{formatPickup(order.pickup.at, order.pickup.timeZone, locale)}</strong></div> : null}

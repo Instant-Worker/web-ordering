@@ -6,6 +6,8 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { track } from "@/lib/telemetry/browser";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import { localizeOrderItems } from "@/lib/ordering/menu-locale";
+import type { OrderingCopy } from "@/lib/ordering/copy";
+import { orderBillRows } from "@/lib/ordering/order-bill";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import { formatPickup } from "@/lib/ordering/pickup";
 import type { PlacedOrder } from "@/types/ordering";
@@ -65,7 +67,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
-        {order.discounts?.map((discount, index) => <div key={`${index}-${discount.name}`}><span>{discount.code ? copy.discountRow(discount.name) : discount.name}</span><strong>−{formatIdr(discount.amount)}</strong></div>)}
+        <OrderBill order={order} copy={copy} />
         <div><span>{copy.paymentStatus[order.paymentStatus] ?? copy.total}</span><strong>{formatIdr(order.grandTotal)}</strong></div>
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
@@ -117,6 +119,20 @@ export function OrderSuccessExperience() {
         {copy.newOrder} <ChevronRight size={19} aria-hidden="true" />
       </button>
     </main>
+  );
+}
+
+/** The rows between the items and the total, so the guest sees where the total comes from (#288). */
+export function OrderBill({ order, copy }: { order: Pick<PlacedOrder, "subtotal" | "discounts" | "charges" | "roundingAmount">; copy: OrderingCopy }) {
+  return (
+    <dl className="success-card__bill">
+      {orderBillRows(order, copy).map((row, index) => (
+        <div key={`${index}-${row.label}`} data-kind={row.kind}>
+          <dt>{row.label}</dt>
+          <dd>{row.amount}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
