@@ -1,5 +1,5 @@
 import { ProviderError, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
-import { fetchTransport, parseJson, providerLog, retryableStatus, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
+import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
 /*
  * Email through Resend's HTTPS API (`POST /emails`).
@@ -68,13 +68,13 @@ export class ResendEmailSender implements MessageSender {
       response = await this.transport(request);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "network error";
-      throw new ProviderError(`Email provider could not be reached: ${reason}`, true, providerLog("resend", request, null, secrets, reason));
+      throw new ProviderError(scrubSecrets(`Email provider could not be reached: ${reason}`, secrets), true, providerLog("resend", request, null, secrets, reason));
     }
     const log = providerLog("resend", request, response, secrets);
     const json = parseJson(response.body);
     if (response.status < 200 || response.status >= 300) {
       const detail = typeof json?.message === "string" ? json.message : `HTTP ${response.status}`;
-      throw new ProviderError(`Email provider refused the message: ${detail}`, retryableStatus(response.status), log, response.status);
+      throw new ProviderError(scrubSecrets(`Email provider refused the message: ${detail}`, secrets), retryableStatus(response.status), log, response.status);
     }
     const id = json?.id;
     if (typeof id !== "string" || !id) throw new ProviderError("Email provider answered without an id.", false, log, response.status);

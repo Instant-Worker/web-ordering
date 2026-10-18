@@ -21,6 +21,7 @@ import {
 } from "@/server/settings/fields";
 import { CounterCashError, ensureCounterCash } from "@/server/payments/counter-cash";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
+import { starterChannels, starterTiming } from "./starter-channels";
 import {
   PREORDER_KITCHEN_MAX,
   PREORDER_LEAD_MAX,
@@ -45,6 +46,7 @@ export interface StoreSummary {
   timezone: string;
   isActive: boolean;
   isPaused: boolean;
+  /** Only the channels switched on (`store_channels.is_enabled`), so an empty list means no way to order. */
   channels: string[];
   tableCount: number;
   /** The store's own cover photo on the guest menu (ADR-023). */
@@ -138,7 +140,7 @@ export function parseStoreInput(raw: {
   return { code, name, address: address || null, phone: phone || null, timezone, isActive: raw.isActive };
 }
 
-export function friendlyStoreError(error: unknown): never {
+function friendlyStoreError(error: unknown): never {
   const pg = error as { code?: string; constraint?: string };
   if (pg.code === "23505" && pg.constraint === "stores_merchant_id_code_key") {
     throw new StoreConfigError("Kode toko sudah dipakai toko lain.");
@@ -146,7 +148,7 @@ export function friendlyStoreError(error: unknown): never {
   throw error;
 }
 
-/** Adds a store with takeaway and table-QR dine in, both paid per order. Only staff for every store may add one. */
+/** Adds a store with takeaway and table-QR dine in (starterChannels: paid at the counter until the gateway is on). Only staff for every store may add one. */
 export async function createStore(db: Kysely<DB>, actor: Actor, input: StoreInput): Promise<string> {
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
     throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa menambah toko.");
@@ -179,10 +181,8 @@ export async function insertStore(trx: Transaction<DB>, actor: Actor, input: Sto
     .executeTakeFirstOrThrow();
   await trx
     .insertInto("store_channels")
-    .values([
-      { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-      { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
-    ])
+    // Paid at the counter until the merchant's gateway is on (ADR-034, starter-channels.ts).
+    .values(starterChannels(store.id, await starterTiming(trx, actor.merchantId)))
     .execute();
   await audit(trx, actor, "stores", store.id, undefined, input);
   return store.id;
@@ -604,6 +604,8 @@ async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, conf
       }
     }
     const before = (await getStoreChannels(trx, storeId)).find((c) => c.channel === config.channel);
+    // "Bayar tiap pesan" can be chosen before a gateway is on: guests pay at the counter until it is
+    // (effectiveTiming, ADR-034; PM 18 Okt 2026). The channel form says so under the choice.
     const values = {
       is_enabled: config.isEnabled,
       payment_timing: config.paymentTiming,
@@ -628,11 +630,12 @@ async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, conf
       .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
-    // Guests paying at the till pay cash there: Tunai is switched on with the channel.
-    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) {
-      const already = Boolean(before?.isEnabled && (before.paymentTiming === "pay_at_counter" || before.paymentTiming === "open_bill"));
-      await ensureCounterCash(trx, actor, storeId, mayConfigurePayments, !already);
-    }
+    // Guests paying at the till pay cash there: Tunai is switched on when the save turns paying at the
+    // till on. An edit to a channel that already pays there (its minimum order, say) leaves the methods
+    // alone, for the owner as for anyone else, so a Tunai switched off on Pembayaran stays off.
+    const paysAtTill = (c: { isEnabled: boolean; paymentTiming: string } | null | undefined) =>
+      Boolean(c?.isEnabled && (c.paymentTiming === "pay_at_counter" || c.paymentTiming === "open_bill"));
+    if (paysAtTill(config) && !paysAtTill(before)) await ensureCounterCash(trx, actor, storeId, mayConfigurePayments);
   });
 }
 

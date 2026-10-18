@@ -257,10 +257,12 @@ function OptionRow({
             </ActionForm>
             <ActionForm
               action={removeOptionAction.bind(null, slug)}
-              confirm={`Keluarkan ${label} dari grup ini? Dish ${label} sendiri tidak terhapus.`}
+              confirm={`Keluarkan ${label} dari grup ini? Item menu ${label} sendiri tidak terhapus.`}
             >
               <input type="hidden" name="optionId" value={option.id} />
-              <SubmitButton variant="danger">Keluarkan dari grup</SubmitButton>
+              <SubmitButton variant="danger" aria-label={`Keluarkan ${label} dari grup`}>
+                Keluarkan dari grup
+              </SubmitButton>
             </ActionForm>
           </div>
         </details>
@@ -1212,7 +1214,7 @@ export default async function DishPage({
 
       {permissions.canWrite && (
         <section aria-labelledby="danger-title" className="admin-panel">
-          <h2 id="danger-title">Hapus dish</h2>
+          <h2 id="danger-title">Hapus item menu</h2>
           <ActionForm
             action={deleteDishAction.bind(null, slug, dish.id)}
             confirm={`Hapus ${dish.name} dari menu?`}

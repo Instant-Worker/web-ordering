@@ -193,6 +193,8 @@ export interface ShiftReportDocument extends StoreHeader {
     salesTotal: number;
     discountTotal: number;
     payments: { name: string; count: number; amount: number }[];
+    /** Card payments per EDC machine (ADR-055). Missing on older jobs. */
+    edcTerminals?: { bank: string | null; name: string | null; count: number; amount: number }[];
   };
 }
 

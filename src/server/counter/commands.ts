@@ -25,7 +25,7 @@ import {
   type Parser,
 } from "./input";
 import { updateKitchenStatus } from "./kitchen";
-import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
+import { applyDiscount, cancelOrder, createOrder, deleteTestOrderAtCounter, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
 import { loadPrintSettings } from "@/server/printing/settings";
 import { trackCounterCommand, trackCounterCommandFailed } from "@/server/telemetry/counter";
@@ -231,6 +231,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       run: cancelOrder,
     },
   ),
+  "order.delete_test": define(object({ orderId: uuid }), {
+    onlineOnly: true,
+    table: "orders",
+    recordId: (i) => i.orderId,
+    run: deleteTestOrderAtCounter,
+  }),
   "payment.create": define(object({
       id: uuid,
       orderId: optional(uuid),
@@ -239,6 +245,9 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       amount: positiveRupiah,
       tendered: optional(positiveRupiah),
       referenceNo: optional(string({ max: 64 })),
+      edcTerminalId: optional(uuid),
+      cardLast4: optional(string({ max: 4 })),
+      confirmDuplicateReference: optional(boolean),
       printReceipt: optional(boolean),
       shiftId: optional(uuid),
     }), {

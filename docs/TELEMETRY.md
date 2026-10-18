@@ -98,7 +98,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
+| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay`, `test` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). `test: true` is a test order from Studio's "Coba" (ADR-058). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
 | `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
 | `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
@@ -131,7 +131,9 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.action_rejected` | `merchant_id`, `role`, `action`, `reason` (`input`, `rule`, `storage`) | Invalid input, a business rule, or photo storage failed. The message shown to staff is not sent. |
 | `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`, `draft_message`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
-| `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | An AI-read menu was saved. |
+| `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | A menu read by AI or from a CSV file was saved. |
+| `studio.onboarding_profile_saved` | `merchant_id`, `business_type`, `store_band`, `guest_channels` | "Ceritakan usaha" was answered during onboarding. The store name is not sent. |
+| `studio.test_order_started` | `merchant_id` | "Coba pesan sebagai tamu" opened the guest page with a test pass (ADR-058). |
 | `studio.platform_action` | `action` (a `platform_audit_log` action, such as `merchant_created`) | A platform admin changed something in the platform console. |
 | `studio.platform_action_rejected` | `action` | The platform console refused a change for bad input or a platform rule. |
 | `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
@@ -160,7 +162,7 @@ Studio form actions, each sent as `studio.<action>`:
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
@@ -212,6 +214,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.discount` | `counter.discount_applied` |
 | `order.remove_discount` | `counter.discount_removed` |
 | `order.cancel` | `counter.order_cancelled` |
+| `order.delete_test` | `counter.test_order_deleted` |
 | `payment.create` | `counter.payment_taken` |
 | `table_session.open` | `counter.table_opened` |
 | `table_session.move` | `counter.table_moved` |

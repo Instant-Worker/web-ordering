@@ -5,16 +5,17 @@ import { loadStorePricing } from "@/server/pricing/store-pricing";
 import type { CounterActor, CounterDevice } from "./auth";
 import { dishPrice, isDishAvailable, isSoldOut, loadCatalog, optionPrice } from "./catalog";
 import { COUNTER_CHANNELS } from "./orders";
+import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
 import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
-import { loadStoreRuntime } from "./context";
 
 /*
  * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding
- * (so it can price an order the way the server would), payment methods, printers and routes, tables.
+ * (so it can price an order the way the server would), payment methods and EDC machines, printers and
+ * routes, tables.
  * `cursor` is a hash of the slow-changing part; a device that already has it gets only the live part
  * (tables and its shift) back.
  */
@@ -31,12 +32,12 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
 
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
   const brand = await getStoreBrand(db, device.merchantId, device.storeId);
-  const runtime = await loadStoreRuntime(db, device.storeId);
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
   );
-  const [paymentMethods, printers, tables, shift] = await Promise.all([
+  const [paymentMethods, edcTerminals, printers, tables, shift] = await Promise.all([
     listCounterPaymentMethods(ctx),
+    listEdcTerminals(db, device.merchantId, device.storeId, { activeOnly: true }),
     listPrinters(ctx),
     listTables(ctx),
     currentShift(ctx),
@@ -46,7 +47,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
   const menu = {
     // "Jumlah maksimal per dish" from Studio, the store's own or the merchant's: the till caps its add
     // buttons at it, and POST orders refuses an online order over it (#272).
-    maxQtyPerItem: runtime.maxQtyPerItem,
+    maxQtyPerItem: config.maxQtyPerItem,
     categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),
     dishes: [...catalog.dishes.values()]
       .filter((dish) => dish.isActive)
@@ -102,6 +103,8 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     menu,
     pricing,
     paymentMethods,
+    // The machines the cashier picks from for a card payment (ADR-055).
+    edcTerminals: edcTerminals.map((t) => ({ id: t.id, bank: t.bank, name: t.name })),
     printers,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };

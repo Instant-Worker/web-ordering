@@ -86,8 +86,16 @@ export async function dayReport(db: Kysely<DB>, storeId: string, closingId: stri
     .where("c.id", "=", closingId)
     .where("c.store_id", "=", storeId)
     .executeTakeFirstOrThrow();
-  const [payments, channels, cashiers, dishes] = await Promise.all([
+  const [payments, terminals, channels, cashiers, dishes] = await Promise.all([
     db.selectFrom("daily_closing_payments").selectAll().where("closing_id", "=", closingId).orderBy("payment_method_code").execute(),
+    db
+      .selectFrom("daily_closing_edc_terminals")
+      .selectAll()
+      .where("closing_id", "=", closingId)
+      .orderBy(sql`edc_terminal_id IS NULL`)
+      .orderBy("bank")
+      .orderBy("terminal_name")
+      .execute(),
     db.selectFrom("daily_closing_channels").selectAll().where("closing_id", "=", closingId).orderBy("channel").orderBy("source").execute(),
     db.selectFrom("daily_closing_cashiers").selectAll().where("closing_id", "=", closingId).orderBy("cashier_name").execute(),
     db.selectFrom("daily_closing_dishes").selectAll().where("closing_id", "=", closingId).orderBy("qty", "desc").orderBy("dish_name").execute(),
@@ -129,6 +137,15 @@ export async function dayReport(db: Kysely<DB>, storeId: string, closingId: stri
       amount: n(p.amount),
       feeAmount: n(p.fee_amount),
       refundAmount: n(p.refund_amount),
+    })),
+    /** Card payments per EDC machine as frozen in the closing (ADR-055); `terminalId` null is "tanpa terminal". */
+    edcTerminals: terminals.map((t) => ({
+      terminalId: t.edc_terminal_id,
+      bank: t.bank,
+      name: t.terminal_name,
+      count: t.payment_count,
+      amount: n(t.amount),
+      refundAmount: n(t.refund_amount),
     })),
     channels: channels.map((c) => ({ channel: c.channel, source: c.source, orderCount: c.order_count, netSales: n(c.net_sales) })),
     cashiers: cashiers.map((c) => ({

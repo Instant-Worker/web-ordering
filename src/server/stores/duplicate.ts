@@ -1096,20 +1096,6 @@ export async function copyStoreConfig(
   });
 }
 
-/**
- * The `ikut` and `lewat` values on a new store's address after "Cabang baru" (review of #202): the groups
- * copied from the source and the ones skipped for want of a permission. Unknown names are dropped; null
- * when the page was not opened by the create.
- */
-export function parseNewStoreCopy(ikut: unknown, lewat: unknown): { copied: CopyGroup[]; skipped: CopyGroup[] } | null {
-  if (typeof ikut !== "string") return null;
-  const known = (value: unknown) => {
-    const names = typeof value === "string" ? value.split(",") : [];
-    return COPY_GROUPS.filter((group) => names.includes(group));
-  };
-  return { copied: known(ikut), skipped: known(lewat) };
-}
-
 /** The groups this staff member may copy, and the ones they may not, in `COPY_GROUPS` order. */
 export function splitCopyGroups(can: Can): { copied: CopyGroup[]; skipped: CopyGroup[] } {
   return {

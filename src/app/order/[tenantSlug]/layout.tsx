@@ -4,6 +4,7 @@ import { LoyaltySheet } from "@/components/ordering/LoyaltySheet";
 import { OrderProvider } from "@/components/ordering/OrderProvider";
 import { OrderToast } from "@/components/ordering/OrderToast";
 import { RouteTransition } from "@/components/ordering/RouteTransition";
+import { TestModeBanner } from "@/components/ordering/TestModeBanner";
 import { getOrderPage } from "@/server/order/page-data";
 
 type LayoutParams = { params: Promise<{ tenantSlug: string }> };
@@ -53,6 +54,7 @@ export default async function TenantOrderLayout({
     <OrderProvider tenant={tenant} menu={menu} menus={menus} entry={entry} ordering={ordering}>
       <div className="tenant-canvas" style={themeStyle}>
         <main className="app-shell">
+          <TestModeBanner />
           <RouteTransition />
           {children}
           <OrderToast />

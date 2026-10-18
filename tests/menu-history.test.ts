@@ -250,7 +250,7 @@ describe.skipIf(!testDatabaseUrl)("undo in the item editor against PostgreSQL", 
     const topping = await addGroupWithOptions(db, actor, nasi, { name: "Topping H4", minSelect: 0, maxSelect: 2, options: [{ name: "Telur H4", priceDelta: 0 }] });
     const keju = await addOption(db, actor, topping, { newModifier: { name: "Keju H4", basePrice: 0 } }, { priceDelta: 3000, isDefault: false, maxQty: 1 });
     await removeOption(db, actor, keju);
-    expect((await dishHistory(db, actor.merchantId, nasi)).map((entry) => entry.summary).slice(0, 2)).toEqual(["Pilihan dikeluarkan", "Pilihan ditambah"]);
+    expect((await dishHistory(db, actor.merchantId, nasi)).map((entry) => entry.summary).slice(0, 2)).toEqual(["Keju H4 dikeluarkan dari grup", "Pilihan ditambah"]);
 
     const mie = await createDish(db, actor, item("Mie H4", 22000), []);
     await copyGroupsToDish(db, actor, mie, [topping], { canChangePrice: true });

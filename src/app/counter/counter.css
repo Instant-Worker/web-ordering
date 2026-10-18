@@ -2184,6 +2184,153 @@ select.c-input {
   font-weight: 700;
 }
 
+/* EDC machine chooser in the payment sheet (ADR-055): bank on top, machine name under it. */
+.counter .c-terminal {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+
+.counter .c-terminal .c-option-name {
+  flex: none;
+}
+
+.counter .c-edc-codes {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .counter .c-edc-codes {
+    grid-template-columns: 1fr;
+  }
+}
+
+.counter .c-code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.counter .c-link {
+  color: var(--c-brand);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Shift sales per way of paying (board f1-tutup-shift, ADR-055). */
+.c-method-wrap {
+  margin-top: 12px;
+}
+
+.c-method-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-method-table caption {
+  text-align: left;
+  font-weight: 700;
+  padding-bottom: 8px;
+}
+
+.c-method-table th,
+.c-method-table td {
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--c-line);
+  text-align: right;
+  vertical-align: top;
+}
+
+.c-method-table th[scope="row"],
+.c-method-table thead th:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.c-method-table thead th {
+  font-size: 0.85rem;
+  color: var(--c-ink-2);
+  font-weight: 600;
+}
+
+.c-method-table th[scope="row"] .c-muted {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.c-method-sub th[scope="row"] {
+  padding-left: 20px;
+  font-weight: 400;
+}
+
+.c-method-sub td,
+.c-method-sub th {
+  color: var(--c-ink-2);
+}
+
+.c-method-table tfoot th,
+.c-method-table tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.c-method-table .c-ok {
+  color: var(--c-ok);
+  font-weight: 700;
+}
+
+.c-method-table .c-bad {
+  color: var(--c-bad);
+  font-weight: 700;
+}
+
+.c-method-note {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+}
+
+.c-method-table td {
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .c-method-table th,
+  .c-method-table td {
+    padding: 10px 3px;
+    font-size: 0.9rem;
+  }
+
+  .c-method-table thead th {
+    font-size: 0.75rem;
+  }
+
+  .c-method-sub th[scope="row"] {
+    padding-left: 12px;
+  }
+}
+
+/* A test order from Studio's "Coba" (ADR-058): never paid, so it must not look like one to collect. */
+.c-test-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--c-warn);
+  background: var(--c-warn-bg);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: 2px;
+}
+
 /* ------------------------------------------------------------------ Order board (#157, design or-1, or-2, vd-1) */
 
 .c-order-banner {
