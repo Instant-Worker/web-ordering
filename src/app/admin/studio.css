@@ -6427,3 +6427,20 @@ fieldset.studio-dish-tags {
   margin: 0;
   font-size: 0.85rem;
 }
+
+/* A choice group shared with other items (ADR-056). */
+.studio-shared-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-inline-start: 3px solid var(--studio-primary);
+  background: var(--studio-primary-soft);
+  border-radius: var(--studio-radius-sm);
+}
+.studio-shared-group p {
+  margin: 0;
+  flex: 1 1 16rem;
+}
