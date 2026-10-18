@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { foodCostBadgeText } from "@/lib/costing/badge";
 import { formatIdr } from "@/lib/ordering/cart";
+import { dishFoodCosts, dishSellingPrices, type DishFoodCost } from "@/server/costing/report";
+import { costStore } from "@/server/costing/ingredients";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -16,14 +19,35 @@ import {
 
 export const metadata = { title: "Menu · Servana Studio" };
 
+/** Food cost per dish and what each dish sells for, both at the one branch the badges are priced at. */
+interface MenuCosts {
+  foodCosts: Map<string, DishFoodCost>;
+  prices: Map<string, number>;
+}
+
+/**
+ * The dish's food cost by its recipe (ADR-051): a share of the branch's price for a dish, rupiah for
+ * a customization dish. Hidden without costs (no permission, or the merchant keeps no recipes yet);
+ * a dish without a recipe is marked, never shown as 0%.
+ */
+function FoodCostBadge({ dish, costs }: { dish: DishSummary; costs: MenuCosts | null }) {
+  if (!costs) return null;
+  const cost = costs.foodCosts.get(dish.id);
+  if (!cost) return <span className="admin-badge studio-badge-todo">Belum ada resep</span>;
+  return <span className="admin-badge studio-badge-cost">{foodCostBadgeText(dish, cost.foodCost, costs.prices.get(dish.id))}</span>;
+}
+
 function DishRow({
   slug,
   dish,
+  costs,
   uncategorized = false,
   remindEnglish,
 }: {
   slug: string;
   dish: DishSummary;
+  /** Food costs and prices at the badge's branch; null when the viewer may not see them. */
+  costs: MenuCosts | null;
   uncategorized?: boolean;
   /** Only for a merchant that writes English names at all. */
   remindEnglish: boolean;
@@ -34,7 +58,7 @@ function DishRow({
         href={`/admin/m/${slug}/menu/${dish.id}`}
         className="admin-row-link"
       >
-        <span>
+        <span className="studio-dish-row-title">
           <strong>{dish.name}</strong>
           {!dish.isActive && <span className="admin-badge">Nonaktif</span>}
           {uncategorized && (
@@ -45,6 +69,7 @@ function DishRow({
               Belum ada nama English
             </span>
           )}
+          <FoodCostBadge dish={dish} costs={costs} />
         </span>
         <span className="admin-muted">
           {[
@@ -79,7 +104,24 @@ export default async function MenuPage({
     );
   }
   const canWrite = hasPermission(access, "menu.write");
-  const menu = await getMenuOverview(getDb(), access.merchantId);
+  const db = getDb();
+  const canCost = hasPermission(access, "stock.manage") || hasPermission(access, "report.read");
+  const [menu, menuCosts] = await Promise.all([
+    getMenuOverview(db, access.merchantId),
+    canCost
+      ? costStore(db, access.merchantId, access.membershipId).then(async (storeId) => {
+          // The cost and the price it is a share of come from the same branch.
+          const [foodCosts, prices] = await Promise.all([
+            dishFoodCosts(db, access.merchantId, { storeId }),
+            dishSellingPrices(db, access.merchantId, storeId),
+          ]);
+          return { foodCosts, prices };
+        })
+      : null,
+  ]);
+  // Marks dishes without a recipe only once the merchant keeps recipes, so a menu that does not use
+  // them is not covered in badges.
+  const costs = menuCosts && menuCosts.foodCosts.size > 0 ? menuCosts : null;
   // A dish can sit in several categories; count it once.
   const menuDishes = [
     ...new Map(
@@ -148,7 +190,7 @@ export default async function MenuPage({
           </p>
           <ul className="admin-list">
             {menu.uncategorized.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} uncategorized remindEnglish={remindEnglish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} uncategorized remindEnglish={remindEnglish} />
             ))}
           </ul>
         </section>
@@ -216,7 +258,7 @@ export default async function MenuPage({
             ) : (
               <ul className="admin-list">
                 {category.dishes.map((dish) => (
-                  <DishRow key={dish.id} slug={slug} dish={dish} remindEnglish={remindEnglish} />
+                  <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} remindEnglish={remindEnglish} />
                 ))}
               </ul>
             )}
@@ -333,7 +375,7 @@ export default async function MenuPage({
         ) : (
           <ul className="admin-list">
             {menu.modifiers.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} remindEnglish={remindEnglish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} remindEnglish={remindEnglish} />
             ))}
           </ul>
         )}

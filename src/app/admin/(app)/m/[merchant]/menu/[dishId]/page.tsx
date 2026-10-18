@@ -43,6 +43,7 @@ import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
+import { RecipeSection } from "./RecipeSection";
 import {
   addOptionAction,
   addSuggestedGroupAction,
@@ -840,8 +841,9 @@ export default async function DishPage({
           <a href="#photos-title">2. Foto</a>
           <a href="#groups-title">3. Pilihan tamu</a>
           <a href="#store-prices-title">4. Harga per toko</a>
-          <a href="#stock-title">5. Stok</a>
-          <a href="#counter-title">6. Servana Counter</a>
+          <a href="#recipe-title">5. Resep</a>
+          <a href="#stock-title">6. Stok</a>
+          <a href="#counter-title">7. Servana Counter</a>
         </nav>
       )}
 
@@ -1111,6 +1113,8 @@ export default async function DishPage({
         canPrice={permissions.canPrice}
         canAvailability={hasPermission(access, "menu.availability")}
       />
+
+      <RecipeSection db={db} access={access} slug={slug} dish={dish} />
 
       {dish.kind === "item" && (
         <section aria-labelledby="stock-title" className="admin-panel">
