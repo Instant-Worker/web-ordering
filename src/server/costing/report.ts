@@ -1,5 +1,6 @@
 import "server-only";
 import { sql, type Kysely, type RawBuilder } from "kysely";
+import type { SellingPrice } from "@/lib/costing/badge";
 import { costOf } from "@/lib/costing/quantity";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
@@ -104,7 +105,7 @@ export async function dishSellingPrices(
   merchantId: string,
   storeId: string | null,
   dishIds?: readonly string[],
-): Promise<Map<string, number>> {
+): Promise<Map<string, SellingPrice>> {
   if (dishIds && dishIds.length === 0) return new Map();
   let channels: string[] = [];
   if (storeId) {
@@ -140,13 +141,17 @@ export async function dishSellingPrices(
       : [],
   ]);
   const overrideOf = new Map(overrides.map((row) => [`${row.dish_id}:${row.channel}`, row]));
-  const prices = new Map<string, number>();
+  const prices = new Map<string, SellingPrice>();
   for (const dish of dishes) {
     // No saved row means the base price and available, as getDishStorePrices reads it.
     const at = (channel: string) => overrideOf.get(`${dish.id}:${channel}`);
-    const channel = channels.find((code) => at(code)?.is_available !== false) ?? channels[0];
-    const price = channel === undefined ? null : (at(channel)?.price ?? null);
-    prices.set(dish.id, Number(price ?? dish.base_price));
+    const onSale = channels.find((code) => at(code)?.is_available !== false);
+    // On sale nowhere: still the first enabled channel's price, but no channel is named, so the
+    // sentence does not claim the dish sells there (#275).
+    const priced = onSale ?? channels[0];
+    const price = priced === undefined ? null : (at(priced)?.price ?? null);
+    // The channel is kept so the screen can say which price the share is of (#256).
+    prices.set(dish.id, { price: Number(price ?? dish.base_price), channel: onSale ?? null });
   }
   return prices;
 }

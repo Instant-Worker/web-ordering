@@ -83,6 +83,18 @@ describe("recipe editor costs", () => {
     expect(html).not.toContain("Modal per porsi");
   });
 
+  it("names the base price when the branch has no price of its own", () => {
+    const html = render();
+    expect(html).toMatch(/27,6% dari harga Rp\s?30\.000/);
+  });
+
+  it("reads a price date and its source without a stray space before the comma (#256)", () => {
+    const html = render();
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain(", harga merchant");
+    expect(text).not.toMatch(/\s,\s?harga merchant/);
+  });
+
   it("sends no cost or purchase price to a role that may not see them", () => {
     const html = render({ priceSets: [], canEdit: false });
     expect(html).not.toContain("Modal per porsi");
@@ -92,14 +104,17 @@ describe("recipe editor costs", () => {
 
   it("divides by the chosen branch's own price, as the menu list's badge does (review of #186)", () => {
     // The branch sells the item at Rp38.000, not the base Rp30.000: Rp8.280 of Rp38.000 is 21,8%.
-    const html = render({ priceSets: [{ ...priceSet, sellingPrice: 38_000 }] });
+    const html = render({ priceSets: [{ ...priceSet, sellingPrice: { price: 38_000, channel: "takeaway" } }] });
     expect(html).toContain("21,8%");
+    // It names the price it is a share of (#256), so the owner does not divide by the base price.
+    expect(html).toContain("21,8% dari harga bawa pulang Rp");
+    expect(html).toMatch(/dari harga bawa pulang Rp\s?38\.000/);
     expect(html).not.toContain("27,6%");
     expect(html).toContain("29.720");
   });
 
   it("calls a cost above the price a loss per portion, not what is left", () => {
-    const html = render({ priceSets: [{ ...priceSet, sellingPrice: 8_000 }] });
+    const html = render({ priceSets: [{ ...priceSet, sellingPrice: { price: 8_000, channel: "dine_in" } }] });
     expect(html).toContain("Rugi per porsi");
     expect(html).not.toContain("Sisa untuk biaya lain dan laba");
     // 8.280 − 8.000, shown without a minus sign next to the word that says it is a loss.

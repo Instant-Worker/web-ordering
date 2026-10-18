@@ -6,16 +6,21 @@ export function StockTabs({
   current,
   store,
   storeMissing = false,
+  tabs = true,
 }: {
   slug: string;
   current: "dishes" | "ingredients";
   store?: { id: string; name: string };
   /** The link asked for a store this account cannot see, so the page shows another one. */
   storeMissing?: boolean;
+  /** False for a login that only marks items sold out: the tabs lead to pages it cannot open. */
+  tabs?: boolean;
 }) {
   const query = store ? `?store=${store.id}` : "";
   return (
     <>
+      {tabs && (
+        <>
       <nav aria-label="Jenis stok" className="studio-segments studio-stock-stores studio-stock-tabs">
         <Link href={`/admin/m/${slug}/stock${query}`} aria-current={current === "dishes" ? "page" : undefined}>
           <span>Barang jadi</span>
@@ -27,6 +32,8 @@ export function StockTabs({
       <p className="admin-muted studio-stock-kinds">
         Dua jenis stok yang terpisah: barang jadi dihitung per buah, bahan dihitung per satuan dan berkurang lewat resep.
       </p>
+        </>
+      )}
       {storeMissing && store && (
         <p className="studio-store-notice" role="status">
           Cabang di tautan tidak ditemukan atau tidak aktif. Yang tampil sekarang {store.name}.

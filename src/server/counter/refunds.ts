@@ -17,7 +17,8 @@ import { shiftSummary } from "./shifts";
  *   (ADR-034). Servana never calls a refund API.
  *
  * The database refuses a refund over what a payment still keeps (check_refund_total). `refund_items`
- * name the voided lines, with the refund split over them by value. The caller holds the order's lock
+ * name the voided lines, with the refund split over them by value, up to what the change released
+ * (`attributeRefunds`). The caller holds the order's lock
  * and runs inside the command's transaction, so a replay or a concurrent void cannot refund twice.
  */
 
@@ -89,6 +90,27 @@ export function splitByWeight(total: number, weights: readonly number[]): number
   });
 }
 
+/**
+ * Which voided lines each refund gives back (review of #235). A refund on a bill can be larger than what
+ * this change released (the bill already held more than it owed), so only `released`, the drop in this
+ * order's total, is named on the lines, split by their value (their share of tax and charges included).
+ * It is cut once over all the refunds, newest payment first; what is left of a refund names no line.
+ * Returns, per refund, one amount per line.
+ */
+export function attributeRefunds(refunds: readonly number[], values: readonly number[], released: number): number[][] {
+  const named = Math.max(0, Math.min(released, refunds.reduce((a, b) => a + b, 0)));
+  const left = values.length ? splitByWeight(named, values) : [];
+  return refunds.map((amount) => {
+    let todo = amount;
+    return left.map((line, i) => {
+      const part = Math.min(line, todo);
+      left[i] -= part;
+      todo -= part;
+      return part;
+    });
+  });
+}
+
 export interface RefundView {
   id: string;
   paymentId: string;
@@ -100,11 +122,11 @@ export interface RefundView {
 /**
  * Refunds what the order (or its bill) now holds above what it owes, after a void or cancel. Returns
  * the refunds written, none when nothing was overpaid. `voidedItemIds` are the voided top-level rows
- * of this change, for `refund_items`.
+ * of this change, for `refund_items`; `order` is the row as it was before the change (its `grand_total`).
  */
 export async function refundOverpayment(
   ctx: CounterContext,
-  order: { id: string; table_session_id: string | null },
+  order: { id: string; table_session_id: string | null; grand_total: string | number },
   input: { reason: string; approvalId: string | null; voidedItemIds: readonly string[] },
 ): Promise<RefundView[]> {
   const target = paymentTarget(order);
@@ -156,7 +178,15 @@ export async function refundOverpayment(
     }));
 
   const out: RefundView[] = [];
-  for (const { payment, amount } of plan) {
+  // What this change released: the order's total before it, less what the order owes now.
+  const now = await ctx.db.selectFrom("orders").select(["status", "grand_total"]).where("id", "=", order.id).executeTakeFirstOrThrow();
+  const owesNow = now.status === "cancelled" ? 0 : Number(now.grand_total);
+  const named = attributeRefunds(
+    plan.map((p) => p.amount),
+    lines.map((line) => Number(line.value)),
+    Number(order.grand_total) - owesNow,
+  );
+  for (const [n, { payment, amount }] of plan.entries()) {
     const id = randomUUID();
     const status = payment.cash ? "succeeded" : "pending";
     await ctx.db
@@ -176,20 +206,31 @@ export async function refundOverpayment(
         completed_at: payment.cash ? ctx.at : null,
       })
       .execute();
-    const parts = splitByWeight(amount, lines.map((line) => Number(line.value)));
-    const items = lines.map((line, i) => ({ refund_id: id, order_item_id: line.id, qty: line.qty, amount: parts[i] })).filter((item) => item.amount > 0);
+    const items = lines.map((line, i) => ({ refund_id: id, order_item_id: line.id, qty: line.qty, amount: named[n][i] })).filter((item) => item.amount > 0);
     if (items.length) await ctx.db.insertInto("refund_items").values(items).execute();
     out.push({ id, paymentId: payment.id, amount, status, cash: payment.cash });
   }
 
-  // Everything paid went back: refunded; part of it: partially refunded (still pushable to the POS).
-  const keeps = kept - excess;
-  await ctx.db
-    .updateTable("orders")
-    .set({ payment_status: keeps > 0 ? "partially_refunded" : "refunded" })
-    .where(target.kind === "order" ? "id" : "table_session_id", "=", target.id)
-    .where("merchant_id", "=", ctx.device.merchantId)
-    .execute();
+  // Everything paid went back: refunded; part of it: partially refunded (still pushable to the POS). On
+  // a bill only the order changed is marked, by what it owes itself: its siblings were paid in full and
+  // untouched (review of #235), and the bill's own state is the session's.
+  if (target.kind === "order") {
+    const keeps = kept - excess;
+    await ctx.db
+      .updateTable("orders")
+      .set({ payment_status: keeps > 0 ? "partially_refunded" : "refunded" })
+      .where("id", "=", order.id)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .execute();
+  } else {
+    await ctx.db
+      .updateTable("orders")
+      .set({ payment_status: owesNow === 0 ? "refunded" : "partially_refunded" })
+      .where("id", "=", order.id)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .where("payment_status", "in", ["paid", "partially_refunded"])
+      .execute();
+  }
   return out;
 }
 

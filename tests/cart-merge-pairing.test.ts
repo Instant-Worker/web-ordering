@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nostroFixtureMenu } from "@/lib/catalog/fixture";
-import { capQuantity, exceedsMaxQty, findPlainLine, getMenuItemQuantity, mergeCartLine } from "@/lib/ordering/cart";
+import { dishesOverLimit, dishQuantity, dishRoom, exceedsMaxQty, findPlainLine, getMenuItemQuantity, mergeCartLine, refusedAddNotice, setLineQuantity } from "@/lib/ordering/cart";
+import { getOrderingCopy } from "@/lib/ordering/copy";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuSnapshot } from "@/types/ordering";
 
@@ -37,17 +38,61 @@ describe("merging cart lines", () => {
     expect(merged[0]).toMatchObject({ id: first[0].id, quantity: 3 });
   });
 
-  it("stops a line at the store's maximum per dish and says when it would pass it (#216)", () => {
+  it("counts the store's maximum per dish across lines and refuses an add past it whole (#216)", () => {
     const first = mergeCartLine([], line({ quantity: 19 }), createId, 20);
     expect(exceedsMaxQty(first, line(), 20)).toBe(false);
     expect(exceedsMaxQty(first, line({ quantity: 2 }), 20)).toBe(true);
-    expect(mergeCartLine(first, line({ quantity: 5 }), createId, 20)[0].quantity).toBe(20);
-    expect(mergeCartLine([], line({ quantity: 25 }), createId, 20)[0].quantity).toBe(20);
-    // Another line of the same dish with other choices has its own count.
-    expect(exceedsMaxQty(first, line({ quantity: 2, note: "tanpa es" }), 20)).toBe(false);
+    // Refused, never trimmed: the cart stays as it was.
+    expect(mergeCartLine(first, line({ quantity: 5 }), createId, 20)).toBe(first);
+    expect(mergeCartLine([], line({ quantity: 25 }), createId, 20)).toEqual([]);
+    // Another line of the same dish with another note counts towards the same maximum.
+    expect(exceedsMaxQty(first, line({ quantity: 2, note: "tanpa es" }), 20)).toBe(true);
+    const two = mergeCartLine(first, line({ quantity: 1, note: "tanpa es" }), createId, 20);
+    expect(two).toHaveLength(2);
+    expect(dishQuantity(two, "dish-a")).toBe(20);
+    expect(dishRoom(two, "dish-a", 20)).toBe(0);
+    expect(dishRoom(two, "dish-a", 20, two[1].id)).toBe(1);
     // The demo menu has no maximum.
-    expect(capQuantity(99, undefined)).toBe(99);
+    expect(dishRoom(first, "dish-a", undefined)).toBe(Infinity);
     expect(exceedsMaxQty(first, line({ quantity: 50 }), undefined)).toBe(false);
+  });
+
+  it("tells the guest only about a refused add, naming the dish (#267)", () => {
+    const copy = getOrderingCopy("id");
+    const lines = mergeCartLine([], line({ quantity: 18 }), createId, 20);
+    // Filling the room exactly is a success: no "Maksimal" toast.
+    expect(refusedAddNotice(lines, line({ quantity: 2 }), 20, copy)).toBeNull();
+    expect(refusedAddNotice(lines, line({ quantity: 3 }), 20, copy)).toBe(`Maksimal 20 ${line().menuItemName} per pesanan.`);
+    expect(refusedAddNotice(lines, line({ quantity: 99 }), undefined, copy)).toBeNull();
+    expect(getOrderingCopy("en").qtyLimit(20, "Ice Americano")).toBe("Up to 20 Ice Americano per order.");
+  });
+
+  it("names every dish a restored cart holds more of than the maximum, without trimming it (#267, #272)", () => {
+    // Saved when the limit was 20; the store now allows 10.
+    let lines = mergeCartLine([], line({ quantity: 8 }), createId);
+    lines = mergeCartLine(lines, line({ quantity: 6, note: "tanpa es" }), createId);
+    lines = mergeCartLine(lines, line({ menuItemId: "dish-b", menuItemName: "Kopi", quantity: 11 }), createId);
+    lines = mergeCartLine(lines, line({ menuItemId: "dish-c", menuItemName: "Teh", quantity: 2 }), createId);
+    expect(dishesOverLimit(lines, 10)).toEqual([
+      { menuItemId: "dish-a", name: line().menuItemName, quantity: 14 },
+      { menuItemId: "dish-b", name: "Kopi", quantity: 11 },
+    ]);
+    expect(dishesOverLimit(lines, 14)).toEqual([]);
+    expect(dishesOverLimit(lines, undefined)).toEqual([]);
+    expect(getOrderingCopy("id").qtyOver(10, ["Ice Americano", "Kopi"])).toBe("Maksimal 10 per pesanan untuk Ice Americano dan Kopi. Kurangi jumlahnya di keranjang.");
+    expect(getOrderingCopy("en").qtyOver(10, ["Ice Americano", "Kopi", "Teh"])).toBe("Up to 10 per order for Ice Americano, Kopi, and Teh. Lower it in your cart.");
+  });
+
+  it("raises a line in the cart only while the dish is under the maximum (#216)", () => {
+    let lines = mergeCartLine([], line({ quantity: 10 }), createId, 20);
+    lines = mergeCartLine(lines, line({ quantity: 9, note: "tanpa es" }), createId, 20);
+    const [plain, noted] = lines;
+    const raised = setLineQuantity(lines, noted.id, 10, 20);
+    expect(raised.find((l) => l.id === noted.id)?.quantity).toBe(10);
+    expect(setLineQuantity(raised, plain.id, 11, 20)).toBe(raised);
+    // Lowering always works, and below 1 removes the line.
+    expect(setLineQuantity(raised, plain.id, 3, 20).find((l) => l.id === plain.id)?.quantity).toBe(3);
+    expect(setLineQuantity(raised, plain.id, 0, 20)).toHaveLength(1);
   });
 
   it("treats choices in a different order as the same line", () => {

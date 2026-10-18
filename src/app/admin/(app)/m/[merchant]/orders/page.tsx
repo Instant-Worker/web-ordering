@@ -174,7 +174,10 @@ export default async function OrdersPage({
                       </span>
                     </td>
                     <td className="crm-hide-sm">{o.paymentMethods ?? "-"}</td>
-                    <td className="crm-num">{formatIdr(o.grandTotal)}</td>
+                    <td className="crm-num">
+                      {formatIdr(o.grandTotal)}
+                      {o.discountNotes && <span className="reports-discount-note">Diskon {formatIdr(o.discountTotal)} · {o.discountNotes}</span>}
+                    </td>
                   </tr>
                 );
               })}
