@@ -142,7 +142,8 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     ]);
     expect(facts.cancelledOrders).toBe(1);
     expect(facts).toMatchObject({ voidedItems: 1, voidedValue: 32_000 });
-    expect(facts.flaggedShifts).toEqual([{ storeName: "Nostro Tebet", openedAt: "15.00" }]);
+    // The cashier is "Kasir N" as on the Shift kasir page, never a name.
+    expect(facts.flaggedShifts).toEqual([{ storeName: "Nostro Tebet", openedAt: "15.00", cashier: expect.stringMatching(/^Kasir \d+$/) }]);
     expect(facts.soldOut).toEqual([
       { dish: "Almond Croissant", store: "Nostro Kemang" },
       { dish: "Almond Croissant", store: "Nostro Tebet" },
