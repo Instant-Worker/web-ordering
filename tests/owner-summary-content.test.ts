@@ -207,11 +207,16 @@ describe("daily summary content", () => {
     expect(shiftLabels([{ storeName: "A", openedAt: "08.00", cashier: "Kasir 1" }, { storeName: "A", openedAt: "09.00", cashier: "Kasir 2" }])).toEqual(["A 08.00", "A 09.00"]);
   });
 
-  it("links the food cost figure even when no stock ran out", () => {
+  it("links where the issue is, and the food cost figure when no stock ran out", () => {
     const quiet = buildSummary(nostroDay({ soldOut: [], lowIngredients: [] }));
     expect(quiet.lines[4]).toMatch(/^Food cost 31% dari penjualan berresep \(resep mencakup 72% penjualan\)\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/stock\/ingredients$/);
-    // Something ran out: the stock page, which the cashier needs first.
+    // A sold-out dish and a low ingredient: the dish wins, on Stok barang jadi.
     expect(buildSummary(nostroDay()).lines[4]).toMatch(/\/stock$/);
+    // Only a low ingredient: Bahan & resep, the page that lists it, even with nothing sold.
+    expect(buildSummary(nostroDay({ soldOut: [] })).lines[4]).toMatch(/1 bahan menipis\. Lihat .*\/stock\/ingredients$/);
+    expect(
+      buildSummary(nostroDay({ soldOut: [], foodCost: { foodCost: 0, costedSales: 0, itemSales: 0, uncostedItems: 0 } })).lines[4],
+    ).toMatch(/^1 bahan menipis\. Lihat .*\/stock\/ingredients$/);
     // Nothing sold: no figure, no link.
     expect(buildSummary(nostroDay({ soldOut: [], lowIngredients: [], foodCost: { foodCost: 0, costedSales: 0, itemSales: 0, uncostedItems: 0 } })).lines[4]).toBe(
       "Stok: tidak ada menu habis atau bahan menipis.",
