@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
-import { isIngredientUnit, parseQuantity, type IngredientUnit } from "@/lib/costing/quantity";
+import { formatQuantity, isIngredientUnit, parseQuantity, type IngredientUnit } from "@/lib/costing/quantity";
+import { formatIdr } from "@/lib/ordering/cart";
 import type { StudioAction } from "@/lib/telemetry/events";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
@@ -12,6 +13,7 @@ import {
   createIngredient,
   recordIngredientStock,
   saveDishRecipe,
+  setStorePrice,
   updateIngredient,
   type IngredientInput,
 } from "@/server/costing/ingredients";
@@ -47,7 +49,7 @@ async function run(
   slug: string,
   permission: "stock.manage" | "menu.write",
   denied: string,
-  change: (context: MerchantContext & { actor: Actor }) => Promise<void>,
+  change: (context: MerchantContext & { actor: Actor }) => Promise<void | string>,
 ): Promise<ActionState> {
   const context = await requireMerchant(slug);
   if (!hasPermission(context.access, permission)) {
@@ -55,8 +57,9 @@ async function run(
     return { error: denied };
   }
   const actor = { merchantId: context.access.merchantId, membershipId: context.access.membershipId };
+  let notice: string | undefined;
   try {
-    await change({ ...context, actor });
+    notice = (await change({ ...context, actor })) || undefined;
   } catch (error) {
     if (error instanceof InputError || error instanceof MenuError) {
       trackStaffActionRejected(action, context, error instanceof MenuError ? "rule" : "input");
@@ -67,7 +70,7 @@ async function run(
   trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}/stock/ingredients`);
   revalidatePath(`/admin/m/${slug}/menu`, "layout");
-  return { saved: Date.now() };
+  return notice ? { saved: Date.now(), notice } : { saved: Date.now() };
 }
 
 const NO_STOCK = "Akun Anda tidak punya izin mengatur bahan dan stok.";
@@ -109,17 +112,38 @@ export async function recordIngredientStockAction(slug: string, _prev: ActionSta
   return run("ingredient_stock_recorded", slug, "stock.manage", NO_STOCK, async ({ actor }) => {
     const action = field(formData, "action") as StockAction;
     if (!ACTIONS.includes(action)) throw new InputError("Pilih stok masuk, keluar, atau hitung ulang.");
-    const reason = field(formData, "outReason") as StockOutReason;
+    const reason = field(formData, "outReason");
     const total = field(formData, "totalCost").trim();
+    const qtyMilli = quantity(field(formData, "qty"), action === "count" ? "Jumlah sekarang" : "Jumlah", { allowZero: action === "count" });
+    const totalCost = action === "in" && total !== "" ? rupiah(total, "Total harga") : null;
     await recordIngredientStock(getDb(), actor, {
       storeId: id(field(formData, "storeId")),
       ingredientId: id(field(formData, "ingredientId")),
       action,
-      qtyMilli: quantity(field(formData, "qty"), action === "count" ? "Jumlah sekarang" : "Jumlah", { allowZero: action === "count" }),
-      outReason: action === "out" ? (reason in STOCK_OUT_REASONS ? reason : "other") : undefined,
+      qtyMilli,
+      // Own keys only: "toString" or "constructor" is not a reason.
+      outReason: action === "out" ? (Object.hasOwn(STOCK_OUT_REASONS, reason) ? (reason as StockOutReason) : "other") : undefined,
       note: field(formData, "note").slice(0, 200),
-      totalCost: action === "in" && total !== "" ? rupiah(total, "Total harga") : null,
+      totalCost,
+      confirmPrice: field(formData, "confirmPrice") === "yes",
     });
+    // Says the new branch price in the same second, so a typo is seen at once.
+    const unit = field(formData, "unit");
+    if (totalCost !== null && isIngredientUnit(unit)) {
+      return `Tersimpan. Harga beli cabang ini sekarang ${formatIdr(totalCost)} per ${formatQuantity(qtyMilli, unit)}.`;
+    }
+  });
+}
+
+/** Corrects a branch's purchase price, or ("clear") goes back to the merchant's price. */
+export async function setStorePriceAction(slug: string, storeId: string, ingredientId: string, _prev: ActionState, formData: FormData) {
+  return run("ingredient_store_price_saved", slug, "stock.manage", NO_STOCK, async ({ actor }) => {
+    if (field(formData, "mode") === "clear") {
+      await setStorePrice(getDb(), actor, id(storeId), id(ingredientId), null);
+      return "Tersimpan. Cabang ini memakai harga merchant lagi.";
+    }
+    const next = { packCost: rupiah(field(formData, "packCost"), "Harga beli cabang"), packQtyMilli: quantity(field(formData, "packQty"), "Isi per kemasan") };
+    await setStorePrice(getDb(), actor, id(storeId), id(ingredientId), next, { confirmPrice: field(formData, "confirmPrice") === "yes" });
   });
 }
 
