@@ -227,8 +227,8 @@ async function paymentResult(ctx: CounterContext, target: { kind: "order" | "ses
       change: payment.change_amount === null ? null : Number(payment.change_amount),
       referenceNo: payment.reference_no,
     },
-    order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id) : null,
-    tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id) : null,
+    order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
+    tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
   };
 }
 
