@@ -22,7 +22,7 @@ The Android cashier app (Servana Counter) uses this API. Decisions behind it are
 | `forbidden` | 403 | The cashier lacks the permission in `details.permission`. |
 | `not_found` | 404 | Not found at this store (other merchants' data answers the same). |
 | `conflict` | 409 | Id or order number already used. |
-| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_closed`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`. |
+| `invalid_state` | 409 | Not possible now, e.g. `details.reason` `no_open_shift`, `shift_closed`, `shift_open`, `has_payments`, `unpaid`, `open_shifts`, `test_order`. |
 | `price_changed` | 409 | `expectedGrandTotal` differs; `details.totals` has the new totals. |
 | `unavailable` | 409 | A dish or option is off or out of stock. |
 | `unprocessable` | 422 | Against a business rule (customization rules, overpayment, gateway-only method). |
@@ -43,7 +43,7 @@ Reads:
 | `GET me` | Device, store, merchant, brand (name, logos, palette, display font, social links; ADR-023), cashier and permissions. |
 | `GET sync/pull?cursor=` | Offline snapshot: store config, brand, channels, full menu with price and availability per channel, customizations at every level, charge rules and rounding per channel, payment methods, printers and routes, tables, current shift. With the cursor from the last pull and nothing changed, only `{ unchanged: true, cursor, shift, tables, cashier }`. |
 | `GET sync/rejects` | Offline commands the server refused and nobody resolved yet. |
-| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. Each row has `modeName` when the guest ordered through a store order mode such as room service (ADR-038). Rows and the order carry `isTest`: a test order from Studio's "Coba" (ADR-058), shown as UJI; it takes no payment (`payment.create` answers `invalid_state`) and is gone from the list once its 24 hours are up. |
+| `GET orders?scope=open\|today\|scheduled&date=` | Open orders (any earlier day included), one business day, or scheduled takeaway orders still to be picked up, soonest pickup first (ADR-043). Rows and `GET orders/:id` carry `scheduledAt`; the order also has `kitchenHeldUntil` while its kitchen ticket and POS push wait. Each row has `modeName` when the guest ordered through a store order mode such as room service (ADR-038). Rows and the order carry `isTest`: a test order from Studio's "Coba" (ADR-058), shown as UJI; it takes no payment (`payment.create` answers `invalid_state`), no void, cancel, discount or manager approval (`invalid_state`, `details.reason` `test_order`), and is gone from the list once its 24 hours are up. |
 | `GET orders/:id` | Order with items, customizations, charges, discounts, payments, `paidTotal` and `outstanding`, plus `modeName` and `formAnswers` (`[{ label, value }]`, the guest's answers to the order form as saved on the order, ADR-038). |
 | `GET payment-methods` | Cash and EDC methods the store takes at the counter. |
 | `GET tables` | Tables with their open bill, if any. |

@@ -85,14 +85,53 @@ export function testOrderColumns(now: Date): { is_test: true; test_expires_at: D
   return { is_test: true, test_expires_at: new Date(now.getTime() + TEST_ORDER_HOURS * 3600_000) };
 }
 
-/** Removes test orders with their print jobs. Only test orders; the order's own rows go by cascade. */
+/**
+ * Tables that point at an order, or at one of its items, without ON DELETE CASCADE. Their rows for a test
+ * order are deleted before the order, children first; everything else goes with the order by cascade.
+ * `tests/test-orders.test.ts` compares this list with the database's foreign keys, so a new table under
+ * `orders` that does not cascade fails the build instead of the sweep (review of #218).
+ */
+export const TEST_ORDER_CHILD_TABLES = [
+  "ingredient_movements",
+  "order_discounts",
+  "order_item_voids",
+  "manager_approvals",
+  "manager_pin_attempts",
+  "pos_followups",
+  "print_jobs",
+] as const;
+
+/**
+ * Tables under `orders` without a cascade that never hold a test order's rows: 0048's trigger refuses a
+ * payment for a test order, and a refund needs a payment. They are not deleted here, so a payment can
+ * never be removed by this path; if one ever existed, the delete would fail rather than lose money.
+ */
+export const TEST_ORDER_MONEY_TABLES = ["payments", "refunds", "refund_items"] as const;
+
+/**
+ * Removes test orders and every row that points at them. Only test orders: the ids are checked again
+ * against `is_test`, and each child delete is limited to those ids, in one transaction with the order.
+ */
 async function deleteTestOrders(db: Kysely<DB>, orderIds: readonly string[]): Promise<number> {
   if (orderIds.length === 0) return 0;
   const run = async (trx: Kysely<DB>) => {
-    // Only print jobs of test orders: the ids are checked again against `is_test` here.
-    const tests = trx.selectFrom("orders").select("id").where("id", "in", [...orderIds]).where("is_test", "=", true);
+    const tests = (await trx.selectFrom("orders").select("id").where("id", "in", [...orderIds]).where("is_test", "=", true).execute()).map((o) => o.id);
+    if (tests.length === 0) return 0;
+    const items = trx.selectFrom("order_items").select("id").where("order_id", "in", tests);
+    const voids = trx.selectFrom("order_item_voids").select("id").where("order_id", "in", tests);
+    // Waste from a void, and anything else costed against the order or its items.
+    await trx
+      .deleteFrom("ingredient_movements")
+      .where((eb) => eb.or([eb("order_id", "in", tests), eb("order_item_id", "in", items), eb("void_id", "in", voids)]))
+      .execute();
+    // Discounts and voids point at approvals, so they go first.
+    await trx.deleteFrom("order_discounts").where("order_id", "in", tests).execute();
+    await trx.deleteFrom("order_item_voids").where("order_id", "in", tests).execute();
+    await trx.deleteFrom("manager_approvals").where("order_id", "in", tests).execute();
+    await trx.deleteFrom("manager_pin_attempts").where("order_id", "in", tests).execute();
+    await trx.deleteFrom("pos_followups").where("order_id", "in", tests).execute();
     await trx.deleteFrom("print_jobs").where("order_id", "in", tests).execute();
-    const deleted = await trx.deleteFrom("orders").where("id", "in", [...orderIds]).where("is_test", "=", true).executeTakeFirst();
+    const deleted = await trx.deleteFrom("orders").where("id", "in", tests).where("is_test", "=", true).executeTakeFirst();
     return Number(deleted.numDeletedRows);
   };
   // Counter commands already run in a transaction; Studio and the sweep get their own.
@@ -130,13 +169,18 @@ export async function sweepExpiredTestOrders(db: Kysely<DB>, now: Date = new Dat
   return { deleted };
 }
 
-/** How many test orders the merchant has now, for Studio's card. */
-export async function countTestOrders(db: Kysely<DB>, merchantId: string): Promise<number> {
-  const row = await db
+/**
+ * How many test orders "Hapus pesanan uji" would delete for this person: the merchant's, in the stores
+ * they may manage (null for all), the same scope as `deleteMerchantTestOrders` (review of #218).
+ */
+export async function countTestOrders(db: Kysely<DB>, merchantId: string, storeIds: readonly string[] | null = null): Promise<number> {
+  if (storeIds && storeIds.length === 0) return 0;
+  let query = db
     .selectFrom("orders")
     .select((eb) => eb.fn.countAll<string>().as("n"))
     .where("merchant_id", "=", merchantId)
-    .where("is_test", "=", true)
-    .executeTakeFirstOrThrow();
+    .where("is_test", "=", true);
+  if (storeIds) query = query.where("store_id", "in", [...storeIds]);
+  const row = await query.executeTakeFirstOrThrow();
   return Number(row.n);
 }

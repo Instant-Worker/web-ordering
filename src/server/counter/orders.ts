@@ -21,7 +21,7 @@ import { authorize } from "./approvals";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
-import { CounterError, notFound } from "./errors";
+import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { businessDateAt } from "./time";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
@@ -733,9 +733,12 @@ async function lockOrder(ctx: CounterContext, orderId: string) {
  */
 async function assertChangeable(
   ctx: CounterContext,
-  order: { id: string; status: string; table_session_id: string | null },
+  order: { id: string; status: string; table_session_id: string | null; is_test: boolean },
   change: "void" | "discount",
 ): Promise<boolean> {
+  // A test order is deleted, not voided, cancelled or discounted (ADR-058); Counter hides those buttons,
+  // and this refuses an older shell or an offline replay that still sends them.
+  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
   if (order.status === "cancelled" || order.status === "refunded" || order.status === "expired") {
     throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }

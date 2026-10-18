@@ -36,7 +36,15 @@ export interface Checklist {
   finished: boolean;
 }
 
-export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string): Promise<Checklist> {
+/**
+ * `storeIds` is the person's store reach (null for every store). Only the test-order count uses it, so
+ * the number on "Hapus pesanan uji" is what the button deletes for them (review of #218).
+ */
+export async function getOnboardingChecklist(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeIds: readonly string[] | null = null,
+): Promise<Checklist> {
   const [profile, hiddenAt, dishes, tables, brand, orders, gateway, counter, testOrders] = await Promise.all([
     getBusinessProfile(db, merchantId),
     setupCardHiddenAt(db, merchantId),
@@ -69,7 +77,7 @@ export async function getOnboardingChecklist(db: Kysely<DB>, merchantId: string)
       .where("sc.channel", "in", ["dine_in", "takeaway"])
       .where("sc.payment_timing", "=", "pay_at_counter")
       .executeTakeFirstOrThrow(),
-    countTestOrders(db, merchantId),
+    countTestOrders(db, merchantId, storeIds),
   ]);
   const dishCount = Number(dishes.n);
   const tableCount = Number(tables.n);

@@ -32,7 +32,11 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     redirect(`${base}/setup`);
   }
   // "Siap terima pesanan" for staff who can act on it, until every step is done (#159).
-  const checklist = hasPermission(access, "store.write") ? await getOnboardingChecklist(getDb(), access.merchantId) : null;
+  // Counted in the stores this person manages, the same scope "Hapus pesanan uji" deletes in.
+  const reach = hasPermission(access, "store.write") ? await storeReach(access.merchantId, access.membershipId) : null;
+  const checklist = hasPermission(access, "store.write")
+    ? await getOnboardingChecklist(getDb(), access.merchantId, reach ? [...reach] : null)
+    : null;
   const baseUrl = checklist && !checklist.finished ? await orderBaseUrl() : null;
   // Owners and managers learn that guests pay at the counter while no gateway is on (ADR-034).
   const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");

@@ -10,7 +10,11 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
-const { createTestPass, deleteMerchantTestOrders, deleteTestOrder, sweepExpiredTestOrders, realOrder } = await import("@/server/order/test-orders");
+const { TEST_ORDER_CHILD_TABLES, TEST_ORDER_MONEY_TABLES, countTestOrders, createTestPass, deleteMerchantTestOrders, deleteTestOrder, sweepExpiredTestOrders, realOrder } =
+  await import("@/server/order/test-orders");
+const { applyDiscount, cancelOrder, deleteTestOrderAtCounter, voidItems } = await import("@/server/counter/orders");
+const { requestApproval } = await import("@/server/counter/approvals");
+const { CounterError } = await import("@/server/counter/errors");
 const { salesReport } = await import("@/server/reports/sales");
 const { buildOrderSnapshot } = await import("@/server/crm-bridge/index");
 const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
@@ -203,5 +207,116 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     // The real order is untouched throughout.
     expect(await db.selectFrom("orders").select("id").where("id", "=", realOrderId).executeTakeFirst()).toBeDefined();
     expect(await deleteMerchantTestOrders(db, MERCHANT, null)).toBe(0);
+  });
+
+  it("deletes a test order that has a void, a manager approval and a PIN attempt, and the clean one next to it (review of #218)", async () => {
+    const role = (await db.selectFrom("roles").select("id").where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow()).id;
+    const user = await db.insertInto("users").values({ email: "manajer@uji.test", full_name: "Manajer Uji" }).returning("id").executeTakeFirstOrThrow();
+    const manager = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: role }).returning("id").executeTakeFirstOrThrow()).id;
+    const device = (
+      await db.insertInto("ordering_devices").values({ store_id: STORE, type: "console", code: "UJI-1", name: "Kasir uji" }).returning("id").executeTakeFirstOrThrow()
+    ).id;
+    // The sweep above removed the pass; a new one for these two orders.
+    const pass = (await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: manager }, NOON)).token;
+    const poisoned = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON, { testToken: pass })).order.id;
+    const clean = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON, { testToken: pass })).order.id;
+    const item = (await db.selectFrom("order_items").select("id").where("order_id", "=", poisoned).executeTakeFirstOrThrow()).id;
+    const approval = await db
+      .insertInto("manager_approvals")
+      .values({
+        merchant_id: MERCHANT,
+        store_id: STORE,
+        device_id: device,
+        action: "void",
+        order_id: poisoned,
+        payload: JSON.stringify({ lines: [{ itemId: item, qty: 1 }] }),
+        reason: "Salah input",
+        requested_by: manager,
+        approved_by: manager,
+        created_at: NOON,
+        expires_at: new Date(NOON.getTime() + 300_000),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("order_item_voids")
+      .values({ merchant_id: MERCHANT, store_id: STORE, order_id: poisoned, order_item_id: item, qty: 1, reason: "Salah input", wasted: true, approval_id: approval.id, voided_by: manager })
+      .execute();
+    await db
+      .insertInto("manager_pin_attempts")
+      .values({ merchant_id: MERCHANT, store_id: STORE, device_id: device, manager_id: manager, requested_by: manager, action: "void", order_id: poisoned, outcome: "wrong_pin" })
+      .execute();
+
+    // Both are due; one tick deletes both, so one order cannot hold back the rest.
+    expect(await sweepExpiredTestOrders(db, new Date(NOON.getTime() + 25 * 3600_000))).toEqual({ deleted: 2 });
+    for (const id of [poisoned, clean]) expect(await db.selectFrom("orders").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
+    for (const table of ["order_item_voids", "manager_approvals", "manager_pin_attempts"] as const) {
+      expect(await db.selectFrom(table).select("order_id").where("order_id", "=", poisoned).executeTakeFirst()).toBeUndefined();
+    }
+    expect(await db.selectFrom("orders").select("id").where("id", "=", realOrderId).executeTakeFirst()).toBeDefined();
+  });
+  it("refuses a void, a cancel, a discount and a manager approval on a test order at the Counter API, then deletes it", async () => {
+    const pass = (await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON)).token;
+    const id = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON, { testToken: pass })).order.id;
+    const item = (await db.selectFrom("order_items").select("id").where("order_id", "=", id).executeTakeFirstOrThrow()).id;
+    const member = await db.selectFrom("memberships").select(["id", "user_id"]).where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow();
+    const device = await db.selectFrom("ordering_devices").select(["id", "code", "name"]).where("store_id", "=", STORE).executeTakeFirstOrThrow();
+    const ctx = {
+      db,
+      device: { id: device.id, code: device.code, name: device.name, storeId: STORE, storeCode: "TBT", storeName: "Tebet", timezone: "Asia/Jakarta", merchantId: MERCHANT, merchantSlug: "nostro-cafe", merchantName: "Nostro" },
+      actor: { sessionId: null, membershipId: member.id, userId: member.user_id, fullName: "Kasir", email: "kasir@uji.test", roleName: "Owner", permissions: new Set(["order.create", "order.void", "order.cancel", "order.discount"]) },
+      now: NOON,
+      at: NOON,
+      offline: false,
+      orderBaseUrl: null,
+    };
+    const refused = async (promise: Promise<unknown>) => {
+      const error = await promise.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(CounterError);
+      expect(error).toMatchObject({ code: "invalid_state", details: { reason: "test_order" } });
+    };
+    await refused(voidItems(ctx, { orderId: id, itemIds: [item], reason: "Salah input" }));
+    await refused(cancelOrder(ctx, { orderId: id, reason: "Batal" }));
+    await refused(applyDiscount(ctx, { orderId: id, id: randomUUID(), amount: 1000, reason: "Langganan" }));
+    await refused(requestApproval(db, ctx.device, ctx.actor, { managerId: member.id, pin: "000000", orderId: id, reason: "Salah input", request: { action: "void", lines: [{ itemId: item, qty: 1 }] } }, NOON));
+    for (const table of ["order_item_voids", "order_discounts", "manager_approvals", "manager_pin_attempts"] as const) {
+      expect(await db.selectFrom(table).select("order_id").where("order_id", "=", id).executeTakeFirst()).toBeUndefined();
+    }
+    expect(await deleteTestOrderAtCounter(ctx, { orderId: id })).toEqual({ orderId: id, deleted: true });
+    expect(await db.selectFrom("orders").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
+  });
+
+  it("counts test orders in the same stores the delete reaches (review of #218)", async () => {
+    const pass = (await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON)).token;
+    const id = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON, { testToken: pass })).order.id;
+    expect(await countTestOrders(db, MERCHANT)).toBe(1);
+    expect(await countTestOrders(db, MERCHANT, [STORE])).toBe(1);
+    // A manager of another store sees none and deletes none.
+    const elsewhere = (await db.selectFrom("stores").select("id").where("merchant_id", "=", MERCHANT).where("id", "!=", STORE).executeTakeFirst())?.id ?? randomUUID();
+    expect(await countTestOrders(db, MERCHANT, [elsewhere])).toBe(0);
+    expect(await deleteMerchantTestOrders(db, MERCHANT, [elsewhere])).toBe(0);
+    expect(await countTestOrders(db, MERCHANT, [])).toBe(0);
+    expect(await countTestOrders(db, otherMerchant)).toBe(0);
+    expect(await deleteMerchantTestOrders(db, MERCHANT, [STORE])).toBe(1);
+    expect(await db.selectFrom("orders").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
+    expect(await countTestOrders(db, MERCHANT)).toBe(0);
+  });
+
+  it("knows every table that points at a test order's rows without a cascade, so a new one cannot break the sweep", async () => {
+    // Foreign keys into the order, its items, or any table the delete clears, that neither cascade nor
+    // set null: deleting the parent fails on each of them unless the delete clears it first (or it is a
+    // money table, which a test order never has rows in).
+    const parents = ["orders", "order_items", ...TEST_ORDER_CHILD_TABLES];
+    const rows = await sql<{ child: string }>`
+      SELECT DISTINCT c.conrelid::regclass::text AS child
+      FROM pg_constraint c
+      WHERE c.contype = 'f'
+        AND c.confrelid::regclass::text = ANY(${parents}::text[])
+        AND c.confdeltype NOT IN ('c', 'n', 'd')
+      ORDER BY 1`.execute(db);
+    expect(rows.rows.map((r) => r.child)).toEqual([...TEST_ORDER_CHILD_TABLES, ...TEST_ORDER_MONEY_TABLES].sort());
   });
 });
