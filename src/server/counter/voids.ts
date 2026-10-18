@@ -21,6 +21,8 @@ export interface VoidLine {
   qty: number;
   /** "Sudah dibuat / bahan terbuang" for this line. Ignored for food the kitchen never got. */
   wasted?: boolean;
+  /** Nobody answered `wasted` for this line, so it was defaulted to false (`answer_defaulted`). */
+  answerDefaulted?: boolean;
 }
 
 export interface VoidOptions {
@@ -146,6 +148,7 @@ export async function voidLines(
         qty: line.qty,
         reason: opts.reason,
         wasted,
+        answer_defaulted: sent && (line.answerDefaulted ?? false),
         after_kitchen: sent,
         approval_id: opts.approvalId,
         voided_by: ctx.actor.membershipId,
