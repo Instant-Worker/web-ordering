@@ -29,6 +29,17 @@ const OFFLINE = "koneksi terputus.";
 
 let failures: LeaveFailure[] = [];
 let nextId = 1;
+// The newest send of each form. An answer to an older send arrives too late to say anything: a newer
+// send of that form already decides the notice, whatever order the answers come back in.
+const latest = new Map<string, number>();
+let nextSend = 1;
+
+/** Marks a send of the form `key` as its newest; the returned check says whether it still is. */
+export function beginSend(key: string): () => boolean {
+  const seq = nextSend++;
+  latest.set(key, seq);
+  return () => latest.get(key) === seq;
+}
 const listeners = new Set<() => void>();
 
 const emit = () => {
@@ -76,6 +87,21 @@ export function failuresFor(all: LeaveFailure[], path: string): LeaveFailure[] {
   return merchant === null ? all : all.filter((failure) => failure.merchant === merchant);
 }
 
+/** Whether `path` is the page the failed edit was typed on, where the form itself is open again. */
+export function onFormPage(failure: Pick<LeaveFailure, "href">, path: string): boolean {
+  return failure.href.split("?")[0] === path;
+}
+
+/**
+ * The notice's sentence. On the form's own page its status line speaks for what is on screen, so the
+ * notice says it is about an edit from before the page was opened.
+ */
+export function leaveNoticeText(failure: Pick<LeaveFailure, "href" | "what" | "message">, path: string): string {
+  return onFormPage(failure, path)
+    ? `Perubahan dari sebelum halaman ini dibuka, di ${failure.what}, belum tersimpan: ${failure.message}`
+    : `Perubahan terakhir di ${failure.what} belum tersimpan: ${failure.message}`;
+}
+
 type Send = () => Promise<{ error?: string }>;
 
 /**
@@ -105,9 +131,12 @@ export function leaveMessageFor(error: unknown): string | null {
 
 /**
  * Sends a save for a form that is going away and keeps a failure where the next page can show it;
- * once it saves, any older notice of that form goes. Resolves once the answer is in; it never throws.
+ * once it saves, any older notice of that form goes. An answer that comes back after a newer send of the
+ * same form has started changes nothing. Resolves once the answer is in; it never throws.
  */
 export async function sendOnLeave(send: Send, what: string, href: string): Promise<void> {
+  const key = leaveKey(href, what);
+  const newest = beginSend(key);
   let message: string | null = null;
   try {
     const result = await send();
@@ -115,8 +144,9 @@ export async function sendOnLeave(send: Send, what: string, href: string): Promi
   } catch (error) {
     message = leaveMessageFor(error);
   }
+  if (!newest()) return;
   if (message !== null) recordLeaveFailure(send, what, href, message);
-  else settleLeaveFailures(leaveKey(href, what));
+  else settleLeaveFailures(key);
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   leaveFailures,
   MAX_LEAVE_FAILURES,
   leaveKey,
+  leaveNoticeText,
   merchantOfPath,
   recordLeaveFailure,
   sendOnLeave,
@@ -131,5 +132,40 @@ describe("saves sent while leaving the item editor", () => {
     await leaveFailures()[0].retry();
     expect(written).toEqual(["27300", "27400", "27400"]);
     expect(leaveFailures()).toHaveLength(1);
+  });
+
+  // Hermes review 5562603834, finding 1: the answers come back in reverse. The older, refused send
+  // answers after the newer one saved, and must not leave a notice that would write it back.
+  it("ignores an older send's failure that answers after a newer send of the same form saved", async () => {
+    const written: string[] = [];
+    const page = "/admin/m/cafe/menu/1";
+    let answerOld: (result: { error?: string }) => void = () => {};
+    const older = sendOnLeave(() => {
+      written.push("27300");
+      return new Promise((resolve) => (answerOld = resolve));
+    }, "Info dan harga", page);
+    await sendOnLeave(async () => {
+      written.push("27400");
+      return {};
+    }, "Info dan harga", page);
+    answerOld({ error: "Harga belum bisa disimpan." });
+    await older;
+    expect(leaveFailures()).toEqual([]);
+    expect(written).toEqual(["27300", "27400"]);
+
+    // And the other way round: a newer send that fails keeps its notice when an older one saves late.
+    let answerFirst: (result: { error?: string }) => void = () => {};
+    const first = sendOnLeave(() => new Promise((resolve) => (answerFirst = resolve)), "Info dan harga", page);
+    await sendOnLeave(async () => ({ error: "Isi harga." }), "Info dan harga", page);
+    answerFirst({});
+    await first;
+    expect(leaveFailures().map((f) => f.message)).toEqual(["Isi harga."]);
+  });
+
+  // Finding 2: on the editor's own page, the notice says it is about an earlier attempt.
+  it("says a notice shown on the form's own page is about an edit from before the page was opened", () => {
+    const failure = { href: "/admin/m/cafe/menu/1?tab=info", what: "Info dan harga", message: "Isi harga." };
+    expect(leaveNoticeText(failure, "/admin/m/cafe/menu")).toBe("Perubahan terakhir di Info dan harga belum tersimpan: Isi harga.");
+    expect(leaveNoticeText(failure, "/admin/m/cafe/menu/1")).toBe("Perubahan dari sebelum halaman ini dibuka, di Info dan harga, belum tersimpan: Isi harga.");
   });
 });

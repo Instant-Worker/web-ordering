@@ -4,7 +4,7 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
-import { holdsUnsentEdit, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
+import { beginSend, holdsUnsentEdit, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -285,7 +285,12 @@ export function AutoSaveForm({
     // Read now, while this is still the form's page: once it is gone, location is the next page.
     const what = labelRef.current ?? "formulir";
     const href = typedOn.current || window.location.pathname + window.location.search;
-    const leftWith = (message: string) => recordLeaveFailure(send, what, href, message);
+    const key = leaveKey(href, what);
+    // A send that leaves the editor later is newer than this one: then this answer decides no notice.
+    const newest = beginSend(key);
+    const leftWith = (message: string) => {
+      if (newest()) recordLeaveFailure(send, what, href, message);
+    };
     try {
       const result = await send();
       if (result.error) {
@@ -294,7 +299,7 @@ export function AutoSaveForm({
       } else {
         savedSnapshot.current = current;
         // Newer values saved: a notice of this form's older, failed send must not offer them again.
-        settleLeaveFailures(leaveKey(href, what));
+        if (newest()) settleLeaveFailures(key);
         if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
       }
     } catch (error) {
