@@ -1,20 +1,40 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const { SMALL_FORM_MAX_BYTES, declaredTooLarge } = await import("@/server/http/form-size");
 
 /**
- * The "use server" directives in a source file: a statement of its own, on its own line, with the
- * line number. Unindented is the module's directive, indented one inside a function body. A comment
- * or a string that mentions it is not a directive.
+ * The "use server" directives in a source file, with their line numbers, read by the TypeScript
+ * parser: the directive prologue of the module (module-level) and of every function body (inline).
+ * A comment, a string, a template literal or a regular expression holding the words is not a
+ * directive. A file the parser cannot read cleanly fails the test instead of being skipped.
  */
-function serverDirectives(source: string): { line: number; kind: "module-level" | "inline" }[] {
-  return source.split("\n").flatMap((text, index) => {
-    const match = /^(\s*)(["'])use server\2;?\s*$/.exec(text);
-    return match ? [{ line: index + 1, kind: match[1] === "" ? ("module-level" as const) : ("inline" as const) }] : [];
-  });
+function serverDirectives(source: string, fileName = "source.tsx"): { line: number; kind: "module-level" | "inline" }[] {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  // parseDiagnostics is not in the public typings, but it is what the parser reports syntax errors in.
+  const errors = (file as unknown as { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics;
+  if (errors.length > 0) {
+    throw new Error(`${fileName}: cannot be read: ${ts.flattenDiagnosticMessageText(errors[0].messageText, " ")}`);
+  }
+  const found: { line: number; kind: "module-level" | "inline" }[] = [];
+  const prologue = (statements: ts.NodeArray<ts.Statement>, kind: "module-level" | "inline") => {
+    for (const statement of statements) {
+      if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+      if (statement.expression.text === "use server") {
+        found.push({ line: file.getLineAndCharacterOfPosition(statement.getStart(file)).line + 1, kind });
+      }
+    }
+  };
+  prologue(file.statements, "module-level");
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node) && "body" in node && node.body && ts.isBlock(node.body)) prologue(node.body.statements, "inline");
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
 }
 
 // #263 (Hermes review 5562668693): the server action body limit is app-wide (32 MB, for photos), so
@@ -41,6 +61,34 @@ describe("forms without files, reachable without a Studio session", () => {
     ]);
   });
 
+  // Hermes review of #310: a trailing comment does not hide a directive, and a block comment or a
+  // template literal holding the words is not one.
+  it("counts a directive with a trailing comment, and not one inside a block comment or a template literal", () => {
+    expect(serverDirectives('"use server"; // open to everyone')).toEqual([{ line: 1, kind: "module-level" }]);
+    expect(serverDirectives("'use server' /* reason */")).toEqual([{ line: 1, kind: "module-level" }]);
+    expect(serverDirectives(["/*", '"use server";', "*/", "export const x = 1;"].join("\n"))).toEqual([]);
+    expect(serverDirectives(["const doc = `", '"use server";', "`;"].join("\n"))).toEqual([]);
+    // Kind is by position, not indentation: an unindented directive inside a function is inline.
+    expect(serverDirectives(["// header", "export async function f() {", '"use server";', "}"].join("\n"))).toEqual([{ line: 3, kind: "inline" }]);
+  });
+
+  // Hermes review of #314: a regular expression holding a slash and a star is not a comment, so the
+  // directive after it still counts; and a file the parser cannot read fails instead of passing.
+  it("counts a directive after a regular expression, and refuses a file it cannot read", () => {
+    const regexStar = [
+      "const isSlashOrStar = /[/*]/;",
+      "",
+      "export async function openActionAfterRegex() {",
+      '  "use server";',
+      '  return isSlashOrStar.test("x");',
+      "}",
+    ].join("\n");
+    expect(serverDirectives(regexStar, "regex_star.ts")).toEqual([{ line: 4, kind: "inline" }]);
+    expect(serverDirectives('const close = /\\*\\//;\nexport const f = async () => {\n  "use server";\n};', "arrow.ts")).toEqual([{ line: 3, kind: "inline" }]);
+    expect(() => serverDirectives(["/* never closed", '"use server";'].join("\n"), "open_block.ts")).toThrow(/open_block\.ts: cannot be read/);
+    expect(() => serverDirectives(["const doc = `never closed", '"use server";'].join("\n"), "open_template.ts")).toThrow(/cannot be read/);
+  });
+
   it("has no server action outside src/app/admin", () => {
     const outside: string[] = [];
     const walk = (dir: string) => {
@@ -49,7 +97,7 @@ describe("forms without files, reachable without a Studio session", () => {
         if (statSync(full).isDirectory()) {
           if (path.relative(process.cwd(), full) !== path.join("src", "app", "admin")) walk(full);
         } else if (/\.(tsx?|jsx?|mjs)$/.test(name)) {
-          for (const found of serverDirectives(readFileSync(full, "utf8"))) {
+          for (const found of serverDirectives(readFileSync(full, "utf8"), full)) {
             outside.push(`${path.relative(process.cwd(), full)}:${found.line} (${found.kind})`);
           }
         }
@@ -71,7 +119,8 @@ describe("forms without files, reachable without a Studio session", () => {
       }
     };
     walk(root);
-    const actions = files.filter((file) => readFileSync(file, "utf8").startsWith('"use server"'));
+    // The same reading of a directive as the test above: a module whose own directive marks it as server actions.
+    const actions = files.filter((file) => serverDirectives(readFileSync(file, "utf8"), file).some((found) => found.kind === "module-level"));
     expect(actions.length).toBeGreaterThanOrEqual(5);
     // Every export of these modules is a server action anyone can call, whatever its shape or its
     // parameters' names: each one checks the size first, or is listed here with the reason.

@@ -6923,6 +6923,37 @@ fieldset.studio-dish-tags {
   flex: 1 1 16rem;
 }
 
+/* Pay-at-counter fallback while no gateway is on (ADR-034): the message, then its one action. */
+.studio-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.studio-fallback p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+
+.admin .studio-fallback .admin-button {
+  color: #fff;
+}
+
+/* The line under "Bayar tiap pesan" while no gateway is on (ADR-034). */
+.studio-choice-item {
+  display: grid;
+  gap: 4px;
+}
+
+.studio-choice-note {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--studio-muted);
+  font-size: 0.84rem;
+}
+
 /* ---------------------------------------------------------------- item editor: autosave, rule, history */
 
 /* Always visible while editing: the design's "Tersimpan" status. */

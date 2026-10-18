@@ -18,6 +18,7 @@ import {
   type Thresholds,
 } from "@/lib/anomaly/rules";
 import type { DB, Json } from "@/server/db/types";
+import { realOrder } from "@/server/order/test-orders";
 import { captureServerError } from "@/server/telemetry/posthog";
 
 /*
@@ -92,7 +93,7 @@ async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Pr
       JOIN order_items oi ON oi.order_id = o.id AND oi.depth = 0 AND oi.voided_at IS NOT NULL
       LEFT JOIN memberships m ON m.id = oi.voided_by
       LEFT JOIN users u ON u.id = m.user_id
-      WHERE s.id = ANY(${[...shiftIds]}::uuid[])
+      WHERE s.id = ANY(${[...shiftIds]}::uuid[]) AND NOT o.is_test
         AND (o.shift_id = s.id OR (oi.voided_by = s.opened_by AND oi.voided_at BETWEEN s.opened_at AND s.closed_at))
         AND (oi.kitchen_printed_at <= oi.voided_at
              OR EXISTS (SELECT 1 FROM print_jobs pj
@@ -150,6 +151,7 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     // `order.discount` themselves applies it with no approval, and it counts in full.
     .select(sql<boolean>`d.approval_id IS NOT NULL`.as("approved_by_manager"))
     .where("o.shift_id", "in", [...shiftIds])
+    .where(realOrder("o"))
     .where("o.status", "<>", "cancelled")
     .where("d.applied_by", "is not", null)
     .where("d.promotion_id", "is", null)
@@ -176,7 +178,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
              coalesce(sum(o.subtotal) FILTER (WHERE o.status <> 'cancelled'), 0)::text AS subtotal
-      FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) GROUP BY o.shift_id`.execute(db),
+      FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) AND NOT o.is_test GROUP BY o.shift_id`.execute(db),
     voidedAfterPrint(db, ids),
     manualDiscounts(db, ids),
   ]);
@@ -500,7 +502,7 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .select([
       "a.shift_id", "a.store_id", "a.cashier_id", "st.name as store_name", "st.timezone", "u.full_name as cashier_name",
       sql<string>`a.business_date::text`.as("business_date"), "a.score", "a.flagged", "a.label", "a.labeled_at",
-      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
+      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.device_id", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
       "s.expected_cash", "s.counted_cash", "s.cash_difference",
     ])
     .where("a.shift_id", "=", shiftId)
@@ -539,6 +541,8 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     metrics: row.metrics as unknown as ShiftMetrics,
     openedAt: row.opened_at,
     closedAt: row.closed_at,
+    /** The till the shift ran on: the approvals log reads the PINs given there while it was open. */
+    deviceId: row.device_id,
     cash: { opening: Number(row.opening_cash), expected: n(row.expected_cash), counted: n(row.counted_cash), difference: n(row.cash_difference) },
     voids,
     discounts,

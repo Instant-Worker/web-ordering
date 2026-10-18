@@ -5,7 +5,9 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
+import { canSeeApprovals, listShiftApprovals } from "@/server/reports/approvals";
 import { requireReportAccess } from "../../_reports/access";
+import { ApprovalCounts, ApprovalLog } from "../../_reports/ApprovalLog";
 import { formatIdr } from "../../crm/_ui/format";
 import { labelShiftAction } from "../actions";
 import { LabelBadge } from "../LabelBadge";
@@ -44,6 +46,17 @@ export default async function ShiftAnomalyPage({
   // Without the name, who voided or discounted is left out too: it would name the cashier. The number
   // is the one the list shows.
   const cashier = named ? shift.cashierName : cashierLabel(await cashierNumbers(db, scope.merchantId, [shift.cashierId]), shift.cashierId);
+  // The manager approval log (#299): the owner, a brand admin and the store's manager, never a cashier.
+  // It names the cashier, so it also needs the name rule above.
+  const approvals = named && canSeeApprovals(access, scope, shift.storeId)
+    ? await listShiftApprovals(db, scope, {
+        deviceId: shift.deviceId,
+        cashierId: shift.cashierId,
+        storeId: shift.storeId,
+        openedAt: shift.openedAt,
+        closedAt: shift.closedAt,
+      })
+    : null;
 
   return (
     <div className="crm reports">
@@ -203,7 +216,15 @@ export default async function ShiftAnomalyPage({
         )}
       </section>
 
-      <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="cash">
+      {approvals && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="approvals">
+          <h2 id="approvals">Persetujuan manajer ({approvals.entries.length})</h2>
+          <ApprovalCounts byManager={approvals.byManager} />
+          <ApprovalLog entries={approvals.entries} timezone={shift.timezone} orderHref={(orderId) => `/admin/m/${slug}/orders/${orderId}`} />
+        </section>
+      )}
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="cash">
         <h2 id="cash">Kas</h2>
         <dl className="reports-totals">
           <dt>Kas awal</dt>

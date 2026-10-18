@@ -1,12 +1,13 @@
 import { sql, type Kysely, type RawBuilder, type SqlBool } from "kysely";
 import { businessDateAt } from "@/server/counter/time";
 import type { DB } from "@/server/db/types";
+import { realOrder } from "@/server/order/test-orders";
 import type { ReportFilter } from "./filters";
 
 /**
  * Whose orders a Studio report reads: one merchant, and the stores the staff member may manage
  * (`accessibleStoreIds`, null for every store). Every report query goes through `ordersWhere`, so
- * the merchant and the store limit cannot be left out of one of them.
+ * the merchant, the store limit and the test-order exclusion cannot be left out of one of them.
  */
 export interface ReportScope {
   merchantId: string;
@@ -32,7 +33,8 @@ export function storesFor(scope: ReportScope, storeId: string | null): readonly 
  */
 export function ordersWhere(scope: ReportScope, filter: ReportFilter, options: { dates?: boolean } = {}): RawBuilder<SqlBool> {
   const stores = storesFor(scope, filter.storeId);
-  const parts: RawBuilder<unknown>[] = [sql`o.merchant_id = ${scope.merchantId}::uuid`];
+  // Test orders (ADR-058) are never in a report, so P&L and the daily summary leave them out too.
+  const parts: RawBuilder<unknown>[] = [sql`o.merchant_id = ${scope.merchantId}::uuid`, realOrder("o")];
   if (options.dates !== false) parts.push(sql`o.business_date BETWEEN ${filter.from}::date AND ${filter.to}::date`);
   if (stores) parts.push(stores.length ? sql`o.store_id = ANY(${[...stores]}::uuid[])` : sql`false`);
   if (filter.channel) parts.push(sql`o.channel = ${filter.channel}`);
