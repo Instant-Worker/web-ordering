@@ -68,7 +68,7 @@ export function SignupForm() {
       ) : null}
 
       <button type="submit" className="admin-button" disabled={pending}>
-        {pending ? "Menyiapkan toko…" : "Daftar"}
+        {pending ? "Menyiapkan toko…" : "Daftar dan lanjut"}
       </button>
     </form>
   );

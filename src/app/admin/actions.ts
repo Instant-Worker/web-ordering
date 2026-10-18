@@ -118,5 +118,5 @@ export async function signup(_previous: SignupState, formData: FormData): Promis
 
   const session = await createSession(db, result.userId, meta);
   await setSessionCookie(session.token, session.expiresAt);
-  redirect(`/admin/m/${result.merchantSlug}/setup`);
+  redirect(`/admin/mulai/${result.merchantSlug}`);
 }

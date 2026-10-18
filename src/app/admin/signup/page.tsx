@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
 import { SignupForm } from "./SignupForm";
+import "../onboarding.css";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Daftar · Servana Studio" };
@@ -18,10 +19,9 @@ export default async function SignupPage() {
         <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
           S
         </span>
+        <p className="studio-auth-step">Langkah 1 dari 4</p>
         <h1 id="signup-title">Buka toko di Servana</h1>
-        <p className="admin-muted">
-          Isi empat kolom ini. Toko Anda langsung siap diisi menu.
-        </p>
+        <p className="admin-muted">Empat kolom. Menu, QR, dan pembayaran diatur setelah ini.</p>
         <SignupForm />
         <p className="admin-muted">
           Sudah punya akun? <Link href="/admin/login">Masuk</Link>

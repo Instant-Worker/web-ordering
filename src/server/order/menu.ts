@@ -15,6 +15,7 @@ import { storeOrderingState, type OrderingState } from "@/server/stores/availabi
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import { offeredMethodCodes } from "@/lib/stores/method-order";
+import { effectiveTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import type {
   AmountRange,
   GuestPayment,
@@ -662,7 +663,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const menuChannels: GuestChannel[] = entry.channels.length ? entry.channels : [priceChannel];
 
   const now = new Date();
-  // The merchant's own gateway account (ADR-034); without one, checkout for pay-first channels is the demo.
+  // The merchant's own gateway account (ADR-034); without one, pay-first channels are paid at the counter.
   const [gateway, payFirst, promotions] = await Promise.all([
     getPublicGateway(db, merchant.id),
     payFirstRule(db, merchant.id),
@@ -672,7 +673,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const [menuList, payment, storeState, brand, store, channelRows, layout, contact] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
-    // placement filters); without it the page runs the demo checkout, which never places an order.
+    // placement filters); without it the guest pays at the counter and no online channel is offered.
     loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
     storeOrderingState(db, entry.storeId, now),
     // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
@@ -697,7 +698,9 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   // Open bill needs the table's QR; from any other link the guest pays at the counter.
   const guestPayment: Partial<Record<ServiceMode, GuestPayment>> = {};
   for (const channel of entry.channels) {
-    const timing = channelRows.find((row) => row.channel === channel)?.payment_timing ?? "pay_per_order";
+    // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034).
+    const stored = channelRows.find((row) => row.channel === channel)?.payment_timing;
+    const timing = effectiveTiming(isPaymentTiming(stored) ? stored : "pay_per_order", Boolean(gateway));
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
@@ -731,7 +734,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
       paymentChannels: payment.channels,
       paymentLimits: payment.limits,
-      // Without a gateway account, online payment runs the demo; counter and bill orders are real either way.
+      // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).
       preview: !gateway,
       guestPayment,
       forms,
