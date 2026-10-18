@@ -99,11 +99,14 @@ async function voidedItems(db: Kysely<DB>, shiftIds: readonly string[]): Promise
     WITH RECURSIVE roots AS (
       SELECT s.id AS shift_id, oi.id, o.id AS order_id, o.order_no, oi.name_snapshot AS name, oi.qty,
              oi.void_reason AS reason, oi.voided_at, u.full_name AS voided_by, (o.shift_id IS NULL) AS guest_order,
-             NOT (coalesce(oi.kitchen_printed_at <= oi.voided_at, false)
-                  OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= oi.voided_at, false)
-                  OR oi.voided_at > o.placed_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond'
-                  OR EXISTS (SELECT 1 FROM order_status_history h
-                             WHERE h.order_id = o.id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= oi.voided_at)
+             -- The PIN gate's own answer, stored on the void (review of #305): one clock, decided once.
+             -- A void older than the event table (migration 0047) has no row and is measured from its times.
+             NOT (coalesce(v.after_kitchen,
+                           coalesce(oi.kitchen_printed_at <= oi.voided_at, false)
+                           OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= oi.voided_at, false)
+                           OR oi.voided_at > o.placed_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond'
+                           OR EXISTS (SELECT 1 FROM order_status_history h
+                                      WHERE h.order_id = o.id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= oi.voided_at))
                   OR EXISTS (SELECT 1 FROM print_jobs pj
                              WHERE pj.order_id = o.id AND pj.type IN ('receipt','bill') AND pj.status = 'printed'
                                AND pj.printed_at <= oi.voided_at)) AS in_window
@@ -111,6 +114,7 @@ async function voidedItems(db: Kysely<DB>, shiftIds: readonly string[]): Promise
       JOIN orders o ON o.store_id = s.store_id
        AND (o.shift_id = s.id OR (o.shift_id IS NULL AND o.business_date BETWEEN s.business_date AND s.business_date + 1))
       JOIN order_items oi ON oi.order_id = o.id AND oi.depth = 0 AND oi.voided_at IS NOT NULL
+      LEFT JOIN order_item_voids v ON v.order_item_id = oi.id
       LEFT JOIN memberships m ON m.id = oi.voided_by
       LEFT JOIN users u ON u.id = m.user_id
       WHERE s.id = ANY(${[...shiftIds]}::uuid[]) AND NOT o.is_test

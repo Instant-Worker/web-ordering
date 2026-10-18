@@ -230,6 +230,65 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
     });
 
+    describe("on an order placed offline, the tablet's clock against itself (review 5564827832 of #305)", () => {
+      // Each order is placed at real NOON on a tablet whose clock is off by `skew` seconds, so its
+      // `placed_at` is tablet time; the server got it through sync at `syncedAt` (server time).
+      const offlineOrder = async (skew: number, syncedAt: number) => {
+        const order = await newOrder(false);
+        await db
+          .updateTable("orders")
+          .set({ placed_at: at(skew), device_created_at: at(skew), synced_at: at(syncedAt) })
+          .where("id", "=", order.id)
+          .execute();
+        return order;
+      };
+      /** A void the tablet made offline, stamped with its clock, reaching the server at `serverNow`. */
+      const pushVoid = async (orderId: string, itemId: string, tabletTime: number, serverNow: number) =>
+        data(
+          await call("POST", "sync/push", {
+            now: at(serverNow),
+            body: {
+              commands: [{
+                commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+                deviceCreatedAt: at(tabletTime).toISOString(),
+                payload: { orderId, itemIds: [itemId], reason: "Salah input" },
+              }],
+            },
+          }),
+        ).results[0];
+
+      it("lets a slow tablet fix a slip 10 seconds after the order with no PIN", async () => {
+        // 5 minutes slow: the order reads NOON-5:00, the void NOON-4:50, both sent in one sync at NOON+0:20.
+        const order = await offlineOrder(-300, 20);
+        const result = await pushVoid(order.id, order.items[1], -290, 20);
+        expect(result.status).toBe("applied");
+        expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      });
+
+      it("asks a fast tablet for a manager 10 real minutes after the order", async () => {
+        // 9 minutes fast: the order reads NOON+9:00 and synced at once; the void reads NOON+9:20 but
+        // reached the server at NOON+10:00. Measured from the tablet's order time it would look like 1 minute.
+        const order = await offlineOrder(540, 0);
+        const result = await pushVoid(order.id, order.items[1], 560, 600);
+        expect(result.status).toBe("rejected");
+        expect(result.error.message).toBe(OFFLINE_APPROVAL_MESSAGE.void);
+        expect(await events(order.id)).toEqual([]);
+        // The same tablet, both stamps in one sync 20 seconds apart: inside the window on its own clock.
+        const fresh = await offlineOrder(540, 600);
+        expect((await pushVoid(fresh.id, fresh.items[1], 560, 600)).status).toBe("applied");
+        // A tablet clock set back between the order and the void does not reopen it.
+        const back = await offlineOrder(540, 600);
+        expect((await pushVoid(back.id, back.items[1], 500, 600)).status).toBe("rejected");
+      });
+
+      it("asks for a manager on a void made online once the offline order has synced", async () => {
+        // The server cannot tell how long the order sat on the tablet before it synced.
+        const order = await offlineOrder(0, 20);
+        const refused = await voidOne(order.id, order.items[0], at(30));
+        expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+      });
+    });
+
     it("asks for a manager inside the 2 minutes once the item or its order moved on from the queue", async () => {
       const item = await newOrder(false);
       await db.updateTable("order_items").set({ kitchen_status: "preparing" }).where("id", "=", item.items[0]).execute();

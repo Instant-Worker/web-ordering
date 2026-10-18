@@ -510,6 +510,29 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(detail.voids.map((v) => [v.qty, v.inWindow])).toEqual([[2, true], [1, false], [1, false]]);
   });
 
+  it("files a void under the PIN gate's stored answer, not under times written on two clocks (review 5564827832 of #305)", async () => {
+    const date = "2026-10-14";
+    const kopi = { id: (await db.insertInto("dishes").values({ merchant_id: b.merchant, name: "Kopi Tubruk", base_price: 12_000 }).returning("id").executeTakeFirstOrThrow()).id, name: "Kopi Tubruk", price: 12_000 };
+    const s = await shift(b.store, b.device, b.cashier, date, 8);
+    await order(b.store, s, date, b.cashier, [{ dish: kopi, qty: 4 }], { merchant: b.merchant, minute: 10 });
+    // A fast tablet: by the order's tablet time the void is 1 minute in, but the gate measured 10 and asked for a PIN.
+    const fast = await order(b.store, s, date, b.cashier, [{ dish: kopi }, { dish: kopi, voidAfterMin: 1 }], { merchant: b.merchant, minute: 30 });
+    // A slow tablet: by those times the void is 5 minutes in, but on one clock it was a slip fixed in 10 seconds.
+    const slow = await order(b.store, s, date, b.cashier, [{ dish: kopi }, { dish: kopi, voidAfterMin: 5 }], { merchant: b.merchant, minute: 60 });
+    for (const [orderId, afterKitchen] of [[fast, true], [slow, false]] as const) {
+      const item = await db.selectFrom("order_items").select("id").where("order_id", "=", orderId).where("voided_at", "is not", null).executeTakeFirstOrThrow();
+      await db
+        .insertInto("order_item_voids")
+        .values({ merchant_id: b.merchant, store_id: b.store, order_id: orderId, order_item_id: item.id, qty: 1, reason: "Tamu batal", after_kitchen: afterKitchen, voided_by: b.cashier })
+        .execute();
+    }
+    expect(await scoreShifts(db, b.merchant, [s.id])).toBe(1);
+    const row = await db.selectFrom("shift_anomalies").select(["metrics"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
+    expect(row.metrics).toMatchObject({ voidAfterPrintCount: 1, voidInWindowCount: 1 });
+    const detail = (await shiftAnomalyDetail(db, { merchantId: b.merchant, storeIds: null }, s.id))!;
+    expect(detail.voids.map((v) => [v.orderId, v.inWindow])).toEqual([[fast, false], [slow, true]]);
+  });
+
   it("adds a little to the score only for a cashier whose window voids are far above the other cashiers' (#301)", async () => {
     const date = "2026-10-20";
     const [kopi, americano, matcha] = a.dishes;

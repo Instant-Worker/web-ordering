@@ -23,24 +23,59 @@ import { offlineColumns } from "./stock";
  * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
  * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
  * longer open to a void without PIN after the food was served. Items enter an order only when it is
- * placed, so the order's `placed_at` is when the item came in. The window is measured to the server's
- * clock (`ctx.now`), never the device's: a device clock set back cannot reopen it (review of #305).
+ * placed, so the order is when the item came in.
+ *
+ * One clock per measurement (reviews of #305). An order placed online has the server's `placed_at`,
+ * and the window runs to the server's `ctx.now` when the void arrives; a void that arrives late
+ * through sync is only ever measured as later, never earlier. An order placed offline has the
+ * tablet's `placed_at`, which the server cannot check, so the window is measured on the tablet's own
+ * clock, from the order to the void, and only for a void the same tablet made offline that reaches
+ * the server within 2 minutes of the order (`synced_at`). A tablet clock that is slow or fast then
+ * cancels out. A void made online on an order that came through sync mixes the two clocks, so it is
+ * treated as past the window. The answer is stored on the void (`order_item_voids.after_kitchen`),
+ * and the shift report reads it rather than measuring again.
  * A void inside the window is still recorded and still counts in the cashier's shift score (ADR-053).
  */
 export const VOID_CORRECTION_WINDOW_MS = 2 * 60_000;
 const ITEM_MOVED_ON = new Set(["preparing", "ready", "served"]);
 const ORDER_MOVED_ON = new Set(["preparing", "ready", "completed"]);
 
-/** Whether voiding this item at `now` (server time) needs `order.void` or a manager's PIN. */
+/** The order fields the window reads: `synced_at` is set when the order itself came through sync. */
+export interface WindowOrder {
+  status: string;
+  placed_at: Date;
+  synced_at: Date | null;
+  device_id: string | null;
+}
+
+/** When the void happened, as the command carries it (`CounterContext`). */
+export interface VoidClock {
+  now: Date;
+  at: Date;
+  offline: boolean;
+  device: { id: string };
+}
+
+/** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
+export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
+  if (!order.synced_at) return clock.now.getTime() - order.placed_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
+  // Placed offline: only the tablet that placed it, offline too, and soon after the server got the order.
+  if (!clock.offline || order.device_id !== clock.device.id) return false;
+  if (clock.now.getTime() - order.synced_at.getTime() > VOID_CORRECTION_WINDOW_MS) return false;
+  const onTablet = clock.at.getTime() - order.placed_at.getTime();
+  return onTablet >= 0 && onTablet <= VOID_CORRECTION_WINDOW_MS;
+}
+
+/** Whether voiding this item now needs `order.void` or a manager's PIN. */
 export function kitchenHasItem(
   item: { kitchen_printed_at: Date | null; kitchen_status: string | null },
-  order: { status: string; placed_at: Date },
-  now: Date,
+  order: WindowOrder,
+  clock: VoidClock,
 ): boolean {
   if (item.kitchen_printed_at) return true;
   if (item.kitchen_status && ITEM_MOVED_ON.has(item.kitchen_status)) return true;
   if (ORDER_MOVED_ON.has(order.status)) return true;
-  return now.getTime() - order.placed_at.getTime() > VOID_CORRECTION_WINDOW_MS;
+  return !inCorrectionWindow(order, clock);
 }
 
 export interface VoidLine {
@@ -103,7 +138,7 @@ async function unitsVoidedBefore(ctx: CounterContext, sourceId: string): Promise
  */
 export async function voidLines(
   ctx: CounterContext,
-  order: { id: string; status: string; placed_at: Date },
+  order: WindowOrder & { id: string },
   lines: readonly VoidLine[],
   opts: VoidOptions,
 ): Promise<{ itemIds: string[]; lineIds: string[]; eventIds: string[] }> {
@@ -124,7 +159,7 @@ export async function voidLines(
     const units = before + top.qty;
     // Only a printed ticket asks "was it made?" (PM, #301); `after_kitchen` follows the same rule as the PIN.
     const sent = Boolean(top.kitchen_printed_at);
-    const afterKitchen = kitchenHasItem(top, order, ctx.now);
+    const afterKitchen = kitchenHasItem(top, order, ctx);
     const wasted = sent && (line.wasted ?? opts.wasted);
     const eventId = randomUUID();
 
