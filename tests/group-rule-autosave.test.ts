@@ -51,8 +51,10 @@ async function render(action: (state: ActionState, data: FormData) => Promise<Ac
 
 const recording = async (_state: ActionState, data: FormData): Promise<ActionState> => {
   sent.push(`${data.get("minSelect")}-${data.get("maxSelect")}`);
+  named.push(String(data.get("name")));
   return {};
 };
+const named: string[] = [];
 
 function field(label: string): HTMLInputElement {
   const found = Array.from(host.querySelectorAll("label")).find((element) => element.textContent?.trim().startsWith(label));
@@ -87,6 +89,7 @@ afterEach(async () => {
   root = null;
   host?.remove();
   sent.length = 0;
+  named.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -135,6 +138,74 @@ describe("a group's rule in a form that saves itself", () => {
     await wait(80);
     expect(sent.slice(0, 2)).toEqual(["0-1", "0-1"]);
     expect(host.textContent).not.toContain("koneksi terputus");
+  });
+});
+
+// Hermes review 5563772376: leaving while the rule is still being filled in, with no blur first (a
+// phone's back gesture or a link tap), or switching apps, must not drop it.
+describe("leaving a group's rule before it is committed", () => {
+  async function pickThreeOfThree() {
+    const before = sent.length;
+    await tap(field("Wajib pilih beberapa"));
+    await type(field("Paling banyak"), "3");
+    await type(field("Paling sedikit"), "3");
+    await wait(80);
+    // Still being filled in: nothing about the rule is sent yet.
+    expect(sent.length).toBe(before);
+  }
+
+  it("A: sends the rule as it stands when the form unmounts without a blur", async () => {
+    await render(recording);
+    await pickThreeOfThree();
+    await act(async () => root?.unmount());
+    root = null;
+    await wait(80);
+    expect(sent).toEqual(["3-3"]);
+  });
+
+  it("B: after a name edit saved, the rule left pending is sent too, so the last write has both", async () => {
+    await render(recording);
+    await type(host.querySelector<HTMLInputElement>('input[name="name"]')!, "Level pedas baru");
+    await wait(80);
+    expect(sent).toEqual(["1-1"]);
+    await pickThreeOfThree();
+    await act(async () => root?.unmount());
+    root = null;
+    await wait(80);
+    expect(sent.at(-1)).toBe("3-3");
+    expect(named.at(-1)).toBe("Level pedas baru");
+  });
+
+  it("C: a blur and the unmount in the same tick send the rule once", async () => {
+    await render(recording);
+    await pickThreeOfThree();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>("#outside")!.focus();
+      root?.unmount();
+    });
+    root = null;
+    await wait(80);
+    expect(sent).toEqual(["3-3"]);
+  });
+
+  it("E: commits the rule when the page is hidden (app switch, phone back), and sends it once", async () => {
+    await render(recording);
+    await pickThreeOfThree();
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      await wait(80);
+      expect(sent).toEqual(["3-3"]);
+      await act(async () => root?.unmount());
+      root = null;
+      await wait(80);
+      expect(sent).toEqual(["3-3"]);
+    } finally {
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   SELECTION_LIMIT,
   describeRange,
@@ -65,6 +65,43 @@ export function SelectionRuleFields({
   useEffect(() => {
     if (focusCounts > 0) root.current?.querySelector<HTMLInputElement>(".studio-rule-counts input")?.focus();
   }, [focusCounts]);
+  // Leaving with the rule still being filled in keeps it as it stands (#295 review): on unmount the
+  // hidden fields take the shown rule directly (a state update would not land any more); when the
+  // page is hidden (app switch, phone back), it commits.
+  const minField = useRef<HTMLInputElement>(null);
+  const maxField = useRef<HTMLInputElement>(null);
+  const shown = useRef(range);
+  useEffect(() => {
+    shown.current = range;
+  });
+  // A layout effect: its cleanup runs while React removes the tree, before any passive cleanup, so
+  // before the form's own unmount (a passive effect) reads the fields.
+  useLayoutEffect(() => {
+    const min = minField.current;
+    const max = maxField.current;
+    return () => {
+      if (min) min.value = String(shown.current.min);
+      if (max) max.value = String(shown.current.max);
+    };
+  }, []);
+  const commitRef = useRef(() => {});
+  useEffect(() => {
+    commitRef.current = () => {
+      if (pending) commit(range);
+    };
+  });
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") commitRef.current();
+    };
+    const onPageHide = () => commitRef.current();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, []);
   // After the hidden fields hold the committed rule, tell the form it changed.
   useEffect(() => {
     if (commits > 0) root.current?.dispatchEvent(new Event("change", { bubbles: true }));
@@ -139,8 +176,8 @@ export function SelectionRuleFields({
         <strong>{describeRange(range.min, range.max)}.</strong> Yang tamu lihat: {guestRuleSentence(range.min, range.max, guestCopy)}
         {pending && <span className="admin-muted"> Disimpan setelah jumlahnya selesai diisi.</span>}
       </p>
-      <input type="hidden" name="minSelect" value={committed.min} />
-      <input type="hidden" name="maxSelect" value={committed.max} />
+      <input ref={minField} type="hidden" name="minSelect" value={committed.min} />
+      <input ref={maxField} type="hidden" name="maxSelect" value={committed.max} />
     </div>
   );
 }
