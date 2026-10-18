@@ -86,7 +86,7 @@ export interface OrderEntry {
   /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
   tableService?: TableServiceOptions;
   /**
-   * "Jumlah maksimal per dish" at this store: the most of one cart line. The server refuses more (#216);
+   * "Jumlah maksimal per dish" at this store: the most of one dish across the cart. The server refuses more (#216);
    * the page caps its buttons so the guest never gets that far. Absent on the demo menu: no cap.
    */
   maxQtyPerItem?: number;

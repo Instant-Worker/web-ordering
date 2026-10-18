@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { dishOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
+import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
 import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
@@ -23,6 +23,16 @@ import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
 const NO_MENUS: Partial<Record<ServiceMode, MenuSnapshot>> = {};
+
+/** The language the guest picked on an earlier visit, or the default when there is none or storage is blocked. */
+function storedLocale(): Locale {
+  try {
+    const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    return isLocale(stored) ? stored : defaultLocale;
+  } catch {
+    return defaultLocale;
+  }
+}
 
 interface OrderContextValue {
   tenant: TenantConfig;
@@ -148,9 +158,12 @@ export function OrderProvider({
         setCart(restored.cart);
         attemptRef.current = restored.attempt;
         // A cart saved before the store lowered its maximum comes back as it was, never trimmed, and
-        // says so when it loads rather than at checkout (#267).
-        const over = dishOverLimit(restored.cart.lines, entry.maxQtyPerItem);
-        if (over && entry.maxQtyPerItem !== undefined) showToast(getOrderingCopy(locale).qtyOver(entry.maxQtyPerItem, over.name));
+        // says so when it loads rather than at checkout, naming every dish over it (#267, #272). The
+        // guest's language is read here: `locale` is still the default until its own effect has run.
+        const over = dishesOverLimit(restored.cart.lines, entry.maxQtyPerItem);
+        if (over.length && entry.maxQtyPerItem !== undefined) {
+          showToast(getOrderingCopy(storedLocale()).qtyOver(entry.maxQtyPerItem, over.map((dish) => dish.name)));
+        }
       }
       setCartRestored(true);
     });
@@ -168,14 +181,11 @@ export function OrderProvider({
   }, [cart, cartKey, cartRestored]);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-      if (isLocale(stored)) {
-        const frame = window.requestAnimationFrame(() => setLocaleState(stored));
-        return () => window.cancelAnimationFrame(frame);
-      }
-    } catch {
-      // Storage can be blocked; the default language still works.
+    // Storage can be blocked; the default language still works.
+    const stored = storedLocale();
+    if (stored !== defaultLocale) {
+      const frame = window.requestAnimationFrame(() => setLocaleState(stored));
+      return () => window.cancelAnimationFrame(frame);
     }
   }, []);
 

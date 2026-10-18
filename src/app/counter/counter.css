@@ -1201,6 +1201,17 @@
   gap: 8px;
 }
 
+/* Choices with a line of explanation (was it made, the manager): one per row, the note under the name. */
+.c-methods.c-choices {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.counter .c-choices .c-option {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+
 .c-quick {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

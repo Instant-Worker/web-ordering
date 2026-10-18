@@ -1314,6 +1314,7 @@ export interface OrderItems {
 
 export interface OrderItemVoids {
   after_kitchen: Generated<boolean>;
+  answer_defaulted: Generated<boolean>;
   approval_id: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;

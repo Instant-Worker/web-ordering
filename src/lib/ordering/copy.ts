@@ -94,7 +94,9 @@ const id = {
   remove: "Hapus dari keranjang",
   quantity: (count: number) => `Jumlah ${count}`,
   qtyLimit: (max: number, dish: string) => `Maksimal ${max} ${dish} per pesanan.`,
-  qtyOver: (max: number, dish: string) => `Maksimal ${max} ${dish} per pesanan. Kurangi jumlahnya di keranjang.`,
+  /** Every dish a cart holds more of than the store's maximum, named (#272). */
+  qtyOver: (max: number, dishes: readonly string[]) =>
+    `Maksimal ${max} per pesanan untuk ${new Intl.ListFormat("id", { type: "conjunction" }).format(dishes)}. Kurangi jumlahnya di keranjang.`,
   back: "Kembali",
   cartTitle: "Keranjang",
   myOrder: "Pesanan saya",
@@ -588,7 +590,7 @@ const en: OrderingCopy = {
   remove: "Remove from cart",
   quantity: (count) => `Quantity ${count}`,
   qtyLimit: (max, dish) => `Up to ${max} ${dish} per order.`,
-  qtyOver: (max, dish) => `Up to ${max} ${dish} per order. Lower it in your cart.`,
+  qtyOver: (max, dishes) => `Up to ${max} per order for ${new Intl.ListFormat("en", { type: "conjunction" }).format(dishes)}. Lower it in your cart.`,
   back: "Back",
   cartTitle: "Your cart",
   myOrder: "My order",

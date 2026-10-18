@@ -103,9 +103,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           <div>
             <h2 id="judul-refund">Refund menunggu</h2>
             <p>
-              Uang yang dikembalikan dengan tangan: pembayaran online yang masuk setelah pesanannya dibayar dengan cara lain, dan
-              pembayaran QRIS atau kartu dari pesanan yang di-void atau dibatalkan di kasir. Kembalikan lewat dashboard Midtrans (cari
-              dengan Order ID) atau di mesin EDC (cari dengan kode approval), lalu tandai di sini. Refund tunai langsung keluar dari laci.
+              Uang yang dikembalikan dengan tangan. Kembalikan lewat dashboard Midtrans (cari dengan Order ID) atau di mesin EDC (cari
+              dengan kode approval), lalu tandai di sini. Refund tunai di kasir langsung keluar dari laci dan tidak muncul di sini.
             </p>
           </div>
         </header>
