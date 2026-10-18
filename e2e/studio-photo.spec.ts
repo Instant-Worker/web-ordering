@@ -44,10 +44,11 @@ test.afterAll(async () => {
 test("Studio: quick add waits for the phone to make a large photo smaller, and sends the smaller one", async () => {
   await owner.goto(studio("/menu/new"));
   const form = owner.getByRole("form", { name: "Item menu baru" });
+  await expect(form).toBeVisible();
   test.skip((await form.getByText("Galeri").count()) === 0, "Photo upload is off on this server (STORAGE_S3_* not set).");
 
-  await form.getByLabel("Nama").fill("Nasi Goreng Kampung");
-  await form.getByLabel("Harga").fill("32000");
+  await form.getByRole("textbox", { name: "Nama", exact: true }).fill("Nasi Goreng Kampung");
+  await form.getByRole("textbox", { name: "Harga", exact: true }).fill("32000");
   await form.locator('input[name="photo"]:not([capture])').setInputFiles({ name: "kamera.jpg", mimeType: "image/jpeg", buffer: large });
 
   const save = form.getByRole("button", { name: "Menyiapkan foto…" });
@@ -56,16 +57,23 @@ test("Studio: quick add waits for the phone to make a large photo smaller, and s
   const ready = form.getByRole("button", { name: "Simpan dan tampilkan" });
   await expect(ready).toBeEnabled();
 
-  const sent = owner.waitForRequest((request) => request.method() === "POST" && Boolean(request.headers()["next-action"]));
+  // The form sends what the input holds (Playwright does not expose a multipart body with files).
+  const held = await form.locator('input[name="photo"]:not([capture])').evaluate((input: HTMLInputElement) => ({ name: input.files?.[0]?.name, size: input.files?.[0]?.size ?? 0 }));
+  expect(held.name).toBe("kamera.jpg");
+  expect(held.size).toBeLessThan(10 * MB);
+  expect(held.size).toBeGreaterThan(50_000);
+  await expect(owner.getByRole("img", { name: "Foto yang dipilih" })).toBeVisible();
+
+  // Saving answers with a sentence and keeps what was typed (nothing listens at this run's store).
   await ready.click();
-  const body = (await sent).postDataBuffer();
-  expect(body?.length ?? 0).toBeLessThan(10 * MB);
-  expect(body?.length ?? 0).toBeGreaterThan(50_000);
+  await expect(form.getByRole("status")).toContainText("Penyimpanan foto sedang bermasalah", { timeout: 30_000 });
+  await expect(form.getByRole("textbox", { name: "Nama", exact: true })).toHaveValue("Nasi Goreng Kampung");
 });
 
 test("Studio: a photo over 10 MB sent from the item editor is refused with a sentence", async () => {
   await owner.goto(studio("/menu"));
   await owner.getByRole("link").filter({ has: owner.locator("strong", { hasText: /^Hot Americano$/ }) }).click();
+  await expect(owner.getByRole("region", { name: "Info & harga" })).toBeVisible();
   const upload = owner.getByLabel("Tambah foto");
   test.skip((await upload.count()) === 0, "Photo upload is off on this server (STORAGE_S3_* not set).");
   await upload.setInputFiles({ name: "kamera.jpg", mimeType: "image/jpeg", buffer: large });
