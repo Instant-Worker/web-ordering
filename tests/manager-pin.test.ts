@@ -226,7 +226,11 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // 10.000 of a 38.000 subtotal.
     expect(row.payload).toMatchObject({ match: { amount: 10_000 }, amount: 10_000, percentOfSubtotal: 26.3, subtotal: 38_000 });
 
-    // The cashier typed the wrong amount: they take the approved discount off again without a PIN.
+    // Another cashier cannot take Rina's approved discount off (review of #213).
+    const byAndi = await call("DELETE", `orders/${order.id}/discounts/${discountId}`, { session: andi });
+    expect(byAndi.status).toBe(403);
+    expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeDefined();
+    // Rina typed the wrong amount: she takes her approved discount off again without a PIN.
     expect((await call("DELETE", `orders/${order.id}/discounts/${discountId}`)).status).toBe(200);
     expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeUndefined();
   });
@@ -296,10 +300,17 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(refused.body.error).toMatchObject({ message: NO_MANAGER_PIN_MESSAGE, details: { reason: "no_manager_pin" } });
   });
 
-  it("limits PIN tries per device across managers", async () => {
+  it("limits wrong PINs per device across managers, and only wrong PINs", async () => {
+    await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, BUDI_PIN, BUDI_PIN);
     const order = await newOrder(true);
+    // Asking someone who cannot approve, or a manager with no PIN yet, types no PIN: never limited.
+    for (let i = 0; i < 25; i++) {
+      const managerId = i % 2 ? member.andi : member.sari;
+      expect((await approve({ action: "cancel", orderId: order.id, managerId }, later(600))).status).toBe(403);
+    }
+    // Wrong PINs are: Budi's locks at five, and the tries against the lock count on until the device stops.
     let last: Reply | null = null;
-    for (let i = 0; i < 25 && last?.status !== 429; i++) last = await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(20));
+    for (let i = 0; i < 25 && last?.status !== 429; i++) last = await approve({ action: "cancel", orderId: order.id, pin: "975318" }, later(600));
     expect(last?.status).toBe(429);
     expect(last?.body.error?.details).toMatchObject({ reason: "rate_limited" });
     expect((await attempts()).at(-1)?.outcome).toBe("rate_limited");
