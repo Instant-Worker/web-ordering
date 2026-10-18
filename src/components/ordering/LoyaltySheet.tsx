@@ -47,7 +47,8 @@ export function LoyaltySheet() {
   return <LoyaltyDialog onClose={() => setLoyaltyOpen(false)} />;
 }
 
-type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string; masked: string } | { kind: "summary" };
+/** `phone` null: the code went to the signed-in number, to spend points (ADR-064). */
+type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string } | { kind: "summary" };
 
 function initialStep(view: LoyaltyView | null): Step {
   if (!view) return { kind: "loading" };
@@ -148,6 +149,23 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     track("order.loyalty_signed_in", { verified: false });
     setLoyalty(result.value.loyalty);
     setStep({ kind: "summary" });
+  }
+
+  /** A guest signed in without a code asks for one to the same number, to spend points. */
+  async function requestSpendCode() {
+    if (busy) return;
+    setBusy("verify");
+    setError(null);
+    const result = await identifyMember(tenant.slug, null);
+    setBusy(null);
+    if (!result.ok) {
+      setError(result.error.code === "verification_unavailable" ? copy.loyalty.spendUnavailable : say(result.error.message, copy.loyalty.failed));
+      return;
+    }
+    if (result.value.state === "code_sent") {
+      setCode("");
+      setStep({ kind: "code", phone: null, masked: result.value.phone });
+    }
   }
 
   async function submitCode(event: FormEvent) {
@@ -283,8 +301,19 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                 {copy.loyalty.verify}
               </button>
               <div className="loyalty-form__links">
-                <button className="text-button" type="button" onClick={() => setStep({ kind: "phone" })}>{copy.loyalty.changeNumber}</button>
-                <button className="text-button" type="button" disabled={Boolean(busy)} onClick={(event) => void submitPhone(event)}>{copy.loyalty.resend}</button>
+                {step.phone === null ? (
+                  <button className="text-button" type="button" onClick={() => setStep({ kind: "summary" })}>{copy.back}</button>
+                ) : (
+                  <button className="text-button" type="button" onClick={() => setStep({ kind: "phone" })}>{copy.loyalty.changeNumber}</button>
+                )}
+                <button
+                  className="text-button"
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={(event) => void (step.phone === null ? requestSpendCode() : submitPhone(event))}
+                >
+                  {copy.loyalty.resend}
+                </button>
               </div>
             </form>
           ) : null}
@@ -298,6 +327,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
               date={date}
               onUse={chooseVoucher}
               onRedeem={(id) => void redeem(id)}
+              onVerify={() => void requestSpendCode()}
               onSignOut={() => void signOut()}
             />
           ) : null}
@@ -317,6 +347,7 @@ function Summary({
   date,
   onUse,
   onRedeem,
+  onVerify,
   onSignOut,
 }: {
   view: LoyaltyView;
@@ -326,10 +357,26 @@ function Summary({
   date: (iso: string) => string;
   onUse: (code: string) => void;
   onRedeem: (programId: string) => void;
+  onVerify: () => void;
   onSignOut: () => void;
 }) {
   const { copy } = useOrder();
+  // Spending needs a number verified by code, whatever the store's sign-in setting (ADR-064): the balance
+  // shows, the buttons that spend do not.
+  const canSpend = view.canSpend;
+  const unverifiedSession = Boolean(view.session && !view.session.verified);
   const n = (value: number) => value.toLocaleString("id-ID");
+  const verifyBlock = (note: string) => (
+    <div className="loyalty-sheet__verify">
+      <p className="loyalty-sheet__note">{note}</p>
+      {view.verificationAvailable && unverifiedSession ? (
+        <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
+          {busy === "verify" ? <ServingSpinner /> : null}
+          {copy.loyalty.sendCode}
+        </button>
+      ) : null}
+    </div>
+  );
   return (
     <div className="loyalty-summary">
       <div className="loyalty-summary__who">
@@ -340,7 +387,14 @@ function Summary({
         </button>
       </div>
       {!member ? (
-        <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
+        // A session signed in without a code, after the store started asking for one, sees no balance;
+        // it can still ask for a code to its own number instead of signing out (#324 review). verifyBlock
+        // alone decides whether the button shows.
+        unverifiedSession ? (
+          verifyBlock(view.requiresVerification ? copy.loyalty.verifyToView : copy.loyalty.noMember)
+        ) : (
+          <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
+        )
       ) : (
         <>
           <div className="loyalty-card">
@@ -361,6 +415,7 @@ function Summary({
           </div>
           {member.nextTier ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
           {member.nextExpiry ? <p className="loyalty-sheet__note">{copy.loyalty.expiring(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}</p> : null}
+          {!canSpend ? verifyBlock(view.verificationAvailable ? copy.loyalty.verifyToSpend : copy.loyalty.spendUnavailable) : null}
 
           <h3 className="loyalty-summary__heading">{copy.loyalty.vouchers}</h3>
           {member.vouchers.length ? (
@@ -377,15 +432,17 @@ function Summary({
                         {voucher.minSpend > 0 ? ` · ${copy.loyalty.minSpend(formatIdr(voucher.minSpend))}` : ""}
                       </small>
                     </div>
-                    <button
-                      className="secondary-button loyalty-item__action"
-                      type="button"
-                      disabled={chosen}
-                      aria-label={`${chosen ? copy.loyalty.inUse : copy.loyalty.use}: ${voucher.name}`}
-                      onClick={() => onUse(voucher.code)}
-                    >
-                      {chosen ? copy.loyalty.inUse : copy.loyalty.use}
-                    </button>
+                    {canSpend && (
+                      <button
+                        className="secondary-button loyalty-item__action"
+                        type="button"
+                        disabled={chosen}
+                        aria-label={`${chosen ? copy.loyalty.inUse : copy.loyalty.use}: ${voucher.name}`}
+                        onClick={() => onUse(voucher.code)}
+                      >
+                        {chosen ? copy.loyalty.inUse : copy.loyalty.use}
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -409,16 +466,18 @@ function Summary({
                         {reward.minSpend > 0 ? ` · ${copy.loyalty.minSpend(formatIdr(reward.minSpend))}` : ""}
                       </small>
                     </div>
-                    <button
-                      className="secondary-button loyalty-item__action"
-                      type="button"
-                      disabled={!reward.affordable || Boolean(busy)}
-                      aria-busy={working}
-                      aria-label={`${reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}: ${reward.name}`}
-                      onClick={() => onRedeem(reward.programId)}
-                    >
-                      {working ? <><ServingSpinner />{copy.loyalty.redeeming}</> : reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}
-                    </button>
+                    {canSpend && (
+                      <button
+                        className="secondary-button loyalty-item__action"
+                        type="button"
+                        disabled={!reward.affordable || Boolean(busy)}
+                        aria-busy={working}
+                        aria-label={`${reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}: ${reward.name}`}
+                        onClick={() => onRedeem(reward.programId)}
+                      >
+                        {working ? <><ServingSpinner />{copy.loyalty.redeeming}</> : reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}
+                      </button>
+                    )}
                   </li>
                 );
               })}

@@ -7,6 +7,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
+import { COPY_GROUP_INFO, copyGroupBlocked, splitCopyGroups } from "@/server/stores/duplicate";
 import { listStoreQr } from "@/server/stores/tables";
 import { createBranchAction } from "../actions";
 import "@/app/admin/cabang.css";
@@ -33,6 +34,14 @@ export default async function NewBranchPage({ params }: { params: Promise<{ merc
       return { id: store.id, name: store.name, timezone: store.timezone, dineIn: ways?.dineIn ?? false, takeaway: ways?.takeaway ?? false };
     });
 
+  // The form names exactly what the create will copy for this account (review of #202).
+  const can = (code: string) => hasPermission(access, code);
+  const split = splitCopyGroups(can);
+  const scope = {
+    copied: split.copied.map((g) => COPY_GROUP_INFO[g].label),
+    skipped: split.skipped.map((g) => ({ label: COPY_GROUP_INFO[g].label, reason: copyGroupBlocked(g, can) ?? "" })),
+  };
+
   return (
     <div className="cabang-new">
       <nav aria-label="Lokasi" className="admin-breadcrumb">
@@ -43,7 +52,7 @@ export default async function NewBranchPage({ params }: { params: Promise<{ merc
       </header>
       <ActionForm action={createBranchAction.bind(null, slug)} className="admin-form cabang-new-form" aria-label="Cabang baru">
         {/* A new key each time the page opens: a second submit of this form returns the first store. */}
-        <NewBranchFields sources={sources} creationKey={randomUUID()} />
+        <NewBranchFields sources={sources} creationKey={randomUUID()} scope={scope} />
       </ActionForm>
     </div>
   );

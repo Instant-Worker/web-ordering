@@ -102,6 +102,9 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     rspi = await config.createStore(db, owner, input("RSPI", "Nostro RSPI"));
     otherStore = await config.createStore(db, other, input("X", "Toko Lain"));
 
+    // These stores are paid per order, as stores added after the payment gateway is on (#159 defaults to the counter before).
+    await db.updateTable("store_channels").set({ payment_timing: "pay_per_order" }).where("store_id", "in", [tebet, bintaro, rspi, otherStore]).execute();
+
     const user = await db.insertInto("users").values({ email: "manajer@nostro.test", full_name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
     const role = await db.insertInto("roles").values({ merchant_id: a.id, name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
     const membership = await db

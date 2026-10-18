@@ -8,23 +8,51 @@ import type { ActionState } from "./action-state";
 /** How long the "Batalkan" toast stays after "Ganti QR" (design rule 3). */
 const UNDO_MS = 6000;
 
+/** Removes every "print only this card" mark, so the next print shows the whole page again. */
+function clearPrintMarks() {
+  document.querySelectorAll<HTMLElement>("[data-print-only]").forEach((el) => delete el.dataset.printOnly);
+  delete document.body.dataset.printingOne;
+}
+
+/**
+ * How long a single-card mark may outlive `window.print()` when `afterprint` never fires (some in-app
+ * WebViews, Chrome on Android). The mark only matters to print styles, so a late clear is harmless on
+ * screen, and an early one could print the whole page where print() returns before rendering.
+ */
+const PRINT_MARK_MS = 60_000;
+
 /** Prints only the QR card of `item`: the page's print style hides every other card while it is marked. */
 export function printOnly(item: HTMLElement | null) {
+  clearPrintMarks();
   if (!item) return window.print();
   item.dataset.printOnly = "true";
   document.body.dataset.printingOne = "true";
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const done = () => {
-    delete item.dataset.printOnly;
-    delete document.body.dataset.printingOne;
+    clearTimeout(timer);
+    clearPrintMarks();
     window.removeEventListener("afterprint", done);
   };
   window.addEventListener("afterprint", done);
-  window.print();
+  try {
+    window.print();
+  } finally {
+    // Not only on afterprint: where it never fires, the next "Cetak semua" would print one card (review of #210).
+    timer = setTimeout(done, PRINT_MARK_MS);
+  }
 }
 
 export function PrintAllButton({ label }: { label: string }) {
   return (
-    <button type="button" className="admin-button" onClick={() => window.print()}>
+    <button
+      type="button"
+      className="admin-button"
+      onClick={() => {
+        // A mark left by a single-card print whose afterprint never came must not shrink this print.
+        clearPrintMarks();
+        window.print();
+      }}
+    >
       <Printer size={18} aria-hidden="true" /> {label}
     </button>
   );

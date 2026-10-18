@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
+import { TABLES_ON_CREATE_MAX } from "@/lib/stores/branch";
 import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import { nextTableCodes } from "./qr";
 
-export const TABLES_PER_ADD_MAX = 100;
+/** One limit for the new-store form and "Tambah meja" (review of #202). */
+export const TABLES_PER_ADD_MAX = TABLES_ON_CREATE_MAX;
 export const TABLES_PER_STORE_MAX = 500;
 
 export class StoreError extends Error {}
@@ -14,9 +16,20 @@ export interface StoreQr {
   id: string;
   code: string;
   name: string;
+  /** Dine in by table QR. */
   dineIn: boolean;
+  /** Dine in on in any mode, for an order mode based on dine in. */
+  dineInEnabled: boolean;
   takeaway: boolean;
   tables: { id: string; code: string; qrToken: string; area: string | null; capacity: number | null; isActive: boolean }[];
+}
+
+/**
+ * The order modes whose QR the Meja & QR tab shows: enabled, with their own base channel on. A mode based
+ * on dine in (room service) keeps its QR when takeaway is off, and the other way round (review of #210).
+ */
+export function modesWithQr<M extends { isEnabled: boolean; baseChannel: string }>(modes: readonly M[], store: Pick<StoreQr, "dineInEnabled" | "takeaway">): M[] {
+  return modes.filter((mode) => mode.isEnabled && (mode.baseChannel === "takeaway" ? store.takeaway : mode.baseChannel === "dine_in" && store.dineInEnabled));
 }
 
 /** A QR token that cannot be guessed from the table number. */
@@ -61,6 +74,7 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       code: store.code,
       name: store.name,
       dineIn: own.some((c) => c.channel === "dine_in" && c.dine_in_mode === "table_qr"),
+      dineInEnabled: own.some((c) => c.channel === "dine_in"),
       takeaway: own.some((c) => c.channel === "takeaway"),
       tables: tables
         .filter((t) => t.store_id === store.id)

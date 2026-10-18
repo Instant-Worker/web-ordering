@@ -90,6 +90,12 @@ export interface GuestLoyaltyView {
    */
   available: boolean;
   session: { phone: string; verified: boolean } | null;
+  /**
+   * Whether this browser may spend points and personal vouchers: only a number verified by WhatsApp
+   * code, whatever the Studio switch says (#145, ADR-064). The switch only decides whether a typed
+   * number may sign in to collect points and see the balance.
+   */
+  canSpend: boolean;
   member: GuestLoyalty["member"];
 }
 
@@ -132,40 +138,43 @@ export async function loyaltyView(
   const active = Boolean(program?.isActive);
   const requiresVerification = program?.redeemRequiresVerified ?? PROGRAM_DEFAULTS.redeemRequiresVerified;
   const available = active && (!requiresVerification || verificationAvailable);
-  const base = { active, requiresVerification, verificationAvailable, available };
+  const base = { active, requiresVerification, verificationAvailable, available, canSpend: false };
   if (!available) return { ...base, session: null, member: null };
   const session = await readGuestSession(crm, merchantId, token, now);
   if (!session) return { ...base, session: null, member: null };
   const view = { phone: maskPhone(session.phone), verified: session.verified };
   if (requiresVerification && !session.verified) return { ...base, session: view, member: null };
+  const canSpend = session.verified;
   const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now });
   // Anyone can type a number when the programme does not ask for a code, so the member's name is
   // shown only to a verified number.
   const member = loyalty.member && !session.verified ? { ...loyalty.member, firstName: null } : loyalty.member;
-  return { ...base, session: view, member };
+  return { ...base, canSpend, session: view, member };
 }
 
 export type IdentifyResult = { state: "code_sent"; phone: string; expiresAt: Date } | { state: "signed_in"; token: string; expiresAt: Date };
 
 /**
  * A guest types their number. When the programme asks for verification a code goes out by WhatsApp;
- * otherwise the guest is signed in with the number as typed.
+ * otherwise the guest is signed in with the number as typed. With `verify`, a guest signed in that way
+ * asks for a code to spend points: it goes to the session's own number, never to one typed with it.
  */
 export async function identifyGuest(
   db: Kysely<DB>,
   merchantSlug: string,
   entryRequest: EntryRequest,
-  input: { phone: unknown; ip: string },
+  input: { phone: unknown; ip: string; verify?: unknown; token?: string | null },
   sender: MessageSender | null,
   now: Date = new Date(),
 ): Promise<IdentifyResult> {
-  const phone = phoneOf(input.phone);
+  const verify = input.verify === true;
   const { merchantId } = await place(db, merchantSlug, entryRequest);
   const crm = crmDb(db);
+  const phone = verify ? (await sessionPhone(crm, merchantId, input.token, now)) : phoneOf(input.phone);
   const program = await readSavedProgram(crm, merchantId);
   if (!program?.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
   await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
-  if (!program.redeemRequiresVerified) {
+  if (!program.redeemRequiresVerified && !verify) {
     const session = await startGuestSession(crm, { merchantId, phone, verified: false, now });
     return { state: "signed_in", ...session };
   }
@@ -200,15 +209,16 @@ export async function verifyGuest(
   db: Kysely<DB>,
   merchantSlug: string,
   entryRequest: EntryRequest,
-  input: { phone: unknown; code: unknown; ip: string },
+  input: { phone: unknown; code: unknown; ip: string; token?: string | null },
   now: Date = new Date(),
 ): Promise<{ token: string; expiresAt: Date }> {
-  const phone = phoneOf(input.phone);
   const code = typeof input.code === "string" ? input.code.trim() : "";
   if (!/^\d{6}$/.test(code)) throw new GuestLoyaltyError("invalid_input", "Kode terdiri dari 6 angka.", { field: "code" });
   const { merchantId } = await place(db, merchantSlug, entryRequest);
   await limit(db, "otp_verify_ip", input.ip, now, "Terlalu banyak percobaan dari jaringan ini. Coba lagi sebentar lagi.");
   const crm = crmDb(db);
+  // Without a number, the code is for the number this browser is signed in with ("verify to spend").
+  const phone = input.phone === undefined || input.phone === null || input.phone === "" ? await sessionPhone(crm, merchantId, input.token, now) : phoneOf(input.phone);
   const check = await verifyOtp(crm, { merchantId, phone, code, now });
   if (!check.ok) {
     if (check.reason === "wrong") {
@@ -249,16 +259,27 @@ export async function redeemGuestReward(
   }
 }
 
+/** The number of this browser's live session, for a code asked for without typing it again. */
+async function sessionPhone(crm: ReturnType<typeof crmDb>, merchantId: string, token: string | null | undefined, now: Date): Promise<string> {
+  const session = await readGuestSession(crm, merchantId, token, now);
+  if (!session) throw new GuestLoyaltyError("not_signed_in", "Masuk dengan nomor HP dulu.");
+  return session.phone;
+}
+
+/** What a guest reads when they try to spend from a number that was not verified by code (#145, ADR-064). */
+export const SPEND_NEEDS_CODE = "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai poin.";
+
 /**
- * The live session, verified when the programme asks for it. An unverified session is not enough to
- * spend points or vouchers even when the number was verified before by someone else's browser.
+ * The live session, verified by a WhatsApp code: spending points always needs one, whatever the
+ * Studio switch says (#145 blocker 2, ADR-064). An unverified session is not enough even when the
+ * number was verified before by someone else's browser.
  */
 async function requireSession(crm: ReturnType<typeof crmDb>, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestSession> {
   const session = await readGuestSession(crm, merchantId, token, now);
   if (!session) throw new GuestLoyaltyError("not_signed_in", "Masuk dengan nomor HP dulu.");
   const program = await readSavedProgram(crm, merchantId);
   if (!program?.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
-  if (program.redeemRequiresVerified && !session.verified) throw new GuestLoyaltyError("verification_required", "Verifikasi nomor HP dulu.");
+  if (!session.verified) throw new GuestLoyaltyError("verification_required", SPEND_NEEDS_CODE);
   return session;
 }
 

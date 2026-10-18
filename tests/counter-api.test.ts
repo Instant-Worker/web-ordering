@@ -316,6 +316,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const snapshot = data(await call("GET", "sync/pull"));
     expect(snapshot.unchanged).toBe(false);
     expect(snapshot.channels).toEqual(["dine_in", "takeaway"]);
+    // The till caps its add buttons at the store's maximum per dish (#272); the merchant's default is 20.
+    expect(snapshot.menu.maxQtyPerItem).toBe(20);
     const kopiDish = snapshot.menu.dishes.find((d: { name: string }) => d.name === "Kopi Susu Gula Aren");
     expect(kopiDish.price).toEqual({ dine_in: 20_000, takeaway: 20_000 });
     expect(kopiDish.groups.map((g: { name: string }) => g.name)).toEqual(["Gula", "Susu", "Tambahan"]);
@@ -510,6 +512,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     try {
       const small = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2), plain("Rice", 2)], printKitchen: false } });
       expect(small.body.error).toMatchObject({ details: { reason: "qty_limit", qty: 4, maxQty: 3 } });
+      // The till gets the same number the order was refused with.
+      const pulled = data(await call("GET", "sync/pull"));
+      expect([pulled.menu.maxQtyPerItem, pulled.config.maxQtyPerItem]).toEqual([3, 3]);
     } finally {
       await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
     }
@@ -531,7 +536,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const qris = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "qris", amount: 50_000 } });
     expect(qris.status).toBe(422);
 
-    const edc = data(await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "edc_debit", amount: 50_000, referenceNo: "APV 104233" } }));
+    const edc = data(await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "edc_debit", amount: 50_000, referenceNo: "104233" } }));
     expect(edc.order).toMatchObject({ paymentStatus: "pay_at_counter", paidTotal: 50_000, outstanding: 79_800 });
 
     const over = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 80_000 } });
@@ -552,7 +557,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       cashier: "Rina Kasir",
       grandTotal: 129_800,
       payments: [
-        { method: "Kartu debit (EDC)", amount: 50_000, referenceNo: "APV 104233" },
+        { method: "Kartu debit (EDC)", amount: 50_000, referenceNo: "104233" },
         { method: "Tunai", amount: 79_800, tendered: 100_000, change: 20_200 },
       ],
     });
@@ -711,7 +716,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   it("splits the table's bill, closes it and frees the table", async () => {
     expect((await call("POST", `table-sessions/${sessionId}/close`, { body: {} })).body.error?.details).toMatchObject({ reason: "unpaid" });
 
-    const half = data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "edc_debit", amount: 40_000, referenceNo: "APV 551902" } }));
+    const half = data(await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "edc_debit", amount: 40_000, referenceNo: "551902" } }));
     expect(half.tableSession).toMatchObject({ paidTotal: 40_000, outstanding: 40_900, status: "bill_requested" });
     const rest = data(await call("POST", "payments", {
       body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: 40_900, tendered: 50_000, printReceipt: true },
@@ -737,8 +742,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     // 200.000 opening + cash 79.800 + 40.900 + in 50.000 - out 25.000.
     expect(summary).toMatchObject({ cashSales: 120_700, cashIn: 50_000, cashOut: 25_000, expectedCash: 345_700 });
     expect(summary.payments).toEqual([
-      { method: "cash_at_counter", name: "Tunai", count: 2, amount: 120_700 },
-      { method: "edc_debit", name: "Kartu debit (EDC)", count: 2, amount: 90_000 },
+      { method: "cash_at_counter", name: "Tunai", type: "cash", count: 2, amount: 120_700 },
+      { method: "edc_debit", name: "Kartu debit (EDC)", type: "card_present", count: 2, amount: 90_000 },
     ]);
   });
 
@@ -1246,12 +1251,12 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         .values(methods.map((m) => ({ store_id: STORE, merchant_payment_method_id: m.id, is_enabled: true, ...(m.payment_method_code === "edc_debit" ? { min_amount: 10_000 } : {}) })))
         .execute();
       try {
-        const small = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV 1" } });
+        const small = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV1" } });
         expect(small.status).toBe(422);
         expect(small.body.error?.message).toBe("Pembayaran dengan metode ini minimal Rp10.000.");
         expect((await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: 5_500 } })).status).toBe(200);
         // The last 5,500 is below the card minimum but clears the bill, so the card may take it.
-        const last = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV 2" } });
+        const last = await as("POST", "payments", { body: { id: randomUUID(), orderId: id, method: "edc_debit", amount: 5_500, referenceNo: "APV2" } });
         expect(last.status).toBe(200);
         expect(data(last).order).toMatchObject({ outstanding: 0 });
       } finally {
@@ -1823,6 +1828,23 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(await db.selectFrom("order_charges").select(["charge_rule_id", "code"]).where("order_id", "=", kept).execute()).toEqual([
         { charge_rule_id: rule.id, code: "pb1" },
       ]);
+    });
+
+    it("keeps an offline sale of more of one dish than the store's maximum: it already happened at the till (#272)", async () => {
+      const id = randomUUID();
+      // 21 Rice, over the default maximum of 20, that POST orders would refuse online.
+      const pushed = await push([
+        budiCmd("order.create", "23:52:30", {
+          id,
+          channel: "takeaway",
+          items: [{ id: randomUUID(), dishId: dish["Rice"], qty: 21, unitPrice: 5_000 }],
+          offline: { orderSeq: 18, charges: [pb1(105_000)], roundingAmount: 0, grandTotal: 115_500 },
+        }),
+      ]);
+      expect(pushed.results.map((r: { status: string; error?: { code: string } }) => r.error?.code ?? r.status)).toEqual(["applied"]);
+      const order = data(await as("GET", `orders/${id}`));
+      expect(order).toMatchObject({ offline: true, subtotal: 105_000, grandTotal: 115_500 });
+      expect(order.items.map((i: { qty: number }) => i.qty)).toEqual([21]);
     });
 
     it("marks only the items an offline kitchen ticket carried as sent to the kitchen", async () => {

@@ -49,12 +49,23 @@ const WIT = ["papua", "jayapura", "sorong", "merauke", "manokwari", "timika", "m
 
 const mentions = (text: string, names: readonly string[]) => names.some((name) => new RegExp(`(^|[^a-z])${name}([^a-z]|$)`).test(text));
 
-/** The zone of an Indonesian address by its province or city name, else `fallback`. */
+/**
+ * The zone of an Indonesian address by its province or city name, else `fallback`. Street names carry
+ * island names ("Jl. Bali 8, Bandung", "Jl. Sulawesi 12, Jakarta Pusat") and must not move a WIB store
+ * (review of #202), so only the last two comma-separated parts after the first are read, where the
+ * city and province go, leaving out a part that is only a postcode or "Indonesia". An address without a
+ * comma is read whole.
+ */
 export function timezoneFromAddress(address: string, fallback = "Asia/Jakarta"): string {
-  const text = address.toLowerCase();
+  const parts = address.toLowerCase().split(",").map((part) => part.trim()).filter(Boolean);
+  // A pasted Maps address ends in ", 80226, Indonesia": those parts name no zone, so they are skipped.
+  const tail = parts.slice(1).filter((part) => part !== "indonesia" && !/^\d{4,6}$/.test(part));
+  // Never back to the street part: an address of a street and a postcode keeps the fallback.
+  const text = (parts.length > 1 ? tail : parts).slice(-2).join(",");
   if (mentions(text, WIT)) return "Asia/Jayapura";
   if (mentions(text, WITA)) return "Asia/Makassar";
   return fallback;
 }
 
+/** Tables made at once, on the new-store form and by "Tambah meja" (`TABLES_PER_ADD_MAX` is this number). */
 export const TABLES_ON_CREATE_MAX = 100;

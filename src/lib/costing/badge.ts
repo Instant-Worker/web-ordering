@@ -11,8 +11,12 @@ export interface SellingPrice {
   channel: string | null;
 }
 
-/** The merchant's own channels, named by words; a partner channel is named by its brand. */
-const OWN_CHANNELS: ReadonlySet<string> = new Set(["dine_in", "takeaway", "delivery"]);
+/**
+ * Channels named by words in a sentence: the merchant's own channels (kind 'own' in
+ * 0002_reference_data.sql). A partner ('aggregator') is named by its brand. Not the same set as
+ * OWN_CHANNELS in src/server/stores/config.ts, which lists the channels a store takes orders on.
+ */
+const WORD_CHANNELS: ReadonlySet<string> = new Set(["dine_in", "takeaway", "delivery"]);
 
 /**
  * A channel's name inside a sentence, from the order list's labels (src/lib/reports/labels.ts) so the
@@ -20,7 +24,7 @@ const OWN_CHANNELS: ReadonlySet<string> = new Set(["dine_in", "takeaway", "deliv
  */
 export function channelWord(code: string): string {
   const label = CHANNEL_LABELS[code] ?? code;
-  return OWN_CHANNELS.has(code) ? label.toLowerCase() : label;
+  return WORD_CHANNELS.has(code) ? label.toLowerCase() : label;
 }
 
 /**

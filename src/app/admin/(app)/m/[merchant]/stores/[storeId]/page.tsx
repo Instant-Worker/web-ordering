@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Send, Settings2, ShoppingBag, Store, UtensilsCrossed } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
+import { PayPerOrderFallbackNote } from "@/components/admin/PaymentFallbackBanner";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
@@ -12,6 +13,7 @@ import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { getPublicGateway } from "@/server/payments/gateway";
 import { isUuid } from "@/server/menu/validation";
 import { storePosPanel, type MenuPushStatus } from "@/server/pos/menu-jobs";
 import {
@@ -25,6 +27,7 @@ import {
 } from "@/server/stores/config";
 import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
+import { getBranchCopyRecord } from "@/server/stores/create-branch";
 import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
 import { listFormTemplates, listOrderModes, type OrderMode } from "@/server/stores/forms";
 import { orderModeUrl } from "@/server/stores/qr";
@@ -55,6 +58,14 @@ function formatDate(date: string): string {
   return new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${date}T00:00:00Z`),
   );
+}
+
+/** How long a new store's page says what its creation copied (the setup is checked in the first days). */
+const BRANCH_COPY_NOTICE_DAYS = 14;
+
+/** "18 Okt 2026", in the store's time zone. */
+function formatDay(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone }).format(date);
 }
 
 function formatTime(date: Date, timeZone: string): string {
@@ -178,12 +189,15 @@ function ChannelCard({
   config,
   canWrite,
   templates,
+  gatewayOn,
 }: {
   slug: string;
   storeId: string;
   config: ChannelConfig;
   canWrite: boolean;
   templates: TemplateOption[];
+  /** Whether online payment can be taken now; without it "Bayar tiap pesan" is paid at the counter (ADR-034). */
+  gatewayOn: boolean;
 }) {
   const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
   const timings = config.channel === "dine_in" ? ["pay_per_order", "pay_at_counter", "open_bill"] : ["pay_per_order", "pay_at_counter"];
@@ -221,15 +235,29 @@ function ChannelCard({
         <fieldset>
           <legend>Cara bayar</legend>
           <div className="studio-choice-list">
-            {timings.map((timing) => (
-              <label key={timing} className="studio-choice">
-                <input type="radio" name="paymentTiming" value={timing} defaultChecked={config.paymentTiming === timing} disabled={!canWrite} />
-                <span>
-                  <strong>{PAYMENT_TIMING_NAMES[timing].label}</strong>
-                  <small>{PAYMENT_TIMING_NAMES[timing].help}</small>
-                </span>
-              </label>
-            ))}
+            {timings.map((timing) => {
+              // Without a gateway "Bayar tiap pesan" can still be chosen; guests pay at the counter until it is on (ADR-034).
+              const noteId = timing === "pay_per_order" && !gatewayOn ? `bayar-tiap-pesan-${config.channel}` : undefined;
+              return (
+                <div key={timing} className="studio-choice-item">
+                  <label className="studio-choice">
+                    <input
+                      type="radio"
+                      name="paymentTiming"
+                      value={timing}
+                      defaultChecked={config.paymentTiming === timing}
+                      disabled={!canWrite}
+                      aria-describedby={noteId}
+                    />
+                    <span>
+                      <strong>{PAYMENT_TIMING_NAMES[timing].label}</strong>
+                      <small>{PAYMENT_TIMING_NAMES[timing].help}</small>
+                    </span>
+                  </label>
+                  {noteId ? <PayPerOrderFallbackNote slug={slug} id={noteId} /> : null}
+                </div>
+              );
+            })}
           </div>
         </fieldset>
         {config.channel === "dine_in" && (
@@ -388,7 +416,7 @@ export default async function StorePage({
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, pos, templateRows, modes, baseUrl, copySources] = await Promise.all([
+  const [settings, channels, hours, closures, pos, templateRows, modes, baseUrl, copySources, gateway, branchCopy] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
@@ -398,7 +426,12 @@ export default async function StorePage({
     listOrderModes(db, access.merchantId, storeId),
     orderBaseUrl(),
     canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
+    getPublicGateway(db, access.merchantId),
+    getBranchCopyRecord(db, access.merchantId, storeId),
   ]);
+  // What "Salin dari cabang X" brought when this store was made, as saved then (review of #202); shown
+  // for the store's first two weeks, while its setup is being checked.
+  const newCopy = branchCopy && now.getTime() - branchCopy.createdAt.getTime() < BRANCH_COPY_NOTICE_DAYS * 86_400_000 ? branchCopy : null;
   const templates = templateRows.map((t) => ({ id: t.id, name: t.name }));
   const can = (code: string) => hasPermission(access, code);
   const copyGroups = COPY_GROUPS.map((id) => ({ id, ...COPY_GROUP_INFO[id], blocked: copyGroupBlocked(id, can) }));
@@ -449,6 +482,30 @@ export default async function StorePage({
       </header>
 
       <StoreTabs slug={slug} storeId={storeId} active={tab} />
+
+      {newCopy && (
+        <div className="studio-notice studio-notice-stack" data-tone={newCopy.skipped.length ? "warning" : undefined} role="status">
+          <p>
+            Saat cabang ini dibuat ({formatDay(newCopy.createdAt, store.timezone)}{newCopy.by ? ` oleh ${newCopy.by}` : ""}),{" "}
+            {newCopy.copied.length
+              ? `disalin dari ${newCopy.sourceName ?? "cabang sumber"}: ${newCopy.copied.map((g) => COPY_GROUP_INFO[g].label.toLowerCase()).join(", ")}.`
+              : `tidak ada bagian yang disalin dari ${newCopy.sourceName ?? "cabang sumber"}.`}
+          </p>
+          {newCopy.skipped.length > 0 && (
+            <>
+              <p>Tidak disalin, karena akun pembuatnya tidak punya izinnya:</p>
+              <ul>
+                {newCopy.skipped.map((s) => (
+                  <li key={s.group}>
+                    {COPY_GROUP_INFO[s.group].label}. {s.reason}
+                  </li>
+                ))}
+              </ul>
+              <p>Bagian ini mulai dari pengaturan bawaan merchant. Staf yang punya izin bisa menyalinnya lewat Salin di halaman ini.</p>
+            </>
+          )}
+        </div>
+      )}
 
       {tab === "info" && copySources.length > 0 && (
         <section id="salin" className="studio-section studio-copy-section" aria-labelledby="judul-salin">
@@ -528,7 +585,7 @@ export default async function StorePage({
         </header>
         <div className="studio-channel-grid">
           {channels.map((config) => (
-            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} templates={templates} />
+            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} templates={templates} gatewayOn={Boolean(gateway)} />
           ))}
         </div>
       </section>

@@ -21,10 +21,11 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
-import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, type VoucherContext } from "@/server/crm/vouchers";
+import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
+import { voucherHoldUntil } from "@/server/payments/settlement";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import { withoutBillDiscount, type PromotionResult } from "@/server/promotions/engine";
@@ -32,6 +33,7 @@ import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
+import { effectiveTiming } from "@/lib/stores/channel-rules";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
@@ -39,6 +41,7 @@ import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { pickupSlots } from "./schedule";
+import { findTestPass, testOrderColumns } from "./test-orders";
 
 /*
  * Orders guests place from Servana Order (a table QR, a takeaway link or the plain menu link). The
@@ -49,7 +52,8 @@ import { pickupSlots } from "./schedule";
  * An order paid at the counter (or on the table's open bill) goes to the kitchen at once (CLAUDE.md,
  * `pay_at_counter`). An order on a channel paid online first is saved as `pending_payment` and opens a
  * payment with the merchant's gateway (ADR-034); it reaches the kitchen only once the server has
- * verified that payment. Without a connected gateway such an order is refused, never sent unpaid.
+ * verified that payment. Without a connected gateway such a channel is paid at the counter for now
+ * (`effectiveTiming`, ADR-034): the order is saved as a pay-at-counter order, never as paid.
  */
 
 export type GuestOrderErrorCode =
@@ -75,6 +79,7 @@ export type GuestOrderErrorCode =
   | "price_changed"
   | "slot_unavailable"
   | "voucher_unavailable"
+  | "test_expired"
   | "rate_limited";
 
 const STATUS: Record<GuestOrderErrorCode, number> = {
@@ -100,6 +105,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   price_changed: 409,
   slot_unavailable: 409,
   voucher_unavailable: 409,
+  test_expired: 409,
   rate_limited: 429,
 };
 
@@ -435,6 +441,8 @@ export interface PlacedGuestOrder {
   pickup: { at: Date; timeZone: string } | null;
   /** The newest online payment, for an order paid online first; null otherwise. */
   payment: GuestPaymentSession | null;
+  /** A test order from Studio's "Coba" (ADR-058). */
+  isTest: boolean;
   /** Set on a cancelled order only. */
   cancellation: { by: "store" | "payment"; reason: string | null } | null;
 }
@@ -461,6 +469,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.rounding_amount",
       "o.grand_total",
       "o.placed_at",
+      "o.is_test",
       "o.cancel_reason",
     ])
     .where("o.id", "=", orderId)
@@ -501,6 +510,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     tableCode: order.table_code,
     status: order.status,
     paymentStatus: order.payment_status,
+    isTest: order.is_test,
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discount_total),
     discounts: discounts.map((d) => ({ name: d.name, code: d.code, amount: Number(d.amount) })),
@@ -630,6 +640,8 @@ async function prepareGuestOrder(
   /** Look the phone up for member-only promos: only when the order is being placed (ADR-044). */
   verifyMember = false,
   scheduledFor: Date | null = null,
+  /** A test order (ADR-058): placed whatever the store's hours, paid at the counter, never online or on a bill. */
+  test = false,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -641,8 +653,8 @@ async function prepareGuestOrder(
     loadStoreRuntime(db, storeId),
     db.selectFrom("stores").select("timezone").where("id", "=", storeId).executeTakeFirstOrThrow(),
   ]);
-  if (ordering.mode === "view_only") throw new GuestOrderError("view_only", "Menu ini hanya untuk dilihat. Pesan langsung ke kasir.");
-  if (!ordering.open) {
+  if (!test && ordering.mode === "view_only") throw new GuestOrderError("view_only", "Menu ini hanya untuk dilihat. Pesan langsung ke kasir.");
+  if (!test && !ordering.open) {
     // The merchant's note for guests rides along, so checkout can show it with the refusal.
     const note = ordering.message ? { message: ordering.message } : {};
     throw ordering.reason === "paused"
@@ -663,12 +675,13 @@ async function prepareGuestOrder(
       { scheduledFor: scheduledFor?.toISOString(), reason: pickup.reason },
     );
   }
-  const timing: PaymentTiming = channel.paymentTiming;
-  // Paid online first needs the merchant's own gateway account; without one nothing may reach the kitchen unpaid.
+  // Paid online first needs the merchant's own gateway account; without one the channel is paid at the
+  // counter for now (effectiveTiming), so the order is kept and nothing reaches the kitchen as paid. A test
+  // order is always taken at the counter and never paid (ADR-058).
+  const timing: PaymentTiming = test
+    ? "pay_at_counter"
+    : effectiveTiming(channel.paymentTiming, channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId)));
   const online = timing === "pay_per_order";
-  if (online && !(await getPublicGateway(db, merchantId))) {
-    throw new GuestOrderError("online_payment_unavailable", "Pembayaran online belum tersedia di toko ini.");
-  }
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;
 
@@ -913,6 +926,22 @@ export interface PlaceGuestOrderOptions {
   finishUrl?: (orderId: string) => string | null;
   /** The guest session cookie (ADR-035), for a voucher at checkout. */
   memberToken?: string | null;
+  /** The test pass cookie from Studio's "Coba" (ADR-058); present means the order must be a test order. */
+  testToken?: string | null;
+}
+
+/**
+ * Whether this checkout places a test order. Without a test cookie it is a real order. With one, the
+ * pass must still be valid for this merchant and store: an expired pass is refused rather than placing
+ * a real order the owner thinks is a test.
+ */
+async function isTestCheckout(db: Kysely<DB>, merchantId: string, storeId: string, token: string | null | undefined, now: Date): Promise<boolean> {
+  if (!token) return false;
+  const pass = await findTestPass(db, merchantId, token, now);
+  if (!pass || pass.storeId !== storeId) {
+    throw new GuestOrderError("test_expired", "Mode uji sudah berakhir atau untuk cabang lain. Buka lagi dari Studio, atau keluar dari mode uji.");
+  }
+  return true;
 }
 
 /** A gateway account that can take this order's payment right now, or the reason it cannot. */
@@ -1002,7 +1031,12 @@ interface VoucherInput {
   orderId?: string | null;
 }
 
-/** The member a voucher is checked for: the guest session's number, verified when the programme asks. */
+async function isPersonalVoucher(crm: CrmConn, merchantId: string, code: string): Promise<boolean> {
+  const row = await crm.selectFrom("crm_vouchers").select("id").where("merchant_id", "=", merchantId).where("code", "=", code.trim().toUpperCase()).executeTakeFirst();
+  return Boolean(row);
+}
+
+/** The member a voucher is checked for: the guest session's number, verified by code for a personal voucher. */
 async function voucherContext(
   crm: CrmConn,
   input: VoucherInput,
@@ -1010,8 +1044,10 @@ async function voucherContext(
   if (!input.member) return { ok: false, code: "member_required", message: "Masuk dengan nomor HP dulu untuk memakai voucher." };
   const program = await readSavedProgram(crm, input.merchantId);
   if (!program?.isActive) return { ok: false, code: "program_inactive", message: "Program poin sedang tidak aktif." };
-  if (program.redeemRequiresVerified && !input.member.verified) {
-    return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dulu untuk memakai voucher." };
+  // A personal voucher is the member's own, so it always needs a number verified by WhatsApp code,
+  // whatever the Studio switch says; a shared code spends nobody's points (#145 blocker 2, ADR-064).
+  if (!input.member.verified && (program.redeemRequiresVerified || (await isPersonalVoucher(crm, input.merchantId, input.code)))) {
+    return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai voucher ini." };
   }
   const customerId = await memberIdForPhone(crm, input.merchantId, input.member.phone);
   const tier = customerId
@@ -1069,9 +1105,15 @@ export async function quoteGuestOrder(
   cart: GuestQuoteInput,
   now: Date = new Date(),
   memberToken: string | null = null,
+  testToken: string | null = null,
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
+  if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
+    // A test order is priced without member, voucher or a phone's promo limits.
+    const testCart = { ...cart, voucherCode: null, customerPhone: null };
+    return (await prepareGuestOrder(db, merchant.id, entry, testCart, null, now, "quote", null, false, null, true)).quote;
+  }
   // The guest session's number stands for the guest when there is one, as it does when the order is placed.
   const member = await guestMember(db, merchant.id, memberToken, now);
   const phone = member?.phone ?? cart.customerPhone ?? null;
@@ -1105,6 +1147,8 @@ async function redeemVoucherOnOrder(
     /** The voucher's own discount as the order was priced with it. */
     discount: number;
     paymentStatus: string;
+    /** Minutes the order's payment runs, for an order paid online first; the voucher is held that long (ADR-062). */
+    expiryMinutes: number;
     now: Date;
   },
 ): Promise<void> {
@@ -1116,7 +1160,8 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
-  const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, now: input.now });
+  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : undefined;
+  const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
   if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
   if (hold.discount !== input.discount) {
     throw new GuestOrderError("voucher_unavailable", "Nilai voucher baru saja berubah. Periksa total baru lalu kirim lagi.", { reason: "changed" });
@@ -1219,22 +1264,27 @@ export async function placeGuestOrder(
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
 
-  const member = await guestMember(db, merchant.id, options.memberToken, now);
+  const test = await isTestCheckout(db, merchant.id, storeId, options.testToken, now);
+  // A test order has no member, voucher or promo limits by phone: CRM never hears of it (ADR-058).
+  const member = test ? null : await guestMember(db, merchant.id, options.memberToken, now);
+  const cart = test ? { ...input, voucherCode: null, customerPhone: null } : input;
   const { catalog, runtime, lines, totals, quote, onBill, online, promotions, voucher, schedule, formTemplateId } = await prepareGuestOrder(
     db,
     merchant.id,
     entry,
-    input,
+    cart,
     member,
     now,
     "throw",
     null,
-    true,
+    !test,
     input.scheduledFor,
+    test,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough.
-  if (!entry.table) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  // A test order is never contacted and keeps no number (ADR-058).
+  if (!entry.table && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1254,7 +1304,7 @@ export async function placeGuestOrder(
 
   // A signed-in guest's points and voucher go to the number they signed in with; a number typed at
   // checkout counts only without a session.
-  const customerPhone = member?.phone ?? input.customerPhone;
+  const customerPhone = member?.phone ?? cart.customerPhone;
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   const orderId = randomUUID();
   let replayOf: string | null = null;
@@ -1304,6 +1354,7 @@ export async function placeGuestOrder(
           // Business date stays the day it was placed (ADR-043); the kitchen and POS wait until the release time.
           scheduled_at: schedule?.at ?? null,
           kitchen_release_at: schedule?.releaseAt ?? null,
+          ...(test ? testOrderColumns(now) : {}),
         })
         .execute();
       await trx
@@ -1332,7 +1383,8 @@ export async function placeGuestOrder(
       await insertCharges(trx, orderId, totals.charges);
       // Locks and recounts the promos' uses, so guests checking out together cannot overrun a quota.
       // The phone is the one the order is saved under, as the promos were priced for.
-      await claimPromotions(trx, { merchantId: merchant.id, orderId, phone: customerPhone, result: promotions });
+      // A test order uses up no promo quota (ADR-058).
+      if (!test) await claimPromotions(trx, { merchantId: merchant.id, orderId, phone: customerPhone, result: promotions });
       if (voucher) {
         await redeemVoucherOnOrder(trx, {
           merchantId: merchant.id,
@@ -1348,6 +1400,7 @@ export async function placeGuestOrder(
           orderId,
           discount: voucher.discount,
           paymentStatus,
+          expiryMinutes,
           now,
         });
       }
@@ -1357,6 +1410,8 @@ export async function placeGuestOrder(
         .execute();
       // Waiting for payment: no stock is held and nothing goes to the POS until the payment is verified.
       if (online) return;
+      // A test order takes no stock and never reaches the POS (ADR-058); Counter and the kitchen still get it.
+      if (test) return;
       await recordGuestSaleStock(trx, storeId, lines, catalog);
       // Placed means it goes to the kitchen, so its recipes' ingredients go too (ADR-051).
       await takeOrderIngredients(trx, merchant.id, orderId);
@@ -1379,7 +1434,7 @@ export async function placeGuestOrder(
     // Another order took the same personal voucher between the check and the hold: nothing was saved,
     // and the guest is told the voucher is in use instead of getting a server error (#145).
     if (code === "23505" && constraint === "crm_voucher_redemptions_voucher_uq") {
-      throw new GuestOrderError("voucher_unavailable", "Voucher ini sedang dipakai di pesanan lain yang menunggu pembayaran.", { reason: "held" });
+      throw new GuestOrderError("voucher_unavailable", VOUCHER_HELD_MESSAGE, { reason: "held" });
     }
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     if (code === "23505" && constraint === "orders_store_id_idempotency_key_key") {

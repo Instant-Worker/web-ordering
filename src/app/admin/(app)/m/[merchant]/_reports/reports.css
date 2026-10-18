@@ -133,7 +133,8 @@
   list-style: none;
 }
 
-.reports .reports-items [data-voided="true"] > span:first-child {
+.reports .reports-items [data-voided="true"] > span:first-child,
+.reports .reports-items [data-voided="true"] > .crm-num {
   text-decoration: line-through;
   color: var(--crm-muted);
 }
@@ -396,4 +397,23 @@
 
 .reports .anomaly-note figcaption {
   font-size: 0.9rem;
+}
+
+/* Manager approval log (#299) */
+
+.reports .reports-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--crm-warn-soft);
+  color: var(--crm-warn);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.reports ul.reports-badges {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
 }

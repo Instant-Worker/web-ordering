@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Kysely, Selectable, Transaction } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { isDisplayFont, normalizeHex, type BrandColors, type DisplayFont } from "@/lib/brand/palette";
 import { audit, type Actor } from "@/server/menu/service";
@@ -179,9 +179,20 @@ async function refuseTakenName(trx: Transaction<DB>, merchantId: string, name: s
   if (taken) throw new BrandError(`Nama "${name}" sudah dipakai brand lain di merchant ini.`);
 }
 
+/**
+ * Every write that can change a brand's shown name runs one at a time per merchant, so the check in
+ * refuseTakenName sees the other writer's name (#146). The main brand (merchant_brand) and the others
+ * (brands) are two tables, so no row lock covers both. Migration 0061's triggers take the same lock and
+ * refuse a duplicate in the database too.
+ */
+async function lockBrandNames(trx: Transaction<DB>, merchantId: string) {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`brand_names:${merchantId}`}, 0))`.execute(trx);
+}
+
+/** brands_merchant_name between extra brands (0040); brand_name_taken against the main brand (0061). */
 function isNameConflict(error: unknown) {
   const pg = error as { code?: string; constraint?: string };
-  return pg.code === "23505" && pg.constraint === "brands_merchant_name";
+  return pg.code === "23505" && (pg.constraint === "brands_merchant_name" || pg.constraint === "brand_name_taken");
 }
 
 /**
@@ -199,12 +210,18 @@ export async function saveBrand(
   if (brandId !== null && !input.brandName) throw new BrandError("Nama brand wajib diisi.");
   try {
     return await db.transaction().execute(async (trx) => {
+      await lockBrandNames(trx, actor.merchantId);
       const current = await lockBrand(trx, actor, brandId);
       if (current.version !== expectedVersion) {
         throw new BrandError("Brand baru saja diubah orang lain. Muat ulang halaman untuk melihat perubahannya.");
       }
-      const shownName = input.brandName ?? (await trx.selectFrom("merchants").select("name").where("id", "=", actor.merchantId).executeTakeFirstOrThrow()).name;
-      await refuseTakenName(trx, actor.merchantId, shownName, { brandId });
+      const merchantName = async () => (await trx.selectFrom("merchants").select("name").where("id", "=", actor.merchantId).executeTakeFirstOrThrow()).name;
+      const shownName = input.brandName ?? (await merchantName());
+      const shownBefore = current.brand_name ?? (await merchantName());
+      // Only a changed shown name is checked: a duplicate saved before the check existed must not lock its
+      // brand's other fields (#146). Renaming it away is checked. The trigger in migration 0064 applies the
+      // same rule in the database; change the two together.
+      if (shownName.trim().toLowerCase() !== shownBefore.trim().toLowerCase()) await refuseTakenName(trx, actor.merchantId, shownName, { brandId });
       const values = {
         brand_name: input.brandName,
         tagline: input.tagline,
@@ -228,7 +245,10 @@ export async function saveBrand(
       return version;
     });
   } catch (error) {
-    if (isNameConflict(error)) throw new BrandError(`Nama "${input.brandName}" sudah dipakai brand lain di merchant ini.`);
+    if (isNameConflict(error)) {
+      // An empty main brand name shows the merchant name, which the form does not hold here.
+      throw new BrandError(input.brandName ? `Nama "${input.brandName}" sudah dipakai brand lain di merchant ini.` : "Nama merchant sudah dipakai brand lain di merchant ini.");
+    }
     throw error;
   }
 }
@@ -240,6 +260,7 @@ export async function createBrand(db: Kysely<DB>, actor: Actor, rawName: string 
   try {
     return await db.transaction().execute(async (trx) => {
       await refuseLimitedStaff(trx, actor);
+      await lockBrandNames(trx, actor.merchantId);
       await refuseTakenName(trx, actor.merchantId, name, "new");
       const { id } = await trx.insertInto("brands").values({ merchant_id: actor.merchantId, brand_name: name }).returning("id").executeTakeFirstOrThrow();
       await audit(trx, actor, "brands", id, undefined, { brand_name: name });

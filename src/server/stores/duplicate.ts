@@ -1259,9 +1259,19 @@ export async function undoStoreCopy(db: Kysely<DB>, actor: Actor, can: Can, copy
   });
 }
 
+/** The groups this staff member may copy, and the ones they may not, in `COPY_GROUPS` order. */
+export function splitCopyGroups(can: Can): { copied: CopyGroup[]; skipped: CopyGroup[] } {
+  return {
+    copied: COPY_GROUPS.filter((group) => !copyGroupBlocked(group, can)),
+    skipped: COPY_GROUPS.filter((group) => copyGroupBlocked(group, can)),
+  };
+}
+
 /**
  * For a store being made in `trx` (ADR-059, "Salin dari cabang X"): every group this staff member may
- * copy, from `sourceStoreId`, without a preview: the new store has nothing of its own to lose.
+ * copy, from `sourceStoreId`, without a preview: the new store has nothing of its own to lose. The
+ * groups they may not copy are returned as `skipped`, so the form and the new store's page say so
+ * (review of #202): a manager without `charge.config` must not believe the source's tax came along.
  */
 export async function copyIntoNewStore(
   trx: Transaction<DB>,
@@ -1270,11 +1280,14 @@ export async function copyIntoNewStore(
   sourceStoreId: string,
   targetStoreId: string,
   now: Date = new Date(),
-): Promise<CopyGroup[]> {
-  const groups = COPY_GROUPS.filter((group) => !copyGroupBlocked(group, can));
-  if (!groups.length) return [];
-  const ctx = await prepare(trx, actor, can, { sourceStoreId, targetStoreId, groups }, now, true);
-  return applyPlanned(trx, ctx, await planAll(trx, ctx, groups));
+): Promise<{ copied: CopyGroup[]; skipped: CopyGroup[] }> {
+  const { copied, skipped } = splitCopyGroups(can);
+  if (copied.length) {
+    const ctx = await prepare(trx, actor, can, { sourceStoreId, targetStoreId, groups: copied }, now, true);
+    await applyPlanned(trx, ctx, await planAll(trx, ctx, copied));
+  }
+  // Every allowed group now matches the source, whether or not it had to change.
+  return { copied, skipped };
 }
 
 /** Writes the changed groups with one audit row per changed row, then checks payment coverage. */

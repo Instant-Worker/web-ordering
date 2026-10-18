@@ -378,7 +378,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
   return (
     <>
       <nav aria-label="Lokasi" className="admin-breadcrumb">
-        <Link href={base}>Toko</Link> / <Link href={`${base}/${storeId}`}>{store.name}</Link> / <span>Perangkat & printer</span>
+        <Link href={base}>Cabang</Link> / <Link href={`${base}/${storeId}`}>{store.name}</Link> / <span>Perangkat & printer</span>
       </nav>
       <StoreTabs slug={slug} storeId={storeId} active="kasir" />
       <header className="studio-page-head">

@@ -2779,6 +2779,21 @@ details[open] > :not(summary) {
   color: var(--studio-warning);
 }
 
+/* "Cabang dibuat" on a new store's page: lines and a list, one under the other (review of #202). */
+.studio-notice.studio-notice-stack {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-notice-stack p,
+.studio-notice-stack ul {
+  margin: 0;
+}
+
+.studio-notice-stack ul {
+  padding-left: 1.2em;
+}
+
 .studio-notice svg {
   flex: none;
   margin-top: 2px;
@@ -6188,6 +6203,33 @@ fieldset.studio-dish-tags {
   font-weight: 600;
 }
 
+/* EDC machines per store (ADR-055) */
+.studio-edc-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 4px 12px;
+  margin-top: 0;
+}
+
+.studio-edc-form label:not(.studio-switch) {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 120px;
+}
+
+.studio-edc-form input:not([type="checkbox"]) {
+  margin-bottom: 0;
+}
+
+.studio-edc-form .studio-switch {
+  min-height: 44px;
+}
+
+.studio-edc-form + .studio-edc-form {
+  border-top: 1px solid var(--studio-border);
+  padding-top: 12px;
+}
 
 /* ---------------------------------------------------------------- Stok: sold-out switches (#188) */
 
@@ -6906,6 +6948,37 @@ fieldset.studio-dish-tags {
 .studio-shared-group p {
   margin: 0;
   flex: 1 1 16rem;
+}
+
+/* Pay-at-counter fallback while no gateway is on (ADR-034): the message, then its one action. */
+.studio-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.studio-fallback p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+
+.admin .studio-fallback .admin-button {
+  color: #fff;
+}
+
+/* The line under "Bayar tiap pesan" while no gateway is on (ADR-034). */
+.studio-choice-item {
+  display: grid;
+  gap: 4px;
+}
+
+.studio-choice-note {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--studio-muted);
+  font-size: 0.84rem;
 }
 
 /* ---------------------------------------------------------------- item editor: autosave, rule, history */

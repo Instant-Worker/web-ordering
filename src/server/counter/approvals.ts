@@ -6,7 +6,7 @@ import { APPROVAL_PERMISSION, checkPin, type ApprovalAction } from "@/server/sta
 
 import type { CounterActor, CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
-import { CounterError } from "./errors";
+import { CounterError, TEST_ORDER_UNCHANGEABLE } from "./errors";
 
 export { APPROVAL_PERMISSION, type ApprovalAction };
 
@@ -145,12 +145,14 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
   const action = input.request.action;
   const order = await db
     .selectFrom("orders")
-    .select(["id", "subtotal", "discount_total"])
+    .select(["id", "subtotal", "discount_total", "is_test"])
     .where("id", "=", input.orderId)
     .where("store_id", "=", device.storeId)
     .where("merchant_id", "=", device.merchantId)
     .executeTakeFirst();
   if (!order) throw new CounterError("not_found", "Pesanan tidak ditemukan.");
+  // A test order is never changed, only deleted (ADR-058), so it needs no approval and leaves no PIN attempt.
+  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
   await pruneAttempts(db, device.id, now);
 
   const payload: Record<string, unknown> = { match: approvalMatch(input.request) };
@@ -253,6 +255,9 @@ export interface Authorization {
   approvedBy: string | null;
 }
 
+/** A manager's approval for this order and cashier, but given for another action. */
+export const APPROVAL_OTHER_ACTION_MESSAGE = "Izin manajer ini untuk tindakan lain. Minta lagi.";
+
 /**
  * Lets a void, cancel or discount through: the cashier holds the permission, or names an unused,
  * unexpired approval for this device, cashier, order and exact change. The approval is marked used in
@@ -280,17 +285,18 @@ export async function authorize(
   }
   const approval = await ctx.db
     .selectFrom("manager_approvals")
-    .select(["id", "payload", "used_at", "expires_at", "approved_by"])
+    .select(["id", "action", "payload", "used_at", "expires_at", "approved_by"])
     .where("id", "=", approvalId)
     .where("merchant_id", "=", ctx.device.merchantId)
     .where("store_id", "=", ctx.device.storeId)
     .where("device_id", "=", ctx.device.id)
     .where("requested_by", "=", ctx.actor.membershipId)
     .where("order_id", "=", orderId)
-    .where("action", "=", request.action)
     .forUpdate()
     .executeTakeFirst();
   if (!approval) throw new CounterError("forbidden", "Izin manajer ini bukan untuk pesanan atau kasir ini.", { reason: "approval_invalid" });
+  // The right order and cashier, given for another action (a void's PIN spent on a cancel): say so (QA of #235).
+  if (approval.action !== request.action) throw new CounterError("forbidden", APPROVAL_OTHER_ACTION_MESSAGE, { reason: "approval_invalid" });
   if (approval.used_at) throw new CounterError("forbidden", "Izin manajer ini sudah dipakai. Minta lagi.", { reason: "approval_used" });
   if (approval.expires_at <= ctx.now) throw new CounterError("forbidden", "Izin manajer sudah lewat 5 menit. Minta lagi.", { reason: "approval_expired" });
   const payload = approval.payload as { match?: unknown } | null;

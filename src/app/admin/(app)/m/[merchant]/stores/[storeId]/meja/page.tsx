@@ -12,7 +12,7 @@ import { isUuid } from "@/server/menu/validation";
 import { getStore } from "@/server/stores/config";
 import { listOrderModes } from "@/server/stores/forms";
 import { orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
-import { listStoreQr, type StoreQr } from "@/server/stores/tables";
+import { listStoreQr, modesWithQr, type StoreQr } from "@/server/stores/tables";
 import { orderBaseUrl } from "../../../order-base-url";
 import { updateTableAction } from "../../actions";
 import { addTablesAction, rotateTableQrAction, undoTableQrAction } from "./actions";
@@ -124,7 +124,7 @@ export default async function StoreTablesPage({ params }: { params: Promise<{ me
   }
   const active = qr.tables.filter((t) => t.isActive);
   const off = qr.tables.filter((t) => !t.isActive);
-  const liveModes = modes.filter((mode) => mode.isEnabled);
+  const liveModes = modesWithQr(modes, qr);
 
   return (
     <>
@@ -154,6 +154,19 @@ export default async function StoreTablesPage({ params }: { params: Promise<{ me
               <QrCard url={takeawayOrderUrl(baseUrl, slug, store.code)} title="Bawa pulang" subtitle={store.name} />
               <QrActions url={takeawayOrderUrl(baseUrl, slug, store.code)} title="Bawa pulang" storeName={store.name} />
             </li>
+          </ul>
+        </section>
+      )}
+
+      {liveModes.length > 0 && (
+        <section className="studio-section cabang-qr-section" aria-labelledby="judul-qr-mode">
+          <header className="admin-no-print">
+            <div>
+              <h2 id="judul-qr-mode">QR mode pesanan</h2>
+              <p>Satu QR untuk tiap mode yang aktif, misalnya pesan ke kamar.</p>
+            </div>
+          </header>
+          <ul className="cabang-qr-list">
             {liveModes.map((mode) => (
               <li key={mode.id} className="cabang-qr-item" data-qr-item>
                 <QrCard url={orderModeUrl(baseUrl, slug, store.code, mode.id)} title={mode.name} subtitle={store.name} />

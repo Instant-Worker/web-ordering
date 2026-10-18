@@ -17,7 +17,8 @@ import {
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { parseMenuDraft, type MenuDraft } from "@/server/menu/draft";
+import { CSV_MAX_BYTES, parseMenuCsv } from "@/server/menu/csv-draft";
+import { flagUncertainPrices, parseMenuDraft, type MenuDraft } from "@/server/menu/draft";
 import { importMenuDraft } from "@/server/menu/import";
 import { trackServer } from "@/server/telemetry/posthog";
 import { aiAssistEnabled, staffActor, trackAiUse } from "@/server/telemetry/staff";
@@ -82,9 +83,25 @@ export async function extractMenuAction(slug: string, _prev: ExtractState, formD
   }
   if (parsed.value.dishes.length === 0) {
     trackAiUse(writer.context, "extract_menu", { ok: false, reason: "empty" });
-    return { error: "Tidak ada dish yang terbaca. Pastikan foto berisi menu." };
+    return { error: "Tidak ada item yang terbaca. Pastikan foto berisi menu." };
   }
   trackAiUse(writer.context, "extract_menu", { ok: true, dishCount: parsed.value.dishes.length, fileCount: files.length });
+  // Unclear prices are marked for the owner to confirm; the AI cannot confirm them itself.
+  return { draft: flagUncertainPrices(parsed.value) };
+}
+
+/** A CSV file saved from Excel or Sheets, read into the same draft the review screen edits. No AI involved. */
+export async function readCsvAction(slug: string, _prev: ExtractState, formData: FormData): Promise<ExtractState> {
+  const writer = await requireMenuWriter(slug);
+  if (!writer) return { error: "Akun Anda tidak punya izin mengubah menu." };
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Pilih file CSV menu." };
+  if (file.size > CSV_MAX_BYTES) return { error: "File maksimal 1 MB. Pisahkan menu jadi beberapa file." };
+  const bytes = Buffer.from(await file.arrayBuffer());
+  // An .xlsx is a zip ("PK"): say what to do instead of showing garbage rows.
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return { error: "Ini file Excel (.xlsx). Di Excel pilih Simpan sebagai, lalu CSV, dan upload file itu." };
+  const parsed = parseMenuCsv(bytes.toString("utf8"));
+  if (!parsed.ok) return { error: parsed.error };
   return { draft: parsed.value };
 }
 
@@ -99,7 +116,7 @@ export async function importMenuAction(slug: string, _prev: ImportState, formDat
   }
   const parsed = parseMenuDraft(raw);
   if (!parsed.ok) return { error: parsed.error };
-  if (parsed.value.dishes.length === 0) return { error: "Tidak ada dish untuk disimpan." };
+  if (parsed.value.dishes.length === 0) return { error: "Tidak ada item untuk disimpan." };
 
   try {
     // Staff without menu.price may import names and choices; every dish then waits inactive for its price.
@@ -121,5 +138,6 @@ export async function importMenuAction(slug: string, _prev: ImportState, formDat
     staffActor(writer.context),
   );
   revalidatePath(`/admin/m/${slug}`, "layout");
-  redirect(`/admin/m/${slug}/menu`);
+  // During sign-up the next stop is the "Siap terima pesanan" card on Ringkasan.
+  redirect(formData.get("next") === "home" ? `/admin/m/${slug}` : `/admin/m/${slug}/menu`);
 }

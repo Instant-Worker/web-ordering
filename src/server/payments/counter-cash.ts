@@ -8,7 +8,7 @@ import { accessibleStoreIds } from "@/server/stores/access";
  * A store whose guests pay at the till takes cash there (#154). Setting a channel to "Bayar di
  * kasir" or open bill switches Tunai on as well, for the merchant and, when the store keeps its own
  * method list, for the store, so the owner does not have to find the second switch on Pembayaran.
- * Nothing is switched off here.
+ * Nothing is switched off here, and a channel that already pays at the till never switches Tunai back on.
  *
  * Switching a payment method on is payment configuration (ADR-024): only staff with `payment.config`
  * who are not limited to some stores may do it, as on Pembayaran (saveMerchantMethods). Anyone else
@@ -43,10 +43,12 @@ async function tillTakesMoney(trx: Transaction<DB>, merchantId: string, storeId:
 }
 
 /**
- * Called inside the channel save, with the store locked. `mayConfigurePayments` is the actor's
- * `payment.config`. Returns true when it switched something on.
+ * Called inside the channel save, with the store locked, only when the save turns paying at the till
+ * on. An edit to a channel that already pays there never comes here, so a Tunai the owner switched
+ * off stays off. `mayConfigurePayments` is the actor's `payment.config`. Returns true when it
+ * switched something on.
  */
-export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, storeId: string, mayConfigurePayments: boolean, switchingOn = true): Promise<boolean> {
+export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, storeId: string, mayConfigurePayments: boolean): Promise<boolean> {
   const method = await trx
     .selectFrom("merchant_payment_methods")
     .select(["id", "is_enabled"])
@@ -59,9 +61,7 @@ export async function ensureCounterCash(trx: Transaction<DB>, actor: Actor, stor
   if (method?.is_enabled && !(storeRows.length > 0 && needsOn(storeRow))) return false;
 
   if (!mayConfigurePayments || (await accessibleStoreIds(trx, actor.merchantId, actor.membershipId))) {
-    // Only a save that turns paying at the till on is refused: editing a channel that already pays
-    // there (its minimum order, say) goes through, and the till shows Tunai is off when it takes money.
-    if (!switchingOn || (await tillTakesMoney(trx, actor.merchantId, storeId))) return false;
+    if (await tillTakesMoney(trx, actor.merchantId, storeId)) return false;
     throw new CounterCashError(COUNTER_CASH_REFUSED);
   }
 
