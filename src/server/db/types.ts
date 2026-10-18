@@ -637,6 +637,7 @@ export interface CustomizationGroups {
   name: string;
   name_en: string | null;
   parent_dish_id: string;
+  shared_group_id: string | null;
   sort_order: Generated<number>;
 }
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { listFlaggedShifts, shortDate, thresholdPanel } from "@/server/anomaly/shifts";
+import { cashierNumbers, listFlaggedShifts, shortDate, thresholdPanel } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { parseReportFilter } from "@/server/reports/filters";
 import { storesFor, todayFor } from "@/server/reports/scope";
@@ -9,7 +9,7 @@ import { requireReportAccess } from "../_reports/access";
 import { formatNumber } from "../crm/_ui/format";
 import { recomputeShiftsAction } from "./actions";
 import { LabelBadge } from "./LabelBadge";
-import { cashierNamer } from "./names";
+import { cashierNamer, cashierNameStores } from "./names";
 import { ThresholdPanel } from "./ThresholdPanel";
 import "../crm/crm.css";
 import "../_reports/reports.css";
@@ -32,15 +32,21 @@ export default async function ShiftAnomaliesPage({
   const store = typeof query.store === "string" ? query.store : null;
   const filter = parseReportFilter(query, todayFor(stores, store));
   const labelFilter: LabelFilter = typeof query.label === "string" && query.label in LABEL_FILTERS ? (query.label as LabelFilter) : "belum";
-  const [all, thresholds] = await Promise.all([
-    listFlaggedShifts(db, { merchantId: scope.merchantId, storeIds: storesFor(scope, filter.storeId), from: filter.from, to: filter.to, withCashierName: true }),
+  const [shifts, thresholds] = await Promise.all([
+    listFlaggedShifts(db, {
+      merchantId: scope.merchantId,
+      storeIds: storesFor(scope, filter.storeId),
+      from: filter.from,
+      to: filter.to,
+      labeled: labelFilter === "semua" ? undefined : labelFilter === "sudah",
+      withCashierName: cashierNameStores(access, scope),
+    }),
     thresholdPanel(db, scope.merchantId),
   ]);
-  const shifts = all.filter((s) => labelFilter === "semua" || (labelFilter === "belum" ? s.label === null : s.label !== null));
   const base = `/admin/m/${slug}/anomalies`;
   const qs = new URLSearchParams({ from: filter.from, to: filter.to, ...(filter.storeId ? { store: filter.storeId } : {}), label: labelFilter });
   const canLabel = hasPermission(access, "staff.manage");
-  const nameOf = cashierNamer(access, scope, shifts);
+  const nameOf = cashierNamer(await cashierNumbers(db, scope.merchantId, shifts.map((s) => s.cashierId)));
 
   return (
     <div className="crm reports">
@@ -99,19 +105,19 @@ export default async function ShiftAnomaliesPage({
 
       <p className="reports-note" aria-live="polite">
         {labelFilter === "semua"
-          ? `${formatNumber(all.length)} shift perlu dilihat`
-          : `${formatNumber(shifts.length)} dari ${formatNumber(all.length)} shift ${LABEL_FILTERS[labelFilter].toLowerCase()}`}{" "}
+          ? `${formatNumber(shifts.length)} shift perlu dilihat`
+          : `${formatNumber(shifts.length)} shift ${LABEL_FILTERS[labelFilter].toLowerCase()}`}{" "}
         ·{" "}
         {shortDate(filter.from)} sampai {shortDate(filter.to)}
       </p>
 
       {shifts.length === 0 ? (
         <section className="crm-card crm-empty crm-rise" style={{ "--i": 2 } as CSSProperties}>
-          <strong>{all.length ? "Semua sudah dinilai" : "Tidak ada shift yang perlu dilihat"}</strong>
+          <strong>{labelFilter === "semua" ? "Tidak ada shift yang perlu dilihat" : `Tidak ada shift yang ${LABEL_FILTERS[labelFilter].toLowerCase()}`}</strong>
           <span>
-            {all.length
-              ? "Pilih \"Sudah dinilai\" untuk melihat penilaian yang sudah diberi."
-              : "Angka semua shift yang sudah ditutup di rentang ini masih dalam kisaran biasanya untuk kasir dan cabangnya."}
+            {labelFilter === "semua"
+              ? "Angka semua shift yang sudah ditutup di rentang ini masih dalam kisaran biasanya untuk kasir dan cabangnya."
+              : "Pilih \"Semua\" untuk melihat shift yang sudah dan belum dinilai."}
           </span>
         </section>
       ) : (
