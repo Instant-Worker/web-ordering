@@ -5,7 +5,7 @@
  */
 import { parseRupiah } from "@/server/menu/validation";
 import type { MenuItem } from "@/types/ordering";
-import type { ReusableGroup } from "./reusable-groups";
+import { optionPriceSpan, type ReusableGroup } from "./reusable-groups";
 
 export interface PreviewOption {
   id: string;
@@ -14,6 +14,8 @@ export interface PreviewOption {
   priceDelta: number;
   /** Guests do not see an option whose dish is switched off. */
   isActive: boolean;
+  /** The highest extra at any store or channel, when that differs from `priceDelta` (quick add's copied groups). */
+  storePriceMax?: number;
 }
 
 export interface PreviewGroup {
@@ -70,7 +72,11 @@ export function guestItem(draft: DishDraft): MenuItem {
     nameEn: draft.nameEn ?? undefined,
     description: draft.description ?? undefined,
     descriptionEn: draft.descriptionEn ?? undefined,
+    // Display only, never a price to charge: checkout prices come from the database (ADR-007 rules).
+    // An unreadable price draws as Rp0 here; dishNotes says so above the phone and quick add will not save it.
     priceRupiah: draft.price ?? 0,
+    // The guest menu picks the tone and motion by the dish's place in its category; one fixed pair is
+    // enough for a single dish and only shows where there is no photo.
     artworkTone: "terracotta",
     imageSrc: draft.photoUrl ?? "",
     imageAlt: name,
@@ -189,7 +195,10 @@ export function quickAddDraft(merchantId: string, entries: FormEntries, groups: 
       .filter((group) => picked.has(group.id))
       .map((group) => ({
         ...group,
-        options: group.options.map((option) => ({ ...option, id: `${group.id}:${option.childDishId}` })),
+        options: group.options.map(({ overrides, ...option }) => {
+          const span = optionPriceSpan({ priceDelta: option.priceDelta, overrides });
+          return { ...option, id: `${group.id}:${option.childDishId}`, storePriceMax: span.max !== option.priceDelta ? span.max : undefined };
+        }),
       })),
   };
 }
