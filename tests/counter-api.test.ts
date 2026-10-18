@@ -318,6 +318,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(snapshot.channels).toEqual(["dine_in", "takeaway"]);
     // The till caps its add buttons at the store's maximum per dish (#272); the merchant's default is 20.
     expect(snapshot.menu.maxQtyPerItem).toBe(20);
+    expect(snapshot.config.maxQtyPerItem).toBe(20);
     const kopiDish = snapshot.menu.dishes.find((d: { name: string }) => d.name === "Kopi Susu Gula Aren");
     expect(kopiDish.price).toEqual({ dine_in: 20_000, takeaway: 20_000 });
     expect(kopiDish.groups.map((g: { name: string }) => g.name)).toEqual(["Gula", "Susu", "Tambahan"]);
@@ -512,6 +513,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     try {
       const small = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2), plain("Rice", 2)], printKitchen: false } });
       expect(small.body.error).toMatchObject({ details: { reason: "qty_limit", qty: 4, maxQty: 3 } });
+      // The till gets the same number the order was refused with.
+      const pulled = data(await call("GET", "sync/pull"));
+      expect([pulled.menu.maxQtyPerItem, pulled.config.maxQtyPerItem]).toEqual([3, 3]);
     } finally {
       await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
     }

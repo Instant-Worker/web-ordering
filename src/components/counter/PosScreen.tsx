@@ -94,7 +94,11 @@ export function PosScreen() {
   const countFor = (dishId: string) => lines.filter((l) => l.dishId === dishId).reduce((sum, l) => sum + l.qty, 0);
   // The store's maximum per dish, counted across lines the way the server counts it (#272).
   const roomFor = (dishId: string, exceptKey?: string | null) => dishRoom(menu, lines, dishId, exceptKey);
-  const refuseOverLimit = (dishName: string) => notify("error", qtyLimitMessage(menu.maxQtyPerItem ?? 0, dishName));
+  const refuseOverLimit = (dishName: string) => {
+    // No maximum in an older snapshot: dishRoom never refuses then, so there is nothing to say.
+    if (menu.maxQtyPerItem === null) return;
+    notify("error", qtyLimitMessage(menu.maxQtyPerItem, dishName));
+  };
 
   function tapDish(dish: SnapshotDish) {
     if (!menu || !canAdd(dish)) return;
