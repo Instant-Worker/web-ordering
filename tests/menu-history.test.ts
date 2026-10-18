@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { describeHistoryRow, dishChanges, dishSnapshot } from "@/lib/menu/history";
-import { overallSave } from "@/components/admin/AutoSave";
+import { leaveLosesWork, overallSave } from "@/components/admin/AutoSave";
+import { fillDraft } from "@/components/admin/AiDishHelpers";
 
 vi.mock("server-only", () => ({}));
 
@@ -50,6 +51,35 @@ describe("the editor's save status", () => {
     expect(overallSave([{ kind: "saved", at: 2, undoable: true }, { kind: "saving" }])).toEqual({ kind: "saving" });
     expect(overallSave([{ kind: "saving" }, { kind: "invalid", message: "Isi harga." }])).toEqual({ kind: "invalid", message: "Isi harga." });
     expect(overallSave([{ kind: "invalid", message: "x" }, { kind: "error", message: "Koneksi", retry }])?.kind).toBe("error");
+  });
+});
+
+describe("nothing typed is lost (Codex review of #189)", () => {
+  it("counts an edit still waiting for its save as unsaved work", () => {
+    const saved = { kind: "saved" as const, at: 1, undoable: false };
+    expect(leaveLosesWork(0, 0, [saved])).toBe(false);
+    // Typed less than a moment ago: the save has not started, but leaving would lose it.
+    expect(leaveLosesWork(0, 1, [saved])).toBe(true);
+    expect(leaveLosesWork(1, 0, [saved])).toBe(true);
+    expect(leaveLosesWork(0, 0, [{ kind: "invalid", message: "x" }])).toBe(true);
+  });
+
+  it("says an AI draft changed the description, so the form that saves itself saves it", () => {
+    const events: string[] = [];
+    const textarea = { value: "lama", dispatchEvent: (event: Event) => (events.push(`${event.type}:${event.bubbles}`), true), focus: () => events.push("focus") };
+    fillDraft(textarea, "Draf baru");
+    expect(textarea.value).toBe("Draf baru");
+    expect(events).toEqual(["input:true", "focus"]);
+  });
+
+  it("names a cleared English field as a change, and leaves alone one the save did not send", () => {
+    const base = { name: "Es Teh", description: null, kind: "item", basePrice: 8000, sku: null, plu: null, isActive: true, categoryIds: [] };
+    const before = { ...base, name_en: "Iced Tea", description_en: "Sweet" };
+    expect(describeHistoryRow({ id: "1", tableName: "dishes", oldValue: before, newValue: { ...base, nameEn: null, descriptionEn: null } })).toBe(
+      "Nama English dihapus, Deskripsi English dihapus",
+    );
+    expect(describeHistoryRow({ id: "1", tableName: "dishes", oldValue: before, newValue: base })).toBe("Disimpan tanpa perubahan");
+    expect(describeHistoryRow({ id: "1", tableName: "dishes", oldValue: before, newValue: { ...base, nameEn: "Tea" } })).toBe("Nama English diubah");
   });
 });
 
@@ -114,6 +144,10 @@ describe.skipIf(!testDatabaseUrl)("undo in the item editor against PostgreSQL", 
     await updateDish(db, actor, dish, item("Kopi Hitam", 20000), [], may);
     const priced = (await undoableDishChange(db, actor.merchantId, dish))!;
     await expect(undoLastDishChange(db, actor, dish, priced.id, { canChangePrice: false })).rejects.toThrow("izin mengubah harga");
+    // So staff who may not change prices are not offered it; a save that kept the price still is.
+    expect(await undoableDishChange(db, actor.merchantId, dish, { canChangePrice: false })).toBeNull();
+    await updateDish(db, actor, dish, item("Kopi Susu", 20000), [], may);
+    expect(await undoableDishChange(db, actor.merchantId, dish, { canChangePrice: false })).toMatchObject({ summary: "Nama Kopi Hitam jadi Kopi Susu" });
   });
 
   it("keeps history and undo to the item's own merchant", async () => {

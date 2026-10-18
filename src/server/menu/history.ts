@@ -134,10 +134,20 @@ async function findUndoable(db: Kysely<DB> | Transaction<DB>, merchantId: string
   return later ? null : last;
 }
 
-/** The item's last saved change, when "Batalkan" can put it back: a save of the item's info and price. */
-export async function undoableDishChange(db: Kysely<DB>, merchantId: string, dishId: string): Promise<{ id: string; summary: string } | null> {
+/**
+ * The item's last saved change, when "Batalkan" can put it back: a save of the item's info and price.
+ * Pass `canChangePrice` for the viewer: a save that changed the price is not offered to staff who may
+ * not change prices, since putting it back would be refused.
+ */
+export async function undoableDishChange(
+  db: Kysely<DB>,
+  merchantId: string,
+  dishId: string,
+  { canChangePrice = true }: { canChangePrice?: boolean } = {},
+): Promise<{ id: string; summary: string } | null> {
   const last = await findUndoable(db, merchantId, dishId);
   if (!last) return null;
+  if (!canChangePrice && dishSnapshot(last.old_value)!.basePrice !== dishSnapshot(last.new_value)!.basePrice) return null;
   return { id: String(last.id), summary: describeHistoryRow({ id: String(last.id), tableName: "dishes", oldValue: last.old_value, newValue: last.new_value }) };
 }
 
@@ -180,6 +190,7 @@ export async function undoLastDishChange(
   const input = {
     name: before.name,
     description: before.description,
+    // The row read before the save always holds both; an older row without them leaves them alone.
     nameEn: before.nameEn,
     descriptionEn: before.descriptionEn,
     kind: before.kind,

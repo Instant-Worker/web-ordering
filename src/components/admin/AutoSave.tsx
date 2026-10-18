@@ -25,8 +25,21 @@ export function overallSave(saves: FormSave[]): FormSave | null {
   );
 }
 
+/**
+ * Whether leaving now would lose work: a save running, an edit typed but not sent yet (still inside
+ * the moment the form waits after the last key), or a save that failed or was refused.
+ */
+export function leaveLosesWork(running: number, typed: number, saves: FormSave[]): boolean {
+  return running > 0 || typed > 0 || saves.some((save) => save.kind === "error" || save.kind === "invalid");
+}
+
 interface AutoSaveContextValue {
   report: (formId: string, save: FormSave) => void;
+  /**
+   * A form holds an edit it has not sent yet (`flush` sends it now), or no longer does (null).
+   * Leaving the page asks first while any form does, and sends them.
+   */
+  typed: (formId: string, flush: (() => void) | null) => void;
   /** Bumped after an undo, so forms remount with the values the server sends back. */
   generation: number;
 }
@@ -78,6 +91,11 @@ export function AutoSaveProvider({
   const [undoing, setUndoing] = useState(false);
   const [undoError, setUndoError] = useState<string | null>(null);
   const pending = useRef(new Set<string>());
+  const unsent = useRef(new Map<string, () => void>());
+  const typed = useCallback((formId: string, flush: (() => void) | null) => {
+    if (flush) unsent.current.set(formId, flush);
+    else unsent.current.delete(formId);
+  }, []);
 
   const report = useCallback((formId: string, save: FormSave) => {
     if (save.kind === "saving") pending.current.add(formId);
@@ -100,8 +118,10 @@ export function AutoSaveProvider({
   // Leaving with a save still running or refused would lose it.
   useEffect(() => {
     const onLeave = (event: BeforeUnloadEvent) => {
-      const unsaved = pending.current.size > 0 || Object.values(saves).some((save) => save.kind === "error" || save.kind === "invalid");
-      if (unsaved) event.preventDefault();
+      if (!leaveLosesWork(pending.current.size, unsent.current.size, Object.values(saves))) return;
+      event.preventDefault();
+      // Send what was typed now rather than after the wait; if the person stays, it is saved.
+      for (const flush of [...unsent.current.values()]) flush();
     };
     window.addEventListener("beforeunload", onLeave);
     return () => window.removeEventListener("beforeunload", onLeave);
@@ -129,7 +149,7 @@ export function AutoSaveProvider({
 
   const shown = overallSave(Object.values(saves));
   const offerUndo = Boolean(undo) && shown?.kind === "saved" && undoOpen > 0;
-  const value = useMemo(() => ({ report, generation }), [report, generation]);
+  const value = useMemo(() => ({ report, typed, generation }), [report, typed, generation]);
 
   return (
     <AutoSaveContext.Provider value={value}>
@@ -211,7 +231,7 @@ export function AutoSaveForm({
 }) {
   const context = useContext(AutoSaveContext);
   if (!context) throw new Error("AutoSaveForm needs an AutoSaveProvider");
-  const { report, generation } = context;
+  const { report, typed, generation } = context;
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const timer = useRef<number | null>(null);
@@ -230,6 +250,8 @@ export function AutoSaveForm({
     timer.current = null;
     const form = formRef.current;
     if (!form) return;
+    // From here the edit is either running, refused or saved, each of which the provider tracks.
+    typed(formId, null);
     if (running.current) {
       again.current = true;
       return;
@@ -263,16 +285,20 @@ export function AutoSaveForm({
         void saveRef.current();
       }
     }
-  }, [action, formId, report, undoable]);
+  }, [action, formId, report, typed, undoable]);
 
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
 
+  // The form's values at the last key, so leaving the editor in the app can still send them.
+  const lastTyped = useRef<FormData | null>(null);
   const schedule = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void save(), delay);
-  }, [delay, save]);
+    if (formRef.current) lastTyped.current = new FormData(formRef.current);
+    typed(formId, () => void save());
+  }, [delay, save, typed, formId]);
 
   // React's onChange fires on every key in a text field; the native change event fires when a
   // choice is picked or a field is left, which is when a save should not wait.
@@ -287,11 +313,25 @@ export function AutoSaveForm({
     return () => form?.removeEventListener("change", onCommit);
   }, [save]);
 
+  // Leaving the editor inside the app (a link, the back button) unmounts the form: an edit still
+  // waiting is sent then, unless it is what was saved or the browser would refuse it.
+  const actionRef = useRef(action);
+  useEffect(() => {
+    actionRef.current = action;
+  }, [action]);
   useEffect(
     () => () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
+      if (timer.current === null) return;
+      window.clearTimeout(timer.current);
+      timer.current = null;
+      typed(formId, null);
+      const data = lastTyped.current;
+      const form = formRef.current;
+      if (!data || (form && !form.checkValidity())) return;
+      const current = JSON.stringify([...data.entries()].map(([key, value]) => [key, String(value)]));
+      if (current !== savedSnapshot.current) void actionRef.current({}, data).catch(() => undefined);
     },
-    [],
+    [formId, typed],
   );
 
   return (

@@ -800,7 +800,7 @@ export default async function DishPage({
   const disabled = !permissions.canWrite;
   const [history, undoable] = await Promise.all([
     dishHistory(db, access.merchantId, dish.id),
-    permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id) : null,
+    permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
   ]);
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   const guestPrice = priceRange(dish.basePrice, dish.groups);

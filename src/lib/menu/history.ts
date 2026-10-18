@@ -19,8 +19,9 @@ const record = (value: unknown): Values | null => (value && typeof value === "ob
 export interface DishSnapshot {
   name: string;
   description: string | null;
-  nameEn: string | null;
-  descriptionEn: string | null;
+  /** Undefined when the save left the English field alone; null when it was cleared or empty. */
+  nameEn: string | null | undefined;
+  descriptionEn: string | null | undefined;
   kind: "item" | "modifier";
   basePrice: number;
   sku: string | null;
@@ -37,6 +38,8 @@ export function dishSnapshot(value: unknown): DishSnapshot | null {
   const v = record(value);
   if (!v) return null;
   const pick = (camel: string, snake: string) => (camel in v ? v[camel] : v[snake]);
+  // A save that left a field alone does not carry its key; a cleared field carries null.
+  const optional = (camel: string, snake: string) => (camel in v || snake in v ? text(pick(camel, snake)) : undefined);
   const price = pick("basePrice", "base_price");
   const name = text(v.name);
   const active = pick("isActive", "is_active");
@@ -50,8 +53,8 @@ export function dishSnapshot(value: unknown): DishSnapshot | null {
   return {
     name,
     description: text(v.description),
-    nameEn: text(pick("nameEn", "name_en")),
-    descriptionEn: text(pick("descriptionEn", "description_en")),
+    nameEn: optional("nameEn", "name_en"),
+    descriptionEn: optional("descriptionEn", "description_en"),
     kind,
     basePrice,
     sku: text(v.sku),
@@ -71,9 +74,11 @@ export function dishChanges(before: DishSnapshot, after: DishSnapshot): string[]
   if (before.isActive !== after.isActive) changes.push(after.isActive ? "Ditampilkan di menu" : "Disembunyikan dari menu");
   if (!sameList(before.categoryIds, after.categoryIds)) changes.push("Kategori diubah");
   if ((before.description ?? "") !== (after.description ?? "")) changes.push("Deskripsi diubah");
-  // Undefined in a save leaves English alone, so only a value that is there counts.
-  if (after.nameEn !== null && (before.nameEn ?? "") !== after.nameEn) changes.push("Nama English diubah");
-  if (after.descriptionEn !== null && (before.descriptionEn ?? "") !== after.descriptionEn) changes.push("Deskripsi English diubah");
+  // Undefined in a save leaves English alone; null clears it, which is a change too.
+  if (after.nameEn !== undefined && (before.nameEn ?? "") !== (after.nameEn ?? "")) changes.push(after.nameEn ? "Nama English diubah" : "Nama English dihapus");
+  if (after.descriptionEn !== undefined && (before.descriptionEn ?? "") !== (after.descriptionEn ?? "")) {
+    changes.push(after.descriptionEn ? "Deskripsi English diubah" : "Deskripsi English dihapus");
+  }
   if ((before.sku ?? "") !== (after.sku ?? "") || (before.plu ?? "") !== (after.plu ?? "")) changes.push("Kode kasir diubah");
   if (before.kind !== after.kind) changes.push(after.kind === "item" ? "Dijual sebagai menu sendiri" : "Dijadikan pilihan di menu lain");
   return changes;
