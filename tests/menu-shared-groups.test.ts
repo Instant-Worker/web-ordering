@@ -347,6 +347,47 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
 
     await updateGroup(db, actor, saus, { name: `${name} Baru`, minSelect: 0, maxSelect: 1 });
     expect((await getDishDetail(db, other.merchantId, theirs))!.groups[0]).toMatchObject({ name, minSelect: 1, sharedWith: [] });
+
+    // The two edits that detach or destroy a family refuse another merchant's group outright.
+    await expect(deleteGroup(db, other, saus)).rejects.toThrow("Grup kustomisasi tidak ditemukan.");
+    await expect(leaveSharedGroup(db, other, saus)).rejects.toThrow("Grup kustomisasi tidak ditemukan.");
+    await expect(deleteGroup(db, actor, theirGroup)).rejects.toThrow("Grup kustomisasi tidak ditemukan.");
+    await expect(leaveSharedGroup(db, actor, theirGroup)).rejects.toThrow("Grup kustomisasi tidak ditemukan.");
+    expect(await db.selectFrom("customization_groups").select("shared_group_id").where("id", "in", [saus, theirGroup]).execute()).toEqual([
+      { shared_group_id: family },
+      { shared_group_id: family },
+    ]);
+  });
+
+  it("reaches a copy linked while a rule edit waited for the family's locks", async () => {
+    const { saus, copy, name } = await sharedSaus("W");
+    const family = (await db.selectFrom("customization_groups").select("shared_group_id").where("id", "=", saus).executeTakeFirstOrThrow()).shared_group_id;
+    const kwetiau = await createDish(db, actor, item("W Kwetiau"), [category]);
+    const linker = new Client({ connectionString: testDatabaseUrl });
+    await linker.connect();
+    try {
+      // A copy being linked holds the source group, as copyGroups does.
+      await linker.query("BEGIN");
+      await linker.query("SELECT id FROM customization_groups WHERE id = $1 FOR UPDATE", [saus]);
+      const edit = updateGroup(db, actor, copy, { name: `${name} Baru`, minSelect: 0, maxSelect: 1 });
+      for (let i = 0; ; i++) {
+        const waiting = await linker.query("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
+        if (waiting.rows[0].n > 0) break;
+        if (i > 200) throw new Error("the edit never waited");
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const added = await linker.query(
+        "INSERT INTO customization_groups (merchant_id, parent_dish_id, name, min_select, max_select, sort_order, shared_group_id) VALUES ($1, $2, $3, 1, 1, 0, $4) RETURNING id",
+        [actor.merchantId, kwetiau, name, family],
+      );
+      await linker.query("COMMIT");
+      await edit;
+      const rows = await db.selectFrom("customization_groups").select(["id", "name"]).where("shared_group_id", "=", family!).execute();
+      expect(rows.map((r) => r.name)).toEqual([`${name} Baru`, `${name} Baru`, `${name} Baru`]);
+      expect(rows.map((r) => r.id)).toContain(added.rows[0].id);
+    } finally {
+      await linker.end();
+    }
   });
 
   it("keeps the ESB flattening right: copies carry the POS codes, and a new unmapped option stops the push", async () => {

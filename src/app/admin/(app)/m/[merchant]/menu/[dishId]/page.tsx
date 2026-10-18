@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
 import {
   AiDescribeButton,
   AiSuggestions,
@@ -43,6 +44,7 @@ import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
+import { RecipeSection } from "./RecipeSection";
 import {
   addOptionAction,
   addSuggestedGroupAction,
@@ -62,11 +64,15 @@ import {
   setPrimaryPhotoAction,
   updateDishAction,
   updateGroupAction,
+  undoDishChangeAction,
   updateOptionAction,
   uploadPhotoAction,
 } from "../actions";
+import { dishHistory, undoableDishChange } from "@/server/menu/history";
 
-export const metadata = { title: "Dish · Servana Studio" };
+export const metadata = { title: "Item menu · Servana Studio" };
+
+const historyTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 /** The saved dish as the guest preview starts from it. */
 function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null): DishDraft {
@@ -156,9 +162,10 @@ function OptionRow({
       {permissions.canWrite && (
         <details className="admin-details">
           <summary>Ubah pilihan {label}</summary>
-          <ActionForm
+          <AutoSaveForm
             action={updateOptionAction.bind(null, slug)}
             className="admin-form admin-form-grid"
+            aria-label={`Pilihan ${label}`}
           >
             <input type="hidden" name="optionId" value={option.id} />
             <input type="hidden" name="childNameEnShown" value={option.childNameEn ?? ""} />
@@ -184,6 +191,7 @@ function OptionRow({
               inputMode="numeric"
               defaultValue={priceValue(option.priceDelta)}
               readOnly={!permissions.canPrice}
+              required
             />
             <label htmlFor={`qty-${option.id}`}>
               Boleh diambil berapa kali
@@ -207,10 +215,7 @@ function OptionRow({
               />{" "}
               Langsung terpilih saat tamu membuka menu ini
             </label>
-            <div className="admin-span">
-              <SubmitButton variant="quiet">Simpan pilihan</SubmitButton>
-            </div>
-          </ActionForm>
+          </AutoSaveForm>
           {option.childGroupCount === 0 && (
             <p className="admin-muted">
               Pilihan ini butuh pilihan lagi, misalnya ukuran di dalam minuman
@@ -451,20 +456,14 @@ function GroupCard({
           </details>
           <details className="admin-details">
             <summary>Ubah grup {group.name}</summary>
-            <ActionForm
+            <AutoSaveForm
               action={updateGroupAction.bind(null, slug)}
               className="admin-form admin-form-grid"
+              aria-label={`Grup ${group.name}`}
             >
               <input type="hidden" name="groupId" value={group.id} />
-              <GroupFields
-                key={`${group.minSelect}-${group.maxSelect}`}
-                idPrefix={group.id}
-                group={group}
-              />
-              <div className="admin-span">
-                <SubmitButton variant="quiet">Simpan grup</SubmitButton>
-              </div>
-            </ActionForm>
+              <GroupFields idPrefix={group.id} group={group} />
+            </AutoSaveForm>
             <ActionForm
               action={deleteGroupAction.bind(null, slug)}
               confirm={
@@ -800,6 +799,10 @@ export default async function DishPage({
     canPrice: hasPermission(access, "menu.price"),
   };
   const disabled = !permissions.canWrite;
+  const [history, undoable] = await Promise.all([
+    dishHistory(db, access.merchantId, dish.id),
+    permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
+  ]);
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   const guestPrice = priceRange(dish.basePrice, dish.groups);
   // Groups of other items only: one this item already carries is not offered again.
@@ -840,16 +843,19 @@ export default async function DishPage({
           <a href="#photos-title">2. Foto</a>
           <a href="#groups-title">3. Pilihan tamu</a>
           <a href="#store-prices-title">4. Harga per toko</a>
-          <a href="#stock-title">5. Stok</a>
-          <a href="#counter-title">6. Servana Counter</a>
+          <a href="#recipe-title">5. Resep</a>
+          <a href="#stock-title">6. Stok</a>
+          <a href="#counter-title">7. Servana Counter</a>
         </nav>
       )}
 
       <section aria-labelledby="details-title" className="admin-panel">
         <h2 id="details-title">Info &amp; harga</h2>
-        <ActionForm
+        <AutoSaveForm
           action={updateDishAction.bind(null, slug, dish.id)}
           className="admin-form admin-form-grid"
+          aria-label="Info dan harga"
+          undoable
         >
           <fieldset disabled={disabled} className="admin-fieldset">
             <label htmlFor="dish-name">Nama</label>
@@ -925,6 +931,7 @@ export default async function DishPage({
               inputMode="numeric"
               defaultValue={priceValue(dish.basePrice)}
               readOnly={!permissions.canPrice}
+              required
               aria-describedby="dish-price-hint"
             />
             <p id="dish-price-hint" className="admin-muted admin-span">
@@ -1007,13 +1014,8 @@ export default async function DishPage({
                 </label>
               </fieldset>
             </details>
-            {permissions.canWrite && (
-              <div className="admin-span">
-                <SubmitButton>Simpan info &amp; harga</SubmitButton>
-              </div>
-            )}
           </fieldset>
-        </ActionForm>
+        </AutoSaveForm>
       </section>
 
       {dish.kind === "item" && (
@@ -1112,6 +1114,8 @@ export default async function DishPage({
         canAvailability={hasPermission(access, "menu.availability")}
       />
 
+      <RecipeSection db={db} access={access} slug={slug} dish={dish} />
+
       {dish.kind === "item" && (
         <section aria-labelledby="stock-title" className="admin-panel">
           <h2 id="stock-title">Stok</h2>
@@ -1175,9 +1179,10 @@ export default async function DishPage({
             Cara {dish.name} tampil dan dijual di kasir. Tidak mengubah menu tamu, kecuali harga terbuka
             yang membuat dish ini hanya dijual di kasir.
           </p>
-          <ActionForm
+          <AutoSaveForm
             action={saveDishCounterSettingsAction.bind(null, slug, dish.id)}
             className="admin-form admin-form-grid"
+            aria-label="Servana Counter"
           >
             <fieldset disabled={disabled} className="admin-fieldset">
               <DishCounterFields
@@ -1188,13 +1193,8 @@ export default async function DishPage({
                 canPrice={permissions.canPrice}
                 disabled={disabled}
               />
-              {permissions.canWrite && (
-                <div className="admin-span">
-                  <SubmitButton>Simpan untuk kasir</SubmitButton>
-                </div>
-              )}
             </fieldset>
-          </ActionForm>
+          </AutoSaveForm>
         </section>
       )}
 
@@ -1229,6 +1229,30 @@ export default async function DishPage({
         </details>
       )}
 
+      <section aria-labelledby="history-title" className="admin-panel">
+        <h2 id="history-title">Riwayat perubahan</h2>
+        {history.length === 0 ? (
+          <p className="admin-muted">Belum ada perubahan tercatat.</p>
+        ) : (
+          <ol className="studio-history">
+            {history.map((entry) => (
+              <li key={entry.id}>
+                <span>{entry.summary}</span>
+                <small className="admin-muted">
+                  <time dateTime={entry.at.toISOString()}>{historyTime.format(entry.at)}</time>
+                  {entry.by ? ` oleh ${entry.by}` : ""}
+                </small>
+              </li>
+            ))}
+          </ol>
+        )}
+        {undoable && (
+          <ActionForm action={undoDishChangeAction.bind(null, slug, dish.id, undoable.id)} confirm={`Batalkan perubahan terakhir: ${undoable.summary}?`}>
+            <SubmitButton variant="quiet">Batalkan perubahan terakhir</SubmitButton>
+          </ActionForm>
+        )}
+      </section>
+
       {permissions.canWrite && (
         <section aria-labelledby="danger-title" className="admin-panel">
           <h2 id="danger-title">Hapus dish</h2>
@@ -1242,5 +1266,14 @@ export default async function DishPage({
       )}
     </>
   );
-  return preview ? <DishPreviewLayout setup={preview}>{body}</DishPreviewLayout> : body;
+  const editor = (
+    <AutoSaveProvider
+      undo={undoable ? undoDishChangeAction.bind(null, slug, dish.id, undoable.id) : null}
+      undoLabel={undoable?.summary}
+      version={history[0]?.id ?? "none"}
+    >
+      {body}
+    </AutoSaveProvider>
+  );
+  return preview ? <DishPreviewLayout setup={preview}>{editor}</DishPreviewLayout> : editor;
 }
