@@ -168,7 +168,8 @@ function rootsQuery(scope: ReportScope, filter: ReportFilter): RawBuilder<unknow
 
 export interface FoodCostSummary {
   total: { foodCost: number; costedItems: number; uncostedItems: number };
-  stores: { storeId: string; name: string; foodCost: number; costedItems: number; uncostedItems: number }[];
+  /** `amount` is the store's item sales, `costedAmount` the part of it whose items took ingredients. */
+  stores: { storeId: string; name: string; foodCost: number; costedItems: number; uncostedItems: number; amount: number; costedAmount: number }[];
   /**
    * Top-level dishes sold; `amount` is the sales report's amount, `foodCost` only of the costed ones.
    * Both are per top-level dish, with its customizations inside: a dish also sold as another dish's
@@ -183,9 +184,11 @@ const n = (value: unknown) => Number(value ?? 0);
 export async function foodCostSummary(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<FoodCostSummary> {
   const roots = rootsQuery(scope, filter);
   const [stores, dishes] = await Promise.all([
-    sql<{ store_id: string; name: string; food_cost: string; costed: number; uncosted: number }>`
+    sql<{ store_id: string; name: string; food_cost: string; costed: number; uncosted: number; amount: string; costed_amount: string }>`
       ${roots}
       SELECT r.store_id, s.name, coalesce(sum(r.food_cost), 0) AS food_cost,
+             coalesce(sum(r.amount), 0) AS amount,
+             coalesce(sum(r.amount) FILTER (WHERE r.food_cost IS NOT NULL), 0) AS costed_amount,
              count(*) FILTER (WHERE r.food_cost IS NOT NULL)::int AS costed,
              count(*) FILTER (WHERE r.food_cost IS NULL)::int AS uncosted
         FROM roots r JOIN stores s ON s.id = r.store_id AND s.merchant_id = ${scope.merchantId}::uuid
@@ -206,6 +209,8 @@ export async function foodCostSummary(db: Kysely<DB>, scope: ReportScope, filter
     foodCost: n(r.food_cost),
     costedItems: r.costed,
     uncostedItems: r.uncosted,
+    amount: n(r.amount),
+    costedAmount: n(r.costed_amount),
   }));
   return {
     total: {

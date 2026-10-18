@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import {
+  capQuantity,
   formatIdr,
   resolveSelectedModifierOptions,
   validateModifierSelections,
@@ -32,7 +33,7 @@ export function ItemSheet({
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
 }) {
-  const { tenant, copy, addCartLine, showToast, orderingBlock } = useOrder();
+  const { tenant, copy, addCartLine, showToast, orderingBlock, entry } = useOrder();
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   const [selectionsByGroup, setSelectionsByGroup] = useState<Record<string, string[]>>({});
@@ -232,8 +233,9 @@ export function ItemSheet({
           <QuantityControl
             quantity={quantity}
             allowRemove={false}
+            max={entry.maxQtyPerItem}
             onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
-            onIncrease={() => setQuantity((current) => current + 1)}
+            onIncrease={() => setQuantity((current) => capQuantity(current + 1, entry.maxQtyPerItem))}
           />
           <button className="primary-button" type="button" onClick={addItem} disabled={!item.available || Boolean(orderingBlock)}>
             {!item.available ? copy.soldOutButton : orderingBlock ? copy.notTakingOrders : copy.addToCart(formatIdr((unitPrice - promoSaving) * quantity))}

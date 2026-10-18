@@ -7,6 +7,7 @@ import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { captureServerError } from "@/server/telemetry/posthog";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
@@ -208,11 +209,25 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
   return { applied, failed };
 }
 
-/** Relay plus every scheduled CRM job. Called by the internal tick route. */
-export async function runCrmTick(db: Kysely<DB>, now = new Date()): Promise<{ relay: { applied: number; failed: number } } & MaintenanceReport> {
+/**
+ * Relay plus every scheduled CRM job, and the owner's daily summary (ADR-054), which reads ordering
+ * tables and so runs here rather than inside CRM. Called by the internal tick route.
+ */
+export async function runCrmTick(
+  db: Kysely<DB>,
+  now = new Date(),
+): Promise<{ relay: { applied: number; failed: number }; ownerSummary: OwnerSummaryReport } & MaintenanceReport> {
   const relay = await relayOrderEvents(db, now);
-  const report = await runCrmMaintenance(crmDb(db), configuredSender(), now);
-  return { relay, ...report };
+  const sender = configuredSender();
+  const report = await runCrmMaintenance(crmDb(db), sender, now);
+  let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
+  try {
+    ownerSummary = await runOwnerSummaries(db, sender, now);
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "owner_summary" } });
+    report.errors.push(`owner_summary: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  }
+  return { relay, ownerSummary, ...report };
 }
 
 /** What one store sells on one channel right now, in the shape recommendations filter on. */

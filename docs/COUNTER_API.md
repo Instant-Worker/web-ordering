@@ -67,10 +67,10 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST shifts/:id/close` | `shift.close` | `{ countedCash, note?, print? }` | `shift.manage` |
 | `POST cash-movements` | `cash_movement.create` | `{ id, type: cash_in\|cash_out, amount, reason, shiftId? }` | `shift.manage` |
 | `POST orders` | `order.create` | see below | `order.create` (+ `order.discount` with discounts, + `order.open_price` with an open-price dish) |
-| `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason }` (top-level items) | `order.void` |
-| `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name? }` | `order.discount` |
-| `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount` |
-| `POST orders/:id/cancel` | `order.cancel` | `{ reason }` | `order.cancel` |
+| `POST orders/:id/void` | `order.void_items` | `{ itemIds, reason, approvalId? }` (top-level items) | `order.create` for items the kitchen never got; after the ticket `order.void` or a manager's approval |
+| `POST orders/:id/discounts` | `order.discount` | `{ id, amount \| percent, reason, name?, approvalId? }` | `order.discount` or a manager's approval |
+| `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount`, or `order.create` for the cashier whose manager approval the discount carries |
+| `POST orders/:id/cancel` | `order.cancel` | `{ reason, approvalId? }` | `order.create` if the kitchen has nothing; otherwise `order.cancel` or a manager's approval |
 | `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
 | `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, printReceipt?, shiftId? }` | `payment.take` |
 | `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
@@ -92,6 +92,14 @@ Writes (each is a command; the command type is what a sync push uses):
 | `PUT printers/:id` | `printer.save` | `{ name, role: receipt\|kitchen\|receipt_kitchen\|label, driver, connection, address?, paperWidthMm: 58\|80, copies, isActive, onThisDevice, opensDrawer? }` | `store.write` |
 | `PUT printers/:id/routes` | `printer.routes` | `{ categoryIds, dishIds }`, on `kitchen` and `receipt_kitchen` printers | `store.write` |
 | `POST day-closings` | `day.close` | `{ businessDate?, note?, allowOpenShifts? }` | `report.close_day` |
+
+### Manager approval
+
+A cashier without `order.void`, `order.cancel` or `order.discount` gets `403` with `details.reason` `approval_required` (or `no_manager_pin` when no manager of the store has a PIN, or `offline` for a synced command). The app then asks a manager for their PIN (ADR-057):
+
+- `GET approvers?action=void|cancel|discount` lists who can approve at this store: `[{ membershipId, name, roleName, lockedUntil }]`.
+- `POST approvals` with `{ action, orderId, managerId, pin, reason, itemIds? (void), amount? | percent? (discount) }` answers `{ approvalId, expiresAt, approvedBy }`. Not a command and never queued offline: every attempt is recorded and counted, right or wrong. Refusals are `403` with `details.reason` `wrong_pin` (and `left`), `locked` (and `lockedUntil`), `no_pin` or `not_allowed`, and `429` `rate_limited` after 20 tries on the device in 15 minutes.
+- The command then carries `approvalId`. It is used once, within 5 minutes, by the same cashier on the same device, for exactly the items, amount or percent it was given for; otherwise `403` with `approval_invalid`, `approval_used`, `approval_expired` or `approval_mismatch`.
 
 ### Creating an order
 

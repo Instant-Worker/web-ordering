@@ -9,8 +9,8 @@ Enforced by: review only.
 **P3. Fill in the PR template.** Issue, what changed, verification, rollout and migration order, manual steps after merge with an owner, rules checked, lesson.
 Enforced by: `.github/pull_request_template.md`; Hermes (`review.md`).
 
-**P4. Size.** Under about 1,000 changed lines (`process.md`, Size). Split with stacked PRs.
-Enforced by: the `PR hygiene` CI job warns; it does not fail.
+**P4. Size, and every PR targets `main`.** Under about 1,000 changed lines (`process.md`, Size). Split larger work into PRs that each target `main`, one plan unit each: open the next unit when the one it depends on has merged, or make the units independent. Stacked PRs (a PR based on another feature branch) are not allowed (owner, 2026-10-18): #182 was merged into a feature branch and never reached production, and #192 was closed when its base branch was deleted. PR hygiene fails a PR whose base is not `main`. To fix one, retarget it to `main` and then close and reopen it: a retarget fires only `edited`, which does not start CI, so without the reopen the head never gets a `CI Report` and Auto merge waits forever. A stacked PR has no `CI Report` at all until it targets `main`.
+Enforced by: the `PR hygiene` CI job warns on size (it does not fail) and fails a base other than `main`.
 
 **P5. Never rewrite someone else's branch.** No force-push, rebase or amend on a branch you did not create; merge `main` in instead. Never skip or disable a test to get green.
 Enforced by: review only.
@@ -18,12 +18,12 @@ Enforced by: review only.
 **P6. The PR flow is automatic (ADR-060).** No person has to act between open and merge.
 
 1. **Open ready, not draft**, when the branch is finished and `npm run check` (or lint + typecheck for docs) passes. A draft is only for work you are still writing.
-2. **On open:** `Closes #N`, assignee `jamalbaharun-umk`, a `@codex review` comment.
+2. **On open:** `Closes #N`, assignee `jamalbaharun-umk`. `Request Codex review` posts `@codex review` on every ready PR open and head update; drafts wait until marked ready.
 3. **CI:** `CI Report` and `PR hygiene` run on every push.
 4. **Review:** Hermes reviews every push and sets the `servana-reviewer` status on the head plus one label: `review:approved` or `review:changes-requested`. Codex reviews when mentioned.
 5. **Changes requested:** the author fixes or answers every Hermes and Codex finding (minor and nit included): a reply on each finding naming the fix commit, or why not. Then the author pushes and, in one step, swaps the label `review:changes-requested` for `review:re-requested`.
 6. **Re-review:** Hermes's scanner picks up PRs labelled `review:re-requested`, reviews the new head, removes the label and sets `review:approved` or `review:changes-requested` again. Repeat until approved. A PR carries at most one of the three state labels (`review:changes-requested`, `review:re-requested`, `review:approved`) at a time.
-7. **Merge** when all of these hold on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, the latest Hermes review approved (`review:approved`), no merge conflict. The `Auto merge` workflow (`.github/workflows/auto-merge.yml`) merges it and dispatches `CI` on `main`; nobody merges by hand.
+7. **Merge** when all of these hold on the current head: `CI Report`, `PR hygiene` and `servana-reviewer` green, the latest Hermes review approved (`review:approved`), no merge conflict. The `Auto merge` workflow (`.github/workflows/auto-merge.yml`) merges it and dispatches `CI` on `main`. If that workflow cannot perform the merge, the owner authorizes Codex to merge a PR it has approved once every same-head gate above passes; Codex pins the reviewed head SHA and never bypasses a gate.
 8. **After merge:** the merge deploys (ADR-032); the author checks `Deploy production` and the manual steps.
 
 `review:skip` is the owner's override only, with the reason in a comment.
