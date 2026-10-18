@@ -2,14 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
+import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
 import { requireReportAccess } from "../../_reports/access";
 import { formatIdr } from "../../crm/_ui/format";
 import { labelShiftAction } from "../actions";
 import { LabelBadge } from "../LabelBadge";
-import { canSeeCashierName } from "../names";
+import { canSeeCashierName, cashierLabel } from "../names";
 import "../../crm/crm.css";
 import "../../_reports/reports.css";
 
@@ -36,11 +36,14 @@ export default async function ShiftAnomalyPage({
   const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: shift.timezone });
   const dayTime = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: shift.timezone });
   const own = shift.cashierId === access.membershipId;
-  const canLabel = hasPermission(access, "staff.manage") && !own;
+  // The owner may label their own shift (one-outlet warung): the same check labelShift makes.
+  const canLabel =
+    hasPermission(access, "staff.manage") && (!own || (access.membershipId !== null && (await isOwner(db, scope.merchantId, access.membershipId))));
   const diff = shift.cash.difference;
   const named = canSeeCashierName(access, scope, shift.storeId);
-  // Without the name, who voided or discounted is left out too: it would name the cashier.
-  const cashier = named ? shift.cashierName : "Kasir";
+  // Without the name, who voided or discounted is left out too: it would name the cashier. The number
+  // is the one the list shows.
+  const cashier = named ? shift.cashierName : cashierLabel(await cashierNumbers(db, scope.merchantId, [shift.cashierId]), shift.cashierId);
 
   return (
     <div className="crm reports">
@@ -79,12 +82,16 @@ export default async function ShiftAnomalyPage({
         </header>
         {shift.label && shift.labeledAt && (
           <p className="admin-muted">
-            Dinilai oleh {shift.labeledByName ?? "staf"}, {dayTime.format(shift.labeledAt)}.
+            {shift.selfLabeled ? "Dinilai sendiri oleh pemilik" : `Dinilai oleh ${shift.labeledByName ?? "staf"}`}, {dayTime.format(shift.labeledAt)}.
           </p>
         )}
         {canLabel ? (
           <ActionForm action={labelShiftAction.bind(null, slug, shift.shiftId)} className="anomaly-label-form" aria-label="Penilaian shift">
-            <p className="admin-muted">Setelah bicara dengan kasir, tandai hasilnya. Penilaian hanya dipakai untuk menyesuaikan tanda berikutnya dan tidak mengubah akun kasir.</p>
+            <p className="admin-muted">
+              {own
+                ? "Ini shift Anda sendiri. Penilaian Anda dicatat sebagai \"dinilai sendiri\"."
+                : "Setelah bicara dengan kasir, tandai hasilnya. Penilaian hanya dipakai untuk menyesuaikan tanda berikutnya dan tidak mengubah akun kasir."}
+            </p>
             <div className="reports-actions">
               <SubmitButton name="label" value="wajar" variant={shift.label === "wajar" ? "primary" : "quiet"}>
                 Wajar
@@ -101,7 +108,7 @@ export default async function ShiftAnomalyPage({
           </ActionForm>
         ) : (
           <p className="admin-muted">
-            {own ? "Ini shift Anda sendiri; penilaiannya diberi oleh orang lain." : "Penilaian diberi oleh staf yang boleh mengatur staf (biasanya pemilik)."}
+            {own ? "Ini shift Anda sendiri; penilaiannya diberi oleh pemilik." : "Penilaian diberi oleh staf yang boleh mengatur staf (biasanya pemilik)."}
           </p>
         )}
       </section>
@@ -173,10 +180,18 @@ export default async function ShiftAnomalyPage({
                       <strong>
                         <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link> · {d.name}
                       </strong>
-                      <small>
-                        {named && d.appliedBy && `oleh ${d.appliedBy}`}
-                        <span className="anomaly-show-sm">{d.reason && ` · ${d.reason}`}</span>
-                      </small>
+                      {named && d.appliedBy ? (
+                        <small>
+                          oleh {d.appliedBy}
+                          <span className="anomaly-show-sm">{d.reason && ` · ${d.reason}`}</span>
+                        </small>
+                      ) : (
+                        d.reason && (
+                          <small>
+                            <span className="anomaly-show-sm">{d.reason}</span>
+                          </small>
+                        )
+                      )}
                     </span>
                   </td>
                   <td className="crm-hide-sm">{d.reason ?? "-"}</td>
@@ -208,6 +223,15 @@ export default async function ShiftAnomalyPage({
           <dt className="reports-grand">Selisih</dt>
           <dd className="reports-grand">{diff === null ? "-" : `${diff < 0 ? "kurang " : diff > 0 ? "lebih " : ""}${formatIdr(Math.abs(diff))}`}</dd>
         </dl>
+        {shift.closingNote && (
+          <figure className="anomaly-note">
+            <blockquote>{shift.closingNote.text}</blockquote>
+            <figcaption className="admin-muted">
+              {/* Without the name, the author is left out: whoever closed may be the cashier. */}
+              Catatan tutup shift{named && ` dari ${shift.closingNote.byName ?? "kasir"}`}, {dayTime.format(shift.closingNote.at)}
+            </figcaption>
+          </figure>
+        )}
       </section>
     </div>
   );
