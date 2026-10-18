@@ -252,7 +252,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   // Server messages are in Indonesian and name the exact dish; in English the page says it in general terms.
   const failureText = (error: OrderFailure) => {
     if (error.code === "payment_page") return copy.paymentPageFailed;
-    const specific = ["unavailable", "invalid_choice", "below_minimum"].includes(error.code) && locale === "id" && error.message;
+    const specific = ["unavailable", "invalid_choice", "below_minimum", "qty_limit"].includes(error.code) && locale === "id" && error.message;
     const text = specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
     // A pause or closed day can carry the merchant's note for guests; it is shown as written.
     const note = (error.code === "paused" || error.code === "closed") && typeof error.details?.message === "string" ? error.details.message : "";

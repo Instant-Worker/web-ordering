@@ -7,7 +7,7 @@ import { getDb } from "@/server/db/client";
 import { listClosures, type ClosureEntry } from "@/server/stores/closures";
 import { pauseAction, removeClosureAction } from "../stores/actions";
 
-export const metadata = { title: "Penutupan · Servana Studio" };
+export const metadata = { title: "Tutup sementara · Servana Studio" };
 
 const FILTERS = [
   { key: "semua", label: "Semua" },
@@ -17,8 +17,8 @@ const FILTERS = [
 type Filter = (typeof FILTERS)[number]["key"];
 
 const EMPTY: Record<Filter, string> = {
-  semua: "Semua toko menerima pesanan. Tidak ada jeda atau tanggal tutup yang akan datang.",
-  dijeda: "Tidak ada toko yang sedang dijeda.",
+  semua: "Semua cabang menerima pesanan. Tidak ada jeda atau tanggal tutup yang akan datang.",
+  dijeda: "Tidak ada cabang yang sedang dijeda.",
   terjadwal: "Tidak ada tanggal tutup hari ini atau yang akan datang.",
 };
 
@@ -48,7 +48,7 @@ export default async function ClosuresPage({
   const [{ merchant: slug }, query] = await Promise.all([params, searchParams]);
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
-    return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
+    return <p className="admin-error">Akun Anda tidak punya izin melihat cabang {access.merchantName}.</p>;
   }
   const filter: Filter = FILTERS.some((f) => f.key === query.filter) ? (query.filter as Filter) : "semua";
   const canWrite = hasPermission(access, "store.write");
@@ -60,15 +60,15 @@ export default async function ClosuresPage({
   return (
     <>
       <header className="studio-page-head">
-        <p className="studio-eyebrow">Toko</p>
-        <h1>Penutupan</h1>
+        <p className="studio-eyebrow">Hari ini</p>
+        <h1>Tutup sementara</h1>
         <p>
-          Toko yang sedang dijeda dan tanggal tutup mulai hari ini, di semua toko yang Anda kelola. Pesan untuk tamu tampil di menu online
-          selama toko dijeda atau tutup. Jeda dan tanggal tutup baru diatur di halaman <Link href={stores}>tiap toko</Link>.
+          Cabang yang sedang dijeda dan tanggal tutup mulai hari ini, di semua cabang yang Anda kelola. Pesan untuk tamu tampil di menu online
+          selama cabang dijeda atau tutup. Jeda dan tanggal tutup baru diatur di halaman <Link href={stores}>tiap cabang</Link>.
         </p>
       </header>
 
-      <nav className="studio-segments studio-scope" aria-label="Saring penutupan">
+      <nav className="studio-segments studio-scope" aria-label="Saring tutup sementara">
         {FILTERS.map((f) => (
           <Link key={f.key} href={f.key === "semua" ? base : `${base}?filter=${f.key}`} aria-current={filter === f.key ? "page" : undefined}>
             <span>
@@ -81,7 +81,7 @@ export default async function ClosuresPage({
       {shown.length === 0 ? (
         <p className="studio-empty">{EMPTY[filter]}</p>
       ) : (
-        <ul className="studio-list" aria-label="Daftar penutupan">
+        <ul className="studio-list" aria-label="Daftar tutup sementara">
           {shown.map((entry) => {
             const Icon = entry.kind === "paused" ? PauseCircle : CalendarX;
             const when =

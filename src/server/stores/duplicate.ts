@@ -538,6 +538,8 @@ const chargeRules: GroupOps<ChargesState> = {
         "is_active",
       ])
       .where("merchant_id", "=", ctx.actor.merchantId)
+      // An archived rule (ADR-061) is only the anchor of old order lines: never copied, kept or deleted.
+      .where("archived_at", "is", null)
       .where((eb) => eb.or([eb("store_id", "is", null), eb("store_id", "=", store.id)]))
       .execute();
     const categories = new Map(
@@ -554,6 +556,7 @@ const chargeRules: GroupOps<ChargesState> = {
       .select("cr.code")
       .where("cr.merchant_id", "=", ctx.actor.merchantId)
       .where("cr.store_id", "=", store.id)
+      .where("cr.archived_at", "is", null)
       .where((eb) => eb.exists(eb.selectFrom("order_charges as oc").select("oc.id").whereRef("oc.charge_rule_id", "=", "cr.id")))
       .execute();
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- store_id only splits the two lists
@@ -612,7 +615,7 @@ const chargeRules: GroupOps<ChargesState> = {
         .execute();
     }
     // Only rules no order points at are left to delete: `next` keeps the others.
-    let removed = trx.deleteFrom("charge_rules").where("merchant_id", "=", merchantId).where("store_id", "=", storeId);
+    let removed = trx.deleteFrom("charge_rules").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).where("archived_at", "is", null);
     if (state.rules.length) removed = removed.where("code", "not in", state.rules.map((r) => r.code));
     await removed.execute();
     await trx.deleteFrom("merchant_rounding").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).execute();

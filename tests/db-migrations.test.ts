@@ -42,6 +42,21 @@ describe("db/migrations", () => {
       "0002_reference_data.sql",
     ]);
   });
+
+  it("has one owner for close_business_day, so no merge order can drop part of the day close (0058, review of #235)", async () => {
+    const definers = (await readMigrations(migrationsDir)).filter((m) => /CREATE (OR REPLACE )?FUNCTION close_business_day\(/i.test(m.sql));
+    // A new migration that replaces the function starts from 0058's body and is added here. 0048 (#218)
+    // and 0050 (#208) must not replace it: 0058 already carries their changes, and applied after it
+    // they would drop the others.
+    expect(definers.map((m) => m.name)).toEqual([
+      "0004_counter_offline_kitchen_daily_close.sql",
+      "0021_crm_review_fixes.sql",
+      "0057_day_close_cash_refunds.sql",
+      "0058_close_business_day_combined.sql",
+    ]);
+    const last = definers[definers.length - 1].sql;
+    for (const part of ["'is_test'", "daily_closing_edc_terminals", "r.shift_id"]) expect(last).toContain(part);
+  });
 });
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test

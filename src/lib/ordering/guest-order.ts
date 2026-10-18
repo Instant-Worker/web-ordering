@@ -5,6 +5,12 @@ import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } f
  * The server re-checks and re-prices everything; this only carries what the guest picked.
  */
 
+/**
+ * The most of one cart line a guest order may carry, whatever the store sets. Studio's "Jumlah maksimal
+ * per dish" cannot go above it, so the store's own limit is the one guests meet (#216).
+ */
+export const GUEST_MAX_QTY = 50;
+
 export const channelOf: Record<ServiceMode, "dine_in" | "takeaway"> = { DINE_IN: "dine_in", TAKEAWAY: "takeaway" };
 
 export function cartItems(lines: readonly CartLine[]) {

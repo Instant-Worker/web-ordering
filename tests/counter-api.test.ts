@@ -453,7 +453,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect((await call("POST", "shifts", { key, body: { id: randomUUID(), openingCash: 0 } })).status).toBe(409);
     // A new key with an order id already used is refused too.
     expect((await call("POST", "orders", { body })).status).toBe(409);
-    data(await call("POST", `orders/${id}/cancel`, { session: budi, body: { reason: "Tes kirim ulang" } }));
+    data(await call("POST", `orders/${id}/cancel`, { session: budi, body: { reason: "Tes kirim ulang", wasted: false } }));
   });
 
   it("checks customizations against the menu in the database", async () => {
@@ -485,6 +485,34 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const duplicate = plain("Rice", 1);
     expect((await order([duplicate, duplicate])).body.error?.message).toBe("Id baris pesanan dipakai dua kali.");
     expect((await order([{ ...plain("Rice", 1), qty: 0 }])).body.error?.code).toBe("invalid_input");
+  });
+
+  it("refuses more of one dish than the store's maximum, counted across the order's lines (#272)", async () => {
+    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio): 12 plain + 9 with a note is 21.
+    const id = randomUUID();
+    const over = await call("POST", "orders", {
+      body: { id, channel: "takeaway", items: [plain("Rice", 12), { ...plain("Rice", 9), note: "pisah" }], printKitchen: false },
+    });
+    expect(over.status).toBe(422);
+    expect(over.body.error).toMatchObject({
+      code: "unprocessable",
+      message: "Maksimal 20 Rice per pesanan, sesuai pengaturan toko. Kurangi jumlahnya (sekarang 21).",
+      details: { reason: "qty_limit", dishId: dish["Rice"], qty: 21, maxQty: 20 },
+    });
+    expect(await db.selectFrom("orders").select("id").where("id", "=", id).execute()).toHaveLength(0);
+
+    // The store's own setting wins over the merchant's, as on the guest page.
+    await db
+      .insertInto("store_settings")
+      .values({ store_id: STORE, max_qty_per_item: 3 })
+      .onConflict((oc) => oc.column("store_id").doUpdateSet({ max_qty_per_item: 3 }))
+      .execute();
+    try {
+      const small = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2), plain("Rice", 2)], printKitchen: false } });
+      expect(small.body.error).toMatchObject({ details: { reason: "qty_limit", qty: 4, maxQty: 3 } });
+    } finally {
+      await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
+    }
   });
 
   it("refuses a total the cashier did not see, and more stock than is left", async () => {
@@ -531,8 +559,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
 
     const paidAgain = await call("POST", "payments", { body: { id: randomUUID(), orderId: takeawayId, method: "cash_at_counter", amount: 1 } });
     expect(paidAgain.body.error?.code).toBe("invalid_state");
-    const voidPaid = await call("POST", `orders/${takeawayId}/void`, { session: budi, body: { itemIds: [cash.order.items[0].id], reason: "Salah input" } });
-    expect(voidPaid.body.error?.details).toMatchObject({ reason: "has_payments" });
+    const voidPaid = await call("POST", `orders/${takeawayId}/void`, { session: budi, body: { itemIds: [cash.order.items[0].id], reason: "Salah input", wasted: false } });
+    // Taking an item off a paid order gives money back, which needs a manager's PIN (#158); no one here has one.
+    expect(voidPaid.status).toBe(403);
+    expect(voidPaid.body.error?.details).toMatchObject({ reason: "no_manager_pin" });
+    expect(data(await call("GET", `orders/${takeawayId}`)).items[0].voided).toBe(false);
   });
 
   it("moves each item through the kitchen and completes the paid order when all is served", async () => {
@@ -627,11 +658,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   it("voids an item with a reason, reprices the order and tells the kitchen", async () => {
     const order = data(await call("GET", `orders/${round1}`));
     const fettucini = order.items.find((i: { name: string }) => i.name === "Fettucini Alfredo with Chicken");
-    expect((await call("POST", `orders/${round1}/void`, { body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).status).toBe(403);
+    expect((await call("POST", `orders/${round1}/void`, { body: { itemIds: [fettucini.id], reason: "Tamu batal", wasted: false } })).status).toBe(403);
 
     // Placing the order sent it to the kitchen, so its 120 g of pasta went then (Rp3.600 at Rp30 per g).
     expect(await pastaMoves(round1)).toEqual([{ type: "sale", qty_milli: "-120000", value: "-3600" }]);
-    const voided = data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } }));
+    const voided = data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal", wasted: true } }));
     // 60.000 - 10.500 + service 3.000 + PB1 5.250 = 57.750, rounded to 57.800.
     expect(voided.order).toMatchObject({ subtotal: 60_000, discountTotal: 10_500, chargeTotal: 8_250, roundingAmount: 50, grandTotal: 57_800 });
     expect(voided.order.items.find((i: { id: string }) => i.id === fettucini.id)).toMatchObject({ voided: true, voidReason: "Tamu batal", kitchenStatus: "cancelled" });
@@ -639,12 +670,17 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(voided.printJobs[0].document).toMatchObject({ kind: "void_ticket", reason: "Tamu batal", voidedBy: "Budi Supervisor", items: [{ name: "Fettucini Alfredo with Chicken", qty: 1 }] });
 
     // Voiding again is a no-op; voiding a customization row is refused.
-    expect(data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal" } })).order.grandTotal).toBe(57_800);
-    // The kitchen already had the pasta (its ticket printed at placement), so it was cooked: the sale
-    // stands and nothing comes back, however often the void is sent (ADR-051; waste is P14).
+    expect(data(await call("POST", `orders/${round1}/void`, { session: budi, body: { itemIds: [fettucini.id], reason: "Tamu batal", wasted: false } })).order.grandTotal).toBe(57_800);
+    // The kitchen already had the pasta (its ticket printed at placement) and the cashier said it was
+    // made, so the pasta stays out: the sale is undone and the same 120 g leave as waste, once,
+    // however often the void is sent (#158).
     const sent = await db.selectFrom("order_items").select("kitchen_printed_at").where("id", "=", fettucini.id).executeTakeFirstOrThrow();
     expect(sent.kitchen_printed_at).not.toBeNull();
-    expect(await pastaMoves(round1)).toEqual([{ type: "sale", qty_milli: "-120000", value: "-3600" }]);
+    expect(await pastaMoves(round1)).toEqual([
+      { type: "sale", qty_milli: "-120000", value: "-3600" },
+      { type: "sale_void", qty_milli: "120000", value: "3600" },
+      { type: "waste", qty_milli: "-120000", value: "-3600" },
+    ]);
   });
 
   it("moves the table, adds a second round and prints the bill", async () => {
@@ -1366,7 +1402,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         await db.deleteFrom("store_dish_prices").where("store_id", "=", STORE).where("channel", "=", "delivery").execute();
         await db.deleteFrom("store_channels").where("store_id", "=", STORE).where("channel", "=", "delivery").execute();
         await setPrinting({ print_table_checker: null, print_sold_out: null });
-        for (const id of orders) await as("POST", `orders/${id}/cancel`, { body: { reason: "Tes cetak" } });
+        for (const id of orders) await as("POST", `orders/${id}/cancel`, { body: { reason: "Tes cetak", wasted: false } });
         data(await as("POST", `table-sessions/${session}/close`, { body: {} }));
       }
     });
@@ -1497,11 +1533,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const removed = data(await as("DELETE", `orders/${id}/discounts/${discountId}`));
       expect(removed).toMatchObject({ discountTotal: 0, grandTotal: 70_400 });
 
-      const cancelled = data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi" } }));
+      const cancelled = data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi", wasted: false } }));
       expect(cancelled).toMatchObject({ status: "cancelled", cancelReason: "Pelanggan pergi" });
       expect(cancelled.items.every((i: { voided: boolean; kitchenStatus: string }) => i.voided && i.kitchenStatus === "cancelled")).toBe(true);
       expect(await onHand()).toBe(before);
-      expect(data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi" } })).status).toBe("cancelled");
+      expect(data(await as("POST", `orders/${id}/cancel`, { body: { reason: "Pelanggan pergi", wasted: false } })).status).toBe("cancelled");
       // Never sent to the kitchen, so its ingredients came back, once.
       expect(await pastaMoves(id)).toEqual([
         { type: "sale", qty_milli: "-20000", value: "-600" },
@@ -1542,7 +1578,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
             grandTotal: 40_400,
           },
         }),
-        budiCmd("order.void_items", "23:25:00", { orderId: order, itemIds: [rice], reason: "Nasi tidak jadi" }),
+        budiCmd("order.void_items", "23:25:00", { orderId: order, itemIds: [rice], reason: "Nasi tidak jadi", wasted: false }),
         budiCmd("payment.create", "23:40:00", { id: randomUUID(), tableSessionId: session, method: "cash_at_counter", amount: 34_700, tendered: 50_000 }),
         budiCmd("table_session.close", "23:41:00", { tableSessionId: session }),
       ];
@@ -1675,7 +1711,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           await spooler.sync();
           await new Promise((r) => setTimeout(r, 5));
         }
-        spooler.stop();
+        // Waits for a job an earlier sync started for an older ticket, so it cannot write the journal after this (#231).
+        await spooler.stop();
         const row = await db.selectFrom("print_jobs").select(["status", "attempts"]).where("id", "=", receipt.id).executeTakeFirstOrThrow();
         expect(row).toEqual({ status: "printed", attempts: 1 });
         const printed = tickets.find((t) => t.text.includes(paid.order.orderNo));
@@ -1725,7 +1762,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       await db.updateTable("merchant_rounding").set({ mode: "up_100" }).where("merchant_id", "=", MERCHANT).execute();
       await db.updateTable("dishes").set({ tax_category_id: exempt.id }).where("id", "=", dish["Chicken Mentai"]).execute();
       try {
-        const voided = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [rice.id], reason: "Salah input" } })).order;
+        const voided = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [rice.id], reason: "Salah input", wasted: false } })).order;
         // 32.000 + PB1 10% 3.200 = 35.200, as the order was sold; the edited rule would give 32.000.
         expect(voided).toMatchObject({ subtotal: 32_000, chargeTotal: 3_200, roundingAmount: 0, grandTotal: 35_200 });
         expect(voided.charges).toEqual([{ type: "tax", name: "PB1 10%", rate: "10.000", baseAmount: 32_000, amount: 3_200, isInclusive: false }]);
@@ -1820,7 +1857,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const item = plain("Fettucini Alfredo with Chicken", 1);
       data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [item], printKitchen: false } }));
       await db.updateTable("order_items").set({ kitchen_printed_at: late }).where("id", "=", item.id).execute();
-      const [job] = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [item.id], reason: "Salah input" } })).printJobs;
+      const [job] = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [item.id], reason: "Salah input", wasted: false } })).printJobs;
       expect(job).toMatchObject({ type: "void_ticket", isReprint: false, document: { kind: "void_ticket", reprint: false } });
 
       // Nobody knows whether it came out; the cashier says it did not, so it goes again as a copy.
@@ -1924,7 +1961,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         .returning("id")
         .executeTakeFirstOrThrow();
       const busy = data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9");
-      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000 }]);
+      expect(busy.openOrders).toEqual([{ id: order.id, orderNo: "Q901", grandTotal: 32_000, businessDate: DAY, today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }]);
 
       await db.updateTable("orders").set({ status: "completed" }).where("id", "=", order.id).execute();
       expect(data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9").openOrders).toEqual([]);

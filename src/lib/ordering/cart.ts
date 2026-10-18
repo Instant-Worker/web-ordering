@@ -105,17 +105,76 @@ function sameChoices(a: CartLine, b: Omit<CartLine, "id">): boolean {
 /**
  * Adds a line to the cart, or raises the quantity of an existing line with the
  * same dish, choices and note so the cart does not list the same thing twice.
+ * A line that would take the dish past the store's maximum is refused whole, never trimmed (#216).
  */
 export function mergeCartLine(
   lines: CartLine[],
   line: Omit<CartLine, "id">,
   createId: () => string,
+  maxQty?: number,
 ): CartLine[] {
+  if (exceedsMaxQty(lines, line, maxQty)) return lines;
   const match = lines.find((existing) => sameChoices(existing, line));
   if (!match) return [...lines, { ...line, id: createId() }];
-  return lines.map((existing) =>
-    existing.id === match.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing,
-  );
+  return lines.map((existing) => (existing.id === match.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing));
+}
+
+/**
+ * How many of one dish the cart holds across all its lines, whatever their choices or note: the store's
+ * "Jumlah maksimal per dish" counts the dish, not the line (#216). `exceptLineId` leaves one line out.
+ */
+export function dishQuantity(lines: CartLine[], menuItemId: string, exceptLineId?: string): number {
+  return lines.reduce((sum, line) => (line.menuItemId === menuItemId && line.id !== exceptLineId ? sum + line.quantity : sum), 0);
+}
+
+/** How many more of a dish the cart can take under the store's maximum; Infinity without one. */
+export function dishRoom(lines: CartLine[], menuItemId: string, maxQty: number | undefined, exceptLineId?: string): number {
+  return maxQty === undefined ? Infinity : Math.max(0, maxQty - dishQuantity(lines, menuItemId, exceptLineId));
+}
+
+/**
+ * Every dish the cart holds more of than the store's maximum, once each, e.g. a cart saved before the
+ * store lowered it. The page names them all when the cart comes back and in the cart; it never trims (#272).
+ */
+export function dishesOverLimit(lines: CartLine[], maxQty: number | undefined): { menuItemId: string; name: string; quantity: number }[] {
+  if (maxQty === undefined) return [];
+  const over: { menuItemId: string; name: string; quantity: number }[] = [];
+  for (const line of lines) {
+    if (over.some((dish) => dish.menuItemId === line.menuItemId)) continue;
+    const quantity = dishQuantity(lines, line.menuItemId);
+    if (quantity > maxQty) over.push({ menuItemId: line.menuItemId, name: line.menuItemName, quantity });
+  }
+  return over;
+}
+
+/**
+ * What the page says about an add under the store's maximum: the refusal when it would pass it, and
+ * nothing when it fits, filling the room exactly included; the disabled "+" says that part (#267).
+ */
+export function refusedAddNotice(
+  lines: CartLine[],
+  line: Omit<CartLine, "id">,
+  maxQty: number | undefined,
+  copy: { qtyLimit: (max: number, dish: string) => string },
+): string | null {
+  return maxQty !== undefined && exceedsMaxQty(lines, line, maxQty) ? copy.qtyLimit(maxQty, line.menuItemName) : null;
+}
+
+/** True when adding `line` would take its dish past the store's maximum, so the add is refused. */
+export function exceedsMaxQty(lines: CartLine[], line: Omit<CartLine, "id">, maxQty: number | undefined): boolean {
+  return line.quantity > dishRoom(lines, line.menuItemId, maxQty);
+}
+
+/**
+ * Sets one line's quantity; below 1 removes it. A rise that would take the dish past the store's
+ * maximum leaves the cart as it is: the page disables "+" there, so this only guards a stale tap.
+ */
+export function setLineQuantity(lines: CartLine[], lineId: string, quantity: number, maxQty: number | undefined): CartLine[] {
+  const line = lines.find((existing) => existing.id === lineId);
+  if (!line) return lines;
+  if (quantity < 1) return lines.filter((existing) => existing.id !== lineId);
+  if (quantity > line.quantity && quantity > dishRoom(lines, line.menuItemId, maxQty, lineId)) return lines;
+  return lines.map((existing) => (existing.id === lineId ? { ...existing, quantity } : existing));
 }
 
 /** The line a quick "+" or "−" on the menu acts on: the dish with no choices and no note. */
