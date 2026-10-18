@@ -172,12 +172,15 @@ jobs:
       # fails the run if a selected suite produced no result. `TEST_DATABASE_URL`
       # comes from the disposable PostgreSQL step above, so the database-backed
       # suites run for real instead of skipping themselves.
+      # The runners (webord-hetzner, -2, -3) share one VPS, so two or three runs can test at once.
+      # Each run takes half the cores, and the timeouts allow for a busy machine: with the defaults
+      # (5 s test, 10 s hook) concurrent runs timed out in crm-core, db-migrations and esb-menu-seed.
       - name: Test
         if: env.PRODUCT_AREA == 'true'
         shell: bash
         run: |
           set -o pipefail
-          npm run test 2>&1 | tee reports/test.log
+          npm run test -- --maxWorkers=50% --testTimeout=30000 --hookTimeout=60000 2>&1 | tee reports/test.log
           touch reports/test.ran
 
       # A push to `main` skips this build: the `Deploy production` job builds the same tree inside
