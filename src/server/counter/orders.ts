@@ -892,7 +892,11 @@ export interface OrderItemView {
   options: OrderItemView[];
 }
 
-export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string) {
+/**
+ * One order with its items and payments. `today` is the store's current business date at `now`, so
+ * Counter can name an order from an earlier day ("A001 kemarin"; numbers restart each day, #227).
+ */
+export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string, now: Date = new Date()) {
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
@@ -987,6 +991,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
     table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
     tableSessionId: order.table_session_id,
     businessDate: order.business_date,
+    today: businessDate(await loadStoreRuntime(db, storeId), now),
     customerName: order.customer_name,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
@@ -1046,7 +1051,10 @@ export async function listOrders(
   filter: { scope: "open" | "today" | "scheduled"; businessDate?: string },
 ) {
   const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
-  const date = filter.businessDate ?? businessDate(runtime, ctx.now);
+  // A requested `date` only filters the list (Laporan for another day); each row's `today` stays the
+  // store's current business date, so the day label means the same thing on every screen.
+  const today = businessDate(runtime, ctx.now);
+  const date = filter.businessDate ?? today;
   let query = ctx.db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
@@ -1076,7 +1084,7 @@ export async function listOrders(
       .orderBy("o.scheduled_at")
       .limit(500)
       .execute();
-    return rows.map((row) => orderRow(row, date));
+    return rows.map((row) => orderRow(row, today));
   }
   if (filter.scope === "open") {
     // Open orders from earlier days stay visible until someone settles them.
@@ -1087,7 +1095,7 @@ export async function listOrders(
     query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
   }
   const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
-  return rows.map((row) => orderRow(row, date));
+  return rows.map((row) => orderRow(row, today));
 }
 
 /**

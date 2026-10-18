@@ -142,6 +142,9 @@ export interface OrderView {
   paymentStatus: string;
   table: { id: string; code: string } | null;
   tableSessionId: string | null;
+  /** The order's business day and the store's current one, as YYYY-MM-DD (#227). */
+  businessDate?: string;
+  today?: string;
   customerName: string | null;
   /** The store's order mode the guest used, such as "Room Service" (ADR-038). */
   modeName?: string | null;

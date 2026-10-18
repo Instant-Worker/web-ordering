@@ -409,5 +409,11 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(row).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
     const sameDay = (await listOrders({ db, device, now: NOW }, { scope: "open" })).find((r) => r.id === order.id);
     expect(sameDay).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-06" });
+    // Asking for another day's list filters by that day; `today` stays the store's current date.
+    const asked = (await listOrders({ db, device, now: nextDay }, { scope: "today", businessDate: "2026-10-06" })).find((r) => r.id === order.id);
+    expect(asked).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
+    // The order sheet and pay sheet name it the same way.
+    expect(await getOrder(db, STORE, order.id, nextDay)).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
+    expect(await getOrder(db, STORE, order.id, NOW)).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-06" });
   });
 });

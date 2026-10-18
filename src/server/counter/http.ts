@@ -166,7 +166,7 @@ route("GET", "orders", async (env, _params, { device }) => {
   const day = env.url.searchParams.get("date");
   return ok(await listOrders({ db: env.db, device, now: env.now }, { scope, businessDate: day ? parse(date, day) : undefined }));
 });
-route("GET", "orders/:id", async (env, [id], { device }) => ok(await getOrder(env.db, device.storeId, parse(uuid, id))));
+route("GET", "orders/:id", async (env, [id], { device }) => ok(await getOrder(env.db, device.storeId, parse(uuid, id), env.now)));
 route("POST", "orders", command("order.create"));
 route("POST", "orders/:id/void", command("order.void_items", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/discounts", command("order.discount", (body, [id]) => ({ ...body, orderId: id })));
