@@ -27,9 +27,11 @@ name: CI
 on:
   push:
     branches: [main]
-  # Every pull request, whatever its base: a stacked PR (based on another feature branch) needs a
-  # `CI Report` on its head too, and the check carries over when its base merges and it retargets.
+  # Every PR targets `main` (git.md P4, no stacked PRs); PR hygiene fails any other base. A stacked
+  # PR therefore gets no `CI Report` until it targets `main`, and a retarget alone starts no run:
+  # the author closes and reopens the PR after retargeting it.
   pull_request:
+    branches: [main]
   # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
   # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
   workflow_dispatch:
@@ -289,6 +291,14 @@ jobs:
   # green only when every job that was supposed to run actually ran and passed: a `cancelled`,
   # `skipped` or `failure` dependency is not a pass. A suite that was required but produced no
   # result fails here instead of passing silently.
+  #
+  # `product` is read straight from the `changes` job, not forwarded through this one: a job output
+  # that is only forwarded (`product: ${{ needs.changes.outputs.product }}`) resolves to empty, and a
+  # job output set from a step is not readable by `needs.<job>.outputs` in the same run on every
+  # runner version. Both shapes were measured skipping `Deploy production` on a product change
+  # (runs 39098014263 and 39099476207, 2026-10-18) even though `product=true` was in this job's env
+  # and the Test job ran. `deploy` therefore depends on `changes` directly and reads its output; the
+  # `report` dependency is what still gates the deploy on a green CI.
   report:
     name: CI Report
     needs: [changes, quality, test, build]
@@ -296,9 +306,10 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 5
     outputs:
-      product: ${{ needs.changes.outputs.product }}
+      product: ${{ steps.judge.outputs.product }}
     steps:
       - name: Judge every job
+        id: judge
         shell: bash
         env:
           PRODUCT: ${{ needs.changes.outputs.product }}
@@ -307,6 +318,7 @@ jobs:
           BUILD: ${{ needs.build.result }}
         run: |-
           set -uo pipefail
+          echo "product=${PRODUCT}" >> "$GITHUB_OUTPUT"
           fail=0
           judge() { # judge <job> <result> <required|optional>
             local job="$1" result="$2" need="$3"
@@ -354,7 +366,16 @@ jobs:
   deploy:
     name: Deploy production
     needs: [report]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.report.outputs.product == 'true'
+    # `always()` is required, not decoration: a job whose `if:` does not contain it is skipped when any
+    # job it `needs` was skipped, and the check runs before the expression is even evaluated. `build`
+    # is legitimately `skipped` on a push to main, so without `always()` the deploy job was silently
+    # skipped on every merge (runs 39098014263 through 39103139699, 2026-10-18) while `report` itself
+    # was green. The deploy is still gated on a green report — explicitly, below.
+    if: |
+      always()
+      && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main'
+      && needs.report.result == 'success'
     runs-on: self-hosted
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
@@ -373,8 +394,43 @@ jobs:
       DOMAIN: servana.jamalullail.id
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits: the merge commit and its first parent, which is the change set this push
+          # puts on the server.
+          fetch-depth: 2
+
+      # The product/docs decision lives in a STEP, never in the job's `if:`. A job-level `if:` that
+      # reads `needs.<job>.outputs` silently skipped this job on every push to main once the
+      # single-job workflow was split (runs 39098014263, 39099476207, 39100868140 and 39102046595,
+      # 2026-10-18 — `Test` evaluated the same flag, ran and passed, while `Deploy production` was
+      # `skipped`). `env.PRODUCT_AREA` is the shape the pre-split workflow used for this exact
+      # decision and it is proven here.
+      - name: Classify the change set
+        shell: bash
+        run: |-
+          set -uo pipefail
+          files="$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)"
+          if [ -z "$files" ]; then
+            echo "::warning::could not diff the change set — treating it as product code"
+            files="__unknown__"
+          fi
+          product=false
+          while read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              docs/*|LICENSE|*.md) : ;;
+              *) product=true ;;
+            esac
+          done <<< "$files"
+          echo "PRODUCT_AREA=$product" >> "$GITHUB_ENV"
+          if [ "$product" = "true" ]; then
+            echo "Product code changed: this push builds and deploys." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Documentation only: no image is built and nothing is deployed." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Require the Coolify API token
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         run: |-
           if [ -z "${COOLIFY_TOKEN:-}" ]; then
@@ -391,6 +447,7 @@ jobs:
       # this one, and a block on any of them has to stop the deploy (issue #70). A read that fails
       # refuses the deploy — an unreadable answer must never look like "nothing to check".
       - name: Refuse a deploy the reviewer blocked
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -478,5 +535,6 @@ jobs:
           echo "No blocked review among the ${checked} pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."
 
       - name: Build, deploy and verify
+        if: env.PRODUCT_AREA == 'true'
         shell: bash
         run: bash scripts/deploy-coolify.sh

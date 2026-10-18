@@ -1,10 +1,12 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { authenticateDevice, pairDevice, resolveSession, signIn, signOut, type CounterActor, type CounterDevice } from "./auth";
+import { listApprovers, requestApproval, type ApprovalAction, type ApprovalRequest } from "./approvals";
 import { runCommand } from "./commands";
+import { normalizeVoidLines } from "./voids";
 import { latestClosing, previewDay } from "./day-close";
 import { CounterError } from "./errors";
-import { array, date, dateTime, object, optional, parse, string, uuid } from "./input";
+import { array, date, dateTime, int, object, oneOf, optional, parse, string, uuid, RUPIAH_MAX } from "./input";
 import { listKitchenItems } from "./kitchen";
 import { getOrder, listOrders } from "./orders";
 import { listCounterPaymentMethods } from "./payments";
@@ -173,6 +175,49 @@ route("POST", "orders/:id/discounts", command("order.discount", (body, [id]) => 
 route("DELETE", "orders/:id/discounts/:discountId", command("order.remove_discount", (_body, [id, discountId]) => ({ orderId: id, discountId })));
 route("POST", "orders/:id/cancel", command("order.cancel", (body, [id]) => ({ ...body, orderId: id })));
 route("DELETE", "orders/:id", command("order.delete_test", (_body, [id]) => ({ orderId: id })));
+
+// Manager approval (ADR-057): online only and not commands, so a wrong PIN is recorded and counted
+// even though the answer is a refusal, and nothing about a PIN is ever queued on the device.
+const approvalAction = oneOf<ApprovalAction>(["void", "cancel", "discount"]);
+route("GET", "approvers", async (env, _params, { device }) => {
+  const action = parse(approvalAction, env.url.searchParams.get("action") ?? undefined);
+  return ok({ approvers: await listApprovers(env.db, device, action, env.now) });
+});
+const approvalInput = object({
+  action: approvalAction,
+  orderId: uuid,
+  managerId: uuid,
+  pin: string({ min: 1, max: 12 }),
+  reason: string({ max: 300 }),
+  itemIds: optional(array(uuid, { min: 1, max: 200 })),
+  lines: optional(array(object({ itemId: uuid, qty: int({ min: 1, max: 9999 }) }), { min: 1, max: 200 })),
+  amount: optional(int({ min: 1, max: RUPIAH_MAX })),
+  percent: optional(string({ max: 7 })),
+});
+route("POST", "approvals", async (env, _params, { device, actor }) => {
+  const body = parse(approvalInput, await readBody(env.request));
+  let request: ApprovalRequest;
+  if (body.action === "void") {
+    // Read the same way the void command reads them, so whole lines get their current quantity.
+    const items = await env.db
+      .selectFrom("order_items as oi")
+      .innerJoin("orders as o", "o.id", "oi.order_id")
+      .select(["oi.id", "oi.depth", "oi.qty", "oi.voided_at"])
+      .where("o.id", "=", body.orderId)
+      .where("o.store_id", "=", device.storeId)
+      .where("o.merchant_id", "=", device.merchantId)
+      .execute();
+    request = { action: "void", lines: normalizeVoidLines(items, body) };
+  } else if (body.action === "discount") {
+    if ((body.amount === undefined) === (body.percent === undefined)) throw new CounterError("invalid_input", "Diskon diisi nominal atau persen, salah satu.");
+    if (body.percent !== undefined && !/^\d{1,3}(\.\d{1,3})?$/.test(body.percent)) throw new CounterError("invalid_input", "percent: harus persen", { field: "percent" });
+    request = { action: "discount", amount: body.amount, percent: body.percent };
+  } else {
+    request = { action: "cancel" };
+  }
+  const approval = await requestApproval(env.db, device, actor, { managerId: body.managerId, pin: body.pin, orderId: body.orderId, reason: body.reason, request }, env.now);
+  return ok(approval);
+});
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));
 
 route("GET", "payment-methods", async (env, _params, { device }) => ok(await listCounterPaymentMethods({ db: env.db, device })));

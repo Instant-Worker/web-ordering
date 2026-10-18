@@ -9,7 +9,7 @@ import type { DB } from "@/server/db/types";
  *
  * - reports and P&L through `ordersWhere` (src/server/reports/scope.ts), shift totals, the platform
  *   console's counts: `realOrder()` below;
- * - the day close and CRM (points, members): migration 0048 (`close_business_day`, the CRM trigger);
+ * - the day close and CRM (points, members): `close_business_day` (migration 0058) and the CRM trigger (0048);
  * - stock: placement skips `recordGuestSaleStock`; `takeOrderStock` and `takeOrderIngredients`
  *   (src/server/costing/deduction.ts) take nothing for a test order;
  * - the POS push: `enqueueOrderPush` and the push job refuse one;

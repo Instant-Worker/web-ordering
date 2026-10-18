@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Eye, X } from "lucide-react";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import type { GuestLook } from "@/server/brand/guest-look";
@@ -80,6 +80,7 @@ export function PreviewShell({
   controls,
   phone,
   notes,
+  tabs,
   children,
 }: {
   onRead: (forms: HTMLFormElement[]) => void;
@@ -87,8 +88,15 @@ export function PreviewShell({
   controls?: ReactNode;
   phone: ReactNode;
   notes?: string[];
+  /**
+   * Below 1280 px, show the editor and the guest view as two tabs (the item editor's "Lihat seperti
+   * tamu") instead of a "Lihat preview" sheet. Names the editor tab.
+   */
+  tabs?: { edit: string; guest: string };
   children: ReactNode;
 }) {
+  const tabsId = useId();
+  const [tab, setTab] = useState<"edit" | "guest">("edit");
   const mainRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -178,10 +186,45 @@ export function PreviewShell({
   }, [sheet]);
 
   const modal = sheet !== "closed";
+  const tabKeys = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const next = event.key === "Home" ? "edit" : event.key === "End" ? "guest" : tab === "edit" ? "guest" : "edit";
+    setTab(next);
+    document.getElementById(`${tabsId}-${next}`)?.focus();
+  };
 
   return (
-    <div className="studio-preview-layout">
-      <div ref={mainRef} className="studio-preview-main" onInput={scheduleRead} onChange={scheduleRead} onClick={scheduleRead}>
+    <div className="studio-preview-layout" data-tabs={tabs ? "" : undefined}>
+      {tabs ? (
+        <div role="tablist" aria-label="Tampilan" className="studio-preview-tabs" onKeyDown={tabKeys}>
+          {(["edit", "guest"] as const).map((value) => (
+            <button
+              key={value}
+              id={`${tabsId}-${value}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              aria-controls={`${tabsId}-${value}-panel`}
+              tabIndex={tab === value ? 0 : -1}
+              onClick={() => setTab(value)}
+            >
+              {value === "edit" ? tabs.edit : tabs.guest}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div
+        ref={mainRef}
+        id={tabs ? `${tabsId}-edit-panel` : undefined}
+        role={tabs ? "tabpanel" : undefined}
+        aria-labelledby={tabs ? `${tabsId}-edit` : undefined}
+        data-tab-hidden={tabs && tab !== "edit" ? "" : undefined}
+        className="studio-preview-main"
+        onInput={scheduleRead}
+        onChange={scheduleRead}
+        onClick={scheduleRead}
+      >
         <button ref={openerRef} type="button" className="admin-button studio-preview-open" aria-haspopup="dialog" onClick={() => setSheet("open")}>
           <Eye size={18} aria-hidden="true" /> Lihat preview
         </button>
@@ -190,8 +233,10 @@ export function PreviewShell({
       {modal ? <div className="studio-preview-scrim" data-state={sheet} onClick={close} aria-hidden="true" /> : null}
       <aside
         ref={sheetRef}
+        id={tabs ? `${tabsId}-guest-panel` : undefined}
         className="studio-preview"
         data-state={sheet}
+        data-tab-hidden={tabs && tab !== "guest" ? "" : undefined}
         aria-labelledby="judul-preview"
         role={modal ? "dialog" : undefined}
         aria-modal={modal || undefined}
@@ -199,7 +244,7 @@ export function PreviewShell({
         <header className="studio-preview-head">
           <div>
             <p className="studio-eyebrow">Pratinjau langsung</p>
-            <h2 id="judul-preview">Yang dilihat tamu</h2>
+            <h2 id="judul-preview">{tabs ? tabs.guest : "Yang dilihat tamu"}</h2>
           </div>
           <button type="button" className="admin-button admin-button-quiet studio-preview-close" onClick={close} aria-label="Tutup preview" data-autofocus>
             <X size={18} aria-hidden="true" />

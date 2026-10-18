@@ -14,6 +14,7 @@ export async function loadStorePricing(
       .selectFrom("charge_rules")
       .selectAll()
       .where("merchant_id", "=", merchantId)
+      .where("archived_at", "is", null)
       .where((eb) => eb.or([eb("store_id", "is", null), eb("store_id", "=", storeId)]))
       .execute(),
     db
