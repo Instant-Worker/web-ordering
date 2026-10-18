@@ -39,9 +39,11 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: {
-      // AI menu import (10 MB of photos/PDFs, see MENU_FILES_MAX_BYTES) and dish photos (up to 10 MB each),
-      // plus form overhead.
-      bodySizeLimit: "12mb",
+      // AI menu import (10 MB of photos/PDFs, see MENU_FILES_MAX_BYTES) and dish photos (up to 10 MB each)
+      // are checked by the actions themselves, which answer with a sentence. The body limit sits above
+      // them so that a photo straight from a 50 MP phone camera (about 24 MB) reaches that check
+      // instead of failing in the framework with a 500 and no message (#263).
+      bodySizeLimit: "32mb",
     },
   },
 };

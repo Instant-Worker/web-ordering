@@ -383,6 +383,16 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     const viewB = data(await call("GET", `orders/${b.id}`));
     expect(viewB.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: Number(bill.grand_total), kept: Number(bill.grand_total), status: "paid" })]);
     expect(viewB).toMatchObject({ keptTotal: Number(bill.grand_total), owedTotal: Number(bill.grand_total), paidTotal: 0 });
+    expect(viewB.payments[0].orderId).toBeNull();
+    // A receipt for one order of the bill lists only that order's own money, not the bill's (review of #236).
+    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk uji", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
+    try {
+      const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: b.id, printerId: printer.id, reprint: true } }));
+      expect(receipt.document).toMatchObject({ kind: "receipt", grandTotal: b.order.grandTotal, payments: [] });
+    } finally {
+      await db.deleteFrom("print_jobs").where("printer_id", "=", printer.id).execute();
+      await db.deleteFrom("printers").where("id", "=", printer.id).execute();
+    }
 
     const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
     const done = data(
@@ -438,9 +448,17 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       const plain = await close();
       expect(Number(plain.open_shift_cash_expected)).toBe(current.expectedCash);
 
-      // 0048 adds orders.is_test: a test order drops out of the close.
-      await client.query("ALTER TABLE orders ADD COLUMN is_test boolean NOT NULL DEFAULT false");
-      await client.query("UPDATE orders SET is_test = true WHERE id = $1", [trial.id]);
+      // 0048 adds orders.is_test: a test order drops out of the close. Once 0048 is on main the column is
+      // there already, and its trigger keeps the marker fixed, so the trial order is marked with the
+      // trigger off inside this rolled-back transaction.
+      const has048 = (await client.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'is_test'")).rowCount;
+      if (has048) {
+        await client.query("ALTER TABLE orders DISABLE TRIGGER orders_keep_test_marker");
+        await client.query("UPDATE orders SET is_test = true, test_expires_at = now() + interval '1 day' WHERE id = $1", [trial.id]);
+      } else {
+        await client.query("ALTER TABLE orders ADD COLUMN is_test boolean NOT NULL DEFAULT false");
+        await client.query("UPDATE orders SET is_test = true WHERE id = $1", [trial.id]);
+      }
       const tested = await close();
       expect(tested.order_count).toBe(plain.order_count - 1);
       expect(Number(tested.net_sales)).toBe(Number(plain.net_sales) - trial.order.grandTotal);

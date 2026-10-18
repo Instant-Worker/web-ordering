@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authenticate, listMerchantAccess } from "@/server/auth/service";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { createMerchantAccount, getSetupProgress } from "@/server/onboarding/service";
+import { createMerchantAccount } from "@/server/onboarding/service";
 import { firstFreeSlug, slugify } from "@/server/onboarding/slug";
-import { getStoreMethods } from "@/server/payments/methods";
+import { checkMerchantCoverage, getStoreMethods } from "@/server/payments/methods";
 
 vi.mock("server-only", () => ({}));
 
@@ -79,18 +79,33 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
     const allPermissions = await db.selectFrom("permissions").select("code").execute();
     expect(access.permissions.size).toBe(allPermissions.length);
 
-    expect(await getSetupProgress(db, access.merchantId)).toEqual({
-      stores: [{ name: "Kopi Senja", channels: ["dine_in", "takeaway"] }],
-      dishCount: 0,
-      tableCount: 0,
-    });
+    // One store, named after the business until "Ceritakan usaha" asks for the outlet (#159).
+    expect(await db.selectFrom("stores").select(["name", "code"]).where("merchant_id", "=", access.merchantId).execute()).toEqual([
+      { name: "Kopi Senja", code: "UTAMA" },
+    ]);
     const methods = await db
       .selectFrom("merchant_payment_methods")
       .select(["payment_method_code", "is_enabled"])
       .where("merchant_id", "=", access.merchantId)
       .execute();
-    expect(methods).toEqual([{ payment_method_code: "qris", is_enabled: true }]);
-    // The store follows the merchant's list, so cash turned on later is taken there too.
+    expect(methods.sort((a, b) => a.payment_method_code.localeCompare(b.payment_method_code))).toEqual([
+      { payment_method_code: "cash_at_counter", is_enabled: true },
+      { payment_method_code: "qris", is_enabled: true },
+    ]);
+    // No gateway yet, so guests pay at the counter (#159) and the store passes the coverage check.
+    const channels = await db
+      .selectFrom("store_channels as sc")
+      .innerJoin("stores as s", "s.id", "sc.store_id")
+      .select(["sc.channel", "sc.payment_timing"])
+      .where("s.merchant_id", "=", access.merchantId)
+      .orderBy("sc.channel")
+      .execute();
+    expect(channels).toEqual([
+      { channel: "dine_in", payment_timing: "pay_at_counter" },
+      { channel: "takeaway", payment_timing: "pay_at_counter" },
+    ]);
+    await expect(checkMerchantCoverage(db, access.merchantId)).resolves.toBeUndefined();
+    // The store follows the merchant's list, so a method turned on later is taken there too.
     const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", access.merchantId).execute();
     expect(await getStoreMethods(db, access.merchantId, store.id)).toBeNull();
   });

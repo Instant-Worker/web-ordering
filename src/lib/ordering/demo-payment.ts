@@ -20,3 +20,8 @@ export function createDemoOrder({
     status: "DEMO_VERIFIED",
   };
 }
+
+/** Up to five letters of the merchant's slug, for a demo order number such as "KEDAI-DEMO-1A2B3C4D". */
+export function demoPrefix(slug: string): string {
+  return slug.replace(/[^a-z0-9]/gi, "").slice(0, 5).toUpperCase() || "DEMO";
+}

@@ -122,7 +122,12 @@ export interface Snapshot {
   store: { id: string; code: string; name: string; timezone: string; merchant: { id: string; name: string; slug: string } };
   device: { id: string; code: string; name: string };
   channels: Channel[];
-  menu: { categories: { id: string; name: string; dishIds: string[] }[]; dishes: SnapshotDish[] };
+  menu: {
+    categories: { id: string; name: string; dishIds: string[] }[];
+    dishes: SnapshotDish[];
+    /** How many of one dish an order may hold, across its lines ("Jumlah maksimal per dish" in Studio). Missing from snapshots saved before #272. */
+    maxQtyPerItem?: number;
+  };
   pricing: Partial<Record<Channel, { rules: ChargeRuleInput[]; rounding: TotalRounding }>>;
   paymentMethods: PaymentMethod[];
   printers: CounterPrinter[];
@@ -135,6 +140,8 @@ export interface Snapshot {
 export interface OrderView {
   id: string;
   orderNo: string;
+  /** A test order from Studio's "Coba" (ADR-058): shown as UJI, never paid, can be deleted. */
+  isTest?: boolean;
   queueNumber: string | null;
   channel: Channel;
   /** Where it came from: `console`, `qr_table`, `web`, `kiosk`… */
@@ -168,7 +175,7 @@ export interface OrderView {
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
   /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
-  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number }[];
+  payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number; orderId?: string | null }[];
   /** What the payments keep, and what the order (or its bill) owes: a void gives back the difference. */
   keptTotal?: number;
   owedTotal?: number;

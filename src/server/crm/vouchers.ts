@@ -393,6 +393,14 @@ export function computeDiscount(
   return Math.min(unit, subtotal);
 }
 
+/**
+ * A redemption that still holds its voucher: the predicate of crm_voucher_redemptions_voucher_uq
+ * (db/migrations/0020_crm.sql:315). checkVoucher refuses a personal voucher another order holds by this
+ * predicate, and tests/crm-core.test.ts asserts the index is built from it, so the check and the index
+ * cannot drift apart without a failing test (reviews of #271 and #283).
+ */
+export const LIVE_REDEMPTION = { column: "status", op: "<>", value: "released" } as const;
+
 /** Checks a code against a cart. Never changes anything. */
 export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<VoucherCheck> {
   const now = ctx.now ?? new Date();
@@ -413,15 +421,13 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
     if (personal.status === "used") return { ok: false, reason: "Voucher ini sudah dipakai.", code: "used" };
     if (personal.status !== "active" || personal.expires_at <= now) return { ok: false, reason: "Voucher ini sudah tidak berlaku.", code: "expired" };
     // A hold writes only a redemption row; the voucher stays active until the payment commits it. Any
-    // live redemption (the same predicate as crm_voucher_redemptions_voucher_uq, db/migrations/0020_crm.sql:315)
-    // means another order has it, so this order cannot take it (#145). Change the two together:
-    // tests/crm-core.test.ts pins the index definition.
+    // live redemption means another order has it, so this order cannot take it (#145).
     const live = await db
       .selectFrom("crm_voucher_redemptions")
       .select("id")
       .where("merchant_id", "=", ctx.merchantId)
       .where("voucher_id", "=", personal.id)
-      .where("status", "<>", "released")
+      .where(LIVE_REDEMPTION.column, LIVE_REDEMPTION.op, LIVE_REDEMPTION.value)
       .$if(Boolean(ctx.orderId), (q) => q.where("source_order_id", "<>", ctx.orderId!))
       .executeTakeFirst();
     if (live) return { ok: false, reason: "Voucher ini sedang dipakai di pesanan lain yang menunggu pembayaran.", code: "held" };

@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const sweep = vi.hoisted(() => ({ calls: 0 }));
+const sweep = vi.hoisted(() => ({ calls: 0, testCalls: 0 }));
 vi.mock("@/server/payments/online", () => ({
   sweepExpiredPayments: async () => {
     sweep.calls += 1;
     return { checked: 0, expired: 0, paid: 0, failed: 0 };
+  },
+}));
+vi.mock("@/server/order/test-orders", () => ({
+  sweepExpiredTestOrders: async () => {
+    sweep.testCalls += 1;
+    return { deleted: 0 };
   },
 }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
@@ -23,6 +29,7 @@ describe("payments tick", () => {
   afterEach(() => {
     stopRecordingTelemetry();
     sweep.calls = 0;
+    sweep.testCalls = 0;
     vi.unstubAllEnvs();
   });
 
@@ -32,6 +39,9 @@ describe("payments tick", () => {
     const response = await call();
     expect(response.status).toBe(200);
     expect(sweep.calls).toBe(1);
+    // Expired test orders go on the same tick (ADR-058).
+    expect(sweep.testCalls).toBe(1);
+    expect(await response.json()).toMatchObject({ testOrdersDeleted: 0 });
   });
 
   it("is paused by the payments-background-jobs flag, and says so", async () => {

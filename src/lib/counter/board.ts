@@ -13,6 +13,8 @@ export interface BoardOrder {
   channel: string;
   tableSessionId: string | null;
   grandTotal: number;
+  /** A test order from Studio's "Coba" (ADR-058): never paid, only deleted. */
+  isTest?: boolean;
 }
 
 export type BoardAction =
@@ -20,9 +22,9 @@ export type BoardAction =
   | { kind: "kitchen"; status: "preparing" | "ready" | "served"; label: string }
   | { kind: "none"; label: string };
 
-/** Unpaid and paid here, not on a table bill and not online: the cashier takes the money first. */
+/** Unpaid and paid here, not on a table bill and not online: the cashier takes the money first. A test order is never paid. */
 export function needsPayment(order: BoardOrder): boolean {
-  return !order.tableSessionId && (order.paymentStatus === "pay_at_counter" || order.paymentStatus === "unpaid") && order.grandTotal > 0;
+  return !order.isTest && !order.tableSessionId && (order.paymentStatus === "pay_at_counter" || order.paymentStatus === "unpaid") && order.grandTotal > 0;
 }
 
 /** The column of an open order. Without the cooking column, an order being cooked waits in Baru. */
