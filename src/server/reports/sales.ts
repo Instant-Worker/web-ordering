@@ -44,8 +44,10 @@ export interface SalesReport {
   daily: { date: string; orders: number; net: number }[];
   /** Hour of day at the store, 0-23, every hour present. */
   hours: { hour: number; orders: number; net: number }[];
-  /** Every store with a counted order, highest net sales first. `averageOrder` is integer rupiah, rounded. */
-  /** Per store; `gross - discounts + charges + rounding = net`, as in the summary. */
+  /**
+   * Every store with a counted order, highest net sales first. Each row adds up as the summary does,
+   * `gross - discounts + charges + rounding = net`; `averageOrder` is integer rupiah, rounded.
+   */
   stores: { storeId: string; name: string; orders: number; gross: number; discounts: number; charges: number; rounding: number; net: number; averageOrder: number }[];
   channels: { channel: string; orders: number; net: number }[];
   payments: { method: string; name: string; count: number; amount: number; refunded: number }[];

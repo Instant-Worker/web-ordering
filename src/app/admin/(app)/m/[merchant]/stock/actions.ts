@@ -113,8 +113,10 @@ export async function saveStockSettingsAction(slug: string, _prev: ActionState, 
   });
 }
 
-/** Stok's sold-out switch: one item at one store, on all its channels at once (#188). */
-/** An availability change, so `menu.availability` is enough, without `stock.manage` (review of #205). */
+/**
+ * Stok's sold-out switch: one item at one store, on all its channels at once (#188). It is an
+ * availability change, so `menu.availability` is enough, without `stock.manage` (review of #205).
+ */
 export async function setSoldOutAction(slug: string, _prev: ActionState, formData: FormData) {
   return run(
     "store_prices_saved",

@@ -213,6 +213,19 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       ]);
     });
 
+    it("adds each branch row up when its totals were rounded (review of #264)", async () => {
+      const ROUNDED = "2026-10-09";
+      await order({ key: "r-tebet", merchant: a.merchant, store: a.tebet, no: "TBT-0901", date: ROUNDED, placedAt: "2026-10-09T05:00:00Z", status: "completed", paymentStatus: "paid", subtotal: 45000, discount: 1000, charge: 4840, rounding: -40 });
+      await order({ key: "r-bali", merchant: a.merchant, store: a.bali, no: "CGU-0901", date: ROUNDED, placedAt: "2026-10-09T05:00:00Z", status: "completed", paymentStatus: "paid", subtotal: 30000, charge: 3330, rounding: 70 });
+      const report = await salesReport(db, owner(), parseReportFilter({ from: ROUNDED, to: ROUNDED }, ROUNDED));
+      expect(report.stores.map((r) => [r.name, r.gross, r.discounts, r.charges, r.rounding, r.net])).toEqual([
+        ["Nostro Tebet", 45000, 1000, 4840, -40, 48800],
+        ["Nostro Canggu", 30000, 0, 3330, 70, 33400],
+      ]);
+      for (const row of report.stores) expect(row.gross - row.discounts + row.charges + row.rounding).toBe(row.net);
+      expect(report.summary.rounding).toBe(30);
+    });
+
     it("puts each sale in the hour of its own store's clock", async () => {
       const report = await salesReport(db, owner(), dayFilter());
       expect(report.hours).toHaveLength(24);
