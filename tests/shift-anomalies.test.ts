@@ -322,6 +322,12 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     const numbers = await cashierNumbers(db, a.merchant, [cashiers.Agus, cashiers.Rina, b.cashier]);
     expect(numbers.has(b.cashier)).toBe(false);
     expect(numbers.get(cashiers.Rina)).not.toBe(numbers.get(cashiers.Agus));
+    // Only people who opened a shift take a number (Hermes on #200): the five cashiers are 1 to 5, and
+    // the owner and the Blok M manager, who never ran a till, take none.
+    const all = await cashierNumbers(db, a.merchant, [...Object.values(cashiers), a.owner, a.made]);
+    expect([...all.values()].sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(all.has(a.owner)).toBe(false);
+    expect(all.has(a.made)).toBe(false);
     // Asked alone, on the detail page, a cashier keeps the number the list gave.
     expect(await cashierNumbers(db, a.merchant, [cashiers.Rina])).toEqual(new Map([[cashiers.Rina, numbers.get(cashiers.Rina)]]));
     expect(await cashierNumbers(db, a.merchant, [cashiers.Agus])).toEqual(new Map([[cashiers.Agus, numbers.get(cashiers.Agus)]]));
