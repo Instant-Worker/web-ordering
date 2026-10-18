@@ -1431,7 +1431,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
           }),
         ]).finally(() => clearTimeout(timer));
       };
-      const blocked = async () => Number((await gate.query<{ n: string }>("SELECT count(*)::text AS n FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()")).rows[0].n);
+      // Only this database: other vitest workers share the server, and their waiters would satisfy
+      // `parked` early. The gate holds a transaction, so drop its cached pg_stat_activity snapshot first
+      // or a connection opened after the first look is never seen.
+      const blocked = async () => (await gate.query("SELECT pg_stat_clear_snapshot()"), Number((await gate.query<{ n: string }>("SELECT count(*)::text AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.pid <> pg_backend_pid() AND a.datname = current_database()")).rows[0].n));
       const parked = async (count: number, what: string) => {
         for (let i = 0; i < 400; i++) {
           if ((await blocked()) >= count) return;

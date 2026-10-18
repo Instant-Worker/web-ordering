@@ -19,11 +19,13 @@ import { offlineColumns } from "./stock";
 export interface VoidLine {
   itemId: string;
   qty: number;
+  /** "Sudah dibuat / bahan terbuang" for this line. Ignored for food the kitchen never got. */
+  wasted?: boolean;
 }
 
 export interface VoidOptions {
   reason: string;
-  /** "Sudah dibuat / bahan terbuang". Ignored for food the kitchen never got. */
+  /** The answer for lines that carry none of their own. */
   wasted: boolean;
   approvalId: string | null;
 }
@@ -90,7 +92,7 @@ export async function voidLines(
     const before = await unitsVoidedBefore(ctx, top.id);
     const units = before + top.qty;
     const sent = Boolean(top.kitchen_printed_at);
-    const wasted = sent && opts.wasted;
+    const wasted = sent && (line.wasted ?? opts.wasted);
     const eventId = randomUUID();
 
     // Which row holds the void: the line itself, or a copy split off it. `pairs` maps each voided row
@@ -151,6 +153,7 @@ export async function voidLines(
       })
       .execute();
 
+    await cutLineDiscounts(ctx, orderId, top.id, line.qty, top.qty);
     await settleIngredients(ctx, orderId, eventId, pairs, { before, own: line.qty, units, wasted });
     await settleStock(ctx, pairs, { before, own: line.qty, units, wasted });
     voided.push(...pairs.map((pair) => pair.target));
@@ -158,6 +161,27 @@ export async function voidLines(
     eventIds.push(eventId);
   }
   return { itemIds: voided, lineIds, eventIds };
+}
+
+/**
+ * A dish promo sits on its line (ADR-044). It goes with the line when the whole line is voided, and a
+ * part void takes the voided units' share off it, so what stays is discounted for what stays: a
+ * Rp30.000 promo on 3 plates is Rp20.000 after one plate is voided and Rp10.000 after two.
+ */
+async function cutLineDiscounts(ctx: CounterContext, orderId: string, itemId: string, voidedQty: number, lineQty: number) {
+  const discounts = await ctx.db
+    .selectFrom("order_discounts")
+    .select(["id", "amount"])
+    .where("order_id", "=", orderId)
+    .where("order_item_id", "=", itemId)
+    .where("crm_voucher_redemption_id", "is", null)
+    .execute();
+  for (const discount of discounts) {
+    const amount = Number(discount.amount);
+    const left = voidedQty >= lineQty ? 0 : amount - eventShare(amount, 0, voidedQty, lineQty);
+    if (left <= 0) await ctx.db.deleteFrom("order_discounts").where("id", "=", discount.id).execute();
+    else await ctx.db.updateTable("order_discounts").set({ amount: left }).where("id", "=", discount.id).execute();
+  }
 }
 
 interface Share {
@@ -234,10 +258,13 @@ export function normalizeVoidLines(
   items: readonly { id: string; depth: number; qty: number; voided_at: Date | null }[],
   input: { itemIds?: readonly string[]; lines?: readonly VoidLine[] },
 ): VoidLine[] {
-  const asked = [...(input.itemIds ?? []).map((itemId) => ({ itemId, qty: null as number | null })), ...(input.lines ?? [])];
+  const asked: { itemId: string; qty: number | null; wasted?: boolean }[] = [
+    ...(input.itemIds ?? []).map((itemId) => ({ itemId, qty: null })),
+    ...(input.lines ?? []),
+  ];
   if (asked.length === 0) throw new CounterError("invalid_input", "Pilih item yang dibatalkan.", { field: "lines" });
   const out = new Map<string, VoidLine>();
-  for (const { itemId, qty } of asked) {
+  for (const { itemId, qty, wasted } of asked) {
     const item = items.find((i) => i.id === itemId);
     if (!item) throw new CounterError("not_found", "Item tidak ada di pesanan ini.", { itemId });
     if (item.depth !== 0) throw new CounterError("unprocessable", "Void dilakukan per item, bukan per pilihan.", { itemId });
@@ -245,7 +272,7 @@ export function normalizeVoidLines(
     if (out.has(itemId)) throw new CounterError("invalid_input", "Item yang sama disebut dua kali.", { itemId });
     const want = qty ?? item.qty;
     if (want > item.qty) throw new CounterError("unprocessable", `Item ini tinggal ${item.qty}.`, { itemId, qty: item.qty });
-    out.set(itemId, { itemId, qty: want });
+    out.set(itemId, wasted === undefined ? { itemId, qty: want } : { itemId, qty: want, wasted });
   }
   return [...out.values()];
 }

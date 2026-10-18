@@ -56,12 +56,15 @@ export function ReasonPicker({ reasons, label, onChange }: { reasons: readonly s
   );
 }
 
-/** Was the food made? Asked, with nothing preselected, once the kitchen ticket went out (#158). */
-export function WastedPicker({ value, onChange }: { value: boolean | null; onChange: (wasted: boolean) => void }) {
+/**
+ * Was the food made? Asked, with nothing preselected, once the kitchen ticket went out (#158). A cancel
+ * asks it per line (`item`), since one dish can be made while another is still queued.
+ */
+export function WastedPicker({ value, onChange, item }: { value: boolean | null; onChange: (wasted: boolean) => void; item?: string }) {
   return (
     <fieldset className="c-reasons">
-      <legend>Dapur sudah menerima tiketnya. Sudah dibuat?</legend>
-      <div className="c-methods c-choices" role="radiogroup" aria-label="Sudah dibuat?">
+      <legend>{item ? `${item}: sudah dibuat?` : "Dapur sudah menerima tiketnya. Sudah dibuat?"}</legend>
+      <div className="c-methods c-choices" role="radiogroup" aria-label={item ? `${item}: sudah dibuat?` : "Sudah dibuat?"}>
         <button type="button" role="radio" aria-checked={value === true} className="c-option" onClick={() => onChange(true)}>
           <span className="c-option-name">Sudah dibuat, bahan terbuang</span>
           <span className="c-option-price">Dicatat sebagai terbuang, tidak kembali ke stok</span>

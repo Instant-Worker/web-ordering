@@ -27,9 +27,11 @@ name: CI
 on:
   push:
     branches: [main]
-  # Every pull request, whatever its base: a stacked PR (based on another feature branch) needs a
-  # `CI Report` on its head too, and the check carries over when its base merges and it retargets.
+  # Every PR targets `main` (git.md P4, no stacked PRs); PR hygiene fails any other base. A stacked
+  # PR therefore gets no `CI Report` until it targets `main`, and a retarget alone starts no run:
+  # the author closes and reopens the PR after retargeting it.
   pull_request:
+    branches: [main]
   # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
   # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
   workflow_dispatch:
@@ -289,6 +291,12 @@ jobs:
   # green only when every job that was supposed to run actually ran and passed: a `cancelled`,
   # `skipped` or `failure` dependency is not a pass. A suite that was required but produced no
   # result fails here instead of passing silently.
+  #
+  # `product` is published as a JOB output, not read from `needs.changes.outputs` at the `if:` of the
+  # deploy job: an output that is only forwarded (`product: ${{ needs.changes.outputs.product }}`)
+  # without being set from a step is empty, and `needs.report.outputs.product == 'true'` then reads
+  # `'' == 'true'` — which silently skipped `Deploy production` on every push to main (measured on
+  # run 39098014263, 2026-10-18: product=true in the report's own env, deploy `skipped`).
   report:
     name: CI Report
     needs: [changes, quality, test, build]
@@ -296,9 +304,10 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 5
     outputs:
-      product: ${{ needs.changes.outputs.product }}
+      product: ${{ steps.judge.outputs.product }}
     steps:
       - name: Judge every job
+        id: judge
         shell: bash
         env:
           PRODUCT: ${{ needs.changes.outputs.product }}
@@ -307,6 +316,7 @@ jobs:
           BUILD: ${{ needs.build.result }}
         run: |-
           set -uo pipefail
+          echo "product=${PRODUCT}" >> "$GITHUB_OUTPUT"
           fail=0
           judge() { # judge <job> <result> <required|optional>
             local job="$1" result="$2" need="$3"

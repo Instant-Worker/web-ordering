@@ -9,6 +9,7 @@ vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
 import { registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
+import { repriceOrder } from "@/server/counter/orders";
 import { eventShare } from "@/server/counter/voids";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -229,6 +230,52 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     expect(await sumRice(returned.id)).toEqual({ qty: 0, value: 0 });
     expect((await riceMoves(returned.id)).some((m) => m.type === "waste")).toBe(false);
     expect(await croissantStock()).toBe(stock - 2);
+  });
+
+  it("cuts a dish promo with the plates voided from its line, and drops it with the line (ADR-044, review of #222)", async () => {
+    const order = await newOrder(false);
+    const promo = (
+      await db
+        .insertInto("order_discounts")
+        .values({ order_id: order.id, order_item_id: order.nasi, name: "Promo Nasi Goreng", amount: 30_000, applied_by: member.budi })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await repriceOrder(db, order.id);
+    const promoAmount = async () => (await db.selectFrom("order_discounts").select("amount").where("id", "=", promo).executeTakeFirst())?.amount;
+    const nasiLine = async () => Number((await db.selectFrom("order_items").select("line_total").where("id", "=", order.nasi).executeTakeFirstOrThrow()).line_total);
+    const discountTotal = async () => Number((await db.selectFrom("orders").select("discount_total").where("id", "=", order.id).executeTakeFirstOrThrow()).discount_total);
+
+    // One plate of three voided: the promo keeps two thirds, for the two plates that stay.
+    data(await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 1 }], reason: "Tamu batal" } }));
+    expect(await promoAmount()).toBe("20000");
+    expect(await discountTotal()).toBe(Math.min(20_000, await nasiLine()));
+    // A second plate: one plate stays, with a third of the promo.
+    data(await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 1 }], reason: "Tamu batal" } }));
+    expect(await promoAmount()).toBe("10000");
+    expect(await discountTotal()).toBe(Math.min(10_000, await nasiLine()));
+    // The last plate, voided whole, takes the promo with it.
+    data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.nasi], reason: "Tamu batal" } }));
+    expect(await promoAmount()).toBeUndefined();
+    expect(await discountTotal()).toBe(0);
+  });
+
+  it("asks 'sudah dibuat?' per line on a cancel: made food goes to waste, queued food comes back (review of #222)", async () => {
+    const stock = await croissantStock();
+    const order = await newOrder(true);
+    expect(await croissantStock()).toBe(stock - 2);
+    // One answer missing for a line the kitchen got: refused, naming that line.
+    const missing = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu pergi", lines: [{ itemId: order.nasi, wasted: true }] } });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.details).toMatchObject({ reason: "reason_required", itemId: order.croissant });
+
+    // The nasi goreng was cooked; the croissants were still waiting.
+    data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu pergi", lines: [{ itemId: order.nasi, wasted: true }, { itemId: order.croissant, wasted: false }] } }));
+    const events = await db.selectFrom("order_item_voids").select(["order_item_id", "wasted"]).where("order_id", "=", order.id).execute();
+    expect(new Map(events.map((e) => [e.order_item_id, e.wasted]))).toEqual(new Map([[order.nasi, true], [order.croissant, false]]));
+    // The rice stays out as waste; the croissants are back on the shelf.
+    expect((await riceMoves(order.id)).filter((m) => m.type === "waste").map((m) => m.qty_milli)).toEqual(["-300000"]);
+    expect(await croissantStock()).toBe(stock);
   });
 
   it("asks whether the food was made only after the kitchen ticket", async () => {

@@ -208,7 +208,8 @@ export function OrderSheet({
   const [mode, setMode] = useState<"view" | "pay" | "cancel" | "discount">(startWith);
   const [voiding, setVoiding] = useState<OrderItemView | null>(null);
   const [reason, setReason] = useState("");
-  const [wasted, setWasted] = useState<boolean | null>(null);
+  // "Sudah dibuat?" per line the kitchen got, for a cancel (#158).
+  const [made, setMade] = useState<Record<string, boolean>>({});
   const [discountId] = useState(() => client.newId());
   const approval = useApproval();
   const { busy, guard } = useBusy();
@@ -295,7 +296,8 @@ export function OrderSheet({
   const live = order?.items.filter((i) => !i.voided) ?? [];
   // A void or discount would change what a guest is paying online right now; the server refuses it too.
   const changeable = Boolean(order && !closed && order.status !== "pending_payment");
-  const sentLive = live.some((i) => i.sentToKitchen);
+  const sentLines = live.filter((i) => i.sentToKitchen);
+  const allAnswered = sentLines.every((i) => made[i.id] !== undefined);
 
   const tryVoid = (item: OrderItemView) => setVoiding(item);
 
@@ -314,13 +316,17 @@ export function OrderSheet({
               <button
                 type="button"
                 className="c-btn c-btn-danger c-btn-xl"
-                disabled={busy || !reason || (sentLive && wasted === null)}
+                disabled={busy || !reason || !allAnswered}
                 onClick={() =>
                   void changeWithApproval<OrderView>(
                     (result) => `Pesanan dibatalkan.${refundNotice(result.refunds ?? [])}`,
                     { action: "cancel", orderId: order.id, reason, summary: `Batalkan pesanan ${order.orderNo} · ${orderWhere(order)}` },
                     (approvalId) =>
-                      client.send<OrderView>("POST", `orders/${order.id}/cancel`, { reason, ...(sentLive ? { wasted } : {}), ...(approvalId ? { approvalId } : {}) }),
+                      client.send<OrderView>("POST", `orders/${order.id}/cancel`, {
+                        reason,
+                        ...(sentLines.length ? { lines: sentLines.map((i) => ({ itemId: i.id, wasted: made[i.id] })) } : {}),
+                        ...(approvalId ? { approvalId } : {}),
+                      }),
                   ).then((ok) => ok && setMode("view"))
                 }
               >
@@ -363,7 +369,7 @@ export function OrderSheet({
                   className="c-btn c-btn-quiet"
                   onClick={() => {
                     setReason("");
-                    setWasted(null);
+                    setMade({});
                     setMode("cancel");
                   }}
                 >
@@ -491,7 +497,18 @@ export function OrderSheet({
           {mode === "cancel" ? (
             <>
               <ReasonPicker reasons={CANCEL_REASONS} label="Alasan pembatalan" onChange={setReason} />
-              {sentLive ? <WastedPicker value={wasted} onChange={setWasted} /> : null}
+              {sentLines.length === 1 ? (
+                <WastedPicker value={made[sentLines[0].id] ?? null} onChange={(w) => setMade({ [sentLines[0].id]: w })} />
+              ) : (
+                sentLines.map((i) => (
+                  <WastedPicker
+                    key={i.id}
+                    item={`${i.qty}× ${i.name}`}
+                    value={made[i.id] ?? null}
+                    onChange={(w) => setMade((m) => ({ ...m, [i.id]: w }))}
+                  />
+                ))
+              )}
               {paid ? <RefundNote order={order} names={names} /> : null}
             </>
           ) : null}
