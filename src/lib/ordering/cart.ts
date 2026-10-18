@@ -105,6 +105,7 @@ function sameChoices(a: CartLine, b: Omit<CartLine, "id">): boolean {
 /**
  * Adds a line to the cart, or raises the quantity of an existing line with the
  * same dish, choices and note so the cart does not list the same thing twice.
+ * A line that would take the dish past the store's maximum is refused whole, never trimmed (#216).
  */
 export function mergeCartLine(
   lines: CartLine[],
@@ -112,23 +113,40 @@ export function mergeCartLine(
   createId: () => string,
   maxQty?: number,
 ): CartLine[] {
+  if (exceedsMaxQty(lines, line, maxQty)) return lines;
   const match = lines.find((existing) => sameChoices(existing, line));
-  if (!match) return [...lines, { ...line, quantity: capQuantity(line.quantity, maxQty), id: createId() }];
-  return lines.map((existing) =>
-    existing.id === match.id ? { ...existing, quantity: capQuantity(existing.quantity + line.quantity, maxQty) } : existing,
-  );
+  if (!match) return [...lines, { ...line, id: createId() }];
+  return lines.map((existing) => (existing.id === match.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing));
 }
 
-/** True when adding `line` would take its cart line past the store's maximum, so it will be capped. */
+/**
+ * How many of one dish the cart holds across all its lines, whatever their choices or note: the store's
+ * "Jumlah maksimal per dish" counts the dish, not the line (#216). `exceptLineId` leaves one line out.
+ */
+export function dishQuantity(lines: CartLine[], menuItemId: string, exceptLineId?: string): number {
+  return lines.reduce((sum, line) => (line.menuItemId === menuItemId && line.id !== exceptLineId ? sum + line.quantity : sum), 0);
+}
+
+/** How many more of a dish the cart can take under the store's maximum; Infinity without one. */
+export function dishRoom(lines: CartLine[], menuItemId: string, maxQty: number | undefined, exceptLineId?: string): number {
+  return maxQty === undefined ? Infinity : Math.max(0, maxQty - dishQuantity(lines, menuItemId, exceptLineId));
+}
+
+/** True when adding `line` would take its dish past the store's maximum, so the add is refused. */
 export function exceedsMaxQty(lines: CartLine[], line: Omit<CartLine, "id">, maxQty: number | undefined): boolean {
-  if (maxQty === undefined) return false;
-  const match = lines.find((existing) => sameChoices(existing, line));
-  return (match?.quantity ?? 0) + line.quantity > maxQty;
+  return line.quantity > dishRoom(lines, line.menuItemId, maxQty);
 }
 
-/** A line's quantity held to the store's "Jumlah maksimal per dish"; the server refuses more (#216). */
-export function capQuantity(quantity: number, maxQty: number | undefined): number {
-  return maxQty === undefined ? quantity : Math.min(quantity, maxQty);
+/**
+ * Sets one line's quantity; below 1 removes it. A rise that would take the dish past the store's
+ * maximum leaves the cart as it is: the page disables "+" there, so this only guards a stale tap.
+ */
+export function setLineQuantity(lines: CartLine[], lineId: string, quantity: number, maxQty: number | undefined): CartLine[] {
+  const line = lines.find((existing) => existing.id === lineId);
+  if (!line) return lines;
+  if (quantity < 1) return lines.filter((existing) => existing.id !== lineId);
+  if (quantity > line.quantity && quantity > dishRoom(lines, line.menuItemId, maxQty, lineId)) return lines;
+  return lines.map((existing) => (existing.id === lineId ? { ...existing, quantity } : existing));
 }
 
 /** The line a quick "+" or "−" on the menu acts on: the dish with no choices and no note. */

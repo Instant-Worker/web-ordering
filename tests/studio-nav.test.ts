@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { currentNavHref, studioNavGroups } from "@/lib/studio/nav";
+import { stockPageAccess } from "@/server/menu/stock-access";
+
+const BASE = "/admin/m/kedai";
+const every = () => true;
+const only = (...codes: string[]) => (code: string) => codes.includes(code);
+
+describe("Studio navigation groups (#188)", () => {
+  it("puts an owner's sections in the five approved groups, in order, without Mulai", () => {
+    const groups = studioNavGroups(BASE, every, { summary: true });
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
+      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Reservasi", "Tutup sementara"]],
+      ["Menu", ["Menu", "Stok", "Banner", "Promo"]],
+      ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
+      ["Uang", ["Laporan", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
+      ["Lainnya", ["Pelanggan", "Brand", "Struk", "Staf & izin", "Pengaturan"]],
+    ]);
+    const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
+    expect(hrefs).not.toContain(`${BASE}/setup`);
+    expect(hrefs).toContain(`${BASE}/reservations`);
+    expect(hrefs).toContain(`${BASE}/ringkasan-harian`);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+
+  it("lists only what the permissions open and drops a group left empty", () => {
+    const cashier = studioNavGroups(BASE, only("menu.read"));
+    // A Kasir login: no Cabang group, since "Meja & QR" asks for store.read like its page (review of #204).
+    expect(cashier.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["Menu", ["Menu", "Banner"]]]);
+    // The starter Kasir role also has menu.availability, which opens Stok for its "Habis" switches (review of #264).
+    const kasir = { permissions: new Set(["menu.read", "menu.availability"]) };
+    const kasirNav = studioNavGroups(BASE, only("menu.read", "menu.availability"), { stock: Boolean(stockPageAccess(kasir)) });
+    expect(kasirNav.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["Menu", ["Menu", "Stok", "Banner"]]]);
+    // Brand and Struk open to store.read, as the pages do.
+    expect(studioNavGroups(BASE, only("store.read")).find((g) => g.id === "more")?.items.map((i) => i.label)).toEqual(["Brand", "Struk", "Pengaturan"]);
+    // The WhatsApp summary needs report.read and reach over every store (summaryAllowed).
+    expect(studioNavGroups(BASE, only("report.read")).flatMap((g) => g.items.map((i) => i.label))).not.toContain("Ringkasan WA");
+    expect(studioNavGroups(BASE, only("menu.read"), { summary: true }).flatMap((g) => g.items.map((i) => i.label))).not.toContain("Ringkasan WA");
+    const reports = studioNavGroups(BASE, only("report.read"));
+    expect(reports.find((g) => g.id === "today")?.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan"]);
+    expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Shift kasir"]);
+  });
+
+  it("marks the longest matching address as current, so Ringkasan is not current on every page", () => {
+    const items = studioNavGroups(BASE, every).flatMap((g) => g.items);
+    expect(currentNavHref(items, BASE)).toBe(BASE);
+    expect(currentNavHref(items, `${BASE}/orders/123`)).toBe(`${BASE}/orders`);
+    // Ringkasan is current only on itself: /setup is not in the nav and marks nothing (review of #204).
+    expect(currentNavHref(items, `${BASE}/setup`)).toBeUndefined();
+    expect(currentNavHref(items, "/admin/m/lain/menu")).toBeUndefined();
+  });
+});

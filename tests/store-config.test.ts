@@ -9,10 +9,12 @@ import {
   SETTING_FIELDS,
   crossCheck,
   mergeSettings,
+  overMaxHint,
   parseSetting,
   type SettingValues,
 } from "@/server/settings/fields";
 import { hoursProblem, localClock, openState } from "@/server/stores/hours";
+import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 vi.mock("server-only", () => ({}));
 
@@ -21,7 +23,6 @@ const tables = await import("@/server/stores/tables");
 const forms = await import("@/server/stores/forms");
 const { StoreAccessError } = await import("@/server/stores/access");
 const { StoreConfigError } = config;
-const { GUEST_LIMITS } = await import("@/server/order/place");
 
 const field = (key: string) => FIELD_BY_KEY.get(key as never)!;
 
@@ -40,8 +41,8 @@ describe("setting fields", () => {
     expect(parseSetting(field("business_day_cutoff"), "04:00:00")).toEqual({ ok: true, value: "04:00" });
     expect(parseSetting(field("business_day_cutoff"), "24:00").ok).toBe(false);
     // "Jumlah maksimal per dish" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
-    expect(parseSetting(field("max_qty_per_item"), String(GUEST_LIMITS.qty))).toEqual({ ok: true, value: GUEST_LIMITS.qty });
-    expect(parseSetting(field("max_qty_per_item"), String(GUEST_LIMITS.qty + 1)).ok).toBe(false);
+    expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY))).toEqual({ ok: true, value: GUEST_MAX_QTY });
+    expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY + 1)).ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
     expect(parseSetting(field("queue_prefix"), "ABCDE").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), "A-").ok).toBe(false);
@@ -110,6 +111,29 @@ describe("setting fields", () => {
     print_table_checker: false,
     print_sold_out: false,
   };
+
+  it("explains a saved maximum per dish above 50 on the page, and when another setting is saved (#249 review)", async () => {
+    const stale: SettingValues = { ...base, max_qty_per_item: 100 };
+    const hint = "Sekarang 100, maksimal 50. Turunkan dulu.";
+    expect(overMaxHint(field("max_qty_per_item"), 100)).toBe(hint);
+    expect(overMaxHint(field("max_qty_per_item"), 50)).toBeNull();
+
+    // The page shows the number it holds and why it must come down, tied to the field for screen readers.
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { SettingsForm } = await import("@/components/admin/SettingsForm");
+    const html = renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: stale }));
+    expect(html).toContain(hint);
+    expect(html).toMatch(/id="setting-max_qty_per_item"[^>]*aria-describedby="setting-max_qty_per_item-hint"|aria-describedby="setting-max_qty_per_item-hint"[^>]*id="setting-max_qty_per_item"/);
+    expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base }))).not.toContain("Turunkan dulu");
+
+    // Saving the page sends every field, as the form does. Changing another setting with the old value
+    // still on the page is refused with the same sentence, never a bare range error; at 50 it goes through.
+    const send = (values: SettingValues) =>
+      SETTING_FIELDS.map((f) => parseSetting(f, values[f.key] === null ? "" : String(values[f.key]))).find((r) => !r.ok);
+    expect(send({ ...stale, payment_timeout_min: 20 })).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: ${hint}` });
+    expect(send({ ...stale, payment_timeout_min: 20, max_qty_per_item: 50 })).toBeUndefined();
+  });
 
   it("checks combinations across settings", () => {
     expect(crossCheck(base)).toBeNull();

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, Clock, ConciergeBell, Minus, PauseCircle, Plus, ReceiptText, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
-import { findPlainLine, formatIdr } from "@/lib/ordering/cart";
+import { dishRoom, findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { GuestPayment, MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
 import type { CSSProperties } from "react";
 import { flyToCart } from "./motion";
@@ -133,6 +133,10 @@ export function DishAddControl({
     flyToCart(button, menuItem.imageSrc);
   };
   const plainLine = needsChoices ? undefined : findPlainLine(cart.lines, menuItem.id);
+  // The store's maximum per dish (#216) counts every line of the dish, noted or with choices.
+  const limit = entry.maxQtyPerItem;
+  const limitText = limit !== undefined && dishRoom(cart.lines, menuItem.id, limit) === 0 ? copy.qtyLimit(limit) : undefined;
+  const atLimit = limitText !== undefined;
 
   if (plainLine) {
     const DecreaseIcon = plainLine.quantity === 1 ? Trash2 : Minus;
@@ -149,8 +153,9 @@ export function DishAddControl({
         <button
           type="button"
           onClick={(event) => add(event.currentTarget)}
-          disabled={entry.maxQtyPerItem !== undefined && plainLine.quantity >= entry.maxQtyPerItem}
+          disabled={atLimit}
           aria-label={`${copy.increase}: ${menuItem.name}`}
+          title={limitText}
         >
           <Plus size={16} aria-hidden="true" />
         </button>
@@ -163,6 +168,9 @@ export function DishAddControl({
       className={needsChoices ? "dish-add dish-add--choices" : "dish-add"}
       type="button"
       onClick={(event) => (needsChoices ? onCustomize(menuItem) : add(event.currentTarget))}
+      // A dish with choices still opens its sheet, which says why it cannot be added.
+      disabled={!needsChoices && atLimit}
+      title={needsChoices ? undefined : limitText}
       aria-label={copy.addDish(menuItem.name)}
     >
       <Plus size={18} aria-hidden="true" />

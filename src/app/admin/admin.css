@@ -386,7 +386,7 @@ form > .admin-saved:empty {
 
 .admin-import-save {
   position: sticky;
-  bottom: 0;
+  bottom: var(--studio-tabbar-h, 0px);
   display: grid;
   gap: 8px;
   padding: 12px 0 16px;
