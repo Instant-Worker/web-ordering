@@ -125,11 +125,9 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
       dineIn: formData.get("dineIn") === "on",
       takeaway: formData.get("takeaway") === "on",
     });
-    const { storeId, created, copied, skipped } = await createBranch(getDb(), actor, can, access.merchantName, input);
-    // The new store's page says what came from the source and what did not (review of #202).
-    if (!created || !input.sourceStoreId) return `/admin/m/${slug}/stores/${storeId}`;
-    const query = new URLSearchParams({ ikut: copied.join(",") || "-", ...(skipped.length ? { lewat: skipped.join(",") } : {}) });
-    return `/admin/m/${slug}/stores/${storeId}?${query.toString()}`;
+    // The new store's page reads what was copied from the database (getBranchCopyRecord), not from here.
+    const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
+    return `/admin/m/${slug}/stores/${storeId}`;
   });
 }
 

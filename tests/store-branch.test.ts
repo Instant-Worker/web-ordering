@@ -10,7 +10,7 @@ import type { DB } from "@/server/db/types";
 vi.mock("server-only", () => ({}));
 
 const config = await import("@/server/stores/config");
-const { createBranch, parseBranchInput } = await import("@/server/stores/create-branch");
+const { createBranch, getBranchCopyRecord, parseBranchInput } = await import("@/server/stores/create-branch");
 
 describe("new store helpers", () => {
   it("makes the code from the words that are not the merchant's name", () => {
@@ -170,19 +170,46 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
   it("says which groups a manager without the money permissions could not copy, and leaves them out (review of #202)", async () => {
     const dish = await db.insertInto("dishes").values({ merchant_id: owner.merchantId, name: "Kopi Susu", base_price: 20000 }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: dish.id, channel: "takeaway", price: 18000 }).execute();
+    // Tebet's own tax, so a copy of "charges" would show at the new store.
+    await db
+      .insertInto("charge_rules")
+      .values({ merchant_id: owner.merchantId, store_id: tebet, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "subtotal", rate: "10.000" })
+      .execute();
+    // And its own payment list: cash at the counter.
+    const cash = await db
+      .selectFrom("merchant_payment_methods")
+      .select("id")
+      .where("merchant_id", "=", owner.merchantId)
+      .where("payment_method_code", "=", "cash_at_counter")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("store_payment_methods").values({ store_id: tebet, merchant_payment_method_id: cash.id }).onConflict((oc) => oc.doNothing()).execute();
+    const rulesAt = (storeId: string) => db.selectFrom("charge_rules").select("code").where("store_id", "=", storeId).where("archived_at", "is", null).execute();
+    const methodsAt = (storeId: string) => db.selectFrom("store_payment_methods").select("merchant_payment_method_id").where("store_id", "=", storeId).execute();
     // The starter "Manajer toko" role: store.write and availability, none of the money permissions.
     const manager = (code: string) => !["charge.config", "payment.config", "menu.price"].includes(code);
     const result = await createBranch(db, owner, manager, "Nostro Cafe", form({ name: "Nostro Cafe Pajajaran", source: tebet, tables: "" }));
     expect(result.skipped).toEqual(["charges", "payments", "prices"]);
     expect(result.copied).toEqual(["hours", "channels", "settings", "menu"]);
     expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", result.storeId).execute()).toEqual([]);
+    expect(await rulesAt(result.storeId)).toEqual([]);
+    expect(await methodsAt(result.storeId)).toEqual([]);
     expect(await config.getStoreHours(db, result.storeId)).toEqual([{ day: 1, open: "08:00", close: "22:00" }]);
+    // The store's page reads this record, with the creator's reasons, whoever opens it (review 5564360424).
+    const record = await getBranchCopyRecord(db, owner.merchantId, result.storeId);
+    expect(record).toMatchObject({ sourceName: "Nostro Cafe Tebet", copied: ["hours", "channels", "settings", "menu"] });
+    expect(record?.skipped.map((s) => s.group)).toEqual(["charges", "payments", "prices"]);
+    expect(record?.skipped[0].reason).toMatch(/pajak dan biaya/);
+    expect(await getBranchCopyRecord(db, other.merchantId, result.storeId)).toBeNull();
 
     // The owner's copy brings the special price along.
     const full = await createBranch(db, owner, all, "Nostro Cafe", form({ name: "Nostro Cafe Bintaro", source: tebet, tables: "" }));
     expect(full.skipped).toEqual([]);
     expect(full.copied).toContain("prices");
     expect(await db.selectFrom("store_dish_prices").select("price").where("store_id", "=", full.storeId).execute()).toEqual([{ price: "18000" }]);
+    expect(await rulesAt(full.storeId)).toEqual([{ code: "pb1" }]);
+    expect(await methodsAt(full.storeId)).toEqual(await methodsAt(tebet));
+    expect(await methodsAt(full.storeId)).toContainEqual({ merchant_payment_method_id: cash.id });
+    expect((await getBranchCopyRecord(db, owner.merchantId, full.storeId))?.skipped).toEqual([]);
   });
 
   it("refuses store-limited staff and a source of another merchant, leaving nothing", async () => {

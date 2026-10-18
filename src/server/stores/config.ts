@@ -46,6 +46,7 @@ export interface StoreSummary {
   timezone: string;
   isActive: boolean;
   isPaused: boolean;
+  /** Only the channels switched on (`store_channels.is_enabled`), so an empty list means no way to order. */
   channels: string[];
   tableCount: number;
   /** The store's own cover photo on the guest menu (ADR-023). */
