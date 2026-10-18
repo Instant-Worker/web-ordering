@@ -1,5 +1,5 @@
 import { ProviderError, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
-import { fetchTransport, parseJson, providerLog, retryableStatus, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
+import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
 /*
  * WhatsApp through Meta's WhatsApp Cloud API.
@@ -100,14 +100,14 @@ export class WhatsAppCloudSender implements MessageSender {
       response = await this.transport(request);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "network error";
-      throw new ProviderError(`WhatsApp could not be reached: ${reason}`, true, providerLog("whatsapp_cloud", request, null, secrets, reason));
+      throw new ProviderError(scrubSecrets(`WhatsApp could not be reached: ${reason}`, secrets), true, providerLog("whatsapp_cloud", request, null, secrets, reason));
     }
     const log = providerLog("whatsapp_cloud", request, response, secrets);
     const json = parseJson(response.body);
     if (response.status < 200 || response.status >= 300) {
       const error = json?.error as { message?: unknown; code?: unknown } | undefined;
       const detail = typeof error?.message === "string" ? error.message : `HTTP ${response.status}`;
-      throw new ProviderError(`WhatsApp refused the message: ${detail}`, retryableStatus(response.status), log, response.status);
+      throw new ProviderError(scrubSecrets(`WhatsApp refused the message: ${detail}`, secrets), retryableStatus(response.status), log, response.status);
     }
     const id = (json?.messages as { id?: unknown }[] | undefined)?.[0]?.id;
     if (typeof id !== "string" || !id) throw new ProviderError("WhatsApp answered without a message id.", false, log, response.status);

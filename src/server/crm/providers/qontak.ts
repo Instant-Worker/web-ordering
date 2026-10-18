@@ -9,7 +9,7 @@ import {
   type SendResult,
   type StatusQuery,
 } from "../sender";
-import { fetchTransport, parseJson, providerLog, retryableStatus, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
+import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
 /*
  * WhatsApp through Mekari Qontak, an official Meta business solution provider (ADR-035). The product
@@ -154,16 +154,16 @@ export class QontakWhatsAppSender implements MessageSender {
       response = await this.transport(request);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "network error";
-      throw new ProviderError(`Qontak could not be reached: ${reason}`, true, providerLog("qontak", request, null, secrets, reason));
+      throw new ProviderError(scrubSecrets(`Qontak could not be reached: ${reason}`, secrets), true, providerLog("qontak", request, null, secrets, reason));
     }
     const log = providerLog("qontak", request, response, secrets);
     const json = parseJson(response.body);
     if (response.status < 200 || response.status >= 300) {
-      throw new ProviderError(`Qontak refused the message: ${qontakReason(json, response.status)}`, retryableStatus(response.status), log, response.status);
+      throw new ProviderError(scrubSecrets(`Qontak refused the message: ${qontakReason(json, response.status)}`, secrets), retryableStatus(response.status), log, response.status);
     }
     const data = json?.data as { id?: unknown } | undefined;
     if (json?.status !== "success" || typeof data?.id !== "string" || !data.id) {
-      throw new ProviderError(`Qontak did not accept the message: ${qontakReason(json, response.status)}`, false, log, response.status);
+      throw new ProviderError(scrubSecrets(`Qontak did not accept the message: ${qontakReason(json, response.status)}`, secrets), false, log, response.status);
     }
     // Qontak bills per conversation and does not report the price here, so no cost is recorded.
     return { providerMessageId: data.id, log };
@@ -183,19 +183,19 @@ export class QontakWhatsAppSender implements MessageSender {
       response = await this.transport(request);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "network error";
-      throw new ProviderError(`Qontak could not be reached: ${reason}`, true, providerLog("qontak", request, null, secrets, reason));
+      throw new ProviderError(scrubSecrets(`Qontak could not be reached: ${reason}`, secrets), true, providerLog("qontak", request, null, secrets, reason));
     }
     const log = providerLog("qontak", request, response, secrets);
     const json = parseJson(response.body);
     if (response.status < 200 || response.status >= 300) {
-      throw new ProviderError(`Qontak refused the status request: ${qontakReason(json, response.status)}`, retryableStatus(response.status), log, response.status);
+      throw new ProviderError(scrubSecrets(`Qontak refused the status request: ${qontakReason(json, response.status)}`, secrets), retryableStatus(response.status), log, response.status);
     }
     const entries = (Array.isArray(json?.data) ? json.data : []) as { status?: unknown; whatsapp_error_message?: unknown; created_at?: unknown }[];
     // A direct message has one log entry per attempt; the newest one is its state.
     const latest = [...entries].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
     const raw = typeof latest?.status === "string" ? latest.status.toLowerCase() : "pending";
     const status = (STATES as readonly string[]).includes(raw) ? (raw as DeliveryState) : "pending";
-    const error = status === "failed" && typeof latest?.whatsapp_error_message === "string" ? latest.whatsapp_error_message : null;
+    const error = status === "failed" && typeof latest?.whatsapp_error_message === "string" ? scrubSecrets(latest.whatsapp_error_message, secrets) : null;
     return { status, error, log };
   }
 }

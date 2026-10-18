@@ -12,10 +12,22 @@ const { SMALL_FORM_MAX_BYTES, declaredTooLarge } = await import("@/server/http/f
  * A comment, a string, a template literal or a regular expression holding the words is not a
  * directive. A file the parser cannot read cleanly fails the test instead of being skipped.
  */
+/**
+ * The parser's syntax errors for a parsed file. parseDiagnostics is not in the public typings, but
+ * it is where the parser keeps them; if a TypeScript upgrade drops or renames it, this says so
+ * instead of every file reading as unparsable (Hermes review 5564224018 on #314).
+ */
+function parseErrors(file: ts.SourceFile): readonly ts.Diagnostic[] {
+  const errors: unknown = (file as unknown as { parseDiagnostics?: unknown }).parseDiagnostics;
+  if (!Array.isArray(errors)) {
+    throw new Error(`TypeScript ${ts.version} no longer keeps a source file's syntax errors in parseDiagnostics: update parseErrors in tests/form-size.test.ts`);
+  }
+  return errors as readonly ts.Diagnostic[];
+}
+
 function serverDirectives(source: string, fileName = "source.tsx"): { line: number; kind: "module-level" | "inline" }[] {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-  // parseDiagnostics is not in the public typings, but it is what the parser reports syntax errors in.
-  const errors = (file as unknown as { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics;
+  const errors = parseErrors(file);
   if (errors.length > 0) {
     throw new Error(`${fileName}: cannot be read: ${ts.flattenDiagnosticMessageText(errors[0].messageText, " ")}`);
   }
@@ -74,6 +86,16 @@ describe("forms without files, reachable without a Studio session", () => {
 
   // Hermes review of #314: a regular expression holding a slash and a star is not a comment, so the
   // directive after it still counts; and a file the parser cannot read fails instead of passing.
+  // Hermes review 5564224018 on #314: the syntax errors come from an internal field, so check it is
+  // there, and that a missing one fails with its own message, not as "cannot be read".
+  it("reads the parser's syntax errors, and says so if TypeScript stops keeping them there", () => {
+    expect(parseErrors(ts.createSourceFile("ok.ts", "export const x = 1;", ts.ScriptTarget.Latest, true))).toEqual([]);
+    expect(parseErrors(ts.createSourceFile("bad.ts", "const doc = `never closed", ts.ScriptTarget.Latest, true)).length).toBeGreaterThan(0);
+    const without = ts.createSourceFile("ok.ts", "export const x = 1;", ts.ScriptTarget.Latest, true);
+    delete (without as unknown as { parseDiagnostics?: unknown }).parseDiagnostics;
+    expect(() => parseErrors(without)).toThrow(/no longer keeps a source file's syntax errors in parseDiagnostics/);
+  });
+
   it("counts a directive after a regular expression, and refuses a file it cannot read", () => {
     const regexStar = [
       "const isSlashOrStar = /[/*]/;",
