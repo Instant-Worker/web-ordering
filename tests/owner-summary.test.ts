@@ -417,7 +417,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       expect((await row(sari)).membershipId).toBe(c.manager);
 
       await removeRecipient(db, c.merchant, reader(c.reader), mine, at(1));
-      const again = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0020", self: true }, at(2));
+      const again = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0020", self: true }, at(25));
       expect(await row(again)).toMatchObject({ membershipId: c.reader, status: "pending" });
       await removeRecipient(db, c.merchant, reader(c.reader), again, at(3));
       await removeRecipient(db, c.merchant, manager(c.manager), sari, at(3));
@@ -446,6 +446,52 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, reader(c.budi), self, at(98));
     });
 
+    it("review of #251 (C1-C5): a declined number cannot be claimed as someone's own and asked again", async () => {
+      const sari = await addRecipient(db, c.merchant, manager(c.owner), { name: "Sari", phone: "0812-0000-0060" }, T0);
+      expect(await answerConsent(db, await tokenFor(sari), false, at(1))).toBe(true); // C1: Sari declines
+      // C2: the manager types Sari's number into "Nomor saya": refused, the row stays Sari's and declined.
+      await expect(addRecipient(db, c.merchant, manager(c.manager), { name: "Manajer", phone: "0812-0000-0060", self: true }, at(30))).rejects.toThrow(/sudah ada/);
+      expect(await row(sari)).toMatchObject({ membershipId: null, status: "declined", name: "Sari" });
+      // C3-C5: so nobody but Sari may ask again.
+      expect(recipientRights(manager(c.manager), await row(sari)).resend).toBe(false);
+      await expect(resendConsent(db, c.merchant, manager(c.manager), sari, at(30))).rejects.toThrow(/sudah menolak/);
+      expect((await row(sari)).status).toBe("declined");
+      await removeRecipient(db, c.merchant, manager(c.owner), sari, at(31));
+    });
+
+    it("review of #251 (minor): a claimed number takes the name of the person who claims it", async () => {
+      const added = await addRecipient(db, c.merchant, manager(c.owner), { name: "Nomor kantor", phone: "0812-0000-0061" }, T0);
+      expect(await addRecipient(db, c.merchant, manager(c.manager), { name: "Manajer", phone: "0812-0000-0061", self: true }, at(1))).toBe(added);
+      expect(await row(added)).toMatchObject({ membershipId: c.manager, name: "Manajer" });
+      await removeRecipient(db, c.merchant, manager(c.manager), added, at(2));
+    });
+
+    it("review of #251 (B): removing and re-adding one's own number resets neither the 24 hours nor the three", async () => {
+      const phone = "0812-0000-0062";
+      const outcomes: string[] = [];
+      // Six rounds, 25 hours apart: add own number, then remove it.
+      for (let round = 0; round < 6; round++) {
+        try {
+          const id = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone, self: true }, at(round * 25));
+          outcomes.push("sent");
+          await removeRecipient(db, c.merchant, reader(c.reader), id, at(round * 25 + 1));
+        } catch (error) {
+          outcomes.push(String((error as Error).message));
+        }
+      }
+      // One first confirmation and three more, then refused.
+      expect(outcomes.slice(0, 4)).toEqual(["sent", "sent", "sent", "sent"]);
+      expect(outcomes[4]).toMatch(/kali/);
+      expect(outcomes[5]).toMatch(/kali/);
+      const consents = await db.selectFrom("owner_summary_messages").select("id").where("merchant_id", "=", c.merchant).where("to_phone", "=", "+6281200000062").where("kind", "=", "consent").execute();
+      expect(consents).toHaveLength(4);
+      // Within the hour: refused on the 24 hours, for one's own number too.
+      const other = "0812-0000-0063";
+      const id = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: other, self: true }, T0);
+      await removeRecipient(db, c.merchant, reader(c.budi), id, at(1));
+      await expect(addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: other, self: true }, at(2))).rejects.toThrow(/baru dikirimi konfirmasi/);
+    });
+
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
       const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);
       await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(1))).rejects.toThrow("Konfirmasi baru bisa dikirim ulang lagi Rabu, 21 Okt pukul 10.00 WIB.");
@@ -460,10 +506,14 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       const sent = await db.selectFrom("owner_summary_messages").select("idempotency_key").where("recipient_id", "=", dewi).orderBy("created_at").execute();
       expect(sent.map((m) => m.idempotency_key)).toEqual([1, 2, 3, 4].map((n) => `consent:${dewi}:${n}`));
 
-      // Removing and adding the number again does not reset the 24 hours.
+      // Removing and adding the number again resets nothing: four confirmations without an answer, and the
+      // number gets no more, within the 24 hours or after (the 24 hours alone: the self case below).
       await removeRecipient(db, c.merchant, manager(c.owner), dewi, at(76));
-      await expect(addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, at(80))).rejects.toThrow(/baru dikirimi konfirmasi/);
-      await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, at(100));
+      for (const hours of [80, 100]) {
+        await expect(addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, at(hours))).rejects.toThrow(
+          "Nomor ini sudah 4 kali dikirimi konfirmasi tanpa jawaban",
+        );
+      }
 
       expect(resendState(1, T0)).toEqual({ left: 3, availableAt: at(24) });
       expect(resendState(4, T0)).toEqual({ left: 0, availableAt: null });
