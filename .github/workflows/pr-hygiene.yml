@@ -7,8 +7,8 @@ name: PR hygiene
 # must not re-run the full suite on the self-hosted runner.
 
 on:
+  # Every base branch, so a stacked PR is checked too.
   pull_request:
-    branches: [main]
     types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
