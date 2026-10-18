@@ -462,7 +462,7 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
     it("keeps the discount on a late-paid order whose use another order took, and records it over its limit", async () => {
       const promo = await db
         .insertInto("promotions")
-        .values({ merchant_id: MERCHANT, name: "Sekali saja", type: "amount", value: 5_000, kind: "bill_discount", usage_limit: 1 })
+        .values({ merchant_id: MERCHANT, name: "Hemat, sekali saja", type: "amount", value: 5_000, kind: "bill_discount", usage_limit: 1 })
         .returning("id")
         .executeTakeFirstOrThrow();
       const usage = async () => (await loadPromotionUsage(db, MERCHANT, [promo.id], null)).get(promo.id)?.total ?? 0;
@@ -480,7 +480,7 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       expect(await orderRow(first.id)).toMatchObject({ status: "placed", payment_status: "paid" });
       expect(await usage()).toBe(2);
       const history = await db.selectFrom("order_status_history").select("note").where("order_id", "=", first.id).where("to_status", "=", "placed").execute();
-      expect(history.map((h) => h.note).join("\n")).toContain("promo over its limit after a late payment: Sekali saja");
+      expect(history.map((h) => h.note).join("\n")).toContain('promo over its limit after a late payment: "Hemat, sekali saja"');
 
       // An order paid in time over nobody's use records nothing.
       const secondPayment = await paymentOf(second.id);
