@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildSummary } from "@/lib/owner-summary/content";
 import { FakeMessageSender } from "@/server/crm/sender";
 import type { DB } from "@/server/db/types";
-import { loadSummaryFacts } from "@/server/owner-summary/facts";
+import { isoWeekday } from "@/lib/owner-summary/schedule";
+import { loadSummaryFacts, merchantClock } from "@/server/owner-summary/facts";
 import { mayUseSummary, summaryAllowed } from "@/server/owner-summary/access";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
@@ -149,6 +150,30 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(body).not.toMatch(/Rina|Kopi Lain/);
     // Every link opens a Studio page of this merchant, which asks for a login.
     for (const link of body.match(/https?:\/\/\S+/g) ?? []) expect(link.startsWith("https://studio.servana.test/admin/m/nostro-test/")).toBe(true);
+  });
+
+  it("counts the voids of an order Counter cancelled by voiding its last item", async () => {
+    // Counter cancels an order once its last item is voided (src/server/counter/orders.ts): the
+    // order is cancelled and unpaid, its one item voided.
+    const gone = await order(a.merchant, a.tebet, DAY, 56_000, "cancelled");
+    await item(gone, a.croissant, "Almond Croissant", 56_000, true);
+    // An order still waiting for an online payment never reached the till: its void is not counted.
+    const waiting = await order(a.merchant, a.tebet, DAY, 40_000, "pending_payment");
+    await item(waiting, a.kopi, "Kopi Susu Gula", 40_000, true);
+    const facts = await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL);
+    expect(facts).toMatchObject({ cancelledOrders: 2, voidedItems: 2, voidedValue: 32_000 + 56_000 });
+    expect(buildSummary(facts).body).toContain("Batal: 2 pesanan dibatalkan, 2 item dibatalkan (Rp88 rb).");
+    await sql`DELETE FROM orders WHERE id IN (${gone}, ${waiting})`.execute(db);
+  });
+
+  it("sets the automatic send time from the stores' own hours, not a channel's", async () => {
+    const thursday = isoWeekday(DAY);
+    await sql`INSERT INTO store_hours (store_id, day_of_week, open_time, close_time, channel) VALUES (${a.tebet}, ${thursday}, '08:00', '21:00', NULL)`.execute(db);
+    expect((await merchantClock(db, a.merchant, null)).offsetFor(DAY)).toBe(21 * 60 + 30);
+    // A takeaway-only row that closes later must not move the summary.
+    await sql`INSERT INTO store_hours (store_id, day_of_week, open_time, close_time, channel) VALUES (${a.tebet}, ${thursday}, '08:00', '23:00', 'takeaway')`.execute(db);
+    expect((await merchantClock(db, a.merchant, null)).offsetFor(DAY)).toBe(21 * 60 + 30);
+    await sql`DELETE FROM store_hours WHERE store_id = ${a.tebet}`.execute(db);
   });
 
   it("refuses a number that is not a phone, and the same number twice", async () => {

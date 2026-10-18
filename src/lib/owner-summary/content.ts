@@ -133,6 +133,8 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   const open = facts.stores.filter((s) => !s.closed);
   const closed = facts.stores.filter((s) => s.closed);
   const silent = open.filter((s) => s.orders === 0);
+  // Sold today but nothing on the same weekday last week: no comparison, so never "within ±20%".
+  const fresh = open.filter((s) => s.orders > 0 && s.lastWeekNet <= 0);
   const moved = open
     .filter((s) => s.orders > 0)
     .map((s) => ({ store: s, change: percentChange(s.net, s.lastWeekNet) }))
@@ -148,6 +150,10 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     if (moved.length) storeParts.push(names(moved.map((m) => `${m.store.name} ${m.change > 0 ? "naik" : "turun"} ${Math.abs(m.change)}%`)));
     if (closed.length) storeParts.push(`${names(closed.map((s) => s.name))} tutup hari ini`);
     if (silent.length) storeParts.push(`${names(silent.map((s) => s.name))} buka tanpa penjualan, perlu dicek (kasir atau internet)`);
+    const selling = open.filter((s) => s.orders > 0);
+    if (fresh.length && fresh.length === selling.length) storeParts.push(`Belum ada pembanding ${weekday} lalu`);
+    else if (fresh.length) storeParts.push(`${names(fresh.map((s) => s.name))} belum ada pembanding ${weekday} lalu`);
+    // Reached only when every store sold today and last week, each within the band.
     if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
   }
   const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length ? page(`sales?${range}`) : null, linkPriority: 2 };
@@ -157,7 +163,12 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   if (facts.cancelledOrders) cancelParts.push(`${facts.cancelledOrders} pesanan dibatalkan`);
   if (facts.voidedItems) cancelParts.push(`${facts.voidedItems} item dibatalkan (${shortIdr(facts.voidedValue)})`);
   const cancels: Line = cancelParts.length
-    ? { text: `Batal: ${cancelParts.join(", ")}.`, link: page(`orders?${range}&status=cancelled`), linkPriority: 3 }
+    ? {
+        text: `Batal: ${cancelParts.join(", ")}.`,
+        // The cancelled filter shows only whole orders; voided items sit on orders that went through.
+        link: page(facts.cancelledOrders && !facts.voidedItems ? `orders?${range}&status=cancelled` : `orders?${range}`),
+        linkPriority: 3,
+      }
     : { text: "Tidak ada pesanan atau item yang dibatalkan.", link: null, linkPriority: 0 };
 
   // 4. Cashier shifts worth a look: store and time only, never who.
@@ -176,7 +187,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     const coverage = fc.itemSales > 0 ? Math.round((fc.costedSales * 100) / fc.itemSales) : 0;
     stockParts.push(`Food cost ${Math.round((fc.foodCost * 100) / fc.costedSales)}% dari penjualan berresep (resep mencakup ${coverage}% penjualan)`);
   } else if (fc.itemSales > 0) {
-    stockParts.push("Food cost belum dihitung: item terjual belum punya resep");
+    stockParts.push(`Food cost belum dihitung: ${fc.uncostedItems > 0 ? `${fc.uncostedItems} item terjual` : "item terjual"} belum punya resep`);
   }
   if (facts.soldOut.length) stockParts.push(`habis: ${names(facts.soldOut.map((s) => `${s.dish} (${s.store})`))}`);
   if (facts.lowIngredients.length) stockParts.push(`${facts.lowIngredients.length} bahan menipis`);

@@ -45,7 +45,8 @@ describe("daily summary content", () => {
       "Penjualan bersih Rp18,4 jt dari 412 pesanan, naik 8% dari Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
     );
     expect(summary.lines[1]).toMatch(/^RSPI Bintaro turun 22%; Nostro Kemang tutup hari ini\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/sales\?/);
-    expect(summary.lines[2]).toMatch(/^Batal: 2 pesanan dibatalkan, 5 item dibatalkan \(Rp137 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15&status=cancelled$/);
+    // Voided items sit on orders that went through, so the link opens the day's orders, not only cancelled ones.
+    expect(summary.lines[2]).toMatch(/^Batal: 2 pesanan dibatalkan, 5 item dibatalkan \(Rp137 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15$/);
     expect(summary.lines[3]).toMatch(/^1 shift perlu dilihat: Nostro Tebet 15\.00\. Lihat .*\/anomalies\?from=2026-10-15&to=2026-10-15$/);
     // 3.1 jt of 10 jt costed; recipes cover 10 of 13.9 jt: the uncosted part is named, not counted as 0.
     expect(summary.lines[4]).toMatch(/^Food cost 31% dari penjualan berresep \(resep mencakup 72% penjualan\); habis: Almond Croissant \(Nostro Tebet\); 1 bahan menipis\. Lihat .*\/stock$/);
@@ -121,8 +122,57 @@ describe("daily summary content", () => {
 
   it("names a missing recipe instead of a 0% food cost", () => {
     const summary = buildSummary(nostroDay({ foodCost: { foodCost: 0, costedSales: 0, itemSales: 5_000_000, uncostedItems: 120 }, soldOut: [], lowIngredients: [] }));
-    expect(summary.lines[4]).toBe("Food cost belum dihitung: item terjual belum punya resep.");
+    expect(summary.lines[4]).toBe("Food cost belum dihitung: 120 item terjual belum punya resep.");
     expect(summary.body).not.toMatch(/Food cost 0%/);
+  });
+
+  it("never claims a comparison for stores that sold nothing on the same day last week", () => {
+    const empty = { flaggedShifts: [], soldOut: [], lowIngredients: [], cancelledOrders: 0, voidedItems: 0, voidedValue: 0 };
+    // Two stores, both new: Rp3 jt today, Rp0 last Thursday.
+    const both = buildSummary(
+      nostroDay({
+        ...empty,
+        totals: { orders: 30, net: 3_000_000, lastWeekOrders: 0, lastWeekNet: 0 },
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 20, net: 2_000_000, lastWeekNet: 0 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 0 },
+        ],
+      }),
+    );
+    expect(both.lines[0]).toMatch(/^Penjualan bersih Rp3 jt dari 30 pesanan, Kamis lalu belum ada penjualan\./);
+    expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu.");
+    expect(both.body).not.toMatch(/±/);
+    // One new store beside one steady store: only the new one is named, and no "Semua ... ±20%".
+    const mixed = buildSummary(
+      nostroDay({
+        ...empty,
+        totals: { orders: 30, net: 3_000_000, lastWeekOrders: 20, lastWeekNet: 2_000_000 },
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 20, net: 2_000_000, lastWeekNet: 2_000_000 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 0 },
+        ],
+      }),
+    );
+    expect(mixed.lines[1]).toBe("RSPI Bintaro belum ada pembanding Kamis lalu.");
+    // Every store with a baseline and within the band: the "Semua" sentence still applies.
+    const steady = buildSummary(
+      nostroDay({
+        ...empty,
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 20, net: 2_000_000, lastWeekNet: 2_000_000 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 950_000 },
+        ],
+      }),
+    );
+    expect(steady.lines[1]).toBe("Semua 2 cabang dalam ±20% dari Kamis lalu.");
+  });
+
+  it("links the cancellation line to what it reports", () => {
+    const only = (cancelledOrders: number, voidedItems: number) =>
+      buildSummary(nostroDay({ cancelledOrders, voidedItems, voidedValue: voidedItems * 25_000, flaggedShifts: [], soldOut: [], lowIngredients: [] })).lines[2];
+    expect(only(2, 0)).toMatch(/\/orders\?from=2026-10-15&to=2026-10-15&status=cancelled$/);
+    expect(only(0, 5)).toMatch(/^Batal: 5 item dibatalkan \(Rp125 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15$/);
+    expect(only(0, 0)).toBe("Tidak ada pesanan atau item yang dibatalkan.");
   });
 
   it("picks one suggestion by priority", () => {
