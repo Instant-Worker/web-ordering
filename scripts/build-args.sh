@@ -2,6 +2,16 @@
 # Build-argument helpers for scripts/deploy-coolify.sh, kept apart so tests/deploy-build-args.test.ts can
 # run them against a stubbed `docker`. Expects CONTAINER_FILTER to be set by the caller.
 
+# The keys the production deploy passes to `docker build` unless BUILD_ARG_KEYS / OPTIONAL_BUILD_ARG_KEYS
+# override them. Required: next.config.ts allowlists the photo host from STORAGE_*, and the Sentry DSN
+# and environment are inlined into browser code. Optional (passed only when the container has a value):
+# SENTRY_AUTH_TOKEN only uploads source maps and reaches the builder stage only, never the runner
+# image (Dockerfile); NEXT_PUBLIC_POSTHOG_KEY/HOST are inlined into browser code at build time
+# (src/lib/telemetry/config.ts), so a value set only on the container never reaches guests' phones,
+# and without a key the browser never starts PostHog (docs/TELEMETRY.md).
+DEFAULT_BUILD_ARG_KEYS=STORAGE_S3_ENDPOINT,STORAGE_S3_BUCKET,STORAGE_PUBLIC_BASE_URL,NEXT_PUBLIC_SENTRY_DSN,NEXT_PUBLIC_SENTRY_ENVIRONMENT,STORAGE_S3_REGION
+DEFAULT_OPTIONAL_BUILD_ARG_KEYS=SENTRY_AUTH_TOKEN,NEXT_PUBLIC_POSTHOG_KEY,NEXT_PUBLIC_POSTHOG_HOST
+
 running_container() { docker ps -q --filter "name=${CONTAINER_FILTER}-" | head -1; }
 
 BUILD_ARGS=() # an array, so a value with a space or a glob stays one argument (the token is a secret)

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -20,13 +20,17 @@ chmodSync(path.join(bin, "docker"), 0o755);
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
 function resolve(required: string, optional: string, env: string[], extra: Record<string, string> = {}) {
+  return resolveWith('resolve_build_args "$REQUIRED" "$OPTIONAL"', env, { REQUIRED: required, OPTIONAL: optional, ...extra });
+}
+
+function resolveWith(call: string, env: string[], extra: Record<string, string> = {}) {
   const script = `set -euo pipefail
 source scripts/build-args.sh
-resolve_build_args "$REQUIRED" "$OPTIONAL"
+${call}
 printf '%s\\n' "\${BUILD_ARGS[@]}"
 echo "names: $(build_arg_names)"`;
   const run = spawnSync("bash", ["-c", script], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CONTAINER_FILTER: "app", REQUIRED: required, OPTIONAL: optional, CONTAINER_ENV: env.join("\n"), ...extra },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CONTAINER_FILTER: "app", CONTAINER_ENV: env.join("\n"), ...extra },
     encoding: "utf8",
   });
   return { status: run.status, lines: run.stdout.trim().split("\n"), stderr: run.stderr };
@@ -62,11 +66,23 @@ describe("deploy build arguments", () => {
     expect(none.stderr).toContain("no running container for app");
   });
 
-  it("builds the browser's telemetry keys into the image (they are inlined at build time)", () => {
-    const script = readFileSync("scripts/deploy-coolify.sh", "utf8");
-    const keys = (name: string) => (script.match(new RegExp(`^${name}=\\$\\{${name}:-([^}]*)\\}`, "m"))?.[1] ?? "").split(",");
-    expect(keys("BUILD_ARG_KEYS")).toEqual(expect.arrayContaining(["NEXT_PUBLIC_SENTRY_DSN", "NEXT_PUBLIC_SENTRY_ENVIRONMENT"]));
-    // PostHog stays optional: without a key the browser SDK never starts (docs/TELEMETRY.md).
-    expect(keys("OPTIONAL_BUILD_ARG_KEYS")).toEqual(expect.arrayContaining(["SENTRY_AUTH_TOKEN", "NEXT_PUBLIC_POSTHOG_KEY", "NEXT_PUBLIC_POSTHOG_HOST"]));
+  it("builds the production defaults, including the browser's telemetry keys, into docker build", () => {
+    // The real default lists from scripts/build-args.sh, through the same resolver the deploy runs.
+    const required = ["STORAGE_S3_ENDPOINT=e", "STORAGE_S3_BUCKET=b", "STORAGE_PUBLIC_BASE_URL=u", "NEXT_PUBLIC_SENTRY_DSN=d", "NEXT_PUBLIC_SENTRY_ENVIRONMENT=production", "STORAGE_S3_REGION=r"];
+    const defaults = (env: string[]) =>
+      resolveWith('resolve_build_args "$DEFAULT_BUILD_ARG_KEYS" "$DEFAULT_OPTIONAL_BUILD_ARG_KEYS"', env);
+
+    const withPostHog = defaults([...required, "NEXT_PUBLIC_POSTHOG_KEY=phc_x", "NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com", "SENTRY_AUTH_TOKEN=t"]);
+    expect(withPostHog.status).toBe(0);
+    for (const arg of ["NEXT_PUBLIC_SENTRY_DSN=d", "NEXT_PUBLIC_POSTHOG_KEY=phc_x", "NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com", "SENTRY_AUTH_TOKEN=t"]) {
+      expect(withPostHog.lines).toContain(arg);
+    }
+
+    // PostHog stays optional: an app without a key still deploys, and no empty build arg is passed.
+    const without = defaults(required);
+    expect(without.status).toBe(0);
+    expect(without.lines.join(" ")).not.toContain("POSTHOG");
+    // The Sentry DSN is required.
+    expect(defaults(required.filter((e) => !e.startsWith("NEXT_PUBLIC_SENTRY_DSN="))).status).toBe(1);
   });
 });
