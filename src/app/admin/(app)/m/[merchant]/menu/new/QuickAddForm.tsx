@@ -75,6 +75,7 @@ export function QuickAddForm({
   const [photoError, setPhotoError] = useState<string | null>(null);
   // A photo is being made smaller: the form would send the large original, so saving waits (#263).
   const [preparing, setPreparing] = useState(0);
+  const picks = useRef(0);
   const [price, setPrice] = useState("");
   const [priceError, setPriceError] = useState<string | null>(null);
   const [category, setCategory] = useState(() =>
@@ -104,24 +105,27 @@ export function QuickAddForm({
   /** The camera and the gallery are two inputs; using one empties the other so one photo is sent. */
   async function pickPhoto(event: React.ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
+    const pick = ++picks.current;
     let file = input.files?.[0];
     for (const other of Array.from(input.form?.querySelectorAll<HTMLInputElement>('input[name="photo"]') ?? [])) {
       if (other !== input) other.value = "";
     }
     setPhotoError(null);
     if (file) {
+      // Saving waits until the smaller copy is in the input, so the original is never what is sent.
       setPreparing((count) => count + 1);
-      let smaller: File | null;
       try {
-        smaller = await shrinkPhoto(file);
+        const smaller = await shrinkPhoto(file);
+        // A photo picked meanwhile replaced this one: leave the input and the preview to it.
+        if (pick !== picks.current) return;
+        if (smaller && typeof DataTransfer === "function") {
+          const transfer = new DataTransfer();
+          transfer.items.add(smaller);
+          input.files = transfer.files;
+          file = smaller;
+        }
       } finally {
         setPreparing((count) => count - 1);
-      }
-      if (smaller && typeof DataTransfer === "function") {
-        const transfer = new DataTransfer();
-        transfer.items.add(smaller);
-        input.files = transfer.files;
-        file = smaller;
       }
       if (file.size > PHOTO_MAX_BYTES) {
         input.value = "";
@@ -133,6 +137,7 @@ export function QuickAddForm({
   }
 
   function clearPhoto(event: React.MouseEvent<HTMLButtonElement>) {
+    picks.current++;
     for (const input of Array.from(event.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="photo"]') ?? [])) input.value = "";
     setPhotoUrl(null);
   }
