@@ -360,6 +360,18 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       return (row.variables as Record<string, string>).tautan.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
     }
     const row = async (id: string) => (await listRecipients(db, c.merchant)).find((r) => r.id === id)!;
+    /** Hands every queued confirmation for `phone` to the fake WhatsApp sender, so it counts as sent. */
+    async function deliver(phone: string, now: Date) {
+      const queued = await db
+        .selectFrom("owner_summary_messages")
+        .select("id")
+        .where("merchant_id", "=", c.merchant)
+        .where("to_phone", "=", phone)
+        .where("kind", "=", "consent")
+        .where("status", "=", "queued")
+        .execute();
+      await dispatchOwnerSummaryMessages(db, new FakeMessageSender(), now, ENV, { ids: queued.map((m) => m.id) });
+    }
 
     beforeAll(async () => {
       c.merchant = (await one(sql<{ id: string }>`INSERT INTO merchants (name, slug) VALUES ('Kopi Tiga', 'kopi-tiga') RETURNING id`)).id;
@@ -474,6 +486,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
         try {
           const id = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone, self: true }, at(round * 25));
           outcomes.push("sent");
+          await deliver("+6281200000062", at(round * 25));
           await removeRecipient(db, c.merchant, reader(c.reader), id, at(round * 25 + 1));
         } catch (error) {
           outcomes.push(String((error as Error).message));
@@ -488,8 +501,37 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       // Within the hour: refused on the 24 hours, for one's own number too.
       const other = "0812-0000-0063";
       const id = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: other, self: true }, T0);
+      await deliver("+6281200000063", T0);
       await removeRecipient(db, c.merchant, reader(c.budi), id, at(1));
       await expect(addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: other, self: true }, at(2))).rejects.toThrow(/baru dikirimi konfirmasi/);
+    });
+
+    it("second review of #251: confirmations that never went out use up neither limit", async () => {
+      // Four rounds of add, then remove before the dispatcher took anything: every row ends failed.
+      const phone = "0812-0000-0064";
+      for (let round = 0; round < 4; round++) {
+        const id = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, at(round * 25));
+        await removeRecipient(db, c.merchant, manager(c.owner), id, at(round * 25 + 1));
+      }
+      const rows = await db.selectFrom("owner_summary_messages").select(["status", "sent_at"]).where("merchant_id", "=", c.merchant).where("to_phone", "=", "+6281200000064").execute();
+      expect(rows).toHaveLength(4);
+      expect(rows.every((m) => m.status === "failed" && m.sent_at === null)).toBe(true);
+      // The number can still be added, by the owner and an hour after the last removal: nothing was sent.
+      const back = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, at(77));
+      expect((await row(back)).resend).toEqual({ left: 3, availableAt: at(101) });
+      await removeRecipient(db, c.merchant, manager(c.owner), back, at(78));
+    });
+
+    it("second review of #251: answering restarts the 24 hours as well as the count", async () => {
+      const phone = "0812-0000-0065";
+      const mine = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone, self: true }, T0);
+      await deliver("+6281200000065", T0);
+      expect(await answerConsent(db, await tokenFor(mine), true, at(1))).toBe(true);
+      await removeRecipient(db, c.merchant, reader(c.budi), mine, at(2));
+      // Two hours after agreeing and then stopping, he joins again without waiting for the 24 hours.
+      const again = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone, self: true }, at(3));
+      expect(await row(again)).toMatchObject({ status: "pending" });
+      await removeRecipient(db, c.merchant, reader(c.budi), again, at(4));
     });
 
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
@@ -506,8 +548,9 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       const sent = await db.selectFrom("owner_summary_messages").select("idempotency_key").where("recipient_id", "=", dewi).orderBy("created_at").execute();
       expect(sent.map((m) => m.idempotency_key)).toEqual([1, 2, 3, 4].map((n) => `consent:${dewi}:${n}`));
 
-      // Removing and adding the number again resets nothing: four confirmations without an answer, and the
-      // number gets no more, within the 24 hours or after (the 24 hours alone: the self case below).
+      // Removing and adding the number again resets nothing: four confirmations delivered without an answer,
+      // and the number gets no more, within the 24 hours or after (the 24 hours alone: the self case above).
+      await deliver("+6281200000040", at(75));
       await removeRecipient(db, c.merchant, manager(c.owner), dewi, at(76));
       for (const hours of [80, 100]) {
         await expect(addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, at(hours))).rejects.toThrow(

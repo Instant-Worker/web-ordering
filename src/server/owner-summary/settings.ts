@@ -56,6 +56,7 @@ export interface SummaryRecipient {
   phone: string;
   status: "pending" | "active" | "declined";
   consentExpiresAt: Date | null;
+  /** When the number last agreed or declined; kept when a new confirmation goes, since the limits count from it. */
   answeredAt: Date | null;
   /** The staff member whose own number this is; null for a number someone else added. */
   membershipId: string | null;
@@ -128,22 +129,27 @@ const OWNER_NUMBER = sql<boolean>`EXISTS (
 
 /**
  * Confirmations sent to each phone at the merchant, over every row it has had (review of #251): the
- * limits key on the number, so removing and adding it again, by anyone, resets nothing. `sent` counts
- * those since the number last answered, so someone who answers and later signs up again starts afresh;
- * `last` is the latest of all, for the 24 hours.
+ * limits key on the number, so removing and adding it again, by anyone, resets nothing. Only messages
+ * that went out or are still on their way count: a `failed` row (dropped by a removal, or given up on)
+ * never reached the phone, so it uses up neither limit; a `queued` row counts, or resending while the
+ * provider is not configured would pile up messages that all go out later (second review of #251).
+ * Both `sent` and `last` are taken since the number last answered, so answering restarts the count and
+ * the 24 hours alike.
  */
 async function phoneConsents(db: Kysely<DB>, merchantId: string, phones: string[]) {
   const counts = new Map<string, { sent: number; last: Date | null }>();
   if (phones.length === 0) return counts;
   const { rows } = await sql<{ phone: string; n: number; last: Date | null }>`
     SELECT m.to_phone AS phone,
-           (count(*) FILTER (WHERE m.created_at > coalesce(a.answered, '-infinity'::timestamptz)))::int AS n,
+           count(*)::int AS n,
            max(m.created_at) AS last
       FROM owner_summary_messages m
       LEFT JOIN LATERAL (
         SELECT max(r.answered_at) AS answered FROM owner_summary_recipients r WHERE r.merchant_id = m.merchant_id AND r.phone = m.to_phone
       ) a ON true
      WHERE m.merchant_id = ${merchantId} AND m.kind = 'consent' AND m.to_phone IN (${sql.join(phones)})
+       AND m.status <> 'failed'
+       AND m.created_at > coalesce(a.answered, '-infinity'::timestamptz)
      GROUP BY m.to_phone`.execute(db);
   for (const r of rows) counts.set(r.phone, { sent: Number(r.n), last: r.last ? new Date(r.last) : null });
   return counts;
@@ -322,7 +328,7 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
   const token = randomBytes(24).toString("base64url");
   const recipient = await trx
     .updateTable("owner_summary_recipients")
-    .set({ status: "pending", consent_token_hash: hashToken(token), consent_expires_at: new Date(now.getTime() + CONSENT_DAYS * 86_400_000), answered_at: null })
+    .set({ status: "pending", consent_token_hash: hashToken(token), consent_expires_at: new Date(now.getTime() + CONSENT_DAYS * 86_400_000) })
     .where("merchant_id", "=", merchantId)
     .where("id", "=", recipientId)
     .returning(["name", "phone"])
