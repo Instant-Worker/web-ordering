@@ -487,6 +487,34 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect((await order([{ ...plain("Rice", 1), qty: 0 }])).body.error?.code).toBe("invalid_input");
   });
 
+  it("refuses more of one dish than the store's maximum, counted across the order's lines (#272)", async () => {
+    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio): 12 plain + 9 with a note is 21.
+    const id = randomUUID();
+    const over = await call("POST", "orders", {
+      body: { id, channel: "takeaway", items: [plain("Rice", 12), { ...plain("Rice", 9), note: "pisah" }], printKitchen: false },
+    });
+    expect(over.status).toBe(422);
+    expect(over.body.error).toMatchObject({
+      code: "unprocessable",
+      message: "Maksimal 20 Rice per pesanan, sesuai pengaturan toko. Kurangi jumlahnya (sekarang 21).",
+      details: { reason: "qty_limit", dishId: dish["Rice"], qty: 21, maxQty: 20 },
+    });
+    expect(await db.selectFrom("orders").select("id").where("id", "=", id).execute()).toHaveLength(0);
+
+    // The store's own setting wins over the merchant's, as on the guest page.
+    await db
+      .insertInto("store_settings")
+      .values({ store_id: STORE, max_qty_per_item: 3 })
+      .onConflict((oc) => oc.column("store_id").doUpdateSet({ max_qty_per_item: 3 }))
+      .execute();
+    try {
+      const small = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 2), plain("Rice", 2)], printKitchen: false } });
+      expect(small.body.error).toMatchObject({ details: { reason: "qty_limit", qty: 4, maxQty: 3 } });
+    } finally {
+      await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
+    }
+  });
+
   it("refuses a total the cashier did not see, and more stock than is left", async () => {
     const changed = await call("POST", "orders", {
       body: { id: randomUUID(), channel: "takeaway", items: [plain("Chicken Mentai", 1)], expectedGrandTotal: 30_000 },

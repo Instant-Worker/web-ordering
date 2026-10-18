@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
+import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
 import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
@@ -672,21 +673,17 @@ async function prepareGuestOrder(
   const onBill = timing === "open_bill" && entry.table !== null;
 
   const catalog = await loadCatalog(db, merchantId, storeId);
-  // The store's "Jumlah maksimal per dish" (#216), counted per dish over every line of the order: a
-  // line is split by note and choices, and the kitchen reads the setting per dish. Guest orders only;
-  // Counter does not check it. Checked on every quote, save and repricing before a new payment, since
-  // the page's own cap is only a convenience; an order past it is refused, never trimmed.
-  const perDish = new Map<string, number>();
-  for (const item of cart.items) perDish.set(item.dishId, (perDish.get(item.dishId) ?? 0) + item.qty);
-  for (const [dishId, qty] of perDish) {
-    if (qty > runtime.maxQtyPerItem) {
-      const name = catalog.dishes.get(dishId)?.name ?? "menu ini";
-      throw new GuestOrderError("qty_limit", `Maksimal ${runtime.maxQtyPerItem} ${name} per pesanan.`, {
-        dishId,
-        qty,
-        maxQty: runtime.maxQtyPerItem,
-      });
-    }
+  // The store's "Jumlah maksimal per dish" (#216), counted per dish over every line of the order, as
+  // Counter's own orders count it (#272). Checked on every quote, save and repricing before a new
+  // payment, since the page's own cap is only a convenience; an order past it is refused, never trimmed.
+  const over = firstDishOverLimit(cart.items, runtime.maxQtyPerItem);
+  if (over) {
+    const name = catalog.dishes.get(over.dishId)?.name ?? "menu ini";
+    throw new GuestOrderError("qty_limit", `Maksimal ${runtime.maxQtyPerItem} ${name} per pesanan.`, {
+      dishId: over.dishId,
+      qty: over.qty,
+      maxQty: runtime.maxQtyPerItem,
+    });
   }
   let lines: OrderLine[];
   try {
