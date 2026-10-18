@@ -609,6 +609,8 @@ async function lockMember(trx: Transaction<DB>, actor: Actor, r: Reach, membersh
  */
 export async function clearMemberPin(db: Kysely<DB>, actor: Actor, membershipId: string): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    // Your own PIN is changed, never cleared: setting a new one needs no old PIN and ends a lock.
+    if (membershipId === actor.membershipId) throw new StaffError("Ganti PIN Anda sendiri di halaman PIN persetujuan.");
     const r = await reach(trx, actor);
     const member = await lockMember(trx, actor, r, membershipId);
     await trx

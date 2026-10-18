@@ -1,6 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { consumeRate, rateRule } from "@/server/limits";
+import { consumeRate, rateAvailable, rateRule } from "@/server/limits";
 import { percentOf } from "@/server/pricing/order-pricing";
 import { APPROVAL_PERMISSION, checkPin, type ApprovalAction } from "@/server/staff/pin";
 
@@ -165,8 +165,10 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
       })
       .execute();
 
+  // Only tries that fail count towards the device's limit (review of #213): a busy till approving many
+  // changes is not guessing PINs. The check reads, and a failure is recorded once its outcome is known.
   const rule = rateRule("manager_pin_device");
-  if (!(await consumeRate(db, "manager_pin_device", device.id, rule, now))) {
+  if (!(await rateAvailable(db, "manager_pin_device", device.id, rule, now))) {
     await attempt(db, "rate_limited", null);
     throw new CounterError("rate_limited", "Terlalu banyak percobaan PIN di perangkat ini. Coba lagi 15 menit lagi.", { reason: "rate_limited" });
   }
@@ -206,6 +208,8 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
       .executeTakeFirstOrThrow();
     return { outcome: "approved", approver, approvalId: row.id, expiresAt: row.expires_at } as const;
   });
+
+  if (result.outcome !== "approved") await consumeRate(db, "manager_pin_device", device.id, rule, now);
 
   switch (result.outcome) {
     case "approved":
