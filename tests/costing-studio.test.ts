@@ -23,7 +23,7 @@ const {
   setStorePrice,
   updateIngredient,
 } = await import("@/server/costing/ingredients");
-const { dishFoodCosts } = await import("@/server/costing/report");
+const { dishFoodCosts, dishStorePrices } = await import("@/server/costing/report");
 const { isPriceStale, priceJumps } = await import("@/lib/costing/quantity");
 
 /*
@@ -212,6 +212,27 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
 
     expect(await costStore(db, owner.merchantId, null)).toBe(tebet);
     expect(await costStore(db, other.merchantId, null)).toBe(foreignStore);
+  });
+
+  it("prices a dish at the store its recipe is costed at, so a food-cost share mixes one store only (review of #186)", async () => {
+    // The merchant's base price says one thing; Tebet sells it at another on takeaway.
+    const dish = await createDish(db, owner, item("Kopi susu", 30_000), []);
+    await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: dish, channel: "takeaway", price: 36_000 }).execute();
+    // A channel with no row of its own still sells at the base price.
+    await db.insertInto("store_dish_prices").values({ store_id: tebet, dish_id: dish, channel: "dine_in", price: 33_000 }).execute();
+
+    const prices = await dishStorePrices(db, owner.merchantId, tebet, [dish]);
+    // The lowest price the store sells it at, never the merchant's base price when the store sets one.
+    expect(prices.get(dish)).toBe(33_000);
+    expect(prices.get(dish)).not.toBe(30_000);
+
+    // Without a store price the dish sells at the merchant's base price.
+    const plain = await createDish(db, owner, item("Teh", 12_000), []);
+    expect((await dishStorePrices(db, owner.merchantId, tebet, [plain])).get(plain)).toBe(12_000);
+
+    // Another merchant's dish is not priced, and an empty list asks for nothing.
+    expect((await dishStorePrices(db, other.merchantId, foreignStore, [dish])).size).toBe(0);
+    expect((await dishStorePrices(db, owner.merchantId, tebet, [])).size).toBe(0);
   });
   it("locks a unit for stock history alone, and lets an unused ingredient change it", async () => {
     // Only stock history, no recipe: still locked. Neither: the unit may change.

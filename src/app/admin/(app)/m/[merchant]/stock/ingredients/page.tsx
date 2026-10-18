@@ -162,9 +162,9 @@ export default async function IngredientsPage({
                   <ActionForm
                     action={archiveIngredientAction.bind(null, slug, row.id)}
                     confirm={
-                      row.usedIn === 0
-                        ? `Hapus ${row.name}? Bahan ini belum dipakai resep item menu mana pun. Riwayat stoknya tetap tersimpan.`
-                        : `Hapus ${row.name}? Bahan ini dikeluarkan dari resep ${row.usedIn} item menu, jadi food cost item itu ikut berubah. Riwayat stoknya tetap tersimpan.`
+                      row.recipeLines === 0
+                        ? `Hapus ${row.name}? Bahan ini belum dipakai resep mana pun. Riwayat stoknya tetap tersimpan.`
+                        : `Hapus ${row.name}? Bahan ini dikeluarkan dari ${row.recipeLines} baris resep (${row.usedIn} di antaranya item menu yang masih aktif), jadi food cost item itu ikut berubah. Riwayat stoknya tetap tersimpan.`
                     }
                   >
                     <SubmitButton variant="danger">Hapus bahan</SubmitButton>

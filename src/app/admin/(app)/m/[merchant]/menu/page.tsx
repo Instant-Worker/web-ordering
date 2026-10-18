@@ -3,7 +3,7 @@ import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { foodCostShare, formatShare } from "@/lib/costing/quantity";
 import { formatIdr } from "@/lib/ordering/cart";
-import { dishFoodCosts, type DishFoodCost } from "@/server/costing/report";
+import { dishFoodCosts, dishStorePrices, type DishFoodCost } from "@/server/costing/report";
 import { costStore } from "@/server/costing/ingredients";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -24,10 +24,23 @@ export const metadata = { title: "Menu · Servana Studio" };
  * customization dish. Undefined hides it (no permission, or the merchant keeps no recipes yet);
  * null marks a dish without a recipe, which never reads as 0%.
  */
-function FoodCostBadge({ dish, cost }: { dish: DishSummary; cost: DishFoodCost | null | undefined }) {
+function FoodCostBadge({
+  dish,
+  cost,
+  storePrice,
+}: {
+  dish: DishSummary;
+  cost: DishFoodCost | null | undefined;
+  /** The dish's price at the same store the cost is priced at; null when the dish is not sold there. */
+  storePrice: number | null | undefined;
+}) {
   if (cost === undefined) return null;
   if (cost === null) return <span className="admin-badge studio-badge-todo">Belum ada resep</span>;
-  const share = dish.kind === "item" && !dish.openPrice ? foodCostShare(cost.foodCost, dish.basePrice) : null;
+  // Both halves come from one store: the recipe is costed at `costStore`, so the price must be too.
+  const share =
+    dish.kind === "item" && !dish.openPrice && storePrice != null && storePrice > 0
+      ? foodCostShare(cost.foodCost, storePrice)
+      : null;
   return (
     <span className="admin-badge studio-badge-cost">
       Food cost {share === null ? formatIdr(cost.foodCost) : formatShare(share)}
@@ -39,6 +52,7 @@ function DishRow({
   slug,
   dish,
   costs,
+  storePrices,
   uncategorized = false,
   remindEnglish,
 }: {
@@ -46,6 +60,8 @@ function DishRow({
   dish: DishSummary;
   /** The merchant's food costs by dish; null when the viewer may not see them. */
   costs: Map<string, DishFoodCost> | null;
+  /** Each dish's price at the store the costs are priced at; null when costs are hidden. */
+  storePrices: Map<string, number> | null;
   uncategorized?: boolean;
   /** Only for a merchant that writes English names at all. */
   remindEnglish: boolean;
@@ -67,7 +83,11 @@ function DishRow({
               Belum ada nama English
             </span>
           )}
-          <FoodCostBadge dish={dish} cost={costs ? (costs.get(dish.id) ?? null) : undefined} />
+          <FoodCostBadge
+            dish={dish}
+            cost={costs ? (costs.get(dish.id) ?? null) : undefined}
+            storePrice={storePrices ? (storePrices.get(dish.id) ?? null) : undefined}
+          />
         </span>
         <span className="admin-muted">
           {[
@@ -104,10 +124,16 @@ export default async function MenuPage({
   const canWrite = hasPermission(access, "menu.write");
   const db = getDb();
   const canCost = hasPermission(access, "stock.manage") || hasPermission(access, "report.read");
-  const [menu, foodCosts] = await Promise.all([
-    getMenuOverview(db, access.merchantId),
-    canCost ? costStore(db, access.merchantId, access.membershipId).then((storeId) => dishFoodCosts(db, access.merchantId, { storeId })) : null,
-  ]);
+  // One store for both halves of the badge: the recipe is costed at `costStore`, so the price the
+  // share divides by must come from that same store (review of #186).
+  const menu = await getMenuOverview(db, access.merchantId);
+  const costStoreId = canCost ? await costStore(db, access.merchantId, access.membershipId) : null;
+  const [foodCosts, storePrices] = canCost
+    ? await Promise.all([
+        dishFoodCosts(db, access.merchantId, { storeId: costStoreId }),
+        dishStorePrices(db, access.merchantId, costStoreId, [...new Set([...menu.categories.flatMap((c) => c.dishes), ...menu.uncategorized].map((d) => d.id))]),
+      ])
+    : [null, null];
   // Marks dishes without a recipe only once the merchant keeps recipes, so a menu that does not use
   // them is not covered in badges.
   const costs = foodCosts && foodCosts.size > 0 ? foodCosts : null;
@@ -179,7 +205,7 @@ export default async function MenuPage({
           </p>
           <ul className="admin-list">
             {menu.uncategorized.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} uncategorized remindEnglish={remindEnglish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} storePrices={storePrices} uncategorized remindEnglish={remindEnglish} />
             ))}
           </ul>
         </section>
@@ -247,7 +273,7 @@ export default async function MenuPage({
             ) : (
               <ul className="admin-list">
                 {category.dishes.map((dish) => (
-                  <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} remindEnglish={remindEnglish} />
+                  <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} storePrices={storePrices} remindEnglish={remindEnglish} />
                 ))}
               </ul>
             )}
@@ -364,7 +390,7 @@ export default async function MenuPage({
         ) : (
           <ul className="admin-list">
             {menu.modifiers.map((dish) => (
-              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} remindEnglish={remindEnglish} />
+              <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} storePrices={storePrices} remindEnglish={remindEnglish} />
             ))}
           </ul>
         )}

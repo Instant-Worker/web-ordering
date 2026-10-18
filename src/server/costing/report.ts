@@ -18,6 +18,38 @@ import { ordersWhere, type ReportScope } from "@/server/reports/scope";
  * (for example "less ice") adds nothing to its item's cost.
  */
 
+/**
+ * The price a dish sells for at one store, across its enabled channels: the lowest channel price it
+ * has there, else the merchant's `base_price` where a channel leaves it unset. `dishFoodCosts` prices
+ * the recipe at the same store, so a food-cost share must divide by this and not by `base_price`
+ * (review of #186: on this merchant's data every priced row differs from the base price).
+ */
+export async function dishStorePrices(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string | null,
+  dishIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (dishIds.length === 0) return new Map();
+  const rows = await db
+    .selectFrom("dishes as d")
+    .leftJoin("store_dish_prices as p", (join) =>
+      join.onRef("p.dish_id", "=", "d.id").on("p.store_id", "=", storeId ?? "00000000-0000-0000-0000-000000000000"),
+    )
+    .select(["d.id", "d.base_price", "p.price"])
+    .where("d.merchant_id", "=", merchantId)
+    .where("d.id", "in", [...dishIds])
+    .execute();
+  const prices = new Map<string, number>();
+  for (const row of rows) {
+    // A store price that is set wins; otherwise the dish sells at its base price.
+    const price = row.price === null ? Number(row.base_price) : Number(row.price);
+    const current = prices.get(row.id);
+    if (current === undefined || price < current) prices.set(row.id, price);
+  }
+  return prices;
+}
+
 export interface DishFoodCost {
   /** Sum of the recipe lines, each rounded to whole rupiah. */
   foodCost: number;
