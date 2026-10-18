@@ -111,6 +111,7 @@ describe("quickAddDraft", () => {
     minSelect: 1,
     maxSelect: 1,
     dishIds: ["a", "b", "c", "d"],
+    presentOn: ["a", "b", "c", "d"],
     options: [
       { childDishId: "less", name: "Less sugar", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: false, isActive: true, overrides: [] },
       { childDishId: "normal", name: "Normal", nameEn: null, priceDelta: 0, maxQty: 1, isDefault: true, isActive: true, overrides: [] },

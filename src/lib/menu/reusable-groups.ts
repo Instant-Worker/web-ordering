@@ -1,6 +1,7 @@
 /*
  * A customization group belongs to one dish, but many dishes carry the same one ("Level gula" on
- * every tea). Quick add offers each distinct group once and copies the one picked onto the new dish.
+ * every tea). Quick add offers each distinct group once and puts a shared copy of the one picked on
+ * the new dish (ADR-056).
  */
 
 export interface GroupOptionRow {
@@ -33,6 +34,8 @@ export function groupSetsPrice(group: { options: Pick<GroupOptionRow, "priceDelt
 export interface GroupRow {
   id: string;
   dishId: string;
+  /** Rows kept the same by Studio (ADR-056); null for a group on one item only. */
+  sharedGroupId: string | null;
   name: string;
   nameEn: string | null;
   minSelect: number;
@@ -40,9 +43,14 @@ export interface GroupRow {
   options: GroupOptionRow[];
 }
 
-export interface ReusableGroup extends Omit<GroupRow, "dishId"> {
-  /** The menu dishes that carry this group. */
+export interface ReusableGroup extends Omit<GroupRow, "dishId" | "sharedGroupId"> {
+  /**
+   * The menu dishes an edit to this group reaches: its shared group's items (ADR-056), or the one
+   * item of a group that is not shared yet. What the picker counts in "Dipakai di N item".
+   */
   dishIds: string[];
+  /** Every menu dish that already has this group or one exactly like it, so a picker can leave it out there. */
+  presentOn: string[];
 }
 
 /**
@@ -70,20 +78,40 @@ export function groupIdentity(group: Pick<GroupRow, "name" | "nameEn" | "minSele
 }
 
 /**
- * One entry per distinct group, the most used first, then by name. Switched-off options are left out,
- * as on the guest menu, and a group left with nothing to pick (or fewer than it requires) is not
- * offered: copying it would make the new dish sold out from the start.
+ * One entry per shared group, and one per distinct group that is not shared yet, the most used
+ * first, then by name. A group that is not shared stands for itself only: look-alikes on other items
+ * are not linked to it, so they are not counted, and one exactly like a shared group is offered as
+ * that shared group. Switched-off options are left out, as on the guest menu, and a group left with
+ * nothing to pick (or fewer than it requires) is not offered: copying it would make the new dish
+ * sold out from the start.
  */
 export function reusableGroups(rows: GroupRow[]): ReusableGroup[] {
-  const bySignature = new Map<string, ReusableGroup>();
-  for (const all of rows) {
-    const row = { ...all, options: all.options.filter((option) => option.isActive) };
-    if (row.options.length === 0 || row.options.length < row.minSelect) continue;
-    const key = groupIdentity(row);
-    const { dishId, ...group } = row;
-    const found = bySignature.get(key);
-    if (!found) bySignature.set(key, { ...group, dishIds: [dishId] });
-    else if (!found.dishIds.includes(dishId)) found.dishIds.push(dishId);
+  const entries = new Map<string, ReusableGroup>();
+  // An identity that belongs to a shared group: an unshared look-alike is offered as that group.
+  const sharedByIdentity = new Map<string, string>();
+  const offerable = rows
+    .map((all) => ({ ...all, options: all.options.filter((option) => option.isActive) }))
+    .filter((row) => row.options.length > 0 && row.options.length >= row.minSelect);
+  // Shared groups first, so a look-alike that is not shared finds the shared group it looks like.
+  const ordered = [...offerable.filter((row) => row.sharedGroupId !== null), ...offerable.filter((row) => row.sharedGroupId === null)];
+  for (const row of ordered) {
+    const shape = groupIdentity(row);
+    let key: string;
+    if (row.sharedGroupId !== null) {
+      key = `shared:${row.sharedGroupId}`;
+      if (!sharedByIdentity.has(shape)) sharedByIdentity.set(shape, key);
+    } else {
+      key = sharedByIdentity.get(shape) ?? `own:${shape}`;
+    }
+    const found = entries.get(key);
+    if (!found) {
+      const { id, name, nameEn, minSelect, maxSelect, options } = row;
+      entries.set(key, { id, name, nameEn, minSelect, maxSelect, options, dishIds: [row.dishId], presentOn: [row.dishId] });
+      continue;
+    }
+    // Only a member of the same shared group is reached by an edit; a look-alike just has it already.
+    if (row.sharedGroupId !== null && !found.dishIds.includes(row.dishId)) found.dishIds.push(row.dishId);
+    if (!found.presentOn.includes(row.dishId)) found.presentOn.push(row.dishId);
   }
-  return [...bySignature.values()].sort((a, b) => b.dishIds.length - a.dishIds.length || a.name.localeCompare(b.name, "id"));
+  return [...entries.values()].sort((a, b) => b.dishIds.length - a.dishIds.length || a.name.localeCompare(b.name, "id"));
 }

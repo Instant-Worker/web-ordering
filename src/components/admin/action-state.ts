@@ -5,4 +5,6 @@ export interface ActionState {
   field?: string;
   /** Set on success so the form can show "Tersimpan" once per save. */
   saved?: number;
+  /** Replaces "Tersimpan." when a save has something to say, such as the price it just set. */
+  notice?: string;
 }

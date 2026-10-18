@@ -166,7 +166,7 @@ route("GET", "orders", async (env, _params, { device }) => {
   const day = env.url.searchParams.get("date");
   return ok(await listOrders({ db: env.db, device, now: env.now }, { scope, businessDate: day ? parse(date, day) : undefined }));
 });
-route("GET", "orders/:id", async (env, [id], { device }) => ok(await getOrder(env.db, device.storeId, parse(uuid, id))));
+route("GET", "orders/:id", async (env, [id], { device }) => ok(await getOrder(env.db, device.storeId, parse(uuid, id), env.now)));
 route("POST", "orders", command("order.create"));
 route("POST", "orders/:id/void", command("order.void_items", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/discounts", command("order.discount", (body, [id]) => ({ ...body, orderId: id })));
@@ -177,9 +177,9 @@ route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) 
 route("GET", "payment-methods", async (env, _params, { device }) => ok(await listCounterPaymentMethods({ db: env.db, device })));
 route("POST", "payments", command("payment.create"));
 
-route("GET", "tables", async (env, _params, { device }) => ok(await listTables({ db: env.db, device })));
+route("GET", "tables", async (env, _params, { device }) => ok(await listTables({ db: env.db, device, now: env.now })));
 route("POST", "table-sessions", command("table_session.open"));
-route("GET", "table-sessions/:id", async (env, [id], { device }) => ok(await getTableSession(env.db, device.storeId, parse(uuid, id))));
+route("GET", "table-sessions/:id", async (env, [id], { device }) => ok(await getTableSession(env.db, device.storeId, parse(uuid, id), env.now)));
 route("POST", "table-sessions/:id/move", command("table_session.move", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/bill", command("table_session.request_bill", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/close", command("table_session.close", (body, [id]) => ({ ...body, tableSessionId: id })));
