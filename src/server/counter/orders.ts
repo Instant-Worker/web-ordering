@@ -531,7 +531,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   await takeOrderIngredients(db, device.merchantId, input.id);
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
   await enqueueOrderPush(db, input.id);
-  return getOrder(db, device.storeId, input.id);
+  return getOrder(db, device.storeId, input.id, ctx.now);
 }
 
 /**
@@ -741,7 +741,7 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
     if (item.depth !== 0) throw new CounterError("unprocessable", "Void dilakukan per item, bukan per pilihan.", { itemId: id });
   }
   const toVoid = input.itemIds.filter((id) => !byId.get(id)?.voided_at);
-  if (toVoid.length === 0) return getOrder(ctx.db, ctx.device.storeId, order.id);
+  if (toVoid.length === 0) return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
 
   // The item and every customization under it.
@@ -774,7 +774,7 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
     .executeTakeFirst();
   if (!remaining) await setOrderStatus(ctx, order.id, order.status, "cancelled", `Semua item di-void: ${input.reason}`);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function applyDiscount(ctx: CounterContext, input: { orderId: string } & DiscountInput) {
@@ -783,7 +783,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
   const existing = await ctx.db.selectFrom("order_discounts").select(["id", "order_id"]).where("id", "=", input.id).executeTakeFirst();
   if (existing) {
     if (existing.order_id !== order.id) throw new CounterError("conflict", "Id diskon sudah dipakai.");
-    return getOrder(ctx.db, ctx.device.storeId, order.id);
+    return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   }
   await assertChangeable(ctx, order);
   const subtotal = Number(order.subtotal);
@@ -802,7 +802,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
     .execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function removeDiscount(ctx: CounterContext, input: { orderId: string; discountId: string }) {
@@ -823,13 +823,13 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function cancelOrder(ctx: CounterContext, input: { orderId: string; reason: string }) {
   requirePermission(ctx.actor, "order.cancel");
   const order = await lockOrder(ctx, input.orderId);
-  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id);
+  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
   const open = await ctx.db
     .updateTable("order_items")
@@ -847,7 +847,7 @@ export async function cancelOrder(ctx: CounterContext, input: { orderId: string;
     .execute();
   await setOrderStatus(ctx, order.id, order.status, "cancelled", input.reason);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
-  return getOrder(ctx.db, ctx.device.storeId, order.id);
+  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
 export async function setOrderStatus(ctx: CounterContext, orderId: string, from: string, to: string, note: string | null) {

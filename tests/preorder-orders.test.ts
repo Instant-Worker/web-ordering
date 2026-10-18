@@ -13,7 +13,8 @@ const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, q
 const { queueKitchenTicketsForOrder, releaseScheduledKitchenTickets } = await import("@/server/counter/printing");
 const { enqueueOrderPush } = await import("@/server/pos/jobs");
 const { runPosTick } = await import("@/server/pos/runner");
-const { createOrder, getOrder, listOrders } = await import("@/server/counter/orders");
+const { cancelOrder, createOrder, getOrder, listOrders } = await import("@/server/counter/orders");
+const { listTables } = await import("@/server/counter/tables");
 const { printKitchenTickets } = await import("@/server/counter/printing");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { takeawayPickupSlots } = await import("@/server/order/schedule");
@@ -415,5 +416,20 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     // The order sheet and pay sheet name it the same way.
     expect(await getOrder(db, STORE, order.id, nextDay)).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
     expect(await getOrder(db, STORE, order.id, NOW)).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-06" });
+  });
+
+  it("names the earlier day of a table's open order, and reads today from the command's clock (#227)", async () => {
+    const order = (await place(null, { channel: "dine_in" })).order;
+    const device = { id: randomUUID(), storeId: STORE, merchantId: MERCHANT } as Parameters<typeof listOrders>[0]["device"];
+    const nextDay = new Date(NOW.getTime() + 86_400_000);
+    // The table tile lists the loose order with its business day and the store's current one.
+    const tables = await listTables({ db, device, now: nextDay });
+    const loose = tables.flatMap((table) => table.openOrders).find((o) => o.id === order.id);
+    expect(loose).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
+    // A command answers with the order as of its own clock, not the wall clock.
+    await db.updateTable("orders").set({ status: "cancelled" }).where("id", "=", order.id).execute();
+    const actor = { permissions: new Set(["order.cancel"]) } as unknown as CounterContext["actor"];
+    const ctx = { db, device, actor, now: nextDay, at: nextDay, offline: false, orderBaseUrl: null } as CounterContext;
+    expect(await cancelOrder(ctx, { orderId: order.id, reason: "Tamu pergi" })).toMatchObject({ businessDate: "2026-10-06", today: "2026-10-07" });
   });
 });
