@@ -297,6 +297,41 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     expect(events).toEqual([{ wasted: false, after_kitchen: false }, { wasted: false, after_kitchen: false }]);
   });
 
+  it("records when nobody answered 'sudah dibuat?', apart from a real 'not made' (0060, review of #222)", async () => {
+    const answers = async (orderId: string) =>
+      new Map(
+        (await db.selectFrom("order_item_voids").select(["order_item_id", "wasted", "answer_defaulted"]).where("order_id", "=", orderId).execute()).map((e) => [
+          e.order_item_id,
+          { wasted: e.wasted, defaulted: e.answer_defaulted },
+        ]),
+      );
+    // An older app's body after the ticket: defaulted to "not made", and the row says so.
+    const old = await newOrder(true);
+    data(await call("POST", `orders/${old.id}/void`, { body: { itemIds: [old.croissant], reason: "Tamu batal" } }));
+    expect((await answers(old.id)).get(old.croissant)).toEqual({ wasted: false, defaulted: true });
+    // The cashier said "not made" in the body: a real answer.
+    const said = await newOrder(true);
+    data(await call("POST", `orders/${said.id}/void`, { body: { itemIds: [said.croissant], reason: "Tamu batal", wasted: false } }));
+    expect((await answers(said.id)).get(said.croissant)).toEqual({ wasted: false, defaulted: false });
+    // A cancel answering one line only: that line is answered, the other was defaulted.
+    const mixed = await newOrder(true);
+    data(await call("POST", `orders/${mixed.id}/cancel`, { body: { reason: "Tamu pergi", lines: [{ itemId: mixed.nasi, wasted: false }] } }));
+    expect(await answers(mixed.id)).toEqual(
+      new Map([
+        [mixed.nasi, { wasted: false, defaulted: false }],
+        [mixed.croissant, { wasted: false, defaulted: true }],
+      ]),
+    );
+    // The body's answer covers every line.
+    const body = await newOrder(true);
+    data(await call("POST", `orders/${body.id}/cancel`, { body: { reason: "Tamu pergi", wasted: true } }));
+    expect([...(await answers(body.id)).values()]).toEqual([{ wasted: true, defaulted: false }, { wasted: true, defaulted: false }]);
+    // Before the kitchen ticket there is no question to answer.
+    const fresh = await newOrder(false);
+    data(await call("POST", `orders/${fresh.id}/cancel`, { body: { reason: "Tamu batal" } }));
+    expect([...(await answers(fresh.id)).values()]).toEqual([{ wasted: false, defaulted: false }, { wasted: false, defaulted: false }]);
+  });
+
   it("refuses to void more than the line has, a customization, or the same line twice in one go", async () => {
     const order = await newOrder(false);
     expect((await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 4 }], reason: "x" } })).body.error?.message).toContain("tinggal 3");
