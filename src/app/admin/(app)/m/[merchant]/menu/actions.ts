@@ -14,9 +14,9 @@ import {
   MenuError,
   addGroupWithOptions,
   addOption,
+  addDishesToCategory,
   getDishContext,
   createCategory,
-  createDish,
   deleteCategory,
   deleteDish,
   deleteGroup,
@@ -50,7 +50,8 @@ import {
   parseSelectionRange,
   type Parsed,
 } from "@/server/menu/validation";
-import { PhotoError } from "@/server/menu/photo";
+import { PhotoError, processDishPhoto } from "@/server/menu/photo";
+import { copyGroupsToDish, hideDish, quickAddDish } from "@/server/menu/quick-add";
 import { deleteAllDishPhotos, deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
 import { StorageError, getObjectStorage } from "@/server/storage/object-storage";
 import { aiAssistEnabled, trackAiUse, trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
@@ -157,6 +158,15 @@ export async function deleteCategoryAction(slug: string, _prev: ActionState, for
   return run("category_deleted", slug, "menu.write", ({ actor }) => deleteCategory(getDb(), actor, id(formData, "categoryId")));
 }
 
+export async function addDishesToCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("category_dishes_added", slug, "menu.write", ({ actor }) =>
+    addDishesToCategory(getDb(), actor, id(formData, "categoryId"), formData.getAll("dishIds").map((value) => {
+      if (!isUuid(String(value))) throw new InputError("Menu tidak ditemukan. Muat ulang halaman.");
+      return String(value);
+    })),
+  );
+}
+
 export async function moveCategoryAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("category_moved", slug, "menu.write", ({ actor }) =>
     moveCategory(getDb(), actor, id(formData, "categoryId"), direction(formData)),
@@ -165,14 +175,68 @@ export async function moveCategoryAction(slug: string, _prev: ActionState, formD
 
 // ---------------------------------------------------------------- dishes
 
-export async function createDishAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("dish_created", slug, "menu.write", async ({ actor, access }) => {
-    const { input, categoryIds } = readDishInput(formData);
-    if (input.basePrice !== 0 && !hasPermission(access, "menu.price")) {
+/**
+ * Quick add from a phone: photo, name, price, categories and copied customization groups in one save.
+ * It comes back to the saved card: "Tambah item lagi", "Lengkapi di editor" or "Batalkan, sembunyikan lagi".
+ */
+export async function quickAddDishAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("dish_quick_added", slug, "menu.write", async ({ actor, access }) => {
+    const name = take(parseName(field(formData, "name"), "Nama menu"));
+    // An empty price is refused, not read as Rp0 (product decision, 17 Oct 2026).
+    const basePrice = take(parseRupiah(field(formData, "basePrice")));
+    if (basePrice === 0 && hasPermission(access, "menu.price") && formData.get("confirmFree") !== "on") {
+      throw new InputError("Harga Rp0 berarti gratis. Centang \u201cGratis? Ya\u201d atau isi harganya.");
+    }
+    if (basePrice !== 0 && !hasPermission(access, "menu.price")) {
       throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan harga atau minta pemilik mengisinya.");
     }
-    const dishId = await createDish(getDb(), actor, input, categoryIds);
-    return `/admin/m/${slug}/menu/${dishId}`;
+    const newCategory = formData.getAll("categoryIds").includes("new") ? field(formData, "newCategory").trim() : "";
+    // "new" is the "+ Kategori baru" choice; its name comes in newCategory.
+    const categoryIds = formData.getAll("categoryIds").filter((value) => value !== "new").map((value) => {
+      if (!isUuid(String(value))) throw new InputError("Kategori tidak ditemukan.");
+      return String(value);
+    });
+    // A menu in no category never reaches guests, so quick add does not save one.
+    if (categoryIds.length === 0 && !newCategory) throw new InputError("Pilih kategori atau buat kategori baru supaya item ini tampil ke tamu.");
+    // The camera and the gallery are two inputs; the page empties one when the other is used.
+    const file = formData.getAll("photo").find((value): value is File => value instanceof File && value.size > 0);
+    const tidy = formData.get("tidy") === "on";
+    const storage = file ? photoStorage() : null;
+    const photo = file ? await processDishPhoto(new Uint8Array(await file.arrayBuffer()), { tidy }) : null;
+    const dishId = await quickAddDish(getDb(), storage, actor, {
+      name,
+      basePrice,
+      categoryIds,
+      newCategoryName: newCategory ? take(parseName(newCategory, "Kategori baru")) : null,
+      groupIds: formData.getAll("groupIds").map((value) => {
+        if (!isUuid(String(value))) throw new InputError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
+        return String(value);
+      }),
+      canChangePrice: hasPermission(access, "menu.price"),
+      photo,
+      tidy,
+      requestId: isUuid(field(formData, "requestId")) ? field(formData, "requestId") : undefined,
+    });
+    return `/admin/m/${slug}/menu/new?added=${dishId}`;
+  });
+}
+
+export async function copyGroupsAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run("customization_groups_reused", slug, "menu.write", async ({ actor, access }) => {
+    if (!isUuid(dishId)) throw new InputError("Menu tidak ditemukan.");
+    const groupIds = formData.getAll("groupIds").map((value) => {
+      if (!isUuid(String(value))) throw new InputError("Grup pilihan tidak ditemukan. Muat ulang halaman.");
+      return String(value);
+    });
+    await copyGroupsToDish(getDb(), actor, dishId, groupIds, { canChangePrice: hasPermission(access, "menu.price") });
+  });
+}
+
+/** "Batalkan, sembunyikan lagi" on the card after a quick add. */
+export async function hideQuickAddedAction(slug: string, dishId: string) {
+  return run("dish_quick_add_undone", slug, "menu.write", async ({ actor }) => {
+    if (!isUuid(dishId)) throw new InputError("Menu tidak ditemukan.");
+    await hideDish(getDb(), actor, dishId);
   });
 }
 

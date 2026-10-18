@@ -107,13 +107,15 @@ interface SubmitButtonProps {
   name?: string;
   value?: string;
   "aria-label"?: string;
+  /** Off until the form can be sent; the label should then say what is missing. */
+  disabled?: boolean;
 }
 
-export function SubmitButton({ children, variant = "primary", ...rest }: SubmitButtonProps) {
+export function SubmitButton({ children, variant = "primary", disabled = false, ...rest }: SubmitButtonProps) {
   const pending = useContext(PendingContext);
   const variantClass = variant === "primary" ? "" : ` admin-button-${variant}`;
   return (
-    <button type="submit" className={`admin-button${variantClass}`} disabled={pending} {...rest}>
+    <button type="submit" className={`admin-button${variantClass}`} disabled={pending || disabled} {...rest}>
       {pending ? <ServingSpinner /> : null}
       {children}
     </button>

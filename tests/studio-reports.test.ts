@@ -201,7 +201,7 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       ]);
       expect(report.payments).toEqual([
         { method: "qris", name: "QRIS", count: 3, amount: 185000, refunded: 30000 },
-        { method: "cash_at_counter", name: "Bayar di kasir", count: 1, amount: 25000, refunded: 0 },
+        { method: "cash_at_counter", name: "Tunai", count: 1, amount: 25000, refunded: 0 },
       ]);
       // Customization lines count toward their dish; the voided Banana Bread and the cancelled Matcha do not.
       expect(report.dishes).toEqual([
