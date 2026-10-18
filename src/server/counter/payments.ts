@@ -307,8 +307,8 @@ async function paymentResult(ctx: CounterContext, target: { kind: "order" | "ses
       referenceNo: payment.reference_no,
       edcTerminalId: payment.edc_terminal_id,
     },
-    order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id) : null,
-    tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id) : null,
+    order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
+    tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
   };
 }
 
