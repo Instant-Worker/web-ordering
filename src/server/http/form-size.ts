@@ -4,7 +4,9 @@ import { headers } from "next/headers";
 /**
  * Forms without files (sign-in, sign-up, password reset, invites, consent links) are a few kilobytes.
  * The server action body limit is app-wide and set for photo uploads (next.config.ts,
- * docs/principles/data-security.md), so these actions refuse anything larger themselves.
+ * docs/principles/data-security.md), so these actions refuse a larger declared body themselves.
+ * This stops an accidental oversize form; a request without Content-Length is not stopped by it
+ * (D10).
  */
 export const SMALL_FORM_MAX_BYTES = 1024 * 1024;
 

@@ -43,7 +43,10 @@ let nextId = 1;
 const latest = new Map<string, number>();
 let nextSend = 1;
 
-/** How many forms have a send whose answer still decides their notice (for tests). */
+/**
+ * How many forms have a send whose answer still decides their notice. Only for tests
+ * (tests/autosave-leave.test.ts): no component reads it.
+ */
 export function pendingSends(): number {
   return latest.size;
 }

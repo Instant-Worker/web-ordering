@@ -83,6 +83,24 @@ describe("leaving the item editor after its save was refused", () => {
     expect(sent).toEqual(["dua puluh", "dua puluh"]);
   });
 
+  // Hermes review 5563212300: typed back to the saved price, then left before the debounce, the
+  // refusal no longer describes what the form holds.
+  it("drops a refusal once the form is typed back to what is saved, even when left before the next save", async () => {
+    const sent: string[] = [];
+    await render(async (_state, data) => {
+      sent.push(String(data.get("basePrice")));
+      return { error: "Harga harus angka." };
+    });
+    await type("dua puluh");
+    await wait(80);
+    expect(sent).toEqual(["dua puluh"]);
+    await type("25000");
+    // Left inside the debounce: the save that would notice it is back to saved never runs.
+    await leave();
+    expect(sent).toEqual(["dua puluh"]);
+    expect(leaveFailures()).toEqual([]);
+  });
+
   it("says a field the browser refuses could not be sent, with nothing to send again", async () => {
     const sent: string[] = [];
     await render(async (_state, data) => {

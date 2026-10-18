@@ -33,17 +33,40 @@ describe("forms without files, reachable without a Studio session", () => {
     walk(root);
     const actions = files.filter((file) => readFileSync(file, "utf8").startsWith('"use server"'));
     expect(actions.length).toBeGreaterThanOrEqual(5);
-    const unguarded: string[] = [];
+    // Every export of these modules is a server action anyone can call, whatever its shape or its
+    // parameters' names: each one checks the size first, or is listed here with the reason.
+    const allowed: Record<string, string> = {
+      // No form to read: signing out takes no arguments, and these take only the bound token.
+      "src/app/admin/actions.ts logout": "no form",
+      "src/app/admin/invite/[token]/actions.ts acceptSignedIn": "no form",
+      "src/app/admin/platform-invite/[token]/actions.ts acceptSignedIn": "no form",
+    };
+    const problems: string[] = [];
     let checked = 0;
     for (const file of actions) {
       const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(/export async function (\w+)\([^)]*formData: FormData[^)]*\)[^{]*\{\n(.*)\n/g)) {
+      const where = path.relative(process.cwd(), file);
+      const exports = [...source.matchAll(/^export\s+(.*)$/gm)];
+      exports.forEach((match, index) => {
+        const head = match[1];
+        if (/^(interface|type)\s/.test(head)) return;
+        const name = /^(?:async\s+)?function\s+(\w+)|^(?:const|let|var)\s+(\w+)/.exec(head);
+        if (!name) {
+          problems.push(`${where}: an export this test cannot read: "export ${head}"`);
+          return;
+        }
+        const symbol = `${where} ${name[1] ?? name[2]}`;
         checked++;
-        if (!match[2].includes("smallFormTooLarge()")) unguarded.push(`${path.relative(process.cwd(), file)} ${match[1]}`);
-      }
+        if (symbol in allowed) return;
+        // The declaration up to the next export: its body's first line must be the size check.
+        const chunk = source.slice(match.index, exports[index + 1]?.index ?? source.length);
+        const opening = chunk.indexOf("{\n");
+        const firstLine = opening === -1 ? "" : (chunk.slice(opening + 2).split("\n").find((line) => line.trim() !== "") ?? "");
+        if (!firstLine.includes("smallFormTooLarge()")) problems.push(`${symbol} does not check the size first`);
+      });
     }
-    // login, signup, reset, the two invites and the summary consent link.
-    expect(checked).toBeGreaterThanOrEqual(6);
-    expect(unguarded).toEqual([]);
+    // login, signup, reset, the two invites (two exports each) and the summary consent link.
+    expect(checked).toBeGreaterThanOrEqual(9);
+    expect(problems).toEqual([]);
   });
 });
