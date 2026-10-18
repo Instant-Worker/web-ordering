@@ -19,6 +19,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
+import { businessDateAt } from "./time";
 import { notFullyRefunded } from "@/server/payments/settlement";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock, returnVoidedStock } from "./stock";
@@ -892,11 +893,21 @@ export interface OrderItemView {
   options: OrderItemView[];
 }
 
-export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string) {
+/**
+ * One order with its items and payments. `today` is the store's current business date at `now`, so
+ * Counter can name an order from an earlier day ("A001 kemarin"; numbers restart each day, #227).
+ */
+export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string, now: Date = new Date()) {
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    // The store's clock, for `today`; read with the order so the sheet needs no second query.
+    .innerJoin("stores as st", "st.id", "o.store_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "o.store_id")
+    .leftJoin("merchant_settings as ms", "ms.merchant_id", "o.merchant_id")
     .select([
+      "st.timezone as store_timezone",
+      sql<string | null>`coalesce(ss.business_day_cutoff, ms.business_day_cutoff)::text`.as("store_cutoff"),
       "o.id",
       "o.order_no",
       "o.queue_number",
@@ -987,6 +998,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string)
     table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
     tableSessionId: order.table_session_id,
     businessDate: order.business_date,
+    today: businessDateAt(now, order.store_timezone, order.store_cutoff ?? "00:00"),
     customerName: order.customer_name,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
@@ -1046,7 +1058,10 @@ export async function listOrders(
   filter: { scope: "open" | "today" | "scheduled"; businessDate?: string },
 ) {
   const runtime = await loadStoreRuntime(ctx.db, ctx.device.storeId);
-  const date = filter.businessDate ?? businessDate(runtime, ctx.now);
+  // A requested `date` only filters the list (Laporan for another day); each row's `today` stays the
+  // store's current business date, so the day label means the same thing on every screen.
+  const today = businessDate(runtime, ctx.now);
+  const date = filter.businessDate ?? today;
   let query = ctx.db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
@@ -1076,7 +1091,7 @@ export async function listOrders(
       .orderBy("o.scheduled_at")
       .limit(500)
       .execute();
-    return rows.map((row) => orderRow(row, date));
+    return rows.map((row) => orderRow(row, today));
   }
   if (filter.scope === "open") {
     // Open orders from earlier days stay visible until someone settles them.
@@ -1087,7 +1102,7 @@ export async function listOrders(
     query = query.where("o.business_date", "=", sql<Date>`${date}::date`);
   }
   const rows = await query.orderBy("o.placed_at", "desc").limit(500).execute();
-  return rows.map((row) => orderRow(row, date));
+  return rows.map((row) => orderRow(row, today));
 }
 
 /**
