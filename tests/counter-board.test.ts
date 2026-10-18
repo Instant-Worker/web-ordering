@@ -31,6 +31,10 @@ describe("Counter order board", () => {
     expect(boardAction(order({ status: "pending_payment", paymentStatus: "pending" }), true)).toEqual({ kind: "none", label: "Menunggu bayar online" });
   });
 
+  it("never offers payment on a test order, which is only deleted (ADR-058)", () => {
+    expect(boardAction(order({ paymentStatus: "pay_at_counter", isTest: true }), true)).toEqual({ kind: "kitchen", status: "preparing", label: "Mulai buat" });
+  });
+
   it("counts whole minutes waited", () => {
     const placed = "2026-10-17T10:00:00Z";
     expect(waitedMinutes(placed, Date.parse("2026-10-17T10:00:59Z"))).toBe(0);

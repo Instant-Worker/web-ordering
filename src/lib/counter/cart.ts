@@ -29,13 +29,32 @@ export interface MenuIndex {
   dishes: Map<string, SnapshotDish>;
   /** Group and option for each option id. */
   options: Map<string, { group: SnapshotGroup; option: SnapshotGroup["options"][number] }>;
+  /** How many of one dish an order may hold, across its lines; null when the snapshot does not say. */
+  maxQtyPerItem: number | null;
 }
 
 export function indexMenu(snapshot: Pick<Snapshot, "menu">): MenuIndex {
   const dishes = new Map(snapshot.menu.dishes.map((d) => [d.id, d]));
   const options = new Map<string, { group: SnapshotGroup; option: SnapshotGroup["options"][number] }>();
   for (const dish of snapshot.menu.dishes) for (const group of dish.groups) for (const option of group.options) options.set(option.id, { group, option });
-  return { dishes, options };
+  return { dishes, options, maxQtyPerItem: snapshot.menu.maxQtyPerItem ?? null };
+}
+
+/*
+ * The store's maximum per dish, as the server counts it (src/lib/ordering/dish-limit.ts): every line of
+ * the dish together. The till stops adding at the maximum instead of letting the order be refused.
+ */
+
+/** How many more of a dish the order can take; `exceptKey` leaves out the line being edited. Infinity when there is no maximum. */
+export function dishRoom(index: Pick<MenuIndex, "maxQtyPerItem">, lines: readonly CartLine[], dishId: string, exceptKey?: string | null): number {
+  if (index.maxQtyPerItem === null) return Number.POSITIVE_INFINITY;
+  const held = lines.filter((l) => l.dishId === dishId && l.key !== exceptKey).reduce((sum, l) => sum + l.qty, 0);
+  return Math.max(0, index.maxQtyPerItem - held);
+}
+
+/** What the till says when a dish is at the maximum; the same words as the server's refusal. */
+export function qtyLimitMessage(maxQty: number, dishName: string): string {
+  return `Maksimal ${maxQty} ${dishName} per pesanan, sesuai pengaturan toko.`;
 }
 
 export function dishPriceFor(dish: SnapshotDish, channel: Channel): number | null {

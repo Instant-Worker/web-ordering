@@ -218,8 +218,9 @@ export async function saveBrand(
       const merchantName = async () => (await trx.selectFrom("merchants").select("name").where("id", "=", actor.merchantId).executeTakeFirstOrThrow()).name;
       const shownName = input.brandName ?? (await merchantName());
       const shownBefore = current.brand_name ?? (await merchantName());
-      // Only a changed name is checked, as migration 0061 does: a duplicate saved before the check existed
-      // must not lock its brand's other fields (#146). Renaming it away is checked.
+      // Only a changed shown name is checked: a duplicate saved before the check existed must not lock its
+      // brand's other fields (#146). Renaming it away is checked. The trigger in migration 0064 applies the
+      // same rule in the database; change the two together.
       if (shownName.trim().toLowerCase() !== shownBefore.trim().toLowerCase()) await refuseTakenName(trx, actor.merchantId, shownName, { brandId });
       const values = {
         brand_name: input.brandName,

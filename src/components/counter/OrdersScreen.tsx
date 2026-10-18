@@ -36,6 +36,8 @@ export interface OrderRow {
   placedAt: string | null;
   /** Pickup time of a scheduled takeaway order (ADR-043). */
   scheduledAt: string | null;
+  /** A test order from Studio's "Coba" (ADR-058). */
+  isTest?: boolean;
   /** The order's business day and the store's current one, as YYYY-MM-DD. */
   businessDate?: string;
   today?: string;
@@ -163,6 +165,7 @@ function OrderList() {
                 ) : null}
                 <span className="c-row-main">
                   <strong>
+                    {row.isTest ? <span className="c-test-tag">UJI</span> : null}
                     {row.orderNo}
                     {row.scheduledAt ? null : <EarlierDay row={row} />}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
@@ -289,7 +292,7 @@ export function OrderSheet({
     );
   }
 
-  const title = order ? `${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
+  const title = order ? `${order.isTest ? "Uji · " : ""}${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
   const paid = order ? keptByMethod(order).length > 0 : false;
   // Cancelling gives money back only when the payments keep more than the rest of the bill owes.
   const cancelBack = order ? moneyBack(order, order.grandTotal) : 0;
@@ -298,7 +301,8 @@ export function OrderSheet({
   const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) || (order.status === "completed" && !paid) : true;
   const live = order?.items.filter((i) => !i.voided) ?? [];
   // A void or discount would change what a guest is paying online right now; the server refuses it too.
-  const changeable = Boolean(order && !closed && order.status !== "pending_payment");
+  // A test order is only deleted (ADR-058).
+  const changeable = Boolean(order && !order.isTest && !closed && order.status !== "pending_payment");
   const sentLines = live.filter((i) => i.sentToKitchen);
   const allAnswered = sentLines.every((i) => made[i.id] !== undefined);
 
@@ -310,7 +314,26 @@ export function OrderSheet({
       onClose={onClose}
       side
       footer={
-        order && !closed ? (
+        order?.isTest ? (
+          // A test order is not paid or cancelled: it is deleted, or goes by itself after 24 hours (ADR-058).
+          can("order.cancel") ? (
+            <button
+              type="button"
+              className="c-btn c-btn-danger c-btn-xl"
+              disabled={busy}
+              onClick={async () => {
+                // Not through run(): the order is gone, so it is not loaded again.
+                const done = await guard(() => attempt(() => client.send("DELETE", `orders/${order.id}`)));
+                if (done === undefined) return;
+                notify("success", "Pesanan uji dihapus.");
+                onChanged();
+                onClose();
+              }}
+            >
+              Hapus pesanan uji
+            </button>
+          ) : undefined
+        ) : order && !closed ? (
           mode === "cancel" ? (
             <>
               <button type="button" className="c-btn c-btn-ghost" onClick={() => setMode("view")}>

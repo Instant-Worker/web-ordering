@@ -6,7 +6,7 @@ import { APPROVAL_PERMISSION, checkPin, type ApprovalAction } from "@/server/sta
 
 import type { CounterActor, CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
-import { CounterError } from "./errors";
+import { CounterError, TEST_ORDER_UNCHANGEABLE } from "./errors";
 
 export { APPROVAL_PERMISSION, type ApprovalAction };
 
@@ -145,12 +145,14 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
   const action = input.request.action;
   const order = await db
     .selectFrom("orders")
-    .select(["id", "subtotal", "discount_total"])
+    .select(["id", "subtotal", "discount_total", "is_test"])
     .where("id", "=", input.orderId)
     .where("store_id", "=", device.storeId)
     .where("merchant_id", "=", device.merchantId)
     .executeTakeFirst();
   if (!order) throw new CounterError("not_found", "Pesanan tidak ditemukan.");
+  // A test order is never changed, only deleted (ADR-058), so it needs no approval and leaves no PIN attempt.
+  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
   await pruneAttempts(db, device.id, now);
 
   const payload: Record<string, unknown> = { match: approvalMatch(input.request) };

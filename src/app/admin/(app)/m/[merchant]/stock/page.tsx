@@ -277,14 +277,8 @@ function SoldOutSection({
   canAvailability: boolean;
 }) {
   // Empty for two reasons, said apart for both the Kasir view and the stock.manage view (review of #280).
-  if (items.length === 0) {
-    return (
-      <section aria-labelledby="stock-soldout-title" className="admin-panel">
-        <h2 id="stock-soldout-title">Tandai habis di {store.name}</h2>
-        <p className="studio-empty">{soldOutEmptyText(store.name, store.channels.length)}</p>
-      </section>
-    );
-  }
+  // Only the sentence: a "Tandai habis" heading would promise switches that are not there (review of #286).
+  if (items.length === 0) return <p className="studio-empty">{soldOutEmptyText(store.name, store.channels.length)}</p>;
   const soldOutFirst = [...items].sort((a, b) => Number(b.soldOut) - Number(a.soldOut) || a.name.localeCompare(b.name, "id"));
   return (
     <section aria-labelledby="stock-soldout-title" className="admin-panel">

@@ -17,6 +17,8 @@ export type StudioNavIcon =
   | "qr"
   | "forms"
   | "reports"
+  | "profit"
+  | "costs"
   | "payments"
   | "charges"
   | "crm"
@@ -103,6 +105,8 @@ export function studioNavGroups(
       icon: "money",
       entries: [
         { href: `${base}/sales`, label: "Laporan", icon: "reports", when: reports },
+        { href: `${base}/profit`, label: "Laba rugi", icon: "profit", when: reports },
+        { href: `${base}/costs`, label: "Biaya operasional", icon: "costs", when: reports && can("expense.manage") },
         { href: `${base}/anomalies`, label: "Shift kasir", icon: "anomalies", when: reports },
         { href: `${base}/payments`, label: "Pembayaran", icon: "payments", when: can("payment.config") },
         { href: `${base}/charges`, label: "Pajak & biaya", icon: "charges", when: can("charge.config") },
