@@ -169,8 +169,20 @@ export default async function OrderDetailPage({
                 <dd>{formatIdr(order.roundingAmount)}</dd>
               </>
             )}
-            <dt className="reports-grand">Total</dt>
-            <dd className="reports-grand">{formatIdr(order.grandTotal)}</dd>
+            {order.status === "cancelled" ? (
+              <>
+                {/* A cancelled order keeps what it was sold for; what it now comes to is Rp0 (QA round 1). */}
+                <dt>Total semula</dt>
+                <dd>{formatIdr(order.grandTotal)}</dd>
+                <dt className="reports-grand">Total setelah batal</dt>
+                <dd className="reports-grand">{formatIdr(0)}</dd>
+              </>
+            ) : (
+              <>
+                <dt className="reports-grand">Total</dt>
+                <dd className="reports-grand">{formatIdr(order.grandTotal)}</dd>
+              </>
+            )}
             {order.refunds.map((refund) => (
               <Fragment key={refund.id}>
                 <dt>

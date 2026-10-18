@@ -86,6 +86,10 @@ export interface ReceiptDocument extends StoreHeader {
   payments: DocumentPayment[];
   paidTotal: number;
   outstanding: number;
+  /** A cancelled order: its totals are what it was sold for, it now comes to Rp0. Absent otherwise and on older jobs. */
+  cancelled?: boolean;
+  /** Money given back on a cancelled order; `pending` still waits in Studio. */
+  refunds?: { method: string; amount: number; pending: boolean }[];
   /**
    * The merchant's receipt template with its images (template.ts, ADR-026). Absent on receipts printed
    * before templates existed; those print with the default template.

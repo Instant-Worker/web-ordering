@@ -184,6 +184,15 @@ function storeHeader(sheet: Sheet, doc: StoreHeader) {
   if (doc.phone) sheet.text(doc.phone, { align: "center" });
 }
 
+/** A cancelled order's money back: "dikembalikan" once it left, "menunggu dikembalikan" while Studio still holds it. */
+function cancelRefunds(sheet: Sheet, doc: ReceiptDocument) {
+  for (const r of doc.refunds ?? []) {
+    // The method on its own line: "Menunggu dikembalikan" and a card's name do not fit one 58 mm row.
+    sheet.row(r.pending ? "Menunggu dikembalikan" : "Dikembalikan", formatRupiah(r.pending ? r.amount : -r.amount));
+    sheet.text(`  ${r.method}`);
+  }
+}
+
 function reprintMark(sheet: Sheet, reprint: boolean) {
   if (reprint) sheet.text("*** CETAK ULANG ***", { align: "center", bold: true });
 }
@@ -276,7 +285,10 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
   const dividerBefore = blocks.slice(0, Math.max(itemsAt, 0)).map((b) => b.type).lastIndexOf("divider");
   const answersAt = dividerBefore >= 0 ? dividerBefore : itemsAt;
   blocks.forEach((block, index) => {
-    if (index === Math.max(markAt, 0)) reprintMark(sheet, doc.reprint);
+    if (index === Math.max(markAt, 0)) {
+      reprintMark(sheet, doc.reprint);
+      if (doc.cancelled) sheet.text("*** DIBATALKAN ***", { align: "center", bold: true });
+    }
     if (index === answersAt) for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`);
     switch (block.type) {
       case "image": {
@@ -301,11 +313,19 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
         break;
       case "items":
         receiptItems(sheet, doc.items, { size: block.size, showOptions: block.showOptions, showNotes: block.showNotes });
+        if (doc.cancelled && doc.items.length === 0) sheet.text("Semua item dibatalkan");
         break;
       case "totals":
         sheet.row("Subtotal", formatRupiah(doc.subtotal));
         adjustments(sheet, doc.discounts, doc.charges);
         if (doc.roundingAmount) sheet.row("Pembulatan", formatRupiah(doc.roundingAmount));
+        if (doc.cancelled) {
+          // What it was sold for, then what it comes to now (QA round 1, review of #312).
+          sheet.row("Total semula", formatRupiah(doc.grandTotal));
+          sheet.row("TOTAL SETELAH BATAL", formatRupiah(0), { bold: true, size: block.totalSize });
+          if (!hasPayments) cancelRefunds(sheet, doc);
+          break;
+        }
         sheet.row("TOTAL", formatRupiah(doc.grandTotal), { bold: true, size: block.totalSize });
         if (!hasPayments && doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
         break;
@@ -314,6 +334,7 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
           sheet.rule();
           payments(sheet, doc.payments);
         }
+        if (doc.cancelled) cancelRefunds(sheet, doc);
         if (doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
         break;
       case "qr": {

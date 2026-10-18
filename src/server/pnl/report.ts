@@ -14,17 +14,12 @@ import { listCosts } from "./costs";
  * Profit and loss per store (ADR-052), for the period's business dates.
  *
  * - Sold orders: the sales report's orders (`ordersWhere` + `COUNTED`, so test orders are out with
- *   ADR-058) plus cancelled orders that were paid and refunded, which stay as "batal dan refund".
+ *   ADR-058) plus cancelled orders that were paid and refunded, which stay as "batal dan refund". A
+ *   cancelled order keeps the totals it had before the cancel (ADR-057), so it is priced like any other.
  * - Penjualan kotor: subtotal less the PB1 and service charges included in prices. Charges added on
  *   top (`charge_total`) and rounding are never sales.
- * - A cancelled order is read from its money, not its totals: a cancel reprices the order to Rp0
- *   (QA round 1, as a void of every item always did), so `orders.subtotal`/`grand_total` no longer
- *   record what was sold. Its sales are the succeeded refunds on it, which are what the guest paid and
- *   got back, charges included, and the same amount is its "batal dan refund", so it nets to Rp0
- *   (review of #312). A pending refund is not money back yet and adds nothing until it succeeds.
  * - Batal dan refund: succeeded refunds of those orders in sales terms: refund × the order's sales
- *   after discount / its grand total, rounded half up per refund, at most the order's sales; for a
- *   cancelled order, the refunds themselves.
+ *   after discount / its grand total, rounded half up per refund, at most the order's sales.
  * - Food cost: what orders took from ingredient stock (`foodCostSummary`, ADR-051), with the share of
  *   item sales it covers; an item without a recipe is uncosted, never 0.
  * - Operating costs prorated per day (`costInPeriod`). Head-office costs only in the all-stores column,
@@ -89,35 +84,24 @@ async function salesByStore(db: Kysely<DB>, scope: ReportScope, filter: ReportFi
         FROM refunds r JOIN payments p ON p.id = r.payment_id
        WHERE r.status = 'succeeded'),
     sold AS (
-      SELECT o.id, o.store_id, o.table_session_id, o.subtotal, o.discount_total, o.grand_total, o.status = 'cancelled' AS cancelled
+      SELECT o.id, o.store_id, o.table_session_id, o.subtotal, o.discount_total, o.grand_total
         FROM orders o
        WHERE ${where}
          AND (${COUNTED} OR (o.status = 'cancelled' AND EXISTS (SELECT 1 FROM good_refunds g WHERE g.order_id = o.id)))),
-    -- What a cancelled order's guest paid and got back: its sales and its refund, from the money.
-    cancelled_money AS (
-      SELECT g.order_id, sum(g.amount) AS amount
-        FROM good_refunds g
-       WHERE g.order_id IN (SELECT id FROM sold WHERE cancelled)
-       GROUP BY g.order_id),
     included AS (
       SELECT oc.order_id, sum(oc.amount) AS amount
         FROM order_charges oc
        WHERE oc.order_id IN (SELECT id FROM sold) AND oc.is_inclusive AND oc.type IN ('tax', 'service')
        GROUP BY oc.order_id),
     priced AS (
-      SELECT s.id, s.store_id, s.table_session_id, s.grand_total, s.cancelled,
-             CASE WHEN s.cancelled THEN 0 ELSE s.discount_total END AS discount_total,
-             CASE WHEN s.cancelled THEN coalesce(c.amount, 0) ELSE s.subtotal - coalesce(i.amount, 0) END AS gross,
-             CASE WHEN s.cancelled THEN coalesce(c.amount, 0) ELSE s.subtotal - coalesce(i.amount, 0) - s.discount_total END AS sales
-        FROM sold s LEFT JOIN included i ON i.order_id = s.id LEFT JOIN cancelled_money c ON c.order_id = s.id),
-    -- A refund of one order, in that order's sales terms; a cancelled order's refund is its sales.
+      SELECT s.*, s.subtotal - coalesce(i.amount, 0) AS gross, s.subtotal - coalesce(i.amount, 0) - s.discount_total AS sales
+        FROM sold s LEFT JOIN included i ON i.order_id = s.id),
+    -- A refund of one order, in that order's sales terms.
     order_refunds AS (
-      SELECT p.store_id, p.sales AS amount FROM priced p WHERE p.cancelled
-      UNION ALL
       SELECT p.store_id,
              least(greatest(p.sales, 0), sum(round(g.amount::numeric * greatest(p.sales, 0) / p.grand_total))) AS amount
         FROM priced p JOIN good_refunds g ON g.order_id = p.id
-       WHERE NOT p.cancelled AND p.grand_total > 0
+       WHERE p.grand_total > 0
        GROUP BY p.id, p.store_id, p.sales),
     -- A table session's refund, in terms of the session's whole bill at the store, in the period of the
     -- session's first order there, as the sales report and the day close date a session (sales.ts). A

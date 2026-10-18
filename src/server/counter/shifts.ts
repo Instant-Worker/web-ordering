@@ -188,7 +188,8 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<string>`sum(p.amount)`.as("amount"),
         // Given back since on these payments (QA round 1: gross and net side by side, labelled). Only a
         // `succeeded` refund is money that left; a `pending` one (EDC, QRIS) still waits in Studio "Refund
-        // menunggu" (ADR-057) and is counted apart, never taken off the net (review of #312).
+        // menunggu" (ADR-057) and is counted apart, never taken off the net (review of #312). Both read
+        // `refunds_payment` (0069).
         sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0)`.as("refunded"),
         sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'pending')), 0)`.as("refund_pending"),
       ])

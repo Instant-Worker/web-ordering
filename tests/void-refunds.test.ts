@@ -276,23 +276,47 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(after.expectedCash - before.expectedCash).toBe(kept.order.grandTotal);
   });
 
-  it("keeps a paid order cancelled at the Counter in the P&L as sale and refund, from its money (review of #312)", async () => {
+  it("keeps a paid order cancelled at the Counter, discount and all, in the P&L as its sale and its refund (review of #312)", async () => {
+    const date = String((await shift()).businessDate).slice(0, 10);
+    const pnl = async () =>
+      (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null })).stores.find((s) => s.storeId === STORE)!;
+    const p0 = await pnl();
     const order = await newOrder(false);
-    await pay(order.id, order.order.grandTotal);
-    const day = { storeId: STORE, from: order.order.businessDate, to: order.order.businessDate, channel: null };
-    const pnl = async () => (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, day)).stores.find((s) => s.storeId === STORE)!;
-    const before = await pnl();
+    expect(order.order.businessDate).toBe(date);
+    // Budi holds order.discount: Rp10.000 off, under the store's 20% limit, so no PIN.
+    const discounted = data(await call("POST", `orders/${order.id}/discounts`, { body: { id: randomUUID(), amount: 10_000, reason: "Pelanggan tetap" } }));
+    await pay(order.id, discounted.grandTotal);
+    const p1 = await pnl();
     const approval = data(await approve({ action: "cancel", orderId: order.id }));
     const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", approvalId: approval.approvalId } }));
-    // The cancel wrote Rp0 totals, yet the order still counts: what the guest paid and got back.
-    expect(cancelled).toMatchObject({ status: "cancelled", grandTotal: 0, refundTotal: order.order.grandTotal });
-    // The sale it made stays in "Penjualan kotor"; the cancel adds its refund to "Batal dan refund".
-    // (On the totals alone, the repriced order would drop out of both.)
-    const after = await pnl();
-    expect(after.gross - before.gross).toBe(0);
-    expect(after.refunds - before.refunds).toBe(order.order.grandTotal);
-    expect(after.discounts - before.discounts).toBe(0);
-    expect(after.net - before.net).toBe(-order.order.grandTotal);
+    // The cancel keeps the totals it was sold for: they are the record of the sale; it owes nothing.
+    expect(cancelled).toMatchObject({ status: "cancelled", grandTotal: discounted.grandTotal, discountTotal: 10_000, outstanding: 0, refundTotal: discounted.grandTotal });
+    const p2 = await pnl();
+    // The sale and its discount stay as they were; the cancel adds the order's sales as its refund.
+    expect(p2.gross).toBe(p1.gross);
+    expect(p2.discounts).toBe(p1.discounts);
+    expect(p1.discounts - p0.discounts).toBe(10_000);
+    expect(p2.refunds - p1.refunds).toBe(p1.net - p0.net);
+    expect(p2.net).toBe(p0.net);
+  });
+
+  it("keeps the totals when the last item of a paid order is voided, so it prices in the P&L as a cancel does (review of #312)", async () => {
+    const date = String((await shift()).businessDate).slice(0, 10);
+    const pnl = async () =>
+      (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null })).stores.find((s) => s.storeId === STORE)!;
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const p1 = await pnl();
+    const lines = [
+      { itemId: order.nasi, qty: 3 },
+      { itemId: order.croissant, qty: 2 },
+    ];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    expect(done.order).toMatchObject({ status: "cancelled", grandTotal: order.order.grandTotal, subtotal: order.order.subtotal, outstanding: 0, refundTotal: order.order.grandTotal });
+    const p2 = await pnl();
+    expect(p2.gross).toBe(p1.gross);
+    expect(p2.refunds - p1.refunds).toBe(order.order.subtotal);
   });
 
   it("shows a pending card refund on the shift apart from money given back, and keeps it in bersih (review of #312)", async () => {
@@ -324,8 +348,8 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     const approval = data(await approve({ action: "cancel", orderId: order.id }));
     const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId } }));
     expect(cancelled).toMatchObject({ status: "cancelled", paymentStatus: "refunded", refundTotal: order.order.grandTotal });
-    // Its totals drop to Rp0 as when every item is voided, and the lines stay, voided (QA round 1).
-    expect(cancelled).toMatchObject({ subtotal: 0, chargeTotal: 0, grandTotal: 0, outstanding: 0 });
+    // It keeps the totals it was sold for and owes nothing; the lines stay, voided (review of #312).
+    expect(cancelled).toMatchObject({ grandTotal: order.order.grandTotal, subtotal: order.order.subtotal, outstanding: 0 });
     expect(cancelled.items.every((item: { voided: boolean }) => item.voided)).toBe(true);
     expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ amount: String(order.order.grandTotal), status: "pending", shift_id: null })]);
     expect((await shift()).expectedCash).toBe(before.expectedCash);

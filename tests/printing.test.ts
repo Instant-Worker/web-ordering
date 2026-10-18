@@ -349,6 +349,29 @@ describe("layout", () => {
     expect(renderText(blocks, 80)).toContain("M E J A   T 1");
   });
 
+  it("marks a reprinted cancelled receipt and adds up its money: total semula, Rp0 after the cancel, what went back (review of #312)", () => {
+    const doc: ReceiptDocument = {
+      ...receipt,
+      reprint: true,
+      items: [],
+      cancelled: true,
+      refunds: [
+        { method: "Tunai", amount: 29_800, pending: false },
+        { method: "Kartu debit (EDC)", amount: 100_000, pending: true },
+      ],
+    };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toContain("*** DIBATALKAN ***");
+    expect(text).toContain("Semua item dibatalkan");
+    expect(text).toMatch(/Total semula\s+129\.800/);
+    expect(text).toMatch(/TOTAL SETELAH BATAL\s+0/);
+    expect(text).toMatch(/Dikembalikan\s+-29\.800\n\s*Tunai/);
+    expect(text).toMatch(/Menunggu dikembalikan\s+100\.000\n\s*Kartu debit \(EDC\)/);
+    expect(text).not.toMatch(/^TOTAL\s+129\.800/m);
+    // A live order prints as before.
+    expect(renderText(layoutDocument(receipt, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).not.toContain("DIBATALKAN");
+  });
+
   it("shows the cash count on a closed shift report", () => {
     const doc: ShiftReportDocument = {
       kind: "shift_report",

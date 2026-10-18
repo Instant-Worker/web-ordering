@@ -500,10 +500,24 @@ export function OrderSheet({
                 <dd>{rupiah(order.roundingAmount)}</dd>
               </div>
             ) : null}
-            <div className="c-grand">
-              <dt>Total</dt>
-              <dd>{rupiah(order.grandTotal)}</dd>
-            </div>
+            {order.status === "cancelled" ? (
+              <>
+                {/* A cancelled order keeps what it was sold for; what it now comes to is Rp0 (QA round 1). */}
+                <div>
+                  <dt>Total semula</dt>
+                  <dd>{rupiah(order.grandTotal)}</dd>
+                </div>
+                <div className="c-grand">
+                  <dt>Total setelah batal</dt>
+                  <dd>{rupiah(0)}</dd>
+                </div>
+              </>
+            ) : (
+              <div className="c-grand">
+                <dt>Total</dt>
+                <dd>{rupiah(order.grandTotal)}</dd>
+              </div>
+            )}
             {order.paidTotal ? (
               <div>
                 <dt>Dibayar</dt>
