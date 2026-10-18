@@ -19,6 +19,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, notFound } from "./errors";
+import { businessDateAt } from "./time";
 import { notFullyRefunded } from "@/server/payments/settlement";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock, returnVoidedStock } from "./stock";
@@ -900,7 +901,13 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
+    // The store's clock, for `today`; read with the order so the sheet needs no second query.
+    .innerJoin("stores as st", "st.id", "o.store_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "o.store_id")
+    .leftJoin("merchant_settings as ms", "ms.merchant_id", "o.merchant_id")
     .select([
+      "st.timezone as store_timezone",
+      sql<string | null>`coalesce(ss.business_day_cutoff, ms.business_day_cutoff)::text`.as("store_cutoff"),
       "o.id",
       "o.order_no",
       "o.queue_number",
@@ -991,7 +998,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
     tableSessionId: order.table_session_id,
     businessDate: order.business_date,
-    today: businessDate(await loadStoreRuntime(db, storeId), now),
+    today: businessDateAt(now, order.store_timezone, order.store_cutoff ?? "00:00"),
     customerName: order.customer_name,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
