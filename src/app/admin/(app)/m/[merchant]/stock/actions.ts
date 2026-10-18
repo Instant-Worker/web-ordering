@@ -14,6 +14,7 @@ import {
   type StockAction,
   type StockOutReason,
 } from "@/server/menu/stock";
+import { stockPageAccess } from "@/server/menu/stock-access";
 import { setDishSoldOut } from "@/server/menu/store-prices";
 import { isUuid } from "@/server/menu/validation";
 import { parsePieces } from "@/lib/menu/pieces";
@@ -39,11 +40,13 @@ async function run(
   action: StudioAction,
   slug: string,
   change: (context: MerchantContext & { actor: Actor }) => Promise<void>,
+  allowed: (access: MerchantContext["access"]) => boolean = (access) => hasPermission(access, "stock.manage"),
+  denied = "Akun Anda tidak punya izin mengatur stok.",
 ): Promise<ActionState> {
   const context = await requireMerchant(slug);
-  if (!hasPermission(context.access, "stock.manage")) {
+  if (!allowed(context.access)) {
     trackStaffActionDenied(action, context);
-    return { error: "Akun Anda tidak punya izin mengatur stok." };
+    return { error: denied };
   }
   const actor = { merchantId: context.access.merchantId, membershipId: context.access.membershipId };
   try {
@@ -110,11 +113,20 @@ export async function saveStockSettingsAction(slug: string, _prev: ActionState, 
   });
 }
 
-/** Stok's sold-out switch: one item at one store, on all its channels at once (#188). */
+/**
+ * Stok's sold-out switch: one item at one store, on all its channels at once (#188). It is an
+ * availability change, so `menu.availability` is enough, without `stock.manage` (review of #205).
+ */
 export async function setSoldOutAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("store_prices_saved", slug, async ({ actor, access }) => {
-    await setDishSoldOut(getDb(), actor, id(formData, "storeId"), id(formData, "dishId"), formData.get("soldOut") === "on", {
-      canChangeAvailability: hasPermission(access, "menu.availability"),
-    });
-  });
+  return run(
+    "store_prices_saved",
+    slug,
+    async ({ actor, access }) => {
+      await setDishSoldOut(getDb(), actor, id(formData, "storeId"), id(formData, "dishId"), formData.get("soldOut") === "on", {
+        canChangeAvailability: hasPermission(access, "menu.availability"),
+      });
+    },
+    (access) => Boolean(stockPageAccess(access)?.soldOut),
+    "Akun Anda tidak punya izin mengubah ketersediaan menu.",
+  );
 }
