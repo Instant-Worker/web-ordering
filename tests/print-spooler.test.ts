@@ -276,6 +276,41 @@ describe("print spooler", () => {
     expect(printer.paper).toHaveLength(1);
   });
 
+  it("lets a job that is under way finish before stop() resolves, and writes nothing to the journal after it (#231)", async () => {
+    const printer = new FakePrinter();
+    // The printer's status answer is held, so the job sync started is mid-flight when stop() is called.
+    let answer!: () => void;
+    printer.status = () => new Promise<NativePrinterStatus>((resolve) => (answer = () => resolve({ ready: true, problems: [] })));
+    const journal = new MemoryJournal();
+    const writes: string[] = [];
+    const save = journal.save.bind(journal);
+    const remove = journal.remove.bind(journal);
+    journal.save = async (entry) => (writes.push(entry.stage), save(entry));
+    journal.remove = async (jobId) => (writes.push("remove"), remove(jobId));
+    const { spooler } = device("POS-01", printer, journal);
+    const id = server.add({ document: ticket("A001") });
+    await spooler.sync();
+    await settle();
+    expect(writes).toEqual([]);
+
+    const stopping = spooler.stop();
+    answer();
+    await stopping;
+    const atStop = [...writes];
+    await settle();
+    // Before the fix stop() returned at once and the claim, print and report were written after it.
+    expect(writes).toEqual(atStop);
+    expect(atStop).toEqual(["claiming", "sending", "reporting", "remove"]);
+    expect(journal.entries.size).toBe(0);
+    expect(server.jobs.get(id)).toMatchObject({ status: "printed", attempts: 1 });
+
+    // Stopped means stopped: a later sync starts nothing.
+    server.add({ document: ticket("A002") });
+    await spooler.sync();
+    await settle();
+    expect(printer.paper).toEqual(["BAR"]);
+  });
+
   it("prints once when a live event, a poll and a pull to refresh all sync at the same moment", async () => {
     const printer = new FakePrinter();
     const { spooler } = device("POS-01", printer);
@@ -409,6 +444,39 @@ describe("print spooler", () => {
     expect(server.jobs.get(id)).toMatchObject({ status: "uncertain", errorCode: "unknown" });
     expect(spooler.currentAlerts()[0].kind).toBe("decision");
     expect(journal.entries.size).toBe(0);
+  });
+
+  it("lets a recovery that is under way finish before stop() resolves (#237)", async () => {
+    const printer = new FakePrinter();
+    const journal = new MemoryJournal();
+    const id = server.add({ document: ticket("A001") });
+    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
+    await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
+    // The journal's answer is held, so recovery is mid-way when stop() is called.
+    let answer!: () => void;
+    const load = journal.load.bind(journal);
+    journal.load = () => new Promise<JournalEntry[]>((resolve) => (answer = () => void load().then(resolve)));
+    const writes: string[] = [];
+    const save = journal.save.bind(journal);
+    const remove = journal.remove.bind(journal);
+    journal.save = async (entry) => (writes.push(entry.stage), save(entry));
+    journal.remove = async (jobId) => (writes.push("remove"), remove(jobId));
+
+    const { spooler } = device("POS-01", printer, journal);
+    const syncing = spooler.sync();
+    await settle();
+    const stopping = spooler.stop();
+    answer();
+    await stopping;
+    const atStop = [...writes];
+    await syncing;
+    await settle();
+    // Before the fix stop() resolved at once and recovery's report and remove landed after it.
+    expect(writes).toEqual(atStop);
+    expect(atStop).toEqual(["reporting", "remove"]);
+    expect(journal.entries.size).toBe(0);
+    expect(server.jobs.get(id)).toMatchObject({ status: "uncertain" });
+    expect(printer.paper).toEqual([]);
   });
 
   it("after a crash between claim and print, hands the attempt back and prints once", async () => {
