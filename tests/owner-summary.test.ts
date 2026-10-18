@@ -164,7 +164,17 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const [jamal] = await listRecipients(db, a.merchant);
     const consent = (await listOutbox(db, a.merchant)).find((m) => m.kind === "consent");
     expect(consent?.body).toMatch(/^Halo Jamal, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp\. Setuju atau tolak di sini: http/);
-    const token = consent!.body.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
+    // Studio's outbox shows the link masked: the token answers for the recipient, so it lives only in
+    // the variables, and only the message that goes out carries it.
+    expect(consent!.body).toMatch(/\/admin\/ringkasan-harian\/setuju\/•••$/);
+    const row = await db.selectFrom("owner_summary_messages").select(["id", "body", "variables"]).where("id", "=", consent!.id).executeTakeFirstOrThrow();
+    const link = (row.variables as Record<string, string>).tautan;
+    const token = link.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
+    expect(row.body).not.toContain(token);
+    const sender = new FakeMessageSender();
+    expect(await dispatchOwnerSummaryMessages(db, sender, new Date(), ENV, { ids: [row.id] })).toMatchObject({ sent: 1 });
+    expect(sender.sent[0].body).toBe(`Halo Jamal, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp. Setuju atau tolak di sini: ${link}`);
+    expect(sender.sent[0].variables).toMatchObject({ tautan: link });
     expect(await findConsent(db, token)).toEqual({ merchantName: "Nostro Cafe", recipientName: "Jamal", status: "pending" });
     expect(await answerConsent(db, `${token}x`, true)).toBe(false);
     expect(await answerConsent(db, token, true, new Date(Date.now() + 8 * 86_400_000))).toBe(false); // expired

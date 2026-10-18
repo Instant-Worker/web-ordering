@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
-import { consentBody, CONSENT_TEMPLATE_VARIABLES } from "@/lib/owner-summary/content";
+import { consentBody, CONSENT_TEMPLATE_VARIABLES, maskConsentLink } from "@/lib/owner-summary/content";
 import type { DB } from "@/server/db/types";
 import { studioBaseUrl } from "./facts";
 
@@ -162,7 +162,8 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
       kind: "consent",
       idempotency_key: `consent:${recipientId}:${Number(sent.n) + 1}`,
       to_phone: recipient.phone,
-      body: consentBody(recipient.name, merchant.name, link),
+      // Studio shows the body in the outbox; the token stays in `variables`, which it does not show.
+      body: consentBody(recipient.name, merchant.name, maskConsentLink(link)),
       variables: JSON.stringify(Object.fromEntries(CONSENT_TEMPLATE_VARIABLES.map((key, i) => [key, values[i]]))),
       created_at: now,
       send_after: now,

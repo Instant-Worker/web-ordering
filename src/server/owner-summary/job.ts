@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import {
   buildSummary,
+  consentBody,
   CONSENT_TEMPLATE_VARIABLES,
   summaryVariables,
   SUMMARY_TEMPLATE_VARIABLES,
@@ -229,7 +230,8 @@ export async function dispatchOwnerSummaryMessages(
         channel: "whatsapp",
         to: message.to_phone,
         subject: null,
-        body: message.body,
+        // A consent body is stored with its link masked; the one sent carries the real link.
+        body: message.kind === "consent" ? consentBody(variables.nama ?? "", variables.usaha ?? "", variables.tautan ?? "") : message.body,
         providerTemplateName: template,
         variables,
         providerVariables: [...order],
