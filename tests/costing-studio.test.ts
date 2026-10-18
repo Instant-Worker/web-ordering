@@ -108,6 +108,12 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     const id = await createIngredient(db, owner, beans);
     await expect(createIngredient(db, owner, { ...beans, name: "  biji KOPI " })).rejects.toThrow(/sudah ada/);
     await expect(createIngredient(db, owner, { ...beans, name: " " })).rejects.toThrow(MenuError);
+    // A merchant price of 0 is refused, as a branch's own price is (review of #185): while it is 0,
+    // priceJumps cannot flag the jump and every dish using the ingredient costs Rp0 at every branch
+    // that has no price of its own.
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: 0 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: -1 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    await expect(createIngredient(db, owner, { ...beans, name: "Gula", packCost: 1.5 })).rejects.toThrow("Harga beli harus lebih dari 0.");
     // Another merchant may use the same name.
     await createIngredient(db, other, beans);
     const list = await listIngredients(db, owner, tebet);
@@ -172,6 +178,11 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
   it("keeps an ingredient's unit once it is used, and archiving takes it out of every recipe", async () => {
     const [{ id: coffee }] = await listIngredients(db, owner, tebet);
     await expect(updateIngredient(db, owner, coffee, { ...beans, unit: "ml" })).rejects.toThrow(/Satuan tidak bisa diganti/);
+    // "Ubah bahan (semua cabang)" cannot set the merchant price to 0 either (review of #185).
+    await expect(updateIngredient(db, owner, coffee, { ...beans, packCost: 0 })).rejects.toThrow("Harga beli harus lebih dari 0.");
+    // The refused save left the merchant price alone (the store's own price is what the row shows).
+    const merchantPrice = await db.selectFrom("ingredients").select("pack_cost").where("id", "=", coffee).executeTakeFirstOrThrow();
+    expect(Number(merchantPrice.pack_cost)).toBe(250_000);
     const before = (await listIngredientChoices(db, owner.merchantId, null)).find((i) => i.id === coffee)!.price.pricedAt;
     await updateIngredient(db, owner, coffee, { ...beans, lowStockMilli: 100_000 });
     // Changing only the warning keeps the price's date; changing the price moves it.
@@ -200,6 +211,8 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
     expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)).toMatchObject({ usedIn: 2, priceStale: false });
     await db.updateTable("dishes").set({ deleted_at: new Date() }).where("id", "=", gone).execute();
     expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)!.usedIn).toBe(1);
+    // Archiving deletes the archived dish's line too, so the destructive confirm counts every line.
+    expect((await listIngredients(db, owner, tebet)).find((i) => i.id === coffee.id)!.recipeLines).toBe(2);
 
     const recipes = await getRecipes(db, owner.merchantId, [shot, latte], tebet);
     expect(recipes.get(shot)).toEqual([expect.objectContaining({ name: "Biji kopi", qtyMilli: 9_000, cost: 2_250 })]);
