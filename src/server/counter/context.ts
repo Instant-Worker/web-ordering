@@ -28,6 +28,8 @@ export interface StoreRuntime {
   queueReset: string;
   maxModifierDepth: number;
   allowItemNotes: boolean;
+  /** "Jumlah maksimal per dish" in Studio: the most of one dish a guest order line may ask for. */
+  maxQtyPerItem: number;
 }
 
 export async function loadStoreRuntime(db: Kysely<DB>, storeId: string): Promise<StoreRuntime> {
@@ -44,6 +46,7 @@ export async function loadStoreRuntime(db: Kysely<DB>, storeId: string): Promise
       sql<string>`coalesce(ss.queue_reset, ms.queue_reset)`.as("queueReset"),
       sql<boolean>`coalesce(ss.allow_item_notes, ms.allow_item_notes)`.as("allowItemNotes"),
       "ms.max_modifier_depth",
+      sql<number>`coalesce(ss.max_qty_per_item, ms.max_qty_per_item)`.as("maxQtyPerItem"),
     ])
     .where("s.id", "=", storeId)
     .executeTakeFirst();
@@ -57,6 +60,7 @@ export async function loadStoreRuntime(db: Kysely<DB>, storeId: string): Promise
     queueReset: row.queueReset,
     maxModifierDepth: row.max_modifier_depth,
     allowItemNotes: row.allowItemNotes,
+    maxQtyPerItem: row.maxQtyPerItem,
   };
 }
 

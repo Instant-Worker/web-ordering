@@ -156,7 +156,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     // Reached only when every store sold today and last week, each within the band.
     if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
   }
-  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length ? page(`sales?${range}`) : null, linkPriority: 2 };
+  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length || fresh.length ? page(`sales?${range}`) : null, linkPriority: 2 };
 
   // 3. Cancellations and voids.
   const cancelParts: string[] = [];
@@ -287,6 +287,14 @@ export const CONSENT_TEMPLATE_VARIABLES = ["nama", "usaha", "tautan"] as const;
 
 export function consentBody(name: string, merchantName: string, link: string): string {
   return fillTemplate(CONSENT_TEMPLATE_TEXT, [oneLine(name), oneLine(merchantName), link]);
+}
+
+/**
+ * The confirmation link as Studio may show it: the token is the only thing that lets someone answer
+ * for the recipient, so the stored body masks it and the real link lives only in the variables.
+ */
+export function maskConsentLink(link: string): string {
+  return link.replace(/\/setuju\/[^/\s]+$/, "/setuju/•••");
 }
 
 /** Text from staff (store, dish, ingredient names) on one line, as a template parameter must be. */

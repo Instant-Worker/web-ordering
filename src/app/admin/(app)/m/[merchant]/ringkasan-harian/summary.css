@@ -1,0 +1,142 @@
+/* Studio · Ringkasan harian (ADR-054). Builds on crm.css; no new tokens. */
+
+.summary-banner {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--crm-radius);
+  background: var(--crm-warn-soft);
+  color: var(--crm-warn);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.summary-chat {
+  padding: 14px;
+  border-radius: var(--crm-radius);
+  background: var(--crm-soft);
+}
+
+.summary-bubble {
+  margin: 0;
+  max-width: 34rem;
+  padding: 10px 12px;
+  border-radius: 4px 12px 12px 12px;
+  background: var(--crm-surface);
+  color: var(--crm-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  box-shadow: 0 1px 1px rgb(29 28 26 / 12%);
+}
+
+.summary-rules {
+  margin-top: 10px;
+}
+
+.summary-facts,
+.summary-recipients,
+.summary-outbox {
+  display: grid;
+  gap: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.summary-facts li,
+.summary-recipients li,
+.summary-outbox li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 10px 0;
+  border-top: 1px solid var(--crm-line);
+}
+
+.summary-recipients li > div:first-child,
+.summary-outbox li > div:first-child {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: 2px;
+}
+
+.summary-recipients small,
+.summary-outbox small,
+.summary-facts span {
+  color: var(--crm-muted);
+}
+
+.summary-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.summary-row-actions form {
+  display: contents;
+}
+
+.summary-row-actions .admin-saved:empty,
+.summary-row-actions .admin-error:empty {
+  display: none;
+}
+
+.summary-outbox details {
+  flex-basis: 100%;
+}
+
+.summary-outbox summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--crm-accent);
+  font-weight: 600;
+}
+
+.summary-form {
+  display: grid;
+  gap: 12px;
+}
+
+.summary-form label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.summary-form input:not([type="checkbox"]),
+.summary-form select {
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid #b9c0c9;
+  border-radius: 8px;
+  background: var(--crm-surface);
+  font: inherit;
+}
+
+.summary-switch {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.summary-switch input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--crm-accent);
+}
+
+.summary-consent {
+  display: grid;
+  gap: 10px;
+}
+
+.summary-consent .admin-button {
+  min-height: 48px;
+}

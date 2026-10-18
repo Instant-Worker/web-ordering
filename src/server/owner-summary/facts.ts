@@ -6,7 +6,7 @@ import { listFlaggedShifts } from "@/server/anomaly/shifts";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
-import { salesReport } from "@/server/reports/sales";
+import { REACHED_TILL, salesReport } from "@/server/reports/sales";
 import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 
 /*
@@ -150,7 +150,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
  */
 async function voidedItems(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<{ items: number; value: number }> {
   const { rows } = await sql<{ items: number; value: string }>`
-    WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${ordersWhere(scope, filter)} AND o.status NOT IN ('pending_payment', 'expired')),
+    WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${ordersWhere(scope, filter)} AND ${REACHED_TILL}),
     roots AS (SELECT oi.id FROM order_items oi WHERE oi.order_id IN (SELECT id FROM counted) AND oi.depth = 0 AND oi.voided_at IS NOT NULL),
     tree AS (
       SELECT r.id AS root_id, r.id FROM roots r

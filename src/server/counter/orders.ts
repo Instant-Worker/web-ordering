@@ -15,6 +15,7 @@ import {
   type TotalRounding,
 } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
+import { authorize } from "./approvals";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
@@ -726,12 +727,12 @@ async function assertChangeable(ctx: CounterContext, order: { id: string; status
 }
 
 /** Voids top-level items and their customizations, with a reason. Stock comes back and the kitchen is told. */
-export async function voidItems(ctx: CounterContext, input: { orderId: string; itemIds: string[]; reason: string }) {
-  requirePermission(ctx.actor, "order.void");
+export async function voidItems(ctx: CounterContext, input: { orderId: string; itemIds: string[]; reason: string; approvalId?: string }) {
+  if (!ctx.actor.permissions.has("order.void")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "parent_order_item_id", "depth", "voided_at"])
+    .select(["id", "parent_order_item_id", "depth", "voided_at", "kitchen_printed_at"])
     .where("order_id", "=", order.id)
     .execute();
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -743,6 +744,11 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
   const toVoid = input.itemIds.filter((id) => !byId.get(id)?.voided_at);
   if (toVoid.length === 0) return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
+  // Taking off an item the kitchen never got is still editing the order (owner decision, ADR-057);
+  // once a ticket went out it needs `order.void` or a manager's approval.
+  if (toVoid.some((id) => byId.get(id)?.kitchen_printed_at)) {
+    await authorize(ctx, order.id, { action: "void", itemIds: input.itemIds }, input.approvalId);
+  }
 
   // The item and every customization under it.
   const rows = new Set(toVoid);
@@ -777,8 +783,8 @@ export async function voidItems(ctx: CounterContext, input: { orderId: string; i
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
-export async function applyDiscount(ctx: CounterContext, input: { orderId: string } & DiscountInput) {
-  requirePermission(ctx.actor, "order.discount");
+export async function applyDiscount(ctx: CounterContext, input: { orderId: string; approvalId?: string } & DiscountInput) {
+  if (!ctx.actor.permissions.has("order.discount")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
   const existing = await ctx.db.selectFrom("order_discounts").select(["id", "order_id"]).where("id", "=", input.id).executeTakeFirst();
   if (existing) {
@@ -789,6 +795,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
   const subtotal = Number(order.subtotal);
   const amount = discountAmount(input, subtotal);
   if (amount + Number(order.discount_total) > subtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
+  const approval = await authorize(ctx, order.id, { action: "discount", amount: input.amount, percent: input.percent }, input.approvalId);
   await ctx.db
     .insertInto("order_discounts")
     .values({
@@ -798,6 +805,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
       amount,
       applied_by: ctx.actor.membershipId,
       reason: input.reason,
+      approval_id: approval.approvalId,
     })
     .execute();
   await repriceOrder(ctx.db, order.id);
@@ -806,17 +814,22 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
 }
 
 export async function removeDiscount(ctx: CounterContext, input: { orderId: string; discountId: string }) {
-  requirePermission(ctx.actor, "order.discount");
+  if (!ctx.actor.permissions.has("order.discount")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
   await assertChangeable(ctx, order);
   // A member's voucher is held or spent in CRM for this order (ADR-035); removing only the discount
   // here would leave the voucher used without its discount.
   const discount = await ctx.db
-    .selectFrom("order_discounts")
-    .select(["id", "crm_voucher_redemption_id"])
-    .where("id", "=", input.discountId)
-    .where("order_id", "=", order.id)
+    .selectFrom("order_discounts as d")
+    .leftJoin("manager_approvals as a", (join) => join.onRef("a.id", "=", "d.approval_id").on("a.merchant_id", "=", ctx.device.merchantId))
+    .select(["d.id", "d.crm_voucher_redemption_id", "a.requested_by as approvalRequestedBy"])
+    .where("d.id", "=", input.discountId)
+    .where("d.order_id", "=", order.id)
     .executeTakeFirst();
+  // A discount a manager approved can be taken off again by the cashier who asked for it, without a
+  // second PIN: removing it only raises what the guest pays (ADR-057). Anyone else, and any other
+  // discount, needs the permission, so one cashier cannot undo another's approved discount.
+  if (!discount?.approvalRequestedBy || discount.approvalRequestedBy !== ctx.actor.membershipId) requirePermission(ctx.actor, "order.discount");
   if (discount?.crm_voucher_redemption_id) {
     throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
   }
@@ -826,11 +839,20 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
-export async function cancelOrder(ctx: CounterContext, input: { orderId: string; reason: string }) {
-  requirePermission(ctx.actor, "order.cancel");
+export async function cancelOrder(ctx: CounterContext, input: { orderId: string; reason: string; approvalId?: string }) {
+  if (!ctx.actor.permissions.has("order.cancel")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
   if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
   await assertChangeable(ctx, order);
+  // As with a void: an order the kitchen never got can be dropped like a cart.
+  const sent = await ctx.db
+    .selectFrom("order_items")
+    .select("id")
+    .where("order_id", "=", order.id)
+    .where("voided_at", "is", null)
+    .where("kitchen_printed_at", "is not", null)
+    .executeTakeFirst();
+  if (sent) await authorize(ctx, order.id, { action: "cancel" }, input.approvalId);
   const open = await ctx.db
     .updateTable("order_items")
     .set({ voided_at: ctx.at, voided_by: ctx.actor.membershipId, void_reason: input.reason })
