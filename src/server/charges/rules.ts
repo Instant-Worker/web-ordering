@@ -147,12 +147,13 @@ const RULE_COLUMNS = [
   "is_active",
 ] as const;
 
-/** Merchant rules in calculation order, and every store override. */
+/** Merchant rules in calculation order, and every store override. Archived rows (ADR-061) are left out. */
 export async function listChargeRules(db: Db, merchantId: string): Promise<ChargeRule[]> {
   const rows = await db
     .selectFrom("charge_rules")
     .select(RULE_COLUMNS)
     .where("merchant_id", "=", merchantId)
+    .where("archived_at", "is", null)
     .orderBy("sequence")
     .orderBy("code")
     .execute();
@@ -186,7 +187,13 @@ async function requireWholeMerchant(db: Db, actor: Actor) {
 
 async function findRule(trx: Db, merchantId: string, id: string): Promise<ChargeRule> {
   if (!isUuid(id)) throw new ChargeConfigError("Biaya tidak ditemukan.");
-  const row = await trx.selectFrom("charge_rules").select(RULE_COLUMNS).where("merchant_id", "=", merchantId).where("id", "=", id).executeTakeFirst();
+  const row = await trx
+    .selectFrom("charge_rules")
+    .select(RULE_COLUMNS)
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", id)
+    .where("archived_at", "is", null)
+    .executeTakeFirst();
   if (!row) throw new ChargeConfigError("Biaya tidak ditemukan.");
   return toRule(row);
 }
@@ -246,16 +253,75 @@ export async function updateChargeRule(db: Kysely<DB>, actor: Actor, id: string,
   });
 }
 
-/** Removes a merchant rule and every store's version of it. */
-export async function deleteChargeRule(db: Kysely<DB>, actor: Actor, id: string): Promise<void> {
+/**
+ * Ids of the rows (of one merchant) that a past order's charge line points at. `order_charges.charge_rule_id`
+ * has no ON DELETE action, so these rows can never be deleted (#138).
+ */
+async function rulesUsedByOrders(trx: Db, merchantId: string, ids: readonly string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await trx
+    .selectFrom("charge_rules as cr")
+    .select("cr.id")
+    .where("cr.merchant_id", "=", merchantId)
+    .where("cr.id", "in", [...ids])
+    .where((eb) => eb.exists(eb.selectFrom("order_charges as oc").select("oc.id").whereRef("oc.charge_rule_id", "=", "cr.id")))
+    .execute();
+  return new Set(rows.map((r) => r.id));
+}
+
+/** A delete that lost a race with checkout (an order now points at the row) gets a message, not a 500. */
+function friendlyDelete(error: unknown): never {
+  const pg = error as { code?: string; constraint?: string };
+  if (pg.code === "23503" && pg.constraint === "order_charges_charge_rule_id_fkey") {
+    throw new ChargeConfigError("Biaya ini baru saja dipakai pesanan. Muat ulang halaman lalu coba lagi.");
+  }
+  throw error;
+}
+
+/**
+ * Archives rows past orders were charged under (ADR-061): kept only as the anchor of their order lines,
+ * switched off, and with the code moved aside to `<code>~<id>`, so pricing, Studio and store copy never
+ * see them again, a store follows the all-stores rule, and the code is free for a new rule.
+ */
+async function archiveRules(trx: Transaction<DB>, merchantId: string, ids: readonly string[], now: Date) {
+  if (!ids.length) return;
+  await trx
+    .updateTable("charge_rules")
+    .set({ archived_at: now, is_active: false, code: sql<string>`code || '~' || id::text` })
+    .where("merchant_id", "=", merchantId)
+    .where("id", "in", [...ids])
+    .where("archived_at", "is", null)
+    .execute();
+}
+
+/**
+ * Removes a merchant rule and every store's version of it. A row a past order was charged under is
+ * archived instead, because the order's charge line points at it (#138); `kept` says so.
+ */
+export async function deleteChargeRule(db: Kysely<DB>, actor: Actor, id: string): Promise<{ kept: boolean }> {
   await requireWholeMerchant(db, actor);
-  await db.transaction().execute(async (trx) => {
-    await lockMerchantRules(trx, actor.merchantId);
-    const before = await findRule(trx, actor.merchantId, id);
-    if (before.storeId) throw new ChargeConfigError("Biaya tidak ditemukan.");
-    await trx.deleteFrom("charge_rules").where("merchant_id", "=", actor.merchantId).where("code", "=", before.code).execute();
-    await audit(trx, actor, "charge_rules", id, before, undefined);
-  });
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await lockMerchantRules(trx, actor.merchantId);
+      const before = await findRule(trx, actor.merchantId, id);
+      if (before.storeId) throw new ChargeConfigError("Biaya tidak ditemukan.");
+      const versions = (await listChargeRules(trx, actor.merchantId)).filter((r) => r.code === before.code);
+      const used = await rulesUsedByOrders(
+        trx,
+        actor.merchantId,
+        versions.map((r) => r.id),
+      );
+      const unused = versions.filter((r) => !used.has(r.id)).map((r) => r.id);
+      await archiveRules(trx, actor.merchantId, [...used], new Date());
+      if (unused.length) await trx.deleteFrom("charge_rules").where("merchant_id", "=", actor.merchantId).where("id", "in", unused).execute();
+      const kept = used.size > 0;
+      await audit(trx, actor, "charge_rules", id, before, kept ? { archivedForOrders: true, archivedIds: [...used] } : undefined);
+      return { kept };
+    });
+  } catch (error) {
+    if (error instanceof ChargeConfigError) throw error;
+    friendlyDelete(error);
+  }
 }
 
 /** Moves a merchant rule one place earlier or later in the calculation order; store versions move with it. */
@@ -285,7 +351,9 @@ export async function moveChargeRule(db: Kysely<DB>, actor: Actor, id: string, d
 
 /**
  * Gives one store its own version of a merchant rule (a different rate, off at this store, other
- * channels), or with null removes it so the store follows the merchant again.
+ * channels), or with null removes it so the store follows the merchant again. A store version a past
+ * order was charged under cannot be deleted (#138): it is archived (ADR-061), so the store follows the
+ * merchant rule from then on, later changes included, and `kept` says so.
  */
 export async function saveStoreChargeOverride(
   db: Kysely<DB>,
@@ -293,8 +361,23 @@ export async function saveStoreChargeOverride(
   storeId: string,
   code: string,
   raw: Omit<ChargeInput, "code" | "type" | "base"> | null,
-): Promise<void> {
-  await db.transaction().execute(async (trx) => {
+): Promise<{ kept: boolean }> {
+  try {
+    return await storeChargeOverride(db, actor, storeId, code, raw);
+  } catch (error) {
+    if (error instanceof ChargeConfigError) throw error;
+    friendlyDelete(error);
+  }
+}
+
+async function storeChargeOverride(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  code: string,
+  raw: Omit<ChargeInput, "code" | "type" | "base"> | null,
+): Promise<{ kept: boolean }> {
+  return db.transaction().execute(async (trx) => {
     try {
       await lockStore(trx, actor, storeId);
     } catch (error) {
@@ -305,8 +388,11 @@ export async function saveStoreChargeOverride(
     const merchantRule = rules.find((r) => r.storeId === null && r.code === code);
     if (!merchantRule) throw new ChargeConfigError("Biaya tidak ditemukan.");
     const before = rules.find((r) => r.storeId === storeId && r.code === code) ?? null;
+    let kept = false;
     if (raw === null) {
-      await trx.deleteFrom("charge_rules").where("merchant_id", "=", actor.merchantId).where("store_id", "=", storeId).where("code", "=", code).execute();
+      kept = Boolean(before && (await rulesUsedByOrders(trx, actor.merchantId, [before.id])).size);
+      if (kept) await archiveRules(trx, actor.merchantId, [before!.id], new Date());
+      else if (before) await trx.deleteFrom("charge_rules").where("merchant_id", "=", actor.merchantId).where("id", "=", before.id).execute();
     } else {
       // Type and base stay the merchant's, so a store changes the amount, not what the charge is.
       const input = checkChargeInput({ ...raw, code, type: merchantRule.type, base: merchantRule.base });
@@ -317,7 +403,8 @@ export async function saveStoreChargeOverride(
         .onConflict((oc) => oc.expression(sqlConflictTarget).doUpdateSet(row))
         .execute();
     }
-    await audit(trx, actor, "charge_rules", merchantRule.id, before, raw && { storeId, ...raw });
+    await audit(trx, actor, "charge_rules", merchantRule.id, before, raw ? { storeId, ...raw } : kept ? { storeId, archivedForOrders: true, archivedId: before!.id } : null);
+    return { kept };
   });
 }
 

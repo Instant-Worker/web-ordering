@@ -1,6 +1,7 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
+import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, type Actor } from "./service";
 
 /** One store and channel where a dish can be sold. No saved row means base price and available. */
@@ -171,4 +172,75 @@ export async function saveDishStorePrices(
       });
     }
   });
+}
+
+/** A menu item's availability at one store, over the channels that store has switched on. */
+export interface StoreItemAvailability {
+  dishId: string;
+  name: string;
+  /** Sold out on every enabled channel. */
+  soldOut: boolean;
+  /** Sold out on some enabled channels but not all, set per channel in the item editor. */
+  mixed: boolean;
+}
+
+/**
+ * The merchant's active menu items at one store for Stok's sold-out switches (#188). Empty when the
+ * store is not one the staff member may manage, has no enabled channel, or belongs to another merchant.
+ */
+export async function listStoreItemAvailability(db: Kysely<DB>, actor: Actor, storeId: string): Promise<StoreItemAvailability[]> {
+  const allowed = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (allowed && !allowed.has(storeId)) return [];
+  const channels = await db
+    .selectFrom("store_channels as sc")
+    .innerJoin("stores as s", "s.id", "sc.store_id")
+    .select("sc.channel")
+    .where("s.id", "=", storeId)
+    .where("s.merchant_id", "=", actor.merchantId)
+    .where("s.deleted_at", "is", null)
+    .where("sc.is_enabled", "=", true)
+    .execute();
+  if (!channels.length) return [];
+  const enabled = channels.map((c) => c.channel);
+  const rows = await db
+    .selectFrom("dishes as d")
+    .leftJoin("store_dish_prices as p", (join) =>
+      join.onRef("p.dish_id", "=", "d.id").on("p.store_id", "=", storeId).on("p.channel", "in", enabled),
+    )
+    .select(["d.id", "d.name", (eb) => eb.fn.count<string>("p.channel").filterWhere("p.is_available", "=", false).as("off")])
+    .where("d.merchant_id", "=", actor.merchantId)
+    .where("d.kind", "=", "item")
+    .where("d.is_active", "=", true)
+    .where("d.deleted_at", "is", null)
+    .groupBy(["d.id", "d.name"])
+    .orderBy("d.name")
+    .execute();
+  return rows.map((row) => {
+    const off = Number(row.off);
+    return { dishId: row.id, name: row.name, soldOut: off === enabled.length, mixed: off > 0 && off < enabled.length };
+  });
+}
+
+/**
+ * Marks one item sold out (or available again) on every enabled channel of one store, keeping its
+ * prices. It saves through `saveDishStorePrices`, so the store access check, the audit row and the
+ * Counter notice are the same as in the item editor.
+ */
+export async function setDishSoldOut(
+  db: Kysely<DB>,
+  actor: Actor,
+  storeId: string,
+  dishId: string,
+  soldOut: boolean,
+  { canChangeAvailability }: { canChangeAvailability: boolean },
+): Promise<void> {
+  const rows = (await getDishStorePrices(db, actor.merchantId, dishId, actor.membershipId)).filter((row) => row.storeId === storeId);
+  if (!rows.length) throw new MenuError("Cabang tidak ditemukan. Muat ulang halaman.");
+  await saveDishStorePrices(
+    db,
+    actor,
+    dishId,
+    rows.map((row) => ({ storeId: row.storeId, channel: row.channel, price: row.price, isAvailable: !soldOut })),
+    { canChangePrice: false, canChangeAvailability },
+  );
 }

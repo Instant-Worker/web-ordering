@@ -31,7 +31,9 @@ on:
   workflow_dispatch:
 
 # One merge pass at a time; a pass that is waiting is replaced by the newest event, which re-reads
-# every open pull request anyway.
+# every open pull request anyway (those replaced passes show as `cancelled` and never took a runner).
+# `cancel-in-progress` stays false: cancelling a running pass could stop it between a merge and the
+# CI dispatch below, leaving the merged `main` unbuilt and undeployed.
 concurrency:
   group: auto-merge
   cancel-in-progress: false
@@ -46,8 +48,14 @@ permissions:
 jobs:
   merge:
     name: Merge approved pull requests
-    # Only the reviewer's status matters among `status` events; everything else is cheap to skip.
-    if: github.event_name != 'status' || github.event.context == 'servana-reviewer'
+    # Skipped before a runner is taken: a `status` other than the reviewer's, and a finished CI or
+    # PR hygiene run that cannot make anything mergeable (it failed, or it ran on `main` with no PR).
+    # `PR hygiene` stays a trigger: it re-runs on `labeled`, so when Hermes adds `review:approved`
+    # the labeled pass can see hygiene still running, and only its completion re-checks the PR.
+    if: >-
+      (github.event_name != 'status' || github.event.context == 'servana-reviewer') &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main'))
     runs-on: self-hosted
     timeout-minutes: 10
     steps:

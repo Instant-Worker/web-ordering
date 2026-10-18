@@ -7,6 +7,7 @@ import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { homePerformance } from "@/server/reports/performance";
 import { storeReach } from "@/server/stores/reach";
 import { PerformanceCard } from "./_home/PerformanceCard";
+import { TodayCard } from "./_home/TodayCard";
 import "./crm/crm.css";
 import "./_home/home.css";
 
@@ -30,7 +31,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");
   const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   const stores = performance.stores;
-  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
+  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
   return (
     <div className="crm home">
@@ -44,6 +45,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
         </div>
       </header>
       {fallback && <PaymentFallbackBanner slug={slug} />}
+      <TodayCard slug={slug} today={performance.today} />
       <PerformanceCard slug={slug} performance={performance} />
     </div>
   );

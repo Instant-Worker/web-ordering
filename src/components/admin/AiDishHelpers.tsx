@@ -11,8 +11,18 @@ interface DescriptionState {
 }
 
 /**
- * Fills the dish form's description textarea with an AI draft. Nothing is saved until the owner
- * presses "Simpan detail", so the draft can be edited or discarded.
+ * Puts a draft into a textarea the way typing would: a value set from script raises no event, and
+ * the item editor saves on input, so the input event is raised here.
+ */
+export function fillDraft(textarea: Pick<HTMLTextAreaElement, "value" | "dispatchEvent" | "focus">, draft: string): void {
+  textarea.value = draft;
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  textarea.focus();
+}
+
+/**
+ * Fills the dish form's description textarea with an AI draft and raises an input event, so a form
+ * that saves itself saves it like typed text (and "Batalkan" can put the old description back).
  */
 export function AiDescribeButton({ action, textareaId }: { action: () => Promise<DescriptionState>; textareaId: string }) {
   const [state, run, pending] = useActionState<DescriptionState>(action, {});
@@ -22,8 +32,7 @@ export function AiDescribeButton({ action, textareaId }: { action: () => Promise
     if (!state.description) return;
     const textarea = document.getElementById(textareaId) as HTMLTextAreaElement | null;
     if (!textarea) return;
-    textarea.value = state.description;
-    textarea.focus();
+    fillDraft(textarea, state.description);
   }, [state.description, state.at, textareaId]);
 
   return (
@@ -32,7 +41,7 @@ export function AiDescribeButton({ action, textareaId }: { action: () => Promise
         {pending ? "AI sedang menulis…" : "Tulis deskripsi dengan AI"}
       </button>
       <p id={messageId} role="status" aria-live="polite" className={state.error ? "admin-error" : "admin-muted"}>
-        {state.error ?? (state.description ? "Draf dari AI. Periksa, ubah bila perlu, lalu klik Simpan detail." : "")}
+        {state.error ?? (state.description ? "Draf dari AI sudah dimasukkan. Periksa dan ubah bila perlu." : "")}
       </p>
     </div>
   );

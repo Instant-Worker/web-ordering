@@ -43,6 +43,9 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
 }
 
 /**
+ * Counter voids no longer use this (#158): they settle per void event in src/server/counter/voids.ts,
+ * where made food becomes waste. Kept for whole items that never reached the kitchen.
+ *
  * Gives back what the given order items still have out, at the value they were taken at, once per
  * item and ingredient, but only for items the kitchen has not been sent yet: neither the item nor
  * the item it customizes has `kitchen_printed_at`. Food already sent to the kitchen was made, so its

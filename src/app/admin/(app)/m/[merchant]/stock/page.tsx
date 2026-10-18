@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Boxes } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { SoldOutSwitch } from "@/components/admin/SoldOutSwitch";
 import { StockEntryForm } from "@/components/admin/StockEntryForm";
+import { soldOutEmptyText } from "@/lib/studio/soldout";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -13,8 +15,10 @@ import {
   listStoreStock,
   type StockRow,
 } from "@/server/menu/stock";
+import { stockPageAccess } from "@/server/menu/stock-access";
+import { listStoreItemAvailability, type StoreItemAvailability } from "@/server/menu/store-prices";
 import { listStores } from "@/server/stores/config";
-import { recordStockAction, saveStockSettingsAction, setTrackStockAction, startTrackingAction } from "./actions";
+import { recordStockAction, saveStockSettingsAction, setSoldOutAction, setTrackStockAction, startTrackingAction } from "./actions";
 import { StockTabs } from "./StockTabs";
 
 export const metadata = { title: "Stok · Servana Studio" };
@@ -36,7 +40,8 @@ export default async function StockPage({
 }) {
   const [{ merchant: slug }, query] = await Promise.all([params, searchParams]);
   const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "stock.manage")) {
+  const can = stockPageAccess(access);
+  if (!can) {
     return <p className="admin-error">Akun Anda tidak punya izin mengatur stok {access.merchantName}.</p>;
   }
   const db = getDb();
@@ -48,13 +53,23 @@ export default async function StockPage({
     <>
       <header className="studio-page-head">
         <p className="studio-eyebrow">Stok</p>
-        <h1>Stok barang jadi</h1>
-        <p>
-          Untuk menu yang dijual per buah, misalnya minuman kaleng atau roti. Setiap penjualan mengurangi stok otomatis. Di sini
-          Anda mencatat barang datang, barang keluar, dan hasil hitung rak.
-        </p>
+        <h1>{can.stock ? "Stok barang jadi" : "Tandai menu habis"}</h1>
+        {can.stock ? (
+          <p>
+            Untuk menu yang dijual per buah, misalnya minuman kaleng atau roti. Setiap penjualan mengurangi stok otomatis. Di sini
+            Anda mencatat barang datang, barang keluar, dan hasil hitung rak.
+          </p>
+        ) : (
+          <p>Saat menu habis, tandai di sini supaya tamu tidak bisa memesannya. Matikan lagi saat sudah tersedia.</p>
+        )}
       </header>
-      <StockTabs slug={slug} current="dishes" store={store} storeMissing={Boolean(query.store) && store?.id !== query.store} />
+      <StockTabs
+        slug={slug}
+        current="dishes"
+        store={store}
+        storeMissing={Boolean(query.store) && store?.id !== query.store}
+        tabs={can.stock}
+      />
     </>
   );
   if (!store) {
@@ -66,10 +81,38 @@ export default async function StockPage({
     );
   }
 
-  const [rows, movements, menu] = await Promise.all([
+  const storeNav = stores.length > 1 && (
+    <nav aria-label="Pilih toko" className="studio-segments studio-stock-stores">
+      {stores.map((s) => (
+        <Link key={s.id} href={`/admin/m/${slug}/stock?store=${s.id}`} aria-current={s.id === store.id ? "page" : undefined}>
+          <span>{s.name}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+  const canAvailability = hasPermission(access, "menu.availability");
+
+  // `menu.availability` without `stock.manage` (Kasir, Dapur): only the "Habis" switches.
+  if (!can.stock) {
+    const availability = await listStoreItemAvailability(db, actor, store.id);
+    return (
+      <>
+        {header}
+        {storeNav}
+        {availability.length > 0 ? (
+          <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />
+        ) : (
+          <p className="studio-empty">{soldOutEmptyText(store.name, store.channels.length)}</p>
+        )}
+      </>
+    );
+  }
+
+  const [rows, movements, menu, availability] = await Promise.all([
     listStoreStock(db, actor, store.id),
     listStockMovements(db, actor, store.id, { limit: 20 }),
     getMenuOverview(db, access.merchantId),
+    listStoreItemAvailability(db, actor, store.id),
   ]);
   const tracked = new Set(rows.map((r) => r.dishId));
   const seen = new Set<string>();
@@ -85,15 +128,7 @@ export default async function StockPage({
     <>
       {header}
 
-      {stores.length > 1 && (
-        <nav aria-label="Pilih toko" className="studio-segments studio-stock-stores">
-          {stores.map((s) => (
-            <Link key={s.id} href={`/admin/m/${slug}/stock?store=${s.id}`} aria-current={s.id === store.id ? "page" : undefined}>
-              <span>{s.name}</span>
-            </Link>
-          ))}
-        </nav>
-      )}
+      {storeNav}
 
       <section aria-labelledby="stock-list-title">
         <h2 id="stock-list-title">Stok di {store.name}</h2>
@@ -158,6 +193,8 @@ export default async function StockPage({
           </ul>
         )}
       </section>
+
+      {availability.length > 0 && <SoldOutSection slug={slug} store={store} items={availability} canAvailability={canAvailability} />}
 
       {untracked.length > 0 && (
         <section aria-labelledby="stock-start-title" className="admin-panel">
@@ -228,5 +265,45 @@ export default async function StockPage({
         )}
       </section>
     </>
+  );
+}
+
+/** One "Habis" switch per active item of the store (#188), sold-out items first. */
+function SoldOutSection({
+  slug,
+  store,
+  items,
+  canAvailability,
+}: {
+  slug: string;
+  store: { id: string; name: string };
+  items: readonly StoreItemAvailability[];
+  canAvailability: boolean;
+}) {
+  const soldOutFirst = [...items].sort((a, b) => Number(b.soldOut) - Number(a.soldOut) || a.name.localeCompare(b.name, "id"));
+  return (
+    <section aria-labelledby="stock-soldout-title" className="admin-panel">
+      <h2 id="stock-soldout-title">Tandai habis di {store.name}</h2>
+      <p className="admin-muted">
+        {canAvailability
+          ? "Tamu tidak bisa memesan item yang habis, di semua cara pesan cabang ini. Matikan lagi saat sudah tersedia."
+          : "Akun Anda tidak punya izin mengubah ketersediaan menu. Minta pemilik atau manajer menandai item yang habis."}
+      </p>
+      <ul className="studio-soldout-list">
+        {soldOutFirst.map((item) => (
+          <li key={item.dishId}>
+            <SoldOutSwitch
+              action={setSoldOutAction.bind(null, slug)}
+              storeId={store.id}
+              dishId={item.dishId}
+              name={item.name}
+              soldOut={item.soldOut}
+              mixed={item.mixed}
+              disabled={!canAvailability}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
