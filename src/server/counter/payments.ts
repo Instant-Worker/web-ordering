@@ -101,7 +101,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     input = { ...input, referenceNo: code };
   }
   const edcTerminalId = method.type === "card_present" ? await resolveEdcTerminal(ctx, input.edcTerminalId) : null;
-  if (method.type === "card_present" && !ctx.offline && !input.confirmDuplicateReference) await warnReusedApproval(ctx, input.referenceNo!, edcTerminalId);
+  if (method.type === "card_present" && !ctx.offline && !input.confirmDuplicateReference) await warnReusedApproval(ctx, input.referenceNo!, edcTerminalId, shift.businessDate);
 
   // The range set for this method in Studio applies to each payment, so a split can bring a part into
   // range. The minimum is checked below, once the balance is known.
@@ -186,11 +186,11 @@ async function resolveEdcTerminal(ctx: CounterContext, terminalId: string | unde
 }
 
 /**
- * An approval code is printed once per card transaction, so the same code on the same machine within a
- * day is usually a slip read twice. The cashier is warned and may take it anyway (two cards can share
+ * An approval code is printed once per card transaction, so the same code on the same machine on one
+ * business day (the shift's, as Counter attributes money) is usually a slip read twice. The cashier is warned and may take it anyway (two cards can share
  * a code across machines or days). Online only: offline the card was charged already.
  */
-async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcTerminalId: string | null) {
+async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcTerminalId: string | null, businessDate: string) {
   const used = await ctx.db
     .selectFrom("payments as p")
     .innerJoin("cashier_shifts as s", "s.id", "p.shift_id")
@@ -200,7 +200,7 @@ async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcT
     .where("p.integration_id", "is", null)
     .where(sql<boolean>`upper(btrim(p.reference_no)) = upper(btrim(${referenceNo}))`)
     .where(sql<boolean>`p.edc_terminal_id IS NOT DISTINCT FROM ${edcTerminalId}::uuid`)
-    .where("p.created_at", ">", new Date(ctx.now.getTime() - 24 * 60 * 60 * 1000))
+    .where(sql<boolean>`s.business_date = ${businessDate}::date`)
     .executeTakeFirst();
   if (used) {
     throw new CounterError("invalid_state", "Kode approval ini sudah dipakai untuk pembayaran lain hari ini di mesin yang sama. Periksa struk EDC; kalau memang benar, terima tetap.", {

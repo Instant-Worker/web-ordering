@@ -92,7 +92,7 @@ export function PaySheet({
     Boolean(method) &&
     amount > 0 &&
     !rangeProblem &&
-    (method?.type === "cash" ? tendered >= amount : reference.length >= 4 && (last4.length === 0 || last4.length === 4) && Boolean(terminal));
+    (method?.type === "cash" ? tendered >= amount : reference.length >= 4 && (last4.length === 0 || last4.length === 4) && (Boolean(terminal) || terminals.length === 0));
 
   async function send(p: Pending) {
     setBusy(true);
@@ -288,23 +288,9 @@ export function PaySheet({
               ) : null}
               {tendered < amount ? <p className="c-error">Uang diterima kurang {rupiah(amount - tendered)}.</p> : null}
             </>
-          ) : method && !terminals.length ? (
-            // A card goes through one of the store's machines; without any listed there is nothing to pick (ADR-055).
-            <div className="c-field" role="note">
-              <strong>Belum ada mesin EDC untuk cabang ini.</strong>
-              {isManager ? (
-                <p>
-                  Tambahkan di Studio, menu Pembayaran, bagian Mesin EDC.{" "}
-                  <a className="c-link" href={studioEdcUrl} target="_blank" rel="noreferrer">
-                    Buka Mesin EDC di Studio
-                  </a>
-                </p>
-              ) : (
-                <p>Minta manajer menambahkan mesin di Studio. Sementara itu terima tunai.</p>
-              )}
-            </div>
           ) : method ? (
             <>
+              {terminals.length ? (
               <div className="c-field">
                 <span id="edc-terminal-label">1. Pilih mesin EDC yang dipakai</span>
                 <div className="c-methods" role="radiogroup" aria-labelledby="edc-terminal-label">
@@ -316,9 +302,27 @@ export function PaySheet({
                   ))}
                 </div>
               </div>
+              ) : (
+                // No machine listed yet: the card is taken as before, without one, and counts under "Tanpa
+                // mesin" (ADR-055). Only the hint about Studio changes with who is at the till.
+                <p className="c-muted" role="note">
+                  Cabang ini belum punya daftar mesin EDC, jadi pembayaran kartu dicatat tanpa mesin.{" "}
+                  {isManager ? (
+                    <a className="c-link" href={studioEdcUrl} target="_blank" rel="noreferrer">
+                      Tambahkan mesin di Studio
+                    </a>
+                  ) : (
+                    "Manajer bisa menambahkannya di Studio."
+                  )}
+                </p>
+              )}
               <div className="c-edc-codes">
                 <label className="c-field">
-                  <span>2. Gesek kartu {rupiah(amount)} di mesin itu, lalu ketik kode approval dari struk EDC</span>
+                  <span>
+                    {terminals.length
+                      ? `2. Gesek kartu ${rupiah(amount)} di mesin itu, lalu ketik kode approval dari struk EDC`
+                      : `Gesek kartu ${rupiah(amount)} di mesin EDC, lalu ketik kode approval dari struk`}
+                  </span>
                   <input
                     className="c-input c-input-big c-code"
                     value={reference}
@@ -348,7 +352,7 @@ export function PaySheet({
                   />
                 </label>
               </div>
-              {!terminal ? <p className="c-muted">Pilih mesin EDC yang dipakai tamu.</p> : null}
+              {!terminal && terminals.length ? <p className="c-muted">Pilih mesin EDC yang dipakai tamu.</p> : null}
             </>
           ) : null}
           {error ? (
