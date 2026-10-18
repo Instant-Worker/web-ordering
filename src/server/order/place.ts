@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
+import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -34,7 +35,7 @@ import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { loadMethodOffers, paymentChannelOf, requiredContact, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { pickupSlots } from "./schedule";
 
@@ -151,7 +152,7 @@ export interface GuestOrderInput {
   scheduledFor: Date | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: 50, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
 
@@ -898,7 +899,7 @@ function paymentItems(lines: readonly OrderLine[], totals: OrderTotals, promotio
 
 /** Refuses an order without the name or phone number the store requires (#164); a signed-in guest's number counts. */
 async function checkRequiredContact(db: Kysely<DB>, storeId: string, name: string | null, phone: string | null): Promise<void> {
-  const required = await requiredContact(db, storeId);
+  const required = await guestCheckoutRules(db, storeId);
   if (required.name && !name) throw invalid("Nama wajib diisi.", "customerName");
   if (required.phone && !phone) throw invalid("Nomor HP wajib diisi.", "customerPhone");
 }
