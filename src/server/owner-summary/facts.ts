@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { SummaryFacts } from "@/lib/owner-summary/content";
 import { addDays, afterCloseOffset, chosenOffset, isoWeekday, type SendOffset } from "@/lib/owner-summary/schedule";
-import { listFlaggedShifts } from "@/server/anomaly/shifts";
+import { cashierNumbers, listFlaggedShifts } from "@/server/anomaly/shifts";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
@@ -109,6 +109,8 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
         .execute()
     : [];
   const openedOf = new Map(shiftTimes.map((s) => [s.id, s.opened]));
+  // "Kasir N", numbered as on Studio's Shift kasir page, to tell apart shifts opened at one store in the same minute.
+  const numbers = await cashierNumbers(db, merchantId, [...new Set(flagged.map((f) => f.cashierId))]);
   const closedIds = new Set(closures.map((c) => c.store_id));
   const sales = new Map(now.stores.map((s) => [s.storeId, s]));
   const salesBefore = new Map(before.stores.map((s) => [s.storeId, s]));
@@ -130,7 +132,11 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     cancelledOrders: now.summary.cancelledOrders,
     voidedItems: voids.items,
     voidedValue: voids.value,
-    flaggedShifts: flagged.map((f) => ({ storeName: f.storeName, openedAt: openedOf.get(f.shiftId) ?? "" })),
+    flaggedShifts: flagged.map((f) => ({
+      storeName: f.storeName,
+      openedAt: openedOf.get(f.shiftId) ?? "",
+      ...(numbers.has(f.cashierId) ? { cashier: `Kasir ${numbers.get(f.cashierId)}` } : {}),
+    })),
     foodCost: {
       foodCost: food.total.foodCost,
       costedSales: food.stores.reduce((sum, s) => sum + s.costedAmount, 0),
