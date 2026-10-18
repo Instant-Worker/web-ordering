@@ -16,7 +16,11 @@ running_container() { docker ps -q --filter "name=${CONTAINER_FILTER}-" | head -
 
 BUILD_ARGS=() # an array, so a value with a space or a glob stays one argument (the token is a secret)
 resolve_build_args() { # resolve_build_args <required keys> [optional keys]; appends to BUILD_ARGS
-  local keys=$1 optional=${2:-} container
+  local keys=${1:-} optional=${2:-} container
+  if [ -z "$keys" ]; then # an empty list would build an image with no DSN or photo host and still exit 0
+    echo "!! no required build-argument keys given: refusing to build without them" >&2
+    return 1
+  fi
   container=$(running_container)
   if [ -z "$container" ]; then
     echo "!! no running container for ${CONTAINER_FILTER}: cannot read the build arguments" >&2

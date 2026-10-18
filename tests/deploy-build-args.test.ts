@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -60,6 +60,12 @@ describe("deploy build arguments", () => {
     expect(resolve("a_lower,Upper", "", ["a_lower=1", "Upper=2"]).lines.at(-1)).toBe("names: a_lower Upper");
   });
 
+  it("refuses an empty required list instead of building with no arguments", () => {
+    const empty = resolve("", "", ["A=1"]);
+    expect(empty.status).toBe(1);
+    expect(empty.stderr).toContain("no required build-argument keys");
+  });
+
   it("fails when there is no running container to read from", () => {
     const none = resolve("A", "", [], { NO_CONTAINER: "1" });
     expect(none.status).toBe(1);
@@ -84,5 +90,12 @@ describe("deploy build arguments", () => {
     expect(without.lines.join(" ")).not.toContain("POSTHOG");
     // The Sentry DSN is required.
     expect(defaults(required.filter((e) => !e.startsWith("NEXT_PUBLIC_SENTRY_DSN="))).status).toBe(1);
+
+    // The deploy itself falls back to these same lists, so the run above is the one production gets.
+    const deploy = readFileSync("scripts/deploy-coolify.sh", "utf8");
+    expect(deploy).toContain('source "$REPO_DIR/scripts/build-args.sh"');
+    expect(deploy).toContain("BUILD_ARG_KEYS=${BUILD_ARG_KEYS:-$DEFAULT_BUILD_ARG_KEYS}");
+    expect(deploy).toContain("OPTIONAL_BUILD_ARG_KEYS=${OPTIONAL_BUILD_ARG_KEYS:-$DEFAULT_OPTIONAL_BUILD_ARG_KEYS}");
+    expect(deploy).toContain('resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS"');
   });
 });
