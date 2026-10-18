@@ -1,0 +1,303 @@
+/**
+ * The daily summary's text (ADR-054): a header and exactly six lines, built from figures only, so the
+ * Studio preview, the outbox row and the WhatsApp message are the same string. No model writes any
+ * of it: every number below comes from `SummaryFacts`, and the "Saran" line is picked by fixed rules.
+ * A cashier's name is never part of the facts, so it cannot reach the message.
+ */
+
+export interface SummaryStoreFacts {
+  storeId: string;
+  name: string;
+  /** Marked closed for the date in Studio (Tutup sementara). */
+  closed: boolean;
+  orders: number;
+  net: number;
+  lastWeekNet: number;
+}
+
+export interface SummaryFacts {
+  merchantName: string;
+  merchantSlug: string;
+  /** Business date, YYYY-MM-DD. */
+  businessDate: string;
+  /** Where Studio is served, without a trailing slash; null leaves the links out. */
+  studioBaseUrl: string | null;
+  totals: { orders: number; net: number; lastWeekOrders: number; lastWeekNet: number };
+  /** Every active store, also those without sales. */
+  stores: SummaryStoreFacts[];
+  cancelledOrders: number;
+  voidedItems: number;
+  /** Rupiah of the voided items, with their customizations. */
+  voidedValue: number;
+  /** Flagged shifts: store and opening time ("15.00") only. */
+  flaggedShifts: { storeName: string; openedAt: string }[];
+  /** `costedSales` and `itemSales` are item sales with and without a recipe (foodCostSummary). */
+  foodCost: { foodCost: number; costedSales: number; itemSales: number; uncostedItems: number };
+  soldOut: { dish: string; store: string }[];
+  lowIngredients: { ingredient: string; store: string }[];
+  /*
+   * Hook for #151 (profit and loss): when that report lands, add `netProfit: number | null` here, fill
+   * it in loadSummaryFacts from the P&L of the same date, and put "laba bersih" on line 1. Not built
+   * yet so this summary does not depend on #151.
+   */
+}
+
+export interface SummaryContent {
+  header: string;
+  /** Always six, in this order: sales, stores, cancellations, shifts, stock and food cost, suggestion. */
+  lines: string[];
+  body: string;
+}
+
+/** A store more than this far from the same weekday last week is named on line 2. */
+export const STORE_CHANGE_PERCENT = 20;
+/** WhatsApp's limit for a template message body. */
+export const MAX_BODY = 1024;
+
+const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+export function weekdayOf(date: string): string {
+  return DAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+}
+
+/** "Kamis 16 Okt". */
+export function dayLabel(date: string): string {
+  return `${weekdayOf(date)} ${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+}
+
+/** Integer rupiah in the short form people say: Rp850 rb, Rp18,4 jt, Rp1,2 M. */
+export function shortIdr(amount: number): string {
+  if (!Number.isInteger(amount)) throw new Error("IDR amounts must be integer rupiah");
+  const sign = amount < 0 ? "-" : "";
+  const value = Math.abs(amount);
+  const tenths = (divisor: number) => {
+    const t = Math.round(value / (divisor / 10));
+    return t % 10 === 0 ? String(t / 10) : `${Math.floor(t / 10)},${t % 10}`;
+  };
+  if (value >= 999_950_000) return `${sign}Rp${tenths(1_000_000_000)} M`;
+  if (value >= 999_500) return `${sign}Rp${tenths(1_000_000)} jt`;
+  if (value >= 1000) return `${sign}Rp${Math.round(value / 1000)} rb`;
+  return `${sign}Rp${value}`;
+}
+
+/** Whole percent change, or null when there is nothing to compare with. */
+export function percentChange(current: number, previous: number): number | null {
+  if (previous <= 0) return null;
+  return Math.round(((current - previous) * 100) / previous);
+}
+
+function changeText(current: number, previous: number, weekday: string): string {
+  const change = percentChange(current, previous);
+  if (change === null) return `${weekday} lalu belum ada penjualan`;
+  if (change === 0) return `sama dengan ${weekday} lalu`;
+  return `${change > 0 ? "naik" : "turun"} ${Math.abs(change)}% dari ${weekday} lalu`;
+}
+
+/** "A, B dan 2 lainnya". */
+function names(items: string[], max = 2): string {
+  const shown = items.slice(0, max);
+  const rest = items.length - shown.length;
+  if (rest > 0) return `${shown.join(", ")} dan ${rest} lainnya`;
+  if (shown.length <= 1) return shown.join("");
+  return `${shown.slice(0, -1).join(", ")} dan ${shown[shown.length - 1]}`;
+}
+
+interface Line {
+  text: string;
+  link: string | null;
+  /** Lower goes first when the body is too long. */
+  linkPriority: number;
+}
+
+export function buildSummary(input: SummaryFacts): SummaryContent {
+  const facts = cleanFacts(input);
+  const date = facts.businessDate;
+  const weekday = weekdayOf(date);
+  const studio = facts.studioBaseUrl ? `${facts.studioBaseUrl}/admin/m/${facts.merchantSlug}` : null;
+  const page = (path: string) => (studio ? `${studio}/${path}` : null);
+  const range = `from=${date}&to=${date}`;
+  const { totals } = facts;
+
+  // 1. Sales: the Laporan page's "Penjualan bersih" for the date.
+  const sales: Line = {
+    text:
+      totals.orders === 0
+        ? `Belum ada penjualan tercatat, ${weekday} lalu ${totals.lastWeekNet > 0 ? shortIdr(totals.lastWeekNet) : "juga belum ada"}.`
+        : `Penjualan bersih ${shortIdr(totals.net)} dari ${totals.orders} pesanan, ${changeText(totals.net, totals.lastWeekNet, weekday)}.`,
+    link: page(`sales?${range}`),
+    linkPriority: 6,
+  };
+
+  // 2. Stores: closed, open without a sale, or more than STORE_CHANGE_PERCENT from last week.
+  const open = facts.stores.filter((s) => !s.closed);
+  const closed = facts.stores.filter((s) => s.closed);
+  const silent = open.filter((s) => s.orders === 0);
+  // Sold today but nothing on the same weekday last week: no comparison, so never "within ±20%".
+  const fresh = open.filter((s) => s.orders > 0 && s.lastWeekNet <= 0);
+  const moved = open
+    .filter((s) => s.orders > 0)
+    .map((s) => ({ store: s, change: percentChange(s.net, s.lastWeekNet) }))
+    .filter((m): m is { store: SummaryStoreFacts; change: number } => m.change !== null && Math.abs(m.change) > STORE_CHANGE_PERCENT)
+    .sort((x, y) => Math.abs(y.change) - Math.abs(x.change));
+  const storeParts: string[] = [];
+  if (facts.stores.length === 1) {
+    const only = facts.stores[0];
+    if (only.closed) storeParts.push("Toko ditandai tutup hari ini");
+    else if (only.orders === 0) storeParts.push("Toko buka tapi tanpa penjualan, perlu dicek (kasir atau internet)");
+    else storeParts.push(`Rata-rata per pesanan ${shortIdr(Math.round(only.net / only.orders))}`);
+  } else {
+    if (moved.length) storeParts.push(names(moved.map((m) => `${m.store.name} ${m.change > 0 ? "naik" : "turun"} ${Math.abs(m.change)}%`)));
+    if (closed.length) storeParts.push(`${names(closed.map((s) => s.name))} tutup hari ini`);
+    if (silent.length) storeParts.push(`${names(silent.map((s) => s.name))} buka tanpa penjualan, perlu dicek (kasir atau internet)`);
+    const selling = open.filter((s) => s.orders > 0);
+    if (fresh.length && fresh.length === selling.length) storeParts.push(`Belum ada pembanding ${weekday} lalu`);
+    else if (fresh.length) storeParts.push(`${names(fresh.map((s) => s.name))} belum ada pembanding ${weekday} lalu`);
+    // Reached only when every store sold today and last week, each within the band.
+    if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
+  }
+  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length || fresh.length ? page(`sales?${range}`) : null, linkPriority: 2 };
+
+  // 3. Cancellations and voids.
+  const cancelParts: string[] = [];
+  if (facts.cancelledOrders) cancelParts.push(`${facts.cancelledOrders} pesanan dibatalkan`);
+  if (facts.voidedItems) cancelParts.push(`${facts.voidedItems} item dibatalkan (${shortIdr(facts.voidedValue)})`);
+  const cancels: Line = cancelParts.length
+    ? {
+        text: `Batal: ${cancelParts.join(", ")}.`,
+        // The cancelled filter shows only whole orders; voided items sit on orders that went through.
+        link: page(facts.cancelledOrders && !facts.voidedItems ? `orders?${range}&status=cancelled` : `orders?${range}`),
+        linkPriority: 3,
+      }
+    : { text: "Tidak ada pesanan atau item yang dibatalkan.", link: null, linkPriority: 0 };
+
+  // 4. Cashier shifts worth a look: store and time only, never who.
+  const shifts: Line = facts.flaggedShifts.length
+    ? {
+        text: `${facts.flaggedShifts.length} shift perlu dilihat: ${names(facts.flaggedShifts.map((s) => `${s.storeName} ${s.openedAt}`))}.`,
+        link: page(`anomalies?${range}`),
+        linkPriority: 5,
+      }
+    : { text: "Tidak ada shift kasir yang perlu dilihat.", link: null, linkPriority: 0 };
+
+  // 5. Food cost (uncosted sales are named, never counted as 0) and stock.
+  const fc = facts.foodCost;
+  const stockParts: string[] = [];
+  if (fc.costedSales > 0) {
+    const coverage = fc.itemSales > 0 ? Math.round((fc.costedSales * 100) / fc.itemSales) : 0;
+    stockParts.push(`Food cost ${Math.round((fc.foodCost * 100) / fc.costedSales)}% dari penjualan berresep (resep mencakup ${coverage}% penjualan)`);
+  } else if (fc.itemSales > 0) {
+    stockParts.push(`Food cost belum dihitung: ${fc.uncostedItems > 0 ? `${fc.uncostedItems} item terjual` : "item terjual"} belum punya resep`);
+  }
+  if (facts.soldOut.length) stockParts.push(`habis: ${names(facts.soldOut.map((s) => `${s.dish} (${s.store})`))}`);
+  if (facts.lowIngredients.length) stockParts.push(`${facts.lowIngredients.length} bahan menipis`);
+  const stockIssue = facts.soldOut.length > 0 || facts.lowIngredients.length > 0;
+  const stock: Line = {
+    text: stockParts.length ? `${capitalize(stockParts.join("; "))}.` : "Stok: tidak ada menu habis atau bahan menipis.",
+    link: stockIssue ? page("stock") : null,
+    linkPriority: 1,
+  };
+
+  const suggestion: Line = { text: suggest(facts, { moved, silent }), link: null, linkPriority: 0 };
+
+  return fit(`${oneLine(facts.merchantName)} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion]);
+}
+
+function cleanFacts(facts: SummaryFacts): SummaryFacts {
+  return {
+    ...facts,
+    stores: facts.stores.map((s) => ({ ...s, name: oneLine(s.name) })),
+    flaggedShifts: facts.flaggedShifts.map((s) => ({ ...s, storeName: oneLine(s.storeName) })),
+    soldOut: facts.soldOut.map((s) => ({ dish: oneLine(s.dish), store: oneLine(s.store) })),
+    lowIngredients: facts.lowIngredients.map((s) => ({ ingredient: oneLine(s.ingredient), store: oneLine(s.store) })),
+  };
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * The one suggested action, by fixed priority: a shift to look at, a store open without a sale, the
+ * store that moved most, a sold-out dish, a low ingredient, missing recipes. Each names only what the
+ * facts hold.
+ */
+function suggest(
+  facts: SummaryFacts,
+  found: { moved: { store: SummaryStoreFacts; change: number }[]; silent: SummaryStoreFacts[] },
+): string {
+  const weekday = weekdayOf(facts.businessDate);
+  const shift = facts.flaggedShifts[0];
+  if (shift) return `Saran: buka shift ${shift.storeName} ${shift.openedAt} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
+  const silent = found.silent[0];
+  if (silent) return `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.`;
+  const drop = found.moved.find((m) => m.change < 0);
+  if (drop) return `Saran: cari tahu apa yang berbeda di ${drop.store.name} dibanding ${weekday} lalu.`;
+  const out = facts.soldOut[0];
+  if (out) return `Saran: siapkan stok ${out.dish} di ${out.store} untuk besok.`;
+  const low = facts.lowIngredients[0];
+  if (low) return `Saran: belanja ${low.ingredient} untuk ${low.store}.`;
+  const fc = facts.foodCost;
+  if (fc.itemSales > 0 && fc.costedSales * 2 < fc.itemSales) return "Saran: lengkapi resep menu yang terjual agar food cost lebih tepat.";
+  return "Saran: tidak ada yang perlu ditindak hari ini.";
+}
+
+/** Joins the parts, dropping links from the least important lines until the body fits WhatsApp's limit. */
+function fit(header: string, parts: Line[]): SummaryContent {
+  const lines = (withLinks: Set<Line>) => parts.map((p) => (p.link && withLinks.has(p) ? `${p.text} Lihat ${p.link}` : p.text));
+  const keep = new Set(parts.filter((p) => p.link));
+  const order = [...keep].sort((a, b) => a.linkPriority - b.linkPriority);
+  let current = lines(keep);
+  while (renderBody(header, current).length > MAX_BODY && order.length) {
+    keep.delete(order.shift()!);
+    current = lines(keep);
+  }
+  const body = renderBody(header, current);
+  if (body.length > MAX_BODY) throw new Error("Daily summary longer than WhatsApp allows");
+  return { header, lines: current, body };
+}
+
+/**
+ * The approved WhatsApp template body, with {{1}} the header and {{2}} to {{7}} the lines. The template
+ * registered in Qontak (or Meta) must have exactly this text, so the message equals `body`.
+ * ASSUMPTION: WhatsApp refuses a line break inside a template parameter, so each line is its own.
+ */
+export const SUMMARY_TEMPLATE_TEXT = "{{1}}\n\n1. {{2}}\n2. {{3}}\n3. {{4}}\n4. {{5}}\n5. {{6}}\n6. {{7}}";
+export const SUMMARY_TEMPLATE_VARIABLES = ["judul", "baris_1", "baris_2", "baris_3", "baris_4", "baris_5", "baris_6"] as const;
+
+/** A template with its numbered parameters filled, as the recipient reads it. */
+export function fillTemplate(text: string, values: readonly string[]): string {
+  return text.replace(/\{\{(\d+)\}\}/g, (_, n: string) => values[Number(n) - 1] ?? "");
+}
+
+export function renderBody(header: string, lines: readonly string[]): string {
+  return fillTemplate(SUMMARY_TEMPLATE_TEXT, [header, ...lines]);
+}
+
+/** The parameters that fill SUMMARY_TEMPLATE_TEXT. */
+export function summaryVariables(content: Pick<SummaryContent, "header" | "lines">): Record<string, string> {
+  const values = [content.header, ...content.lines];
+  return Object.fromEntries(SUMMARY_TEMPLATE_VARIABLES.map((key, i) => [key, values[i] ?? ""]));
+}
+
+/** The confirmation a new recipient gets first; the link opens a page with only the merchant's name. */
+export const CONSENT_TEMPLATE_TEXT =
+  "Halo {{1}}, {{2}} ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp. Setuju atau tolak di sini: {{3}}";
+export const CONSENT_TEMPLATE_VARIABLES = ["nama", "usaha", "tautan"] as const;
+
+export function consentBody(name: string, merchantName: string, link: string): string {
+  return fillTemplate(CONSENT_TEMPLATE_TEXT, [oneLine(name), oneLine(merchantName), link]);
+}
+
+/**
+ * The confirmation link as Studio may show it: the token is the only thing that lets someone answer
+ * for the recipient, so the stored body masks it and the real link lives only in the variables.
+ */
+export function maskConsentLink(link: string): string {
+  return link.replace(/\/setuju\/[^/\s]+$/, "/setuju/•••");
+}
+
+/** Text from staff (store, dish, ingredient names) on one line, as a template parameter must be. */
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
