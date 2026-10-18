@@ -36,8 +36,10 @@ async function run(action: StudioAction, slug: string, change: (actor: Actor) =>
     trackStaffActionDenied(action, context);
     return { error: "Akun Anda tidak punya izin mengatur pajak dan biaya." };
   }
+  let notice: string | undefined;
   try {
-    await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+    const result = await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+    if (result && typeof result === "object" && "notice" in result && typeof result.notice === "string") notice = result.notice;
   } catch (error) {
     if (error instanceof ChargeConfigError || error instanceof PaymentConfigError) {
       trackStaffActionRejected(action, context, "rule");
@@ -51,8 +53,12 @@ async function run(action: StudioAction, slug: string, change: (actor: Actor) =>
   }
   trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}`, "layout");
-  return { saved: Date.now() };
+  return notice ? { saved: Date.now(), notice } : { saved: Date.now() };
 }
+
+// A rule a past order was charged under is kept (#138); the form says what happened instead of "Tersimpan".
+const KEPT_DELETED = "Biaya ini sudah dipakai pesanan, jadi tidak dihapus. Biaya dimatikan dan tidak dihitung lagi di pesanan baru.";
+const KEPT_RESET = "Versi toko ini sudah dipakai pesanan, jadi tidak dihapus. Isinya sekarang sama dengan aturan semua toko.";
 
 function ruleId(formData: FormData): string {
   const id = field(formData, "ruleId");
@@ -96,7 +102,10 @@ export async function updateChargeAction(slug: string, _prev: ActionState, formD
 }
 
 export async function deleteChargeAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("charge_deleted", slug, (actor) => deleteChargeRule(getDb(), actor, ruleId(formData)));
+  return run("charge_deleted", slug, async (actor) => {
+    const { kept } = await deleteChargeRule(getDb(), actor, ruleId(formData));
+    return kept ? { notice: KEPT_DELETED } : null;
+  });
 }
 
 export async function moveChargeAction(slug: string, _prev: ActionState, formData: FormData) {
@@ -108,7 +117,9 @@ export async function saveStoreChargeAction(slug: string, _prev: ActionState, fo
     const storeId = field(formData, "storeId");
     if (!isUuid(storeId)) throw new ChargeConfigError("Toko tidak ditemukan.");
     const code = field(formData, "code");
-    if (field(formData, "intent") === "reset") return saveStoreChargeOverride(getDb(), actor, storeId, code, null);
+    if (field(formData, "intent") === "reset") {
+      return saveStoreChargeOverride(getDb(), actor, storeId, code, null).then(({ kept }) => (kept ? { notice: KEPT_RESET } : null));
+    }
     return saveStoreChargeOverride(getDb(), actor, storeId, code, {
       name: field(formData, "name"),
       ...readAmount(formData),

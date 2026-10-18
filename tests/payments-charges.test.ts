@@ -419,4 +419,85 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
     await charges.saveStoreChargeOverride(db, owner, tebet, "service", { ...rule(), rate: "5", isActive: false });
     expect((await total(tebet, "dine_in")).charges.map((c) => c.code)).toEqual(["pb1"]);
   });
+
+  describe("a rule past orders were charged under (#138)", () => {
+    let orderSeq = 0;
+    /** A placed order at the store whose charge line points at the rule, as checkout writes it. */
+    async function chargedOrder(storeId: string, ruleId: string) {
+      const order = await db
+        .insertInto("orders")
+        .values({ merchant_id: owner.merchantId, store_id: storeId, channel: "takeaway", business_date: "2026-10-01", order_no: `C138-${++orderSeq}`, status: "completed", rounding_mode: "none" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto("order_charges")
+        .values({ order_id: order.id, charge_rule_id: ruleId, type: "packaging", name: "Kemasan lama", code: "kemasan", rounding: "round", sequence: 90, base: "subtotal", base_amount: 50_000, amount: 1000 })
+        .execute();
+    }
+    const row = (storeId: string | null, code: string) =>
+      db
+        .selectFrom("charge_rules")
+        .select(["id", "is_active", "fixed_amount", "name"])
+        .where("merchant_id", "=", owner.merchantId)
+        .where("code", "=", code)
+        .$if(storeId === null, (q) => q.where("store_id", "is", null))
+        .$if(storeId !== null, (q) => q.where("store_id", "=", storeId!))
+        .executeTakeFirst();
+    const packaging = (code: string) => rule({ type: "packaging", code, name: "Kemasan lama", base: "subtotal", rate: null, fixedAmount: 1000 });
+    const overrideOf = (fixedAmount: number) => ({ ...rule(), name: "Kemasan toko", rate: null, fixedAmount });
+
+    it("is switched off instead of deleted, with its store versions, and an unused one still goes", async () => {
+      const id = await charges.createChargeRule(db, owner, packaging("kemasan_lama"));
+      await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_lama", overrideOf(1200));
+      await charges.saveStoreChargeOverride(db, owner, kemang, "kemasan_lama", overrideOf(1500));
+      await chargedOrder(kemang, id);
+      await chargedOrder(tebet, (await row(tebet, "kemasan_lama"))!.id);
+
+      expect(await charges.deleteChargeRule(db, owner, id)).toEqual({ kept: true });
+      expect(await row(null, "kemasan_lama")).toMatchObject({ id, is_active: false });
+      // Tebet's version is on an order, so it stays and is off too; Kemang's is not, so it goes.
+      expect(await row(tebet, "kemasan_lama")).toMatchObject({ is_active: false });
+      expect(await row(kemang, "kemasan_lama")).toBeUndefined();
+      const rules = await charges.listChargeRules(db, owner.merchantId);
+      for (const store of [tebet, kemang]) {
+        expect(charges.effectiveRules(rules, store).find((r) => r.code === "kemasan_lama")).toMatchObject({ isActive: false });
+      }
+      const logged = await db
+        .selectFrom("settings_audit_log")
+        .select("new_value")
+        .where("merchant_id", "=", owner.merchantId)
+        .where("record_id", "=", id)
+        .orderBy("id", "desc")
+        .executeTakeFirstOrThrow();
+      expect(logged.new_value).toMatchObject({ isActive: false, keptForOrders: true });
+
+      const unused = await charges.createChargeRule(db, owner, packaging("kemasan_baru"));
+      expect(await charges.deleteChargeRule(db, owner, unused)).toEqual({ kept: false });
+      expect(await row(null, "kemasan_baru")).toBeUndefined();
+
+      // Only a store version on an order: the merchant rule stays (off) with it, so Studio still shows it.
+      const storeOnly = await charges.createChargeRule(db, owner, packaging("kemasan_toko"));
+      await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_toko", overrideOf(1200));
+      await chargedOrder(tebet, (await row(tebet, "kemasan_toko"))!.id);
+      expect(await charges.deleteChargeRule(db, owner, storeOnly)).toEqual({ kept: true });
+      expect(await row(null, "kemasan_toko")).toMatchObject({ id: storeOnly, is_active: false });
+      expect(await row(tebet, "kemasan_toko")).toMatchObject({ is_active: false });
+    });
+
+    it("keeps a used store version on reset, charging what the merchant rule charges", async () => {
+      const id = await charges.createChargeRule(db, owner, packaging("kemasan_reset"));
+      await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_reset", { ...overrideOf(1200), isActive: false });
+      await chargedOrder(tebet, (await row(tebet, "kemasan_reset"))!.id);
+
+      expect(await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_reset", null)).toEqual({ kept: true });
+      expect(await row(tebet, "kemasan_reset")).toMatchObject({ is_active: true, fixed_amount: "1000", name: "Kemasan lama" });
+      const effective = charges.effectiveRules(await charges.listChargeRules(db, owner.merchantId), tebet).find((r) => r.code === "kemasan_reset");
+      expect(effective).toMatchObject({ fixedAmount: 1000, isActive: true });
+
+      await charges.saveStoreChargeOverride(db, owner, kemang, "kemasan_reset", overrideOf(1500));
+      expect(await charges.saveStoreChargeOverride(db, owner, kemang, "kemasan_reset", null)).toEqual({ kept: false });
+      expect(await row(kemang, "kemasan_reset")).toBeUndefined();
+      expect(id).toBeTruthy();
+    });
+  });
 });

@@ -295,7 +295,6 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
                       action={deleteChargeAction.bind(null, slug)}
                       confirm={`Hapus ${rule.name} dari semua toko?`}
                       className="studio-inline-form"
-                      announceSaved={false}
                     >
                       <input type="hidden" name="ruleId" value={rule.id} />
                       <SubmitButton variant="danger">Hapus {rule.name}</SubmitButton>
