@@ -35,7 +35,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           if [ "${BASE}" != "main" ]; then
-            echo "::error::This PR targets '${BASE}'. Every PR targets main; stacked PRs are not allowed (docs/principles/git.md P4). Retarget it to main, or wait and open it once the PR it depends on has merged."
+            echo "::error::This PR targets '${BASE}'. Every PR targets main; stacked PRs are not allowed (docs/principles/git.md P4). Retarget it to main, then close and reopen the PR: a retarget alone does not start CI, and Auto merge needs a CI Report on the head. Or wait and open it once the PR it depends on has merged."
             exit 1
           fi
           echo "Base OK: main"
