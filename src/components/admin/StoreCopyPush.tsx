@@ -5,7 +5,7 @@ import { Check, Search, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
-import { changeLines, chunks } from "@/lib/stores/store-copy";
+import { changeLines, chunks, copiesToTarget, doneStatus } from "@/lib/stores/store-copy";
 import type { TargetPreview, TargetResult } from "@/server/stores/duplicate";
 import type { ActionState } from "./action-state";
 
@@ -69,7 +69,8 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
   const [error, setError] = useState("");
   const [previews, setPreviews] = useState<TargetPreview[]>([]);
   const [results, setResults] = useState<TargetResult[]>([]);
-  const [undone, setUndone] = useState<Record<string, string>>({});
+  // Per store: the undo's answer, and whether it worked (a refusal stays visible as a failure).
+  const [undone, setUndone] = useState<Record<string, { ok: boolean; text: string }>>({});
   // One id per push, so a retry or a second click finds the copies already made (idempotent on the server).
   const [batchId, setBatchId] = useState("");
 
@@ -108,8 +109,11 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
     setStep("check");
   };
 
-  // A store gets the copy when at least one chosen group changes there without a problem.
-  const copyable = previews.filter((p) => p.preview?.groups.some((g) => g.changed && !g.problem));
+  // A store gets the copy when a chosen group changes there and no group has a problem: the server
+  // refuses the whole store over one problem, so the button never counts it (review of #214).
+  const copyable = previews.filter((p) => p.preview && copiesToTarget(p.preview.groups));
+  // Tax, charges, payment methods and prices reach the next orders at once: said before the copy.
+  const moneyTargets = copyable.filter((p) => p.preview!.groups.some((g) => g.changed && g.money)).map((p) => nameOf.get(p.targetStoreId) ?? "");
 
   const copy = async () => {
     setError("");
@@ -137,15 +141,15 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
 
   const undoAll = async () => {
     setError("");
-    const next: Record<string, string> = { ...undone };
+    const next: Record<string, { ok: boolean; text: string }> = { ...undone };
     setBusy("Membatalkan");
     try {
       for (const result of results) {
-        if (!result.copyId || next[result.targetStoreId]) continue;
+        if (!result.copyId || next[result.targetStoreId]?.ok) continue;
         const form = new FormData();
         form.set("copyId", result.copyId);
         const answer = await props.undoAction({}, form);
-        next[result.targetStoreId] = answer.error ?? "Dibatalkan";
+        next[result.targetStoreId] = answer.error ? { ok: false, text: answer.error } : { ok: true, text: "Dibatalkan" };
         setUndone({ ...next });
       }
     } finally {
@@ -156,7 +160,7 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
 
   const heading = step === "choose" ? "Salin ke cabang lain" : step === "check" ? "Periksa sebelum disalin" : null;
   const copiedCount = results.filter((r) => r.status === "copied").length;
-  const allUndone = copiedCount > 0 && results.every((r) => r.status !== "copied" || undone[r.targetStoreId] === "Dibatalkan");
+  const allUndone = copiedCount > 0 && results.every((r) => r.status !== "copied" || undone[r.targetStoreId]?.ok);
 
   return (
     <section className="cabang-push" aria-labelledby={titleId} aria-busy={busy !== null}>
@@ -283,13 +287,18 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
               }
               const changed = p.preview.groups.filter((g) => g.changed);
               const lines = changed.flatMap((g) => changeLines(g.before, g.after).map((line) => ({ ...line, group: g.group })));
+              const problems = p.preview.groups.filter((g) => g.problem);
               return (
                 <li key={p.targetStoreId} className="cabang-push-card" style={{ "--i": index } as CSSProperties}>
                   <div className="cabang-push-head">
                     <strong>{name}</strong>
-                    <span className="studio-chip" data-tone={lines.length ? "primary" : undefined}>
-                      {lines.length ? `${lines.length} perubahan` : "Sudah sama"}
-                    </span>
+                    {problems.length ? (
+                      <span className="studio-chip" data-tone="danger">Tidak bisa disalin</span>
+                    ) : (
+                      <span className="studio-chip" data-tone={lines.length ? "primary" : undefined}>
+                        {lines.length ? `${lines.length} perubahan` : "Sudah sama"}
+                      </span>
+                    )}
                   </div>
                   <ul>
                     {lines.map((line, i) => (
@@ -311,18 +320,23 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
                         <span className="cabang-push-kept">Dipertahankan</span>
                       </li>
                     ))}
-                    {changed
-                      .filter((g) => g.problem)
-                      .map((g) => (
-                        <li key={`problem-${g.group}`} className="cabang-push-line cabang-push-problem">
-                          <TriangleAlert size={16} aria-hidden="true" /> {g.label} tidak disalin: {g.problem}
-                        </li>
-                      ))}
+                    {problems.map((g) => (
+                      <li key={`problem-${g.group}`} className="cabang-push-line cabang-push-problem">
+                        <TriangleAlert size={16} aria-hidden="true" /> Cabang ini tidak disalin sama sekali. {g.label}: {g.problem} Perbaiki di{" "}
+                        {source.name} dulu, atau jangan pilih {g.label.toLowerCase()}.
+                      </li>
+                    ))}
                   </ul>
                 </li>
               );
             })}
           </ul>
+          {moneyTargets.length > 0 && (
+            <p className="studio-notice" data-tone="warning">
+              <TriangleAlert size={16} aria-hidden="true" /> Pajak, biaya, metode bayar dan harga yang disalin berlaku untuk pesanan berikutnya di{" "}
+              {moneyTargets.length > 3 ? `${moneyTargets.length} cabang` : moneyTargets.join(", ")}.
+            </p>
+          )}
           {copyable.length > 0 ? (
             <p className="cabang-note">Bisa dibatalkan dari Riwayat selama belum ada perubahan lain di cabang itu.</p>
           ) : (
@@ -355,16 +369,21 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
               const preview = previews.find((p) => p.targetStoreId === r.targetStoreId)?.preview;
               const lines = preview?.groups.filter((g) => g.changed).reduce((n, g) => n + changeLines(g.before, g.after).length, 0) ?? 0;
               const kept = preview?.kept.length ?? 0;
+              const undo = undone[r.targetStoreId];
+              // A refused undo is a failure, shown as one; a done undo reads like an unchanged store.
+              const status = doneStatus(r.status, undo);
               return (
                 <li key={r.targetStoreId} className="cabang-push-done" style={{ "--i": index } as CSSProperties}>
-                  <span className="cabang-push-ok" data-status={undone[r.targetStoreId] ? "unchanged" : r.status} aria-hidden="true">
-                    {r.status === "failed" ? <TriangleAlert size={18} /> : <Check size={18} />}
+                  <span className="cabang-push-ok" data-status={status} aria-hidden="true">
+                    {status === "failed" ? <TriangleAlert size={18} /> : <Check size={18} />}
                   </span>
                   <span>
                     <strong>{nameOf.get(r.targetStoreId)}</strong>
                     <small>
-                      {undone[r.targetStoreId]
-                        ? undone[r.targetStoreId]
+                      {undo
+                        ? undo.ok
+                          ? undo.text
+                          : `Tidak bisa dibatalkan: ${undo.text}`
                         : r.status === "failed"
                           ? r.error
                           : r.status === "unchanged"

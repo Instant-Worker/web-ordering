@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { changeLines, chunks } = await import("@/lib/stores/store-copy");
+const { changeLines, chunks, doneStatus } = await import("@/lib/stores/store-copy");
 const { StorePriceFields } = await import("@/components/admin/StorePriceFields");
 
 describe("Salin ke cabang: what the check step shows (#160)", () => {
@@ -21,6 +21,12 @@ describe("Salin ke cabang: what the check step shows (#160)", () => {
 
   it("keeps the whole line when before and after do not share a name", () => {
     expect(changeLines(["Belum ada jam buka"], ["Senin: 08.00–22.00"])).toEqual([{ label: "", from: "Belum ada jam buka", to: "Senin: 08.00–22.00" }]);
+  });
+
+  it("shows a refused undo as failed, not as a green check (review of #214)", () => {
+    expect(doneStatus("copied", undefined)).toBe("copied");
+    expect(doneStatus("copied", { ok: true })).toBe("unchanged");
+    expect(doneStatus("copied", { ok: false })).toBe("failed");
   });
 
   it("sends more targets than one call takes in runs", () => {

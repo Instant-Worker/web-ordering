@@ -8,7 +8,6 @@ import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { formatIdr } from "@/lib/ordering/cart";
-import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -391,15 +390,13 @@ export default async function StorePage({
   searchParams,
 }: {
   params: Promise<{ merchant: string; storeId: string }>;
-  searchParams: Promise<{ disalin?: string | string[]; tab?: string | string[] }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { merchant: slug, storeId } = await params;
-  // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
-  // the others keep what staff were typing.
+  // A copy now runs on "Salin ke cabang", so this page always renders from the database after one
+  // (the old in-page dialog needed ?disalin= revisions to reset its forms; review of #214).
   const query = await searchParams;
-  const revisions = parseCopyRevisions(query.disalin);
   const tab = storePageTab(query.tab);
-  const copyRevision = (group: string) => revisions.get(group) ?? "";
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat cabang {access.merchantName}.</p>;
@@ -564,7 +561,7 @@ export default async function StorePage({
       )}
 
       {tab === "cara-pesan" && (
-      <section key={`channel${copyRevision("channels")}`} id="channel" className="studio-section" aria-labelledby="judul-channel">
+      <section id="channel" className="studio-section" aria-labelledby="judul-channel">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
           <div>
@@ -648,7 +645,7 @@ export default async function StorePage({
       )}
 
       {tab === "jam" && (
-      <section key={`jam${copyRevision("hours")}`} id="jam" className="studio-section" aria-labelledby="judul-jam">
+      <section id="jam" className="studio-section" aria-labelledby="judul-jam">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Clock size={20} /></span>
           <div>
@@ -715,7 +712,7 @@ export default async function StorePage({
       )}
 
       {tab === "cara-pesan" && (
-      <section key={`pengaturan${copyRevision("settings")}`} id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
+      <section id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Settings2 size={20} /></span>
           <div>

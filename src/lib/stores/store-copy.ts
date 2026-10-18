@@ -1,33 +1,18 @@
 /**
- * After "Salin dari toko lain" the store page renders the copied sections again from the database:
- * `?disalin=hours.1791308889314,channels.1791308889314` gives each copied group the revision of the
- * copy that last wrote it. A later copy changes only the groups it copied, so a section copied earlier
- * keeps its revision and whatever staff have typed in it since.
+ * Whether "Salin" copies to this store: some chosen group changes there, and no group has a problem.
+ * The server refuses the whole store when any planned group has one (applyPlanned), so the button and
+ * the check step count it out too (review of #214).
  */
-
-const ENTRY = /^([a-z]+)\.(\d{1,20})$/;
-
-/** Reads `disalin` as group → revision; anything malformed is ignored. */
-export function parseCopyRevisions(value: string | string[] | null | undefined): Map<string, string> {
-  const revisions = new Map<string, string>();
-  if (typeof value !== "string") return revisions;
-  for (const entry of value.split(",")) {
-    const match = ENTRY.exec(entry);
-    if (match) revisions.set(match[1], match[2]);
-  }
-  return revisions;
+export function copiesToTarget<G extends { changed: boolean; problem: string | null }>(groups: readonly G[]): boolean {
+  return groups.some((g) => g.changed) && groups.every((g) => !g.problem);
 }
 
-/** The `disalin` value after a copy: the copied groups at `revision`, the others as they were. */
-export function nextCopyRevisions(current: string | null | undefined, groups: readonly string[], revision: string): string {
-  const revisions = parseCopyRevisions(current);
-  for (const group of groups) revisions.set(group, revision);
-  return [...revisions].map(([group, rev]) => `${group}.${rev}`).join(",");
-}
-
-/** The groups a confirm copies: changed ones without a problem, which the server never writes. */
-export function copyableGroups<G extends { changed: boolean; problem: string | null }>(groups: readonly G[]): G[] {
-  return groups.filter((g) => g.changed && !g.problem);
+/**
+ * How a store shows on the done step: the copy's own status, or after "Batalkan penyalinan" either
+ * "unchanged" (undone) or "failed" when the undo was refused, never a green check for a refusal.
+ */
+export function doneStatus(status: "copied" | "unchanged" | "failed", undo: { ok: boolean } | undefined): "copied" | "unchanged" | "failed" {
+  return undo ? (undo.ok ? "unchanged" : "failed") : status;
 }
 
 export interface ChangeLine {
