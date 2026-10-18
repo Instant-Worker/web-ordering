@@ -214,7 +214,7 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
   it("refuses unknown methods, cash fees, nothing enabled and restricted staff", async () => {
     await expect(payments.saveMerchantMethods(db, owner, [method("card")])).rejects.toThrow(/tidak dikenal/);
     await expect(payments.saveMerchantMethods(db, owner, [method("qris"), method("qris")])).rejects.toThrow(/tidak dikenal/);
-    await expect(payments.saveMerchantMethods(db, owner, [method("cash_at_counter", { feeFixed: 1000 })])).rejects.toThrow(/kasir/);
+    await expect(payments.saveMerchantMethods(db, owner, [method("cash_at_counter", { feeFixed: 1000 })])).rejects.toThrow("Tunai di kasir tidak punya biaya payment gateway.");
     const off = { isEnabled: false };
     await expect(
       payments.saveMerchantMethods(db, owner, ["qris", "gopay", "va_bca", "cash_at_counter"].map((code) => method(code, off))),
