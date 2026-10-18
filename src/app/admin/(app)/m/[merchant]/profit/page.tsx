@@ -78,13 +78,19 @@ export default async function ProfitPage({
         { label: "Penjualan bersih", value: money(total.net), note: "tanpa PB1, service charge, dan pesanan uji" },
         {
           label: "Food cost",
-          value: total.costedSales === 0 && total.itemSales > 0 ? "Belum ada resep" : money(total.foodCost),
+          // Part-costed: the figure carries its coverage, so it never reads as the whole ingredient cost.
+          value:
+            total.costedSales === 0 && total.itemSales > 0
+              ? "Belum ada resep"
+              : coverage !== null && coverage < 10_000
+                ? `${money(total.foodCost)} · resep ${formatShare(coverage)}`
+                : money(total.foodCost),
           note:
             total.costedSales === 0
               ? "belum ada menu terjual yang punya resep"
               : total.net > 0
-              ? `${formatShare(Math.round((total.foodCost * 10_000) / total.net))} dari penjualan · cakupan resep ${formatShare(coverage)}`
-              : `cakupan resep ${formatShare(coverage)}`,
+              ? `${formatShare(Math.round((total.foodCost * 10_000) / total.net))} dari penjualan`
+              : "dari menu yang punya resep",
         },
         {
           label: "Biaya operasional",
@@ -251,7 +257,6 @@ export default async function ProfitPage({
             {notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
-            {report.headOffice && report.headOffice.total > 0 && <li>Biaya pusat periode ini: {formatIdr(report.headOffice.total)}.</li>}
           </ul>
         </>
       )}
