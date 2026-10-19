@@ -14,7 +14,7 @@ const highlights = await import("@/server/menu/highlights");
 const menu = await import("@/server/menu/service");
 const duplicate = await import("@/server/stores/duplicate");
 const { StoreCopyError, COPY_GROUPS, parseCopyGroups } = duplicate;
-const { copyableGroups, nextCopyRevisions, parseCopyRevisions } = await import("@/lib/stores/store-copy");
+const { copiesToTarget } = await import("@/lib/stores/store-copy");
 
 type Actor = { merchantId: string; membershipId: string | null };
 
@@ -27,24 +27,16 @@ describe("copy group parsing", () => {
 });
 
 describe("store page after a copy", () => {
-  it("re-renders only the groups each copy wrote, keeping earlier copies' revisions", () => {
-    const first = nextCopyRevisions(null, ["hours", "channels"], "100");
-    expect(first).toBe("hours.100,channels.100");
-    // A second copy of settings leaves hours and channels at their revision, so their forms stay mounted.
-    const second = nextCopyRevisions(first, ["settings"], "200");
-    expect(parseCopyRevisions(second)).toEqual(new Map([["hours", "100"], ["channels", "100"], ["settings", "200"]]));
-    expect(parseCopyRevisions(nextCopyRevisions(second, ["channels"], "300")).get("channels")).toBe("300");
-    expect(parseCopyRevisions("hours.1,<script>,x.y")).toEqual(new Map([["hours", "1"]]));
-    expect(parseCopyRevisions(["hours.1"])).toEqual(new Map());
-  });
-
-  it("counts only changed groups without a problem on the confirm button", () => {
-    const groups = [
-      { group: "hours", changed: true, problem: null },
-      { group: "settings", changed: true, problem: "Nomor WhatsApp wajib." },
-      { group: "menu", changed: false, problem: null },
-    ];
-    expect(copyableGroups(groups).map((g) => g.group)).toEqual(["hours"]);
+  it("copies to a store only when something changes there and no group has a problem, as the server does (review of #214)", () => {
+    const hours = { group: "hours", changed: true, problem: null };
+    const settings = { group: "settings", changed: true, problem: "Nomor WhatsApp wajib." };
+    const menu = { group: "menu", changed: false, problem: null };
+    expect(copiesToTarget([hours, menu])).toBe(true);
+    // One problem refuses the whole store on the server, so the button does not count it.
+    expect(copiesToTarget([hours, settings, menu])).toBe(false);
+    expect(copiesToTarget([menu])).toBe(false);
+    // The server checks every planned group, changed or not.
+    expect(copiesToTarget([hours, { ...menu, problem: "x" }])).toBe(false);
   });
 });
 

@@ -6,10 +6,8 @@ import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { PayPerOrderFallbackNote } from "@/components/admin/PaymentFallbackBanner";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
-import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { formatIdr } from "@/lib/ordering/cart";
-import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -28,16 +26,14 @@ import {
 import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
 import { getBranchCopyRecord } from "@/server/stores/create-branch";
-import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
+import { COPY_GROUP_INFO, listCopySources } from "@/server/stores/duplicate";
 import { listFormTemplates, listOrderModes, type OrderMode } from "@/server/stores/forms";
 import { orderModeUrl } from "@/server/stores/qr";
 import { orderBaseUrl } from "../../order-base-url";
 import {
   addClosureAction,
-  copyStoreAction,
   deleteOrderModeAction,
   pauseAction,
-  previewStoreCopyAction,
   pushMenuToPosAction,
   removeClosureAction,
   saveChannelAction,
@@ -394,15 +390,13 @@ export default async function StorePage({
   searchParams,
 }: {
   params: Promise<{ merchant: string; storeId: string }>;
-  searchParams: Promise<{ disalin?: string | string[]; tab?: string | string[] }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { merchant: slug, storeId } = await params;
-  // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
-  // the others keep what staff were typing.
+  // A copy now runs on "Salin ke cabang", so this page always renders from the database after one
+  // (the old in-page dialog needed ?disalin= revisions to reset its forms; review of #214).
   const query = await searchParams;
-  const revisions = parseCopyRevisions(query.disalin);
   const tab = storePageTab(query.tab);
-  const copyRevision = (group: string) => revisions.get(group) ?? "";
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat cabang {access.merchantName}.</p>;
@@ -433,8 +427,6 @@ export default async function StorePage({
   // for the store's first two weeks, while its setup is being checked.
   const newCopy = branchCopy && now.getTime() - branchCopy.createdAt.getTime() < BRANCH_COPY_NOTICE_DAYS * 86_400_000 ? branchCopy : null;
   const templates = templateRows.map((t) => ({ id: t.id, name: t.name }));
-  const can = (code: string) => hasPermission(access, code);
-  const copyGroups = COPY_GROUPS.map((id) => ({ id, ...COPY_GROUP_INFO[id], blocked: copyGroupBlocked(id, can) }));
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
   const state = paused
     ? { open: false, reason: "paused" as const }
@@ -512,19 +504,13 @@ export default async function StorePage({
           <header>
             <span className="studio-icon-tile" aria-hidden="true"><CopyPlus size={20} /></span>
             <div>
-              <h2 id="judul-salin">Salin dari toko lain</h2>
-              <p>Pakai jam buka, channel, biaya, metode bayar dan harga toko lain sebagai awal, lalu ubah yang perlu berbeda.</p>
+              <h2 id="judul-salin">Salin ke cabang lain</h2>
+              <p>Pakai jam buka, cara pesan, biaya, metode bayar dan harga cabang ini di cabang lain sekaligus. Anda melihat perubahan per cabang dulu, dan bisa membatalkannya dari Riwayat.</p>
             </div>
           </header>
-          <StoreCopyDialog
-            storeId={storeId}
-            storeName={store.name}
-            sources={copySources}
-            groups={copyGroups.map(({ id, label, help, money, blocked }) => ({ id, label, help, money, blocked }))}
-            neverCopied={NEVER_COPIED}
-            previewAction={previewStoreCopyAction.bind(null, slug)}
-            copyAction={copyStoreAction.bind(null, slug)}
-          />
+          <Link className="admin-button admin-button-quiet" href={`/admin/m/${slug}/stores/salin?dari=${storeId}`}>
+            <CopyPlus size={18} aria-hidden="true" /> Salin ke cabang lain
+          </Link>
         </section>
       )}
 
@@ -575,7 +561,7 @@ export default async function StorePage({
       )}
 
       {tab === "cara-pesan" && (
-      <section key={`channel${copyRevision("channels")}`} id="channel" className="studio-section" aria-labelledby="judul-channel">
+      <section id="channel" className="studio-section" aria-labelledby="judul-channel">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
           <div>
@@ -659,7 +645,7 @@ export default async function StorePage({
       )}
 
       {tab === "jam" && (
-      <section key={`jam${copyRevision("hours")}`} id="jam" className="studio-section" aria-labelledby="judul-jam">
+      <section id="jam" className="studio-section" aria-labelledby="judul-jam">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Clock size={20} /></span>
           <div>
@@ -726,7 +712,7 @@ export default async function StorePage({
       )}
 
       {tab === "cara-pesan" && (
-      <section key={`pengaturan${copyRevision("settings")}`} id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
+      <section id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Settings2 size={20} /></span>
           <div>
