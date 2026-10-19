@@ -1867,3 +1867,37 @@
   margin: 0 0 4px;
   font-size: 1.25rem;
 }
+
+/* Ringkasan (#400 unit 9, design crm-1): status first, then this month against last month. */
+.crm-status-line p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.crm-status-line p + p {
+  margin-top: 8px;
+}
+
+.crm-month-heading {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.crm-kpi-change {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.crm-kpi-change[data-tone="good"] {
+  color: var(--crm-good);
+}
+
+.crm-kpi-change[data-tone="warn"] {
+  color: var(--crm-warn);
+}
+
+.crm-levels-line {
+  margin: 12px 0 0;
+}

@@ -163,69 +163,45 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             {favourites && <p className="admin-muted">{favourites}</p>}
           </section>
 
-          <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="crm-person-vouchers">
+          <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="crm-person-orders">
             <header>
-              <h2 id="crm-person-vouchers">Voucher</h2>
+              <h2 id="crm-person-orders">Pesanan</h2>
+              <span className="admin-muted">
+                {orders.length ? `${orders.length} terakhir` : ""}
+                {storeScope ? `${orders.length ? " · " : ""}di cabang Anda` : ""}
+              </span>
             </header>
-            <div className="crm-grid">
-              {vouchers.length === 0 && <p className="admin-muted">Belum punya voucher.</p>}
-              {vouchers.map((v) => (
-                <div key={v.id} className="crm-voucher" data-status={v.status}>
-                  <span>
-                    <strong>{v.name}</strong>
-                    <br />
-                    <small className="admin-muted">
-                      {VOUCHER_STATUS[v.status]} · {v.status === "used" ? `dipakai ${formatDate(v.usedAt)}` : `berlaku sampai ${formatDate(v.expiresAt)}`}
-                    </small>
-                  </span>
-                  <code>{v.code}</code>
-                  {canWrite && v.status === "active" && (
-                    <ActionForm action={voidVoucherAction.bind(null, slug)} confirm={`Batalkan voucher ${v.code}?`} announceSaved={false}>
-                      <input type="hidden" name="voucherId" value={v.id} />
-                      <SubmitButton variant="quiet">Batalkan</SubmitButton>
-                    </ActionForm>
-                  )}
-                </div>
-              ))}
-            </div>
-            {!erased &&
-              (canWrite ? (
-                <>
-                  <GiveVoucher
-                    slug={slug}
-                    customerId={customerId}
-                    firstName={firstName}
-                    dishes={dishes}
-                    defaultDishId={favouriteDish}
-                    validDays={GIVE_VOUCHER_DAYS}
-                  />
-                  {issuable.length > 0 && (
-                    <details className="crm-details" style={{ marginTop: 12 }}>
-                      <summary>Beri voucher dari Poin &amp; hadiah</summary>
-                      <div className="crm-details-body">
-                        <ActionForm action={issueVoucherAction.bind(null, slug, customerId)} className="admin-form crm-toolbar">
-                          <label className="crm-search">
-                            Voucher
-                            <select name="programId" required defaultValue="">
-                              <option value="" disabled>
-                                Pilih voucher
-                              </option>
-                              {issuable.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <SubmitButton>Beri</SubmitButton>
-                        </ActionForm>
-                      </div>
-                    </details>
-                  )}
-                </>
-              ) : (
-                <p className="admin-muted">Memberi voucher butuh izin voucher. Minta owner atau manajer.</p>
-              ))}
+            {orders.length === 0 ? (
+              <p className="admin-muted">Belum ada pesanan.</p>
+            ) : (
+              <ul className="crm-timeline">
+                {orders.map((order, i) => {
+                  const status = ORDER_STATUS[order.status] ?? { label: "Berjalan", tone: "warn" };
+                  const store = stores.size > 1 ? stores.get(order.storeId) : undefined;
+                  return (
+                    <li key={order.id} style={{ "--i": i } as CSSProperties}>
+                      <span className="crm-timeline-dot" style={{ "--dot": `var(--crm-${status.tone || "muted"})` } as CSSProperties} />
+                      <span>
+                        <strong>{order.items.map((item) => `${item.qty > 1 ? `${item.qty}x ` : ""}${item.name}`).join(", ") || order.orderNo}</strong>
+                        <br />
+                        <small className="admin-muted">
+                          {formatDateTime(order.orderedAt)}
+                          {store && ` · ${store}`} · {SOURCE_LABELS[order.source] ?? order.source} · {order.orderNo}
+                          {order.pointsEarned > 0 && ` · +${order.pointsEarned} poin`}
+                        </small>
+                      </span>
+                      <span className="crm-num">
+                        {formatIdr(order.grandTotal - order.refundedAmount)}
+                        <br />
+                        <span className="crm-status" data-tone={status.tone}>
+                          {status.label}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
 
           <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="crm-person-points">
@@ -315,45 +291,69 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
         </div>
 
         <div className="crm-grid">
-          <section className="crm-card crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="crm-person-orders">
+          <section className="crm-card crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="crm-person-vouchers">
             <header>
-              <h2 id="crm-person-orders">Pesanan</h2>
-              <span className="admin-muted">
-                {orders.length ? `${orders.length} terakhir` : ""}
-                {storeScope ? `${orders.length ? " · " : ""}di cabang Anda` : ""}
-              </span>
+              <h2 id="crm-person-vouchers">Voucher</h2>
             </header>
-            {orders.length === 0 ? (
-              <p className="admin-muted">Belum ada pesanan.</p>
-            ) : (
-              <ul className="crm-timeline">
-                {orders.map((order, i) => {
-                  const status = ORDER_STATUS[order.status] ?? { label: "Berjalan", tone: "warn" };
-                  const store = stores.size > 1 ? stores.get(order.storeId) : undefined;
-                  return (
-                    <li key={order.id} style={{ "--i": i } as CSSProperties}>
-                      <span className="crm-timeline-dot" style={{ "--dot": `var(--crm-${status.tone || "muted"})` } as CSSProperties} />
-                      <span>
-                        <strong>{order.items.map((item) => `${item.qty > 1 ? `${item.qty}x ` : ""}${item.name}`).join(", ") || order.orderNo}</strong>
-                        <br />
-                        <small className="admin-muted">
-                          {formatDateTime(order.orderedAt)}
-                          {store && ` · ${store}`} · {SOURCE_LABELS[order.source] ?? order.source} · {order.orderNo}
-                          {order.pointsEarned > 0 && ` · +${order.pointsEarned} poin`}
-                        </small>
-                      </span>
-                      <span className="crm-num">
-                        {formatIdr(order.grandTotal - order.refundedAmount)}
-                        <br />
-                        <span className="crm-status" data-tone={status.tone}>
-                          {status.label}
-                        </span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <div className="crm-grid">
+              {vouchers.length === 0 && <p className="admin-muted">Belum punya voucher.</p>}
+              {vouchers.map((v) => (
+                <div key={v.id} className="crm-voucher" data-status={v.status}>
+                  <span>
+                    <strong>{v.name}</strong>
+                    <br />
+                    <small className="admin-muted">
+                      {VOUCHER_STATUS[v.status]} · {v.status === "used" ? `dipakai ${formatDate(v.usedAt)}` : `berlaku sampai ${formatDate(v.expiresAt)}`}
+                    </small>
+                  </span>
+                  <code>{v.code}</code>
+                  {canWrite && v.status === "active" && (
+                    <ActionForm action={voidVoucherAction.bind(null, slug)} confirm={`Batalkan voucher ${v.code}?`} announceSaved={false}>
+                      <input type="hidden" name="voucherId" value={v.id} />
+                      <SubmitButton variant="quiet">Batalkan</SubmitButton>
+                    </ActionForm>
+                  )}
+                </div>
+              ))}
+            </div>
+            {!erased &&
+              (canWrite ? (
+                <>
+                  <GiveVoucher
+                    slug={slug}
+                    customerId={customerId}
+                    firstName={firstName}
+                    dishes={dishes}
+                    defaultDishId={favouriteDish}
+                    validDays={GIVE_VOUCHER_DAYS}
+                  />
+                  {issuable.length > 0 && (
+                    <details className="crm-details" style={{ marginTop: 12 }}>
+                      <summary>Beri voucher dari Poin &amp; hadiah</summary>
+                      <div className="crm-details-body">
+                        <ActionForm action={issueVoucherAction.bind(null, slug, customerId)} className="admin-form crm-toolbar">
+                          <label className="crm-search">
+                            Voucher
+                            <select name="programId" required defaultValue="">
+                              <option value="" disabled>
+                                Pilih voucher
+                              </option>
+                              {issuable.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <SubmitButton>Beri</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    </details>
+                  )}
+                </>
+              ) : (
+                <p className="admin-muted">Memberi voucher butuh izin voucher. Minta owner atau manajer.</p>
+              ))}
           </section>
 
           <section className="crm-card crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="crm-person-messages">

@@ -1,4 +1,5 @@
 import { formatIdr } from "@/lib/ordering/cart";
+import type { MonthNumbers } from "@/server/crm/month-summary";
 
 export { formatIdr };
 
@@ -85,3 +86,94 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
   campaign_cancelled: "promo dibatalkan",
   promo_cap: "sudah menerima promo minggu ini",
 };
+
+const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "Asia/Jakarta" });
+const dayOfMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", timeZone: "Asia/Jakarta" });
+
+/** "1-19 Oktober, dibanding 1-19 September": the two spans of the Ringkasan numbers. */
+export function monthHeading(periods: MonthNumbers["periods"]): string {
+  const span = (p: { from: Date; to: Date }) => {
+    const lastDay = dayOfMonth.format(new Date(Math.max(p.from.getTime(), p.to.getTime() - 1)));
+    return `${lastDay === "1" ? "1" : `1-${lastDay}`} ${monthName.format(p.from)}`;
+  };
+  return `${span(periods.current)}, dibanding ${span(periods.previous)}`;
+}
+
+export interface MonthCard {
+  key: "new" | "returning" | "revenue" | "points";
+  label: string;
+  value: number;
+  format: "number" | "percent" | "rupiah";
+  /** "+12 dari bulan lalu"; the tone says whether the change is good news. */
+  change: string;
+  tone: "good" | "warn" | "";
+  sentence: string;
+}
+
+function change(current: number, previous: number, show: (n: number) => string): { change: string; tone: MonthCard["tone"] } {
+  const diff = current - previous;
+  if (diff === 0) return { change: "sama dengan bulan lalu", tone: "" };
+  return { change: `${diff > 0 ? "+" : "\u2212"}${show(Math.abs(diff))} dari bulan lalu`, tone: diff > 0 ? "good" : "warn" };
+}
+
+/**
+ * The four numbers of Ringkasan, each with one sentence and last month beside it (#400 unit 9, spec
+ * §6): new customers, customers who came back, their spend, and points not yet used in rupiah. The
+ * points card is left out before a programme is saved.
+ */
+export function monthCards(numbers: MonthNumbers): MonthCard[] {
+  const { current, previous } = numbers;
+  const rate = (f: MonthNumbers["current"]) => (f.buyers ? Math.round((f.returning / f.buyers) * 100) : 0);
+  const newChange = change(current.newMembers, previous.newMembers, formatNumber);
+  const cards: MonthCard[] = [
+    {
+      key: "new",
+      label: "pelanggan baru",
+      value: current.newMembers,
+      format: "number",
+      ...newChange,
+      sentence:
+        newChange.tone === "warn"
+          ? "Lebih sedikit tamu mendaftar dari bulan lalu. Ingatkan kasir menanyakan nomor HP saat membayar."
+          : "Tamu yang mengisi nomor HP atau email saat memesan.",
+    },
+    {
+      key: "returning",
+      label: "datang lagi",
+      value: rate(current) / 100,
+      format: "percent",
+      ...change(rate(current), rate(previous), (n) => `${n}%`),
+      sentence: current.buyers
+        ? `${formatNumber(current.returning)} dari ${formatNumber(current.buyers)} pelanggan yang memesan bulan ini sudah pernah datang sebelumnya.`
+        : "Belum ada pelanggan terdaftar yang memesan bulan ini.",
+    },
+    {
+      key: "revenue",
+      label: "belanja pelanggan terdaftar",
+      value: current.memberRevenue,
+      format: "rupiah",
+      ...change(current.memberRevenue, previous.memberRevenue, formatIdr),
+      sentence: "Dari pesanan selesai pelanggan terdaftar, setelah refund.",
+    },
+  ];
+  if (current.pointsValue !== null && previous.pointsValue !== null) {
+    cards.push({
+      key: "points",
+      label: "poin beredar",
+      value: current.pointsValue,
+      format: "rupiah",
+      ...change(current.pointsValue, previous.pointsValue, formatIdr),
+      // More points out is neither good nor bad by itself.
+      tone: "",
+      sentence: "Poin yang belum ditukar pelanggan, dihitung dengan perkiraan nilai 1 poin.",
+    });
+  }
+  return cards;
+}
+
+/** "Level pelanggan: Silver 120 · Gold 30": the levels above the first, with their counts. */
+export function levelsLine(tiers: readonly { name: string; members: number }[]): string | null {
+  const above = tiers.slice(1);
+  if (!above.length) return null;
+  return `Level pelanggan: ${above.map((t) => `${t.name} ${formatNumber(t.members)}`).join(" · ")}`;
+}
