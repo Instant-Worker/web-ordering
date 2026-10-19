@@ -992,7 +992,7 @@ export interface CancelInput {
 export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   if (!ctx.actor.permissions.has("order.cancel")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
-  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
+  if (order.status === "cancelled") return { ...(await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now)), refundsGiven: [] as RefundView[] };
   const paid = await assertChangeable(ctx, order, "void");
   const items = await ctx.db
     .selectFrom("order_items")
@@ -1027,13 +1027,16 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const approval =
     sent || refundDue ? await authorize(ctx, order.id, { action: "cancel" }, input.approvalId, refundDue ? refundPinRule(ctx) : undefined) : { approvalId: null };
   if (approval.approvalId) await setVoidApproval(ctx, eventIds, approval.approvalId);
+  // What this cancel gives back, apart from refunds an earlier void already made (#426): the order's
+  // `refunds` lists them all, and the notice must say only what leaves the drawer now.
+  let refundsGiven: RefundView[] = [];
   if (refundDue) {
-    await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds });
+    refundsGiven = await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds });
     // The cancelled order keeps nothing of what was paid for it, whatever the rest of its bill keeps.
     await ctx.db.updateTable("orders").set({ payment_status: "refunded" }).where("id", "=", order.id).execute();
   }
   await flagForPos(ctx, order.id, "cancel", `Batal ${await describeLines(ctx, lineIds)}. Alasan: ${input.reason}`);
-  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
+  return { ...(await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now)), refundsGiven };
 }
 
 /**

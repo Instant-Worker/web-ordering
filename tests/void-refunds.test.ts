@@ -260,8 +260,14 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     const voided = data(await call("POST", `orders/${gone.id}/void`, { session: rina, body: { lines: [{ itemId: gone.croissant, qty: 1 }], reason: "Tamu batal", approvalId: voidApproval.approvalId } }));
     const firstBack = gone.order.grandTotal - voided.order.grandTotal;
     const cancelApproval = data(await approve({ action: "cancel", orderId: gone.id }));
-    data(await call("POST", `orders/${gone.id}/cancel`, { session: rina, body: { reason: "Tamu pergi", approvalId: cancelApproval.approvalId } }));
+    const cancelled = data(await call("POST", `orders/${gone.id}/cancel`, { session: rina, body: { reason: "Tamu pergi", approvalId: cancelApproval.approvalId } }));
     const after = await shift();
+
+    // The cancel names only what it gave back itself, not the void's earlier refund (#426, QA round 2:
+    // the notice said Rp60.000 where Rp40.000 left the drawer). The order still lists both.
+    const given = (cancelled.refundsGiven as { amount: number; status: string }[]).reduce((sum, r) => sum + r.amount, 0);
+    expect(given).toBe(voided.order.grandTotal);
+    expect(cancelled.refunds.reduce((sum: number, r: { amount: number }) => sum + r.amount, 0)).toBe(firstBack + voided.order.grandTotal);
 
     // The cash payments taken stay gross: both orders' payments, the cancelled one's too ("Tunai (4)").
     expect(cash(after).count - cash(before).count).toBe(2);
