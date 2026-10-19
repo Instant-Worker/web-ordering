@@ -141,7 +141,7 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
   });
 
-  it("never counts a test order's bill in the shift, nor its payment as another shift's (ADR-058, review 5577507920 of #499)", async () => {
+  it("takes no money for a test order's table bill, through the API or straight into payments (ADR-058, #512)", async () => {
     const before = await data(call("GET", `shifts/${shiftId}`));
     const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("qr_token", "=", "dev-table-2").executeTakeFirstOrThrow();
     const bill = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, opened_via: "qr", grand_total: 7_000, subtotal: 7_000 }).returning("id").executeTakeFirstOrThrow();
@@ -154,10 +154,25 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
         is_test: true, test_expires_at: new Date(NOON.getTime() + 3_600_000),
       })
       .execute();
-    await data(call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 7_000 } }));
+
+    // Counter refuses it as it refuses paying a test order on its own.
+    const refused = await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 7_000 } });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({ code: "invalid_state", message: "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba." });
+
+    // The database refuses the row too (0087), whoever writes it.
+    const cash = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
+    await expect(
+      db
+        .insertInto("payments")
+        .values({ table_session_id: bill.id, shift_id: shiftId, merchant_payment_method_id: cash.id, amount: 7_000, status: "paid", idempotency_key: randomUUID(), paid_at: NOON })
+        .execute(),
+    ).rejects.toThrow(/test order/);
+
     const after = await data(call("GET", `shifts/${shiftId}`));
-    expect([after.orderCount - before.orderCount, after.salesTotal - before.salesTotal]).toEqual([0, 0]);
+    expect([after.orderCount - before.orderCount, after.salesTotal - before.salesTotal, after.cashSales - before.cashSales]).toEqual([0, 0, 0]);
     expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
+    expect(await db.selectFrom("payments").select("id").where("table_session_id", "=", bill.id).execute()).toEqual([]);
   });
 
   it("breaks the shift's net sales into gross, discount, charges and rounding that add up, as the day close does (#451)", async () => {

@@ -1340,6 +1340,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         expect(printed.printSkipped).toBeUndefined();
         expect(printed.printJob.document).toMatchObject({ kind: "receipt", orderNo: nextOrder.orderNo });
         expect(await receiptJobs(next)).toHaveLength(1);
+        // A discounted order in the shift, so the paper always has a Diskon line to place (#512).
+        const discounted = randomUUID();
+        const discountedOrder = data(await as("POST", "orders", { body: { id: discounted, channel: "takeaway", items: [plain("Rice", 1)], printKitchen: false } })).order;
+        await db.updateTable("orders").set({ discount_total: 1_000, grand_total: discountedOrder.grandTotal - 1_000 }).where("id", "=", discounted).execute();
+        await payFor(discounted, discountedOrder.grandTotal - 1_000);
         const withSales = data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document;
         expect(withSales).not.toHaveProperty("salesInfo");
         // The paper is printed from the job's own document, built from the real shift summary: its sales
@@ -1351,7 +1356,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         expect(paper).toMatch(new RegExp(`Penjualan kotor\\s+${formatRupiah(figures.grossSales).replace(/\./g, "\\.")}\\n`));
         expect(paper).toMatch(new RegExp(`Penjualan bersih\\s+${formatRupiah(figures.salesTotal).replace(/\./g, "\\.")}\\n`));
         expect(line("Penjualan kotor")).toBeLessThan(line("Penjualan bersih"));
-        if (figures.discountTotal) expect(line("Diskon")).toBeLessThan(line("Penjualan bersih"));
+        expect(figures.discountTotal).toBeGreaterThanOrEqual(1_000);
+        expect(line("Diskon")).toBeGreaterThan(line("Penjualan kotor"));
+        expect(line("Diskon")).toBeLessThan(line("Penjualan bersih"));
       } finally {
         await setPrinting({ print_takeaway_receipt: null, print_shift_sales: null });
       }
