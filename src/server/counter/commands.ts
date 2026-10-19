@@ -34,6 +34,7 @@ import {
   printDocument,
   printKitchenTickets,
   printVoidTickets,
+  withdrawVoidedKitchenLines,
   recordOfflinePrint,
   reportPrintJob,
   resolvePrintJob,
@@ -203,7 +204,9 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       recordId: (i) => i.orderId,
       run: async (ctx, input) => {
         const { order, voidedItemIds, refunds } = await voidItems(ctx, input);
-        const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, { orderId: input.orderId, itemIds: voidedItemIds, reason: input.reason });
+        // A queued kitchen ticket drops the voided lines first, so the kitchen hears only about food it got (#420).
+        const toTell = await withdrawVoidedKitchenLines(ctx, { orderId: input.orderId, voidedItemIds });
+        const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, { orderId: input.orderId, itemIds: toTell, reason: input.reason });
         return { order, printJobs, refunds };
       },
     },
@@ -229,7 +232,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     {
       table: "orders",
       recordId: (i) => i.orderId,
-      run: cancelOrder,
+      run: async (ctx, input) => {
+        const order = await cancelOrder(ctx, input);
+        // A kitchen ticket still only queued for this order does not print (#420).
+        await withdrawVoidedKitchenLines(ctx, { orderId: input.orderId, voidedItemIds: [] });
+        return order;
+      },
     },
   ),
   "order.delete_test": define(object({ orderId: uuid }), {

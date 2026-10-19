@@ -465,6 +465,35 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           expect(sent.items.find((i: { id: string }) => i.id === order.items[0]).sentToKitchen).toBe(true);
         });
 
+        it("asks no \"sudah dibuat?\" on a cancel either while the ticket is only queued (#420 review)", async () => {
+          const order = await newOrder(false);
+          await queueTicket(order.id, at(5));
+          // The cashier answers "made" for both, per line and for the order: nothing was made yet.
+          const lines = order.items.map((itemId) => ({ itemId, wasted: true }));
+          expect(data(await cancel(order.id, at(20), { wasted: true, lines })).status).toBe("cancelled");
+          const voids = await db.selectFrom("order_item_voids").select(["wasted", "answer_defaulted"]).where("order_id", "=", order.id).execute();
+          expect(voids).toEqual([
+            { wasted: false, answer_defaulted: false },
+            { wasted: false, answer_defaulted: false },
+          ]);
+        });
+
+        it("takes a voided line off its queued kitchen ticket, and withdraws a ticket left with nothing (#420 review)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          const ticket = () =>
+            db.selectFrom("print_jobs").select(["status", "order_item_ids", "document"]).where("id", "=", job.id).executeTakeFirstOrThrow();
+          const voided = data(await voidOne(order.id, order.items[1], at(20)));
+          // The kitchen never got the Es Teh, so it gets no void ticket for it either.
+          expect(voided.printJobs).toEqual([]);
+          const kept = await ticket();
+          expect(kept).toMatchObject({ status: "queued", order_item_ids: [order.items[0]] });
+          expect((kept.document as { items: { name: string }[] }).items.map((line) => line.name)).toEqual(["Nasi Goreng"]);
+
+          expect(data(await cancel(order.id, at(30))).status).toBe("cancelled");
+          expect(await ticket()).toMatchObject({ status: "cancelled", order_item_ids: [order.items[0]] });
+        });
+
         it("ends once a device takes the ticket to the printer, and stays ended when it prints", async () => {
           const order = await newOrder(false);
           const [job] = await queueTicket(order.id, at(5));
