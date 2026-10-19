@@ -3,6 +3,36 @@ import type { PaymentChannel, ServiceMode } from "@/types/ordering";
 
 export type Locale = "id" | "en";
 
+/**
+ * Every code the server refuses a voucher with (`checkVoucher` in src/server/crm/vouchers.ts and
+ * `voucherContext` in src/server/order/place.ts). Indonesian guests read the server's own sentence,
+ * which can carry amounts; English guests read `voucherReasons` (#424 review).
+ */
+export const VOUCHER_REFUSAL_CODES = [
+  "member_required",
+  "program_inactive",
+  "verification_required",
+  "empty",
+  "not_owner",
+  "used",
+  "expired",
+  "held",
+  "not_found",
+  "inactive",
+  "not_started",
+  "ended",
+  "store",
+  "channel",
+  "tier",
+  "min_spend",
+  "quota",
+  "per_customer",
+  "identify",
+  "free_dish_missing",
+  "zero",
+] as const;
+export type VoucherRefusalCode = (typeof VOUCHER_REFUSAL_CODES)[number];
+
 export const locales: readonly Locale[] = ["id", "en"];
 
 export const defaultLocale: Locale = "id";
@@ -535,6 +565,8 @@ const id = {
     phoneFromSession: (phone: string) => `Poin dari pesanan ini masuk ke ${phone}.`,
     voucherInvalid: "Kode voucher hanya huruf, angka dan tanda hubung.",
   },
+  /** Indonesian guests read the server's own sentence, so none is needed here. */
+  voucherReasons: {} as Partial<Record<VoucherRefusalCode, string>>,
 };
 
 export type OrderingCopy = typeof id;
@@ -1041,6 +1073,29 @@ const en: OrderingCopy = {
     myVouchers: "Choose from my vouchers",
     phoneFromSession: (phone: string) => `Points from this order go to ${phone}.`,
     voucherInvalid: "Voucher codes use only letters, numbers and dashes.",
+  },
+  voucherReasons: {
+    member_required: "Sign in with your phone number to use a voucher.",
+    program_inactive: "The points programme is paused at this store.",
+    verification_required: "Verify your phone number with a WhatsApp code to use this voucher.",
+    empty: "Enter a voucher code.",
+    not_owner: "This voucher belongs to another account. Sign in with the number it was given to.",
+    used: "This voucher has already been used.",
+    expired: "This voucher has expired.",
+    held: "This voucher is on another order that hasn't been paid yet.",
+    not_found: "That voucher code wasn't found.",
+    inactive: "This voucher isn't active right now.",
+    not_started: "This voucher can't be used yet.",
+    ended: "This voucher has ended.",
+    store: "This voucher isn't valid at this store.",
+    channel: "This voucher isn't valid for this kind of order.",
+    tier: "This voucher is for a higher tier.",
+    min_spend: "Your order is below this voucher's minimum spend.",
+    quota: "This voucher has run out.",
+    per_customer: "You've already used this voucher.",
+    identify: "Enter your phone number to use this voucher.",
+    free_dish_missing: "Add the free item to your cart to use this voucher.",
+    zero: "This voucher doesn't take anything off this cart.",
   },
 };
 
