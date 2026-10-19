@@ -8,7 +8,7 @@ import { useOrder } from "./OrderProvider";
 
 /*
  * A reservation link that matches no booking at this merchant (#419): a mistyped or cut-off token. It
- * stays in the merchant's look and offers the way back, a new booking or the menu, instead of the
+ * stays in the merchant's look and offers a new booking (the header arrow goes back to the menu) instead of the
  * site-wide page about QR codes, which a guest with a booking link never scanned. Nothing about any
  * other booking is shown.
  */
@@ -31,9 +31,6 @@ export function ReservationNotFound() {
         <p>{text.notFoundBody}</p>
         <Link className="primary-button" href={`/order/${slug}/reservation`}>
           {text.makeReservation}
-        </Link>
-        <Link className="secondary-button" href={`/order/${slug}`}>
-          {text.backToMenu}
         </Link>
       </section>
     </div>

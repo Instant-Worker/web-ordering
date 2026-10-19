@@ -54,8 +54,15 @@ describe("a reservation link with no booking behind it (#419)", () => {
     expect(links).toEqual([
       ["Kembali ke menu", `/order/${tenant.slug}`],
       ["Buat reservasi", `/order/${tenant.slug}/reservation`],
-      ["Kembali ke menu", `/order/${tenant.slug}`],
     ]);
+  });
+
+  it("says not found in the same words as a cancel refused for a missing booking", async () => {
+    const { reservationCopy } = await import("@/lib/ordering/reservation-copy");
+    for (const locale of ["id", "en"] as const) {
+      const text = reservationCopy(locale);
+      expect(text.notFoundTitle).toBe(text.cancelErrors.not_found);
+    }
   });
 
   it("speaks English to a guest on EN", async () => {
