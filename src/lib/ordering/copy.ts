@@ -91,6 +91,8 @@ const id = {
   chooseAtMost: (count: number) => `Pilih maksimal ${count}`,
   chooseExactly: (count: number) => `Pilih ${count}`,
   chooseBetween: (min: number, max: number) => `Pilih ${min} sampai ${max}`,
+  /** Names the choices shown under a picked option, such as "Pilihan untuk Ayam" (#364). */
+  choicesFor: (option: string) => `Pilihan untuk ${option}`,
   noteLabel: "Catatan untuk dapur",
   notePlaceholder: "Contoh: tidak pedas, saus dipisah",
   addToCart: (price: string) => `Tambah · ${price}`,
@@ -593,6 +595,7 @@ const en: OrderingCopy = {
   chooseAtMost: (count) => `Choose up to ${count}`,
   chooseExactly: (count) => `Choose ${count}`,
   chooseBetween: (min, max) => `Choose ${min} to ${max}`,
+  choicesFor: (option) => `Choices for ${option}`,
   noteLabel: "Note for the kitchen",
   notePlaceholder: "For example: not spicy, sauce on the side",
   addToCart: (price) => `Add · ${price}`,

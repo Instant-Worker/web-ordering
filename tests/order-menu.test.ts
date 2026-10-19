@@ -8,7 +8,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadOrderPage, parseEntryRequest, readTheme } = await import(
+const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadMenuSnapshot, loadOrderPage, parseEntryRequest, readTheme } = await import(
   "@/server/order/menu"
 );
 const { listGuestStores } = await import("@/server/order/stores");
@@ -639,6 +639,63 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       await db.updateTable("dishes").set({ name_en: null, description_en: null }).where("merchant_id", "=", merchantId).execute();
       await db.updateTable("categories").set({ name_en: null }).where("merchant_id", "=", merchantId).execute();
       await db.updateTable("customization_groups").set({ name_en: null }).where("merchant_id", "=", merchantId).execute();
+    }
+  });
+
+  it("carries customizations below level 1, priced for the store, as deep as the merchant allows (#364)", async () => {
+    const paket = await dish("Paket Hemat", 35000);
+    const ayam = await dish("Ayam", 0, { kind: "modifier" });
+    const tempe = await dish("Tempe", 0, { kind: "modifier" });
+    const paha = await dish("Paha", 0, { kind: "modifier" });
+    const dada = await dish("Dada", 0, { kind: "modifier" });
+    const matah = await dish("Sambal Matah", 0, { kind: "modifier" });
+    await db.insertInto("category_dishes").values({ category_id: ids.food, dish_id: paket, sort_order: 50 }).execute();
+    const [lauk, potongan, sambal] = await db
+      .insertInto("customization_groups")
+      .values([
+        { merchant_id: merchantId, parent_dish_id: paket, name: "Lauk", min_select: 1, max_select: 1 },
+        { merchant_id: merchantId, parent_dish_id: ayam, name: "Potongan", min_select: 1, max_select: 1 },
+        { merchant_id: merchantId, parent_dish_id: paha, name: "Sambal", min_select: 1, max_select: 1 },
+      ])
+      .returning("id")
+      .execute();
+    const options = await db
+      .insertInto("customization_options")
+      .values([
+        { merchant_id: merchantId, group_id: lauk.id, child_dish_id: ayam, price_delta: 8000, sort_order: 0 },
+        { merchant_id: merchantId, group_id: lauk.id, child_dish_id: tempe, price_delta: 0, sort_order: 1 },
+        { merchant_id: merchantId, group_id: potongan.id, child_dish_id: paha, price_delta: 2000, sort_order: 0 },
+        { merchant_id: merchantId, group_id: potongan.id, child_dish_id: dada, price_delta: 0, sort_order: 1 },
+        { merchant_id: merchantId, group_id: sambal.id, child_dish_id: matah, price_delta: 1000, sort_order: 0 },
+      ])
+      .returning("id")
+      .execute();
+    await db.insertInto("option_price_overrides").values({ option_id: options[2].id, store_id: storeId, channel: "dine_in", price_delta: 2500 }).execute();
+    await db.insertInto("store_dish_prices").values({ store_id: storeId, dish_id: dada, channel: "dine_in", is_available: false }).execute();
+    const depth = await db.selectFrom("merchant_settings").select("max_modifier_depth").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow();
+    try {
+      const menu = await loadMenuSnapshot(db, merchantId, storeId, "dine_in");
+      const item = menu.menuItems.find((i) => i.id === paket)!;
+      expect(item.available).toBe(true);
+      const [ayamOption, tempeOption] = item.modifierGroups[0].modifierOptions;
+      expect(Object.keys(tempeOption)).not.toContain("modifierGroups");
+      // Paha at this store's dine-in price, Dada switched off here, Sambal Matah one level further down.
+      const level2 = ayamOption.modifierGroups!;
+      expect(level2.map((g) => [g.name, g.minSelections, g.modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])])).toEqual([["Potongan", 1, [["Paha", 2500]]]]);
+      expect(level2[0].modifierOptions[0].modifierGroups![0].modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])).toEqual([["Sambal Matah", 1000]]);
+
+      // A merchant that allows two levels: Paha's required Sambal cannot be sent and Dada is off, so Ayam has nothing left and goes.
+      await db.updateTable("merchant_settings").set({ max_modifier_depth: 2 }).where("merchant_id", "=", merchantId).execute();
+      const shallow = (await loadMenuSnapshot(db, merchantId, storeId, "dine_in")).menuItems.find((i) => i.id === paket)!;
+      expect(shallow.modifierGroups[0].modifierOptions.map((o) => o.name)).toEqual(["Tempe"]);
+      expect(shallow.available).toBe(true);
+    } finally {
+      await db.updateTable("merchant_settings").set({ max_modifier_depth: depth.max_modifier_depth }).where("merchant_id", "=", merchantId).execute();
+      await db.deleteFrom("store_dish_prices").where("dish_id", "=", dada).execute();
+      await db.deleteFrom("option_price_overrides").where("option_id", "=", options[2].id).execute();
+      await db.deleteFrom("customization_options").where("id", "in", options.map((o) => o.id)).execute();
+      await db.deleteFrom("customization_groups").where("id", "in", [lauk.id, potongan.id, sambal.id]).execute();
+      await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();
     }
   });
 });

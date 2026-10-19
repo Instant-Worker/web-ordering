@@ -155,6 +155,11 @@ export interface ModifierOption {
   name: string;
   nameEn?: string;
   priceDeltaRupiah: number;
+  /**
+   * The groups of the option's own dish (level 2 and deeper), shown under the option once it is picked.
+   * Absent when there are none. The server sends them only as deep as a guest order may go (#364).
+   */
+  modifierGroups?: ModifierGroup[];
 }
 
 export interface ModifierGroup {
@@ -242,6 +247,8 @@ export interface SelectedModifierOption {
   modifierOptionId: string;
   modifierOptionName: string;
   priceDeltaRupiah: number;
+  /** The options this one was picked under, outermost first; absent at level 1 (#364). */
+  parentOptionIds?: string[];
 }
 
 export interface AmountRange {

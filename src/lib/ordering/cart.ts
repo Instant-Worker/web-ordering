@@ -5,6 +5,7 @@ import type {
   MenuSnapshot,
   SelectedModifierOption,
 } from "@/types/ordering";
+import { choiceKey, findSelectedOption, shownGroups, type Selections } from "./customization";
 
 export function formatIdr(amountRupiah: number): string {
   if (!Number.isInteger(amountRupiah)) {
@@ -27,50 +28,46 @@ export interface SelectionMessages {
   chooseAtMost: (count: number) => string;
 }
 
+/**
+ * What is missing or too much in each group the guest can see, keyed by `groupKey`: every level-1 group
+ * and the groups under each picked option. The server checks the same rules against the database.
+ */
 export function validateModifierSelections(
   menuItem: MenuItem,
-  selectionsByGroup: Record<string, string[]>,
+  selectionsByGroup: Selections,
   messages: SelectionMessages,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
 
-  for (const modifierGroup of menuItem.modifierGroups) {
-    const selectedIds = selectionsByGroup[modifierGroup.id] ?? [];
-    const validOptionIds = new Set(
-      modifierGroup.modifierOptions.map((modifierOption) => modifierOption.id),
-    );
-    const uniqueSelections = [...new Set(selectedIds)].filter((id) => validOptionIds.has(id));
-
-    if (uniqueSelections.length < modifierGroup.minSelections) {
-      errors[modifierGroup.id] =
+  for (const { group: modifierGroup, key, selected } of shownGroups(menuItem.modifierGroups, selectionsByGroup)) {
+    if (selected.length < modifierGroup.minSelections) {
+      errors[key] =
         modifierGroup.minSelections === modifierGroup.maxSelections
           ? messages.chooseExactly(modifierGroup.minSelections)
           : messages.chooseAtLeast(modifierGroup.minSelections);
-    } else if (uniqueSelections.length > modifierGroup.maxSelections) {
-      errors[modifierGroup.id] = messages.chooseAtMost(modifierGroup.maxSelections);
+    } else if (selected.length > modifierGroup.maxSelections) {
+      errors[key] = messages.chooseAtMost(modifierGroup.maxSelections);
     }
   }
 
   return errors;
 }
 
+/** The picked options at every level, parents before the options under them. */
 export function resolveSelectedModifierOptions(
   menuItem: MenuItem,
-  selectionsByGroup: Record<string, string[]>,
+  selectionsByGroup: Selections,
 ): SelectedModifierOption[] {
-  return menuItem.modifierGroups.flatMap((modifierGroup) => {
-    const selectedIds = new Set(selectionsByGroup[modifierGroup.id] ?? []);
-
-    return modifierGroup.modifierOptions
-      .filter((modifierOption) => selectedIds.has(modifierOption.id))
-      .map((modifierOption) => ({
-        modifierGroupId: modifierGroup.id,
-        modifierGroupName: modifierGroup.name,
-        modifierOptionId: modifierOption.id,
-        modifierOptionName: modifierOption.name,
-        priceDeltaRupiah: modifierOption.priceDeltaRupiah,
-      }));
-  });
+  return shownGroups(menuItem.modifierGroups, selectionsByGroup).flatMap(({ group, path, selected }) =>
+    selected.map((modifierOption) => ({
+      modifierGroupId: group.id,
+      modifierGroupName: group.name,
+      modifierOptionId: modifierOption.id,
+      modifierOptionName: modifierOption.name,
+      priceDeltaRupiah: modifierOption.priceDeltaRupiah,
+      ...(path.length ? { parentOptionIds: path } : {}),
+    })),
+  );
 }
 
 export function getCartLineUnitPrice(line: CartLine): number {
@@ -97,8 +94,8 @@ export function getCartQuantity(lines: CartLine[]): number {
 
 function sameChoices(a: CartLine, b: Omit<CartLine, "id">): boolean {
   if (a.menuItemId !== b.menuItemId || a.note !== b.note) return false;
-  const aIds = a.selectedModifierOptions.map((option) => option.modifierOptionId).sort();
-  const bIds = b.selectedModifierOptions.map((option) => option.modifierOptionId).sort();
+  const aIds = a.selectedModifierOptions.map(choiceKey).sort();
+  const bIds = b.selectedModifierOptions.map(choiceKey).sort();
   return aIds.length === bIds.length && aIds.every((id, index) => id === bIds[index]);
 }
 
@@ -197,16 +194,13 @@ export function repriceCartLines(lines: CartLine[], menu: MenuSnapshot): CartLin
   return lines.map((line) => {
     const item = items.get(line.menuItemId);
     if (!item) return line;
-    const options = new Map(
-      item.modifierGroups.flatMap((group) => group.modifierOptions.map((option) => [option.id, option.priceDeltaRupiah] as const)),
-    );
     return {
       ...line,
       menuSnapshotId: menu.id,
       basePriceRupiah: item.priceRupiah,
       selectedModifierOptions: line.selectedModifierOptions.map((selected) => ({
         ...selected,
-        priceDeltaRupiah: options.get(selected.modifierOptionId) ?? selected.priceDeltaRupiah,
+        priceDeltaRupiah: findSelectedOption(item.modifierGroups, selected)?.option.priceDeltaRupiah ?? selected.priceDeltaRupiah,
       })),
     };
   });
