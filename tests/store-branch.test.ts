@@ -104,6 +104,8 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
       .returning("id")
       .execute();
     await db.insertInto("merchant_settings").values([{ merchant_id: a.id }, { merchant_id: b.id }]).execute();
+    // Sign-up turns Tunai on (starterChannels); a store paid at the counter needs it (review 5566249844 of #201).
+    await db.insertInto("merchant_payment_methods").values({ merchant_id: a.id, payment_method_code: "cash_at_counter" }).execute();
     owner = { merchantId: a.id, membershipId: null };
     other = { merchantId: b.id, membershipId: null };
     const input = (code: string, name: string, timezone = "") => config.parseStoreInput({ code, name, address: "", phone: "", timezone, isActive: true });
