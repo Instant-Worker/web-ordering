@@ -365,6 +365,8 @@ export interface OrderQuote {
   minOrderAmount: number;
   /** Pickup slots when the store takes scheduled takeaway orders; null otherwise. */
   preorder: { timeZone: string; slots: PickupSlot[] } | null;
+  /** The server's price for each cart line, in cart order, adding up to `subtotal` (#389). */
+  lineTotals?: number[];
 }
 
 /**

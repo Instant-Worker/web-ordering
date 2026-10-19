@@ -241,6 +241,7 @@ const id = {
   rounding: "Pembulatan",
   includedCharge: (name: string) => `${name} (sudah termasuk)`,
   priceChanged: "Harga atau biaya berubah. Periksa total baru sebelum mengirim.",
+  linePricesUpdated: "Ada harga yang berubah sejak masuk keranjang. Harga di atas sudah yang terbaru.",
   cartChangedInOtherTab: "Keranjang diperbarui dari tab lain.",
   storeNotice: {
     view_only: { title: "Menu untuk dilihat", body: "Pesan langsung ke kasir, ya." },
@@ -750,6 +751,7 @@ const en: OrderingCopy = {
   rounding: "Rounding",
   includedCharge: (name: string) => `${name} (included)`,
   priceChanged: "A price or charge changed. Check the new total before sending.",
+  linePricesUpdated: "A price changed since you added it to the cart. The prices above are the latest.",
   cartChangedInOtherTab: "Your cart was updated in another tab.",
   storeNotice: {
     view_only: { title: "View-only menu", body: "Please order at the cashier." },
