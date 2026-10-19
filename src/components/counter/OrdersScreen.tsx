@@ -208,7 +208,7 @@ export function OrderSheet({
   startWith?: "view" | "pay";
 }) {
   const { client, attempt, notify, syncPrints, snapshot } = useCounter();
-  const { data: order, reload: load } = useResource<OrderView>(`orders/${orderId}`, { live: true });
+  const { data: order, reload: load, receivedAt } = useResource<OrderView>(`orders/${orderId}`, { live: true });
   const [mode, setMode] = useState<"view" | "pay" | "cancel" | "discount">(startWith);
   const [voiding, setVoiding] = useState<OrderItemView | null>(null);
   const [reason, setReason] = useState("");
@@ -305,6 +305,9 @@ export function OrderSheet({
   // A test order is only deleted (ADR-058).
   const changeable = Boolean(order && !order.isTest && !closed && order.status !== "pending_payment");
   const sentLines = live.filter((i) => i.sentToKitchen);
+  // The whole order can go without a PIN only while every open line can (the server decides a cancel
+  // over all of them); otherwise a free line's label speaks for that line alone.
+  const wholeOrderPinFree = live.length > 0 && live.every((i) => i.pinFree);
   const allAnswered = sentLines.every((i) => made[i.id] !== undefined);
 
   const tryVoid = (item: OrderItemView) => setVoiding(item);
@@ -456,7 +459,9 @@ export function OrderSheet({
                   {item.note ? <span>“{item.note}”</span> : null}
                   {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
                   {item.voided ? <span>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</span> : null}
-                  {!item.voided && changeable ? <PinFreeLabel key={order.serverNow} pinFree={item.pinFree} serverNow={order.serverNow} /> : null}
+                  {!item.voided && changeable ? (
+                    <PinFreeLabel pinFree={item.pinFree} serverNow={order.serverNow} receivedAt={receivedAt} scope={wholeOrderPinFree ? "order" : "item"} />
+                  ) : null}
                 </span>
                 <span className="c-line-side">
                   <strong>{rupiah(lineAmount(item))}</strong>
