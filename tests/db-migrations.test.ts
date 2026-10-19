@@ -11,13 +11,17 @@ import {
 
 const migrationsDir = path.join(process.cwd(), "db/migrations");
 
-/** The migration that owns close_business_day (0058, review of #235): every part of the day close is in it. */
-const DAY_CLOSE_OWNER = "0058_close_business_day_combined.sql";
-const DAY_CLOSE_PARTS = ["'is_test'", "daily_closing_edc_terminals", "r.shift_id"];
+/**
+ * The migration that owns close_business_day: every part of the day close is in it. 0058 (review of
+ * #235) combined the bodies; 0071 (review 5566191809) starts from 0058 and closes a cash refund on the
+ * day whose drawer gave it.
+ */
+const DAY_CLOSE_OWNER = "0071_close_business_day_refund_shift.sql";
+const DAY_CLOSE_PARTS = ["'is_test'", "daily_closing_edc_terminals", "r.shift_id", "r.shift_id IN (SELECT id FROM _day_shifts)"];
 
 /**
- * Structural, not a frozen list: a sibling body that sorts before 0058 is allowed, a definer after it is
- * not, and the owner must carry every part. A later change to the day close starts from 0058's body,
+ * Structural, not a frozen list: a sibling body that sorts before the owner is allowed, a definer after it
+ * is not, and the owner must carry every part. A later change to the day close starts from the owner's body,
  * keeps the parts and moves DAY_CLOSE_OWNER.
  */
 function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
@@ -129,7 +133,7 @@ describe("db/migrations", () => {
     ]);
   });
 
-  it("keeps 0058 as the last body of close_business_day, so the day close keeps all its parts (0058, review of #235)", async () => {
+  it("keeps 0071 as the last body of close_business_day, so the day close keeps all its parts (0058, review of #235; 0071, review 5566191809)", async () => {
     expect(dayCloseOwnerProblems(await readMigrations(migrationsDir))).toEqual([]);
   });
 
@@ -172,23 +176,28 @@ describe("db/migrations", () => {
       expect(definesFunction(sql, "close_business_day"), sql).toBe(true);
     }
     expect(definesFunction("SELECT 'CREATE FUNCTION close_business_day(';", "close_business_day")).toBe(false);
-    expect(dayCloseOwnerProblems([file("0070_close_again.sql", "CREATE OR REPLACE FUNCTION public.close_business_day (p_store uuid)")])).toContain(
-      "0070_close_again.sql defines close_business_day after 0058_close_business_day_combined.sql",
+    expect(dayCloseOwnerProblems([file("0072_close_again.sql", "CREATE OR REPLACE FUNCTION public.close_business_day (p_store uuid)")])).toContain(
+      `0072_close_again.sql defines close_business_day after ${DAY_CLOSE_OWNER}`,
     );
   });
 
-  it("lets a sibling body sort before 0058 but refuses one after it, or a last body missing a part", () => {
+  it("lets a sibling body sort before the owner but refuses one after it, or a last body missing a part", () => {
     const body = (parts: string) => `CREATE OR REPLACE FUNCTION close_business_day(p_store uuid) ${parts}`;
-    const full = body("'is_test' daily_closing_edc_terminals r.shift_id");
-    const owner = file("0058_close_business_day_combined.sql", full);
-    // #208 landing with its own body, before 0058 in name order: main stays green.
-    expect(dayCloseOwnerProblems([file("0021_crm_review_fixes.sql", body("")), file("0050_edc_terminals.sql", body("")), owner])).toEqual([]);
-    expect(dayCloseOwnerProblems([owner, file("0070_close_again.sql", body("r.shift_id"))])).toEqual([
-      "0070_close_again.sql defines close_business_day after 0058_close_business_day_combined.sql",
+    const full = body(DAY_CLOSE_PARTS.join(" "));
+    const owner = file(DAY_CLOSE_OWNER, full);
+    // Earlier bodies (0021, #208's 0050, 0058) sort before the owner: main stays green.
+    expect(
+      dayCloseOwnerProblems([file("0021_crm_review_fixes.sql", body("")), file("0050_edc_terminals.sql", body("")), file("0058_close_business_day_combined.sql", body("r.shift_id")), owner]),
+    ).toEqual([]);
+    expect(dayCloseOwnerProblems([owner, file("0072_close_again.sql", body("r.shift_id"))])).toEqual([`0072_close_again.sql defines close_business_day after ${DAY_CLOSE_OWNER}`]);
+    // 0058's body as the last one would put a later day's cash refund back on the day of the payment.
+    expect(dayCloseOwnerProblems([file(DAY_CLOSE_OWNER, body("'is_test' daily_closing_edc_terminals r.shift_id"))])).toEqual([
+      `${DAY_CLOSE_OWNER} lacks r.shift_id IN (SELECT id FROM _day_shifts)`,
     ]);
-    expect(dayCloseOwnerProblems([file("0058_close_business_day_combined.sql", body("r.shift_id"))])).toEqual([
-      "0058_close_business_day_combined.sql lacks 'is_test'",
-      "0058_close_business_day_combined.sql lacks daily_closing_edc_terminals",
+    expect(dayCloseOwnerProblems([file(DAY_CLOSE_OWNER, body("r.shift_id"))])).toEqual([
+      `${DAY_CLOSE_OWNER} lacks 'is_test'`,
+      `${DAY_CLOSE_OWNER} lacks daily_closing_edc_terminals`,
+      `${DAY_CLOSE_OWNER} lacks r.shift_id IN (SELECT id FROM _day_shifts)`,
     ]);
   });
 });

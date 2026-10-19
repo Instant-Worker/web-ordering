@@ -13,6 +13,8 @@ import { ordersWhere, type ReportScope } from "./scope";
  *   grand totals;
  * - payments with status `paid` of those orders, plus a table session's payments on the business date
  *   of the session's first order at each store, counted per store;
+ * - refunds on the date of the drawer that gave them (0071): a cash refund by its shift's business
+ *   date, one no drawer gave (EDC, QRIS) with its payment;
  * - dish sales from items that were not voided, each with its customization lines.
  */
 
@@ -106,15 +108,42 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
                 UNION
                 SELECT s.store_id, pp.id FROM sessions s JOIN payments pp ON pp.table_session_id = s.id) x
           JOIN payments p ON p.id = x.payment_id
-         WHERE p.status = 'paid')
-      SELECT pm.code AS method, pm.display_name AS name, count(*)::int AS count, sum(p.amount) AS amount,
-             coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0) AS refunded
-        FROM paid p
-        -- The payment is the merchant's through its order, as in the day close; the method row is not re-checked.
-        JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
-        JOIN payment_methods pm ON pm.code = mpm.payment_method_code
-       GROUP BY pm.code, pm.display_name
-       ORDER BY amount DESC, pm.display_name`.execute(db),
+         WHERE p.status = 'paid'),
+      -- The range's refunds, as the day close reads them (0071, review 5566191809): one no drawer gave
+      -- (EDC, QRIS) on a payment of the range; a cash refund by the business date of the shift whose
+      -- drawer gave it, on a counted payment of that shift's store, whatever day took the payment.
+      given AS (
+        SELECT r.amount, p.merchant_payment_method_id
+          FROM paid p JOIN refunds r ON r.payment_id = p.id
+         WHERE r.status = 'succeeded' AND r.shift_id IS NULL
+        UNION ALL
+        SELECT r.amount, p.merchant_payment_method_id
+          FROM refunds r
+          JOIN cashier_shifts cs ON cs.id = r.shift_id
+          JOIN payments p ON p.id = r.payment_id
+         WHERE r.status = 'succeeded' AND p.status = 'paid'
+           AND cs.business_date BETWEEN ${filter.from}::date AND ${filter.to}::date
+           AND (EXISTS (SELECT 1 FROM orders o WHERE o.id = p.order_id AND o.store_id = cs.store_id
+                         AND ${ordersWhere(scope, filter, { dates: false })} AND ${COUNTED})
+                OR EXISTS (SELECT 1 FROM orders o WHERE o.table_session_id = p.table_session_id AND o.store_id = cs.store_id
+                            AND ${ordersWhere(scope, filter, { dates: false })}))),
+      -- The payment is the merchant's through its order, as in the day close; the method row is not re-checked.
+      taken AS (
+        SELECT pm.code, pm.display_name, count(*)::int AS count, sum(p.amount) AS amount
+          FROM paid p
+          JOIN merchant_payment_methods mpm ON mpm.id = p.merchant_payment_method_id
+          JOIN payment_methods pm ON pm.code = mpm.payment_method_code
+         GROUP BY pm.code, pm.display_name),
+      returned AS (
+        SELECT pm.code, pm.display_name, sum(g.amount) AS amount
+          FROM given g
+          JOIN merchant_payment_methods mpm ON mpm.id = g.merchant_payment_method_id
+          JOIN payment_methods pm ON pm.code = mpm.payment_method_code
+         GROUP BY pm.code, pm.display_name)
+      SELECT coalesce(t.code, x.code) AS method, coalesce(t.display_name, x.display_name) AS name,
+             coalesce(t.count, 0)::int AS count, coalesce(t.amount, 0) AS amount, coalesce(x.amount, 0) AS refunded
+        FROM taken t FULL JOIN returned x ON x.code = t.code
+       ORDER BY amount DESC, name`.execute(db),
     sql<{ dish_id: string; name: string; qty: string; amount: string }>`
       WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${where} AND ${COUNTED}),
       tree AS (
