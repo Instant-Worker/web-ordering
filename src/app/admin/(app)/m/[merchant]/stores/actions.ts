@@ -9,7 +9,7 @@ import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { MenuPushError, enqueueMenuPush } from "@/server/pos/menu-jobs";
-import { FIELD_BY_KEY, STORE_FIELDS, SETTING_FIELDS, parseSetting, type SettingKey, type SettingValue } from "@/server/settings/fields";
+import { readSettingsForm } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
 import { createBranch, parseBranchInput } from "@/server/stores/create-branch";
 import { StoreCopyError, type Can } from "@/server/stores/duplicate";
@@ -236,33 +236,16 @@ export async function pushMenuToPosAction(slug: string, _prev: ActionState, form
 
 // ---------------------------------------------------------------- settings
 
-/**
- * Reads the settings a form sends. A store form sends `mode:<key>` = inherit|own; "inherit" clears the
- * override. The merchant form sends every value.
- */
-function readSettings(formData: FormData, keys: readonly SettingKey[], perStore: boolean) {
-  const changes: Partial<Record<SettingKey, SettingValue>> = {};
-  for (const key of keys) {
-    const fieldDef = FIELD_BY_KEY.get(key)!;
-    if (perStore && field(formData, `mode:${key}`) !== "own") {
-      if (formData.has(`mode:${key}`)) changes[key] = null;
-      continue;
-    }
-    if (!formData.has(key) && fieldDef.kind.type !== "bool") continue;
-    // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
-    const values = formData.getAll(key).map(String);
-    const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
-    const saved = formData.get(`saved:${key}`);
-    const parsed = parseSetting(fieldDef, raw, typeof saved === "string" ? saved : undefined);
-    if (!parsed.ok) throw new InputError(parsed.error);
-    changes[key] = parsed.value;
-  }
-  return changes;
+/** The settings a form sends; a value the form refuses is the staff's input error. */
+function readSettings(formData: FormData, perStore: boolean) {
+  const read = readSettingsForm(formData, perStore);
+  if (!read.ok) throw new InputError(read.error);
+  return read.changes;
 }
 
 export async function saveMerchantSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("merchant_settings_saved", slug, "store.write", (actor) =>
-    saveMerchantSettings(getDb(), actor, readSettings(formData, SETTING_FIELDS.map((f) => f.key), false)),
+    saveMerchantSettings(getDb(), actor, readSettings(formData, false)),
   );
 }
 
@@ -270,7 +253,7 @@ export async function saveStoreSettingsAction(slug: string, _prev: ActionState, 
   return run("store_settings_saved", slug, "store.write", async (actor) => {
     const version = field(formData, "version");
     if (!/^\d+$/.test(version)) throw new InputError("Muat ulang halaman lalu simpan lagi.");
-    const changes = readSettings(formData, STORE_FIELDS.map((f) => f.key), true);
+    const changes = readSettings(formData, true);
     await saveStoreSettings(getDb(), actor, storeId(formData), changes, Number(version));
   });
 }

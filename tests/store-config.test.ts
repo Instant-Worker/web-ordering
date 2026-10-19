@@ -154,9 +154,9 @@ describe("setting fields", () => {
     expect(crossCheck(base)).toBeNull();
     expect(crossCheck({ ...base, require_otp: true, require_phone: false, receipt_channel: "none" })).toMatch(/OTP/);
     expect(crossCheck({ ...base, allow_guest: false, require_phone: false, receipt_channel: "none" })).toMatch(/tamu/);
-    expect(crossCheck({ ...base, require_phone: false })).toMatch(/WhatsApp/);
-    expect(crossCheck({ ...base, receipt_channel: "email" })).toMatch(/email/);
-    expect(crossCheck({ ...base, receipt_channel: "email", require_email: true })).toBeNull();
+    // "Kirim struk digital lewat" is hidden until it works (#368), so it no longer refuses a save.
+    expect(crossCheck({ ...base, require_phone: false })).toBeNull();
+    expect(crossCheck({ ...base, receipt_channel: "email" })).toBeNull();
   });
 
   it("names the setting a database check refused only when the constraint is that setting's own", () => {
@@ -426,22 +426,26 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   it("saves merchant defaults, refusing a bad combination and one that breaks a store", async () => {
     await config.saveMerchantSettings(db, owner, { payment_timeout_min: 20, queue_prefix: "N" });
     expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N" });
-    await expect(config.saveMerchantSettings(db, owner, { require_phone: false })).rejects.toThrow(/WhatsApp/);
+    // The stored "Kirim struk digital lewat: WhatsApp" is hidden and read by nothing (#368): it no longer
+    // stops the owner from turning "Wajib isi nomor HP" off, and stays as it was.
+    await config.saveMerchantSettings(db, owner, { require_phone: false });
+    expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ require_phone: false, receipt_channel: "whatsapp" });
+    await config.saveMerchantSettings(db, owner, { require_phone: true });
+    await expect(config.saveMerchantSettings(db, owner, { require_otp: true, require_phone: false })).rejects.toThrow(/OTP/);
     await expect(config.saveMerchantSettings(db, owner, { payment_timeout_min: null })).rejects.toThrow(/wajib/);
     await expect(config.saveMerchantSettings(db, owner, { unknown: 1 } as never)).rejects.toThrow(/tidak dikenal/);
 
-    // Kemang wants email receipts, so it requires email itself.
+    // Kemang takes orders from signed-in guests only, who sign in with email.
     const kemangSettings = await config.getStoreSettings(db, owner.merchantId, kemang);
-    await config.saveStoreSettings(db, owner, kemang, { receipt_channel: "email", require_email: true }, kemangSettings.version);
-    // Now a merchant-wide switch to "email not required" would still be fine for Kemang (its own override),
-    // but turning off email receipts' requirement at Kemang alone must be refused.
+    await config.saveStoreSettings(db, owner, kemang, { allow_guest: false, require_phone: false, require_email: true }, kemangSettings.version);
+    // Turning off Kemang's email requirement alone leaves its guests no way to sign in, so it is refused.
     const reloaded = await config.getStoreSettings(db, owner.merchantId, kemang);
-    await expect(config.saveStoreSettings(db, owner, kemang, { require_email: null }, reloaded.version)).rejects.toThrow(/email/);
+    await expect(config.saveStoreSettings(db, owner, kemang, { require_email: null }, reloaded.version)).rejects.toThrow(/tamu/);
     // A merchant change that breaks Kemang's combination names Kemang.
-    await config.saveStoreSettings(db, owner, kemang, { receipt_channel: null, require_email: null }, reloaded.version);
+    await config.saveStoreSettings(db, owner, kemang, { allow_guest: null, require_phone: null, require_email: null }, reloaded.version);
     const again = await config.getStoreSettings(db, owner.merchantId, kemang);
     await config.saveStoreSettings(db, owner, kemang, { require_otp: true }, again.version);
-    await expect(config.saveMerchantSettings(db, owner, { require_phone: false, receipt_channel: "none" })).rejects.toThrow(/Kemang: OTP/);
+    await expect(config.saveMerchantSettings(db, owner, { require_phone: false })).rejects.toThrow(/Kemang: OTP/);
   });
 
   it("stores overrides with a version, refuses a stale save and merchant-only keys", async () => {
