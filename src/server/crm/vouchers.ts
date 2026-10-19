@@ -453,13 +453,13 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
   if (program.startsAt && program.startsAt > now) return { ok: false, reason: "Voucher ini belum bisa dipakai.", code: "not_started" };
   if (program.endsAt && program.endsAt <= now) return { ok: false, reason: "Voucher ini sudah berakhir.", code: "ended" };
   if (program.storeIds && !program.storeIds.includes(ctx.storeId)) {
-    return { ok: false, reason: "Voucher ini tidak berlaku di toko ini.", code: "store" };
+    return { ok: false, reason: "Voucher ini tidak berlaku di cabang ini.", code: "store" };
   }
   if (program.channels && !program.channels.includes(ctx.channel)) {
     return { ok: false, reason: "Voucher ini tidak berlaku untuk jenis pesanan ini.", code: "channel" };
   }
   if (program.minTierRank > 0 && (ctx.customerTierRank ?? 0) < program.minTierRank) {
-    return { ok: false, reason: "Voucher ini khusus tier yang lebih tinggi.", code: "tier" };
+    return { ok: false, reason: "Voucher ini khusus level pelanggan yang lebih tinggi.", code: "tier" };
   }
   if (ctx.subtotal < program.minSpend) {
     return {
