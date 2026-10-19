@@ -177,11 +177,13 @@ export interface ResolvedEntry extends OrderEntry {
   mode: { id: string; name: string; formTemplateId: string } | null;
   /** The guest picked a store that is no longer open to guests; `storeId` is a fallback, not their pick. */
   staleChoice?: boolean;
+  /** A table QR at a store whose dine in runs on the counter QR: the store's link, on purpose without the table. */
+  tableQrAtCounter?: true;
 }
 
 /**
- * Turns the link into a store and the channels a guest may order on. A table QR always means dine in
- * at that table. A takeaway link means takeaway at that store. A store picked on the merchant's link
+ * Turns the link into a store and the channels a guest may order on. A table QR means dine in at that
+ * table, unless the store takes dine in on the counter QR, where it opens the store's link. A takeaway link means takeaway at that store. A store picked on the merchant's link
  * opens that store with the channels that need no table. The plain link (or a QR that was rotated or
  * switched off, or a picked store that closed) opens the merchant's first store the same way.
  */
@@ -196,12 +198,18 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     const table = await stores
       .innerJoin("dining_tables as t", "t.store_id", "s.id")
       .innerJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").on("c.channel", "=", "dine_in"))
-      .select(["s.id as storeId", "s.code as storeCode", "s.name as storeName", "t.id as tableId", "t.code as tableCode", "t.area"])
+      .select(["s.id as storeId", "s.code as storeCode", "s.name as storeName", "t.id as tableId", "t.code as tableCode", "t.area", "c.dine_in_mode"])
       .where("t.qr_token", "=", request.qrToken)
       .where("t.is_active", "=", true)
       .where("c.is_enabled", "=", true)
       .where("c.guest_ordering", "=", true)
       .executeTakeFirst();
+    // A store that moved dine in to the counter QR keeps its old table QRs on the tables. They open the
+    // store's own link, as the Studio preview shows (#139): counter dine in, no table, no open bill.
+    if (table?.dine_in_mode === "counter") {
+      const storeLink = await resolveEntry(db, merchantId, { kind: "chosen", storeCode: table.storeCode });
+      return storeLink && { ...storeLink, tableQrAtCounter: true };
+    }
     if (table) {
       return {
         storeId: table.storeId,
