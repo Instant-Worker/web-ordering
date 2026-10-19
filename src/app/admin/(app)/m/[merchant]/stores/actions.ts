@@ -124,6 +124,7 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
       creationKey: field(formData, "creationKey"),
       dineIn: formData.get("dineIn") === "on",
       takeaway: formData.get("takeaway") === "on",
+      noTakeaway: formData.get("noTakeaway") === "on",
     });
     // The new store's page reads what was copied from the database (getBranchCopyRecord); new tables
     // without a copy open on Meja & QR, ready to print.
@@ -155,6 +156,7 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
     await saveStoreChannel(getDb(), actor, storeId(formData), {
       channel,
       isEnabled: formData.get("isEnabled") === "on",
+      guestOrdering: formData.get("guestOff") !== "on",
       paymentTiming: field(formData, "paymentTiming") as PaymentTiming,
       dineInMode: channel === "dine_in" ? (field(formData, "dineInMode") as DineInMode) : null,
       minOrderAmount: Number(minText),

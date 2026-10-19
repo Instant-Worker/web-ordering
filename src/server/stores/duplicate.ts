@@ -406,6 +406,7 @@ const channels: GroupOps<ChannelConfig[]> = {
     state.map((c) => {
       const parts = [
         c.isEnabled ? "aktif" : "nonaktif",
+        c.isEnabled && c.guestOrdering === false ? "hanya di kasir" : null,
         c.dineInMode === "table_qr" ? "QR di meja" : c.dineInMode === "counter" ? "QR di kasir" : null,
         TIMING_NAMES[c.paymentTiming],
         c.minOrderAmount > 0 ? `minimal ${formatIdr(c.minOrderAmount)}` : "tanpa minimal",
@@ -421,6 +422,8 @@ const channels: GroupOps<ChannelConfig[]> = {
       checkChannel(config);
       const values = {
         is_enabled: config.isEnabled,
+        // A record from before 0072 has no value: guests ordered then, as the column's default says.
+        guest_ordering: config.guestOrdering ?? true,
         payment_timing: config.paymentTiming,
         dine_in_mode: config.dineInMode,
         min_order_amount: config.minOrderAmount,

@@ -23,6 +23,7 @@ export async function saveProfileAction(slug: string, _prev: ProfileState, formD
       businessType: formData.get("businessType"),
       storeBand: formData.get("storeBand"),
       guestChannels: formData.getAll("guestChannels"),
+      noTakeaway: formData.get("noTakeaway"),
       firstStoreName: formData.get("firstStoreName"),
     });
     await saveBusinessProfile(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }, profile);

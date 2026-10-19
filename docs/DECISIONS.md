@@ -537,6 +537,14 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **No reply.** The PM asked for one reply on `ambiguous` or `unknown_merchant` ("Kodenya kurang. Buka lagi link dari pemilik usaha dan kirim pesannya tanpa diubah.", never naming merchants) only if the adapter can already answer an inbound message. It cannot: the Qontak adapter sends only approved templates through broadcasts, with no session reply. So nothing is sent. Adding a reply means a session-message call in the Qontak adapter first.
 - **Retention** (PM decision of 19 Oct 2026). `pruneInboundEvents` runs in the CRM tick as its own step (`inbound_retention`; a failure is reported and the other steps still run). An event that activated nothing is deleted 90 days after it arrived. An activation is the consent record: phone, merchant, recipient, event id and time. It is kept while the number still receives summaries and for 90 days after it stops (removed, or declined after the activation); then it is deleted. Its raw body is removed after 90 days (`payload` set to null), leaving only the record. Re-reading old bodies is not possible after that, by design.
 
+### ADR-066: How guests order is a switch apart from whether the store runs the channel
+
+**Status:** accepted (2026-10-19, PM decision on #355, after review 5566300215 of #206). Migration 0072. Amends ADR-059's "switches the channels".
+
+- **Two switches per channel.** `store_channels.is_enabled` says the store runs the channel: Servana Counter rings it up, its prices go to the POS. `store_channels.guest_ordering` (default true, so every existing channel keeps what its guests see) says guests may order it themselves. Every guest way in (store link, takeaway link and QR, table QR, order modes, the store picker, checkout and table service through `resolveEntry`, and the QR Studio hands out) needs both; Counter needs only `is_enabled`.
+- **The onboarding and new-branch answers set what guests order.** "Scan QR di meja" and "Bawa pulang" set `guest_ordering`; both channels stay on for the cashier. Only "Toko ini tidak melayani bawa pulang sama sekali" switches takeaway off, at the till too. "Pesan di kasir saja" makes the guest page a menu to read (`web_ordering_mode = 'view_only'`). One function, `channelSwitches`, applies this for both screens.
+- **The owner changes it on the store page.** Each channel card has "Hanya di kasir"; the channel switch itself still turns the channel off for everyone.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access
