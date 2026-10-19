@@ -32,15 +32,18 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
     track("order.success_viewed", { channel: null, total_rupiah: initial.grandTotal, payment_status: initial.paymentStatus });
   }, [initial.id, initial.grandTotal, initial.paymentStatus]);
 
+  // A card or QRIS refund stays pending until staff return it (ADR-034), often after the order is final;
+  // the page keeps refreshing until it is returned (#480).
+  const refundPending = (order.refundPending ?? 0) > 0;
   useEffect(() => {
-    if (FINAL.has(order.status)) return;
+    if (FINAL.has(order.status) && !refundPending) return;
     const timer = window.setInterval(async () => {
       if (document.visibilityState !== "visible") return;
       const next = await fetchOrder(tenant.slug, order.id);
       if (next) setOrder(next);
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [order.id, order.status, tenant.slug]);
+  }, [order.id, order.status, refundPending, tenant.slug]);
 
   // Cancelled by the store while the guest watched: the same screen as after a reload (#164).
   if (guestStatusView(order) === "cancelled") return <CancelledOrder order={order} />;
