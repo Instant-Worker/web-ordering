@@ -54,7 +54,7 @@ function Sparkline({ daily }: { daily: WeeklyPerformance["daily"] }) {
         <polyline className="perf-spark-line" points={line} pathLength={1} />
         {points.map(([x, y], i) => (
           <circle key={daily[i].date} className="perf-spark-dot" cx={x} cy={y} r={2.5} style={{ "--i": i } as CSSProperties}>
-            <title>{`${dayMonth.format(asDate(daily[i].date))}: ${formatIdr(daily[i].net)}, ${formatNumber(daily[i].orders)} order`}</title>
+            <title>{`${dayMonth.format(asDate(daily[i].date))}: ${formatIdr(daily[i].net)}, ${formatNumber(daily[i].orders)} pesanan`}</title>
           </circle>
         ))}
       </svg>
@@ -102,8 +102,8 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
 
   const kpis = [
     { label: "Penjualan bersih", value: current.net, previous: formatIdr(previous.net), format: "rupiah" as const, change: p.change.net },
-    { label: "Order", value: current.orders, previous: formatNumber(previous.orders), format: "number" as const, change: p.change.orders },
-    { label: "Rata-rata per order", value: current.averageOrder, previous: formatIdr(previous.averageOrder), format: "rupiah" as const, change: p.change.averageOrder },
+    { label: "Pesanan", value: current.orders, previous: formatNumber(previous.orders), format: "number" as const, change: p.change.orders },
+    { label: "Rata-rata per pesanan", value: current.averageOrder, previous: formatIdr(previous.averageOrder), format: "rupiah" as const, change: p.change.averageOrder },
   ];
 
   return (
@@ -146,7 +146,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
                   {p.topDish.name} <small>{formatNumber(p.topDish.qty)} terjual</small>
                 </>
               ) : current.orders ? (
-                "Ada order, tanpa item tercatat"
+                "Ada pesanan, tanpa item tercatat"
               ) : (
                 "Tidak ada penjualan"
               )}
@@ -159,7 +159,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
                 <>
                   {channelLabel(p.topChannel.channel)}{" "}
                   <small>
-                    {formatIdr(p.topChannel.net)} · {formatNumber(p.topChannel.orders)} order
+                    {formatIdr(p.topChannel.net)} · {formatNumber(p.topChannel.orders)} pesanan
                   </small>
                 </>
               ) : (
@@ -172,15 +172,15 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
 
       {p.stores.length > 0 && (
         <table className="crm-table perf-stores">
-          <caption className="sr-only">Penjualan bersih per toko, {range(p.current)}</caption>
+          <caption className="sr-only">Penjualan bersih per cabang, {range(p.current)}</caption>
           <thead>
             <tr>
-              <th scope="col">Toko</th>
+              <th scope="col">Cabang</th>
               <th scope="col" className="crm-num">
                 Penjualan bersih
               </th>
               <th scope="col" className="crm-num">
-                Order
+                Pesanan
               </th>
               <th scope="col" className="crm-num">
                 Perubahan
@@ -194,7 +194,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
                   <Link href={reportLink(store.storeId)}>{store.name}</Link>
                 </th>
                 <td className="crm-num" data-label="Penjualan bersih">{formatIdr(store.current.net)}</td>
-                <td className="crm-num" data-label="Order">{formatNumber(store.current.orders)}</td>
+                <td className="crm-num" data-label="Pesanan">{formatNumber(store.current.orders)}</td>
                 <td className="crm-num" data-label="Perubahan">
                   <ChangeChip change={store.change} />
                   <small className="perf-previous perf-store-previous">sebelumnya {formatIdr(store.previous.net)}</small>
