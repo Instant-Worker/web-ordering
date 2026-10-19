@@ -84,7 +84,7 @@ export async function saveChannelMethodOrder(
   channel: string,
   codes: readonly string[] | null,
 ): Promise<void> {
-  if (!(OWN_CHANNELS as readonly string[]).includes(channel)) throw new PaymentOrderError("Channel tidak dikenal.");
+  if (!(OWN_CHANNELS as readonly string[]).includes(channel)) throw new PaymentOrderError("Cara pesan tidak dikenal.");
   if (codes) {
     if (codes.length === 0 || codes.length > METHOD_ORDER_MAX) throw new PaymentOrderError("Urutan metode tidak terbaca. Muat ulang halaman.");
     if (new Set(codes).size !== codes.length) throw new PaymentOrderError("Satu metode hanya boleh muncul sekali di urutan.");

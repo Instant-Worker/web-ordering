@@ -134,7 +134,7 @@ export function StorePaymentEditor({ action, storeId, storeName, methods, own, d
               {row.isEnabled && (
                 <div className="studio-pay-row-body">
                   <fieldset>
-                    <legend className="admin-visually-hidden">Channel untuk {nameOf.get(row.code)}</legend>
+                    <legend className="admin-visually-hidden">Cara pesan untuk {nameOf.get(row.code)}</legend>
                     {CHANNELS.map((channel) => {
                       const on = !row.channels || row.channels.includes(channel.id);
                       return (

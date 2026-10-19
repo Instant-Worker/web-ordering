@@ -28,7 +28,7 @@ export interface StoreRuntime {
   queueReset: string;
   maxModifierDepth: number;
   allowItemNotes: boolean;
-  /** "Jumlah maksimal per dish" in Studio: the most of one dish an order may hold, across its lines; guest and Counter orders both check it (#272). */
+  /** "Jumlah maksimal per item" in Studio: the most of one dish an order may hold, across its lines; guest and Counter orders both check it (#272). */
   maxQtyPerItem: number;
 }
 

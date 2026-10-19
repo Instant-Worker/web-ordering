@@ -13,6 +13,7 @@ export type StudioNavIcon =
   | "stock"
   | "banners"
   | "promotions"
+  | "suggestions"
   | "stores"
   | "qr"
   | "forms"
@@ -86,6 +87,8 @@ export function studioNavGroups(
         { href: `${base}/stock`, label: "Stok", icon: "stock", when: can("stock.manage") || Boolean(allow.stock) },
         { href: `${base}/banners`, label: "Banner", icon: "banners", when: can("menu.read") },
         { href: `${base}/promotions`, label: "Promo", icon: "promotions", when: can("promotion.manage") },
+        // Offer rules shown to guests ("tawarkan croissant saat ada kopi"); moved here from Pelanggan (#400).
+        { href: `${base}/saran-tambahan`, label: "Saran tambahan", icon: "suggestions", when: can("crm.read") },
       ],
     },
     {

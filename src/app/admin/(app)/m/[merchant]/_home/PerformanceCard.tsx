@@ -153,7 +153,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
             </dd>
           </div>
           <div>
-            <dt>Channel teratas</dt>
+            <dt>Cara pesan teratas</dt>
             <dd>
               {p.topChannel ? (
                 <>

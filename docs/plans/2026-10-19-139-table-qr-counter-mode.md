@@ -49,3 +49,18 @@ No migration, no env. Roll back by reverting the PR.
 ## Plan review
 
 One pass. The first draft changed only `resolveEntry`. Tracing the cookie into `findEntry` showed that placement would then refuse every order from the fallback page, so the `tableQrAtCounter` flag was added.
+
+## Follow-up: review 5567146154
+
+Two minors from Hermes after merge, fixed in a follow-up PR:
+
+1. **Contact details.** The ADR-018 table exemption keyed on `entry.table`, which the fallback sets to null, so these guests were asked for name and phone. `tableQrAtCounter` now counts as a scanned table QR for the page's `contact` (`src/server/order/menu.ts`) and for `checkRequiredContact` at placement (`src/server/order/place.ts`).
+2. **Source.** These orders were saved as `web`. They are now `qr_table` with `table_id` null, so no new enum value is needed. Readers checked: Counter's "QR meja" filter and label (`OrderBoard.tsx`, `OrdersScreen.tsx`; the place still reads the channel when there is no table, via `orderWhere`), the report labels (`src/lib/reports/labels.ts`), the day close grouping by source, the CRM source lists, the guest order page (`source in ('web','qr_table')`), and the ESB push (which reads the table only through `table_id`, so `tableNo` stays null).
+
+Test: `tests/guest-orders.test.ts`, "keeps the QR facts of a table QR at a counter dine-in store…". It fails on main.
+
+## Follow-up: review 5569016274
+
+Hermes (major): the exemption covered every channel on the fallback link, so a takeaway order from a table QR skipped the store's phone rule. ADR-018 exempts guests at a table, which means dine-in only. One predicate now decides it, `contactExempt(entry, channel)` in `src/server/order/menu.ts`: `entry.table !== null || (entry.tableQrAtCounter === true && channel === "dine_in")`. Placement uses it in `place.ts`. The page keeps the store's `contact` rules and lists the exempt service modes in `tenant.contactExemptModes` (`["DINE_IN"]` here), and checkout (`CheckoutExperience.tsx`) drops the name and phone requirement only when the chosen mode is in that list. The source stays `qr_table` for both channels.
+
+Test: the same test now also places a takeaway order on the fallback link. Without a name it is refused on `customerName`, with a name but no phone on `customerPhone`, and with both it is saved as `qr_table` with no table.

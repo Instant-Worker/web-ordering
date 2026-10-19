@@ -144,13 +144,15 @@ export interface Snapshot {
   cashier: Cashier;
   shift: ShiftSummary | null;
   tables: SnapshotTable[];
+  /** Today is a closure date in Studio: guests cannot order, the till still sells (#368). Absent on older servers. */
+  closedToday?: boolean;
   store: { id: string; code: string; name: string; timezone: string; merchant: { id: string; name: string; slug: string } };
   device: { id: string; code: string; name: string };
   channels: Channel[];
   menu: {
     categories: { id: string; name: string; dishIds: string[] }[];
     dishes: SnapshotDish[];
-    /** How many of one dish an order may hold, across its lines ("Jumlah maksimal per dish" in Studio). Missing from snapshots saved before #272. */
+    /** How many of one dish an order may hold, across its lines ("Jumlah maksimal per item" in Studio). Missing from snapshots saved before #272. */
     maxQtyPerItem?: number;
   };
   pricing: Partial<Record<Channel, { rules: ChargeRuleInput[]; rounding: TotalRounding }>>;
@@ -210,6 +212,8 @@ export interface OrderView {
   /** When its kitchen ticket and POS push go, while they still wait. */
   kitchenHeldUntil?: string | null;
   items: OrderItemView[];
+  /** The server's time when it answered, for counting `pinFree.until` down (#363). */
+  serverNow?: string;
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
   /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
@@ -246,6 +250,8 @@ export interface OrderItemView {
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
   openPrice: { min: number; max: number } | null;
   outsideOpenPrice: boolean;
+  /** Until when this line can be taken off without a PIN, on the server's clock (#363); `until` null while a scheduled order is held. */
+  pinFree?: { until: string | null } | null;
   options: OrderItemView[];
 }
 

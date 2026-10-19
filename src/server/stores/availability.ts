@@ -55,3 +55,18 @@ export async function storeOrderingState(db: Kysely<DB>, storeId: string, now: D
   const message = state.reason === "closed_day" ? closures[0]?.guest_message : null;
   return { mode, ...state, ...(message ? { message } : {}) };
 }
+
+/**
+ * Whether today, in the store's time zone as guests see it, is one of its closure dates. A closure stops
+ * guest orders only; Counter keeps selling and shows a banner from this (#368).
+ */
+export async function isClosedToday(db: Kysely<DB>, storeId: string, timeZone: string, now: Date = new Date()): Promise<boolean> {
+  const today = localClock(now, timeZone).date;
+  const row = await db
+    .selectFrom("store_closures")
+    .select("closed_on")
+    .where("store_id", "=", storeId)
+    .where("closed_on", "=", today as unknown as Date)
+    .executeTakeFirst();
+  return row !== undefined;
+}

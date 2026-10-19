@@ -297,7 +297,7 @@ export async function saveStoreMethods(db: Kysely<DB>, actor: Actor, storeId: st
       if (seen.has(m.code)) throw new PaymentConfigError("Metode pembayaran tidak dikenal.");
       seen.add(m.code);
       if (m.channels) {
-        if (!m.channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new PaymentConfigError("Channel tidak dikenal.");
+        if (!m.channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new PaymentConfigError("Cara pesan tidak dikenal.");
         if (m.channels.length === 0 && m.isEnabled) throw new PaymentConfigError("Pilih minimal satu channel untuk metode yang aktif.");
       }
       if (m.minAmount !== null && m.maxAmount !== null && m.minAmount > m.maxAmount) {

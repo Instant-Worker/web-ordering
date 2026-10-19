@@ -407,7 +407,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
   });
 
   describe("spending always needs a number verified by WhatsApp code (#145 blocker 2, PM decision 18 Oct 2026)", () => {
-    /** The programme lets a typed number in, to collect points and see the balance. */
+    /** The programme lets a typed number in, to collect points only (#365). */
     async function typedNumber(phone: string) {
       await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
       const signed = await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, whatsapp, NOON);

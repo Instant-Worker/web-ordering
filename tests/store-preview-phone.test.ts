@@ -140,7 +140,7 @@ describe("previewNotes", () => {
   it("explains a link that falls back to the store link", () => {
     const draft = kemang();
     draft.channels.dine_in.isEnabled = false;
-    expect(previewNotes(guestPreview(draft, atTable))[0]).toBe("QR meja tidak bisa dipakai karena channel-nya mati. Tamu dibawa ke link toko.");
+    expect(previewNotes(guestPreview(draft, atTable))[0]).toBe("QR meja tidak bisa dipakai karena cara pesannya mati. Tamu dibawa ke link toko.");
   });
 
   it("explains why a counter-mode store has no table QR", () => {

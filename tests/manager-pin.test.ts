@@ -13,6 +13,7 @@ import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { PIN_LOCK_MS, setOwnPin } from "@/server/staff/pin";
+import { STARTER_ROLES } from "@/server/staff/roles";
 import { clearMemberPin } from "@/server/staff/staff";
 
 /*
@@ -47,6 +48,8 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
   let rina = "";
   let andi = "";
   let budi = "";
+  /** A cashier on the starter Kasir role: `order.cancel`, no `order.void` (#363). */
+  let dewi = "";
 
   const call = async (method: string, route: string, opts: { body?: unknown; session?: string; now?: Date } = {}): Promise<Reply> => {
     const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken };
@@ -73,7 +76,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
         body: { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: dish.nasi, qty: 1 }, { id: randomUUID(), dishId: dish.teh, qty: 1 }], printKitchen: false },
       }),
     ).order;
-    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
+    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON, kitchen_sent_at: NOON }).where("order_id", "=", id).execute();
     return { id, items: order.items.map((item: { id: string }) => item.id) as string[] };
   };
   const approve = (body: Record<string, unknown>, now?: Date) =>
@@ -102,8 +105,9 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     };
     const kasir = await role("Kasir", ["counter.access", "order.create", "shift.manage"]);
     const manajer = await role("Manajer toko", ["counter.access", "order.create", "order.void", "order.cancel", "order.discount"]);
+    const kasirBawaan = await role("Kasir bawaan", [...STARTER_ROLES.find((r) => r.name === "Kasir")!.permissions]);
     const hash = await hashPassword(PASSWORD);
-    for (const [key, roleId] of [["rina", kasir], ["andi", kasir], ["budi", manajer], ["sari", manajer], ["kemang", manajer], ["owner", OWNER_ROLE]] as const) {
+    for (const [key, roleId] of [["rina", kasir], ["andi", kasir], ["budi", manajer], ["sari", manajer], ["kemang", manajer], ["owner", OWNER_ROLE], ["dewi", kasirBawaan]] as const) {
       const user = await db.insertInto("users").values({ email: `${key}@nostro.test`, full_name: key, password_hash: hash }).returning("id").executeTakeFirstOrThrow();
       member[key] = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: roleId, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
     }
@@ -136,6 +140,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     rina = await login("rina@nostro.test");
     andi = await login("andi@nostro.test");
     budi = await login("budi@nostro.test");
+    dewi = await login("dewi@nostro.test");
     data(await call("POST", "shifts", { body: { id: randomUUID(), openingCash: 0 }, now: later(-180) }));
   });
 
@@ -196,7 +201,8 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       expect(refused.status).toBe(403);
       expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
       const cancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal" }, now: at(180) });
-      expect(cancel.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.cancel" });
+      // A cancel follows the item rule (#363): the permission that skips the PIN is `order.void`.
+      expect(cancel.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
       expect(await events(order.id)).toEqual([]);
 
       // With the PIN it goes through, and the void names the approval.
@@ -371,6 +377,145 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       const order = await newOrder(false);
       await db.updateTable("orders").set({ status: "ready" }).where("id", "=", order.id).execute();
       expect((await voidOne(order.id, order.items[1], at(30))).body.error?.details).toMatchObject({ reason: "approval_required" });
+    });
+
+    describe("a whole-order cancel follows the item rule (#363)", () => {
+      const cancel = (orderId: string, now: Date, body: Record<string, unknown> = {}) =>
+        call("POST", `orders/${orderId}/cancel`, { session: dewi, body: { reason: "Tamu batal", ...body }, now });
+
+      it("refuses a starter Kasir's cancel past the window without a PIN, and takes it with a manager's PIN and a reason", async () => {
+        const order = await newOrder(false);
+        const refused = await cancel(order.id, at(121));
+        expect(refused.status).toBe(403);
+        expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void", action: "cancel" });
+        expect(await events(order.id)).toEqual([]);
+
+        // The reason is checked on the server too, PIN or not.
+        expect((await cancel(order.id, at(130), { reason: "  " })).status).toBe(400);
+
+        const approval = data(await call("POST", "approvals", { session: dewi, body: { managerId: member.budi, pin: BUDI_PIN, reason: "Tamu batal", action: "cancel", orderId: order.id }, now: at(125) }));
+        const cancelled = data(await cancel(order.id, at(130), { approvalId: approval.approvalId }));
+        expect(cancelled.status).toBe("cancelled");
+        expect(cancelled.cancelReason).toBe("Tamu batal");
+        expect(await events(order.id)).toEqual([
+          { approval_id: approval.approvalId, after_kitchen: true, voided_by: member.dewi },
+          { approval_id: approval.approvalId, after_kitchen: true, voided_by: member.dewi },
+        ]);
+      });
+
+      it("lets a starter Kasir cancel with no PIN while no item is in the kitchen yet", async () => {
+        const order = await newOrder(false);
+        expect(data(await cancel(order.id, at(60))).status).toBe("cancelled");
+        expect(await db.selectFrom("manager_approvals").select("id").where("order_id", "=", order.id).execute()).toEqual([]);
+      });
+
+      it("asks for the PIN on a cancel made online once an offline order has synced (#305)", async () => {
+        const order = await newOrder(false);
+        await db.updateTable("orders").set({ device_created_at: NOON, synced_at: at(20) }).where("id", "=", order.id).execute();
+        expect((await cancel(order.id, at(30))).body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+      });
+
+      it("does not let a cashier with `order.cancel` and a PIN approve a cancel", async () => {
+        await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.dewi }, "193746", "193746");
+        const { approvers } = data(await call("GET", "approvers?action=cancel"));
+        expect(approvers.map((a: { membershipId: string }) => a.membershipId)).toEqual([member.budi]);
+        const order = await newOrder(true);
+        const tries = await call("POST", "approvals", { body: { managerId: member.dewi, pin: "193746", reason: "Tamu batal", action: "cancel", orderId: order.id } });
+        expect(tries.status).toBe(403);
+        await db.updateTable("memberships").set({ pin_hash: null, pin_set_at: null }).where("id", "=", member.dewi).execute();
+      });
+
+      describe("the window ends at the first of the ticket going out, the order moving on, or 2 minutes (#363)", () => {
+        let printerId = "";
+        beforeAll(async () => {
+          printerId = randomUUID();
+          await db.insertInto("printers").values({ id: printerId, store_id: STORE, name: "Dapur uji", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.90:9100" }).execute();
+        });
+        afterAll(async () => {
+          await db.deleteFrom("print_jobs").where("printer_id", "=", printerId).execute();
+          await db.deleteFrom("printers").where("id", "=", printerId).execute();
+        });
+        const queueTicket = async (orderId: string, now: Date, reprint = false) =>
+          data(await call("POST", `orders/${orderId}/print-kitchen`, { session: dewi, body: reprint ? { reprint: true } : {}, now })).jobs as { id: string }[];
+        const sentAt = async (orderId: string) =>
+          (await db.selectFrom("order_items").select("kitchen_sent_at").where("order_id", "=", orderId).where("depth", "=", 0).execute()).map((r) => r.kitchen_sent_at?.getTime() ?? null);
+        const refusedForPin = (reply: Reply) => expect(reply.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+
+        it("is still open once the ticket is only queued, before it prints", async () => {
+          const order = await newOrder(false);
+          const jobs = await queueTicket(order.id, at(5));
+          expect(jobs).toHaveLength(1);
+          expect(await sentAt(order.id)).toEqual([null, null]);
+          const view = data(await call("GET", `orders/${order.id}`, { now: at(30) }));
+          expect(view.items.map((i: { pinFree: unknown }) => i.pinFree)).toEqual([{ until: at(120).toISOString() }, { until: at(120).toISOString() }]);
+          expect(data(await cancel(order.id, at(30))).status).toBe("cancelled");
+        });
+
+        it("ends once a device takes the ticket to the printer, and stays ended when it prints", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          const claim = data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(10) }));
+          expect(claim.claimed).toBe(true);
+          expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
+          refusedForPin(await cancel(order.id, at(20)));
+          data(await call("PATCH", `print-jobs/${job.id}`, { session: dewi, body: { attempt: claim.attempt, outcome: "printed" }, now: at(15) }));
+          expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
+          refusedForPin(await cancel(order.id, at(20)));
+          const view = data(await call("GET", `orders/${order.id}`, { now: at(20) }));
+          expect(view.items.map((i: { pinFree: unknown }) => i.pinFree)).toEqual([null, null]);
+        });
+
+        it("ends with a manual \"Cetak ulang dapur\" of items that never had a ticket (PM, #363)", async () => {
+          const order = await newOrder(false);
+          await queueTicket(order.id, at(10), true);
+          const items = await db.selectFrom("order_items").select(["kitchen_printed_at", "kitchen_sent_at"]).where("order_id", "=", order.id).where("depth", "=", 0).execute();
+          expect(items.every((row) => row.kitchen_printed_at?.getTime() === at(10).getTime() && row.kitchen_sent_at?.getTime() === at(10).getTime())).toBe(true);
+          // Inside the 2 minutes, but the kitchen has it now.
+          refusedForPin(await cancel(order.id, at(20)));
+          // A second reprint keeps the first ticket's time.
+          await queueTicket(order.id, at(40), true);
+          expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
+        });
+
+        it("ends at 2 minutes with the ticket still queued", async () => {
+          const order = await newOrder(false);
+          await queueTicket(order.id, at(5));
+          data(await voidOne(order.id, order.items[1], at(120)));
+          refusedForPin(await cancel(order.id, at(121)));
+        });
+
+        it("ends when the item or the order moves on from the queue, inside the 2 minutes", async () => {
+          const item = await newOrder(false);
+          await db.updateTable("order_items").set({ kitchen_status: "preparing" }).where("id", "=", item.items[0]).execute();
+          refusedForPin(await cancel(item.id, at(30)));
+          const order = await newOrder(false);
+          await db.updateTable("orders").set({ status: "preparing" }).where("id", "=", order.id).execute();
+          refusedForPin(await cancel(order.id, at(30)));
+        });
+      });
+
+      it("promises no PIN-free cancel on a paid order inside the window, where giving the money back needs a PIN (review 5569195150)", async () => {
+        const order = await newOrder(false);
+        const qris = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+        await db
+          .insertInto("payments")
+          .values({ order_id: order.id, merchant_payment_method_id: qris.id, amount: 38_000, status: "paid", idempotency_key: `test:${randomUUID()}`, provider_ref: `SRV-${order.id.slice(0, 8)}`, paid_at: at(10), created_at: at(10) })
+          .execute();
+        const view = data(await call("GET", `orders/${order.id}`, { now: at(30) }));
+        expect(view.keptTotal).toBeGreaterThan(0);
+        expect(view.items.map((i: { pinFree: unknown }) => i.pinFree)).toEqual([null, null]);
+        // And the server asks for that PIN, as the missing label says.
+        expect((await cancel(order.id, at(30))).body.error?.details).toMatchObject({ reason: "approval_required" });
+      });
+
+      it("tells Counter until when each line can go without a PIN, from the server's clock", async () => {
+        const order = await newOrder(false);
+        const early = data(await call("GET", `orders/${order.id}`, { now: at(40) }));
+        expect(new Date(early.serverNow).getTime()).toBe(at(40).getTime());
+        expect(early.items.map((i: { pinFree: { until: string } | null }) => i.pinFree && new Date(i.pinFree.until).getTime())).toEqual([at(120).getTime(), at(120).getTime()]);
+        const late = data(await call("GET", `orders/${order.id}`, { now: at(121) }));
+        expect(late.items.map((i: { pinFree: unknown }) => i.pinFree)).toEqual([null, null]);
+      });
     });
   });
 

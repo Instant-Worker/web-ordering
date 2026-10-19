@@ -188,7 +188,7 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
 
     // 1. Nasi Goreng voided after its kitchen ticket printed.
     voidOrder = await newOrder(later(1));
-    await db.updateTable("order_items").set({ kitchen_printed_at: later(1) }).where("order_id", "=", voidOrder.id).execute();
+    await db.updateTable("order_items").set({ kitchen_printed_at: later(1), kitchen_sent_at: later(1) }).where("order_id", "=", voidOrder.id).execute();
     const voidApproval = await approve({ action: "void", orderId: voidOrder.id, itemIds: [voidOrder.items[0]], reason: "Tamu tidak jadi" }, later(2));
     data(await call("POST", `orders/${voidOrder.id}/void`, { body: { itemIds: [voidOrder.items[0]], reason: "Tamu tidak jadi", wasted: false, approvalId: voidApproval.approvalId }, now: later(2) }));
 

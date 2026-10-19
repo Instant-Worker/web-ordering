@@ -418,6 +418,56 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(stale.code).toBe("table_unavailable");
   });
 
+  // Review 5567146154 of #361: a table QR at a counter dine-in store opens the store link (#139), but the
+  // guest still scanned a QR in the store. The table exemption from contact details (ADR-018) holds, and
+  // the order is a QR order without a table, not a web order.
+  it("keeps the QR facts of a table QR at a counter dine-in store: no contact asked for dine-in, source qr_table, no table", async () => {
+    const { loadOrderPage } = await import("@/server/order/menu");
+    await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
+    await db.updateTable("merchant_settings").set({ require_name: true, require_phone: true }).where("merchant_id", "=", MERCHANT).execute();
+    try {
+      const page = await loadOrderPage(db, "nostro-cafe", TABLE_1);
+      expect(page?.entry.table).toBeNull();
+      // The store's rules stay on the page; only dine-in is exempt (ADR-018 covers guests at a table).
+      expect(page?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+      expect(page?.tenant.contactExemptModes).toEqual(["DINE_IN"]);
+
+      const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+      const placed = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+      expect(placed.order).toMatchObject({ tableCode: null });
+      const row = await db.selectFrom("orders").select(["source", "table_id", "table_session_id", "customer_phone"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+      expect(row).toEqual({ source: "qr_table", table_id: null, table_session_id: null, customer_phone: null });
+
+      // Takeaway on the same link is not a guest at a table: the store's contact rules apply.
+      const takeaway = { channel: "takeaway" as const, items: [plainItem("Ice Americano")] };
+      const takeawayQuote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, takeaway, NOON);
+      expect(await errorOf(placeGuestOrder(db, "nostro-cafe", TABLE_1, order(takeaway.items, takeawayQuote.grandTotal), NOON))).toMatchObject({
+        code: "invalid_input",
+        details: { field: "customerName" },
+      });
+      expect(
+        await errorOf(placeGuestOrder(db, "nostro-cafe", TABLE_1, order(takeaway.items, takeawayQuote.grandTotal, { name: "Budi" }), NOON)),
+      ).toMatchObject({ code: "invalid_input", details: { field: "customerPhone" } });
+      const withPhone = await placeGuestOrder(
+        db,
+        "nostro-cafe",
+        TABLE_1,
+        parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: takeaway.items, customerName: "Budi", customerPhone: "081234567890", expectedGrandTotal: takeawayQuote.grandTotal }),
+        NOON,
+      );
+      const takeawayRow = await db.selectFrom("orders").select(["source", "table_id"]).where("id", "=", withPhone.order.id).executeTakeFirstOrThrow();
+      expect(takeawayRow).toEqual({ source: "qr_table", table_id: null });
+
+      // The store's own link still asks, as before.
+      const link = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: (await db.selectFrom("stores").select("code").where("id", "=", STORE).executeTakeFirstOrThrow()).code });
+      expect(link?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+    } finally {
+      await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
+      await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false }).where("merchant_id", "=", MERCHANT).execute();
+    }
+  });
+
   it("shows a guest order only under its own merchant", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
     const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Ice Americano")], quote.grandTotal), NOON);
@@ -468,7 +518,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
   });
 
   it("refuses a line above the store's maximum per dish, in the quote and when saving, and saves nothing (#216)", async () => {
-    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio).
+    // The merchant's default is 20 ("Jumlah maksimal per item" in Studio).
     const cart = (qty: number) => ({ channel: "takeaway" as const, items: [plainItem("Ice Americano", qty)] });
     const atLimit = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(20), NOON);
     expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(21), NOON))).toMatchObject({

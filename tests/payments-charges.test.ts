@@ -300,7 +300,7 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
     expect((await methodOrder.listCheckoutOrders(db, other.merchantId, [tebet])).get(tebet)).toEqual([]);
 
     const save = (actor: typeof owner, channel: string, codes: string[] | null) => methodOrder.saveChannelMethodOrder(db, actor, tebet, channel, codes);
-    await expect(save(owner, "delivery", ["qris"])).rejects.toThrow(/Channel tidak dikenal/);
+    await expect(save(owner, "delivery", ["qris"])).rejects.toThrow(/Cara pesan tidak dikenal/);
     await expect(save(owner, "takeaway", ["qris", "qris"])).rejects.toThrow(/sekali/);
     await expect(save(owner, "takeaway", ["bitcoin"])).rejects.toThrow(/tidak dikenal/);
     await expect(save(owner, "takeaway", [])).rejects.toThrow(/tidak terbaca/);

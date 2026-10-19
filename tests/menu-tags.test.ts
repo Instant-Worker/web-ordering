@@ -163,7 +163,7 @@ describe.skipIf(!testDatabaseUrl)("dish labels against PostgreSQL", () => {
 
     await expect(tags.setDishTags(db, owner, dish["Mie Nyemek"], [lain])).rejects.toThrow(/Label tidak ditemukan/);
     await expect(tags.setDishTags(db, other, otherDish, [pedas.id])).rejects.toThrow(/Label tidak ditemukan/);
-    await expect(tags.setDishTags(db, other, dish["Mie Nyemek"], [lain])).rejects.toThrow(/Dish tidak ditemukan/);
+    await expect(tags.setDishTags(db, other, dish["Mie Nyemek"], [lain])).rejects.toThrow(/Item menu tidak ditemukan/);
     await expect(tags.updateTag(db, other, pedas.id, { name: "Diambil", nameEn: null, color: "red" })).rejects.toThrow(/Label tidak ditemukan/);
     await expect(tags.deleteTag(db, other, pedas.id)).rejects.toThrow(/Label tidak ditemukan/);
     await expect(tags.moveTag(db, other, pedas.id, "up")).rejects.toThrow(/Label tidak ditemukan/);
@@ -195,7 +195,7 @@ describe.skipIf(!testDatabaseUrl)("dish labels against PostgreSQL", () => {
     await expect(tags.setDishTags(db, owner, dish["Mie Nyemek"], [id("Baru"), id("Pedas"), best, vegan])).rejects.toThrow(/Paling banyak 3/);
     await expect(tags.setDishTags(db, owner, dish["Mie Nyemek"], [best, best])).rejects.toThrow(/Label tidak ditemukan/);
     await expect(tags.setDishTags(db, owner, dish["Extra Shot"], [best])).rejects.toThrow(/bukan pilihan seperti topping/);
-    await expect(tags.setDishTags(db, owner, "not-a-uuid", [best])).rejects.toThrow(/Dish tidak ditemukan/);
+    await expect(tags.setDishTags(db, owner, "not-a-uuid", [best])).rejects.toThrow(/Item menu tidak ditemukan/);
 
     await tags.setDishTags(db, owner, dish["Mie Nyemek"], [id("Pedas"), id("Baru"), best]);
     await tags.setDishTags(db, owner, dish["Kopi Susu Nostro"], [best]);

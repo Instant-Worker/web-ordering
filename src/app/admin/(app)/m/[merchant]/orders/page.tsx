@@ -13,7 +13,7 @@ import "../crm/crm.css";
 import "../_reports/reports.css";
 import { markPosFollowupAction } from "./actions";
 
-export const metadata = { title: "Order · Servana Studio" };
+export const metadata = { title: "Pesanan · Servana Studio" };
 
 /** "2026-10-01 23:30" (store time) as "1 Okt, 23.30". */
 function shortLocal(local: string): string {
@@ -55,9 +55,9 @@ export default async function OrdersPage({
     <div className="crm reports">
       <header className="crm-head crm-rise">
         <div>
-          <h1>Order</h1>
+          <h1>Pesanan</h1>
           <p className="admin-muted">
-            Order dari Servana Order dan Counter. Tanggal mengikuti hari usaha toko dan jam toko, sama seperti tutup hari di Counter.
+            Pesanan dari Servana Order dan Counter. Tanggal mengikuti hari usaha toko dan jam toko, sama seperti tutup hari di Counter.
             {scope.storeIds && " Hanya toko yang Anda kelola."}
           </p>
         </div>
@@ -73,7 +73,7 @@ export default async function OrdersPage({
           <table className="crm-table">
             <thead>
               <tr>
-                <th scope="col">Order</th>
+                <th scope="col">Pesanan</th>
                 <th scope="col">Yang diubah</th>
                 <th scope="col" className="crm-hide-sm">
                   Dicatat
@@ -102,8 +102,8 @@ export default async function OrdersPage({
                   <td>
                     <ActionForm
                       action={markPosFollowupAction.bind(null, slug)}
-                      aria-label={`Tandai order ${row.orderNo} sudah diubah di POS`}
-                      confirm={`Order ${row.orderNo} sudah diubah di POS?`}
+                      aria-label={`Tandai pesanan ${row.orderNo} sudah diubah di POS`}
+                      confirm={`Pesanan ${row.orderNo} sudah diubah di POS?`}
                     >
                       <input type="hidden" name="id" value={row.id} />
                       <input type="hidden" name="storeId" value={row.storeId} />
@@ -120,7 +120,7 @@ export default async function OrdersPage({
       <ReportFilters action={base} filter={filter} stores={stores} methods={methods} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan" />
 
       <p className="reports-note" aria-live="polite">
-        {formatNumber(result.soldCount)} dari {formatNumber(result.total)} order · {formatIdr(result.soldAmount)} terjual
+        {formatNumber(result.soldCount)} dari {formatNumber(result.total)} pesanan · {formatIdr(result.soldAmount)} terjual
         {result.awaitingCount > 0 ? (
           <>
             <br />
@@ -129,19 +129,19 @@ export default async function OrdersPage({
         ) : null}
       </p>
 
-      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar order">
+      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar pesanan">
         {result.items.length === 0 ? (
           <div className="crm-empty">
-            <strong>Tidak ada order</strong>
-            <span>Tidak ada order yang cocok dengan filter ini. Coba rentang tanggal lain atau kosongkan filter.</span>
+            <strong>Tidak ada pesanan</strong>
+            <span>Tidak ada pesanan yang cocok dengan filter ini. Coba rentang tanggal lain atau kosongkan filter.</span>
           </div>
         ) : (
           <table className="crm-table">
             <thead>
               <tr>
-                <th scope="col">Order</th>
+                <th scope="col">Pesanan</th>
                 <th scope="col" className="crm-hide-sm">
-                  Channel
+                  Cara pesan
                 </th>
                 <th scope="col">Status</th>
                 <th scope="col" className="crm-hide-sm">

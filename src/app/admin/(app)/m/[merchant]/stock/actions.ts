@@ -66,7 +66,7 @@ async function run(
 
 export async function setTrackStockAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("dish_stock_tracking_changed", slug, async ({ actor }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     await setDishTracksStock(getDb(), actor, dishId, formData.get("trackStock") === "on");
   });
 }
@@ -77,7 +77,7 @@ export async function startTrackingAction(slug: string, _prev: ActionState, form
     const dishIds = formData.getAll("dishId").map(String);
     if (dishIds.length === 0) throw new InputError("Pilih dish yang stoknya mau dihitung.");
     for (const dishId of dishIds) {
-      if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+      if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
       await setDishTracksStock(getDb(), actor, dishId, true);
     }
   });
