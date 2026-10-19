@@ -263,15 +263,13 @@ export async function setProviderTemplate(
   const variables = providerVariables?.length ? providerVariables : null;
   validateTemplate({ ...template, providerTemplateName: name, providerVariables: variables });
   if (variables) {
-    // Exactly the variables the body uses, each once: Qontak fills {{1}}…{{n}} in this order, so a
-    // missing one leaves a gap and an extra or repeated one shifts every value after it (#438 review).
+    // Exactly the variables the body uses, each once (validateTemplate refuses a repeat): Qontak fills
+    // {{1}}…{{n}} in this order, so a missing one leaves a gap and an extra one shifts every value after it (#438 review).
     const used = new Set(templateVariables(template.body));
     const missing = [...used].filter((key) => !variables.includes(key));
     if (missing.length) throw new CrmError(`Urutan variabel belum memuat ${missing.map((k) => `{{${k}}}`).join(", ")} yang dipakai di isi pesan.`);
     const extra = [...new Set(variables.filter((key) => !used.has(key)))];
     if (extra.length) throw new CrmError(`Urutan variabel memuat ${extra.map((k) => `{{${k}}}`).join(", ")} yang tidak dipakai di isi pesan.`);
-    const repeated = [...new Set(variables.filter((key, i) => variables.indexOf(key) !== i))];
-    if (repeated.length) throw new CrmError(`Urutan variabel memuat ${repeated.map((k) => `{{${k}}}`).join(", ")} lebih dari sekali.`);
   }
   const before = { providerTemplateName: template.providerTemplateName, providerVariables: template.providerVariables };
   await db

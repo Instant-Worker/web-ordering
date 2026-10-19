@@ -226,7 +226,7 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
       /\{\{poin\}\} yang tidak dipakai/,
     );
     await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "nama"], { requireUuid: true })).rejects.toThrow(
-      /\{\{nama\}\} lebih dari sekali/,
+      /sama dua kali/,
     );
     const change = await setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah"], { requireUuid: true });
     expect(change.before).toEqual({ providerTemplateName: null, providerVariables: null });
