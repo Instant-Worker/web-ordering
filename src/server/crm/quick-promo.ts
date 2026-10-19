@@ -135,36 +135,7 @@ export async function createQuickPromo(
       now,
       known.segment,
     );
-    const reward = input.reward;
-    const voucherProgramId =
-      reward.kind === "none"
-        ? null
-        : await saveVoucherProgram(
-            trx,
-            merchantId,
-            null,
-            {
-              name: rewardName(reward, reward.kind === "free_dish" ? (known.dishNames?.get(reward.dishId) ?? null) : null).slice(0, 80),
-              discountType: reward.kind === "free_dish" ? "free_dish" : reward.kind,
-              value: reward.kind === "amount" ? reward.amount : reward.kind === "percent" ? reward.percent : 0,
-              maxDiscount: reward.kind === "percent" ? reward.maxDiscount : null,
-              minSpend: reward.minSpend,
-              freeDishId: reward.kind === "free_dish" ? reward.dishId : null,
-              storeIds: null,
-              channels: null,
-              sharedCode: null,
-              validDays: input.rewardValidDays,
-              startsAt: null,
-              endsAt: null,
-              usageLimit: null,
-              perCustomerLimit: 1,
-              pointsCost: null,
-              minTierRank: 0,
-              isActive: true,
-            },
-            { storeIds: new Set(), dishIds: known.dishIds },
-            true,
-          );
+    const voucherProgramId = await oneOffVoucherProgram(trx, merchantId, input.reward, input.rewardValidDays, known);
     const sendAt = input.sendAt && input.sendAt.getTime() > now.getTime() + SEND_GRACE_MS ? input.sendAt : new Date(now.getTime() + SEND_GRACE_MS);
     const row = await trx
       .insertInto("crm_campaigns")
@@ -279,4 +250,44 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
   const claimed = toInt(counts.claimed);
   const waiting = status === "draft" || status === "scheduled" || status === "sending" || toInt(counts.unclaimed) > 0;
   return { status, undoable: status !== "cancelled" && claimed === 0 && waiting, recipients: toInt(counts.recipients), claimed };
+}
+
+/**
+ * The voucher programme a promo or a single gift makes on the spot (ADR-069): named after its reward,
+ * hidden from the saved list, one use per voucher. Null for "Tanpa".
+ */
+export async function oneOffVoucherProgram(
+  trx: CrmConn,
+  merchantId: string,
+  reward: PromoReward,
+  validDays: number,
+  known: { dishIds: ReadonlySet<string>; dishNames?: ReadonlyMap<string, string> },
+): Promise<string | null> {
+  if (reward.kind === "none") return null;
+  return saveVoucherProgram(
+    trx,
+    merchantId,
+    null,
+    {
+      name: rewardName(reward, reward.kind === "free_dish" ? (known.dishNames?.get(reward.dishId) ?? null) : null).slice(0, 80),
+      discountType: reward.kind === "free_dish" ? "free_dish" : reward.kind,
+      value: reward.kind === "amount" ? reward.amount : reward.kind === "percent" ? reward.percent : 0,
+      maxDiscount: reward.kind === "percent" ? reward.maxDiscount : null,
+      minSpend: reward.minSpend,
+      freeDishId: reward.kind === "free_dish" ? reward.dishId : null,
+      storeIds: null,
+      channels: null,
+      sharedCode: null,
+      validDays,
+      startsAt: null,
+      endsAt: null,
+      usageLimit: null,
+      perCustomerLimit: 1,
+      pointsCost: null,
+      minTierRank: 0,
+      isActive: true,
+    },
+    { storeIds: new Set(), dishIds: known.dishIds },
+    true,
+  );
 }

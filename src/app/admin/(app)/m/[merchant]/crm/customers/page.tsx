@@ -2,8 +2,9 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
-import { formatPhone } from "@/server/crm/contact";
-import { listCustomers, type CustomerListQuery } from "@/server/crm/customers";
+import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
+import { CUSTOMER_FILTERS, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
+import { canSeeFullContact } from "../_lib/contact";
 import { crmDb } from "@/server/crm/db";
 import { listTiers } from "@/server/crm/program";
 import { avatarColor, formatAgo, formatIdr, formatNumber, initials } from "../_ui/format";
@@ -32,7 +33,12 @@ export default async function CustomersPage({
   const sort = SORTS.find((s) => s.value === query.sort)?.value ?? "recent";
   const tierId = tiers.some((t) => t.id === query.tier) ? query.tier : undefined;
   const page = Math.max(1, Number(query.page) || 1);
-  const result = await listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope });
+  const filter: CustomerFilter = CUSTOMER_FILTERS.find((f) => f.key === query.filter)?.key ?? "all";
+  const result = await listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter });
+  // Full numbers only for staff who may edit customers (design crm-2); everyone else reads them masked.
+  const fullContact = canSeeFullContact(access);
+  const contactOf = (c: { phone: string | null; email: string | null }) =>
+    c.phone ? (fullContact ? formatPhone(c.phone) : maskPhone(c.phone)) : c.email ? (fullContact ? c.email : maskEmail(c.email)) : "";
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/crm/customers`;
   const link = (p: number) => {
@@ -40,7 +46,15 @@ export default async function CustomersPage({
     if (query.q) next.set("q", query.q);
     if (tierId) next.set("tier", tierId);
     if (sort !== "recent") next.set("sort", sort);
+    if (filter !== "all") next.set("filter", filter);
     if (p > 1) next.set("page", String(p));
+    const qs = next.toString();
+    return qs ? `${base}?${qs}` : base;
+  };
+  const filterLink = (key: CustomerFilter) => {
+    const next = new URLSearchParams();
+    if (query.q) next.set("q", query.q);
+    if (key !== "all") next.set("filter", key);
     const qs = next.toString();
     return qs ? `${base}?${qs}` : base;
   };
@@ -89,11 +103,37 @@ export default async function CustomersPage({
         </button>
       </form>
 
+      <nav className="crm-filter-chips crm-rise" aria-label="Saring pelanggan" style={{ "--i": 1 } as CSSProperties}>
+        {CUSTOMER_FILTERS.map((f) => (
+          <Link key={f.key} href={filterLink(f.key)} aria-current={filter === f.key ? "page" : undefined}>
+            {f.label}
+          </Link>
+        ))}
+      </nav>
+      <p className="crm-list-meta crm-rise" style={{ "--i": 1 } as CSSProperties}>
+        <span className="admin-muted">
+          {formatNumber(result.total)} pelanggan
+          {!fullContact && " · No. HP disamarkan. Hanya staf yang boleh mengubah data pelanggan bisa melihat nomor lengkap."}
+        </span>
+        <a href={`/admin/m/${slug}/crm/reports/export?report=members`} className="admin-button admin-button-quiet" download>
+          Unduh daftar (Excel/CSV)
+        </a>
+      </p>
+
       <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties}>
         {result.items.length === 0 ? (
           <div className="crm-empty">
-            <strong>{query.q ? "Tidak ada yang cocok" : "Belum ada pelanggan"}</strong>
-            <span>{query.q ? "Coba nomor HP tanpa 0 di depan, atau sebagian nama." : "Pelanggan muncul di sini setelah pesanan pertama dengan nomor HP atau email."}</span>
+            <strong>{query.q ? `Tidak ada pelanggan dengan "${query.q}"` : filter !== "all" ? "Belum ada pelanggan di sini" : "Belum ada pelanggan terdaftar"}</strong>
+            <span>
+              {query.q
+                ? "Cek lagi nomornya, atau cari pakai nama. Tamu yang belum pernah memasukkan no. HP tidak ada di daftar ini."
+                : "Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan poin, di menu QR atau di kasir."}
+            </span>
+            {query.q ? (
+              <Link href={filterLink(filter)}>Hapus pencarian</Link>
+            ) : filter === "all" ? (
+              <Link href={`/admin/m/${slug}/crm/program`}>Mulai program poin</Link>
+            ) : null}
           </div>
         ) : (
           <table className="crm-table">
@@ -125,7 +165,7 @@ export default async function CustomersPage({
                       </span>
                       <span>
                         <strong>{c.name ?? "Tanpa nama"}</strong>
-                        <small>{c.phone ? formatPhone(c.phone) : (c.email ?? "")}</small>
+                        <small>{contactOf(c)}</small>
                       </span>
                     </Link>
                   </td>

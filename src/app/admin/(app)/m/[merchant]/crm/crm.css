@@ -1801,3 +1801,69 @@
   background: var(--crm-accent-soft);
   border-radius: 999px;
 }
+
+/* Daftar pelanggan (#400 unit 9): filter chips and the count line with the download. */
+.crm-filter-chips {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+  padding-bottom: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.crm-filter-chips a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  color: var(--crm-ink);
+  text-decoration: none;
+  border: 1px solid var(--crm-line);
+  border-radius: 999px;
+}
+
+.crm-filter-chips a[aria-current="page"] {
+  color: var(--crm-accent);
+  font-weight: 700;
+  background: var(--crm-accent-soft);
+  border-color: var(--crm-accent);
+}
+
+.crm-filter-chips a:focus-visible {
+  outline: 3px solid var(--crm-accent);
+  outline-offset: 2px;
+}
+
+.crm-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 10px;
+}
+
+/* "Beri voucher" on the customer page (#400 unit 9, design crm-3). */
+.crm-give {
+  margin-top: 12px;
+}
+
+.crm-give > .admin-button {
+  min-height: 48px;
+}
+
+.crm-give-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.crm-give-panel .admin-button {
+  min-height: 48px;
+}
+
+.crm-points-line {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}

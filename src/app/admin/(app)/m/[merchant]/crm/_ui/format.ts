@@ -25,6 +25,29 @@ export function formatAgo(date: Date | null | undefined, now = new Date()): stri
   return `${Math.floor(days / 365)} tahun lalu`;
 }
 
+/**
+ * "Ringkasan orang ini" (#400 unit 9, design crm-3): one sentence of visits, last visit and spend.
+ * The store is named only when the caller knows where the last visit was.
+ */
+export function customerSummary(
+  facts: { orderCount: number; lastOrderAt: Date | null; lastStoreName: string | null; totalSpent: number },
+  now = new Date(),
+): string {
+  if (facts.orderCount <= 0) return "Belum pernah memesan.";
+  const ago = facts.lastOrderAt ? `, terakhir ${formatAgo(facts.lastOrderAt, now)}${facts.lastStoreName ? ` di ${facts.lastStoreName}` : ""}` : "";
+  return `Datang ${formatNumber(facts.orderCount)} kali${ago}. Total belanja ${formatIdr(facts.totalSpent)}.`;
+}
+
+/** "Yang disukai: Kopi Susu (9×), Croissant (5×)": dishes ordered, most first, at most three. */
+export function favouritesLine(items: readonly { name: string; orderCount: number }[]): string | null {
+  const ordered = items
+    .filter((item) => item.orderCount > 0)
+    .sort((a, b) => b.orderCount - a.orderCount)
+    .slice(0, 3);
+  if (!ordered.length) return null;
+  return `Yang disukai: ${ordered.map((item) => `${item.name} (${formatNumber(item.orderCount)}×)`).join(", ")}`;
+}
+
 /** Initials for an avatar: "Rani Putri" → "RP"; no name → "?". */
 export function initials(name: string | null | undefined): string {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);

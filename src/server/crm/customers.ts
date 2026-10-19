@@ -4,6 +4,7 @@ import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { ensureProgram, reevaluateTiers, windowStart } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
+import { localDate, monthStart } from "./time";
 
 export interface ContactInput {
   phone?: string | null;
@@ -237,7 +238,23 @@ export interface CustomerListItem {
   createdAt: Date;
 }
 
+/** The chips of Daftar pelanggan (design crm-2). */
+export const CUSTOMER_FILTERS = [
+  { key: "all", label: "Semua" },
+  { key: "new", label: "Baru bulan ini" },
+  { key: "lapsed", label: "Lama tidak datang" },
+  { key: "top_level", label: "Level tertinggi" },
+  { key: "birthday", label: "Ulang tahun bulan ini" },
+] as const;
+export type CustomerFilter = (typeof CUSTOMER_FILTERS)[number]["key"];
+
+/** "Lama tidak datang": ordered before, and not for this many days (the lapsed promo group's rule). */
+export const LAPSED_DAYS = 30;
+
 export interface CustomerListQuery {
+  filter?: CustomerFilter;
+  /** The clock the filters read; defaults to now. */
+  now?: Date;
   search?: string;
   tierId?: string;
   sort?: "recent" | "spend" | "points" | "new";
@@ -290,6 +307,20 @@ export async function listCustomers(
     .where("c.status", "=", "active")
     .where(customerInScope(query.scope ?? null));
   if (query.tierId) base = base.where("c.tier_id", "=", query.tierId);
+  const now = query.now ?? new Date();
+  if (query.filter === "new") base = base.where("c.created_at", ">=", monthStart(now));
+  if (query.filter === "lapsed") {
+    base = base.where("c.order_count", ">", 0).where("c.last_order_at", "<", new Date(now.getTime() - LAPSED_DAYS * 86_400_000));
+  }
+  if (query.filter === "birthday") base = base.where(sql<number>`extract(month from c.birth_date)`, "=", localDate(now).month);
+  if (query.filter === "top_level") {
+    // The merchant's highest level above the first one; with one level nobody is "highest".
+    base = base.where(
+      "t.rank",
+      "=",
+      sql<number>`(SELECT max(rank) FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0)`,
+    );
+  }
   const search = customerSearch(query.search);
   if (search) base = base.where(search);
   const totalRow = await base.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow();

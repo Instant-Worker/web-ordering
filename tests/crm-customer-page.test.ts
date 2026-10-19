@@ -1,0 +1,137 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { customerSummary, favouritesLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
+import { listCustomers, updateProfile, type CustomerFilter } from "@/server/crm/customers";
+import { crmDb, type CrmDb } from "@/server/crm/db";
+import { GIVE_VOUCHER_DAYS, giveReward, giveVoucher } from "@/server/crm/give-voucher";
+import { applyOrderSnapshot } from "@/server/crm/orders";
+import { ensureProgram } from "@/server/crm/program";
+import { monthStart } from "@/server/crm/time";
+import { listCustomerVouchers, listVoucherPrograms, voidVoucher } from "@/server/crm/vouchers";
+import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+
+vi.mock("server-only", () => ({}));
+
+const day = 86_400_000;
+
+describe("customer page sentences (#400 unit 9)", () => {
+  const now = new Date("2026-10-19T05:00:00Z");
+
+  it("says visits, last visit with its store, and spend in one sentence", () => {
+    expect(customerSummary({ orderCount: 18, lastOrderAt: new Date(now.getTime() - 3 * day), lastStoreName: "Tebet", totalSpent: 1_240_000 }, now)).toBe(
+      "Datang 18 kali, terakhir 3 hari lalu di Tebet. Total belanja Rp1.240.000.",
+    );
+    expect(customerSummary({ orderCount: 1, lastOrderAt: now, lastStoreName: null, totalSpent: 25_000 }, now)).toBe(
+      "Datang 1 kali, terakhir hari ini. Total belanja Rp25.000.",
+    );
+    expect(customerSummary({ orderCount: 0, lastOrderAt: null, lastStoreName: null, totalSpent: 0 }, now)).toBe("Belum pernah memesan.");
+  });
+
+  it("lists at most three ordered dishes, most ordered first, and nothing for dishes only viewed", () => {
+    expect(
+      favouritesLine([
+        { name: "Almond Croissant", orderCount: 5 },
+        { name: "Kopi Susu Gula Aren", orderCount: 9 },
+        { name: "Teh", orderCount: 0 },
+        { name: "Nasi", orderCount: 2 },
+        { name: "Roti", orderCount: 1 },
+      ]),
+    ).toBe("Yang disukai: Kopi Susu Gula Aren (9×), Almond Croissant (5×), Nasi (2×)");
+    expect(favouritesLine([{ name: "Teh", orderCount: 0 }])).toBeNull();
+  });
+
+  it("starts a month at Jakarta midnight, also across a year", () => {
+    expect(monthStart(new Date("2026-10-19T05:00:00Z")).toISOString()).toBe("2026-09-30T17:00:00.000Z");
+    // 31 Oct 18:00 UTC is already 1 Nov in Jakarta.
+    expect(monthStart(new Date("2026-10-31T18:00:00Z")).toISOString()).toBe("2026-10-31T17:00:00.000Z");
+    expect(monthStart(new Date("2026-01-10T05:00:00Z"), 1).toISOString()).toBe("2025-11-30T17:00:00.000Z");
+  });
+
+  it("gives the three rewards of the design, and needs a dish for the free item", () => {
+    expect(giveReward("amount", null)).toEqual({ kind: "amount", amount: 10_000, minSpend: 0 });
+    expect(giveReward("percent", null)).toEqual({ kind: "percent", percent: 10, maxDiscount: null, minSpend: 0 });
+    expect(() => giveReward("free_dish", null)).toThrow(/Pilih item/);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher against PostgreSQL (#400 unit 9)", () => {
+  let db: Kysely<DB>;
+  let c: CrmDb;
+  const now = new Date("2026-10-19T05:00:00Z");
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    c = crmDb(db);
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  const order = async (menu: Menu, phone: string, at: Date, storeIndex = 0) =>
+    (await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${phone.slice(-3)}`, lines: [{ dish: "Kopi Susu" }], at, storeIndex }), at)).customerId!;
+
+  const known = (menu: Menu) => ({
+    dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)),
+    dishNames: new Map(Object.entries(menu.dishes).map(([name, d]) => [d.id, name])),
+  });
+
+  it("filters new this month, lapsed, highest level and birthday this month, per merchant", async () => {
+    const menu = await seedMerchant(db, "filter-a");
+    const other = await seedMerchant(db, "filter-b");
+    await ensureProgram(c, menu.merchantId);
+    const fresh = await order(menu, "081390000001", new Date(now.getTime() - 2 * day));
+    const lapsed = await order(menu, "081390000002", new Date("2026-08-01T05:00:00Z"));
+    const gold = await order(menu, "081390000003", new Date("2026-09-20T05:00:00Z"));
+    await updateProfile(c, menu.merchantId, lapsed, { name: "Tamu lama", birthDate: "1990-10-02" });
+    const goldTier = await c.selectFrom("crm_tiers").select("id").where("merchant_id", "=", menu.merchantId).orderBy("rank", "desc").executeTakeFirstOrThrow();
+    await c.updateTable("crm_customers").set({ tier_id: goldTier.id }).where("id", "=", gold).execute();
+    // Another merchant's customers match every filter but never show up.
+    const elsewhere = await order(other, "081390000001", new Date(now.getTime() - 2 * day));
+    await updateProfile(c, other.merchantId, elsewhere, { name: "Lain", birthDate: "1990-10-05" });
+
+    const ids = async (filter: CustomerFilter) =>
+      (await listCustomers(c, menu.merchantId, { filter, now })).items.map((item) => item.id).sort();
+    expect(await ids("all")).toEqual([fresh, lapsed, gold].sort());
+    expect(await ids("new")).toEqual([fresh]);
+    expect(await ids("lapsed")).toEqual([lapsed]);
+    expect(await ids("top_level")).toEqual([gold]);
+    expect(await ids("birthday")).toEqual([lapsed]);
+  });
+
+  it("gives one one-off voucher for a double tap, hidden from the voucher list, and Batalkan voids it", async () => {
+    const menu = await seedMerchant(db, "give-a");
+    const customer = await order(menu, "081391000001", new Date(now.getTime() - day));
+    const input = { customerId: customer, choice: "free_dish" as const, dishId: menu.dishes["Kopi Susu"].id, issuedBy: null, scope: null };
+    const [a, b] = await Promise.all([giveVoucher(c, menu.merchantId, input, known(menu), now), giveVoucher(c, menu.merchantId, input, known(menu), now)]);
+    expect(a.voucherId).toBe(b.voucherId);
+    expect([a.created, b.created].sort()).toEqual([false, true]);
+    expect(a.expiresAt.getTime() - now.getTime()).toBeGreaterThanOrEqual((GIVE_VOUCHER_DAYS - 1) * day);
+    const vouchers = await listCustomerVouchers(c, menu.merchantId, customer);
+    expect(vouchers.map((v) => v.id)).toEqual([a.voucherId]);
+    expect((await listVoucherPrograms(c, menu.merchantId, null)).some((p) => p.id === a.programId)).toBe(false);
+
+    // A different reward right after is a second gift, not a repeat.
+    const amount = await giveVoucher(c, menu.merchantId, { ...input, choice: "amount", dishId: null }, known(menu), now);
+    expect(amount.voucherId).not.toBe(a.voucherId);
+
+    await voidVoucher(c, menu.merchantId, a.voucherId, null);
+    expect((await listCustomerVouchers(c, menu.merchantId, customer)).find((v) => v.id === a.voucherId)?.status).toBe("void");
+  });
+
+  it("refuses another merchant's customer or dish, and a customer outside the staff's stores", async () => {
+    const menu = await seedMerchant(db, "give-b");
+    const other = await seedMerchant(db, "give-c");
+    const theirs = await order(other, "081392000001", now);
+    const blokM = await order(menu, "081392000002", now, 1);
+    const base = { choice: "amount" as const, dishId: null, issuedBy: null, scope: null };
+    await expect(giveVoucher(c, menu.merchantId, { ...base, customerId: theirs }, known(menu), now)).rejects.toThrow();
+    await expect(
+      giveVoucher(c, menu.merchantId, { ...base, customerId: blokM, choice: "free_dish", dishId: other.dishes["Kopi Susu"].id }, known(menu), now),
+    ).rejects.toThrow(/tidak ditemukan/);
+    await expect(giveVoucher(c, menu.merchantId, { ...base, customerId: blokM, scope: [menu.storeIds[0]] }, known(menu), now)).rejects.toThrow();
+    expect(await listCustomerVouchers(c, other.merchantId, theirs)).toEqual([]);
+    expect(await listCustomerVouchers(c, menu.merchantId, blokM)).toEqual([]);
+  });
+});
