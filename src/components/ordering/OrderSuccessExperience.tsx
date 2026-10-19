@@ -12,7 +12,9 @@ import { guestStatusView } from "@/lib/ordering/status-view";
 import { formatPickup } from "@/lib/ordering/pickup";
 import type { PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
+import { placedPicks } from "@/lib/ordering/customization";
 import { OrderFeedback } from "./OrderFeedback";
+import { PickedOptions } from "./PickedOptions";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 import { WinCampaignCard } from "./WinCampaignCard";
@@ -81,7 +83,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={billTotalLabel(order.paymentStatus, copy)} />

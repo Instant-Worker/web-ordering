@@ -2522,6 +2522,9 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .success-card__items li { padding: 7px 0; display: flex; justify-content: space-between; gap: 14px; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .success-card__items li > span:first-child { display: grid; gap: 2px; color: var(--tenant-ink); font-size: .84rem; }
 .success-card__items small { color: var(--tenant-muted-ink); font-size: .74rem; }
+/* Nested picks on the order's own page (#364): plain stepped lines, not the dish rows around them. */
+.success-card__items .picked-options { margin-top: 0; font-size: .74rem; }
+.success-card__items .picked-options li { padding: 0; display: block; font-size: inherit; }
 /* How the total adds up (#288): quieter rows than the card's own, one dashed line under them. */
 .success-card .success-card__bill { margin: 0; padding: 6px 0; border-bottom: 1px dashed #ded6ce; }
 .success-card .success-card__bill div { padding: 5px 0; border-bottom: 0; }
