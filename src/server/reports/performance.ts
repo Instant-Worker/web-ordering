@@ -6,12 +6,12 @@ import type { DB } from "@/server/db/types";
 import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
-import { COUNTED } from "./sales";
+import { AWAITING_PAYMENT, COUNTED, SOLD } from "./sales";
 import { listReportStores, ordersWhere, todayFor, type ReportScope, type ReportStore } from "./scope";
 
 /**
  * Studio home's performance card: the last 7 business days against the 7 before, counted like the
- * sales report (and Counter's day close). Today is left out because it is still running: comparing a
+ * sales report (`SOLD`: paid orders only, #372). Today is left out because it is still running: comparing a
  * half day with a whole one would show a drop every morning.
  */
 
@@ -106,24 +106,30 @@ function segmentWhere(segment: Segment, period: Period) {
 type GroupedRow = { date: string; store_id: string; channel: string; orders: number; net: string };
 type DishRow = { dish_id: string; name: string; qty: string };
 
-async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): Promise<{ grouped: GroupedRow[]; dishes: DishRow[] }> {
+async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): Promise<{ grouped: GroupedRow[]; dishes: DishRow[]; tillOrders: number }> {
   const { current, previous } = performancePeriods(segment.today);
-  const [grouped, dish] = await Promise.all([
+  const [grouped, dish, till] = await Promise.all([
     sql<GroupedRow>`
       SELECT o.business_date::text AS date, o.store_id, o.channel, count(*)::int AS orders, sum(o.grand_total) AS net
         FROM orders o
-       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${COUNTED}
+       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${SOLD}
        GROUP BY 1, 2, 3`.execute(db),
     // With several segments every dish is read, so their quantities can be added up before picking the top one.
     sql<DishRow>`
       SELECT oi.dish_id, min(oi.name_snapshot) AS name, sum(oi.qty) AS qty
         FROM orders o JOIN order_items oi ON oi.order_id = o.id
-       WHERE ${segmentWhere(segment, current)} AND ${COUNTED} AND oi.depth = 0 AND oi.voided_at IS NULL
+       WHERE ${segmentWhere(segment, current)} AND ${SOLD} AND oi.depth = 0 AND oi.voided_at IS NULL
        GROUP BY oi.dish_id
        ORDER BY qty DESC, name
        ${single ? sql`LIMIT 1` : sql``}`.execute(db),
+    // Whether the merchant traded at all: orders that reached the till and were not cancelled, paid or
+    // not. Sales are paid orders only (#372), so open bills alone must not read as "no sales yet"
+    // (review 5572836877 of #398).
+    sql<{ orders: number }>`
+      SELECT count(*)::int AS orders FROM orders o
+       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${COUNTED}`.execute(db),
   ]);
-  return { grouped: grouped.rows.map((r) => ({ ...r, date: addDays(r.date, segment.shift) })), dishes: dish.rows };
+  return { grouped: grouped.rows.map((r) => ({ ...r, date: addDays(r.date, segment.shift) })), dishes: dish.rows, tillOrders: till.rows[0]?.orders ?? 0 };
 }
 
 /** The top dish over several segments' rows: most sold, then by name, as the single query orders them. */
@@ -191,7 +197,7 @@ export async function weeklyPerformance(
   return {
     current,
     previous,
-    empty: now.orders + before.orders === 0,
+    empty: read.every((r) => r.tillOrders === 0),
     totals: { current: totalsNow, previous: totalsBefore },
     change: {
       net: percentChange(totalsNow.net, totalsBefore.net),
@@ -210,15 +216,18 @@ export interface DaySales {
   date: string;
   orders: number;
   net: number;
+  /** Orders still to be paid (`AWAITING_PAYMENT`), as Laporan's `unpaidOrders` (review 5575155018 of #398). */
+  unpaidOrders: number;
 }
 
 /** Orders and net sales so far on one business date, counted like the sales report for the same day. */
 export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string): Promise<DaySales> {
-  const { rows } = await sql<{ orders: number; net: string }>`
-    SELECT count(*)::int AS orders, coalesce(sum(o.grand_total), 0) AS net
+  const { rows } = await sql<{ orders: number; net: string; unpaid: number }>`
+    SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders, coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0) AS net,
+           count(*) FILTER (WHERE ${AWAITING_PAYMENT})::int AS unpaid
       FROM orders o
-     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${COUNTED}`.execute(db);
-  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
+     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))}`.execute(db);
+  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0), unpaidOrders: rows[0]?.unpaid ?? 0 };
 }
 
 /**
@@ -235,7 +244,12 @@ export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: rea
     byDate.set(day, [...(byDate.get(day) ?? []), store.id]);
   }
   const parts = await Promise.all([...byDate].map(([day, storeIds]) => daySales(db, { merchantId: scope.merchantId, storeIds }, day)));
-  return { date, orders: parts.reduce((sum, p) => sum + p.orders, 0), net: parts.reduce((sum, p) => sum + p.net, 0) };
+  return {
+    date,
+    orders: parts.reduce((sum, p) => sum + p.orders, 0),
+    net: parts.reduce((sum, p) => sum + p.net, 0),
+    unpaidOrders: parts.reduce((sum, p) => sum + p.unpaidOrders, 0),
+  };
 }
 
 export type HomePerformance = WeeklyPerformance & { today: DaySales };

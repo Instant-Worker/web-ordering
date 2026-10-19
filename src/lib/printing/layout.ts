@@ -491,8 +491,13 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
     sheet.rule();
     sheet.row("Pesanan", String(s.orderCount));
     if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
-    sheet.row("Penjualan bersih", formatRupiah(s.salesTotal));
+    // The day sheet's order, so the lines add up to bersih (#451). A job from before the breakdown has
+    // no kotor; it still prints Diskon above bersih.
+    if (s.grossSales !== undefined) sheet.row("Penjualan kotor", formatRupiah(s.grossSales));
     if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
+    if (s.chargeTotal) sheet.row("Pajak & biaya", formatRupiah(s.chargeTotal));
+    if (s.roundingTotal) sheet.row("Pembulatan", formatRupiah(s.roundingTotal));
+    sheet.row("Penjualan bersih", formatRupiah(s.salesTotal));
     if (s.payments.length) {
       sheet.rule();
       for (const p of s.payments) {

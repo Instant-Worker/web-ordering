@@ -176,6 +176,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter operations against PostgreSQL
 
       const qr = await insertOrder({ orderNo: "W-0001", source: "qr_table", total: 30000 });
       await insertItem(qr.id, ids.dish, 30000);
+      // A discount, a charge and rounding on the guest order, so the day's breakdown has every line (#451):
+      // 30.000 - 3.000 + 3.300 - 300 = 30.000.
+      await db.query("UPDATE orders SET discount_total = 3000, charge_total = 3300, rounding_amount = -300 WHERE id = $1", [qr.id]);
       const qrPayment = await insertPayment(qr.id, ids.qris, 30000, { gateway: true });
       await db.query("INSERT INTO refunds (payment_id, order_id, amount, reason, status) VALUES ($1, $2, 5000, 'kurang', 'succeeded')", [
         qrPayment.id,
@@ -192,6 +195,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter operations against PostgreSQL
         version: 1, order_count: 2, guest_count: 4, void_item_count: 1, refund_count: 1, shift_count: 1, open_shift_count: 0,
       });
       expect(Number(closing.net_sales)).toBe(68000);
+      // Day close shows kotor, diskon, pajak & biaya and pembulatan above bersih, and they add up (#451).
+      const figures = ["gross_sales", "discount_total", "charge_total", "rounding_total"].map((key) => Number(closing[key]));
+      expect(figures).toEqual([68000, 3000, 3300, -300]);
+      const [gross, discount, charge, rounding] = figures;
+      expect(gross - discount + charge + rounding).toBe(Number(closing.net_sales));
       expect(Number(closing.paid_total)).toBe(68000);
       expect(Number(closing.void_amount)).toBe(30000);
       expect(Number(closing.refund_total)).toBe(5000);
