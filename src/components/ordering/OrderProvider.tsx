@@ -12,7 +12,7 @@ import {
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
-import { cartStorageKey, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
+import { adoptOtherTabCart, cartStorageKey, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
@@ -157,6 +157,7 @@ export function OrderProvider({
       if (restored) {
         setCart(restored.cart);
         attemptRef.current = restored.attempt;
+        seenIdsRef.current = new Set(restored.cart.lines.map((line) => line.id));
         // A cart saved before the store lowered its maximum comes back as it was, never trimmed, and
         // says so when it loads rather than at checkout, naming every dish over it (#267, #272). The
         // guest's language is read here: `locale` is still the default until its own effect has run.
@@ -172,6 +173,8 @@ export function OrderProvider({
   }, [cartKey]);
   // The lines this tab holds, for comparing with what another tab saved without re-rendering on every write.
   const shownLinesRef = useRef(cart.lines);
+  // The lines of the last cart read from storage, to tell a line another tab removed from one it never saw.
+  const seenIdsRef = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     shownLinesRef.current = cart.lines;
   }, [cart.lines]);
@@ -181,13 +184,21 @@ export function OrderProvider({
     if (!cartRestored) return;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== cartKey || event.storageArea !== window.localStorage) return;
-      const restored = restoreCart(event.newValue, {
-        tenantId: tenant.id,
-        serviceModes: tenant.serviceModes,
-        menuFor: (mode) => (mode && menus[mode]) || firstMenu,
-        now: Date.now(),
-      });
-      const lines = restored?.cart.lines ?? [];
+      // Only a removal empties the cart: the other tab sent the order or emptied it.
+      const restored =
+        event.newValue === null
+          ? null
+          : restoreCart(event.newValue, {
+              tenantId: tenant.id,
+              serviceModes: tenant.serviceModes,
+              menuFor: (mode) => (mode && menus[mode]) || firstMenu,
+              now: Date.now(),
+            });
+      // A cart this page cannot read (lines not on its menu, an old version) changes nothing here.
+      if (event.newValue !== null && !restored) return;
+      const incoming = restored?.cart.lines ?? [];
+      const lines = restored ? adoptOtherTabCart(shownLinesRef.current, incoming, seenIdsRef.current) : [];
+      seenIdsRef.current = new Set(incoming.map((line) => line.id));
       if (sameCartLines(shownLinesRef.current, lines)) return;
       attemptRef.current = restored?.attempt ?? null;
       setCart((current) => ({ ...current, serviceMode: restored?.cart.serviceMode ?? current.serviceMode, lines }));
