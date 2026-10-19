@@ -1041,12 +1041,7 @@ interface VoucherInput {
   orderId?: string | null;
 }
 
-async function isPersonalVoucher(crm: CrmConn, merchantId: string, code: string): Promise<boolean> {
-  const row = await crm.selectFrom("crm_vouchers").select("id").where("merchant_id", "=", merchantId).where("code", "=", code.trim().toUpperCase()).executeTakeFirst();
-  return Boolean(row);
-}
-
-/** The member a voucher is checked for: the guest session's number, verified by code for a personal voucher. */
+/** The member a voucher is checked for: the guest session's number, verified by WhatsApp code. */
 async function voucherContext(
   crm: CrmConn,
   input: VoucherInput,
@@ -1054,9 +1049,11 @@ async function voucherContext(
   if (!input.member) return { ok: false, code: "member_required", message: "Masuk dengan nomor HP dulu untuk memakai voucher." };
   const program = await readSavedProgram(crm, input.merchantId);
   if (!program?.isActive) return { ok: false, code: "program_inactive", message: "Program poin sedang tidak aktif." };
-  // A personal voucher is the member's own, so it always needs a number verified by WhatsApp code,
-  // whatever the Studio switch says; a shared code spends nobody's points (#145 blocker 2, ADR-064).
-  if (!input.member.verified && (program.redeemRequiresVerified || (await isPersonalVoucher(crm, input.merchantId, input.code)))) {
+  // Every voucher needs a number verified by WhatsApp code, whatever the Studio switch says. A personal
+  // voucher is the member's own (#145 blocker 2, ADR-064), and a shared code is checked against the
+  // member's tier and earlier uses, which would tell a typed number's history (#365). The refusal comes
+  // before anything is looked up, so it is the same for every code and every number.
+  if (!input.member.verified) {
     return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai voucher ini." };
   }
   const customerId = await memberIdForPhone(crm, input.merchantId, input.member.phone);
