@@ -135,6 +135,8 @@ export interface ProgramInput {
   maxRedeemPercent: number;
   redeemRequiresVerified: boolean;
   tierWindowMonths: number;
+  /** "Batas promo" (#400 unit 5): at most one promo per customer in this many days; 0 is no cap. Left as it is when absent. */
+  promoCapDays?: number;
 }
 
 export function validateProgram(input: ProgramInput): void {
@@ -148,7 +150,8 @@ export function validateProgram(input: ProgramInput): void {
   whole(input.pointsExpiryMonths, 1, 60, "Masa berlaku poin (bulan)");
   whole(input.minRedeemPoints, 1, 1_000_000, "Minimal poin ditukar");
   whole(input.maxRedeemPercent, 1, 100, "Maksimal bayar dengan poin (%)");
-  whole(input.tierWindowMonths, 1, 36, "Periode hitung tier (bulan)");
+  whole(input.tierWindowMonths, 1, 36, "Periode hitung level (bulan)");
+  if (input.promoCapDays !== undefined) whole(input.promoCapDays, 0, 90, "Batas promo (hari)");
   if (input.pointValue > input.spendPerPoint) {
     throw new CrmError("Nilai 1 poin tidak boleh lebih besar dari belanja untuk mendapat 1 poin.");
   }
@@ -168,6 +171,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
       max_redeem_percent: input.maxRedeemPercent,
       redeem_requires_verified: input.redeemRequiresVerified,
       tier_window_months: input.tierWindowMonths,
+      ...(input.promoCapDays !== undefined ? { promo_cap_days: input.promoCapDays } : {}),
       updated_at: new Date(),
       saved_at: new Date(),
     })

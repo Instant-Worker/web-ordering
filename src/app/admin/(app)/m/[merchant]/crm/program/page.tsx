@@ -5,6 +5,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
+import { promoCapDays } from "@/server/crm/messaging";
 import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
@@ -26,12 +27,13 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
   // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, tiers, winCampaigns, starter, runs] = await Promise.all([
+  const [stored, tiers, winCampaigns, starter, runs, capDays] = await Promise.all([
     readProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
     loadStarterCard(access, storeScope),
     loadStarterHistory(access, storeScope),
+    promoCapDays(crm, access.merchantId),
   ]);
   const program = stored ?? {
     merchantId: access.merchantId,
@@ -117,6 +119,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif
             </label>
+            {/* "Ubah" on the promo screen links to #promo-cap inside; the browser opens the fold for it. */}
             <details className="crm-details">
               <summary>Pengaturan lanjutan</summary>
               <div className="crm-details-body">
@@ -129,7 +132,15 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
                     <span>Level dihitung dari belanja (bulan terakhir)</span>
                     <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} required />
                   </label>
+                  <label id="promo-cap">
+                    <span>Batas promo: 1 promo per pelanggan setiap (hari)</span>
+                    <input name="promoCapDays" inputMode="numeric" defaultValue={capDays} required aria-describedby="promo-cap-help" />
+                  </label>
                 </div>
+                <p id="promo-cap-help" className="admin-muted">
+                  Pelanggan yang sudah menerima promo dalam jumlah hari ini dilewati saat promo berikutnya dikirim. Isi 0 untuk tanpa batas.
+                  Ucapan ulang tahun dan pesan akun, seperti poin akan hangus, tetap terkirim.
+                </p>
               </div>
             </details>
             {canWrite && <SubmitButton>Simpan aturan</SubmitButton>}
