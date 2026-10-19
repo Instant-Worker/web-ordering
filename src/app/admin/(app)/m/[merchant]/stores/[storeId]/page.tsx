@@ -214,6 +214,15 @@ function ChannelCard({
         </label>
       </div>
       <div className="studio-channel-body">
+        {/* The store runs the channel for Counter, but guests cannot order it themselves (PM decision on #355). */}
+        <label className="studio-switch studio-switch-row">
+          <input type="checkbox" name="guestOff" defaultChecked={config.guestOrdering === false} disabled={!canWrite} />
+          <span className="studio-switch-track" aria-hidden="true" />
+          <span>
+            Hanya di kasir
+            <span className="studio-switch-help">Tamu tidak bisa memesan {CHANNEL_NAMES[config.channel].toLowerCase()} sendiri. Kasir tetap bisa mencatatnya di Servana Counter.</span>
+          </span>
+        </label>
         {config.channel === "dine_in" && (
           <fieldset>
             <legend>Tamu memesan lewat</legend>

@@ -1843,6 +1843,16 @@ select.c-input {
   border-top: 0;
 }
 
+/* A line under a way of paying on the day report: what went back on it (0071). */
+.c-totals .c-totals-sub dt {
+  padding-left: 16px;
+}
+
+.c-totals .c-totals-sub dd {
+  color: var(--c-ink-2);
+  font-weight: 400;
+}
+
 .c-card h3 {
   margin-top: 12px;
 }

@@ -32,6 +32,7 @@ export default async function BusinessStepPage({ params }: { params: Promise<{ m
             businessType: profile?.businessType ?? null,
             storeBand: profile?.storeBand ?? null,
             guestChannels: profile?.guestChannels ?? ["table_qr", "takeaway"],
+            noTakeaway: profile?.noTakeaway ?? false,
             // A store still named after the business is the one sign-up made: ask for the outlet name.
             firstStoreName: store && (profile || store.name !== access.merchantName) ? store.name : "",
           }}

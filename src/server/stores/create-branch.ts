@@ -7,6 +7,7 @@ import { isUuid } from "@/server/menu/validation";
 import { accessibleStoreIds } from "./access";
 import { StoreConfigError, insertStore, parseStoreInput } from "./config";
 import { COPY_GROUPS, copyGroupBlocked, copyIntoNewStore, type Can, type CopyGroup } from "./duplicate";
+import { applyChannelState, channelSwitches } from "./channel-answer";
 import { insertTables } from "./tables";
 
 /** What the one-screen "Cabang baru" form sends (ADR-059). */
@@ -15,8 +16,12 @@ export interface BranchInput {
   address: string;
   /** Copy the setup of this store, or start empty. */
   sourceStoreId: string | null;
+  /** Guests order dine in from a table QR ("Scan QR di meja"). Counter keeps dine in either way. */
   dineIn: boolean;
+  /** Guests order takeaway themselves ("Bawa pulang"). Counter keeps takeaway either way. */
   takeaway: boolean;
+  /** "Toko ini tidak melayani bawa pulang sama sekali": the only answer that switches takeaway off at the till. */
+  noTakeaway: boolean;
   /** Tables made with their QR at once; only with dine in by table QR. */
   tableCount: number;
   /** One per opened form, so a second submit returns the first store. */
@@ -24,11 +29,15 @@ export interface BranchInput {
 }
 
 /** Checks the form's values; throws StoreConfigError with the first problem. */
-export function parseBranchInput(raw: Record<"name" | "address" | "source" | "tables" | "creationKey", string> & { dineIn: boolean; takeaway: boolean }): BranchInput {
+export function parseBranchInput(
+  raw: Record<"name" | "address" | "source" | "tables" | "creationKey", string> & { dineIn: boolean; takeaway: boolean; noTakeaway?: boolean },
+): BranchInput {
   const tables = raw.tables.trim();
   if (!isUuid(raw.creationKey)) throw new StoreConfigError("Muat ulang halaman lalu coba lagi.");
   if (raw.source && !isUuid(raw.source)) throw new StoreConfigError("Cabang sumber tidak ditemukan.");
   if (!raw.dineIn && !raw.takeaway) throw new StoreConfigError("Pilih minimal satu cara pesan.");
+  const noTakeaway = raw.noTakeaway === true;
+  if (noTakeaway && raw.takeaway) throw new StoreConfigError("\"Bawa pulang\" tidak bisa dipilih kalau toko tidak melayani bawa pulang sama sekali.");
   if (raw.dineIn && tables && (!/^\d{1,3}$/.test(tables) || Number(tables) > TABLES_ON_CREATE_MAX)) {
     throw new StoreConfigError(`Jumlah meja 0 sampai ${TABLES_ON_CREATE_MAX}.`);
   }
@@ -38,6 +47,7 @@ export function parseBranchInput(raw: Record<"name" | "address" | "source" | "ta
     sourceStoreId: raw.source || null,
     dineIn: raw.dineIn,
     takeaway: raw.takeaway,
+    noTakeaway,
     tableCount: raw.dineIn && tables ? Number(tables) : 0,
     creationKey: raw.creationKey,
   };
@@ -119,16 +129,12 @@ export async function createBranch(
         });
       }
 
-      // "Scan QR di meja" means dine in by table QR; anything copied about dine in otherwise stays.
-      const before = await trx.selectFrom("store_channels").select(["channel", "is_enabled", "dine_in_mode"]).where("store_id", "=", storeId).execute();
-      await trx
-        .updateTable("store_channels")
-        .set({ is_enabled: input.dineIn, ...(input.dineIn ? { dine_in_mode: "table_qr" } : {}) })
-        .where("store_id", "=", storeId)
-        .where("channel", "=", "dine_in")
-        .execute();
-      await trx.updateTable("store_channels").set({ is_enabled: input.takeaway }).where("store_id", "=", storeId).where("channel", "=", "takeaway").execute();
-      await audit(trx, actor, "store_channels", storeId, before, { dineIn: input.dineIn, takeaway: input.takeaway });
+      // The same rule as "Ceritakan usaha" (PM decision on #355): the two ways set what guests order,
+      // Counter keeps both channels unless the store does no takeaway at all. "Scan QR di meja" means
+      // dine in by table QR; anything copied about dine in otherwise stays.
+      const state = channelSwitches(input);
+      const { before } = await applyChannelState(trx, storeId, state);
+      await audit(trx, actor, "store_channels", storeId, before, state);
 
       if (input.tableCount > 0) await insertTables(trx, actor, storeId, input.tableCount);
       return { storeId, created: true, copied, skipped };

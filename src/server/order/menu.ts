@@ -200,6 +200,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
       .where("t.qr_token", "=", request.qrToken)
       .where("t.is_active", "=", true)
       .where("c.is_enabled", "=", true)
+      .where("c.guest_ordering", "=", true)
       .executeTakeFirst();
     if (table) {
       return {
@@ -222,6 +223,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
       .where("s.code", "=", request.storeCode)
       .where("c.channel", "=", request.channel)
       .where("c.is_enabled", "=", true)
+      .where("c.guest_ordering", "=", true)
       .executeTakeFirst();
     if (store) {
       return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false, mode: null };
@@ -239,6 +241,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
       .where("m.id", "=", request.modeId)
       .where("m.is_enabled", "=", true)
       .where("c.is_enabled", "=", true)
+      .where("c.guest_ordering", "=", true)
       .executeTakeFirst();
     if (mode) {
       return {
@@ -255,7 +258,9 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
   }
 
   const rows = await stores
-    .leftJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").on("c.is_enabled", "=", true))
+    // Only channels guests may order themselves; one that is the cashier's alone (`guest_ordering`
+    // false, PM decision on #355) is not offered on any guest link.
+    .leftJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").on("c.is_enabled", "=", true).on("c.guest_ordering", "=", true))
     .select(["s.id", "s.code", "s.name", "c.channel", "c.dine_in_mode"])
     .orderBy("s.code")
     .execute();
@@ -280,8 +285,8 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
 }
 
 /**
- * The channels a guest can order on from a store's link with no table, given the store's enabled
- * channel rows. Dine in at a table-QR store needs the table's QR, so only counter dine in counts.
+ * The channels a guest can order on from a store's link with no table, given the store's channel rows
+ * that are enabled and open to guests (`is_enabled` and `guest_ordering`). Dine in at a table-QR store needs the table's QR, so only counter dine in counts.
  * The store picker uses the same rule, so a store it shows as open is one the guest can order from.
  */
 export function guestLinkChannels(rows: { channel: string | null; dine_in_mode: string | null }[]): GuestChannel[] {

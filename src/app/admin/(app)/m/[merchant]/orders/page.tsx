@@ -120,7 +120,7 @@ export default async function OrdersPage({
       <ReportFilters action={base} filter={filter} stores={stores} methods={methods} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan" />
 
       <p className="reports-note" aria-live="polite">
-        {formatNumber(result.total)} order · {formatIdr(result.soldAmount)} terjual
+        {formatNumber(result.soldCount)} dari {formatNumber(result.total)} order · {formatIdr(result.soldAmount)} terjual
         {result.awaitingCount > 0 ? (
           <>
             <br />

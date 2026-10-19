@@ -41,6 +41,8 @@ export async function onlinePaymentFallback(db: Kysely<DB> | Transaction<DB>, me
     .where("s.is_active", "=", true)
     .where("s.deleted_at", "is", null)
     .where("c.is_enabled", "=", true)
+    // Only channels guests order on themselves (#355); one that is the cashier's alone has no QR to block.
+    .where("c.guest_ordering", "=", true)
     .where("c.channel", "in", ["dine_in", "takeaway"])
     .orderBy("s.name")
     .orderBy("c.channel")

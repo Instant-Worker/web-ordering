@@ -470,6 +470,12 @@ export type DineInMode = "table_qr" | "counter";
 export interface ChannelConfig {
   channel: OwnChannel;
   isEnabled: boolean;
+  /**
+   * False when only the cashier takes this channel ("Hanya di kasir", `guest_ordering`, PM decision on
+   * #355): guests see it on no link. Read back only when false, so a copy's record of a channel guests
+   * order stays the same as before the column existed. Left out when saving keeps what is stored.
+   */
+  guestOrdering?: boolean;
   paymentTiming: PaymentTiming;
   dineInMode: DineInMode | null;
   minOrderAmount: number;
@@ -492,6 +498,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
     .select([
       "channel",
       "is_enabled",
+      "guest_ordering",
       "payment_timing",
       "dine_in_mode",
       "min_order_amount",
@@ -512,6 +519,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
     return {
       channel,
       isEnabled: row?.is_enabled ?? false,
+      ...(row?.guest_ordering === false ? { guestOrdering: false } : {}),
       paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
       dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
       minOrderAmount: Number(row?.min_order_amount ?? 0),
@@ -608,6 +616,7 @@ async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, conf
     // (effectiveTiming, ADR-034; PM 18 Okt 2026). The channel form says so under the choice.
     const values = {
       is_enabled: config.isEnabled,
+      ...(config.guestOrdering === undefined ? {} : { guest_ordering: config.guestOrdering }),
       payment_timing: config.paymentTiming,
       dine_in_mode: config.dineInMode,
       min_order_amount: config.minOrderAmount,

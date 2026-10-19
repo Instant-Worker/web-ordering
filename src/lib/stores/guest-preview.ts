@@ -15,6 +15,8 @@ export type { DineInMode, PaymentTiming };
 
 export interface ChannelDraft {
   isEnabled: boolean;
+  /** False for "Hanya di kasir" (`guest_ordering`): on for Counter, on no guest link. Absent means guests order. */
+  guestOrdering?: boolean;
   paymentTiming: PaymentTiming;
   dineInMode: DineInMode | null;
   /** Integer rupiah, 0 for no minimum; null while the field holds something the server would refuse. */
@@ -99,6 +101,7 @@ export function applyFormToDraft(draft: StoreDraft, values: FormValues, merchant
     const mode = values.get("dineInMode");
     const next: ChannelDraft = {
       isEnabled: values.get("isEnabled") === "on",
+      guestOrdering: values.get("guestOff") !== "on",
       paymentTiming: isPaymentTiming(timing) ? timing : before.paymentTiming,
       dineInMode: channel === "dine_in" ? (mode === "table_qr" || mode === "counter" ? mode : before.dineInMode) : null,
       minOrderAmount: readMinOrder(values.get("minOrderAmount")),
@@ -119,16 +122,19 @@ export function applyFormToDraft(draft: StoreDraft, values: FormValues, merchant
   return draft;
 }
 
+/** Whether guests can order the channel at all, as `resolveEntry` reads `is_enabled` and `guest_ordering`. */
+const forGuests = (channel: ChannelDraft) => channel.isEnabled && channel.guestOrdering !== false;
+
 /** The channels a link offers, dine in first, as `resolveEntry` does. */
 function linkChannels(draft: StoreDraft, entry: PreviewEntry): PreviewChannel[] {
   const { dine_in: dineIn, takeaway } = draft.channels;
   // Only a store that takes dine in from table QRs hands them out; in counter mode Studio offers none.
-  if (entry === "table") return dineIn.isEnabled && dineIn.dineInMode === "table_qr" ? ["dine_in"] : [];
-  if (entry === "takeaway") return takeaway.isEnabled ? ["takeaway"] : [];
+  if (entry === "table") return forGuests(dineIn) && dineIn.dineInMode === "table_qr" ? ["dine_in"] : [];
+  if (entry === "takeaway") return forGuests(takeaway) ? ["takeaway"] : [];
   const channels: PreviewChannel[] = [];
   // Dine in at a table-QR store needs the table's QR, so the store link offers it only for counter dine in.
-  if (dineIn.isEnabled && dineIn.dineInMode === "counter") channels.push("dine_in");
-  if (takeaway.isEnabled) channels.push("takeaway");
+  if (forGuests(dineIn) && dineIn.dineInMode === "counter") channels.push("dine_in");
+  if (forGuests(takeaway)) channels.push("takeaway");
   return channels;
 }
 
@@ -137,12 +143,13 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
   const direct = linkChannels(draft, view.entry);
   const resolvedEntry: PreviewEntry = view.entry !== "link" && direct.length === 0 ? "link" : view.entry;
   const { dine_in: dineIn } = draft.channels;
-  const tableQrOffered = dineIn.isEnabled && dineIn.dineInMode === "table_qr";
+  const tableQrOffered = forGuests(dineIn) && dineIn.dineInMode === "table_qr";
   const fallback =
-    resolvedEntry === view.entry ? null : view.entry === "table" && dineIn.isEnabled && !tableQrOffered ? "no_table_qr" : "channel_off";
+    resolvedEntry === view.entry ? null : view.entry === "table" && forGuests(dineIn) && !tableQrOffered ? "no_table_qr" : "channel_off";
+  // Only channels shown to guests (#355) are linked; of those, the pay mode guests really get: without the
+  // gateway "bayar tiap pesan" is paid at the counter, and a channel paid at the till cannot be ordered on
+  // at all without a till that takes money, as on the guest page (#201).
   const linked = resolvedEntry === view.entry ? direct : linkChannels(draft, "link");
-  // The pay mode guests really get: without the gateway "bayar tiap pesan" is paid at the counter, and
-  // without a till that takes money the channel cannot be ordered on at all, as on the guest page.
   const timingOf = (channel: PreviewChannel) => guestTiming(draft.channels[channel].paymentTiming, view.gatewayOn ?? true, view.tillOn ?? true);
   const orderable = linked.filter((channel) => timingOf(channel) !== null);
   const channels = orderable.length ? orderable : linked;
@@ -201,7 +208,7 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
 /** The draft as saved: the store row, its channel rows and its effective e-menu setting. */
 export function savedDraft(
   store: { name: string; is_active: boolean },
-  channels: readonly { channel: string; isEnabled: boolean; paymentTiming: string; dineInMode: string | null; minOrderAmount: number }[],
+  channels: readonly { channel: string; isEnabled: boolean; guestOrdering?: boolean; paymentTiming: string; dineInMode: string | null; minOrderAmount: number }[],
   webOrderingMode: unknown,
 ): StoreDraft {
   const channel = (name: PreviewChannel): ChannelDraft => {
@@ -209,6 +216,7 @@ export function savedDraft(
     const timing = row?.paymentTiming;
     return {
       isEnabled: row?.isEnabled ?? false,
+      guestOrdering: row?.guestOrdering !== false,
       paymentTiming: isPaymentTiming(timing) ? timing : "pay_per_order",
       dineInMode: name === "dine_in" ? (row?.dineInMode === "counter" ? "counter" : "table_qr") : null,
       minOrderAmount: row?.minOrderAmount ?? 0,
@@ -225,7 +233,9 @@ export function savedDraft(
 /** Field by field, so the preview re-renders only when a form changed something it shows. */
 export function sameDraft(a: StoreDraft, b: StoreDraft): boolean {
   const sameChannel = (x: ChannelDraft, y: ChannelDraft) =>
-    x.isEnabled === y.isEnabled && x.paymentTiming === y.paymentTiming && x.dineInMode === y.dineInMode && x.minOrderAmount === y.minOrderAmount;
+    x.isEnabled === y.isEnabled &&
+    (x.guestOrdering !== false) === (y.guestOrdering !== false) &&
+    x.paymentTiming === y.paymentTiming && x.dineInMode === y.dineInMode && x.minOrderAmount === y.minOrderAmount;
   return (
     a.storeName === b.storeName &&
     a.storeActive === b.storeActive &&

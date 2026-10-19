@@ -49,7 +49,7 @@ describe("applyFormToDraft", () => {
       channelForm("dine_in", { isEnabled: "on", dineInMode: "counter", paymentTiming: "pay_at_counter", minOrderAmount: "50.000" }),
       MERCHANT,
     );
-    expect(draft.channels.dine_in).toEqual({ isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: "counter", minOrderAmount: 50_000 });
+    expect(draft.channels.dine_in).toEqual({ isEnabled: true, guestOrdering: true, paymentTiming: "pay_at_counter", dineInMode: "counter", minOrderAmount: 50_000 });
     expect(draft.channels.takeaway).toEqual(nostroKemang().channels.takeaway);
   });
 
@@ -151,6 +151,35 @@ describe("guestPreview", () => {
     const draft = nostroKemang();
     draft.channels.takeaway.isEnabled = false;
     expect(guestPreview(draft, { entry: "takeaway", status: "open" }).resolvedEntry).toBe("link");
+  });
+
+  // "Hanya di kasir" (store_channels.guest_ordering, PM decision on #355): on for Counter, not for guests.
+  it("reads 'Hanya di kasir' from a channel card; without it guests may order", () => {
+    const off = applyFormToDraft(nostroKemang(), channelForm("takeaway", { isEnabled: "on", guestOff: "on" }), MERCHANT);
+    expect(off.channels.takeaway).toMatchObject({ isEnabled: true, guestOrdering: false });
+    const back = applyFormToDraft(off, channelForm("takeaway", { isEnabled: "on" }), MERCHANT);
+    expect(back.channels.takeaway.guestOrdering).toBe(true);
+    expect(sameDraft(off, back)).toBe(false);
+  });
+
+  it("keeps a counter-only channel off every guest link", () => {
+    const draft = nostroKemang();
+    draft.channels.takeaway.guestOrdering = false;
+    expect(guestPreview(draft, onLink).serviceModes).toEqual([]);
+    expect(guestPreview(draft, { entry: "takeaway", status: "open" })).toMatchObject({ resolvedEntry: "link", fallback: "channel_off" });
+    draft.channels.dine_in.guestOrdering = false;
+    expect(guestPreview(draft, atTable)).toMatchObject({ tableQrOffered: false, resolvedEntry: "link", fallback: "channel_off" });
+  });
+
+  it("reads 'Hanya di kasir' from the saved rows, guests ordering when the row does not say", () => {
+    const rows = [
+      { channel: "dine_in", isEnabled: true, guestOrdering: false, paymentTiming: "pay_at_counter", dineInMode: "counter", minOrderAmount: 0 },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 0 },
+    ];
+    const draft = savedDraft({ name: "Kemang", is_active: true }, rows, "order");
+    expect(draft.channels.dine_in.guestOrdering).toBe(false);
+    expect(draft.channels.takeaway.guestOrdering).toBe(true);
+    expect(guestPreview(draft, onLink).serviceModes).toEqual(["TAKEAWAY"]);
   });
 
   it("shows the e-menu when no channel is open on the link", () => {
@@ -259,15 +288,15 @@ describe("savedDraft", () => {
       storeActive: true,
       webOrderingMode: "view_only",
       channels: {
-        dine_in: { isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
-        takeaway: { isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25_000 },
+        dine_in: { isEnabled: true, guestOrdering: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
+        takeaway: { isEnabled: false, guestOrdering: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25_000 },
       },
     });
   });
 
   it("treats a channel without a row as off", () => {
     const draft = savedDraft({ name: "Nostro Kemang", is_active: true }, [], "order");
-    expect(draft.channels.takeaway).toEqual({ isEnabled: false, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
+    expect(draft.channels.takeaway).toEqual({ isEnabled: false, guestOrdering: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
     expect(draft.channels.dine_in.dineInMode).toBe("table_qr");
   });
 });

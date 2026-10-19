@@ -570,6 +570,13 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     expect((await config.getStoreChannels(db, mainStore))[1].preorder).toEqual(preorder);
     await config.saveStoreChannel(db, owner, mainStore, takeaway);
     expect((await config.getStoreChannels(db, mainStore))[1].preorder).toEqual(preorder);
+    // "Hanya di kasir" (PM decision on #355): read back only when off, kept when a save leaves it out.
+    await config.saveStoreChannel(db, owner, mainStore, { ...takeaway, guestOrdering: false });
+    expect((await config.getStoreChannels(db, mainStore))[1]).toMatchObject({ isEnabled: true, guestOrdering: false });
+    await config.saveStoreChannel(db, owner, mainStore, takeaway);
+    expect((await config.getStoreChannels(db, mainStore))[1].guestOrdering).toBe(false);
+    await config.saveStoreChannel(db, owner, mainStore, { ...takeaway, guestOrdering: true });
+    expect((await config.getStoreChannels(db, mainStore))[1]).not.toHaveProperty("guestOrdering");
     // The database refuses pre-order on dine in even past the checks.
     await expect(
       db.updateTable("store_channels").set({ allow_scheduled: true }).where("store_id", "=", mainStore).where("channel", "=", "dine_in").execute(),

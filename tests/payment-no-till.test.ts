@@ -191,6 +191,10 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
     expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.ordering).toMatchObject({ open: false, reason: "no_payment" });
     expect((await loadOrderPage(db, "nostro-cafe", TABLE))?.ordering).toMatchObject({ open: false, reason: "no_payment" });
     expect(await onlinePaymentFallback(db, MERCHANT)).toMatchObject({ state: "blocked", all: true, gatewayHelps: false });
+    // A channel only the cashier takes (#355) is not a guest QR, so the banner does not name it.
+    await db.updateTable("store_channels").set({ guest_ordering: false }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
+    expect((await onlinePaymentFallback(db, MERCHANT))?.channels.map((c) => c.channel)).toEqual(["takeaway"]);
+    await db.updateTable("store_channels").set({ guest_ordering: true }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
   });
 
   it("will not switch off the last till method a counter channel needs, and says which store and channel", async () => {

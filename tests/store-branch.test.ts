@@ -65,6 +65,13 @@ describe("new store helpers", () => {
     expect(() => parseBranchInput({ ...raw, creationKey: "x" })).toThrow();
     expect(() => parseBranchInput({ ...raw, source: "1 OR 1=1" })).toThrow(/sumber/);
   });
+
+  it("reads 'Toko ini tidak melayani bawa pulang sama sekali', which cannot go with Bawa pulang (PM decision on #355)", () => {
+    const raw = { name: "Kemang", address: "", source: "", tables: "", creationKey: randomUUID(), dineIn: true, takeaway: false };
+    expect(parseBranchInput(raw).noTakeaway).toBe(false);
+    expect(parseBranchInput({ ...raw, noTakeaway: true }).noTakeaway).toBe(true);
+    expect(() => parseBranchInput({ ...raw, takeaway: true, noTakeaway: true })).toThrow(/tidak melayani bawa pulang/);
+  });
 });
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -144,7 +151,14 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
 
   const tablesOf = (storeId: string) => db.selectFrom("dining_tables").select(["code", "qr_token"]).where("store_id", "=", storeId).orderBy("code").execute();
   const channelsOf = (storeId: string) =>
-    db.selectFrom("store_channels").select(["channel", "is_enabled", "payment_timing", "min_order_amount"]).where("store_id", "=", storeId).orderBy("channel").execute();
+    db
+      .selectFrom("store_channels")
+      .select(["channel", "is_enabled", "guest_ordering", "payment_timing", "min_order_amount"])
+      .where("store_id", "=", storeId)
+      .orderBy("channel")
+      .execute();
+  /** Per channel: [on at the store (Counter), guests may order it]. */
+  const switches = async (storeId: string) => (await channelsOf(storeId)).map((c) => [c.channel, c.is_enabled, c.guest_ordering]);
 
   it("makes an empty store with its code, zone, channels and table QR at once", async () => {
     const result = await createBranch(db, owner, all, "Nostro Cafe", form({ address: "Jl. Sunset Road, Kuta, Bali", takeaway: false }));
@@ -155,9 +169,23 @@ describe.skipIf(!testDatabaseUrl)("making a store in one screen against PostgreS
     const tables = await tablesOf(result.storeId);
     expect(tables).toHaveLength(12);
     expect(new Set(tables.map((t) => t.qr_token)).size).toBe(12);
-    expect((await channelsOf(result.storeId)).map((c) => [c.channel, c.is_enabled])).toEqual([
-      ["dine_in", true],
-      ["takeaway", false],
+    // "Bawa pulang" left out: guests cannot order takeaway, the cashier still can (PM decision on #355).
+    expect(await switches(result.storeId)).toEqual([
+      ["dine_in", true, true],
+      ["takeaway", true, false],
+    ]);
+  });
+
+  it("switches takeaway off at the till only for a store that does no takeaway at all, and hides dine in from guests when not picked", async () => {
+    const none = await createBranch(db, owner, all, "Nostro Cafe", form({ name: "Nostro Cafe Bintaro", takeaway: false, noTakeaway: true }));
+    expect(await switches(none.storeId)).toEqual([
+      ["dine_in", true, true],
+      ["takeaway", false, false],
+    ]);
+    const takeawayOnly = await createBranch(db, owner, all, "Nostro Cafe", form({ name: "Nostro Cafe Pondok Indah", dineIn: false, tables: "" }));
+    expect(await switches(takeawayOnly.storeId)).toEqual([
+      ["dine_in", true, false],
+      ["takeaway", true, true],
     ]);
   });
 
