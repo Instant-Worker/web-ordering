@@ -2800,3 +2800,13 @@ select.c-input {
 .c-order-card-items small {
   display: block;
 }
+
+/* A stock shortfall on a guest order that waited for its payment (#442): said, never blocking. */
+.c-pay-warning {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  font-weight: 600;
+}

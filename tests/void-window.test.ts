@@ -17,6 +17,7 @@ const order = (over: Partial<WindowOrder> = {}): WindowOrder => ({
   device_id: "dev-1",
   kitchen_release_at: null,
   kitchen_released_at: null,
+  kitchen_awaits_payment: false,
   ...over,
 });
 const item = (over: Partial<{ kitchen_printed_at: Date | null; kitchen_sent_at: Date | null; kitchen_status: string | null; voided_at: Date | null }> = {}) => ({
@@ -36,6 +37,9 @@ const cases: [string, WindowOrder, ReturnType<typeof item>][] = [
   ["placed offline and synced", order({ synced_at: at(10) }), item()],
   ["a scheduled order still held", order({ kitchen_release_at: at(3600) }), item()],
   ["a scheduled order released", order({ kitchen_release_at: at(3600), kitchen_released_at: at(3700) }), item()],
+  ["a guest order waiting for its payment at the counter", order({ kitchen_awaits_payment: true }), item()],
+  ["a guest order paid at the counter", order({ kitchen_released_at: at(3700) }), item()],
+  ["a scheduled order paid, not yet released", order({ kitchen_release_at: at(3600) }), item()],
 ];
 
 describe("the PIN-free countdown and the PIN rule agree (#363)", () => {
@@ -55,6 +59,19 @@ describe("the PIN-free countdown and the PIN rule agree (#363)", () => {
     expect(pinFreeVoid(item(), order(), at(40))).toEqual({ until: at(VOID_CORRECTION_WINDOW_MS / 1000) });
     expect(pinFreeVoid(item(), order({ kitchen_release_at: at(3600), kitchen_released_at: at(3700) }), at(3710))).toEqual({ until: at(3820) });
     expect(pinFreeVoid(item(), order({ kitchen_release_at: at(3600) }), at(9000))).toEqual({ until: null });
+  });
+
+  it("counts the window of a guest order paid at the counter from its payment, not from when it was sent (#442)", () => {
+    // Waiting for its payment: open however long, as for a scheduled order still held.
+    expect(pinFreeVoid(item(), order({ kitchen_awaits_payment: true }), at(9000))).toEqual({ until: null });
+    expect(kitchenHasItem(item(), order({ kitchen_awaits_payment: true }), online(at(9000)))).toBe(false);
+    // Even with a release time already past: the payment comes first.
+    expect(pinFreeVoid(item(), order({ kitchen_awaits_payment: true, kitchen_release_at: at(60) }), at(9000))).toEqual({ until: null });
+    // Paid an hour after it was sent: two minutes from the payment.
+    const paid = order({ kitchen_released_at: at(3600) });
+    expect(pinFreeVoid(item(), paid, at(3610))).toEqual({ until: at(3720) });
+    expect(kitchenHasItem(item(), paid, online(at(3720)))).toBe(false);
+    expect(kitchenHasItem(item(), paid, online(at(3721)))).toBe(true);
   });
 
   it("keeps the window open while the ticket is only queued, and ends it once the ticket goes out (#363)", () => {

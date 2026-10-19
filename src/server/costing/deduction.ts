@@ -8,7 +8,8 @@ import type { DB } from "@/server/db/types";
  * (order/place.ts, counter/orders.ts, also when an offline Counter replays it), an order paid online
  * first when its payment is verified (payments/online.ts) or the counter takes over its payment
  * (counter/payments.ts). A scheduled order (ADR-043) waits for its kitchen release
- * (releaseScheduledKitchenTickets), so it is valued at the prices of the day it is cooked. Every
+ * (releaseScheduledKitchenTickets), so it is valued at the prices of the day it is cooked. A guest
+ * order paid per order at the counter waits for that payment (#442, counter/payments.ts). Every
  * caller may run again; an item that already took ingredients takes nothing more.
  */
 
@@ -39,6 +40,8 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
      WHERE oi.order_id = ${orderId}
        AND oi.voided_at IS NULL
        AND (o.kitchen_release_at IS NULL OR o.kitchen_released_at IS NOT NULL)
+       -- A guest order paid at the counter takes them when it is paid (#442).
+       AND NOT o.kitchen_awaits_payment
        AND NOT EXISTS (SELECT 1 FROM ingredient_movements m WHERE m.order_item_id = oi.id AND m.type = 'sale')
     ON CONFLICT (order_item_id, ingredient_id) WHERE type = 'sale' DO NOTHING`.execute(trx);
 }
