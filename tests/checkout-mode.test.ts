@@ -57,4 +57,12 @@ describe("The line under 'Bayar tiap pesan' while no gateway is on (ADR-034)", (
     expect(html).toContain(">Sambungkan QRIS<");
     expect(html).toContain('id="bayar-tiap-pesan-takeaway"');
   });
+
+  it("says the account is still in test mode on sandbox keys, like the banner (review of #345)", () => {
+    const html = renderToStaticMarkup(createElement(PayPerOrderFallbackNote, { slug: "kedai-qa-satu", id: "bayar-tiap-pesan-takeaway", reason: "sandbox" }));
+    expect(html).toContain("Akun Midtrans masih mode uji coba. Sampai kunci production disimpan, tamu membayar di kasir.");
+    expect(html).not.toContain("belum tersambung");
+    expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
+    expect(html).toContain('id="bayar-tiap-pesan-takeaway"');
+  });
 });
