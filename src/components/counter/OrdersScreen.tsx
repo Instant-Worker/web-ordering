@@ -6,6 +6,7 @@ import type { OrderItemView, OrderView } from "@/lib/counter/types";
 import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
+import { stockShortWarning } from "@/lib/counter/stock-warning";
 import { TablesScreen } from "./TablesScreen";
 import { OrderBoard } from "./OrderBoard";
 import { DiscountSheet } from "./PosScreen";
@@ -251,6 +252,7 @@ export function OrderSheet({
         title={`Bayar ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
+        warning={stockShortWarning(order.stockShort)}
         onClose={() => {
           setMode("view");
           refreshed();

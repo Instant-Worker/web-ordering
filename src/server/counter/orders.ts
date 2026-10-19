@@ -27,6 +27,7 @@ import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
+import { releaseIfNothingDue } from "./payments";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
@@ -877,6 +878,8 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   if (approval.approvalId) await setVoidApproval(ctx, eventIds, approval.approvalId);
   const refunds = refundDue ? await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds }) : [];
   await flagForPos(ctx, order.id, remaining ? "void" : "cancel", `${remaining ? "Void" : "Batal"} ${await describeLines(ctx, lineIds)}. Alasan: ${input.reason}`);
+  // What the part payments already cover may now be all it owes: a held guest order then goes to the kitchen (#442).
+  if (remaining) await releaseIfNothingDue(ctx, order.id);
   return { order: await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now), voidedItemIds: voided, refunds };
 }
 
@@ -943,6 +946,8 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
     .execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  // A comp of the whole order leaves nothing to pay: a held guest order goes to the kitchen now (#442).
+  await releaseIfNothingDue(ctx, order.id);
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
@@ -978,6 +983,8 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  // The same check after every change of the total (#442); a removal raises it, so this normally finds something still due.
+  await releaseIfNothingDue(ctx, order.id);
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
@@ -1110,6 +1117,30 @@ export interface OrderItemView {
  * One order with its items and payments. `today` is the store's current business date at `now`, so
  * Counter can name an order from an earlier day ("A001 kemarin"; numbers restart each day, #227).
  */
+/**
+ * The dishes of a guest order waiting for its payment at the counter (#442) that the store's stock no
+ * longer covers, by the rule placement refuses with (`shortStock`: counted, the store sells out at zero,
+ * and less on hand than the order's live lines need). Counter warns before the money is taken; the
+ * payment still goes through, since the order was never a reservation (PM, option A).
+ */
+async function stockShortNames(db: Kysely<DB>, storeId: string, orderId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom("order_items as oi")
+    .innerJoin("orders as o", "o.id", "oi.order_id")
+    .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "oi.dish_id").onRef("d.merchant_id", "=", "o.merchant_id"))
+    .leftJoin("store_stock as s", (join) => join.onRef("s.dish_id", "=", "oi.dish_id").on("s.store_id", "=", storeId))
+    .select(["d.name", sql<string>`sum(oi.qty)`.as("needed"), sql<string>`coalesce(max(s.qty_on_hand), 0)`.as("on_hand")])
+    .where("oi.order_id", "=", orderId)
+    .where("o.store_id", "=", storeId)
+    .where("oi.voided_at", "is", null)
+    .where("d.track_stock", "=", true)
+    .where(sql<boolean>`coalesce(s.auto_sold_out, true)`)
+    .groupBy(["d.id", "d.name"])
+    .orderBy("d.name")
+    .execute();
+  return rows.filter((row) => Number(row.on_hand) < Number(row.needed)).map((row) => row.name);
+}
+
 export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string, now: Date = new Date()) {
   const order = await db
     .selectFrom("orders as o")
@@ -1147,6 +1178,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.scheduled_at",
       "o.kitchen_release_at",
       "o.kitchen_released_at",
+      "o.kitchen_awaits_payment",
       "o.synced_at",
       "o.device_id",
       "o.paid_at",
@@ -1274,6 +1306,10 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     scheduledAt: order.scheduled_at,
     /** When its kitchen ticket and POS push go; null once released or when not scheduled. */
     kitchenHeldUntil: order.kitchen_release_at && !order.kitchen_released_at ? order.kitchen_release_at : null,
+    /** A guest order paid at the counter: nothing reaches the kitchen, stock or the POS until it is paid in full (#442). */
+    kitchenAwaitsPayment: order.kitchen_awaits_payment,
+    /** While it waits: dishes its stock no longer covers, for a warning before payment that never blocks it (#442). */
+    stockShort: order.kitchen_awaits_payment && !closedStatus ? await stockShortNames(db, storeId, orderId) : [],
     paidAt: order.paid_at,
     completedAt: order.completed_at,
     cancelReason: order.cancel_reason,
