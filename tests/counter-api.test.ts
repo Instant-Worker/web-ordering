@@ -1878,7 +1878,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const id = randomUUID();
       const item = plain("Fettucini Alfredo with Chicken", 1);
       data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [item], printKitchen: false } }));
-      await db.updateTable("order_items").set({ kitchen_printed_at: late }).where("id", "=", item.id).execute();
+      await db.updateTable("order_items").set({ kitchen_printed_at: late, kitchen_sent_at: late }).where("id", "=", item.id).execute();
       const [job] = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [item.id], reason: "Salah input", wasted: false } })).printJobs;
       expect(job).toMatchObject({ type: "void_ticket", isReprint: false, document: { kind: "void_ticket", reprint: false } });
 

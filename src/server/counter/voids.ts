@@ -18,7 +18,7 @@ import { offlineColumns } from "./stock";
 
 /*
  * When the kitchen has an item (#301, amending ADR-057): whichever comes first of its kitchen ticket
- * going out, the item or its order moving on from the queue (preparing, ready, served or completed),
+ * going out (to the printer or printed, not only queued: `kitchen_sent_at`, #363), the item or its order moving on from the queue (preparing, ready, served or completed),
  * and two minutes after it entered the order. Until then a cashier takes it off without a PIN, to fix
  * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
  * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
@@ -52,6 +52,13 @@ export interface WindowOrder {
   kitchen_released_at: Date | null;
 }
 
+/** What the window reads of an item. */
+export interface KitchenItem {
+  /** A kitchen ticket with it went to the printer or was printed (0073), or a cashier reprinted it by hand. */
+  kitchen_sent_at: Date | null;
+  kitchen_status: string | null;
+}
+
 /** When the void happened, as the command carries it (`CounterContext`). */
 export interface VoidClock {
   now: Date;
@@ -60,34 +67,74 @@ export interface VoidClock {
   device: { id: string };
 }
 
-/** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
-export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
+/**
+ * When the correction window of `order` closes on the server's clock: `"held"` while a scheduled
+ * order waits for its release (open however long), a time for an order the server placed or released,
+ * and null for an order that came through sync, whose window only the tablet's own clock can measure.
+ */
+export function correctionWindowEnd(order: WindowOrder): Date | "held" | null {
   // A scheduled order reaches the kitchen when the server releases it (`kitchen_released_at`), not
   // when it was placed or when its release was planned (reviews of #305): the tick can be late, and a
   // pay-first order waits for its payment. Until then a slip is fixed without a PIN however long ago
   // it was rung up; after it the 2 minutes run from the release, on the server's clock.
   if (order.kitchen_release_at) {
-    if (!order.kitchen_released_at) return true;
-    return clock.now.getTime() - order.kitchen_released_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
+    if (!order.kitchen_released_at) return "held";
+    return new Date(order.kitchen_released_at.getTime() + VOID_CORRECTION_WINDOW_MS);
   }
-  if (!order.synced_at) return clock.now.getTime() - order.placed_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
+  if (!order.synced_at) return new Date(order.placed_at.getTime() + VOID_CORRECTION_WINDOW_MS);
+  return null;
+}
+
+/** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
+export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
+  const end = correctionWindowEnd(order);
+  if (end === "held") return true;
+  if (end) return clock.now.getTime() <= end.getTime();
   // Placed offline: only the tablet that placed it, offline too, and soon after the server got the order.
-  if (!clock.offline || order.device_id !== clock.device.id) return false;
+  if (!clock.offline || order.device_id !== clock.device.id || !order.synced_at) return false;
   if (clock.now.getTime() - order.synced_at.getTime() > VOID_CORRECTION_WINDOW_MS) return false;
   const onTablet = clock.at.getTime() - order.placed_at.getTime();
   return onTablet >= 0 && onTablet <= VOID_CORRECTION_WINDOW_MS;
 }
 
-/** Whether voiding this item now needs `order.void` or a manager's PIN. */
+/**
+ * The kitchen took the item whatever the clock says: a kitchen ticket with it went to the printer or
+ * was printed (`kitchen_sent_at`, 0073; a ticket only queued does not count, #363), or it or its
+ * order moved on from the queue.
+ */
+function kitchenTookItem(item: KitchenItem, order: WindowOrder): boolean {
+  if (item.kitchen_sent_at) return true;
+  if (item.kitchen_status && ITEM_MOVED_ON.has(item.kitchen_status)) return true;
+  return ORDER_MOVED_ON.has(order.status);
+}
+
+/**
+ * Whether voiding this item now, or cancelling an order that holds it (#363), needs `order.void` or a
+ * manager's PIN.
+ */
 export function kitchenHasItem(
-  item: { kitchen_printed_at: Date | null; kitchen_status: string | null },
+  item: KitchenItem,
   order: WindowOrder,
   clock: VoidClock,
 ): boolean {
-  if (item.kitchen_printed_at) return true;
-  if (item.kitchen_status && ITEM_MOVED_ON.has(item.kitchen_status)) return true;
-  if (ORDER_MOVED_ON.has(order.status)) return true;
-  return !inCorrectionWindow(order, clock);
+  return kitchenTookItem(item, order) || !inCorrectionWindow(order, clock);
+}
+
+/**
+ * Until when the item can still be taken off online without a PIN, for the countdown on Counter's
+ * order sheet (#363): the same rule as `kitchenHasItem` for a void that arrives online at `now`. Null
+ * when it already needs a PIN; `{ until: null }` while a scheduled order is held, with no end yet.
+ */
+export function pinFreeVoid(
+  item: KitchenItem & { voided_at: Date | null },
+  order: WindowOrder,
+  now: Date,
+): { until: Date | null } | null {
+  if (item.voided_at || kitchenTookItem(item, order)) return null;
+  const end = correctionWindowEnd(order);
+  if (end === "held") return { until: null };
+  if (!end || now.getTime() > end.getTime()) return null;
+  return { until: end };
 }
 
 export interface VoidLine {
@@ -114,6 +161,7 @@ interface ItemRow {
   unit_price: string | number;
   voided_at: Date | null;
   kitchen_printed_at: Date | null;
+  kitchen_sent_at: Date | null;
   kitchen_status: string | null;
 }
 
@@ -157,7 +205,7 @@ export async function voidLines(
   const orderId = order.id;
   const items = (await ctx.db
     .selectFrom("order_items")
-    .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at", "kitchen_status"])
+    .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at", "kitchen_sent_at", "kitchen_status"])
     .where("order_id", "=", orderId)
     .execute()) as ItemRow[];
   const voided: string[] = [];

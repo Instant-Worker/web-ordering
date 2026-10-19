@@ -27,7 +27,7 @@ import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
-import { kitchenHasItem, normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
+import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
  * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
@@ -810,7 +810,7 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   const order = await lockOrder(ctx, input.orderId);
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_status"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_sent_at", "kitchen_status"])
     .where("order_id", "=", order.id)
     .execute();
   const asked = normalizeVoidLines(items, input);
@@ -969,7 +969,7 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const paid = await assertChangeable(ctx, order, "void");
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_status", "sort_order"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_sent_at", "kitchen_status", "sort_order"])
     .where("order_id", "=", order.id)
     .execute();
   const open = items.filter((item) => item.depth === 0 && !item.voided_at).sort((a, b) => a.sort_order - b.sort_order);
@@ -1068,6 +1068,12 @@ export interface OrderItemView {
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
   openPrice: { min: number; max: number } | null;
   outsideOpenPrice: boolean;
+  /**
+   * A top-level line that can still be taken off without a PIN (#363): until when, on the server's
+   * clock, by the rule the void and cancel apply (`pinFreeVoid`); `until` null while a scheduled order
+   * is held. Null once it needs `order.void` or a manager's PIN, and on customizations.
+   */
+  pinFree: { until: Date | null } | null;
   options: OrderItemView[];
 }
 
@@ -1112,6 +1118,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.scheduled_at",
       "o.kitchen_release_at",
       "o.kitchen_released_at",
+      "o.synced_at",
+      "o.device_id",
       "o.paid_at",
       "o.completed_at",
       "o.cancel_reason",
@@ -1166,6 +1174,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
 
   const nodes = new Map<string, OrderItemView>();
   const roots: OrderItemView[] = [];
+  // A closed order has nothing left to take off.
+  const closedStatus = ["cancelled", "expired", "refunded", "completed"].includes(order.status);
   for (const row of items) {
     const openPrice =
       row.open_price_min === null || row.open_price_max === null ? null : { min: Number(row.open_price_min), max: Number(row.open_price_max) };
@@ -1185,6 +1195,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       voidReason: row.void_reason,
       openPrice,
       outsideOpenPrice: outsideOpenPrice(Number(row.unit_price), openPrice),
+      pinFree: row.depth === 0 && !closedStatus ? pinFreeVoid(row, order, now) : null,
       options: [],
     };
     nodes.set(row.id, node);
@@ -1211,6 +1222,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     tableSessionId: order.table_session_id,
     businessDate: order.business_date,
     today: businessDateAt(now, order.store_timezone, order.store_cutoff ?? "00:00"),
+    /** The server's time of this read, so Counter counts `pinFree.until` down without trusting its own clock (#363). */
+    serverNow: now,
     customerName: order.customer_name,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */

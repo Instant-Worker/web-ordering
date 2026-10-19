@@ -2572,6 +2572,19 @@ select.c-input {
   color: var(--c-ink-2);
 }
 
+/* A line that can still be taken off without a PIN, with the time left (#363). */
+.c-line-main .c-pin-free {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--c-ok-bg);
+  color: var(--c-ok);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .c-line-side {
   display: grid;
   justify-items: end;

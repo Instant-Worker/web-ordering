@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { kitchenHasItem, pinFreeVoid, VOID_CORRECTION_WINDOW_MS, type WindowOrder } from "@/server/counter/voids";
+
+/*
+ * The countdown Counter shows (`pinFreeVoid`, #363) is the PIN rule the void and the cancel apply
+ * (`kitchenHasItem`), read for a change that arrives online: one rule, two readers. This walks the
+ * cases of ADR-057 and checks both say the same at every second around the end of the window.
+ */
+
+const NOON = new Date("2026-10-19T12:00:00+07:00");
+const at = (seconds: number) => new Date(NOON.getTime() + seconds * 1000);
+const online = (now: Date) => ({ now, at: now, offline: false, device: { id: "dev-1" } });
+const order = (over: Partial<WindowOrder> = {}): WindowOrder => ({
+  status: "placed",
+  placed_at: NOON,
+  synced_at: null,
+  device_id: "dev-1",
+  kitchen_release_at: null,
+  kitchen_released_at: null,
+  ...over,
+});
+const item = (over: Partial<{ kitchen_printed_at: Date | null; kitchen_sent_at: Date | null; kitchen_status: string | null; voided_at: Date | null }> = {}) => ({
+  kitchen_printed_at: null as Date | null,
+  kitchen_sent_at: null as Date | null,
+  kitchen_status: "queued",
+  voided_at: null,
+  ...over,
+});
+
+const cases: [string, WindowOrder, ReturnType<typeof item>][] = [
+  ["placed online", order(), item()],
+  ["a ticket only queued", order(), item({ kitchen_printed_at: at(5) })],
+  ["a ticket sent or printed", order(), item({ kitchen_printed_at: at(5), kitchen_sent_at: at(8) })],
+  ["the item moved on", order(), item({ kitchen_status: "preparing" })],
+  ["the order moved on", order({ status: "ready" }), item()],
+  ["placed offline and synced", order({ synced_at: at(10) }), item()],
+  ["a scheduled order still held", order({ kitchen_release_at: at(3600) }), item()],
+  ["a scheduled order released", order({ kitchen_release_at: at(3600), kitchen_released_at: at(3700) }), item()],
+];
+
+describe("the PIN-free countdown and the PIN rule agree (#363)", () => {
+  for (const [name, o, i] of cases) {
+    it(`agrees for ${name}`, () => {
+      for (const seconds of [0, 30, 119, 120, 121, 3700, 3819, 3820, 3821, 7200]) {
+        const now = at(seconds);
+        const free = pinFreeVoid(i, o, now);
+        const needsPin = kitchenHasItem(i, o, online(now));
+        expect(free === null, `${name} at ${seconds}s`).toBe(needsPin);
+        if (free?.until) expect(free.until.getTime()).toBeGreaterThanOrEqual(now.getTime());
+      }
+    });
+  }
+
+  it("ends two minutes after the order, or after the release of a scheduled one", () => {
+    expect(pinFreeVoid(item(), order(), at(40))).toEqual({ until: at(VOID_CORRECTION_WINDOW_MS / 1000) });
+    expect(pinFreeVoid(item(), order({ kitchen_release_at: at(3600), kitchen_released_at: at(3700) }), at(3710))).toEqual({ until: at(3820) });
+    expect(pinFreeVoid(item(), order({ kitchen_release_at: at(3600) }), at(9000))).toEqual({ until: null });
+  });
+
+  it("keeps the window open while the ticket is only queued, and ends it once the ticket goes out (#363)", () => {
+    expect(pinFreeVoid(item({ kitchen_printed_at: at(5) }), order(), at(40))).toEqual({ until: at(120) });
+    expect(kitchenHasItem(item({ kitchen_printed_at: at(5) }), order(), online(at(40)))).toBe(false);
+    expect(pinFreeVoid(item({ kitchen_printed_at: at(5), kitchen_sent_at: at(8) }), order(), at(40))).toBeNull();
+    expect(kitchenHasItem(item({ kitchen_printed_at: at(5), kitchen_sent_at: at(8) }), order(), online(at(40)))).toBe(true);
+  });
+
+  it("shows nothing for a voided line", () => {
+    expect(pinFreeVoid(item({ voided_at: at(10) }), order(), at(20))).toBeNull();
+  });
+});

@@ -194,7 +194,17 @@ async function waitingTwin(
 async function insertJob(
   ctx: CounterContext | JobOrigin,
   printer: PrinterRow,
-  values: { type: string; orderId?: string; tableSessionId?: string; tableId?: string; shiftId?: string; isReprint: boolean; document: unknown },
+  values: {
+    type: string;
+    orderId?: string;
+    tableSessionId?: string;
+    tableId?: string;
+    shiftId?: string;
+    isReprint: boolean;
+    document: unknown;
+    /** The top-level items a kitchen ticket carries: printing it marks them sent (`kitchen_sent_at`, 0073). */
+    orderItemIds?: readonly string[];
+  },
 ): Promise<PrintJobView> {
   const origin = "device" in ctx ? originOf(ctx) : ctx;
   const waiting = await waitingTwin(origin, printer, values);
@@ -209,6 +219,7 @@ async function insertJob(
       table_session_id: values.tableSessionId ?? null,
       table_id: values.tableId ?? null,
       shift_id: values.shiftId ?? null,
+      order_item_ids: values.orderItemIds ? [...values.orderItemIds] : null,
       is_reprint: values.isReprint,
       requested_by: origin.membershipId,
       device_id: origin.deviceId,
@@ -439,6 +450,18 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
       .execute();
     const ids = new Set(taken.map((row) => row.id));
     routed = routed.filter((id) => ids.has(id));
+  } else if (reprint && routed.length) {
+    // "Cetak ulang dapur" for an item that never had a ticket gives it its first one, and the
+    // cashier's own print counts as sent at once (#363, PM decision): a void or cancel after it needs
+    // `order.void` or a PIN. An item whose first ticket is only queued is marked when a ticket prints.
+    await origin.db
+      .updateTable("order_items")
+      .set({ kitchen_printed_at: origin.at, kitchen_sent_at: origin.at })
+      .where("order_id", "=", order.id)
+      .where("id", "in", routed)
+      .where("depth", "=", 0)
+      .where("kitchen_printed_at", "is", null)
+      .execute();
   }
   const sending = new Set(routed);
   const printers = await storePrinters(origin.db, origin.storeId);
@@ -454,6 +477,7 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
       await insertJob(origin, printer, {
         type: "kitchen_ticket",
         orderId: order.id,
+        orderItemIds: items.map((item) => item.id),
         isReprint: reprint,
         document: {
           kind: "kitchen_ticket",
@@ -949,6 +973,7 @@ export async function recordOfflinePrint(
       table_session_id: input.tableSessionId ?? null,
       table_id: input.tableId ?? null,
       shift_id: input.shiftId ?? null,
+      order_item_ids: input.type === "kitchen_ticket" ? kitchenItemIds : null,
       is_reprint: input.isReprint,
       status: input.status,
       error_code: input.status === "failed" ? (input.errorCode ?? "unknown") : null,
