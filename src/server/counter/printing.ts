@@ -640,7 +640,9 @@ export async function lockKitchenTicketsOf(ctx: CounterContext, orderId: string)
  * `order_items` before it gets here, so the void and cancel commands take these jobs' locks first, with
  * `lockKitchenTicketsOf`, before they touch any item; otherwise the two would deadlock. Each write here
  * also names the statuses it may change, so a ticket claimed before the lock is left to print, and it
- * gets a void ticket below.
+ * gets a void ticket below. A ticket already `printing` keeps its document on purpose: the device that
+ * claimed it holds the lease and may be printing it now, so the server cannot take a line back out, and
+ * `kitchenHad` counts it, so the void ticket follows it to the kitchen (review 5578922455 of #502).
  *
  * Returns the voided rows the kitchen still has to hear about: a row whose line the kitchen never got
  * (not sent, and no ticket naming it beyond queued or cancelled) gets no void ticket.
