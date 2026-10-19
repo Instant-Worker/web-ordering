@@ -90,7 +90,8 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
-    await client.query("UPDATE merchant_settings SET require_phone = false");
+    // A comp of the whole order needs no manager PIN here, so the test is about the release, not the approval.
+    await client.query("UPDATE merchant_settings SET require_phone = false, discount_pin_over_percent = 100");
     await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
     await client.end();
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
@@ -228,6 +229,33 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await tickets(id)).toHaveLength(1);
     await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: kopi, type: "stock_in", qty: "50" }).execute();
+  });
+
+  it("releases an order a comp of the whole order leaves at Rp0, since no payment can settle it (review of #454)", async () => {
+    const id = await place(TAKEAWAY, kopi, 40_000);
+    const view = await call("POST", `orders/${id}/discounts`, { id: randomUUID(), percent: 100, reason: "Tamu langganan" });
+    expect(view).toMatchObject({ grandTotal: 0, outstanding: 0, kitchenAwaitsPayment: false });
+    expect(await row(id)).toMatchObject({ payment_status: "pay_at_counter", kitchen_awaits_payment: false });
+    expect((await row(id)).kitchen_released_at?.toISOString()).toBe(NOON.toISOString());
+    expect(await tickets(id)).toHaveLength(1);
+    expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
+    expect(await ingredients(id)).toHaveLength(1);
+    expect(await posJobs(id)).toHaveLength(1);
+    await expect(pay(id, 1_000)).rejects.toThrow(/sudah lunas/);
+  });
+
+  it("settles and releases an order whose part payment covers what a void left (review of #454)", async () => {
+    const id = await place(TAKEAWAY, kopi, 40_000);
+    await pay(id, 20_000);
+    expect(await tickets(id)).toEqual([]);
+    const item = (await call("GET", `orders/${id}`)).items[0];
+    const voided = await call("POST", `orders/${id}/void`, { lines: [{ itemId: item.id, qty: 1 }], reason: "Tamu batal satu" });
+    expect(voided.order).toMatchObject({ grandTotal: 20_000, outstanding: 0, kitchenAwaitsPayment: false });
+    expect(await row(id)).toMatchObject({ payment_status: "paid", kitchen_awaits_payment: false });
+    expect(await tickets(id)).toHaveLength(1);
+    expect(await stock(id)).toEqual([{ type: "sale", qty: "-1.000" }]);
+    expect(await ingredients(id)).toEqual([{ type: "sale", qty_milli: "-18000" }]);
+    expect(await posJobs(id)).toHaveLength(1);
   });
 
   it("takes stock at the payment from what the order still has, after a void while it waited", async () => {

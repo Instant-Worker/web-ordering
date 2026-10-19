@@ -21,7 +21,7 @@ export const metadata = { title: "Pajak & biaya · Servana Studio" };
 
 const TYPE_NAMES: Record<string, string> = { tax: "Pajak", service: "Service charge", packaging: "Kemasan", custom: "Lainnya" };
 const BASE_NAMES: Record<string, { label: string; help: string }> = {
-  subtotal: { label: "Subtotal", help: "Harga dish sebelum diskon" },
+  subtotal: { label: "Subtotal", help: "Harga item sebelum diskon" },
   after_discount: { label: "Setelah diskon", help: "Subtotal dikurangi diskon" },
   running_total: { label: "Total berjalan", help: "Setelah diskon ditambah biaya di atasnya" },
 };

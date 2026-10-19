@@ -92,7 +92,7 @@ export function checkChargeInput(input: ChargeInput): ChargeInput {
   if (input.isInclusive && input.type !== "tax") throw new ChargeConfigError("Hanya pajak yang bisa sudah termasuk dalam harga.");
   if (input.isInclusive && rate === null) throw new ChargeConfigError("Pajak yang termasuk harga harus berupa persen.");
   if (input.channels) {
-    if (!input.channels.length) throw new ChargeConfigError("Pilih minimal satu channel.");
+    if (!input.channels.length) throw new ChargeConfigError("Pilih minimal satu cara pesan.");
     if (!input.channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new ChargeConfigError("Cara pesan tidak dikenal.");
   }
   const channels = input.channels && input.channels.length < OWN_CHANNELS.length ? [...new Set(input.channels)].sort() : null;

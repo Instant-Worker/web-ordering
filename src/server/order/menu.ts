@@ -6,8 +6,8 @@ import type { DB } from "@/server/db/types";
 import type { FormField } from "@/lib/ordering/forms";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { loadMenuTags } from "@/server/menu/tags";
-import { GUEST_MAX_DEPTH } from "@/lib/ordering/guest-order";
-import { buildModifierTree, type TreeGroupRow, type TreeOptionRow, type TreeRows } from "./menu-tree";
+import { buildModifierTree } from "./menu-tree";
+import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
@@ -404,82 +404,6 @@ async function loadPaymentChannels(
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
 const variants: MenuItem["animationVariant"][] = ["drift", "lift", "glow"];
 
-/**
- * The customization groups and options of the given dishes, level by level: a level's options are dishes
- * whose groups are the next level. Groups are read one level past the deepest a guest order may go, so
- * a required group there marks its option as one the guest cannot complete. Options carry this store's
- * and channel's price, the most specific override winning: store and channel, then store, then channel.
- */
-async function loadModifierRows(
-  db: Kysely<DB>,
-  merchantId: string,
-  storeId: string,
-  channel: GuestChannel,
-  dishIds: string[],
-): Promise<TreeRows & { maxDepth: number }> {
-  const settings = await db.selectFrom("merchant_settings").select("max_modifier_depth").where("merchant_id", "=", merchantId).executeTakeFirst();
-  const maxDepth = Math.max(1, Math.min(settings?.max_modifier_depth ?? 1, GUEST_MAX_DEPTH));
-  const groupsByDish = new Map<string, TreeGroupRow[]>();
-  const optionsByGroup = new Map<string, TreeOptionRow[]>();
-  const optionRows: (Omit<TreeOptionRow, "priceDelta"> & { price_delta: string | number })[] = [];
-
-  let parents = [...new Set(dishIds)];
-  for (let level = 1; level <= maxDepth + 1 && parents.length; level += 1) {
-    const groups = await db
-      .selectFrom("customization_groups")
-      .select(["id", "parent_dish_id", "name", "name_en", "min_select", "max_select"])
-      .where("merchant_id", "=", merchantId)
-      .where("parent_dish_id", "in", parents)
-      .orderBy("sort_order")
-      .orderBy("name")
-      .execute();
-    for (const group of groups) groupsByDish.set(group.parent_dish_id, [...(groupsByDish.get(group.parent_dish_id) ?? []), group]);
-    if (level > maxDepth || !groups.length) break;
-
-    const options = await db
-      .selectFrom("customization_options as o")
-      .innerJoin("dishes as child", "child.id", "o.child_dish_id")
-      .leftJoin("store_dish_prices as cp", (join) =>
-        join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", storeId).on("cp.channel", "=", channel),
-      )
-      .select(["o.id", "o.group_id", "o.child_dish_id", "o.price_delta", "child.name", "child.name_en", "cp.is_available"])
-      .where("o.merchant_id", "=", merchantId)
-      .where("child.merchant_id", "=", merchantId)
-      .where("o.group_id", "in", groups.map((group) => group.id))
-      .where("child.deleted_at", "is", null)
-      .where("child.is_active", "=", true)
-      .orderBy("o.sort_order")
-      .orderBy("child.name")
-      .execute();
-    optionRows.push(...options);
-    // The schema refuses loops (check_customization_cycle), and the level cap bounds this walk anyway.
-    parents = [...new Set(options.map((option) => option.child_dish_id).filter((id) => !groupsByDish.has(id)))];
-  }
-
-  const optionIds = optionRows.map((option) => option.id);
-  const overrides = optionIds.length
-    ? await db
-        .selectFrom("option_price_overrides")
-        .select(["option_id", "store_id", "channel", "price_delta"])
-        .where("option_id", "in", optionIds)
-        .where((eb) => eb.or([eb("store_id", "is", null), eb("store_id", "=", storeId)]))
-        .where((eb) => eb.or([eb("channel", "is", null), eb("channel", "=", channel)]))
-        .execute()
-    : [];
-  const overrideFor = new Map<string, { rank: number; delta: number }>();
-  for (const row of overrides) {
-    const rank = (row.store_id ? 2 : 0) + (row.channel ? 1 : 0);
-    const current = overrideFor.get(row.option_id);
-    if (!current || rank > current.rank) overrideFor.set(row.option_id, { rank, delta: Number(row.price_delta) });
-  }
-  for (const { price_delta, ...option } of optionRows) {
-    const row: TreeOptionRow = { ...option, priceDelta: overrideFor.get(option.id)?.delta ?? Number(price_delta) };
-    optionsByGroup.set(option.group_id, [...(optionsByGroup.get(option.group_id) ?? []), row]);
-  }
-  return { groupsByDish, optionsByGroup, maxDepth };
-}
-
-const noModifiers: TreeRows & { maxDepth: number } = { groupsByDish: new Map(), optionsByGroup: new Map(), maxDepth: 1 };
 
 /** The menu one store sells on one channel: its prices, availability, customizations and photos. */
 export async function loadMenuSnapshot(
@@ -551,7 +475,7 @@ export async function loadMenuSnapshot(
 
   const [modifiers, photos, labels] = dishIds.length
     ? await Promise.all([
-        loadModifierRows(db, merchantId, storeId, channel, dishIds),
+        loadModifierRows(db, merchantId, dishIds, { storeId, channel }),
         db
           .selectFrom("dish_images")
           .select(["dish_id", "url", "alt", "is_animated", "still_url"])
@@ -560,7 +484,7 @@ export async function loadMenuSnapshot(
           .execute(),
         loadMenuTags(db, merchantId, dishIds),
       ])
-    : [noModifiers, [], { tags: [], byDish: new Map<string, string[]>() }];
+    : [NO_MODIFIERS, [], { tags: [], byDish: new Map<string, string[]>() }];
 
   const photoByDish = new Map(photos.map((photo) => [photo.dish_id, photo]));
   // Every category a dish is in, as checkout matches promo targets, not only the one it is shown under.
@@ -803,14 +727,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       preview: !gateway,
       guestPayment,
       forms,
-      // The same settings placement enforces.
-      // At a table QR both are optional, whatever the store set (ADR-018 amendment).
-      contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
-      // A table QR at a counter dine-in store opens the store link (#139): dine in there is exempt as at a
-      // table, takeaway is not, so the exemption goes per mode (`contactExempt`, as placement checks it).
-      ...(entry.tableQrAtCounter
-        ? { contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]) }
-        : {}),
+      // The same settings placement enforces. The modes a guest is exempt on come from one predicate,
+      // `contactExempt`, as placement checks it: every mode at a table QR (ADR-018 amendment), and dine in
+      // from a table QR at a counter dine-in store (#139).
+      contact: { nameRequired: contact.name, phoneRequired: contact.phone },
+      contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]),
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

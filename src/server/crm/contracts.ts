@@ -49,7 +49,22 @@ export interface OrderSnapshot {
   completedAt: Date | null;
   /** Items that were not voided. */
   items: OrderSnapshotItem[];
+  /** Who a message about this order says it is from ({{cabang}}, ADR-069). */
+  senderName?: string;
 }
+
+/**
+ * Who a CRM message says it is from ({{cabang}}, ADR-069, PM answer of #400): with one store, the
+ * store's name; with several, the merchant's name; with several brands (ADR-049), the brand of the
+ * store the customer last ordered at. `byStore` is empty unless brands apply.
+ */
+export interface SenderNames {
+  fallback: string;
+  byStore: Record<string, string>;
+}
+
+/** The ordering side's answer to "who is this merchant's sender", asked once per merchant per run. */
+export type SenderNamesLookup = (merchantId: string) => Promise<SenderNames>;
 
 /** A dish as the menu offers it at one store and channel right now, for recommendations. */
 export interface CatalogDish {

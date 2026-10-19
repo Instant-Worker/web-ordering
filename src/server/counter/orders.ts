@@ -27,6 +27,7 @@ import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
+import { releaseIfNothingDue } from "./payments";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
@@ -351,7 +352,7 @@ async function checkChannel(ctx: CounterContext, channel: string) {
     .where("d.id", "=", ctx.device.id)
     .executeTakeFirst();
   if (!row?.is_enabled || (row.allowed_channels && !row.allowed_channels.includes(channel))) {
-    throw new CounterError("unprocessable", "Channel ini tidak aktif untuk kasir di toko ini.", { channel });
+    throw new CounterError("unprocessable", "Cara pesan ini tidak aktif untuk kasir di toko ini.", { channel });
   }
 }
 
@@ -375,7 +376,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   if (!pickup.ok) {
     throw new CounterError(
       "unprocessable",
-      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak aktif untuk channel ini di toko ini.",
+      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak aktif untuk cara pesan ini di toko ini.",
       {
         reason: pickup.reason,
         scheduledFor: input.scheduledFor?.toISOString(),
@@ -875,6 +876,8 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   if (approval.approvalId) await setVoidApproval(ctx, eventIds, approval.approvalId);
   const refunds = refundDue ? await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds }) : [];
   await flagForPos(ctx, order.id, remaining ? "void" : "cancel", `${remaining ? "Void" : "Batal"} ${await describeLines(ctx, lineIds)}. Alasan: ${input.reason}`);
+  // What the part payments already cover may now be all it owes: a held guest order then goes to the kitchen (#442).
+  if (remaining) await releaseIfNothingDue(ctx, order.id);
   return { order: await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now), voidedItemIds: voided, refunds };
 }
 
@@ -941,6 +944,8 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
     .execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  // A comp of the whole order leaves nothing to pay: a held guest order goes to the kitchen now (#442).
+  await releaseIfNothingDue(ctx, order.id);
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 
@@ -976,6 +981,8 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
+  // The same check after every change of the total (#442); a removal raises it, so this normally finds something still due.
+  await releaseIfNothingDue(ctx, order.id);
   return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
 }
 

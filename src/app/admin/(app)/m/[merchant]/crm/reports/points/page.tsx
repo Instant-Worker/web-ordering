@@ -227,7 +227,7 @@ export default async function PointsReportPage({
                         {LEDGER_LABELS[r.kind] ?? r.kind}
                       </span>
                     </td>
-                    <td className={`crm-num ${r.points > 0 ? "crm-plus" : "crm-minus"}`}>{signed(r.points)}</td>
+                    <td className={`crm-num ${r.points > 0 ? "crm-plus" : r.points < 0 ? "crm-minus" : ""}`}>{signed(r.points)}</td>
                     <td className="crm-hide-sm">
                       {r.orderNo ? (
                         <>

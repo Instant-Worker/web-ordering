@@ -286,17 +286,19 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
 
 /**
  * Sets a store's own list, or clears it with null so the store follows the merchant again. Only methods
- * the merchant has switched on can be offered.
+ * the merchant has switched on can be offered. A method given without `sources` keeps the sources its row
+ * has now: Pembayaran's editor does not show them, so saving there must not widen a row limited by "Salin
+ * dari cabang" back onto Counter (#411, review 5569292175 of #393).
  */
-export async function saveStoreMethods(db: Kysely<DB>, actor: Actor, storeId: string, methods: StoreMethod[] | null): Promise<void> {
-  if (methods) {
+export async function saveStoreMethods(db: Kysely<DB>, actor: Actor, storeId: string, input: StoreMethod[] | null): Promise<void> {
+  if (input) {
     const seen = new Set<string>();
-    for (const m of methods) {
+    for (const m of input) {
       if (seen.has(m.code)) throw new PaymentConfigError("Metode pembayaran tidak dikenal.");
       seen.add(m.code);
       if (m.channels) {
         if (!m.channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new PaymentConfigError("Cara pesan tidak dikenal.");
-        if (m.channels.length === 0 && m.isEnabled) throw new PaymentConfigError("Pilih minimal satu channel untuk metode yang aktif.");
+        if (m.channels.length === 0 && m.isEnabled) throw new PaymentConfigError("Pilih minimal satu cara pesan untuk metode yang aktif.");
       }
       if (m.minAmount !== null && m.maxAmount !== null && m.minAmount > m.maxAmount) {
         throw new PaymentConfigError("Batas bawah tidak boleh lebih besar dari batas atas.");
@@ -308,6 +310,8 @@ export async function saveStoreMethods(db: Kysely<DB>, actor: Actor, storeId: st
     const merchant = await getMerchantMethods(trx, actor.merchantId);
     const byCode = new Map(merchant.map((m) => [m.code, m]));
     const before = await getStoreMethods(trx, actor.merchantId, storeId);
+    const sourcesOf = new Map((before ?? []).map((m) => [m.code, m.sources ?? null]));
+    const methods = input?.map((m) => (m.sources === undefined ? { ...m, sources: sourcesOf.get(m.code) ?? null } : m)) ?? null;
     const rule = await payFirstRule(trx, actor.merchantId);
     if (methods) {
       for (const m of methods) {

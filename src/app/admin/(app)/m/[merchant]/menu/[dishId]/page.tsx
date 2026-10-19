@@ -14,6 +14,8 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { getDb } from "@/server/db/client";
+import { buildModifierTree } from "@/server/order/menu-tree";
+import { loadModifierRows, type ModifierRows } from "@/server/order/modifier-rows";
 import {
   getDishDetail,
   getMenuOverview,
@@ -77,7 +79,7 @@ export const metadata = { title: "Item menu · Servana Studio" };
 const historyTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 /** The saved dish as the guest preview starts from it. */
-function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null): DishDraft {
+function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null, rows: ModifierRows): DishDraft {
   return {
     id: dish.id,
     merchantId,
@@ -100,9 +102,16 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
         nameEn: option.childNameEn,
         priceDelta: option.priceDelta,
         isActive: option.childIsActive,
+        // The option's own groups, from level 2, as guests would get them (#364).
+        below: belowOption(option.childDishId, rows),
       })),
     })),
   };
+}
+
+function belowOption(childDishId: string, rows: ModifierRows): DishDraft["groups"][number]["options"][number]["below"] {
+  if (!rows.groupsByDish.has(childDishId)) return undefined;
+  return buildModifierTree(childDishId, rows, rows.maxDepth, 2);
 }
 
 interface Permissions {
@@ -182,7 +191,7 @@ function OptionRow({
               aria-describedby={`name-en-hint-${option.id}`}
             />
             <p id={`name-en-hint-${option.id}`} className="admin-muted admin-span">
-              Untuk tamu yang memilih EN. Ini nama English dish {label} sendiri,
+              Untuk tamu yang memilih EN. Ini nama English item {label} sendiri,
               jadi berlaku di semua tempat {label} tampil. Kosongkan untuk
               menghapusnya; kalau tidak diubah, nama yang tersimpan tetap.
             </p>
@@ -361,7 +370,7 @@ function GroupCard({
       {tooFew && (
         <p className="admin-warning">
           Grup ini wajib dipilih {group.minSelect}, tapi baru punya{" "}
-          {group.options.length} pilihan. Tamu tidak akan bisa memesan dish ini.
+          {group.options.length} pilihan. Tamu tidak akan bisa memesan item ini.
         </p>
       )}
       {group.options.length === 0 ? (
@@ -626,7 +635,7 @@ function Photos({
             otomatis: luruskan, potong persegi, dan seimbangkan terang
           </label>
           <p className="admin-muted admin-span">
-            Pakai foto asli dish Anda. JPG, PNG, WebP, atau GIF animasi (sampai
+            Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (sampai
             10 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
           </p>
           <div className="admin-span">
@@ -768,11 +777,13 @@ export default async function DishPage({
   // Groups of other items only: one this item already carries is not offered again.
   const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.presentOn.includes(dish.id)) : [];
   // The guest phone beside the editor, for dishes guests order directly.
-  const look = dish.kind === "item" ? await getGuestLook(db, access.merchantId) : null;
-  const preview = look && {
+  const [look, modifierRows] = dish.kind === "item"
+    ? await Promise.all([getGuestLook(db, access.merchantId), loadModifierRows(db, access.merchantId, [dish.id], null)])
+    : [null, null];
+  const preview = look && modifierRows && {
     merchantSlug: slug,
     look,
-    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null),
+    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null, modifierRows),
   };
 
   const body = (
@@ -1140,7 +1151,7 @@ export default async function DishPage({
           <h2 id="counter-title">Servana Counter</h2>
           <p className="admin-muted">
             Cara {dish.name} tampil dan dijual di kasir. Tidak mengubah menu tamu, kecuali harga terbuka
-            yang membuat dish ini hanya dijual di kasir.
+            yang membuat item ini hanya dijual di kasir.
           </p>
           <AutoSaveForm
             action={saveDishCounterSettingsAction.bind(null, slug, dish.id)}
@@ -1172,7 +1183,7 @@ export default async function DishPage({
             </span>
           </summary>
           <p className="admin-muted">
-            Di luar jadwal, dish ini tampil tapi tidak bisa dipesan. Jadwal per
+            Di luar jadwal, item ini tampil tapi tidak bisa dipesan. Jadwal per
             toko dan jadwal kategori diatur di{" "}
             <Link href={`/admin/m/${slug}/menu/highlights`}>
               Unggulan &amp; jadwal
@@ -1186,7 +1197,7 @@ export default async function DishPage({
             initial={schedule.ranges}
             disabled={!permissions.canWrite || restricted !== null}
             label={`Jadwal ${dish.name}`}
-            emptyText="Tanpa jadwal: dish ini selalu bisa dipesan selama toko buka."
+            emptyText="Tanpa jadwal: item ini selalu bisa dipesan selama toko buka."
             saveLabel="Simpan jadwal"
           />
         </details>

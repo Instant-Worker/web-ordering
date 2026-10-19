@@ -51,7 +51,21 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">
-        {order.paymentStatus === "paid" ? copy.orderReceivedPaid : onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}
+        {order.paymentStatus === "paid"
+          ? // Paid online first, it goes to the kitchen now; paid at the counter or on the bill, it went when placed (#387).
+            order.payment
+            ? copy.orderReceivedPaid
+            : copy.orderPaidAtCounter
+          : // A card or QRIS refund is pending until staff return it (ADR-034); only then is it "returned".
+            (order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") && (order.refundPending ?? 0) > 0
+            ? copy.orderRefundPending
+            : order.paymentStatus === "refunded"
+              ? copy.orderRefunded
+              : order.paymentStatus === "partially_refunded"
+                ? copy.orderPartlyRefunded
+                : onBill && order.tableCode
+                ? copy.orderReceivedBill(order.tableCode)
+                : copy.orderReceivedCounter}
       </p>
       {order.pickup ? (
         <p className="success-screen__pickup">
@@ -64,10 +78,10 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
-        <OrderBill order={order} copy={copy} totalLabel={copy.paymentStatus[order.paymentStatus] ?? copy.total} />
+        <OrderBill order={order} copy={copy} totalLabel={billTotalLabel(order.paymentStatus, copy)} />
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
       {/* Only once the server has the order as paid; the card asks the server whether it may play. */}
@@ -131,6 +145,11 @@ const BillRows = ({ rows, className }: { rows: readonly OrderBillRow[]; classNam
     ))}
   </dl>
 );
+
+/** The total row's label: a payment word like "Lunas", else "Total"; there is no refund word, since the row shows the full amount (#387). */
+function billTotalLabel(paymentStatus: string, copy: OrderingCopy): string {
+  return copy.billLabel[paymentStatus] ?? copy.total;
+}
 
 /**
  * Where the total comes from (#288): the rows that add up to it, the total, then any charge already

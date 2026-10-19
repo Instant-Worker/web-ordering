@@ -403,7 +403,8 @@ export function PaySheet({
     >
       <div className="c-pay">
         <div className="c-pay-summary">
-          {paid.length === 0 ? <PayWarning text={warning} /> : null}
+          {/* Kept through a split too: each part is a moment to offer a swap (review of #454). */}
+          <PayWarning text={warning} />
           <div className="c-due">
             <span>{paid.length ? "Sisa tagihan" : "Total tagihan"}</span>
             <strong aria-live="polite">{rupiah(outstanding)}</strong>
@@ -580,7 +581,7 @@ export function PaySheet({
   );
 }
 
-/** A warning shown above the total before the first payment; the payment buttons stay as they are. */
+/** A warning shown above the total, before each payment of a split too; the payment buttons stay as they are. */
 export function PayWarning({ text }: { text: string | null | undefined }) {
   if (!text) return null;
   return (

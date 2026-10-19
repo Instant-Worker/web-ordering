@@ -112,3 +112,24 @@ export function optionTree(selected: readonly SelectedModifierOption[]): SentOpt
   }
   return roots;
 }
+
+/** A picked option as the cart and checkout list it, with the options picked under it. */
+export interface PickedNode {
+  key: string;
+  name: string;
+  children: PickedNode[];
+}
+
+/** The picks of a line as a tree for the cart and checkout; a pick whose parent is missing is listed at the top. */
+export function pickedTree(selected: readonly SelectedModifierOption[]): PickedNode[] {
+  const roots: PickedNode[] = [];
+  const byKey = new Map<string, PickedNode>();
+  const parentsFirst = [...selected].sort((a, b) => (a.parentOptionIds?.length ?? 0) - (b.parentOptionIds?.length ?? 0));
+  for (const option of parentsFirst) {
+    const node: PickedNode = { key: choiceKey(option), name: option.modifierOptionName, children: [] };
+    byKey.set(node.key, node);
+    const parent = option.parentOptionIds?.length ? byKey.get(option.parentOptionIds.join("/")) : undefined;
+    (parent ? parent.children : roots).push(node);
+  }
+  return roots;
+}
