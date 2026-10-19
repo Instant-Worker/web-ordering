@@ -183,11 +183,13 @@ describe("guestPreview", () => {
   it("shows no way to order while neither the gateway nor the till can take money (#201)", () => {
     const model = guestPreview(nostroKemang(), { ...onLink, gatewayOn: false, tillOn: false });
     expect(model).toMatchObject({ block: "no_payment", payment: null, serviceModes: ["TAKEAWAY"] });
-    // A channel paid at the counter is not affected; it is the one the link offers.
+    // A channel set to "bayar di kasir" needs the till too (review 5566249844 of #201); a gateway does not open it.
     const draft = nostroKemang();
     draft.channels.dine_in.dineInMode = "counter";
     draft.channels.dine_in.paymentTiming = "pay_at_counter";
-    expect(guestPreview(draft, { ...onLink, gatewayOn: false, tillOn: false })).toMatchObject({ block: null, serviceModes: ["DINE_IN"], payment: "counter" });
+    expect(guestPreview(draft, { ...onLink, gatewayOn: true, tillOn: false })).toMatchObject({ block: null, serviceModes: ["TAKEAWAY"], payment: "online" });
+    expect(guestPreview(draft, { ...onLink, gatewayOn: false, tillOn: false })).toMatchObject({ block: "no_payment", payment: null });
+    expect(guestPreview(draft, { ...onLink, gatewayOn: false, tillOn: true })).toMatchObject({ block: null, serviceModes: ["DINE_IN", "TAKEAWAY"], payment: "counter" });
   });
 
   it("puts open bill orders on the table's bill at a table QR only", () => {

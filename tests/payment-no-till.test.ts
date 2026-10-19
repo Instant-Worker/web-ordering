@@ -12,6 +12,7 @@ vi.mock("server-only", () => ({}));
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { loadOrderPage } = await import("@/server/order/menu");
 const { onlinePaymentFallback } = await import("@/server/payments/fallback");
+const { saveMerchantMethods, saveStoreMethods } = await import("@/server/payments/methods");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
@@ -112,6 +113,7 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel with no gateway and no Tuna
       state: "blocked",
       reason: "none",
       all: true,
+      gatewayHelps: true,
       channels: [
         { storeName: "Nostro Cafe Tebet", channel: "dine_in" },
         { storeName: "Nostro Cafe Tebet", channel: "takeaway" },
@@ -139,5 +141,74 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel with no gateway and no Tuna
     await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON)).rejects.toMatchObject({ code: "no_payment" });
     await db.insertInto("store_payment_methods").values({ store_id: STORE, merchant_payment_method_id: cash.id, is_enabled: true, sort_order: 1 }).execute();
     await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON)).resolves.toBeDefined();
+  });
+});
+
+/*
+ * Review 5566249844 of #201: the other door. A channel the owner set to "bayar di kasir" or open bill needs
+ * the till just as much, and Pembayaran let Tunai be switched off under it. Both are closed: the guest is
+ * refused the same way, and Pembayaran refuses to switch off the last till method such a channel needs,
+ * for the merchant's list and for a store's own list.
+ */
+describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take money (review 5566249844 of #201)", () => {
+  let db: Kysely<DB>;
+  let dishId = "";
+  const OWNER = { merchantId: MERCHANT, membershipId: null, permissions: new Set(["payment.config"]) };
+  const TABLE = { kind: "table", qrToken: "dev-table-1" } as const;
+  const takeaway = () =>
+    parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Rina", expectedGrandTotal: 20_000 });
+  const methods = (cash: boolean) =>
+    ["cash_at_counter", "qris"].map((code) => ({ code, isEnabled: code === "qris" || cash, feePercent: "0", feeFixed: 0, feeChargedToCustomer: false }));
+  const setChannel = (channel: "dine_in" | "takeaway", payment_timing: string) =>
+    db.updateTable("store_channels").set({ payment_timing }).where("store_id", "=", STORE).where("channel", "=", channel).execute();
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.query("UPDATE merchant_settings SET require_phone = false");
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    dishId = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Susu", base_price: 20_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Kopi", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: dishId, sort_order: 0 }).execute();
+    // As Hermes probed it: the owner chose "bayar di kasir" on takeaway and open bill on dine in; no Tunai.
+    await setChannel("takeaway", "pay_at_counter");
+    await setChannel("dine_in", "open_bill");
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("refuses a pay-at-counter or open-bill order while the till cannot take money, and the page is an e-menu", async () => {
+    await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, takeaway(), NOON)).rejects.toMatchObject({ code: "no_payment", message: REFUSAL });
+    const atTable = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "dine_in", items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Rina", expectedGrandTotal: 20_000 });
+    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, atTable, NOON)).rejects.toMatchObject({ code: "no_payment" });
+    expect(await db.selectFrom("orders").select("id").where("store_id", "=", STORE).execute()).toEqual([]);
+    expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.ordering).toMatchObject({ open: false, reason: "no_payment" });
+    expect((await loadOrderPage(db, "nostro-cafe", TABLE))?.ordering).toMatchObject({ open: false, reason: "no_payment" });
+    expect(await onlinePaymentFallback(db, MERCHANT)).toMatchObject({ state: "blocked", all: true, gatewayHelps: false });
+  });
+
+  it("will not switch off the last till method a counter channel needs, and says which store and channel", async () => {
+    await saveMerchantMethods(db, OWNER, methods(true));
+    expect(await onlinePaymentFallback(db, MERCHANT)).toBeNull();
+    await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, takeaway(), NOON)).resolves.toBeDefined();
+    await expect(saveMerchantMethods(db, OWNER, methods(false))).rejects.toThrow(
+      "Nostro Cafe Tebet: makan di tempat pakai open bill, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.",
+    );
+    const cash = await db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
+    expect(cash.is_enabled).toBe(true);
+  });
+
+  it("will not save a store's own list without a till method while a counter channel needs it", async () => {
+    const qrisOnly = [{ code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null }];
+    await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: makan di tempat pakai open bill");
+    await setChannel("dine_in", "pay_per_order");
+    await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: bawa pulang dibayar di kasir");
+    await expect(saveStoreMethods(db, OWNER, STORE, [...qrisOnly, { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null }])).resolves.toBeUndefined();
   });
 });

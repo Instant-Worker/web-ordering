@@ -38,7 +38,7 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
     { storeName: TEBET, channel: "dine_in" as const },
     { storeName: TEBET, channel: "takeaway" as const },
   ];
-  const counter = { state: "counter" as const, reason: "none" as const, all: true, channels: both };
+  const counter = { state: "counter" as const, reason: "none" as const, all: true, channels: both, gatewayHelps: true };
 
   it("says guests pay at the counter for now and links to connecting payment", () => {
     const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", fallback: counter }));
@@ -58,7 +58,8 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
   it("names the channels when only some fall back, not all guest orders (review 5566073407 of #201)", () => {
     const one = { ...counter, all: false, channels: [both[0]] };
     expect(fallbackText(one)).toBe("Pembayaran online belum tersambung. Pesanan tamu untuk makan di tempat sementara dibayar di kasir.");
-    expect(fallbackText({ ...one, reason: "sandbox" })).toBe("Akun Midtrans masih mode uji coba. Tamu yang memesan untuk makan di tempat membayar di kasir sampai kunci production disimpan.");
+    // One verb, one phrase (review 5566249844 of #201).
+    expect(fallbackText({ ...one, reason: "sandbox" })).toBe("Akun Midtrans masih mode uji coba, jadi pesanan tamu untuk makan di tempat dibayar di kasir sampai kunci production disimpan.");
     const twoStores = { ...counter, all: false, channels: [both[1], { storeName: "Nostro Kemang", channel: "dine_in" as const }] };
     expect(fallbackText(twoStores)).toBe(
       "Pembayaran online belum tersambung. Pesanan tamu untuk bawa pulang di Nostro Cafe Tebet dan makan di tempat di Nostro Kemang sementara dibayar di kasir.",
@@ -74,6 +75,8 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
     expect(fallbackText({ ...blocked, all: false, channels: [both[1]] })).toBe(
       "Pesanan dari QR untuk bawa pulang belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.",
     );
+    // Channels set to "bayar di kasir" or open bill are not opened by a gateway (review 5566249844 of #201).
+    expect(fallbackText({ ...blocked, gatewayHelps: false })).toBe("Pesanan dari QR belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai atau EDC di Pembayaran.");
   });
 });
 

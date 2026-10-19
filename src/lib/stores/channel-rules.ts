@@ -22,14 +22,15 @@ export function effectiveTiming(stored: PaymentTiming, gatewayOn: boolean): Paym
 }
 
 /**
- * The pay mode guests get on a channel, or null when they cannot order on it at all: a "bayar tiap pesan"
- * channel with no gateway falls back to the counter only while the till can take money (Tunai or an EDC
- * card). Without it the order could be placed and sent to the kitchen and then never settled, so it is
- * refused instead (review 5566073407 of #201; PM 19 Okt 2026). Nothing is switched on for the merchant.
+ * The pay mode guests get on a channel, or null when they cannot order on it at all. Any channel that
+ * ends up paid at the till (set to "bayar di kasir" or open bill, or "bayar tiap pesan" falling back with
+ * no gateway) needs a till that can take the money (Tunai or an EDC card). Without it the order could be
+ * placed and sent to the kitchen and then never settled, so it is refused instead (reviews 5566073407
+ * and 5566249844 of #201; PM 19 Okt 2026). Nothing is switched on for the merchant.
  */
 export function guestTiming(stored: PaymentTiming, gatewayOn: boolean, tillTakesMoney: boolean): PaymentTiming | null {
   const timing = effectiveTiming(stored, gatewayOn);
-  return stored === "pay_per_order" && timing === "pay_at_counter" && !tillTakesMoney ? null : timing;
+  return timing !== "pay_per_order" && !tillTakesMoney ? null : timing;
 }
 
 /** The first reason a channel's pay mode and dine-in mode cannot be saved together, or null. */

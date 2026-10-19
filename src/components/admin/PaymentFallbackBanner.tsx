@@ -29,11 +29,16 @@ export function fallbackChannels(fallback: Pick<PaymentFallback, "channels">): s
 export function fallbackText(fallback: PaymentFallback): string {
   const which = fallback.all ? "" : ` untuk ${fallbackChannels(fallback)}`;
   if (fallback.state === "blocked") {
-    return `Pesanan dari QR${which} belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.`;
+    // A channel set to "bayar di kasir" or open bill is not opened by a gateway, so only Tunai is offered then.
+    const fix = fallback.gatewayHelps ? "Nyalakan Tunai, atau sambungkan payment gateway." : "Nyalakan Tunai atau EDC di Pembayaran.";
+    return `Pesanan dari QR${which} belum bisa masuk karena belum ada cara bayar yang aktif. ${fix}`;
   }
-  return fallback.reason === "sandbox"
-    ? `Akun Midtrans masih mode uji coba. Tamu${which ? ` yang memesan${which}` : ""} membayar di kasir sampai kunci production disimpan.`
-    : `Pembayaran online belum tersambung. Pesanan tamu${which} sementara dibayar di kasir.`;
+  if (fallback.reason === "sandbox") {
+    return which
+      ? `Akun Midtrans masih mode uji coba, jadi pesanan tamu${which} dibayar di kasir sampai kunci production disimpan.`
+      : "Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan.";
+  }
+  return `Pembayaran online belum tersambung. Pesanan tamu${which} sementara dibayar di kasir.`;
 }
 
 /**

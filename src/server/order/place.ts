@@ -685,7 +685,8 @@ async function prepareGuestOrder(
   // Without a gateway, and without a till that can take the money either, the order is refused rather
   // than placed at the counter with no way to settle it (guestTiming; review 5566073407 of #201).
   const gatewayOn = channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId));
-  const tillOn = channel.paymentTiming !== "pay_per_order" || gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
+  // Only a channel paid online first can do without the till.
+  const tillOn = gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
   if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
   const timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));

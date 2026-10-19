@@ -696,14 +696,16 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   });
   // Open bill needs the table's QR; from any other link the guest pays at the counter.
   const guestPayment: Partial<Record<ServiceMode, GuestPayment>> = {};
-  // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034),
-  // but only while the till can take the money; otherwise the guest cannot order on it (guestTiming, #201).
+  // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034).
+  // A channel paid at the till, either way, needs a till that can take money; otherwise the guest cannot
+  // order on it (guestTiming, #201).
   const storedTiming = (channel: GuestChannel) => {
     const stored = channelRows.find((row) => row.channel === channel)?.payment_timing;
     return isPaymentTiming(stored) ? stored : "pay_per_order";
   };
+  // Every channel that ends up paid at the till needs it; only channels paid online first do not.
   const tillOn =
-    Boolean(gateway) || !entry.channels.some((channel) => storedTiming(channel) === "pay_per_order")
+    gateway && entry.channels.every((channel) => storedTiming(channel) === "pay_per_order")
       ? true
       : (await storesTakingCounterMoney(db, merchant.id, [entry.storeId])).has(entry.storeId);
   const orderable: GuestChannel[] = [];
