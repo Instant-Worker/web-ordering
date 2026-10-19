@@ -84,12 +84,21 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
   const insert = async <T,>(query: ReturnType<typeof sql<T>>) => (await query.execute(db)).rows[0];
   let orderNo = 0;
 
-  async function order(merchant: string, store: string, date: string, status: string, channel: string, grand: number, items: [string, string, number, boolean?][] = []) {
+  async function order(
+    merchant: string,
+    store: string,
+    date: string,
+    status: string,
+    channel: string,
+    grand: number,
+    items: [string, string, number, boolean?][] = [],
+    paymentStatus = status === "completed" ? "paid" : "unpaid",
+  ) {
     orderNo += 1;
     const { id } = await insert(sql<{ id: string }>`
       INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total)
       VALUES (${merchant}, ${store}, ${channel}, ${date}::date, ${`NO-${orderNo}`}, ${`${date}T05:00:00Z`}::timestamptz, ${status},
-              ${status === "completed" ? "paid" : "unpaid"}, ${grand}, ${grand})
+              ${paymentStatus}, ${grand}, ${grand})
       RETURNING id`);
     for (const [dish, name, qty, voided] of items) {
       await sql`INSERT INTO order_items (order_id, depth, dish_id, name_snapshot, unit_price, qty, line_total, voided_at, voided_by, void_reason)
@@ -126,12 +135,14 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
       INSERT INTO memberships (user_id, merchant_id, role_id, status) VALUES (${user.id}, ${a.merchant}, ${role.id}, 'active') RETURNING id`)).id;
     await sql`INSERT INTO membership_stores (merchant_id, membership_id, store_id) VALUES (${a.merchant}, ${a.limited}, ${a.canggu})`.execute(db);
 
-    // Current week at Tebet: four sales (one later refunded, which still counts, as at day close).
+    // Current week at Tebet: four sales (one partly refunded after a void: it counts at its repriced total).
     await order(a.merchant, a.tebet, "2026-10-01", "completed", "dine_in", 100000, [[a.kopi, "Es Kopi Susu", 2], [a.croissant, "Croissant", 1]]);
     await order(a.merchant, a.tebet, "2026-10-03", "completed", "takeaway", 60000, [[a.americano, "Americano", 3], [a.banana, "Banana Bread", 5, true]]);
-    await order(a.merchant, a.tebet, "2026-10-04", "refunded", "dine_in", 30000);
+    await order(a.merchant, a.tebet, "2026-10-04", "completed", "dine_in", 30000, [], "partially_refunded");
     await order(a.merchant, a.tebet, "2026-10-07", "completed", "gofood", 50000, [[a.croissant, "Croissant", 1]]);
-    // Not sales.
+    // Not sales: cancelled, waiting for payment, expired, refunded, and taken at the counter but not paid yet (#372).
+    await order(a.merchant, a.tebet, "2026-10-04", "refunded", "dine_in", 30000, [], "refunded");
+    await order(a.merchant, a.tebet, "2026-10-05", "placed", "dine_in", 45000, [[a.americano, "Americano", 9]], "pay_at_counter");
     await order(a.merchant, a.tebet, "2026-10-05", "cancelled", "dine_in", 200000, [[a.matcha, "Matcha Latte", 9]]);
     await order(a.merchant, a.tebet, "2026-10-06", "pending_payment", "takeaway", 300000, [[a.matcha, "Matcha Latte", 9]]);
     await order(a.merchant, a.tebet, "2026-10-06", "expired", "takeaway", 300000);
