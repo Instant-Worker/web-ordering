@@ -240,6 +240,14 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
     await saveStoreMethods(db, OWNER, STORE, list);
     expect(await sourcesOf("qris")).toEqual(["kiosk"]);
     expect(await sourcesOf("cash_at_counter")).toBeNull();
+    // A till row kept off Counter is not widened: a counter channel needs it, so the save is refused and
+    // names the fix Pembayaran cannot make itself (review 5573832242 of #425).
+    const cash = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
+    await db.updateTable("store_payment_methods").set({ sources: ["kiosk"] }).where("store_id", "=", STORE).where("merchant_payment_method_id", "=", cash.id).execute();
+    await expect(saveStoreMethods(db, OWNER, STORE, list)).rejects.toThrow(
+      "Nostro Cafe Tebet: QR bawa pulang diatur Bayar di kasir, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir. Tunai atau EDC toko ini tidak dipakai di Kasir: nyalakan Tunai di Kasir, atau salin ulang dari cabang.",
+    );
+    expect(await sourcesOf("cash_at_counter")).toEqual(["kiosk"]);
   });
 });
 

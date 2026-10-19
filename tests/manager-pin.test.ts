@@ -451,6 +451,20 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           expect(data(await cancel(order.id, at(30))).status).toBe("cancelled");
         });
 
+        it("asks no \"sudah dibuat?\" and records no waste while the ticket is only queued, and asks once it goes out (#420)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          const queued = data(await call("GET", `orders/${order.id}`, { now: at(10) }));
+          expect(queued.items.map((i: { sentToKitchen: boolean }) => i.sentToKitchen)).toEqual([false, false]);
+          // The cashier answers "made" anyway: the food the kitchen never got comes back, not as waste.
+          data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Salah input", wasted: true }, now: at(20) }));
+          const queuedVoid = await db.selectFrom("order_item_voids").select(["wasted", "answer_defaulted"]).where("order_id", "=", order.id).executeTakeFirstOrThrow();
+          expect(queuedVoid).toEqual({ wasted: false, answer_defaulted: false });
+          data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(30) }));
+          const sent = data(await call("GET", `orders/${order.id}`, { now: at(40) }));
+          expect(sent.items.find((i: { id: string }) => i.id === order.items[0]).sentToKitchen).toBe(true);
+        });
+
         it("ends once a device takes the ticket to the printer, and stays ended when it prints", async () => {
           const order = await newOrder(false);
           const [job] = await queueTicket(order.id, at(5));
