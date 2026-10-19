@@ -102,7 +102,8 @@ describe("checkout after a refused total", () => {
     await settle();
     expect(items()).toContain("Rp25.000");
     expect(items()).not.toContain("Rp22.000");
-    expect(host.textContent).toContain(copy.linePricesUpdated);
-    expect(host.querySelector(".checkout-item")!.getAttribute("data-changed")).toBe("true");
+    // The moved line is marked, and the refused total's notice is the only one: no second "a price moved" (#450 review).
+    expect(host.querySelectorAll('.checkout-item[data-changed="true"]')).toHaveLength(1);
+    expect(host.querySelectorAll(".checkout-alert--notice")).toHaveLength(1);
   });
 });
