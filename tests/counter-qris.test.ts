@@ -445,6 +445,13 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       const device = await paymentRow(last);
       expect(await receipts(orderId)).toEqual([{ printer_id: printer.id, device_id: device.device_id, type: "receipt" }]);
 
+      // The job is written just after the payment commits. A poll in between, with a printer in place,
+      // says nothing for a few seconds rather than a false "not printed"; after that it says so (review of #358).
+      await db.deleteFrom("print_jobs").where("order_id", "=", orderId).where("type", "=", "receipt").execute();
+      const paidAt = new Date(device.paid_at!).getTime();
+      expect((await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 1_000) }))).printError).toBeNull();
+      expect((await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 6_000) }))).printError).toBe("Struk belum masuk antrean cetak.");
+
       // A store that prints no takeaway receipt: nothing queued, and the answer says why.
       await db.updateTable("merchant_settings").set({ print_takeaway_receipt: false }).where("merchant_id", "=", MERCHANT).execute();
       const skippedOrder = await newOrder();
