@@ -182,7 +182,7 @@ function OptionRow({
               aria-describedby={`name-en-hint-${option.id}`}
             />
             <p id={`name-en-hint-${option.id}`} className="admin-muted admin-span">
-              Untuk tamu yang memilih EN. Ini nama English dish {label} sendiri,
+              Untuk tamu yang memilih EN. Ini nama English item {label} sendiri,
               jadi berlaku di semua tempat {label} tampil. Kosongkan untuk
               menghapusnya; kalau tidak diubah, nama yang tersimpan tetap.
             </p>
@@ -361,7 +361,7 @@ function GroupCard({
       {tooFew && (
         <p className="admin-warning">
           Grup ini wajib dipilih {group.minSelect}, tapi baru punya{" "}
-          {group.options.length} pilihan. Tamu tidak akan bisa memesan dish ini.
+          {group.options.length} pilihan. Tamu tidak akan bisa memesan item ini.
         </p>
       )}
       {group.options.length === 0 ? (
@@ -626,7 +626,7 @@ function Photos({
             otomatis: luruskan, potong persegi, dan seimbangkan terang
           </label>
           <p className="admin-muted admin-span">
-            Pakai foto asli dish Anda. JPG, PNG, WebP, atau GIF animasi (sampai
+            Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (sampai
             10 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
           </p>
           <div className="admin-span">
@@ -1140,7 +1140,7 @@ export default async function DishPage({
           <h2 id="counter-title">Servana Counter</h2>
           <p className="admin-muted">
             Cara {dish.name} tampil dan dijual di kasir. Tidak mengubah menu tamu, kecuali harga terbuka
-            yang membuat dish ini hanya dijual di kasir.
+            yang membuat item ini hanya dijual di kasir.
           </p>
           <AutoSaveForm
             action={saveDishCounterSettingsAction.bind(null, slug, dish.id)}
@@ -1172,7 +1172,7 @@ export default async function DishPage({
             </span>
           </summary>
           <p className="admin-muted">
-            Di luar jadwal, dish ini tampil tapi tidak bisa dipesan. Jadwal per
+            Di luar jadwal, item ini tampil tapi tidak bisa dipesan. Jadwal per
             toko dan jadwal kategori diatur di{" "}
             <Link href={`/admin/m/${slug}/menu/highlights`}>
               Unggulan &amp; jadwal
@@ -1186,7 +1186,7 @@ export default async function DishPage({
             initial={schedule.ranges}
             disabled={!permissions.canWrite || restricted !== null}
             label={`Jadwal ${dish.name}`}
-            emptyText="Tanpa jadwal: dish ini selalu bisa dipesan selama toko buka."
+            emptyText="Tanpa jadwal: item ini selalu bisa dipesan selama toko buka."
             saveLabel="Simpan jadwal"
           />
         </details>

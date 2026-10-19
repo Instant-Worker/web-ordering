@@ -6,27 +6,27 @@ import type { PromotionStatus } from "@/server/promotions/admin";
 export const KIND_LABELS: Record<PromotionKind, { label: string; help: string; example: string }> = {
   bill_discount: {
     label: "Diskon total belanja",
-    help: "Potongan dari total pesanan, setelah promo dish.",
+    help: "Potongan dari total pesanan, setelah promo item.",
     example: "Contoh: diskon 10% maksimal Rp20.000 untuk belanja minimal Rp100.000.",
   },
   dish_discount: {
-    label: "Diskon dish",
-    help: "Potongan per porsi untuk dish atau kategori yang dipilih. Pilihan kustomisasi tetap harga penuh.",
-    example: "Contoh: semua dish di kategori Pastry potong Rp5.000 per porsi.",
+    label: "Diskon item",
+    help: "Potongan per porsi untuk item atau kategori yang dipilih. Pilihan kustomisasi tetap harga penuh.",
+    example: "Contoh: semua item di kategori Pastry potong Rp5.000 per porsi.",
   },
   special_price: {
     label: "Harga khusus",
-    help: "Dish yang dipilih dijual dengan harga tetap selama promo berjalan. Dish yang harganya sudah di bawah harga ini tidak berubah.",
+    help: "Item yang dipilih dijual dengan harga tetap selama promo berjalan. Item yang harganya sudah di bawah harga ini tidak berubah.",
     example: "Contoh: kopi susu Rp15.000 setiap Senin, 07:00–10:00.",
   },
   buy_x_get_y: {
     label: "Beli X gratis Y",
-    help: "Setiap kali tamu membeli X dish yang dipilih, Y dish didiskon. Yang didiskon selalu yang termurah.",
+    help: "Setiap kali tamu membeli X item yang dipilih, Y item didiskon. Yang didiskon selalu yang termurah.",
     example: "Contoh: beli 2 minuman kopi, 1 gratis (diskon 100%).",
   },
   free_item: {
-    label: "Gratis dish dengan minimal belanja",
-    help: "Dish hadiah jadi gratis kalau belanja lainnya mencapai minimal. Tamu tetap menambahkan dish itu ke keranjang.",
+    label: "Item gratis dengan minimal belanja",
+    help: "Item hadiah jadi gratis kalau belanja lainnya mencapai minimal. Tamu tetap menambahkan item itu ke keranjang.",
     example: "Contoh: 1 croissant gratis untuk belanja minimal Rp100.000.",
   },
 };

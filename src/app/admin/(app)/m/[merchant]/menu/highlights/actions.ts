@@ -57,7 +57,7 @@ export async function saveFeaturedAction(slug: string, _prev: ActionState, formD
   return run("featured_dishes_saved", slug, (actor) => {
     const storeId = scope(formData);
     if (field(formData, "intent") === "reset") return saveFeatured(getDb(), actor, storeId, null);
-    const ids = jsonList(field(formData, "dishIds") || "[]", "Daftar dish tidak terbaca. Muat ulang halaman.").map(String);
+    const ids = jsonList(field(formData, "dishIds") || "[]", "Daftar item tidak terbaca. Muat ulang halaman.").map(String);
     return saveFeatured(getDb(), actor, storeId, ids);
   });
 }

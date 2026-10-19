@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { FreePriceConfirm } from "./FreePriceConfirm";
+import { needsFreeConfirmation, storeFreeConfirmField, typedPriceIsZero } from "@/lib/menu/free-price";
 
 export interface StorePriceFieldRow {
   channel: string;
@@ -39,6 +41,12 @@ export function StorePriceFields({
   const setRow = (index: number | "all", change: Partial<{ price: string; isAvailable: boolean }>) =>
     setValues((current) => current.map((value, i) => (index === "all" || i === index ? { ...value, ...change } : value)));
   const first = values[0];
+  // "Gratis?" for this store while a price typed here reads Rp0 where the item was not free before (#433).
+  const asksFree =
+    showPrice &&
+    values.some((value, i) =>
+      typedPriceIsZero(value.price) && needsFreeConfirmation({ price: 0, canPrice, confirmed: false, previousPrice: rows[i].price ?? basePrice }),
+    );
 
   const availability = (index: number | "all", name: string, label: string) => {
     const isAvailable = index === "all" ? first.isAvailable : values[index].isAvailable;
@@ -100,6 +108,7 @@ export function StorePriceFields({
           {availability("all", `available:${storeId}`, `Tersedia di ${storeName}`)}
         </div>
       )}
+      {asksFree && <FreePriceConfirm name={storeFreeConfirmField(storeId)} />}
       {rows.length > 1 && (canPrice || canAvailability) && (
         <button type="button" className="admin-link-button" onClick={() => {
             // Back to one row: every channel takes the first channel's values, as the one row shows them.

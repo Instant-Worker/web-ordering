@@ -113,7 +113,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   },
   {
     key: "sold_out_display",
-    label: "Dish yang habis",
+    label: "Item yang habis",
     group: "menu",
     kind: {
       type: "enum",
@@ -287,14 +287,14 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "print_table_checker",
     label: "Cetak Table Checker",
-    help: "Untuk pesanan meja: daftar dish dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
+    help: "Untuk pesanan meja: daftar item dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
     group: "printing",
     kind: yes,
   },
   {
     key: "print_sold_out",
-    label: "Cetak saat dish habis",
-    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai dish habis atau tersedia lagi, dari Counter maupun Studio.",
+    label: "Cetak saat item habis",
+    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai item habis atau tersedia lagi, dari Counter maupun Studio.",
     group: "printing",
     kind: yes,
   },

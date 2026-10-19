@@ -290,16 +290,16 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
     expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
     expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)");
-    expect(prices.before).toContain("Kopi Susu Nostro – Extra shot (semua channel): +Rp6.000 (harga semua toko)");
-    expect(prices.after).toContain("Kopi Susu Nostro – Extra shot (semua channel): +Rp7.000");
+    expect(prices.before).toContain("Kopi Susu Nostro – Extra shot (semua cara pesan): +Rp6.000 (harga semua toko)");
+    expect(prices.after).toContain("Kopi Susu Nostro – Extra shot (semua cara pesan): +Rp7.000");
 
     const chargeText = group(preview, "charges").after.join("\n");
     expect(chargeText).toMatch(/Service Tebet \(service\): 7,5%, dari subtotal, makan di tempat, pembulatan biasa, urutan 20/);
     expect(chargeText).toMatch(/Pembulatan total: ke Rp100 terdekat/);
-    expect(group(preview, "payments").after).toContain("QRIS: aktif, semua channel, maks Rp5.000.000, urutan 1");
+    expect(group(preview, "payments").after).toContain("QRIS: aktif, semua cara pesan, maks Rp5.000.000, urutan 1");
     expect(group(preview, "payments").after).toContain("Tunai: aktif, makan di tempat, urutan 2");
     expect(group(preview, "menu").after).toContain("Jadwal kategori Sarapan: Senin 07:00–11:00");
-    expect(group(preview, "menu").after).toContain("Dish unggulan: Butter Croissant, Kopi Susu Nostro");
+    expect(group(preview, "menu").after).toContain("Item unggulan: Butter Croissant, Kopi Susu Nostro");
 
     // A changed money group never reads the same before and after.
     for (const g of preview.groups.filter((g) => g.money && g.changed)) expect(g.after.join("\n"), g.group).not.toBe(g.before.join("\n"));
@@ -681,12 +681,12 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       });
       // The preview said what each kept rule charges and why it stays.
       const after = group(shown, "charges").after;
-      expect(after).toContain("PB1 A (pb1): 12%, dari subtotal, semua channel, pembulatan biasa, urutan 10, jenis pajak");
+      expect(after).toContain("PB1 A (pb1): 12%, dari subtotal, semua cara pesan, pembulatan biasa, urutan 10, jenis pajak");
       expect(after).toContain(
-        "Service (service): 5%, dari subtotal, semua channel, pembulatan biasa, urutan 20, jenis service charge, sama dengan semua toko (tetap tersimpan karena sudah dipakai pesanan)",
+        "Service (service): 5%, dari subtotal, semua cara pesan, pembulatan biasa, urutan 20, jenis service charge, sama dengan semua toko (tetap tersimpan karena sudah dipakai pesanan)",
       );
       expect(after).toContain(
-        "Kantong (kantong): tidak berlaku di toko ini, Rp2.000, dari subtotal, semua channel, pembulatan biasa, urutan 40, jenis kemasan (tetap tersimpan karena sudah dipakai pesanan)",
+        "Kantong (kantong): tidak berlaku di toko ini, Rp2.000, dari subtotal, semua cara pesan, pembulatan biasa, urutan 40, jenis kemasan (tetap tersimpan karena sudah dipakai pesanan)",
       );
 
       // The rows the orders point at are the same rows, now charging what A charges.
@@ -741,15 +741,15 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
         await highlights.saveFeatured(db, owner, a, [croissant]);
         await highlights.saveFeatured(db, owner, b, null);
         let shown = await preview("menu");
-        expect(shown.before).toEqual(["Dish unggulan: Kopi Susu Nostro (ikut semua toko)"]);
-        expect(shown.after).toEqual(["Dish unggulan: Butter Croissant"]);
+        expect(shown.before).toEqual(["Item unggulan: Kopi Susu Nostro (ikut semua toko)"]);
+        expect(shown.after).toEqual(["Item unggulan: Butter Croissant"]);
 
         // The other way: B's own list goes, and B shows the merchant's again.
         await highlights.saveFeatured(db, owner, a, null);
         await highlights.saveFeatured(db, owner, b, [croissant]);
         shown = await preview("menu");
-        expect(shown.before).toEqual(["Dish unggulan: Butter Croissant"]);
-        expect(shown.after).toEqual(["Dish unggulan: Kopi Susu Nostro (ikut semua toko)"]);
+        expect(shown.before).toEqual(["Item unggulan: Butter Croissant"]);
+        expect(shown.after).toEqual(["Item unggulan: Kopi Susu Nostro (ikut semua toko)"]);
         await copy(owner, all, request(["menu"], a, b));
         expect(await highlights.getFeatured(db, owner.merchantId, b)).toEqual({ dishIds: [kopi], inherited: true });
         expect(group(await duplicate.previewStoreCopy(db, owner, all, request(["menu"], a, b), now), "menu").changed).toBe(false);
@@ -770,8 +770,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
         await db.insertInto("store_payment_methods").values({ store_id: store, merchant_payment_method_id: qris.id, sources: sources ? [...sources] : null }).execute();
       }
       const result = await preview("payments");
-      expect(result.before).toContain("QRIS: aktif, semua channel, urutan 1");
-      expect(result.after).toContain("QRIS: aktif, semua channel, hanya kiosk, urutan 1");
+      expect(result.before).toContain("QRIS: aktif, semua cara pesan, urutan 1");
+      expect(result.after).toContain("QRIS: aktif, semua cara pesan, hanya kiosk, urutan 1");
     });
 
     const setPrices = async (store: string, price: number, available: boolean, delta: number) => {
