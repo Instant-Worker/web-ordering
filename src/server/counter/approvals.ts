@@ -18,7 +18,7 @@ export { APPROVAL_PERMISSION, type ApprovalAction };
  * approval and spends it in its own transaction, so a captured approval cannot be used twice or for
  * anything else. Staff who hold the permission themselves never need one, offline too.
  *
- * A discount over the store's limit typed into a new order (#281, ADR-067) is approved before the order
+ * A discount over the store's limit typed into a new order (#281, ADR-070) is approved before the order
  * exists: the approval names the order id the app made for it (`new_order_id`), and `createOrder`
  * spends it in the transaction that writes the order, then sets `order_id` to that id.
  */

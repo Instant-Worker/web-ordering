@@ -29,7 +29,7 @@ The first option in the issue: an approval tied to the client-made order id befo
 - `testing.md` T1/T2/T3: refusal, replay, wrong amount, wrong order id, wrong cashier, expiry and offline paths are tested.
 - `code.md` C4/C5: the rules live in `src/server/counter`, and `authorize` is reused with one option.
 - `frontend.md` F1/F3: no new screen. The existing "Butuh izin manajer" sheet opens from the cart.
-- ADR process: ADR-067, and ADR-057's discount-limit line amended.
+- ADR process: ADR-070, and ADR-057's discount-limit line amended.
 
 ## Units
 
@@ -42,7 +42,7 @@ The first option in the issue: an approval tied to the client-made order id befo
    - Test: `tests/counter-new-order-discount.test.ts`.
 3. **Log**: `readApprovals` left-joins orders. `ApprovalLog` shows "Pesanan baru" with no order. Test: `tests/approval-log.test.ts`, "lists a discount approved for a new order that was never sent".
 4. **Counter app**: `PosScreen.placeOrder` opens the PIN sheet on `approval_required` for a discount, then sends the same order (same id and idempotency key) with `approvalId`.
-5. **Docs**: `docs/COUNTER_API.md`, ADR-067.
+5. **Docs**: `docs/COUNTER_API.md`, ADR-070.
 
 ## Definition of Done
 

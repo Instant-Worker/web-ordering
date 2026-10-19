@@ -437,7 +437,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   const discount = discounts.reduce((sum, d) => sum + d.value, 0);
   if (discount > deviceSubtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
   // A discount over the store's PIN limit needs a manager's approval asked for this order's id before
-  // it existed (#281, ADR-067), spent here in the order's own transaction. Offline the holder acts in
+  // it existed (#281, ADR-070), spent here in the order's own transaction. Offline the holder acts in
   // their own name, as with any discount, and an approval sent along is left unused.
   let approval: Authorization = { approvalId: null, approvedBy: null };
   if (discount > 0 && !ctx.offline) {

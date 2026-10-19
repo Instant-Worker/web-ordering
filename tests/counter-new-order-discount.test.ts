@@ -14,7 +14,7 @@ import type { DB } from "@/server/db/types";
 import { setOwnPin } from "@/server/staff/pin";
 
 /*
- * A discount over the store's PIN limit typed into a new order at Counter (#281, ADR-067). The manager
+ * A discount over the store's PIN limit typed into a new order at Counter (#281, ADR-070). The manager
  * types their PIN in the same step: the approval names the order id the app made for the order, before
  * the order exists, and `createOrder` spends it in the transaction that writes the order. It keeps what
  * ADR-057 guarantees: used once, by the same cashier on the same device, for exactly the amount or

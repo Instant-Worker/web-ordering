@@ -1,4 +1,4 @@
--- A discount approval for an order the cashier is still ringing up at Counter (#281, ADR-067).
+-- A discount approval for an order the cashier is still ringing up at Counter (#281, ADR-070).
 -- The approval names the order id the app made for the new order (`new_order_id`) before that order
 -- exists, so `order_id` is empty until `createOrder` spends the approval in the transaction that writes
 -- the order; it then sets `order_id` to the same id. Only a discount can be asked for that way.
