@@ -3,7 +3,7 @@
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
 import { normalizePhone } from "@/lib/contact";
-import { CounterApiError } from "@/lib/counter/api";
+import { CounterApiError, staleCartMessage } from "@/lib/counter/api";
 import { buttonColors } from "@/lib/counter/button-color";
 import {
   addLine,
@@ -188,6 +188,7 @@ export function PosScreen() {
       void syncPrints().catch(() => undefined);
       return answer.order;
     } catch (e) {
+      const stale = staleCartMessage(e);
       if (e instanceof CounterApiError && e.isNetwork) {
         setOnline(false);
         notify("error", "Koneksi terputus. Tekan lagi untuk mengirim pesanan yang sama; tidak akan dobel.");
@@ -210,10 +211,12 @@ export function PosScreen() {
         if (!approvalId) return null;
         c.approvalId = approvalId;
         return placeOrder();
-      } else if (e instanceof CounterApiError && (e.code === "price_changed" || e.code === "unavailable")) {
+      } else if (stale) {
+        // Prices moved (or a dish sold out) since the cart was priced, perhaps after a manager's PIN: reprice
+        // and let the cashier send again, which asks for a new PIN if one is needed (#401).
         checkout.current = null;
         await refresh().catch(() => undefined);
-        notify("error", e.code === "price_changed" ? "Harga berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi." : e.message);
+        notify("error", stale);
       } else {
         checkout.current = null;
         notify("error", e instanceof Error ? e.message : "Pesanan gagal dibuat.");

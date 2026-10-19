@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { crmTabs, currentCrmTab } from "@/lib/studio/crm-tabs";
+
+const BASE = "/admin/m/kedai/crm";
+const tabs = crmTabs(BASE);
+const at = (path: string) => {
+  const hit = currentCrmTab(tabs, `${BASE}${path}`);
+  return hit ? [hit.tab.label, hit.section?.label ?? null] : null;
+};
+
+describe("CRM tabs (#400)", () => {
+  it("has the five tabs of the approved design, in order", () => {
+    expect(tabs.map((t) => t.label)).toEqual(["Ringkasan", "Daftar pelanggan", "Poin & hadiah", "Kirim pesan", "Penilaian tamu"]);
+  });
+
+  it("puts every older page under one tab, and Ringkasan only on itself", () => {
+    expect(at("")).toEqual(["Ringkasan", null]);
+    expect(at("/customers")).toEqual(["Daftar pelanggan", "Pelanggan"]);
+    expect(at("/customers/0f6c5e9e-0000-4000-8000-000000000001")).toEqual(["Daftar pelanggan", "Pelanggan"]);
+    expect(at("/reports")).toEqual(["Daftar pelanggan", "Unduh daftar"]);
+    expect(at("/program")).toEqual(["Poin & hadiah", "Aturan poin"]);
+    expect(at("/vouchers")).toEqual(["Poin & hadiah", "Voucher"]);
+    expect(at("/win-campaigns")).toEqual(["Poin & hadiah", "Kartu gosok & hadiah"]);
+    expect(at("/messages")).toEqual(["Kirim pesan", "Pesan"]);
+    expect(at("/segments")).toEqual(["Kirim pesan", "Kelompok pelanggan"]);
+    expect(at("/feedback")).toEqual(["Penilaian tamu", null]);
+  });
+
+  it("gives the points report to Poin & hadiah although Unduh daftar sits at its parent", () => {
+    expect(at("/reports/points")).toEqual(["Poin & hadiah", "Riwayat poin"]);
+  });
+
+  it("marks nothing outside the CRM pages", () => {
+    expect(currentCrmTab(tabs, "/admin/m/kedai/saran-tambahan")).toBeNull();
+    expect(currentCrmTab(tabs, "/admin/m/lain/crm/customers")).toBeNull();
+    expect(at("/customersx")).toBeNull();
+  });
+});

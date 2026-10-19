@@ -1,5 +1,6 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
+import { FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
 import { moveInOrder } from "./validation";
 
 /** A problem the staff member can fix. Its message is shown on the page as written. */
@@ -606,10 +607,16 @@ export async function updateDish(
   {
     canChangePrice,
     beforeWrite,
+    freeConfirmed,
   }: {
     canChangePrice: boolean;
     /** Runs once the item row is locked, before anything is written: the undo's "nothing newer" check. */
     beforeWrite?: (trx: Transaction<DB>) => Promise<void>;
+    /**
+     * The editor's "Gratis? Ya" tick. Given, an item whose price becomes Rp0 without it is refused, as in
+     * quick add; left out (the undo putting back an earlier save) nothing is asked.
+     */
+    freeConfirmed?: boolean;
   },
 ): Promise<void> {
   try {
@@ -622,10 +629,16 @@ export async function updateDish(
         .where("deleted_at", "is", null)
         .forUpdate()
         .executeTakeFirst();
-      if (!before) throw new MenuError("Dish tidak ditemukan.");
+      if (!before) throw new MenuError("Item menu tidak ditemukan.");
       if (beforeWrite) await beforeWrite(trx);
       if (!canChangePrice && toNumber(before.base_price) !== input.basePrice) {
         throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+      }
+      if (
+        freeConfirmed !== undefined &&
+        needsFreeConfirmation({ price: input.basePrice, canPrice: canChangePrice, confirmed: freeConfirmed, kind: input.kind, previousPrice: toNumber(before.base_price) })
+      ) {
+        throw new MenuError(FREE_CONFIRM_MESSAGE);
       }
       // The categories before the save go in the audit row too, so "Batalkan" can put them back.
       const beforeCategories = await trx
@@ -675,7 +688,7 @@ export async function deleteDish(db: Kysely<DB>, actor: Actor, dishId: string): 
       .where("deleted_at", "is", null)
       .forUpdate()
       .executeTakeFirst();
-    if (!before) throw new MenuError("Dish tidak ditemukan.");
+    if (!before) throw new MenuError("Item menu tidak ditemukan.");
     const parents = await trx
       .selectFrom("customization_options as o")
       .innerJoin("customization_groups as g", "g.id", "o.group_id")
@@ -771,7 +784,7 @@ export async function saveDishCounterSettings(
       .where("deleted_at", "is", null)
       .forUpdate()
       .executeTakeFirst();
-    if (!row) throw new MenuError("Dish tidak ditemukan.");
+    if (!row) throw new MenuError("Item menu tidak ditemukan.");
     const before: DishCounterSettings = { openPrice: openPriceOf(row), counterColor: row.counter_color };
     const priceChanged = JSON.stringify(before.openPrice) !== JSON.stringify(input.openPrice);
     if (priceChanged && !canChangePrice) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
@@ -819,7 +832,7 @@ async function assertDishOwned(trx: Transaction<DB>, merchantId: string, dishId:
     .where("id", "=", dishId)
     .where("deleted_at", "is", null)
     .executeTakeFirst();
-  if (!dish) throw new MenuError("Dish tidak ditemukan.");
+  if (!dish) throw new MenuError("Item menu tidak ditemukan.");
 }
 
 async function assertNotOpenPrice(trx: Transaction<DB>, merchantId: string, dishId: string): Promise<void> {

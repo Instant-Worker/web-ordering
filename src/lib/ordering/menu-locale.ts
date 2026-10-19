@@ -1,5 +1,6 @@
 import type { Locale } from "@/lib/ordering/copy";
-import type { CartLine, MenuItem, MenuSnapshot, PlacedOrderItem } from "@/types/ordering";
+import type { CartLine, MenuItem, MenuSnapshot, ModifierGroup, PlacedOrderItem } from "@/types/ordering";
+import { findSelectedOption } from "./customization";
 
 /*
  * The guest's language is chosen in the browser, so the menu arrives with Indonesian and, where the
@@ -20,12 +21,21 @@ function localizeItem(item: MenuItem): MenuItem {
     description: item.descriptionEn?.trim() ? item.descriptionEn : item.description,
     // A photo without its own alt text is described by the dish name, which follows the language.
     imageAlt: item.imageAlt === item.name ? name : item.imageAlt,
-    modifierGroups: item.modifierGroups.map((group) => ({
-      ...group,
-      name: pickLocalized(group.name, group.nameEn, "en"),
-      modifierOptions: group.modifierOptions.map((option) => ({ ...option, name: pickLocalized(option.name, option.nameEn, "en") })),
-    })),
+    modifierGroups: localizeGroups(item.modifierGroups),
   };
+}
+
+/** Groups at every level, the options' own groups included (#364). */
+function localizeGroups(groups: ModifierGroup[]): ModifierGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    name: pickLocalized(group.name, group.nameEn, "en"),
+    modifierOptions: group.modifierOptions.map((option) => ({
+      ...option,
+      name: pickLocalized(option.name, option.nameEn, "en"),
+      ...(option.modifierGroups ? { modifierGroups: localizeGroups(option.modifierGroups) } : {}),
+    })),
+  }));
 }
 
 export function localizeMenu(menu: MenuSnapshot, locale: Locale): MenuSnapshot {
@@ -54,9 +64,8 @@ export function localizeCartLines(lines: CartLine[], menu: MenuSnapshot): CartLi
       ...line,
       menuItemName: item.name,
       selectedModifierOptions: line.selectedModifierOptions.map((selected) => {
-        const group = item.modifierGroups.find((g) => g.id === selected.modifierGroupId);
-        const option = group?.modifierOptions.find((o) => o.id === selected.modifierOptionId);
-        return group && option ? { ...selected, modifierGroupName: group.name, modifierOptionName: option.name } : selected;
+        const found = findSelectedOption(item.modifierGroups, selected);
+        return found ? { ...selected, modifierGroupName: found.group.name, modifierOptionName: found.option.name } : selected;
       }),
     };
   });

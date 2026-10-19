@@ -33,10 +33,10 @@ interface Props {
  */
 export function MethodOrderEditor({ action, storeId, storeName, channels, disabled }: Props) {
   const [active, setActive] = useState(channels[0]?.channel);
-  if (!channels.length) return <p className="admin-muted">Belum ada channel aktif di toko ini.</p>;
+  if (!channels.length) return <p className="admin-muted">Belum ada cara pesan aktif di toko ini.</p>;
   return (
     <div className="studio-method-order">
-      <div className="studio-segments" role="radiogroup" aria-label={`Channel urutan metode di ${storeName}`}>
+      <div className="studio-segments" role="radiogroup" aria-label={`Cara pesan untuk urutan metode di ${storeName}`}>
         {channels.map((c) => (
           <label key={c.channel}>
             <input type="radio" name={`order-channel-${storeId}`} checked={active === c.channel} onChange={() => setActive(c.channel)} />
@@ -167,10 +167,10 @@ function ChannelOrder({ action, storeId, storeName, channel, disabled }: { actio
       <input type="hidden" name="channel" value={channel.channel} />
       <input type="hidden" name="order" value={JSON.stringify(rows.map((r) => r.code))} />
       <p className="admin-muted">
-        {channel.custom ? "Urutan khusus untuk channel ini." : "Belum diatur. Checkout memakai urutan bawaan, seperti di bawah."}
+        {channel.custom ? "Urutan khusus untuk cara pesan ini." : "Belum diatur. Checkout memakai urutan bawaan, seperti di bawah."}
       </p>
       {rows.length === 0 ? (
-        <p className="admin-muted">Belum ada metode online yang tampil di checkout untuk channel ini.</p>
+        <p className="admin-muted">Belum ada metode online yang tampil di checkout untuk cara pesan ini.</p>
       ) : (
         <ol className="studio-method-order-list" ref={listRef}>
           {rows.map((row, index) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CounterApiError, CounterClient, newUuid } from "@/lib/counter/api";
+import { CounterApiError, CounterClient, newUuid, staleCartMessage } from "@/lib/counter/api";
 import { brandPalette } from "@/lib/brand/palette";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { addLine, discountValue, indexMenu, orderItems, pickLabels, setQty, unitPrice, type CartLine } from "@/lib/counter/cart";
@@ -267,5 +267,24 @@ describe("Counter method range", () => {
     expect(methodRangeProblem(qris, 120_000, 150_000)).toBeNull();
     expect(methodRangeProblem({ minAmount: null, maxAmount: null }, 5_000, 150_000)).toBeNull();
     expect(methodRangeProblem(undefined, 5_000, 150_000)).toBeNull();
+  });
+});
+
+// #401: a refusal that means the till's prices are stale reprices the cart instead of asking again.
+describe("staleCartMessage", () => {
+  it("names a price change, a sold-out dish and a basket that changed after the manager's PIN", () => {
+    expect(staleCartMessage(new CounterApiError("price_changed", "Harga atau biaya berubah.", 409, {}))).toBe(
+      "Harga berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi.",
+    );
+    expect(staleCartMessage(new CounterApiError("unavailable", "Croissant sedang habis.", 409, {}))).toBe("Croissant sedang habis.");
+    expect(staleCartMessage(new CounterApiError("forbidden", "Isi pesanan berubah. Minta PIN lagi.", 403, { reason: "approval_basket_changed" }))).toBe(
+      "Harga atau isi pesanan berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi.",
+    );
+  });
+
+  it("leaves every other refusal to its own handling", () => {
+    expect(staleCartMessage(new CounterApiError("forbidden", "Izin manajer untuk perubahan lain.", 403, { reason: "approval_mismatch" }))).toBeNull();
+    expect(staleCartMessage(new CounterApiError("network", "Koneksi terputus.", 0, undefined))).toBeNull();
+    expect(staleCartMessage(new Error("boom"))).toBeNull();
   });
 });

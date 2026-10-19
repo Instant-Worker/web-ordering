@@ -45,7 +45,7 @@ export const ORDER_STATUS: Record<string, { label: string; tone: "ok" | "warn" |
   cancelled: { label: "Batal", tone: "bad" },
   expired: { label: "Kedaluwarsa", tone: "bad" },
   refunded: { label: "Dikembalikan", tone: "bad" },
-  pos_failed: { label: "Gagal ke POS", tone: "bad" },
+  pos_failed: { label: "Belum masuk POS · perlu dicek", tone: "bad" },
 };
 
 export const PAYMENT_STATUS: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "" }> = {

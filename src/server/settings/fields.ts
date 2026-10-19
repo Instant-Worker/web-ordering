@@ -29,6 +29,11 @@ export interface SettingField {
    * cannot change it, on the form or past it (`lockedSettingKeys`, checked again when saving).
    */
   permission?: string;
+  /**
+   * No code reads it yet, so Studio does not show it until it works (#368). Its stored value is kept:
+   * the forms neither show nor read it, and no migration rewrites it (DEFAULTS RULE).
+   */
+  hidden?: true;
 }
 
 export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "counter" | "printing";
@@ -115,10 +120,10 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     },
   },
   { key: "allow_item_notes", label: "Tamu boleh menulis catatan untuk dapur", group: "menu", kind: yes },
-  { key: "max_qty_per_item", label: "Jumlah maksimal per dish", group: "menu", kind: { type: "int", min: 1, max: GUEST_MAX_QTY } },
+  { key: "max_qty_per_item", label: "Jumlah maksimal per item", group: "menu", kind: { type: "int", min: 1, max: GUEST_MAX_QTY } },
   {
     key: "max_modifier_depth",
-    label: "Kedalaman kustomisasi maksimal",
+    label: "Tingkat pilihan maksimal",
     help: "Berapa tingkat pilihan di dalam pilihan. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.",
     group: "menu",
     kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
@@ -160,6 +165,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
         { value: "manual", label: "Kasir menerima dulu" },
       ],
     },
+    hidden: true,
   },
   {
     key: "accept_timeout_min",
@@ -167,8 +173,9 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     help: "Hanya untuk mode kasir menerima dulu.",
     group: "acceptance",
     kind: { type: "int", min: 1, max: 60, unit: "menit" },
+    hidden: true,
   },
-  { key: "customer_can_cancel", label: "Tamu boleh membatalkan sebelum pesanan diterima", group: "acceptance", kind: yes },
+  { key: "customer_can_cancel", label: "Tamu boleh membatalkan sebelum pesanan diterima", group: "acceptance", kind: yes, hidden: true },
   { key: "default_prep_min", label: "Perkiraan waktu siap", group: "schedule", kind: { type: "int", min: 1, max: 240, unit: "menit" } },
   { key: "slot_min", label: "Panjang slot waktu pesanan", group: "schedule", kind: { type: "int", min: 5, max: 120, unit: "menit" } },
   {
@@ -235,6 +242,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
         { value: "none", label: "Tidak dikirim" },
       ],
     },
+    hidden: true,
   },
   { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
   { key: "notify_sound", label: "Bunyi saat pesanan masuk", group: "receipt", kind: yes },
@@ -301,6 +309,37 @@ export const SETTING_FIELDS: readonly SettingField[] = [
 
 export const FIELD_BY_KEY = new Map(SETTING_FIELDS.map((field) => [field.key, field]));
 export const STORE_FIELDS = SETTING_FIELDS.filter((field) => !field.merchantOnly);
+/** What Studio's settings forms show and read back: every setting but the hidden ones. */
+export const SHOWN_FIELDS = SETTING_FIELDS.filter((field) => !field.hidden);
+export const SHOWN_STORE_FIELDS = STORE_FIELDS.filter((field) => !field.hidden);
+
+/**
+ * Reads what a settings form sends. A store form sends `mode:<key>` = inherit|own; "inherit" clears the
+ * override. The merchant form sends every value it shows. Only shown settings are read: an unticked
+ * checkbox sends nothing, so reading a hidden one would save it as false (#368).
+ */
+export function readSettingsForm(
+  formData: FormData,
+  perStore: boolean,
+): { ok: true; changes: Partial<Record<SettingKey, SettingValue>> } | { ok: false; error: string } {
+  const changes: Partial<Record<SettingKey, SettingValue>> = {};
+  for (const fieldDef of perStore ? SHOWN_STORE_FIELDS : SHOWN_FIELDS) {
+    const key = fieldDef.key;
+    if (perStore && formData.get(`mode:${key}`) !== "own") {
+      if (formData.has(`mode:${key}`)) changes[key] = null;
+      continue;
+    }
+    if (!formData.has(key) && fieldDef.kind.type !== "bool") continue;
+    // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
+    const values = formData.getAll(key).map(String);
+    const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
+    const saved = formData.get(`saved:${key}`);
+    const parsed = parseSetting(fieldDef, raw, typeof saved === "string" ? saved : undefined);
+    if (!parsed.ok) return parsed;
+    changes[key] = parsed.value;
+  }
+  return { ok: true, changes };
+}
 
 /** The settings this viewer may see but not change, by the extra permission each needs. */
 export function lockedSettingKeys(can: (permission: string) => boolean): SettingKey[] {
@@ -313,7 +352,7 @@ export const lockedSettingMessage = (field: SettingField) => `${field.label}: ha
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
 
 /**
- * A saved number above what the field now allows, e.g. a "Jumlah maksimal per dish" of 100 kept from
+ * A saved number above what the field now allows, e.g. a "Jumlah maksimal per item" of 100 kept from
  * before its maximum became 50 (#216). The form shows it next to the field, and the save says the same,
  * so a save of another setting on the page is not refused without a reason.
  */
@@ -387,11 +426,15 @@ export function crossCheck(values: SettingValues): string | null {
   if (!values.allow_guest && !values.require_phone && !values.require_email) {
     return "Tanpa pesan sebagai tamu, tamu perlu nomor HP atau email untuk masuk. Wajibkan salah satunya.";
   }
-  if (values.receipt_channel === "whatsapp" && !values.require_phone) {
-    return "Struk lewat WhatsApp butuh nomor HP tamu. Wajibkan nomor HP atau pilih pengiriman lain.";
-  }
-  if (values.receipt_channel === "email" && !values.require_email) {
-    return "Struk lewat email butuh email tamu. Wajibkan email atau pilih pengiriman lain.";
+  // "Kirim struk digital lewat" is hidden while nothing sends a digital receipt (#368): a stored value
+  // the owner cannot see must not refuse a save. Bring these back with the setting.
+  if (!FIELD_BY_KEY.get("receipt_channel")?.hidden) {
+    if (values.receipt_channel === "whatsapp" && !values.require_phone) {
+      return "Struk lewat WhatsApp butuh nomor HP tamu. Wajibkan nomor HP atau pilih pengiriman lain.";
+    }
+    if (values.receipt_channel === "email" && !values.require_email) {
+      return "Struk lewat email butuh email tamu. Wajibkan email atau pilih pengiriman lain.";
+    }
   }
   return null;
 }

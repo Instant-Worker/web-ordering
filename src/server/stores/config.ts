@@ -578,7 +578,7 @@ export function checkPreorder(channel: OwnChannel, preorder: PreorderSettings | 
 
 /** Checks a channel's settings; throws StoreConfigError with the first problem. */
 export function checkChannel(config: ChannelConfig): void {
-  if (!OWN_CHANNELS.includes(config.channel)) throw new StoreConfigError("Channel tidak dikenal.");
+  if (!OWN_CHANNELS.includes(config.channel)) throw new StoreConfigError("Cara pesan tidak dikenal.");
   // The pay-mode and dine-in-mode rules are shared with the Studio store preview.
   const combo = channelComboProblem(config);
   if (combo) throw new StoreConfigError(combo);

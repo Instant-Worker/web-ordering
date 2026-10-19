@@ -5,8 +5,9 @@ import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 import {
   overMaxHint,
-  SETTING_FIELDS,
   SETTING_GROUPS,
+  SHOWN_FIELDS,
+  SHOWN_STORE_FIELDS,
   type SettingField,
   type SettingKey,
   type SettingValue,
@@ -177,7 +178,9 @@ function countChanges(before: Map<string, string>, after: Map<string, string>): 
  */
 export function SettingsForm({ action, merchant, overrides, storeId, version, disabled, locked = [] }: SettingsFormProps) {
   const perStore = overrides !== undefined;
-  const fields = perStore ? SETTING_FIELDS.filter((field) => !field.merchantOnly) : SETTING_FIELDS;
+  // Settings no code reads yet are not shown (#368); the save reads the same list, so their values stay.
+  const fields = perStore ? SHOWN_STORE_FIELDS : SHOWN_FIELDS;
+  const groups = SETTING_GROUPS.filter((group) => fields.some((field) => field.group === group.id));
   const [own, setOwn] = useState<Set<SettingKey>>(() => new Set(Object.keys(overrides ?? {}) as SettingKey[]));
   const [changes, setChanges] = useState(0);
   const anchor = useRef<HTMLDivElement>(null);
@@ -211,15 +214,14 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
         {storeId && <input type="hidden" name="storeId" value={storeId} />}
         {version !== undefined && <input type="hidden" name="version" value={version} />}
         <ul className="studio-anchor-nav" aria-label="Kelompok pengaturan">
-          {SETTING_GROUPS.map((group) => (
+          {groups.map((group) => (
             <li key={group.id}>
               <a href={`#grup-${group.id}`}>{group.title}</a>
             </li>
           ))}
         </ul>
-        {SETTING_GROUPS.map((group) => {
+        {groups.map((group) => {
           const inGroup = fields.filter((field) => field.group === group.id);
-          if (inGroup.length === 0) return null;
           return (
             <section key={group.id} id={`grup-${group.id}`} className="studio-section studio-settings-group" aria-labelledby={`judul-${group.id}`}>
               <header>

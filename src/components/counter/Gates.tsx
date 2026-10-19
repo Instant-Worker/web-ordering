@@ -89,7 +89,7 @@ export function PairScreen() {
  * password knows to wait instead of trying again (#381).
  */
 export function signInError(error: unknown): string {
-  if (error instanceof CounterApiError && error.code === "unauthorized" && error.details?.reason !== "locked") return "Email atau kata sandi salah.";
+  if (error instanceof CounterApiError && error.code === "unauthorized" && error.details?.reason === "invalid") return "Email atau kata sandi salah.";
   return messageOf(error);
 }
 

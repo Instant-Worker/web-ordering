@@ -4,6 +4,7 @@ import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 import { track } from "@/lib/telemetry/browser";
 import { brandVars, readBrand } from "@/lib/counter/brand";
+import { ClosedTodayBanner } from "./ClosedTodayBanner";
 import { CounterProvider, useCounter } from "./CounterProvider";
 import { OpenShiftScreen, PairScreen, SignInScreen } from "./Gates";
 import { OrdersScreen } from "./OrdersScreen";
@@ -143,6 +144,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             </span>
           </div>
         </header>
+        <ClosedTodayBanner closedToday={snapshot.closedToday} />
         {liveLost && socketDown ? (
           <div className="c-conn-banner" role="status">
             <span className="c-live-dot" aria-hidden="true" />

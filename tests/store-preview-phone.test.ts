@@ -140,7 +140,7 @@ describe("previewNotes", () => {
   it("explains a link that falls back to the store link", () => {
     const draft = kemang();
     draft.channels.dine_in.isEnabled = false;
-    expect(previewNotes(guestPreview(draft, atTable))[0]).toBe("QR meja tidak bisa dipakai karena channel-nya mati. Tamu dibawa ke link toko.");
+    expect(previewNotes(guestPreview(draft, atTable))[0]).toBe("QR meja tidak bisa dipakai karena cara pesannya mati. Tamu dibawa ke link toko.");
   });
 
   it("explains why a counter-mode store has no table QR", () => {
@@ -164,6 +164,17 @@ describe("previewNotes", () => {
     expect(html).toContain("Pilih cara bayar");
     expect(html).toContain("Pesanan online sedang dijeda");
     expect(html).toContain('data-disabled="true"');
+  });
+
+  it("offers the gateway only when it would open the link, as the banner does (review 5567253271)", () => {
+    const perOrder = previewNotes(guestPreview(kemang(), { ...atTable, gatewayOn: false, tillOn: false }));
+    expect(perOrder).toContain("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.");
+    const draft = kemang();
+    draft.channels.dine_in.paymentTiming = "pay_at_counter";
+    draft.channels.takeaway.paymentTiming = "pay_at_counter";
+    const atTill = previewNotes(guestPreview(draft, { ...atTable, gatewayOn: true, tillOn: false }));
+    expect(atTill).toContain("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai atau EDC di Pembayaran.");
+    expect(atTill.join(" ")).not.toContain("payment gateway");
   });
 
   it("says nothing extra for an ordinary table QR", () => {
