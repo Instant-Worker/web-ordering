@@ -30,6 +30,7 @@ export function NewBranchFields({ sources, creationKey, scope }: { sources: Bran
   const source = sources.find((s) => s.id === sourceId) ?? null;
   const [dineIn, setDineIn] = useState(source ? source.dineIn : true);
   const [takeaway, setTakeaway] = useState(source ? source.takeaway : true);
+  const [noTakeaway, setNoTakeaway] = useState(false);
   const zone = timezoneFromAddress(address, source?.timezone ?? "Asia/Jakarta");
   const count = /^\d{1,3}$/.test(tables.trim()) ? Number(tables.trim()) : 0;
   const error = (name: string) => (state.error && state.field === name ? state.error : null);
@@ -40,6 +41,7 @@ export function NewBranchFields({ sources, creationKey, scope }: { sources: Bran
     if (next) {
       setDineIn(next.dineIn);
       setTakeaway(next.takeaway);
+      if (next.takeaway) setNoTakeaway(false);
     }
   };
 
@@ -111,9 +113,31 @@ export function NewBranchFields({ sources, creationKey, scope }: { sources: Bran
           Scan QR di meja
         </label>
         <label className="studio-switch studio-switch-row">
-          <input type="checkbox" name="takeaway" checked={takeaway} onChange={(e) => setTakeaway(e.target.checked)} />
+          <input
+            type="checkbox"
+            name="takeaway"
+            checked={takeaway}
+            onChange={(e) => {
+              setTakeaway(e.target.checked);
+              if (e.target.checked) setNoTakeaway(false);
+            }}
+          />
           <span className="studio-switch-track" aria-hidden="true" />
           Bawa pulang
+        </label>
+        {/* The two ways set what guests order; the cashier keeps both unless the store does no takeaway (#355). */}
+        <small className="admin-muted">Yang tidak dipilih hanya disembunyikan dari tamu. Kasir tetap bisa mencatatnya.</small>
+        <label className="studio-choice">
+          <input
+            type="checkbox"
+            name="noTakeaway"
+            checked={noTakeaway}
+            onChange={(e) => {
+              setNoTakeaway(e.target.checked);
+              if (e.target.checked) setTakeaway(false);
+            }}
+          />
+          <span>Toko ini tidak melayani bawa pulang sama sekali</span>
         </label>
       </fieldset>
 
