@@ -92,7 +92,8 @@ export async function getStoreConfig(ctx: Pick<CounterContext, "db" | "device">)
     isPaused: isPausedNow(Boolean(settings.is_paused), own?.paused_until ? new Date(own.paused_until) : null),
     pausedUntil: own?.paused_until ?? null,
     receiptFooter: own?.receipt_footer ?? merchant.receipt_footer,
-    allowItemNotes: merchant.allow_item_notes,
+    // The store's own setting over the merchant's, as createOrder reads it (#397).
+    allowItemNotes: settings.allow_item_notes ?? merchant.allow_item_notes,
     // "Jumlah maksimal per item": the store's own, else the merchant's, as createOrder enforces it (#272).
     maxQtyPerItem: settings.max_qty_per_item ?? merchant.max_qty_per_item,
     maxModifierDepth: settings.max_modifier_depth,

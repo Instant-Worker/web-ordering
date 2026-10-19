@@ -2,7 +2,7 @@
 
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
-import type { OrderItemView, OrderView } from "@/lib/counter/types";
+import type { OrderItemView, OrderView, RefundEntry } from "@/lib/counter/types";
 import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
@@ -11,7 +11,8 @@ import { TablesScreen } from "./TablesScreen";
 import { OrderBoard } from "./OrderBoard";
 import { DiscountSheet } from "./PosScreen";
 import { useApproval, type ApprovalAsk } from "./ApprovalSheet";
-import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, moneyBack, refundNotice } from "./VoidSheet";
+import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, cancelRefundNotice, keptByMethod, moneyBack } from "./VoidSheet";
+import { DiscountRows } from "./DiscountRows";
 import { GuestAnswers } from "./GuestAnswers";
 import { PinFreeLabel } from "./PinFreeLabel";
 import { Sheet } from "./Sheet";
@@ -19,6 +20,7 @@ import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, lineAmount, optionLines, pickupOf, rupiah, timeOf } from "./format";
+import { formatPercent } from "@/lib/counter/percent";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
 
@@ -273,7 +275,7 @@ export function OrderSheet({
           const value = discount.kind === "amount" ? { amount: Number(discount.value) } : { percent: discount.value };
           void changeWithApproval(
             "Diskon dipakai.",
-            { action: "discount", orderId: order.id, reason: discount.reason, summary: `Diskon ${discount.kind === "amount" ? rupiah(Number(discount.value)) : `${discount.value}%`} · ${order.orderNo}`, ...value },
+            { action: "discount", orderId: order.id, reason: discount.reason, summary: `Diskon ${discount.kind === "amount" ? rupiah(Number(discount.value)) : `${formatPercent(discount.value)}%`} · ${order.orderNo}`, ...value },
             (approvalId) => client.send("POST", `orders/${order.id}/discounts`, { id: discountId, ...value, reason: discount.reason, ...(approvalId ? { approvalId } : {}) }),
           ).then((ok) => ok && setMode("view"));
         }}
@@ -350,11 +352,11 @@ export function OrderSheet({
                 className="c-btn c-btn-danger c-btn-xl"
                 disabled={busy || !reason || !allAnswered}
                 onClick={() =>
-                  void changeWithApproval<OrderView>(
-                    (result) => `Pesanan dibatalkan.${refundNotice(result.refunds ?? [])}`,
+                  void changeWithApproval<OrderView & { refundsGiven?: RefundEntry[] }>(
+                    (result) => `Pesanan dibatalkan.${cancelRefundNotice(result)}`,
                     { action: "cancel", orderId: order.id, reason, summary: `Batalkan pesanan ${order.orderNo} · ${orderWhere(order)}${cancelRefunds ? ` · kembalikan ${rupiah(cancelBack)}` : ""}` },
                     (approvalId) =>
-                      client.send<OrderView>("POST", `orders/${order.id}/cancel`, {
+                      client.send<OrderView & { refundsGiven?: RefundEntry[] }>("POST", `orders/${order.id}/cancel`, {
                         reason,
                         ...(sentLines.length ? { lines: sentLines.map((i) => ({ itemId: i.id, wasted: made[i.id] })) } : {}),
                         ...(approvalId ? { approvalId } : {}),
@@ -461,6 +463,9 @@ export function OrderSheet({
                   {item.note ? <span>“{item.note}”</span> : null}
                   {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
                   {item.voided ? <span>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</span> : null}
+                  {/* No `key` here: the label keeps counting across answers. Its interval stops for good at 0:00,
+                      which is safe: by then the server sends `pinFree: null` and the label unmounts, and any new
+                      answer brings a new `receivedAt`, which restarts the interval (Hermes on #427). */}
                   {!item.voided && changeable ? (
                     <PinFreeLabel pinFree={item.pinFree} serverNow={order.serverNow} receivedAt={receivedAt} scope={wholeOrderPinFree ? "order" : "item"} />
                   ) : null}
@@ -485,15 +490,12 @@ export function OrderSheet({
               <dt>Subtotal</dt>
               <dd>{rupiah(order.subtotal)}</dd>
             </div>
-            {order.discounts.map((d) => (
-              <div key={d.id}>
-                <dt>
-                  {d.name}
-                  {d.reason ? ` · ${d.reason}` : ""}
-                </dt>
-                <dd>−{rupiah(d.amount)}</dd>
-              </div>
-            ))}
+            <DiscountRows
+              discounts={order.discounts}
+              removable={changeable && !paid}
+              busy={busy}
+              onRemove={(d) => void run("Diskon dihapus.", () => client.send("DELETE", `orders/${order.id}/discounts/${d.id}`))}
+            />
             {order.charges.map((c, i) => (
               <div key={`${c.type}-${i}`}>
                 <dt>

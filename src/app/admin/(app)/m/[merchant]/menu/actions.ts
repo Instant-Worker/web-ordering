@@ -38,7 +38,7 @@ import {
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
 import { readStorePriceForm } from "@/lib/menu/store-price-form";
-import { FREE_CONFIRM_FIELD, FREE_CONFIRM_MESSAGE, needsFreeConfirmation, storeFreeConfirmField } from "@/lib/menu/free-price";
+import { FREE_CONFIRM_FIELD, FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
 import {
   DESCRIPTION_MAX_LENGTH,
   isUuid,
@@ -515,8 +515,8 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
       price: priceText.trim() === "" ? null : take(parseRupiah(priceText)),
       isAvailable,
     }));
-    const freeConfirmedStores = [...new Set(rows.map((row) => row.storeId))].filter((storeId) => formData.get(storeFreeConfirmField(storeId)) === "on");
-    await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability, freeConfirmedStores });
+    const freeConfirmed = read.filter((row) => row.freeConfirmed).map((row) => `${row.storeId}:${row.channel}`);
+    await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability, freeConfirmed });
   });
 }
 

@@ -37,10 +37,16 @@ export function PairScreen() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!code.trim()) return setError("Isi kode pasang dari Servana Studio.");
+    if (!code.trim()) {
+      setError("Isi kode pasang dari Servana Studio.");
+      // Back to the field that needs filling, not left on the button (#456).
+      input.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -53,11 +59,12 @@ export function PairScreen() {
   }
 
   return (
-    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pasang dari Servana Studio › Toko › Perangkat & printer. Kode hanya berlaku sekali.">
+    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pasang dari Servana Studio › Cabang › (nama cabang) › Perangkat & printer. Kode hanya berlaku sekali.">
       <form className="c-gate-form" onSubmit={submit} noValidate>
         <label className="c-field">
           <span>Kode pasang</span>
           <input
+            ref={input}
             className="c-input c-input-big"
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}

@@ -237,6 +237,16 @@ export function isSoldOut(dish: CatalogDish): boolean {
   return dish.trackStock && dish.autoSoldOut && (dish.qtyOnHand ?? 0) <= 0;
 }
 
+/**
+ * "Habis" on Counter (#397): out of stock, or switched off on every channel the till sells, which is
+ * what Studio's Stok › "Tandai habis" does. Off on only some channels is "not sold on this channel"
+ * there, and the till says "Tidak dijual" instead.
+ */
+export function markedSoldOut(dish: CatalogDish, channels: readonly string[]): boolean {
+  if (isSoldOut(dish)) return true;
+  return channels.length > 0 && channels.every((channel) => dish.channelPrices.get(channel)?.isAvailable === false);
+}
+
 /** Whether the dish can be sold on the channel now: active, switched on for the store, not out of stock. */
 export function isDishAvailable(dish: CatalogDish, channel: string): boolean {
   return dish.isActive && dish.channelPrices.get(channel)?.isAvailable !== false && !isSoldOut(dish);

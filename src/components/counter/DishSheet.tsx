@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { defaultPicks, openPriceProblem, pickProblems, qtyLimitMessage, unitPrice, type MenuIndex, type OptionPick } from "@/lib/counter/cart";
+import { defaultPicks, optionSoldOut, openPriceProblem, pickProblems, qtyLimitMessage, unitPrice, type MenuIndex, type OptionPick } from "@/lib/counter/cart";
 import type { Channel, SnapshotGroup } from "@/lib/counter/types";
 import { formatRupiah } from "@/lib/printing/layout";
 import { Sheet } from "./Sheet";
@@ -33,6 +33,7 @@ export function DishSheet({
   initial,
   editing,
   maxQty = Number.POSITIVE_INFINITY,
+  allowNotes = true,
   onClose,
   onSave,
 }: {
@@ -42,6 +43,8 @@ export function DishSheet({
   editing: boolean;
   /** How many of this dish the order can still take, this line included (the store's maximum per dish). */
   maxQty?: number;
+  /** The store takes item notes ("catatan per item", the store's own setting over the merchant's); the server refuses one otherwise (#397). */
+  allowNotes?: boolean;
   onClose: () => void;
   onSave: (draft: DishDraft) => void;
 }) {
@@ -109,10 +112,12 @@ export function DishSheet({
         <p className="c-muted">Tidak ada pilihan untuk menu ini.</p>
       ) : null}
       <Groups index={index} channel={channel} groups={dish.groups} picks={draft.picks} showNeeds={tried} onChange={(picks) => setDraft({ ...draft, picks })} />
-      <label className="c-field">
-        <span>Catatan untuk dapur</span>
-        <textarea className="c-input" rows={2} maxLength={200} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Contoh: tanpa es" />
-      </label>
+      {allowNotes ? (
+        <label className="c-field">
+          <span>Catatan untuk dapur</span>
+          <textarea className="c-input" rows={2} maxLength={200} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Contoh: tanpa es" />
+        </label>
+      ) : null}
       {atLimit && index.maxQtyPerItem !== null ? (
         <p id="dish-qty-limit" className="c-muted" role={overLimit ? "alert" : undefined}>
           {qtyLimitMessage(index.maxQtyPerItem, dish.name)}
@@ -203,7 +208,7 @@ function Group({
           const pick = picks.find((p) => p.optionId === option.id);
           const delta = option.priceDelta[channel] ?? 0;
           const full = !pick && !single && count >= max;
-          const soldOut = index.dishes.get(option.dishId)?.soldOut ?? false;
+          const soldOut = optionSoldOut(index, option.dishId, channel);
           return (
             <div key={option.id} className="c-option-wrap">
               <button

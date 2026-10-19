@@ -151,6 +151,15 @@ export function refundNotice(refunds: readonly { amount: number; status: string 
   return [cash ? ` Kembalikan ${rupiah(cash)} tunai ke tamu.` : "", pending ? ` ${rupiah(pending)} menunggu di Refund menunggu Studio.` : ""].join("");
 }
 
+/**
+ * The notice after "Batalkan dan kembalikan uang": only what this cancel gave back (`refundsGiven`),
+ * never the order's earlier refunds, which `refunds` also lists (#426). A server from before the field
+ * names no amount rather than a wrong one.
+ */
+export function cancelRefundNotice(result: { refundsGiven?: readonly { amount: number; status: string }[] }): string {
+  return refundNotice(result.refundsGiven ?? []);
+}
+
 export function VoidSheet({
   order,
   where,

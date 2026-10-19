@@ -248,7 +248,7 @@ export async function balance(ctx: CounterContext, target: { kind: "order" | "se
   return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
 }
 
-async function paidAmount(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
+export async function paidAmount(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
   // Net of refunds: a gateway payment flagged for a refund pays only what it keeps.
   const rows = await ctx.db.selectFrom("payments").select(keptAmount("payments").as("kept")).where(column, "=", id).where("status", "=", "paid").execute();
   return rows.reduce((sum, row) => sum + Number(row.kept), 0);
@@ -290,31 +290,6 @@ export async function settle(ctx: CounterContext, target: { kind: "order" | "ses
 }
 
 /**
- * A guest order waiting for its payment at the counter that a change left with nothing to pay (#442,
- * review of #454): a comp of the whole order, or a void of what the part payments did not cover. No
- * payment can settle it any more (`Tagihan ini sudah lunas`), so the change releases it: when payments
- * cover the new total it is settled as the last payment would have settled it; at Rp0 with nothing
- * paid it goes to the kitchen as an Rp0 order does when placed. Runs in the change's transaction,
- * after the reprice; does nothing for any other order.
- */
-export async function releaseIfNothingDue(ctx: CounterContext, orderId: string): Promise<void> {
-  const order = await ctx.db
-    .selectFrom("orders")
-    .select(["id", "status", "grand_total", "kitchen_awaits_payment"])
-    .where("id", "=", orderId)
-    .where("store_id", "=", ctx.device.storeId)
-    .executeTakeFirst();
-  if (!order?.kitchen_awaits_payment || order.status === "cancelled" || order.status === "expired") return;
-  const paid = await paidAmount(ctx, "order_id", order.id);
-  if (Number(order.grand_total) - paid > 0) return;
-  if (paid > 0) return settle(ctx, { kind: "order", id: order.id });
-  if (!(await releaseAwaitingKitchen(ctx, order.id))) return;
-  await takeOrderIngredients(ctx.db, ctx.device.merchantId, order.id);
-  await printKitchenTickets(ctx, { orderId: order.id });
-  await enqueueOrderPush(ctx.db, order.id);
-}
-
-/**
  * A guest order paid per order at the counter reaches the kitchen once it is paid in full (R-ORD-5-04,
  * #442, amending ADR-028): placement saved it with `kitchen_awaits_payment` and no tickets, stock,
  * ingredients or POS job. The payment that settles it releases it here, once: clearing the flag is the
@@ -326,7 +301,7 @@ export async function releaseIfNothingDue(ctx: CounterContext, orderId: string):
  * correction window runs from it (#301, voids.ts). A scheduled order whose release time is still ahead
  * keeps waiting for the tick (ADR-043), which stamps it then.
  */
-async function releaseAwaitingKitchen(ctx: CounterContext, orderId: string): Promise<boolean> {
+export async function releaseAwaitingKitchen(ctx: CounterContext, orderId: string): Promise<boolean> {
   const claimed = await ctx.db
     .updateTable("orders")
     .set({

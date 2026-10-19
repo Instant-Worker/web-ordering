@@ -61,6 +61,15 @@ export function dishPriceFor(dish: SnapshotDish, channel: Channel): number | nul
   return dish.price[channel] ?? null;
 }
 
+/**
+ * A choice whose item is sold out, or not sold on this channel at the store (Studio's price per store),
+ * reads "Habis" and cannot be picked: the server refuses it anyway ("… sedang tidak tersedia", #397).
+ */
+export function optionSoldOut(index: MenuIndex, childDishId: string, channel: Channel): boolean {
+  const child = index.dishes.get(childDishId);
+  return Boolean(child && (child.soldOut || child.available[channel] === false));
+}
+
 export function canSell(dish: SnapshotDish, channel: Channel): boolean {
   return !dish.soldOut && Boolean(dish.available[channel]) && dishPriceFor(dish, channel) !== null;
 }

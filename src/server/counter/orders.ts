@@ -27,8 +27,9 @@ import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
-import { releaseIfNothingDue } from "./payments";
+import { releaseIfNothingDue } from "./nothing-due";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
+import { formatPercent } from "@/lib/counter/percent";
 
 /*
  * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
@@ -572,7 +573,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
         discounts.map((d) => ({
           id: d.id,
           order_id: input.id,
-          name: d.name ?? (d.percent ? `Diskon ${d.percent}%` : "Diskon manual"),
+          name: d.name ?? (d.percent ? `Diskon ${formatPercent(d.percent)}%` : "Diskon manual"),
           amount: d.value,
           applied_by: ctx.actor.membershipId,
           reason: d.reason,
@@ -937,7 +938,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
     .values({
       id: input.id,
       order_id: order.id,
-      name: input.name ?? (input.percent ? `Diskon ${input.percent}%` : "Diskon manual"),
+      name: input.name ?? (input.percent ? `Diskon ${formatPercent(input.percent)}%` : "Diskon manual"),
       amount,
       applied_by: ctx.actor.membershipId,
       reason: input.reason,
@@ -1001,7 +1002,7 @@ export interface CancelInput {
 export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   if (!ctx.actor.permissions.has("order.cancel")) requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
-  if (order.status === "cancelled") return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
+  if (order.status === "cancelled") return { ...(await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now)), refundsGiven: [] as RefundView[] };
   const paid = await assertChangeable(ctx, order, "void");
   const items = await ctx.db
     .selectFrom("order_items")
@@ -1036,13 +1037,16 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const approval =
     sent || refundDue ? await authorize(ctx, order.id, { action: "cancel" }, input.approvalId, refundDue ? refundPinRule(ctx) : undefined) : { approvalId: null };
   if (approval.approvalId) await setVoidApproval(ctx, eventIds, approval.approvalId);
+  // What this cancel gives back, apart from refunds an earlier void already made (#426): the order's
+  // `refunds` lists them all, and the notice must say only what leaves the drawer now.
+  let refundsGiven: RefundView[] = [];
   if (refundDue) {
-    await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds });
+    refundsGiven = await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds });
     // The cancelled order keeps nothing of what was paid for it, whatever the rest of its bill keeps.
     await ctx.db.updateTable("orders").set({ payment_status: "refunded" }).where("id", "=", order.id).execute();
   }
   await flagForPos(ctx, order.id, "cancel", `Batal ${await describeLines(ctx, lineIds)}. Alasan: ${input.reason}`);
-  return getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now);
+  return { ...(await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now)), refundsGiven };
 }
 
 /**
@@ -1326,7 +1330,14 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       amount: Number(c.amount),
       isInclusive: c.is_inclusive,
     })),
-    discounts: discounts.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), reason: d.reason })),
+    discounts: discounts.map((d) => ({
+      id: d.id,
+      name: d.name,
+      amount: Number(d.amount),
+      reason: d.reason,
+      // Typed in at the till (#413): the order sheet offers "Hapus"; a promo or a voucher it does not.
+      manual: d.applied_by !== null && d.promotion_id === null && d.crm_voucher_redemption_id === null,
+    })),
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,

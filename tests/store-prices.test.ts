@@ -14,7 +14,7 @@ vi.mock("server-only", () => ({}));
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-const all = { canChangePrice: true, canChangeAvailability: true, freeConfirmedStores: [] };
+const all = { canChangePrice: true, canChangeAvailability: true, freeConfirmed: [] };
 
 describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", () => {
   let db: Kysely<DB>;
@@ -108,13 +108,13 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
   it("checks price and availability permissions separately", async () => {
     const soldOut = [{ storeId: tebet, channel: "dine_in", price: null, isAvailable: false }];
     await expect(
-      saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: true, canChangeAvailability: false, freeConfirmedStores: [] }),
+      saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: true, canChangeAvailability: false, freeConfirmed: [] }),
     ).rejects.toThrow(/ketersediaan/);
-    await saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: false, canChangeAvailability: true, freeConfirmedStores: [] });
+    await saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: false, canChangeAvailability: true, freeConfirmed: [] });
 
     const repriced = [{ storeId: tebet, channel: "dine_in", price: 1, isAvailable: false }];
     await expect(
-      saveDishStorePrices(db, actor, dishId, repriced, { canChangePrice: false, canChangeAvailability: true, freeConfirmedStores: [] }),
+      saveDishStorePrices(db, actor, dishId, repriced, { canChangePrice: false, canChangeAvailability: true, freeConfirmed: [] }),
     ).rejects.toThrow(/harga/);
   });
 
@@ -130,8 +130,13 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
     await expect(saveDishStorePrices(db, actor, water, free, all)).rejects.toThrow(FREE_CONFIRM_MESSAGE);
     expect(await priceAt(water)).toBeNull();
     // A tick for another store does not count.
-    await expect(saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmedStores: [otherStore] })).rejects.toThrow(FREE_CONFIRM_MESSAGE);
-    await saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmedStores: [tebet] });
+    await expect(saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmed: [`${otherStore}:dine_in`] })).rejects.toThrow(FREE_CONFIRM_MESSAGE);
+    // Nor does the same store's tick for another channel: each row is confirmed on its own.
+    await expect(saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmed: [`${tebet}:takeaway`] })).rejects.toThrow(FREE_CONFIRM_MESSAGE);
+    const both = [...free, { storeId: tebet, channel: "takeaway", price: 0, isAvailable: true }];
+    await expect(saveDishStorePrices(db, actor, water, both, { ...all, freeConfirmed: [`${tebet}:dine_in`] })).rejects.toThrow(FREE_CONFIRM_MESSAGE);
+    expect(await priceAt(water)).toBeNull();
+    await saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmed: [`${tebet}:dine_in`] });
     expect(await priceAt(water)).toBe(0);
     // Already Rp0 there: saving it again, or marking it sold out, asks nothing.
     await saveDishStorePrices(db, actor, water, [{ storeId: tebet, channel: "dine_in", price: 0, isAvailable: false }], all);
