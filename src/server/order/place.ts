@@ -624,9 +624,7 @@ export async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
  */
 export function checkCartStore(entryStoreId: string, cartStoreId: string | null | undefined) {
   if (cartStoreId && cartStoreId !== entryStoreId) {
-    throw new GuestOrderError("store_changed", "Cabang pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.", {
-      storeId: cartStoreId,
-    });
+    throw new GuestOrderError("store_changed", "Cabang pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.");
   }
 }
 
@@ -638,9 +636,7 @@ export function checkCartStore(entryStoreId: string, cartStoreId: string | null 
  */
 export function checkCartTable(entryTableId: string | null, cartTableId: string | null | undefined) {
   if (cartTableId !== undefined && cartTableId !== entryTableId) {
-    throw new GuestOrderError("table_changed", "Meja pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.", {
-      tableId: cartTableId,
-    });
+    throw new GuestOrderError("table_changed", "Meja pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.");
   }
 }
 
@@ -1304,13 +1300,14 @@ export async function placeGuestOrder(
 ): Promise<PlaceGuestOrderResult> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
-  checkCartStore(entry.storeId, input.storeId);
-  checkCartTable(entry.table?.id ?? null, input.tableId);
   const storeId = entry.storeId;
 
-  // A repeat of a checkout that already went through returns that order, whatever changed since.
+  // A repeat of a checkout that already went through returns that order, whatever changed since: a retry
+  // after a lost answer gets its order back, even when another tab has since switched table or link.
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
+  checkCartStore(entry.storeId, input.storeId);
+  checkCartTable(entry.table?.id ?? null, input.tableId);
 
   const test = await isTestCheckout(db, merchant.id, storeId, options.testToken, now);
   // A test order has no member, voucher or promo limits by phone: CRM never hears of it (ADR-058).
