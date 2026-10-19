@@ -136,7 +136,9 @@ export async function listStudioOrders(
       .execute(),
     db
       .selectFrom("orders as o")
-      .select([sql<number>`count(*)::int`.as("n"), sql<string>`coalesce(sum(o.grand_total), 0)`.as("amount")])
+      // A cancelled order keeps its totals (ADR-057) and its row shows them by its status; the heading's
+      // sum is what the listed orders were billed, so it leaves cancelled ones out (review 5566116602).
+      .select([sql<number>`count(*)::int`.as("n"), sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE o.status <> 'cancelled'), 0)`.as("amount")])
       .where(orderListWhere(scope, filter))
       .executeTakeFirstOrThrow(),
   ]);
