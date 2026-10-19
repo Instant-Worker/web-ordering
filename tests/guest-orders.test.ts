@@ -468,6 +468,22 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     }
   });
 
+  it("refuses a cart filled at another store, in the quote and when saving, and saves nothing (#417)", async () => {
+    const items = [plainItem("Ice Americano")];
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items, storeId: STORE }, NOON);
+    // The cookie now points at this store, while the tab still holds a cart from another one.
+    const elsewhere = randomUUID();
+    expect((await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items, storeId: elsewhere }, NOON)))?.code).toBe("store_changed");
+    const before = await db.selectFrom("orders").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow();
+    const input = { ...order(items, quote.grandTotal), storeId: elsewhere };
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON)))?.code).toBe("store_changed");
+    const after = await db.selectFrom("orders").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow();
+    expect(after.n).toBe(before.n);
+    // The same cart sent with its own store goes through.
+    const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, { ...order(items, quote.grandTotal), storeId: STORE }, NOON);
+    expect((await db.selectFrom("orders").select("store_id").where("id", "=", placed.id).executeTakeFirstOrThrow()).store_id).toBe(STORE);
+  });
+
   it("shows a guest order only under its own merchant", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
     const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Ice Americano")], quote.grandTotal), NOON);
