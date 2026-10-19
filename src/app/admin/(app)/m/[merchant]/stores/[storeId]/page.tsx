@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Send, Settings2, ShoppingBag, Store } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
-import { ChannelCard } from "@/components/admin/ChannelCard";
+import { ChannelCard, type TemplateOption } from "@/components/admin/ChannelCard";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
@@ -97,7 +97,6 @@ const CLOSED_REASON: Record<string, string> = {
   paused: "Pesanan dijeda",
 };
 
-type TemplateOption = { id: string; name: string };
 
 /** One order mode: its name, base channel, form and switch, with the link guests open. */
 function ModeCard({
