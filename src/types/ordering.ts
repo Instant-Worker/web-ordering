@@ -92,6 +92,11 @@ export interface OrderEntry {
    * the page caps its buttons so the guest never gets that far. Absent on the demo menu: no cap.
    */
   maxQtyPerItem?: number;
+  /**
+   * False when the store turned "Tamu boleh menulis catatan untuk dapur" off: the page shows no note
+   * field, since the server refuses a note then (#367). Absent means notes are allowed, the default.
+   */
+  itemNotes?: boolean;
 }
 
 export interface TableServiceOptions {

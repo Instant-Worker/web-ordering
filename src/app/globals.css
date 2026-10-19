@@ -1862,6 +1862,37 @@ button.service-chip:active .service-chip__swap {
   font-size: 0.8rem;
 }
 
+/* "Tambah catatan" / "Ubah catatan" on a cart line (#367): a text button with a 44px touch target. */
+.cart-line__note-edit {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  color: var(--tenant-primary-strong);
+  background: none;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cart-line__note-editor .note-field {
+  padding: 14px 0 8px;
+}
+
+.cart-line__note-editor .note-field textarea {
+  min-height: 84px;
+}
+
+.cart-line__note-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 /* "Maksimal N per pesanan" (#216): the store's maximum per dish is reached, so "+" is off. */
 .qty-limit-note {
   margin: 8px 0 0;

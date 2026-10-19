@@ -4,7 +4,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
 import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
-import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_ITEM_NOTE_MAX, GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -177,7 +177,7 @@ export interface GuestOrderInput {
   scheduledFor: Date | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: GUEST_MAX_DEPTH, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: GUEST_MAX_DEPTH, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
 

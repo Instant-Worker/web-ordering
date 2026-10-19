@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, MessageSquareText, Plus, ShoppingBag } from "lucide-react";
+import { ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
@@ -9,6 +9,7 @@ import { motionDuration } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { MenuItem, OrderQuote } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
+import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
 import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -19,9 +20,20 @@ import { useMotionRouter } from "./RouteTransition";
 
 export function CartExperience() {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, entry, updateLineQuantity, orderingBlock } = useOrder();
+  const { tenant, menu, cart, copy, entry, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
+  // The line whose note is open for editing, and what the guest has typed so far (#367).
+  const [noteEdit, setNoteEdit] = useState<{ lineId: string; text: string } | null>(null);
+  // No note editing when the store turned notes off: the server would refuse the note.
+  const notesAllowed = entry.itemNotes !== false;
+
+  /** Closes the note editor and puts focus back on the line's note button. */
+  function closeNoteEdit(lineId: string, save: boolean) {
+    if (save && noteEdit) updateLineNote(lineId, noteEdit.text);
+    setNoteEdit(null);
+    window.requestAnimationFrame(() => document.getElementById(`note-edit-${lineId}`)?.focus());
+  }
 
   // Let a removed line fold away before it leaves the cart.
   function changeQuantity(lineId: string, quantity: number) {
@@ -91,12 +103,45 @@ export function CartExperience() {
                       </div>
                       {menuItem?.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="compact" /> : null}
                     </div>
-                    {line.note ? (
-                      <p className="cart-line__note">
-                        <MessageSquareText size={16} aria-hidden="true" />
-                        {line.note}
-                      </p>
-                    ) : null}
+                    {noteEdit?.lineId === line.id ? (
+                      <div className="cart-line__note-editor">
+                        <NoteField
+                          id={`note-${line.id}`}
+                          value={noteEdit.text}
+                          onChange={(text) => setNoteEdit({ lineId: line.id, text })}
+                          autoFocus
+                        />
+                        <div className="cart-line__note-actions">
+                          <button className="secondary-button" type="button" onClick={() => closeNoteEdit(line.id, false)}>
+                            {copy.cancelNote}
+                          </button>
+                          <button className="primary-button" type="button" onClick={() => closeNoteEdit(line.id, true)}>
+                            {copy.saveNote}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {line.note ? (
+                          <p className="cart-line__note">
+                            <MessageSquareText size={16} aria-hidden="true" />
+                            {line.note}
+                          </p>
+                        ) : null}
+                        {notesAllowed ? (
+                          <button
+                            className="cart-line__note-edit"
+                            id={`note-edit-${line.id}`}
+                            type="button"
+                            aria-label={line.note ? copy.editNoteFor(line.menuItemName) : copy.addNoteFor(line.menuItemName)}
+                            onClick={() => setNoteEdit({ lineId: line.id, text: line.note })}
+                          >
+                            <PencilLine size={15} aria-hidden="true" />
+                            {line.note ? copy.editNote : copy.addNote}
+                          </button>
+                        ) : null}
+                      </>
+                    )}
                     <div className="cart-line__actions">
                       <strong><AnimatedRupiah value={getCartLineTotal(line)} /></strong>
                       <QuantityControl
@@ -176,7 +221,7 @@ export function CartExperience() {
                 router.push(`/order/${tenant.slug}/checkout`);
               }}
             >
-              {copy.reviewPayment}
+              {copy.cartContinue}
             </button>
           </div>
         </>

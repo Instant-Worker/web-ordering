@@ -584,15 +584,24 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
  * The store's rules for a guest's checkout, from Studio:
  * - what checkout away from a table must ask for, "Wajib isi nama" and "Wajib isi nomor HP" (name off by
  *   default since 0053);
- * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216).
+ * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216);
+ * - "Tamu boleh menulis catatan untuk dapur", so the page hides the note field the server would refuse (#367).
  */
-export async function guestCheckoutRules(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null }> {
+export async function guestCheckoutRules(
+  db: Kysely<DB>,
+  storeId: string,
+): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null; itemNotes: boolean }> {
   const row = await db
     .selectFrom("effective_store_settings")
-    .select(["require_name", "require_phone", "max_qty_per_item"])
+    .select(["require_name", "require_phone", "max_qty_per_item", "allow_item_notes"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
-  return { name: row?.require_name ?? false, phone: row?.require_phone ?? false, maxQtyPerItem: row?.max_qty_per_item ?? null };
+  return {
+    name: row?.require_name ?? false,
+    phone: row?.require_phone ?? false,
+    maxQtyPerItem: row?.max_qty_per_item ?? null,
+    itemNotes: row?.allow_item_notes ?? true,
+  };
 }
 
 /** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
@@ -763,6 +772,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
       ...(entry.mode ? { modeName: entry.mode.name } : {}),
       ...(contact.maxQtyPerItem !== null ? { maxQtyPerItem: contact.maxQtyPerItem } : {}),
+      ...(contact.itemNotes ? {} : { itemNotes: false }),
     },
     ordering,
     needsStoreChoice,

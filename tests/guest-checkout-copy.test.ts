@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { formatIdr } from "@/lib/ordering/cart";
+import { checkoutButtonText } from "@/lib/ordering/checkout-mode";
+import { getOrderingCopy } from "@/lib/ordering/copy";
+import { reservationCopy } from "@/lib/ordering/reservation-copy";
+
+/*
+ * The guest's buttons and store picker (#367): the final checkout button says what it does, "Kirim
+ * pesanan" where the guest pays at the counter and "Bayar Rp X" where they pay online, with X written
+ * like every other rupiah amount on the page.
+ */
+
+const id = getOrderingCopy("id");
+
+describe("the checkout button", () => {
+  it("reads \"Kirim pesanan\" for pay at the counter and on a bill, also after a price change", () => {
+    expect(checkoutButtonText(id, { online: false, sending: false, grandTotal: 58_000 })).toBe("Kirim pesanan");
+    expect(checkoutButtonText(id, { online: false, sending: false, grandTotal: null })).toBe("Kirim pesanan");
+  });
+
+  it("reads \"Bayar Rp X\" for online payment, with the page's own rupiah format", () => {
+    const label = checkoutButtonText(id, { online: true, sending: false, grandTotal: 58_000 });
+    expect(label).toBe(`Bayar ${formatIdr(58_000)}`);
+    expect(label).toBe("Bayar Rp58.000");
+  });
+
+  it("does not offer to send an order that is paid online while its total is still being priced", () => {
+    expect(checkoutButtonText(id, { online: true, sending: false, grandTotal: null })).toBe("Bayar …");
+  });
+
+  it("says what is happening while it sends", () => {
+    expect(checkoutButtonText(id, { online: true, sending: true, grandTotal: 58_000 })).toBe("Membuka pembayaran…");
+    expect(checkoutButtonText(id, { online: false, sending: true, grandTotal: 58_000 })).toBe("Mengirim pesanan…");
+  });
+});
+
+describe("the guest's store words", () => {
+  it("says \"Pilih cabang\" where the guest picks one", () => {
+    expect(id.welcome.chooseStore).toBe("Pilih cabang");
+    expect(id.storePicker.title).toBe("Pilih cabang");
+  });
+
+  it("never says \"store\" anywhere in the Indonesian guest copy, the reservation page included", () => {
+    const found: string[] = [];
+    const walk = (value: unknown, path: string) => {
+      if (typeof value === "string") {
+        if (/\bstore\b/i.test(value)) found.push(`${path}: ${value}`);
+      } else if (typeof value === "function") {
+        // Every phrase built from arguments, filled with a stand-in for each.
+        let text: unknown;
+        try {
+          text = (value as (...args: unknown[]) => unknown)("X", "Y", "Z");
+        } catch {
+          text = undefined;
+        }
+        walk(text, `${path}()`);
+      } else if (value && typeof value === "object") {
+        for (const [key, inner] of Object.entries(value)) walk(inner, `${path}.${key}`);
+      }
+    };
+    walk(id, "copy");
+    walk(reservationCopy("id"), "reservation");
+    expect(found).toEqual([]);
+  });
+
+  it("reads \"Lanjut\" on the cart button", () => {
+    expect(id.cartContinue).toBe("Lanjut");
+    expect(getOrderingCopy("en").cartContinue).toBe("Continue");
+  });
+});
