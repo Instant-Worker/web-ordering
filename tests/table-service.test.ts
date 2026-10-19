@@ -106,6 +106,8 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    // The till takes cash, so orders paid at the counter can be placed (review 5566249844 of #201).
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
     // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
     await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
@@ -206,7 +208,8 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     // Switched on but the store takes dine in at the counter: no table to send staff to.
     await setDineIn({ request_bill_enabled: true, payment_timing: "pay_at_counter", dine_in_mode: "counter" });
     expect((await errorOf(requestTableService(db, SLUG, TABLE_1, "call_waiter", NOON))).code).toBe("disabled");
-    expect((await getTableService(db, SLUG, TABLE_1))).toMatchObject({ callWaiter: false, requestBill: false, openBill: false });
+    // Its table QR opens the store link (#139), so the table-service read is refused the same way.
+    expect((await errorOf(getTableService(db, SLUG, TABLE_1))).code).toBe("disabled");
     expect(await db.selectFrom("table_service_requests").select("id").execute()).toEqual([]);
   });
 

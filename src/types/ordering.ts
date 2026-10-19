@@ -137,7 +137,8 @@ export interface OrderingAvailability {
   /** "view_only" is the e-menu: guests see the menu and order at the cashier. */
   mode: "order" | "view_only";
   open: boolean;
-  reason?: "closed_day" | "outside_hours" | "paused";
+  /** "no_payment": no gateway and no way to take money at the till, so nothing can be ordered (#201). */
+  reason?: "closed_day" | "outside_hours" | "paused" | "no_payment";
   /** The merchant's own note while the store is paused or closed today, shown as written in both languages. */
   message?: string;
 }

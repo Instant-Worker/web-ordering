@@ -40,7 +40,9 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     ? await getOnboardingChecklist(getDb(), access.merchantId, reach ? [...reach] : null)
     : null;
   const baseUrl = checklist && !checklist.finished ? await orderBaseUrl() : null;
-  // Owners and managers learn that guests pay at the counter while no gateway is on (ADR-034).
+  // Owners, brand admins and store managers learn that guests pay at the counter while no gateway is on
+  // (ADR-034), or cannot order at all while the till cannot take money either (#201; PM 19 Okt 2026).
+  // Roles can be renamed, so the test is the permissions those roles hold.
   const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");
   const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   const stores = performance.stores;
@@ -57,7 +59,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
-      {fallback && <PaymentFallbackBanner slug={slug} reason={fallback} />}
+      {fallback && <PaymentFallbackBanner slug={slug} fallback={fallback} />}
       {checklist && !checklist.finished && (
         <SetupCard
           slug={slug}

@@ -13,7 +13,7 @@ const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadOrderPage, par
 );
 const { listGuestStores } = await import("@/server/order/stores");
 const { localizeMenu } = await import("@/lib/ordering/menu-locale");
-const { quoteGuestOrder } = await import("@/server/order/place");
+const { findEntry, quoteGuestOrder } = await import("@/server/order/place");
 
 describe("guest entry links", () => {
   it("reads a table QR and a takeaway link", () => {
@@ -410,6 +410,33 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       // The first store needs a table QR for dine in, so the plain link offers takeaway only.
       expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
     }
+  });
+
+  // #139: a store that moved dine in to the counter QR still has table QRs printed on its tables.
+  it("opens a table QR at a counter dine-in store as that store's link, without the table", async () => {
+    await db.insertInto("dining_tables").values({ store_id: otherStoreId, code: "3", qr_token: "b2-table-3" }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "b2-table-3" });
+      expect(page?.entry).toEqual({ storeId: otherStoreId, storeCode: "B2", table: null, canSwitchStore: true, maxQtyPerItem: 20 });
+      // Counter dine in, as the store link offers it; no open bill or table service without a table.
+      expect(page?.tenant.serviceModes).toEqual(["DINE_IN"]);
+      expect(page?.entry.tableService).toBeUndefined();
+      // Placing from that page orders counter dine in at the same store, not "QR meja ini sudah tidak aktif".
+      const entry = await findEntry(db, merchantId, { kind: "table", qrToken: "b2-table-3" });
+      expect(entry).toMatchObject({ storeId: otherStoreId, table: null, channels: ["dine_in"], staleChoice: false });
+
+      // Back on table QR, the same QR opens dine in at its table again.
+      await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", otherStoreId).where("channel", "=", "dine_in").execute();
+      const seated = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "b2-table-3" });
+      expect(seated?.entry).toMatchObject({ storeId: otherStoreId, table: { code: "3" }, canSwitchStore: false });
+    } finally {
+      await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", otherStoreId).where("channel", "=", "dine_in").execute();
+      await db.deleteFrom("dining_tables").where("qr_token", "=", "b2-table-3").execute();
+    }
+  });
+
+  it("still refuses an order on a rotated table QR at a table-QR store", async () => {
+    await expect(findEntry(db, merchantId, { kind: "table", qrToken: "table-8-off" })).rejects.toMatchObject({ code: "table_unavailable" });
   });
 
   it("asks the merchant's own link to pick a store when there are several, and opens the picked one", async () => {

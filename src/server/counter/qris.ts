@@ -111,7 +111,7 @@ async function answer(db: Kysely<DB>, device: CounterDevice, actor: CounterActor
 }
 
 /** How long after settlement a missing receipt job is taken as "not queued yet" rather than "not queued". */
-export const RECEIPT_QUEUE_GRACE_MS = 5_000;
+const RECEIPT_QUEUE_GRACE_MS = 5_000;
 
 /**
  * What became of the receipt of a paid QRIS, for the counter's answer: nothing to say unless this QRIS
@@ -124,7 +124,7 @@ async function receiptOutcome(
   ctx: CounterContext,
   row: { status: string; paid_at: Date | null; order_id: string | null; table_session_id: string | null },
   now: Date,
-): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off"; printPending?: true }> {
+): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off"; printPending?: true; printPendingUntil?: string }> {
   if (row.status !== "paid" || !row.paid_at) return { printError: null };
   const target = targetOf(row);
   // "This QRIS cleared the bill" is read as "its orders were paid at the moment it was": the settle path
@@ -153,7 +153,9 @@ async function receiptOutcome(
   const problem = await receiptPrinterProblem(ctx);
   if (problem) return { printError: problem };
   // Measured from settlement (the payment's own stamp), so polling again does not extend it.
-  if (now.getTime() - new Date(row.paid_at).getTime() < RECEIPT_QUEUE_GRACE_MS) return { printError: null, printPending: true };
+  // The deadline goes with the answer, so the counter asks again just after it and the window lives only here.
+  const decidedAt = new Date(row.paid_at).getTime() + RECEIPT_QUEUE_GRACE_MS;
+  if (now.getTime() < decidedAt) return { printError: null, printPending: true, printPendingUntil: new Date(decidedAt).toISOString() };
   return { printError: "Struk belum masuk antrean cetak." };
 }
 
