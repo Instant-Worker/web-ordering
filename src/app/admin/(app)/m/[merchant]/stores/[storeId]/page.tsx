@@ -9,6 +9,7 @@ import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
+import { lockedSettingKeys } from "@/server/settings/fields";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { publicGatewayState } from "@/server/payments/gateway";
@@ -748,6 +749,7 @@ export default async function StorePage({
           storeId={storeId}
           version={settings.version}
           disabled={!canWrite}
+          locked={lockedSettingKeys((code) => hasPermission(access, code))}
         />
       </section>
       )}

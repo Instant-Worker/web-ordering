@@ -24,9 +24,14 @@ export interface SettingField {
   kind: SettingKind;
   /** Only the merchant sets it; stores always follow. */
   merchantOnly?: boolean;
+  /**
+   * A permission needed to change it on top of `store.write`. Staff without it see the value but
+   * cannot change it, on the form or past it (`lockedSettingKeys`, checked again when saving).
+   */
+  permission?: string;
 }
 
-export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "printing";
+export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "counter" | "printing";
 
 export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "menu", title: "Menu untuk tamu" },
@@ -37,6 +42,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "schedule", title: "Waktu dan kapasitas" },
   { id: "numbering", title: "Nomor pesanan" },
   { id: "receipt", title: "Struk" },
+  { id: "counter", title: "Kasir di Servana Counter" },
   { id: "printing", title: "Cetak di Servana Counter" },
 ];
 
@@ -74,6 +80,7 @@ export const SETTING_KEYS = [
   "print_shift_sales",
   "print_table_checker",
   "print_sold_out",
+  "discount_pin_over_percent",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -279,10 +286,29 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     group: "printing",
     kind: yes,
   },
+  {
+    // ADR-057: above this share of the subtotal even staff with `order.discount` need a manager's PIN
+    // (online). Stored since 0047 with default 20; the field only shows and changes it.
+    key: "discount_pin_over_percent",
+    label: "Diskon manual tanpa PIN maksimal (%)",
+    help: "Diskon manual di kasir yang melebihi persen subtotal ini perlu PIN manajer, juga untuk staf yang boleh memberi diskon. Semua diskon manual di satu pesanan dijumlahkan. 0: selalu perlu PIN. 100: tidak pernah.",
+    group: "counter",
+    kind: { type: "int", min: 0, max: 100 },
+    // The owner and the store manager hold it by default; a role that only edits store settings does not.
+    permission: "order.discount",
+  },
 ];
 
 export const FIELD_BY_KEY = new Map(SETTING_FIELDS.map((field) => [field.key, field]));
 export const STORE_FIELDS = SETTING_FIELDS.filter((field) => !field.merchantOnly);
+
+/** The settings this viewer may see but not change, by the extra permission each needs. */
+export function lockedSettingKeys(can: (permission: string) => boolean): SettingKey[] {
+  return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission)).map((field) => field.key);
+}
+
+/** The refusal when a locked setting arrives changed anyway. */
+export const lockedSettingMessage = (field: SettingField) => `${field.label}: hanya pemilik atau manajer yang bisa mengubahnya.`;
 
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
 

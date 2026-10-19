@@ -13,6 +13,7 @@ import {
   STORE_FIELDS,
   crossCheck,
   fromDb,
+  lockedSettingMessage,
   mergeSettings,
   parseSetting,
   type SettingKey,
@@ -318,11 +319,26 @@ function refuseBadLink(key: SettingKey, value: SettingValue) {
   if (!parsed.ok) throw new StoreConfigError(parsed.error);
 }
 
+export interface SaveOptions {
+  /**
+   * Settings the saver may not change (`lockedSettingKeys` of their permissions). A form that sends
+   * such a setting with the value it already has, or not at all, still saves the rest.
+   */
+  locked?: readonly SettingKey[];
+}
+
+/** Refuses a save that changes a setting the saver may not change, naming it. */
+function refuseLocked(changedKeys: readonly SettingKey[], locked: readonly SettingKey[]) {
+  const key = changedKeys.find((k) => locked.includes(k));
+  if (key) throw new StoreConfigError(lockedSettingMessage(FIELD_BY_KEY.get(key)!));
+}
+
 /** Validates and applies merchant defaults. A change that breaks a store's own combination is refused by name. */
 export async function saveMerchantSettings(
   db: Kysely<DB>,
   actor: Actor,
   changes: Partial<Record<SettingKey, SettingValue>>,
+  { locked = [] }: SaveOptions = {},
 ): Promise<void> {
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
     throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah pengaturan semua toko.");
@@ -352,6 +368,7 @@ export async function saveMerchantSettings(
       if (storeProblem) throw new StoreConfigError(`${store.name}: ${storeProblem}`);
     }
     const changed = Object.fromEntries(Object.entries(changes).filter(([key, value]) => before[key as SettingKey] !== value));
+    refuseLocked(Object.keys(changed) as SettingKey[], locked);
     if (Object.keys(changed).length === 0) return;
     await trx.updateTable("merchant_settings").set(changed).where("merchant_id", "=", actor.merchantId).execute().catch(friendlySettingsError("merchant_settings"));
     await audit(
@@ -375,6 +392,7 @@ export async function saveStoreSettings(
   storeId: string,
   overrides: Partial<Record<SettingKey, SettingValue>>,
   expectedVersion: number,
+  { locked = [] }: SaveOptions = {},
 ): Promise<void> {
   for (const key of Object.keys(overrides)) {
     const field = FIELD_BY_KEY.get(key as SettingKey);
@@ -392,6 +410,10 @@ export async function saveStoreSettings(
       if (value === null) delete next[key as SettingKey];
       else next[key as SettingKey] = value;
     }
+    refuseLocked(
+      locked.filter((key) => (next[key] ?? null) !== (current.overrides[key] ?? null)),
+      locked,
+    );
     const problem = crossCheck(mergeSettings(current.merchant, next));
     if (problem) throw new StoreConfigError(problem);
     const columns = Object.fromEntries(STORE_COLUMNS.map((key) => [key, next[key] ?? null]));
