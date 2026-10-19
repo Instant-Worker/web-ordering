@@ -1,10 +1,10 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { consumeRate, rateAvailable, rateRule } from "@/server/limits";
 import { percentOf } from "@/server/pricing/order-pricing";
 import { APPROVAL_PERMISSION, checkPin, type ApprovalAction } from "@/server/staff/pin";
 
-import type { CounterActor, CounterDevice } from "./auth";
+import { requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE } from "./errors";
 
@@ -17,6 +17,10 @@ export { APPROVAL_PERMISSION, type ApprovalAction };
  * order and exactly the change that was asked (`match`). The command that makes the change names the
  * approval and spends it in its own transaction, so a captured approval cannot be used twice or for
  * anything else. Staff who hold the permission themselves never need one, offline too.
+ *
+ * A discount over the store's limit typed into a new order (#281, ADR-067) is approved before the order
+ * exists: the approval names the order id the app made for it (`new_order_id`), and `createOrder`
+ * spends it in the transaction that writes the order, then sets `order_id` to that id.
  */
 
 
@@ -112,9 +116,43 @@ export async function listApprovers(
 export interface ApprovalInput {
   managerId: string;
   pin: string;
+  /** The order; with `newOrder`, the id the app made for an order it has not sent yet. */
   orderId: string;
+  /** A discount for the order the cashier is still ringing up (#281): no order row exists yet. */
+  newOrder?: boolean;
   reason: string;
   request: ApprovalRequest;
+}
+
+/** What a manager is told when the id of the order being rung up is already taken. */
+export const NEW_ORDER_ID_TAKEN_MESSAGE = "Id pesanan sudah dipakai.";
+
+/**
+ * The order an approval is asked for. For a new order, only a discount, only from a cashier who may
+ * discount a new order at all (`createOrder` needs `order.discount`, so a PIN would be wasted), and
+ * only while no order has that id.
+ */
+async function approvalTarget(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, input: ApprovalInput) {
+  if (input.newOrder) {
+    if (input.request.action !== "discount") {
+      throw new CounterError("invalid_input", "Izin untuk pesanan baru hanya untuk diskon.", { field: "newOrder" });
+    }
+    requirePermission(actor, APPROVAL_PERMISSION.discount);
+    const taken = await db.selectFrom("orders").select("id").where("id", "=", input.orderId).executeTakeFirst();
+    if (taken) throw new CounterError("conflict", NEW_ORDER_ID_TAKEN_MESSAGE, { orderId: input.orderId });
+    return { orderId: null, newOrderId: input.orderId, subtotal: null };
+  }
+  const order = await db
+    .selectFrom("orders")
+    .select(["id", "subtotal", "discount_total", "is_test"])
+    .where("id", "=", input.orderId)
+    .where("store_id", "=", device.storeId)
+    .where("merchant_id", "=", device.merchantId)
+    .executeTakeFirst();
+  if (!order) throw new CounterError("not_found", "Pesanan tidak ditemukan.");
+  // A test order is never changed, only deleted (ADR-058), so it needs no approval and leaves no PIN attempt.
+  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
+  return { orderId: order.id, newOrderId: null, subtotal: Number(order.subtotal) };
 }
 
 type Outcome = "approved" | "wrong_pin" | "locked" | "no_pin" | "not_allowed" | "rate_limited";
@@ -143,21 +181,14 @@ async function pruneAttempts(db: Kysely<DB>, deviceId: string, now: Date) {
  */
 export async function requestApproval(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, input: ApprovalInput, now: Date) {
   const action = input.request.action;
-  const order = await db
-    .selectFrom("orders")
-    .select(["id", "subtotal", "discount_total", "is_test"])
-    .where("id", "=", input.orderId)
-    .where("store_id", "=", device.storeId)
-    .where("merchant_id", "=", device.merchantId)
-    .executeTakeFirst();
-  if (!order) throw new CounterError("not_found", "Pesanan tidak ditemukan.");
-  // A test order is never changed, only deleted (ADR-058), so it needs no approval and leaves no PIN attempt.
-  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
+  const order = await approvalTarget(db, device, actor, input);
   await pruneAttempts(db, device.id, now);
 
   const payload: Record<string, unknown> = { match: approvalMatch(input.request) };
-  if (input.request.action === "discount") {
-    const subtotal = Number(order.subtotal);
+  // A new order has no subtotal yet: `attachNewOrderApproval` adds the rupiah once it is priced.
+  if (order.newOrderId) payload.newOrder = true;
+  if (input.request.action === "discount" && order.subtotal !== null) {
+    const subtotal = order.subtotal;
     const amount = input.request.percent !== undefined ? percentOf(subtotal, input.request.percent) : (input.request.amount ?? 0);
     // What the approval log shows: the rupiah and its share of the subtotal at the time it was asked.
     payload.amount = amount;
@@ -175,7 +206,8 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
         manager_id: managerId,
         requested_by: actor.membershipId,
         action,
-        order_id: order.id,
+        // No order row yet for a new order, and this column references one.
+        order_id: order.orderId,
         outcome,
         created_at: now,
       })
@@ -212,7 +244,8 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
         store_id: device.storeId,
         device_id: device.id,
         action,
-        order_id: order.id,
+        order_id: order.orderId,
+        new_order_id: order.newOrderId,
         payload: JSON.stringify(payload),
         reason: input.reason,
         requested_by: actor.membershipId,
@@ -277,6 +310,8 @@ export async function authorize(
   approvalId: string | undefined,
   /** Set when even a holder of the permission needs a PIN online (a discount over the store's limit). */
   overLimit?: { message: string; details: Record<string, unknown> },
+  /** `orderId` is the id of the order being written now, which the approval named before it existed (#281). */
+  opts: { newOrder?: boolean } = {},
 ): Promise<Authorization> {
   const permission = APPROVAL_PERMISSION[request.action];
   const holds = ctx.actor.permissions.has(permission);
@@ -299,7 +334,7 @@ export async function authorize(
     .where("store_id", "=", ctx.device.storeId)
     .where("device_id", "=", ctx.device.id)
     .where("requested_by", "=", ctx.actor.membershipId)
-    .where("order_id", "=", orderId)
+    .$call((q) => (opts.newOrder ? q.where("new_order_id", "=", orderId).where("order_id", "is", null) : q.where("order_id", "=", orderId)))
     .forUpdate()
     .executeTakeFirst();
   if (!approval) throw new CounterError("forbidden", "Izin manajer ini bukan untuk pesanan atau kasir ini.", { reason: "approval_invalid" });
@@ -313,4 +348,24 @@ export async function authorize(
   }
   await ctx.db.updateTable("manager_approvals").set({ used_at: ctx.now }).where("id", "=", approval.id).where("used_at", "is", null).execute();
   return { approvalId: approval.id, approvedBy: approval.approved_by };
+}
+
+/**
+ * Ties a new-order approval to the order once its row is written, in the same transaction (#281), and
+ * adds what the log shows for an approval asked on an existing order: the rupiah and its share of the
+ * subtotal, here as the order was priced.
+ */
+export async function attachNewOrderApproval(ctx: CounterContext, approvalId: string, orderId: string, log: { amount: number; subtotal: number }) {
+  const extra = {
+    amount: log.amount,
+    percentOfSubtotal: log.subtotal > 0 ? Math.round((log.amount * 1000) / log.subtotal) / 10 : null,
+    subtotal: log.subtotal,
+  };
+  await ctx.db
+    .updateTable("manager_approvals")
+    .set({ order_id: orderId, payload: sql`payload || ${JSON.stringify(extra)}::jsonb` })
+    .where("id", "=", approvalId)
+    .where("new_order_id", "=", orderId)
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .execute();
 }

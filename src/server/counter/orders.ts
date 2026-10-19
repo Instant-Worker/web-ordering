@@ -18,7 +18,7 @@ import {
   type TotalRounding,
 } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
-import { authorize } from "./approvals";
+import { attachNewOrderApproval, authorize, type Authorization } from "./approvals";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
@@ -97,6 +97,11 @@ export interface CreateOrderInput {
   notes?: string;
   items: ItemInput[];
   discounts?: DiscountInput[];
+  /**
+   * A manager's approval for a discount over the store's limit, asked for this order's `id` before the
+   * order existed (`POST approvals` with `newOrder`, #281). Spent only online and only when needed.
+   */
+  approvalId?: string;
   /** The total the cashier saw; a different server total is refused so nobody is charged a surprise. */
   expectedGrandTotal?: number;
   offline?: OfflineTotalsInput;
@@ -431,16 +436,31 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   const discounts = (input.discounts ?? []).map((discount) => ({ ...discount, value: discountAmount(discount, deviceSubtotal) }));
   const discount = discounts.reduce((sum, d) => sum + d.value, 0);
   if (discount > deviceSubtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
-  // A discount over the store's PIN limit is added after the order exists, so a manager's approval can
-  // name it (#158). Offline the holder acts in their own name, as with any discount.
+  // A discount over the store's PIN limit needs a manager's approval asked for this order's id before
+  // it existed (#281, ADR-067), spent here in the order's own transaction. Offline the holder acts in
+  // their own name, as with any discount, and an approval sent along is left unused.
+  let approval: Authorization = { approvalId: null, approvedBy: null };
   if (discount > 0 && !ctx.offline) {
     const limit = await discountPinLimit(ctx);
     if (limit < 100 && discount * 100 > limit * deviceSubtotal) {
-      throw new CounterError("forbidden", `Diskon di atas ${limit}% perlu PIN manajer. Buat pesanan dulu, lalu tambahkan diskonnya.`, {
-        reason: "approval_required",
-        action: "discount",
-        limitPercent: limit,
-      });
+      // One approval covers one discount, as on an existing order; the app sends a cart's discount as one.
+      if (discounts.length !== 1) {
+        throw new CounterError("unprocessable", `Diskon di atas ${limit}% perlu PIN manajer untuk satu diskon. Jadikan satu diskon lalu kirim lagi.`, {
+          reason: "one_discount_per_approval",
+        });
+      }
+      const [only] = discounts;
+      approval = await authorize(
+        ctx,
+        input.id,
+        { action: "discount", amount: only.amount, percent: only.percent },
+        input.approvalId,
+        {
+          message: limit === 0 ? "Setiap diskon manual di cabang ini perlu PIN manajer." : `Diskon di atas ${limit}% dari subtotal perlu PIN manajer.`,
+          details: { limitPercent: limit },
+        },
+        { newOrder: true },
+      );
     }
   }
 
@@ -550,10 +570,12 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
           amount: d.value,
           applied_by: ctx.actor.membershipId,
           reason: d.reason,
+          approval_id: approval.approvalId,
         })),
       )
       .execute();
   }
+  if (approval.approvalId) await attachNewOrderApproval(ctx, approval.approvalId, input.id, { amount: discount, subtotal: totals.subtotal });
   await db
     .insertInto("order_status_history")
     .values({ order_id: input.id, to_status: "placed", actor_type: "staff", actor_id: ctx.actor.membershipId, note: "Servana Counter", created_at: ctx.at })
