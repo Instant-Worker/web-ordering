@@ -24,6 +24,8 @@ vi.mock("@/server/counter/printing", async (importOriginal) => {
 
 const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
+const { settle } = await import("@/server/counter/payments");
+type CounterContext = import("@/server/counter/context").CounterContext;
 type GuestItemInput = import("@/server/order/place").GuestItemInput;
 
 /*
@@ -193,6 +195,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     await db?.destroy();
   });
 
+  /** Counter takes the money for a guest order paid at the counter, which sends it to the kitchen (#442, R-ORD-5-04). */
+  const paidAtCounter = (orderId: string) =>
+    settle(
+      { db, device: { id: null, storeId: STORE, merchantId: MERCHANT }, actor: { membershipId: null, permissions: new Set() }, now: NOON, at: NOON, offline: false } as unknown as CounterContext,
+      { kind: "order", id: orderId },
+    );
+
   it("prices a takeaway cart with the store's charges and rounding before it is sent", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [kopi(2)] }, NOON);
     // Kopi Susu Gula Aren 20.000 + oat 8.000 + extra oat 3.000 + 2 extra shots 12.000 = 43.000, twice.
@@ -202,7 +211,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(quote).toMatchObject({ roundingAmount: 0, grandTotal: 94_600, payment: "counter" });
   });
 
-  it("saves a takeaway order with every customization level, sends it to the kitchen once and records stock", async () => {
+  it("saves a takeaway order with every customization level, sends it to the kitchen once it is paid and records stock then", async () => {
     // 18 g of beans a coffee and 18 g an extra shot (ADR-051), at Rp250 per g.
     const beans = await db.insertInto("ingredients").values({ merchant_id: MERCHANT, name: "Biji kopi", unit: "g", pack_cost: 250_000, pack_qty_milli: 1_000_000 }).returning("id").executeTakeFirstOrThrow();
     await db
@@ -218,10 +227,16 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(placed).toMatchObject({ status: "placed", paymentStatus: "pay_at_counter", channel: "takeaway", tableCode: null, grandTotal: quote.grandTotal });
     expect(placed.orderNo).toMatch(/\d{3}$/);
     expect(placed.items[0]).toMatchObject({ name: "Kopi Susu Gula Aren", qty: 2, lineTotal: 86_000, options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"] });
-    expect(kitchen.calls).toEqual([{ storeId: STORE, orderId: placed.id }]);
+    // Paid at the counter: nothing reaches the kitchen, stock or ingredients until Counter has the money (#442).
+    expect(kitchen.calls).toEqual([]);
 
     const row = await db.selectFrom("orders").selectAll().where("id", "=", placed.id).executeTakeFirstOrThrow();
-    expect(row).toMatchObject({ source: "web", merchant_id: MERCHANT, store_id: STORE, device_id: null, created_by: null, customer_name: "Sari" });
+    expect(row).toMatchObject({ source: "web", merchant_id: MERCHANT, store_id: STORE, device_id: null, created_by: null, customer_name: "Sari", kitchen_awaits_payment: true });
+    const croissants = async () =>
+      Number((await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", dish["Almond Chocolate Croissant"]).executeTakeFirstOrThrow()).qty_on_hand);
+    expect(await croissants()).toBe(2);
+    expect(await db.selectFrom("ingredient_movements").select("id").where("order_id", "=", placed.id).execute()).toEqual([]);
+    expect(await db.selectFrom("print_jobs").select("id").where("order_id", "=", placed.id).execute()).toEqual([]);
     const items = await db
       .selectFrom("order_items")
       .select(["id", "parent_order_item_id", "depth", "name_snapshot", "qty", "unit_price", "line_total"])
@@ -236,11 +251,12 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     const charges = await db.selectFrom("order_charges").select(["name", "amount"]).where("order_id", "=", placed.id).execute();
     expect(charges).toEqual([{ name: "PB1 10%", amount: String(quote.charges[0].amount) }]);
 
-    const stock = await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", dish["Almond Chocolate Croissant"]).executeTakeFirstOrThrow();
-    expect(Number(stock.qty_on_hand)).toBe(1);
     const history = await db.selectFrom("order_status_history").select(["to_status", "actor_type"]).where("order_id", "=", placed.id).execute();
     expect(history).toEqual([{ to_status: "placed", actor_type: "customer" }]);
-    // Paid at the counter later, but placed means it went to the kitchen: 2 coffees and 4 extra shots took their beans now.
+
+    await paidAtCounter(placed.id);
+    expect(await croissants()).toBe(1);
+    // Paid, so it went to the kitchen: 2 coffees and 4 extra shots took their beans now.
     const beansTaken = await db.selectFrom("ingredient_movements").select(["order_item_id", "qty_milli", "value"]).where("order_id", "=", placed.id).execute();
     expect(beansTaken.map((m) => [m.order_item_id, m.qty_milli, m.value]).sort()).toEqual(
       [
@@ -280,7 +296,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(await db.selectFrom("print_jobs").select("id").where("order_id", "=", placed.id).execute()).toHaveLength(2);
   });
 
-  it("returns the same order for a repeated or double-tapped checkout, and prints it once", async () => {
+  it("returns the same order for a repeated or double-tapped checkout, and prints it once when paid", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
     const input = order([plainItem("Ice Americano")], quote.grandTotal);
     const [first, second] = await Promise.all([
@@ -294,7 +310,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
 
     const rows = await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute();
     expect(rows).toHaveLength(1);
-    expect(kitchen.calls).toEqual([{ storeId: STORE, orderId: first.order.id }]);
+    // Held for its payment at the counter (#442); paid, it prints once.
+    expect(kitchen.calls).toEqual([]);
+    await paidAtCounter(first.order.id);
+    expect(await db.selectFrom("print_jobs").select("id").where("order_id", "=", first.order.id).execute()).toHaveLength(1);
   });
 
   it("refuses a total the guest did not see, and saves nothing", async () => {
@@ -709,7 +728,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       const after = await db.selectFrom("orders").select(["form_answers"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
       expect(after.form_answers).toEqual(row.form_answers);
 
-      // The kitchen ticket names the mode and carries the answers; Counter's order detail shows them.
+      // The kitchen ticket, once paid (#442), names the mode and carries the answers; Counter's order detail shows them.
+      await paidAtCounter(placed.id);
       const answers = [{ label: "Nomor kamar", value: "1205" }, { label: "Nomor bed", value: "B" }, { label: "Gedung", value: "Gedung B" }];
       const ticket = await db.selectFrom("print_jobs").select("document").where("order_id", "=", placed.id).executeTakeFirstOrThrow();
       expect(ticket.document).toMatchObject({ modeName: "Room Service", formAnswers: answers });

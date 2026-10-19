@@ -106,15 +106,17 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
     await db?.destroy();
   });
 
-  it("1. saves the order as a pay-at-counter order, shows it on Counter and lets it go to the POS, without changing the channel", async () => {
+  it("1. saves the order as a pay-at-counter order and shows it on Counter, without changing the channel; the POS waits for the payment (#442)", async () => {
     const placed = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON);
     orderId = placed.order.id;
     expect(placed.order.payment).toBeFalsy();
     const row = await db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
     expect(row).toEqual({ status: "placed", payment_status: "pay_at_counter" });
     expect(pushBlocker(row)).toBeNull();
+    // Paid per order at the counter: it reaches the kitchen and the POS once it is paid (R-ORD-5-04).
+    expect(pushBlocker({ ...row, kitchen_awaits_payment: true })).toMatch(/awaits payment/);
     const jobs = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute();
-    expect(jobs).toHaveLength(1);
+    expect(jobs).toEqual([]);
     expect(await db.selectFrom("payments").select("id").where("order_id", "=", orderId).execute()).toEqual([]);
     expect((await call("GET", "orders?scope=open")).map((o: Loose) => o.id)).toContain(orderId);
     // Counter is told what guests get now; the stored choice is kept.
@@ -142,6 +144,8 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
       .where("p.order_id", "=", orderId)
       .execute();
     expect(payments).toEqual([{ payment_method_code: "cash_at_counter", status: "paid" }]);
+    // Paid in full, so it goes to the POS now (#442).
+    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
     const report = await salesReport(db, { merchantId: MERCHANT, storeIds: null }, parseReportFilter({ from: DAY, to: DAY }, DAY));
     expect(report.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: 40_000 })]);
   });
