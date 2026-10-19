@@ -772,8 +772,9 @@ async function lockJob(ctx: CounterContext, jobId: string) {
 
 /**
  * A kitchen ticket queued before 0077, or by the previous app version during a rolling deploy, names
- * no items (`order_item_ids` null), so the 0077 trigger cannot stamp them when it goes out and their
- * PIN-free window would stay open until the 2 minutes (review 5569461243 of #380). When such a job is
+ * no items (`order_item_ids` null; an empty list counts too, since the trigger matches nothing in it),
+ * so the 0077 trigger cannot stamp them when it goes out and their PIN-free window would stay open
+ * until the 2 minutes (review 5569461243 of #380). When such a job is
  * taken to the printer or printed, the items of its order that had been taken for a ticket by the time
  * it was queued are stamped sent. That can include an item another printer's ticket carries and has
  * not printed yet: it errs towards asking for a PIN, never away from it.
@@ -783,7 +784,7 @@ async function markLegacyKitchenJobSent(
   job: { type: string; order_id: string | null; order_item_ids: string[] | null; created_at: Date },
   at: Date,
 ) {
-  if (job.type !== "kitchen_ticket" || !job.order_id || job.order_item_ids) return;
+  if (job.type !== "kitchen_ticket" || !job.order_id || job.order_item_ids?.length) return;
   await db
     .updateTable("order_items")
     .set({ kitchen_sent_at: at })
