@@ -15,7 +15,7 @@ import type { PlacedOrder } from "@/types/ordering";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const state = vi.hoisted(() => ({ value: {} as Record<string, unknown>, next: null as PlacedOrder | null, fetches: 0 }));
+const state = vi.hoisted(() => ({ value: {} as Record<string, unknown>, next: null as PlacedOrder | null, fetches: 0, gate: null as Promise<void> | null }));
 vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => state.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/components/ordering/WinCampaignCard", () => ({ WinCampaignCard: () => null }));
@@ -25,6 +25,7 @@ vi.mock("@/lib/ordering/guest-order", async (actual) => ({
   ...(await actual<object>()),
   fetchOrder: async () => {
     state.fetches += 1;
+    if (state.gate) await state.gate;
     return state.next;
   },
 }));
@@ -63,6 +64,7 @@ describe("status page polling while a refund is pending (#480)", () => {
     state.value = { tenant: getTenantBySlug("nostro-cafe")!, copy, locale: "id", clearPlacedOrder: () => undefined };
     state.next = null;
     state.fetches = 0;
+    state.gate = null;
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -133,6 +135,22 @@ describe("status page polling while a refund is pending (#480)", () => {
     expect(state.fetches).toBe(atStop + 1);
     expect(host.textContent).not.toContain(copy.orderRefundPending);
     expect(host.textContent).not.toContain(copy.refundCheckPaused);
+  });
+
+  it("schedules nothing more once the page is gone, even when a check was still on its way (#500 review)", async () => {
+    let open: () => void = () => undefined;
+    state.gate = new Promise<void>((resolve) => (open = resolve));
+    state.next = placed({});
+    act(() => root!.render(createElement(PlacedOrderStatus, { initial: placed({}) })));
+    await tick();
+    expect(state.fetches).toBe(1);
+    act(() => root!.unmount());
+    root = null;
+    await act(async () => {
+      open();
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(state.fetches).toBe(1);
   });
 
   it("does not poll a completed order with nothing pending", async () => {
