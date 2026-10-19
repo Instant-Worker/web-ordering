@@ -1,0 +1,84 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { crmDb } from "@/server/crm/db";
+import { CrmError } from "@/server/crm/errors";
+import { createQuickPromo } from "@/server/crm/quick-promo";
+import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
+import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
+import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { getDb } from "@/server/db/client";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import { crmStoreScope } from "./_lib/access";
+import type { ReadyResult } from "./suggestion-actions";
+import { parseQuickPromoForm, type QuickPromoForm } from "@/server/crm/promo-form";
+
+const DENIED = "Akun Anda tidak punya izin untuk perubahan ini.";
+
+/** "Kirim sekarang ke N orang" on the one-screen promo (#400 unit 5). */
+export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promise<ReadyResult<{ campaignId: string; audience: number }>> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  const merchantId = access.merchantId;
+  if (!hasPermission(access, "crm.campaign") || (await crmStoreScope(merchantId, access.membershipId))) {
+    trackStaffActionDenied("campaign_scheduled", context);
+    return { ok: false, error: DENIED };
+  }
+  const db = getDb();
+  const crm = crmDb(db);
+  const now = new Date();
+  let result: { campaignId: string; audience: number };
+  try {
+    const mode = senderModes().whatsapp;
+    if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
+    const input = parseQuickPromoForm(form, hasPermission(access, "crm.write"), now);
+    const key = promoStyleKey(input.group.key, input.style);
+    const ready = await readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak");
+    if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
+    const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
+    const rules = input.group.rules(now);
+    const dishIds = new Set(menu.dishes.map((d) => d.id));
+    const created = await createQuickPromo(
+      crm,
+      merchantId,
+      {
+        creationKey: input.creationKey,
+        name: input.group.label,
+        rules,
+        templateId: template.id,
+        reward: input.reward,
+        rewardValidDays: input.validDays,
+        holdoutPercent: input.holdoutPercent,
+        holdoutSeed: input.holdoutSeed,
+        attributionDays: SUGGESTION_ATTRIBUTION_DAYS,
+        sendAt: input.sendAt,
+      },
+      {
+        segment: { tierIds: new Set(), dishIds, storeIds: new Set(stores.keys()) },
+        dishIds,
+        dishNames: new Map(menu.dishes.map((d) => [d.id, d.name])),
+      },
+      access.membershipId,
+      now,
+    );
+    const counted = await promoAudience(crm, merchantId, rules, now, {
+      purpose: "marketing",
+      capDays: await promoCapDays(crm, merchantId),
+      holdoutPercent: input.holdoutPercent,
+      seed: input.holdoutSeed,
+    });
+    result = { campaignId: created.campaignId, audience: counted.audience };
+  } catch (error) {
+    if (error instanceof CrmError) {
+      trackStaffActionRejected("campaign_scheduled", context, "rule");
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+  trackStaffAction("crm", "campaign_scheduled", context);
+  revalidatePath(`/admin/m/${slug}/crm`, "layout");
+  return { ok: true, ...result };
+}
