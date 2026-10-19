@@ -214,7 +214,7 @@ test("Order: a guest at table 1 orders with choices and a phone number; Counter 
 
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
   await expect(guest.getByRole("heading", { name: "Keranjang" })).toBeVisible();
-  await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
 
   await expect(guest.getByRole("heading", { name: "Bayar di kasir" })).toBeVisible();
   const bill = guest.locator(".checkout-bill");
@@ -319,7 +319,7 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
   await guest.getByRole("button", { name: "Tambah Ice Americano" }).first().click();
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
-  await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(TAKEAWAY_TOTAL));
   await guest.getByLabel("Nama untuk dipanggil").fill("Sari");
   await guest.getByLabel(/^Nomor HP/).fill("+62 812-3456-7890");
@@ -405,7 +405,7 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   // Hot Americano 25.000 + PB1 2.500 when the guest reaches checkout.
   await guest.getByRole("button", { name: "Tambah Hot Americano" }).first().click();
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
-  await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(27_500));
 
   // Meanwhile the Owner raises it to 27.000.
@@ -421,7 +421,9 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   await guest.getByLabel(/^Nomor HP/).fill("0812 3456 7891");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest.getByText("Harga atau biaya berubah")).toBeVisible();
-  await guest.getByRole("button", { name: `Kirim dengan total ${rp(29_700)}` }).click();
+  // The new total is on the page beside the button, which still says what it does (#367).
+  await expect(guest.locator(".payment-dock strong")).toHaveText(rp(29_700));
+  await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
 });
 
@@ -439,7 +441,7 @@ test("Order: while the Owner pauses the store, the menu says so and orders are r
   await save(pause, "Jeda sekarang");
 
   // The server refuses the cart that was already open.
-  await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
   await expect(guest.locator(".checkout-alert[role=alert]")).toContainText("Toko sedang tidak menerima pesanan online");
 
   // A guest who opens the menu now is told first, and has nothing to add.
@@ -457,7 +459,7 @@ test("Order: while the Owner pauses the store, the menu says so and orders are r
   await guest.goto(`/order/${MERCHANT_SLUG}?store=TBT&channel=takeaway`);
   await expect(guest.locator(".store-notice")).toHaveCount(0);
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
-  await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
   await guest.getByLabel("Nama untuk dipanggil").fill("Bayu");
   await guest.getByLabel(/^Nomor HP/).fill("0812 3456 7891");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();

@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
+import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
 import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
@@ -58,6 +58,8 @@ interface OrderContextValue {
   lastAddedMenuItemId: string | null;
   clearLastAdded: () => void;
   updateLineQuantity: (lineId: string, quantity: number) => void;
+  /** Changes one line's note from the cart (#367); a line that becomes the same as another joins it. */
+  updateLineNote: (lineId: string, note: string) => void;
   removeLine: (lineId: string) => void;
   toastMessage: string | null;
   showToast: (message: string) => void;
@@ -297,6 +299,10 @@ export function OrderProvider({
     setCart((current) => ({ ...current, lines: setLineQuantity(current.lines, lineId, quantity, maxQty) }));
   }, [cart.lines, maxQty]);
 
+  const updateLineNote = useCallback((lineId: string, note: string) => {
+    setCart((current) => ({ ...current, lines: setLineNote(current.lines, lineId, note) }));
+  }, []);
+
   const removeLine = useCallback((lineId: string) => {
     const line = cart.lines.find((existing) => existing.id === lineId);
     if (line) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
@@ -418,12 +424,12 @@ export function OrderProvider({
   const value = useMemo(
     () => ({
       tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
-      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
+      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
+    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -477,6 +483,7 @@ export function OrderPreviewProvider({
       lastAddedMenuItemId: null,
       clearLastAdded: noop,
       updateLineQuantity: noop,
+      updateLineNote: noop,
       removeLine: noop,
       toastMessage: null,
       showToast: noop,

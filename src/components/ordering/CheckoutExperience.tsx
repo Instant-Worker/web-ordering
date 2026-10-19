@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
-import { checkoutMode } from "@/lib/ordering/checkout-mode";
+import { checkoutButtonText, checkoutMode } from "@/lib/ordering/checkout-mode";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
@@ -580,15 +580,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
           aria-busy={sending}
           aria-describedby={waitingForSlot ? "pickup-wait" : undefined}
         >
-          {sending ? (
-            <><ServingSpinner />{online ? copy.openingPayment : copy.sendingOrder}</>
-          ) : online && quote ? (
-            copy.payWithTotal(formatIdr(quote.grandTotal))
-          ) : priceChanged && quote ? (
-            copy.sendWithTotal(formatIdr(quote.grandTotal))
-          ) : (
-            copy.sendOrder
-          )}
+          {sending ? <ServingSpinner /> : null}
+          {checkoutButtonText(copy, { online, sending, grandTotal: quote?.grandTotal ?? null })}
         </button>
         {waitingForSlot ? <p id="pickup-wait">{copy.pickup.choose}</p> : null}
       </div>
