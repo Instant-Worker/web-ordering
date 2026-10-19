@@ -7,6 +7,7 @@ import { LanguageToggle, PaymentIntro, StoreNotice } from "@/components/ordering
 import { OrderPreviewProvider, useOrder } from "@/components/ordering/OrderProvider";
 import { formatIdr } from "@/lib/ordering/cart";
 import { defaultLocale, type Locale } from "@/lib/ordering/copy";
+import { noPaymentFix } from "@/lib/stores/owner-words";
 import {
   applyFormToDraft,
   guestPreview,
@@ -73,12 +74,12 @@ export function previewNotes(model: GuestPreviewModel): string[] {
   if (model.fallback === "no_table_qr") {
     notes.push("Toko ini menerima makan di tempat lewat QR di kasir, jadi tidak ada QR meja. Tamu dibawa ke link toko.");
   } else if (model.fallback === "channel_off") {
-    notes.push(`${ENTRY_NAMES[model.entry][0].toUpperCase()}${ENTRY_NAMES[model.entry].slice(1)} tidak bisa dipakai karena channel-nya mati. Tamu dibawa ke link toko.`);
+    notes.push(`${ENTRY_NAMES[model.entry][0].toUpperCase()}${ENTRY_NAMES[model.entry].slice(1)} tidak bisa dipakai karena cara pesannya mati. Tamu dibawa ke link toko.`);
   }
   if (model.block === "no_payment") {
-    notes.push("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai di Pembayaran, atau sambungkan payment gateway.");
+    notes.push(`Tamu belum bisa memesan: belum ada cara bayar yang aktif. ${noPaymentFix(model.gatewayHelps)}`);
   }
-  if (model.serviceModes.length === 0) notes.push("Tidak ada channel yang bisa dipesan lewat link ini, jadi tamu hanya melihat menu.");
+  if (model.serviceModes.length === 0) notes.push("Tidak ada cara pesan yang bisa dipakai lewat link ini, jadi tamu hanya melihat menu.");
   else if (model.serviceModes.length > 1) notes.push(`Tamu bisa memilih ${model.serviceModes.map((mode) => MODE_NAMES[mode]).join(" atau ")} lewat tombol di bawah nama toko.`);
   if (model.minOrderAmount === null) notes.push("Minimal pesanan belum terbaca. Isi angka rupiah tanpa koma.");
   else if (model.minOrderAmount > 0 && model.payment && model.ordering.mode === "order") {

@@ -38,7 +38,6 @@ export interface BusinessFormValues {
 
 export function BusinessForm({ action, initial }: { action: (state: ProfileState, formData: FormData) => Promise<ProfileState>; initial: BusinessFormValues }) {
   const [state, submit, pending] = useActionState(action, {});
-  const [band, setBand] = useState<StoreBand | null>(initial.storeBand);
   const [channels, setChannels] = useState<GuestChannel[]>(initial.guestChannels);
   const [noTakeaway, setNoTakeaway] = useState(initial.noTakeaway);
 
@@ -76,15 +75,11 @@ export function BusinessForm({ action, initial }: { action: (state: ProfileState
         <div className="onb-chips">
           {BANDS.map((b) => (
             <label key={b.value} className="onb-chip">
-              <input type="radio" name="storeBand" value={b.value} checked={band === b.value} onChange={() => setBand(b.value)} required />
+              <input type="radio" name="storeBand" value={b.value} defaultChecked={initial.storeBand === b.value} required />
               <span>{b.label}</span>
             </label>
           ))}
         </div>
-        {/* Said only to an owner it is true for (review 5566300215 of #206); the live region stays mounted. */}
-        <p className="onb-note" aria-live="polite">
-          {band === "6-20" || band === "21+" ? "Lebih dari 5 cabang: editor menu dibuka dalam mode tabel. Bisa diganti kapan saja." : null}
-        </p>
       </fieldset>
 
       <div className="onb-q">

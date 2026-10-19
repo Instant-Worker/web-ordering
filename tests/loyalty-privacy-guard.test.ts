@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 /*
  * A guest's points, tier, vouchers and rewards reach Servana Order only through `loyaltyView`
  * (src/server/order/loyalty.ts), which answers them only to a number verified by WhatsApp code (#365).
- * A new route or server action that called CRM's `guestLoyalty` itself would skip that gate, so no file
- * outside CRM and that module may use it. The database suite (tests/guest-loyalty.test.ts) checks the gate.
+ * A new route or server action that read the account itself (CRM's `guestLoyalty`, or the member behind
+ * a phone through `getCustomer` or `memberIdForPhone`) would skip that gate. Outside CRM and Studio
+ * (which staff sign in to), only the modules listed below may use them, each for a reason given there.
+ * The database suite (tests/guest-loyalty.test.ts) checks the gate itself.
  */
 
 async function sources(dir: string): Promise<string[]> {
@@ -22,13 +24,19 @@ async function sources(dir: string): Promise<string[]> {
 }
 
 describe("the account of a guest number has one gate (#365)", () => {
-  it("uses CRM's guestLoyalty only in CRM and in the gate itself", async () => {
+  it("reads a member's account only in CRM, Studio and the modules that check the session first", async () => {
     const root = path.join(process.cwd(), "src");
-    const allowed = new Set([path.join(root, "server/crm/guest.ts"), path.join(root, "server/order/loyalty.ts")]);
+    const inside = [path.join(root, "server/crm") + path.sep, path.join(root, "app/admin") + path.sep];
+    const allowed = new Map([
+      // The gate: no account for an unverified session, and rewards only for a verified one.
+      [path.join(root, "server/order/loyalty.ts"), "loyaltyView and redeemGuestReward check the session first"],
+      // Vouchers at checkout: voucherContext refuses an unverified session before memberIdForPhone.
+      [path.join(root, "server/order/place.ts"), "voucherContext checks the session first"],
+    ]);
     const offenders: string[] = [];
     for (const file of await sources(root)) {
-      if (allowed.has(file)) continue;
-      if (/\bguestLoyalty\b/.test(await readFile(file, "utf8"))) offenders.push(path.relative(process.cwd(), file));
+      if (allowed.has(file) || inside.some((dir) => file.startsWith(dir))) continue;
+      if (/\b(guestLoyalty|getCustomer|memberIdForPhone)\b/.test(await readFile(file, "utf8"))) offenders.push(path.relative(process.cwd(), file));
     }
     expect(offenders).toEqual([]);
   });

@@ -1,0 +1,71 @@
+/**
+ * The five sections of Studio's Pelanggan page (#400, spec §4): Ringkasan, Daftar pelanggan,
+ * Poin & hadiah, Kirim pesan, Penilaian tamu. Each tab owns some of the older pages, which stay at
+ * their addresses and show as the tab's sub-sections.
+ */
+
+export interface CrmSection {
+  href: string;
+  label: string;
+}
+
+export interface CrmTab {
+  href: string;
+  label: string;
+  /** Pages the tab owns. The first is the tab's own page. Empty for a tab with one page. */
+  sections: CrmSection[];
+}
+
+export function crmTabs(base: string): CrmTab[] {
+  return [
+    { href: base, label: "Ringkasan", sections: [] },
+    {
+      href: `${base}/customers`,
+      label: "Daftar pelanggan",
+      sections: [
+        { href: `${base}/customers`, label: "Pelanggan" },
+        { href: `${base}/reports`, label: "Unduh daftar" },
+      ],
+    },
+    {
+      href: `${base}/program`,
+      label: "Poin & hadiah",
+      sections: [
+        { href: `${base}/program`, label: "Aturan poin" },
+        { href: `${base}/vouchers`, label: "Voucher" },
+        { href: `${base}/win-campaigns`, label: "Kartu gosok & hadiah" },
+        { href: `${base}/reports/points`, label: "Riwayat poin" },
+      ],
+    },
+    {
+      href: `${base}/messages`,
+      label: "Kirim pesan",
+      sections: [
+        { href: `${base}/messages`, label: "Pesan" },
+        { href: `${base}/segments`, label: "Kelompok pelanggan" },
+      ],
+    },
+    { href: `${base}/feedback`, label: "Penilaian tamu", sections: [] },
+  ];
+}
+
+const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+/**
+ * The tab and section a page sits under: the longest address that is the path or a parent of it.
+ * Ringkasan matches only itself, since every CRM page sits below its address. So
+ * `/reports/points` belongs to Poin & hadiah even though `/reports` belongs to Daftar pelanggan.
+ */
+export function currentCrmTab(tabs: readonly CrmTab[], pathname: string): { tab: CrmTab; section: CrmSection | null } | null {
+  let best: { tab: CrmTab; section: CrmSection | null; length: number } | null = null;
+  for (const [index, tab] of tabs.entries()) {
+    const candidates = tab.sections.length ? tab.sections : [{ href: tab.href, label: tab.label }];
+    for (const section of candidates) {
+      const hit = index === 0 ? pathname === section.href : under(pathname, section.href);
+      if (hit && (!best || section.href.length > best.length)) {
+        best = { tab, section: tab.sections.length ? section : null, length: section.href.length };
+      }
+    }
+  }
+  return best ? { tab: best.tab, section: best.section } : null;
+}

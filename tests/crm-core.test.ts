@@ -142,6 +142,38 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       ]);
     });
 
+    it("records the points a refund could not take back because they were spent, keeping the refund's note (#370, R-STU-16-17)", async () => {
+      const snap = orderSnapshot(menu, { phone: "081234567870", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }); // 110.000 → 11
+      const { customerId } = await applyOrderSnapshot(crm, snap, at(0));
+      // 8 of the 11 points are spent before the refund.
+      await adjustPoints(crm, { merchantId: menu.merchantId, customerId: customerId!, points: -8, note: "Dipakai di kasir", membershipId: crypto.randomUUID(), now: at(0, 1) });
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(1));
+      expect((await profile(customerId!))?.pointsBalance).toBe(0);
+      const ledger = await listLedger(crm, menu.merchantId, customerId!);
+      expect(ledger[0]).toMatchObject({ kind: "reverse", points: -3, note: "Pesanan dibatalkan atau di-refund. Poin kurang 8; sudah dipakai sebelumnya." });
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("writes the refund to the points history even when the balance is already 0 (#370, R-STU-16-17)", async () => {
+      const snap = orderSnapshot(menu, { phone: "081234567871", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }); // 110.000 → 11
+      const { customerId } = await applyOrderSnapshot(crm, snap, at(0));
+      await adjustPoints(crm, { merchantId: menu.merchantId, customerId: customerId!, points: -11, note: "Dipakai di kasir", membershipId: crypto.randomUUID(), now: at(0, 1) });
+      // A partial refund first, then the rest: each is a row in the history, though nothing is left to take.
+      await applyOrderSnapshot(crm, { ...snap, paymentStatus: "partially_refunded", refundedAmount: 55000 }, at(1));
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(2));
+      // The same snapshot again changes nothing: the rows are idempotent.
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(3));
+      expect((await profile(customerId!))?.pointsBalance).toBe(0);
+      const ledger = await listLedger(crm, menu.merchantId, customerId!);
+      expect(ledger.map((e) => [e.kind, e.points, e.note])).toEqual([
+        ["reverse", 0, "Pesanan dibatalkan atau di-refund. Poin kurang 5; sudah dipakai sebelumnya."],
+        ["reverse", 0, "Sebagian pesanan di-refund. Poin kurang 6; sudah dipakai sebelumnya."],
+        ["adjust", -11, "Dipakai di kasir"],
+        ["earn", 11, null],
+      ]);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
     it("moves a customer up a tier when spend in the window passes the threshold, then earns faster", async () => {
       const phone = "081234567813";
       let last = null;

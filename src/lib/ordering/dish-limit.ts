@@ -1,5 +1,5 @@
 /**
- * The store's "Jumlah maksimal per dish" counts the dish across every line of one order, whatever its
+ * The store's "Jumlah maksimal per item" counts the dish across every line of one order, whatever its
  * note or choices: a line is split by both, and the kitchen reads the setting per dish (#216). Guest
  * orders and Counter's own orders check it with this one rule (#272). Pure, so both sides share it.
  */

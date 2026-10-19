@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PaymentFallbackBanner, PayPerOrderFallbackNote, fallbackText } from "@/components/admin/PaymentFallbackBanner";
+import { ChannelCard } from "@/components/admin/ChannelCard";
+import { PaymentFallbackBanner, PayPerOrderFallbackNote, SANDBOX_FALLBACK_SENTENCE, fallbackText } from "@/components/admin/PaymentFallbackBanner";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { demoPrefix } from "@/lib/ordering/demo-payment";
 
@@ -95,9 +96,38 @@ describe("The line under 'Bayar tiap pesan' while no gateway is on (ADR-034)", (
 
   it("says the account is still in test mode on sandbox keys, like the banner (review of #345)", () => {
     const html = renderToStaticMarkup(createElement(PayPerOrderFallbackNote, { slug: "kedai-qa-satu", id: "bayar-tiap-pesan-takeaway", reason: "sandbox" }));
-    expect(html).toContain("Akun Midtrans masih mode uji coba. Sampai kunci production disimpan, tamu membayar di kasir.");
+    expect(html).toContain(SANDBOX_FALLBACK_SENTENCE);
     expect(html).not.toContain("belum tersambung");
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
     expect(html).toContain('id="bayar-tiap-pesan-takeaway"');
+  });
+
+  // One sentence for the banner and the note, so a third surface cannot invent another (review 5566982248 of #349).
+  it("says the sandbox fact in one sentence on the banner and the note", () => {
+    expect(SANDBOX_FALLBACK_SENTENCE).toBe("Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan.");
+    expect(fallbackText({ state: "counter", reason: "sandbox", all: true, channels: [], gatewayHelps: true })).toBe(SANDBOX_FALLBACK_SENTENCE);
+  });
+
+  // The joint the #345 finding was about: the store page's channel card hands the reason to the note.
+  it("passes the sandbox reason from the channel card to the note under 'Bayar tiap pesan' (review 5566982248 of #349)", () => {
+    const config = {
+      channel: "takeaway" as const,
+      isEnabled: true,
+      paymentTiming: "pay_per_order" as const,
+      dineInMode: null,
+      minOrderAmount: 0,
+      callWaiter: false,
+      requestBill: false,
+      formTemplateId: null,
+      preorder: null,
+    };
+    const card = (fallbackReason: "none" | "sandbox", gatewayOn = false) =>
+      renderToStaticMarkup(
+        createElement(ChannelCard, { action: async () => ({}), slug: "kedai-qa-satu", storeId: "s1", config, canWrite: true, templates: [], gatewayOn, fallbackReason }),
+      );
+    expect(card("sandbox")).toContain(SANDBOX_FALLBACK_SENTENCE);
+    expect(card("sandbox")).not.toContain("belum tersambung");
+    expect(card("none")).toContain("QRIS belum tersambung.");
+    expect(card("sandbox", true)).not.toContain("mode uji coba");
   });
 });

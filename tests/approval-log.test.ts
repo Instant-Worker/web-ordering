@@ -188,7 +188,7 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
 
     // 1. Nasi Goreng voided after its kitchen ticket printed.
     voidOrder = await newOrder(later(1));
-    await db.updateTable("order_items").set({ kitchen_printed_at: later(1) }).where("order_id", "=", voidOrder.id).execute();
+    await db.updateTable("order_items").set({ kitchen_printed_at: later(1), kitchen_sent_at: later(1) }).where("order_id", "=", voidOrder.id).execute();
     const voidApproval = await approve({ action: "void", orderId: voidOrder.id, itemIds: [voidOrder.items[0]], reason: "Tamu tidak jadi" }, later(2));
     data(await call("POST", `orders/${voidOrder.id}/void`, { body: { itemIds: [voidOrder.items[0]], reason: "Tamu tidak jadi", wasted: false, approvalId: voidApproval.approvalId }, now: later(2) }));
 
@@ -287,7 +287,7 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
       ["discount", discountOrder.id],
       ["cancel", cancelOrder.id],
     ]);
-    expect(all.entries.every((e) => e.orderNo.length > 0)).toBe(true);
+    expect(all.entries.every((e) => (e.orderNo ?? "").length > 0)).toBe(true);
     expect(all.byManager).toEqual([{ managerId: member.budi, name: "Budi Manajer", count: 3 }]);
 
     // Closed before the cancel: only what was asked while it was open.
@@ -326,6 +326,29 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
     await db.updateTable("refunds").set({ status: "succeeded", completed_at: later(30) }).where("approval_id", "=", approval.approvalId).execute();
     const [done] = await listOrderApprovals(db, scope, order.id);
     expect(done).toMatchObject({ label: "Batalkan pesanan · kembalikan uang", refund: { amount: order.order.grandTotal, pending: { amount: 0 } } });
+  });
+
+  it("lists a discount approved for a new order that was never sent, with no order (#281)", async () => {
+    const id = randomUUID();
+    await db
+      .insertInto("manager_approvals")
+      .values({
+        merchant_id: MERCHANT,
+        store_id: STORE,
+        device_id: deviceId,
+        action: "discount",
+        order_id: null,
+        new_order_id: id,
+        payload: JSON.stringify({ match: { percent: "50" }, newOrder: true }),
+        reason: "Teman pemilik",
+        requested_by: member.rina,
+        approved_by: member.budi,
+        created_at: later(50),
+        expires_at: later(55),
+      })
+      .execute();
+    const { entries } = await listShiftApprovals(db, scope, { deviceId, cashierId: member.rina, storeId: STORE, openedAt: later(49), closedAt: later(51) });
+    expect(entries).toEqual([expect.objectContaining({ action: "discount", used: false, orderId: null, orderNo: null, percent: 50, reason: "Teman pemilik" })]);
   });
 
   it("reads an approval's refunds through an index", async () => {

@@ -141,7 +141,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
         <section className="crm-card crm-rise" style={{ "--i": 11 } as CSSProperties}>
           <header>
             <h2>Rekomendasi yang dibeli</h2>
-            <Link href={`${base}/recommendations`}>Lihat</Link>
+            <Link href={`/admin/m/${slug}/saran-tambahan`}>Lihat</Link>
           </header>
           {shownTotal ? (
             <Meters

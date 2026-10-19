@@ -45,8 +45,8 @@ export interface TemplateVariable {
 }
 
 export const TEMPLATE_VARIABLES: readonly TemplateVariable[] = [
-  { key: "merchant_name", label: "Nama brand", group: "Toko", example: "Nostro Cafe" },
-  { key: "store_name", label: "Nama toko (kosong jika sama dengan nama brand)", group: "Toko", example: "Nostro Cafe Kemang" },
+  { key: "merchant_name", label: "Nama brand", group: "Toko", example: "Nama Brand" },
+  { key: "store_name", label: "Nama toko (kosong jika sama dengan nama brand)", group: "Toko", example: "Nama Brand Cabang" },
   { key: "store_address", label: "Alamat toko", group: "Toko", example: "Jl. Kemang Raya No. 10" },
   { key: "store_phone", label: "Telepon toko", group: "Toko", example: "021-7190000" },
   { key: "header_text", label: "Teks kepala struk (dari Brand)", group: "Toko", example: "NPWP 01.234.567.8" },
@@ -63,10 +63,10 @@ export const TEMPLATE_VARIABLES: readonly TemplateVariable[] = [
   { key: "cashier", label: "Nama kasir", group: "Pesanan", example: "Rina" },
   { key: "item_count", label: "Jumlah item", group: "Pesanan", example: "3" },
   { key: "grand_total", label: "Total bayar", group: "Pesanan", example: "129.800" },
-  { key: "instagram", label: "Instagram (tanpa @)", group: "Media sosial", example: "nostrocafe" },
-  { key: "tiktok", label: "TikTok (tanpa @)", group: "Media sosial", example: "nostrocafe" },
+  { key: "instagram", label: "Instagram (tanpa @)", group: "Media sosial", example: "namabrand" },
+  { key: "tiktok", label: "TikTok (tanpa @)", group: "Media sosial", example: "namabrand" },
   { key: "whatsapp", label: "WhatsApp", group: "Media sosial", example: "0812-3456-7890" },
-  { key: "website", label: "Situs web", group: "Media sosial", example: "nostro.cafe" },
+  { key: "website", label: "Situs web", group: "Media sosial", example: "namabrand.id" },
 ];
 
 const VARIABLE_KEYS = new Set(TEMPLATE_VARIABLES.map((v) => v.key));

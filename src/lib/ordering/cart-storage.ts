@@ -1,5 +1,6 @@
 import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
 import { repriceCartLines } from "./cart";
+import { findSelectedOption } from "./customization";
 
 /*
  * The guest's cart kept in this browser (#164), so a reload or a switch to a payment app does not lose
@@ -41,12 +42,16 @@ function readOption(value: unknown): SelectedModifierOption | null {
   if (!isText(o.modifierGroupId) || !isText(o.modifierGroupName) || !isText(o.modifierOptionId) || !isText(o.modifierOptionName) || !isRupiah(o.priceDeltaRupiah)) {
     return null;
   }
+  // Absent on a cart saved before nested customizations (#364): the option is then at level 1.
+  const parents = o.parentOptionIds;
+  if (parents !== undefined && (!Array.isArray(parents) || parents.length > 10 || !parents.every(isText))) return null;
   return {
     modifierGroupId: o.modifierGroupId,
     modifierGroupName: o.modifierGroupName,
     modifierOptionId: o.modifierOptionId,
     modifierOptionName: o.modifierOptionName,
     priceDeltaRupiah: o.priceDeltaRupiah,
+    ...(parents?.length ? { parentOptionIds: [...(parents as string[])] } : {}),
   };
 }
 
@@ -99,8 +104,7 @@ export function restoreCart(
     .filter((line): line is CartLine => {
       const item = line && items.get(line.menuItemId);
       if (!item) return false;
-      const optionIds = new Set(item.modifierGroups.flatMap((group) => group.modifierOptions.map((option) => option.id)));
-      return line.selectedModifierOptions.every((option) => optionIds.has(option.modifierOptionId));
+      return line.selectedModifierOptions.every((option) => findSelectedOption(item.modifierGroups, option) !== null);
     });
   if (!lines.length) return null;
 
