@@ -200,6 +200,9 @@ const id = {
   paidAfterCancelTitle: "Pesanan dibatalkan",
   paidAfterCancelBody: "Pembayaranmu masuk setelah toko membatalkan pesanan ini, jadi pesanan tidak diteruskan ke dapur. Tunjukkan nomor pesanan ini ke kasir untuk pengembalian dana.",
   orderReceivedPaid: "Pembayaran sudah kami terima. Pesananmu diteruskan ke dapur.",
+  /** An order that went to the kitchen when it was placed, then paid at the counter or on the bill (#387). */
+  orderPaidAtCounter: "Pembayaran sudah kami terima.",
+  itemNote: (note: string) => `Catatan: ${note}`,
   orderNotFoundTitle: "Pesanan tidak ditemukan",
   orderNotFoundBody: "Periksa lagi tautannya, atau pesan dari menu.",
   formEyebrow: "Detail pesanan",
@@ -279,6 +282,7 @@ const id = {
     ready: "Siap",
     completed: "Selesai",
     cancelled: "Dibatalkan",
+    refunded: "Dikembalikan",
   } as Record<string, string>,
   paymentStatus: {
     pending: "Menunggu pembayaran",
@@ -286,6 +290,8 @@ const id = {
     pay_at_counter: "Bayar di kasir",
     on_bill: "Di tagihan meja",
     paid: "Lunas",
+    partially_refunded: "Sebagian dikembalikan",
+    refunded: "Dikembalikan",
   } as Record<string, string>,
   yourItems: "Pesananmu",
   feedback: {
@@ -693,6 +699,8 @@ const en: OrderingCopy = {
   paidAfterCancelTitle: "Order cancelled",
   paidAfterCancelBody: "Your payment came in after the shop cancelled this order, so it wasn't sent to the kitchen. Show this order number at the cashier to get your money back.",
   orderReceivedPaid: "We've received your payment. Your order is on its way to the kitchen.",
+  orderPaidAtCounter: "We've received your payment.",
+  itemNote: (note) => `Note: ${note}`,
   orderNotFoundTitle: "Order not found",
   orderNotFoundBody: "Check the link, or order from the menu.",
   formEyebrow: "Order details",
@@ -772,6 +780,7 @@ const en: OrderingCopy = {
     ready: "Ready",
     completed: "Done",
     cancelled: "Cancelled",
+    refunded: "Refunded",
   },
   paymentStatus: {
     pending: "Waiting for payment",
@@ -779,6 +788,8 @@ const en: OrderingCopy = {
     pay_at_counter: "Pay at the cashier",
     on_bill: "On the table's bill",
     paid: "Paid",
+    partially_refunded: "Partly refunded",
+    refunded: "Refunded",
   },
   yourItems: "Your order",
   feedback: {

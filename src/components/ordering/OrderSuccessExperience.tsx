@@ -51,7 +51,14 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">
-        {order.paymentStatus === "paid" ? copy.orderReceivedPaid : onBill && order.tableCode ? copy.orderReceivedBill(order.tableCode) : copy.orderReceivedCounter}
+        {order.paymentStatus === "paid"
+          ? // Paid online first, it goes to the kitchen now; paid at the counter or on the bill, it went when placed (#387).
+            order.payment
+            ? copy.orderReceivedPaid
+            : copy.orderPaidAtCounter
+          : onBill && order.tableCode
+            ? copy.orderReceivedBill(order.tableCode)
+            : copy.orderReceivedCounter}
       </p>
       {order.pickup ? (
         <p className="success-screen__pickup">
@@ -64,7 +71,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={copy.paymentStatus[order.paymentStatus] ?? copy.total} />
