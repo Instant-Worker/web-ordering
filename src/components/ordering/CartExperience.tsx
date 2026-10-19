@@ -28,11 +28,15 @@ export function CartExperience() {
   // No note editing when the store turned notes off: the server would refuse the note.
   const notesAllowed = entry.itemNotes !== false;
 
-  /** Closes the note editor and puts focus back on the line's note button. */
+  /**
+   * Closes the note editor and puts focus back on the line's note button. When the saved note makes the
+   * line the same as another one, the two merge and this line is gone, so focus goes to the twin's (#500 review).
+   */
   function closeNoteEdit(lineId: string, save: boolean) {
+    const targetId = save && noteEdit ? (noteTwin(cart.lines, lineId, noteEdit.text)?.id ?? lineId) : lineId;
     if (save && noteEdit) updateLineNote(lineId, noteEdit.text);
     setNoteEdit(null);
-    window.requestAnimationFrame(() => document.getElementById(`note-edit-${lineId}`)?.focus());
+    window.requestAnimationFrame(() => document.getElementById(`note-edit-${targetId}`)?.focus());
   }
 
   // Let a removed line fold away before it leaves the cart.
