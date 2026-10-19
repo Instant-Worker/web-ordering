@@ -139,6 +139,13 @@ describe.skipIf(!testDatabaseUrl)("saving 'Ceritakan usaha' against PostgreSQL",
     merchantId = await signup("sari@ayam.test", "Ayam Krispi Sari");
     otherId = await signup("lain@kopi.test", "Kopi Lain");
     membershipId = (await db.selectFrom("memberships").select("id").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow()).id;
+    // A store manager of this merchant, for the reach checks; made here so each case stands alone (review 5566590589).
+    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow();
+    const user = await db.insertInto("users").values({ email: "kasir@ayam.test", full_name: "Kasir" }).returning("id").executeTakeFirstOrThrow();
+    const role = await db.selectFrom("roles").select("id").where("merchant_id", "=", merchantId).where("name", "=", "Owner").executeTakeFirstOrThrow();
+    const limited = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: merchantId, role_id: role.id, status: "active" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("membership_stores").values({ membership_id: limited.id, merchant_id: merchantId, store_id: store.id }).execute();
+    limitedId = limited.id;
   });
 
   afterAll(async () => {
@@ -214,8 +221,29 @@ describe.skipIf(!testDatabaseUrl)("saving 'Ceritakan usaha' against PostgreSQL",
     expect((await listGuestStores(db, merchantId)).map((s) => s.state)).not.toEqual(["menu"]);
   });
 
+  // Review 5566590589: an unchanged answer saved again (back from step 3) keeps what the owner changed on
+  // the store page since; only a changed answer sets the channels and the e-menu setting again.
+  it("keeps the owner's later changes when the same answer is saved again", async () => {
+    const save = (guestChannels: string[], noTakeaway = false) =>
+      saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile(answers({ guestChannels, noTakeaway, firstStoreName: "Bogor Pajajaran" })));
+    await save(["table_qr"], true);
+    expect(await channelsOn(merchantId)).toEqual({ dine_in: [true, true], takeaway: [false, false] });
+    // The owner turns takeaway back on at the store page, for the till and for guests, and opens it as an e-menu.
+    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow();
+    await db.updateTable("store_channels").set({ is_enabled: true, guest_ordering: true }).where("store_id", "=", store.id).where("channel", "=", "takeaway").execute();
+    await db.updateTable("merchant_settings").set({ web_ordering_mode: "view_only" }).where("merchant_id", "=", merchantId).execute();
+    await save(["table_qr"], true);
+    expect(await channelsOn(merchantId)).toEqual(BOTH);
+    expect(await mode(merchantId)).toBe("view_only");
+    // A changed answer applies again.
+    await save(["table_qr", "takeaway"]);
+    expect(await mode(merchantId)).toBe("order");
+    await save(["table_qr"]);
+    expect(await channelsOn(merchantId)).toEqual({ dine_in: [true, true], takeaway: [true, false] });
+  });
+
   it("records the channel change in the settings log", async () => {
-    await saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile(answers({ guestChannels: ["table_qr"], firstStoreName: "Bogor Pajajaran" })));
+    await saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile(answers({ guestChannels: ["takeaway"], firstStoreName: "Bogor Pajajaran" })));
     const row = await db
       .selectFrom("settings_audit_log")
       .select("new_value")
@@ -223,17 +251,11 @@ describe.skipIf(!testDatabaseUrl)("saving 'Ceritakan usaha' against PostgreSQL",
       .where("table_name", "=", "store_channels")
       .orderBy("id", "desc")
       .executeTakeFirstOrThrow();
-    expect(row.new_value).toMatchObject({ dineIn: { isEnabled: true, guestOrdering: true }, takeaway: { isEnabled: true, guestOrdering: false } });
+    expect(row.new_value).toMatchObject({ dineIn: { isEnabled: true, guestOrdering: false }, takeaway: { isEnabled: true, guestOrdering: true } });
   });
 
   it("refuses staff limited to some stores", async () => {
-    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow();
-    const user = await db.insertInto("users").values({ email: "kasir@ayam.test", full_name: "Kasir" }).returning("id").executeTakeFirstOrThrow();
-    const role = await db.selectFrom("roles").select("id").where("merchant_id", "=", merchantId).where("name", "=", "Owner").executeTakeFirstOrThrow();
-    const limited = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: merchantId, role_id: role.id, status: "active" }).returning("id").executeTakeFirstOrThrow();
-    await db.insertInto("membership_stores").values({ membership_id: limited.id, merchant_id: merchantId, store_id: store.id }).execute();
-    limitedId = limited.id;
-    await expect(saveBusinessProfile(db, { merchantId, membershipId: limited.id }, parseBusinessProfile(answers({ firstStoreName: "Diganti" })))).rejects.toThrow(/cabang tertentu/);
+    await expect(saveBusinessProfile(db, { merchantId, membershipId: limitedId }, parseBusinessProfile(answers({ firstStoreName: "Diganti" })))).rejects.toThrow(/cabang tertentu/);
     expect((await storeRow(merchantId)).name).toBe("Bogor Pajajaran");
   });
 

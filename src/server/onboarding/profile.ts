@@ -166,16 +166,26 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
     };
     await writeOnboarding(trx, actor.merchantId, stored);
 
+    // Only a new or changed answer sets the channels and the e-menu setting (review 5566590589): the same
+    // answer saved again, back from the next step, keeps what the owner changed on the store page since.
+    const answerChanged =
+      !previous ||
+      previous.noTakeaway !== profile.noTakeaway ||
+      previous.guestChannels.length !== profile.guestChannels.length ||
+      previous.guestChannels.some((c, i) => c !== profile.guestChannels[i]);
     const webOrderingMode = profile.guestChannels.includes("counter_only") ? "view_only" : "order";
-    if (settings.web_ordering_mode !== webOrderingMode) {
+    if (answerChanged && settings.web_ordering_mode !== webOrderingMode) {
       await trx.updateTable("merchant_settings").set({ web_ordering_mode: webOrderingMode }).where("merchant_id", "=", actor.merchantId).execute();
     }
     if (store.name !== profile.firstStoreName) {
       await trx.updateTable("stores").set({ name: profile.firstStoreName, updated_at: now }).where("id", "=", store.id).where("merchant_id", "=", actor.merchantId).execute();
     }
     const channels = channelStateFor(profile);
-    const { before, changed } = await applyChannelState(trx, store.id, channels);
-    await audit(trx, actor, "merchant_settings", actor.merchantId, previous ?? undefined, { onboarding: stored, web_ordering_mode: webOrderingMode });
+    const { before, changed } = answerChanged ? await applyChannelState(trx, store.id, channels) : { before: [], changed: false };
+    await audit(trx, actor, "merchant_settings", actor.merchantId, previous ?? undefined, {
+      onboarding: stored,
+      web_ordering_mode: answerChanged ? webOrderingMode : settings.web_ordering_mode,
+    });
     if (store.name !== profile.firstStoreName) await audit(trx, actor, "stores", store.id, { name: store.name }, { name: profile.firstStoreName });
     if (changed) await audit(trx, actor, "store_channels", store.id, before, channels);
   });
