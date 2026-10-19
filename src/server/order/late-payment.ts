@@ -22,8 +22,15 @@ import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellab
 
 export type LateOrderCheck = { ok: true } | { ok: false; reason: "closed" | "unavailable" | "price_changed"; message: string };
 
-/** Why the order was not revived, as staff read it in Studio (Pembayaran > Refund menunggu). */
-const late = "Pembayaran online masuk setelah waktu bayar habis";
+/**
+ * The opening of why the order was not revived, as staff read it in Studio (Pembayaran > Refund
+ * menunggu). Only an expired order ran out of time to pay; one its own payment ended (a denied or
+ * failed payment, the only cancelled orders that reach this check) is said to have ended instead, so
+ * the owner is not told a timeout happened that did not (review of #383).
+ */
+function lateOpening(status: string): string {
+  return status === "expired" ? "Pembayaran online masuk setelah waktu bayar habis" : "Pembayaran online masuk setelah pesanan ini berakhir";
+}
 
 /** Rebuilds the order's items, as the guest sent them, from its saved rows. Order item ids become the line ids. */
 function itemsOf(rows: readonly { id: string; parent_order_item_id: string | null; dish_id: string; customization_option_id: string | null; qty: number; note: string | null }[]): ItemInput[] {
@@ -45,10 +52,11 @@ export async function revalidateLateOrder(trx: Transaction<DB>, merchantId: stri
   const order = await trx
     .selectFrom("orders as o")
     .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "o.store_id").onRef("s.merchant_id", "=", "o.merchant_id"))
-    .select(["o.store_id", "o.channel", "o.scheduled_at", "s.timezone"])
+    .select(["o.store_id", "o.channel", "o.scheduled_at", "o.status", "s.timezone"])
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
     .executeTakeFirstOrThrow();
+  const late = lateOpening(order.status);
   const closed: LateOrderCheck = { ok: false, reason: "closed", message: `${late}, saat toko sudah tutup, jadi pesanan tidak diteruskan ke dapur.` };
 
   const [ordering, channels] = await Promise.all([storeOrderingState(trx, order.store_id, now), getStoreChannels(trx, order.store_id)]);

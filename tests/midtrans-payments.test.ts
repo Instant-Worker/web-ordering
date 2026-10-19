@@ -1140,6 +1140,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       const refunds = await refundsOf(orderId);
       expect(refunds).toEqual([expect.objectContaining({ payment_id: paymentId, amount: String(amount), status: "pending" })]);
       expect(refunds[0].reason).toMatch(reason);
+      expect(refunds[0].reason).toMatch(/^Pembayaran online masuk setelah waktu bayar habis, /);
       expect(await jobsOf(orderId)).toEqual([]);
       expect(kitchen.calls).toEqual([]);
       expect(await stockOnHand()).toBe(stockBefore);
@@ -1226,6 +1227,26 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(await refundsOf(order.id)).toEqual([]);
       expect(await jobsOf(order.id)).toEqual([]);
       expect(kitchen.calls).toEqual([]);
+    });
+
+    it("tells staff an order its own payment ended did not run out of time, when its late payment is refunded (review of #383)", async () => {
+      const es = await ownDish("Es Kopi Susu", 22_000);
+      const order = (await place({ items: line(es) })).result.order;
+      const paymentId = order.payment!.paymentId;
+      // Midtrans reports the payment failed (a denied card, say): the order ends with it.
+      const failed: ProviderPaymentStatus = { providerPaymentId: paymentId, state: "failed", transactionId: null, grossAmountRupiah: null, methodCode: null, paymentType: "credit_card", rawStatus: "deny", fraudStatus: "deny" };
+      expect(await applyProviderStatus(db, MERCHANT, paymentId, failed, "status_check", NOON)).toMatchObject({ outcome: "ended" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", cancel_reason: "payment_failed" });
+      await db.updateTable("dishes").set({ is_active: false }).where("id", "=", es).execute();
+      const stockBefore = await stockOnHand();
+      expect(await settleLate(paymentId, order.grandTotal, new Date(NOON.getTime() + 2 * 60_000))).toEqual({ status: 200, outcome: "needs_refund" });
+      const [refund] = await refundsOf(order.id);
+      expect(refund).toMatchObject({ payment_id: paymentId, amount: String(order.grandTotal), status: "pending" });
+      expect(refund.reason).toBe("Pembayaran online masuk setelah pesanan ini berakhir, dan Es Kopi Susu sudah tidak tersedia, jadi pesanan tidak diteruskan ke dapur.");
+      expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
+      expect(await jobsOf(order.id)).toEqual([]);
+      expect(await stockOnHand()).toBe(stockBefore);
+      expect(guestStatusView((await getGuestOrder(db, MERCHANT, order.id))!)).toBe("paid_after_payment_end");
     });
   });
 
