@@ -46,6 +46,7 @@ describe("QR links", () => {
     [{ dineInMode: "table_qr", dineIn: false, dineInCashierOnly: true }, "cashier_only"],
     [{ dineInMode: "counter", dineIn: false, dineInCashierOnly: false }, "counter"],
     [{ dineInMode: "counter", dineIn: false, dineInCashierOnly: true }, "counter_cashier_only"],
+    // Dine in off: the query has no row, so no mode.
     [{ dineInMode: null, dineIn: false, dineInCashierOnly: false }, "off"],
   ] as const)("dine in %j shows the note %s", (qr, note) => {
     expect(dineInQrNote(qr)).toBe(note);
@@ -178,6 +179,13 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
         const counterGuests = (await listStoreQr(db, actor.merchantId))[0];
         expect(counterGuests).toMatchObject({ dineIn: false, dineInEnabled: true, dineInCashierOnly: false, dineInMode: "counter" });
         expect(dineInQrNote(counterGuests)).toBe("counter");
+        // A NULL mode is table QR, as Studio reads it everywhere (review 5567058994).
+        await db.updateTable("store_channels").set({ dine_in_mode: null }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+        expect((await listStoreQr(db, actor.merchantId))[0]).toMatchObject({ dineIn: true, dineInMode: "table_qr" });
+        await guests("dine_in", false);
+        const legacy = (await listStoreQr(db, actor.merchantId))[0];
+        expect(legacy).toMatchObject({ dineInMode: "table_qr", dineInCashierOnly: true });
+        expect(dineInQrNote(legacy)).toBe("cashier_only");
       } finally {
         await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
         await guests("dine_in", true);

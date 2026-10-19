@@ -38,7 +38,7 @@ function amountText(rule: Pick<ChargeRule, "rate" | "fixedAmount">): string {
 }
 
 function channelText(channels: string[] | null): string {
-  if (!channels) return "Semua channel";
+  if (!channels) return "Semua cara pesan";
   return channels.map((c) => (c === "dine_in" ? "Makan di tempat" : "Bawa pulang")).join(", ");
 }
 

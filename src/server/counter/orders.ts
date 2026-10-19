@@ -18,7 +18,7 @@ import {
   type TotalRounding,
 } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
-import { authorize } from "./approvals";
+import { attachNewOrderApproval, authorize, type Authorization } from "./approvals";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
@@ -27,7 +27,7 @@ import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
-import { kitchenHasItem, normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
+import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
  * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
@@ -97,6 +97,11 @@ export interface CreateOrderInput {
   notes?: string;
   items: ItemInput[];
   discounts?: DiscountInput[];
+  /**
+   * A manager's approval for a discount over the store's limit, asked for this order's `id` before the
+   * order existed (`POST approvals` with `newOrder`, #281). Spent only online and only when needed.
+   */
+  approvalId?: string;
   /** The total the cashier saw; a different server total is refused so nobody is charged a surprise. */
   expectedGrandTotal?: number;
   offline?: OfflineTotalsInput;
@@ -405,7 +410,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
 
   const runtime = await loadStoreRuntime(db, device.storeId);
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
-  // The store's "Jumlah maksimal per dish" counts the dish across every line of the order, as guest
+  // The store's "Jumlah maksimal per item" counts the dish across every line of the order, as guest
   // orders do (#272). An order synced from offline was already sold at the till, so it is never refused
   // after the fact.
   const over = ctx.offline ? null : firstDishOverLimit(input.items, runtime.maxQtyPerItem);
@@ -431,19 +436,6 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   const discounts = (input.discounts ?? []).map((discount) => ({ ...discount, value: discountAmount(discount, deviceSubtotal) }));
   const discount = discounts.reduce((sum, d) => sum + d.value, 0);
   if (discount > deviceSubtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
-  // A discount over the store's PIN limit is added after the order exists, so a manager's approval can
-  // name it (#158). Offline the holder acts in their own name, as with any discount.
-  if (discount > 0 && !ctx.offline) {
-    const limit = await discountPinLimit(ctx);
-    if (limit < 100 && discount * 100 > limit * deviceSubtotal) {
-      throw new CounterError("forbidden", `Diskon di atas ${limit}% perlu PIN manajer. Buat pesanan dulu, lalu tambahkan diskonnya.`, {
-        reason: "approval_required",
-        action: "discount",
-        limitPercent: limit,
-      });
-    }
-  }
-
   const serverTotals = computeOrderTotals({
     lines: lines.map((line) => ({ lineTotal: line.serverUnitPrice * line.qty, taxCategoryId: line.taxCategoryId })),
     discount: Math.min(discount, serverSubtotal),
@@ -456,6 +448,39 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       expectedGrandTotal: input.expectedGrandTotal,
       totals,
     });
+  }
+
+  // A discount over the store's PIN limit needs a manager's approval asked for this order's id before
+  // it existed (#281, ADR-070), spent here in the order's own transaction. Offline the holder acts in
+  // their own name, as with any discount, and an approval sent along is left unused. It runs after the
+  // price check, so a price that moved since the PIN answers price_changed and the till reprices its
+  // cart, rather than approval_basket_changed for the same stale cart again (#401).
+  let approval: Authorization = { approvalId: null, approvedBy: null };
+  if (discount > 0 && !ctx.offline) {
+    const limit = await discountPinLimit(ctx);
+    if (limit < 100 && discount * 100 > limit * deviceSubtotal) {
+      // One approval covers one discount, as on an existing order. With several, the order goes with one
+      // and the next is added once it exists, each with its own approval (review 5568534972 of #371).
+      if (discounts.length !== 1) {
+        throw new CounterError(
+          "unprocessable",
+          `Diskon di atas ${limit}% perlu PIN manajer per diskon. Kirim pesanan dengan satu diskon, lalu tambahkan diskon lain dari menu Pesanan.`,
+          { reason: "one_discount_per_approval", limitPercent: limit },
+        );
+      }
+      const [only] = discounts;
+      approval = await authorize(
+        ctx,
+        input.id,
+        { action: "discount", amount: only.amount, percent: only.percent },
+        input.approvalId,
+        {
+          message: limit === 0 ? "Setiap diskon manual di cabang ini perlu PIN manajer." : `Diskon di atas ${limit}% dari subtotal perlu PIN manajer.`,
+          details: { limitPercent: limit },
+        },
+        { newOrder: { subtotal: deviceSubtotal } },
+      );
+    }
   }
 
   const date = businessDate(runtime, ctx.at);
@@ -550,10 +575,12 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
           amount: d.value,
           applied_by: ctx.actor.membershipId,
           reason: d.reason,
+          approval_id: approval.approvalId,
         })),
       )
       .execute();
   }
+  if (approval.approvalId) await attachNewOrderApproval(ctx, approval.approvalId, input.id);
   await db
     .insertInto("order_status_history")
     .values({ order_id: input.id, to_status: "placed", actor_type: "staff", actor_id: ctx.actor.membershipId, note: "Servana Counter", created_at: ctx.at })
@@ -810,7 +837,7 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   const order = await lockOrder(ctx, input.orderId);
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_status"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_sent_at", "kitchen_status"])
     .where("order_id", "=", order.id)
     .execute();
   const asked = normalizeVoidLines(items, input);
@@ -969,7 +996,7 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const paid = await assertChangeable(ctx, order, "void");
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_status", "sort_order"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_sent_at", "kitchen_status", "sort_order"])
     .where("order_id", "=", order.id)
     .execute();
   const open = items.filter((item) => item.depth === 0 && !item.voided_at).sort((a, b) => a.sort_order - b.sort_order);
@@ -1068,6 +1095,12 @@ export interface OrderItemView {
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
   openPrice: { min: number; max: number } | null;
   outsideOpenPrice: boolean;
+  /**
+   * A top-level line that can still be taken off without a PIN (#363): until when, on the server's
+   * clock, by the rule the void and cancel apply (`pinFreeVoid`); `until` null while a scheduled order
+   * is held. Null once it needs `order.void` or a manager's PIN, and on customizations.
+   */
+  pinFree: { until: Date | null } | null;
   options: OrderItemView[];
 }
 
@@ -1112,6 +1145,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.scheduled_at",
       "o.kitchen_release_at",
       "o.kitchen_released_at",
+      "o.synced_at",
+      "o.device_id",
       "o.paid_at",
       "o.completed_at",
       "o.cancel_reason",
@@ -1164,8 +1199,12 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     target.kind === "session" ? db.selectFrom("table_sessions").select("grand_total").where("id", "=", target.id).executeTakeFirst() : undefined,
   ]);
 
+  // What the payments keep, the order's or its bill's: a void or cancel may give some of it back (#158).
+  const keptTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Math.max(Number(p.kept), 0), 0);
   const nodes = new Map<string, OrderItemView>();
   const roots: OrderItemView[] = [];
+  // A closed order has nothing left to take off.
+  const closedStatus = ["cancelled", "expired", "refunded", "completed"].includes(order.status);
   for (const row of items) {
     const openPrice =
       row.open_price_min === null || row.open_price_max === null ? null : { min: Number(row.open_price_min), max: Number(row.open_price_max) };
@@ -1185,6 +1224,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       voidReason: row.void_reason,
       openPrice,
       outsideOpenPrice: outsideOpenPrice(Number(row.unit_price), openPrice),
+      pinFree: row.depth === 0 && !closedStatus ? pinFreeVoid(row, order, now, { moneyKept: keptTotal > 0 }) : null,
       options: [],
     };
     nodes.set(row.id, node);
@@ -1194,8 +1234,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
 
   // The order's own payments; a bill's are counted on the bill.
   const paidTotal = payments.filter((p) => p.status === "paid" && p.order_id === orderId).reduce((sum, p) => sum + Number(p.amount), 0);
-  // What a void or cancel could give back: what the payments keep less what the order (or its bill) owes.
-  const keptTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Math.max(Number(p.kept), 0), 0);
+  // What a void or cancel could give back: what the payments keep (above) less what the order (or its bill) owes.
   const owedTotal = bill ? Number(bill.grand_total) : order.status === "cancelled" ? 0 : Number(order.grand_total);
   return {
     id: order.id,
@@ -1211,6 +1250,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     tableSessionId: order.table_session_id,
     businessDate: order.business_date,
     today: businessDateAt(now, order.store_timezone, order.store_cutoff ?? "00:00"),
+    /** The server's time of this read, so Counter counts `pinFree.until` down without trusting its own clock (#363). */
+    serverNow: now,
     customerName: order.customer_name,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */

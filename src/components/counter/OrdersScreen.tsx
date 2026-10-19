@@ -12,6 +12,7 @@ import { DiscountSheet } from "./PosScreen";
 import { useApproval, type ApprovalAsk } from "./ApprovalSheet";
 import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, moneyBack, refundNotice } from "./VoidSheet";
 import { GuestAnswers } from "./GuestAnswers";
+import { PinFreeLabel } from "./PinFreeLabel";
 import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
@@ -455,6 +456,7 @@ export function OrderSheet({
                   {item.note ? <span>“{item.note}”</span> : null}
                   {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
                   {item.voided ? <span>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</span> : null}
+                  {!item.voided && changeable ? <PinFreeLabel key={order.serverNow} pinFree={item.pinFree} serverNow={order.serverNow} /> : null}
                 </span>
                 <span className="c-line-side">
                   <strong>{rupiah(lineAmount(item))}</strong>

@@ -87,9 +87,10 @@ describe("the loyalty sheet's signed-in view (ADR-064)", () => {
     expectNoAccount(html);
   });
 
-  it("unverified, codes not available: only the line that points go to this number (#365)", () => {
+  it("unverified, codes not available: points go to this number, and why they cannot be seen yet (#365)", () => {
     const html = render({ verified: false, verificationAvailable: false, withMember: false });
     expect(html).toContain(copy.loyalty.earnOnly);
+    expect(html).toContain(copy.loyalty.spendUnavailable);
     expect(html).not.toContain(copy.loyalty.verifyToView);
     expect(buttons(html)).not.toContain(copy.loyalty.sendCode);
     expectNoAccount(html);

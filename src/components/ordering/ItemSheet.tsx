@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   dishRoom,
   formatIdr,
   resolveSelectedModifierOptions,
   validateModifierSelections,
 } from "@/lib/ordering/cart";
-import { guestRuleHint } from "@/lib/menu/selection-rule";
+import { groupElementId, groupKey, shownGroups, toggleOption, type Selections } from "@/lib/ordering/customization";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
-import type { MenuItem, MenuSnapshot } from "@/types/ordering";
+import type { MenuItem, MenuSnapshot, ModifierGroup } from "@/types/ordering";
+import { CustomizationGroups } from "./CustomizationGroups";
 import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
@@ -41,7 +42,8 @@ export function ItemSheet({
   const notesAllowed = entry.itemNotes !== false;
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
-  const [selectionsByGroup, setSelectionsByGroup] = useState<Record<string, string[]>>({});
+  // Picks by `groupKey`: a level-1 group's id, or the path of options above a deeper group (#364).
+  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -78,24 +80,21 @@ export function ItemSheet({
     };
   }, [inline]);
 
-  function selectOption(groupId: string, optionId: string, maxSelections: number) {
-    const wasSelected = (selectionsByGroup[groupId] ?? []).includes(optionId);
+  function selectOption(path: readonly string[], group: ModifierGroup, optionId: string) {
+    const key = groupKey(path, group.id);
+    const wasSelected = (selectionsByGroup[key] ?? []).includes(optionId);
     track("order.customization_selected", {
       dish_id: item.id,
-      group_id: groupId,
+      group_id: group.id,
       option_id: optionId,
-      selected: maxSelections === 1 || !wasSelected,
+      selected: group.maxSelections === 1 || !wasSelected,
+      level: path.length + 1,
     });
-    setSelectionsByGroup((current) => {
-      const selected = current[groupId] ?? [];
-      if (maxSelections === 1) return { ...current, [groupId]: [optionId] };
-      if (selected.includes(optionId)) {
-        return { ...current, [groupId]: selected.filter((id) => id !== optionId) };
-      }
-      if (selected.length >= maxSelections) return current;
-      return { ...current, [groupId]: [...selected, optionId] };
-    });
-    setErrors((current) => ({ ...current, [groupId]: "" }));
+    const next = toggleOption(selectionsByGroup, path, group, optionId);
+    setSelectionsByGroup(next);
+    // A message for this group goes; so does one for a group that is no longer shown.
+    const shown = new Set(shownGroups(item.modifierGroups, next).map((entry) => entry.key));
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([k]) => k !== key && shown.has(k))));
   }
 
   function addItem(event: React.MouseEvent<HTMLButtonElement>) {
@@ -106,7 +105,7 @@ export function ItemSheet({
     const firstErrorGroupId = Object.keys(nextErrors)[0];
     if (firstErrorGroupId) {
       track("order.dish_add_blocked", { dish_id: item.id, missing_group_count: Object.values(nextErrors).filter(Boolean).length });
-      document.getElementById(`modifier-${firstErrorGroupId}`)?.focus();
+      document.getElementById(groupElementId(firstErrorGroupId))?.focus();
       return;
     }
 
@@ -124,11 +123,6 @@ export function ItemSheet({
     showToast(copy.addedToCart(item.name));
     flyToCart(button, item.imageSrc);
     close();
-  }
-
-  function selectionHint(min: number, max: number, selectedCount: number) {
-    if (selectedCount > max) return max === 1 ? copy.chooseOne : copy.chooseAtMost(max);
-    return min === 1 ? copy.chooseOne : copy.chooseAtLeast(min);
   }
 
   const sheet = (
@@ -162,64 +156,7 @@ export function ItemSheet({
 
           {item.description ? <p className="item-sheet__description">{item.description}</p> : null}
 
-          {item.modifierGroups.map((modifierGroup) => {
-            const isSingleChoice = modifierGroup.maxSelections === 1;
-            const selected = selectionsByGroup[modifierGroup.id] ?? [];
-            const completed = selected.length >= modifierGroup.minSelections;
-            return (
-              <fieldset
-                className="modifier-group"
-                id={`modifier-${modifierGroup.id}`}
-                key={modifierGroup.id}
-                tabIndex={-1}
-                aria-describedby={errors[modifierGroup.id] ? `error-${modifierGroup.id}` : undefined}
-              >
-                <div className="modifier-group__heading">
-                  <div>
-                    <legend>{modifierGroup.name}</legend>
-                    <p>{modifierGroup.helperText || guestRuleHint(modifierGroup.minSelections, modifierGroup.maxSelections, copy)}</p>
-                  </div>
-                  {modifierGroup.minSelections > 0 ? (
-                    <span className={completed ? "status-chip status-chip--complete" : "status-chip"}>
-                      {completed ? <Check size={14} aria-hidden="true" /> : null}
-                      {completed ? copy.done : copy.required}
-                    </span>
-                  ) : (
-                    <span className="status-chip status-chip--optional">{copy.optional}</span>
-                  )}
-                </div>
-                <div className="modifier-options">
-                  {modifierGroup.modifierOptions.map((modifierOption) => (
-                    <label className="modifier-option" key={modifierOption.id}>
-                      <span>
-                        <strong>{modifierOption.name}</strong>
-                        {modifierOption.priceDeltaRupiah > 0 ? (
-                          <small>+ {formatIdr(modifierOption.priceDeltaRupiah)}</small>
-                        ) : null}
-                      </span>
-                      <input
-                        type={isSingleChoice ? "radio" : "checkbox"}
-                        name={isSingleChoice ? modifierGroup.id : undefined}
-                        checked={selected.includes(modifierOption.id)}
-                        onChange={() =>
-                          selectOption(
-                            modifierGroup.id,
-                            modifierOption.id,
-                            modifierGroup.maxSelections,
-                          )
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-                {errors[modifierGroup.id] ? (
-                  <p className="field-error" id={`error-${modifierGroup.id}`} role="alert">
-                    {selectionHint(modifierGroup.minSelections, modifierGroup.maxSelections, selected.length)}
-                  </p>
-                ) : null}
-              </fieldset>
-            );
-          })}
+          <CustomizationGroups groups={item.modifierGroups} selections={selectionsByGroup} errors={errors} copy={copy} onToggle={selectOption} />
 
           {/* No field when the store turned "Tamu boleh menulis catatan" off: the server would refuse the note. */}
           {notesAllowed ? <NoteField id="item-note" value={note} onChange={setNote} /> : null}

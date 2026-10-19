@@ -6,6 +6,8 @@ import type { DB } from "@/server/db/types";
 import type { FormField } from "@/lib/ordering/forms";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { loadMenuTags } from "@/server/menu/tags";
+import { GUEST_MAX_DEPTH } from "@/lib/ordering/guest-order";
+import { buildModifierTree, type TreeGroupRow, type TreeOptionRow, type TreeRows } from "./menu-tree";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
@@ -23,7 +25,6 @@ import type {
   MenuCategory,
   MenuItem,
   MenuSnapshot,
-  ModifierGroup,
   OrderEntry,
   PaymentChannel,
   ServiceMode,
@@ -293,6 +294,16 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
 }
 
 /**
+ * Whether an order on this entry and channel skips the store's "Wajib isi nama / nomor HP" (ADR-018
+ * amendment): a guest at a table, or dine in from a table QR at a counter dine-in store (#139), whom the
+ * store can see in the room. Takeaway from that same link is not: the QR identifies nothing about who
+ * collects it, and the WhatsApp receipt and CRM need the phone (review 5569016274 of #382).
+ */
+export function contactExempt(entry: Pick<ResolvedEntry, "table" | "tableQrAtCounter">, channel: GuestChannel): boolean {
+  return entry.table !== null || (entry.tableQrAtCounter === true && channel === "dine_in");
+}
+
+/**
  * The channels a guest can order on from a store's link with no table, given the store's channel rows
  * that are enabled and open to guests (`is_enabled` and `guest_ordering`). Dine in at a table-QR store needs the table's QR, so only counter dine in counts.
  * The store picker uses the same rule, so a store it shows as open is one the guest can order from.
@@ -393,6 +404,83 @@ async function loadPaymentChannels(
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
 const variants: MenuItem["animationVariant"][] = ["drift", "lift", "glow"];
 
+/**
+ * The customization groups and options of the given dishes, level by level: a level's options are dishes
+ * whose groups are the next level. Groups are read one level past the deepest a guest order may go, so
+ * a required group there marks its option as one the guest cannot complete. Options carry this store's
+ * and channel's price, the most specific override winning: store and channel, then store, then channel.
+ */
+async function loadModifierRows(
+  db: Kysely<DB>,
+  merchantId: string,
+  storeId: string,
+  channel: GuestChannel,
+  dishIds: string[],
+): Promise<TreeRows & { maxDepth: number }> {
+  const settings = await db.selectFrom("merchant_settings").select("max_modifier_depth").where("merchant_id", "=", merchantId).executeTakeFirst();
+  const maxDepth = Math.max(1, Math.min(settings?.max_modifier_depth ?? 1, GUEST_MAX_DEPTH));
+  const groupsByDish = new Map<string, TreeGroupRow[]>();
+  const optionsByGroup = new Map<string, TreeOptionRow[]>();
+  const optionRows: (Omit<TreeOptionRow, "priceDelta"> & { price_delta: string | number })[] = [];
+
+  let parents = [...new Set(dishIds)];
+  for (let level = 1; level <= maxDepth + 1 && parents.length; level += 1) {
+    const groups = await db
+      .selectFrom("customization_groups")
+      .select(["id", "parent_dish_id", "name", "name_en", "min_select", "max_select"])
+      .where("merchant_id", "=", merchantId)
+      .where("parent_dish_id", "in", parents)
+      .orderBy("sort_order")
+      .orderBy("name")
+      .execute();
+    for (const group of groups) groupsByDish.set(group.parent_dish_id, [...(groupsByDish.get(group.parent_dish_id) ?? []), group]);
+    if (level > maxDepth || !groups.length) break;
+
+    const options = await db
+      .selectFrom("customization_options as o")
+      .innerJoin("dishes as child", "child.id", "o.child_dish_id")
+      .leftJoin("store_dish_prices as cp", (join) =>
+        join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", storeId).on("cp.channel", "=", channel),
+      )
+      .select(["o.id", "o.group_id", "o.child_dish_id", "o.price_delta", "child.name", "child.name_en", "cp.is_available"])
+      .where("o.merchant_id", "=", merchantId)
+      .where("child.merchant_id", "=", merchantId)
+      .where("o.group_id", "in", groups.map((group) => group.id))
+      .where("child.deleted_at", "is", null)
+      .where("child.is_active", "=", true)
+      .orderBy("o.sort_order")
+      .orderBy("child.name")
+      .execute();
+    optionRows.push(...options);
+    // The schema refuses loops (check_customization_cycle), and the level cap bounds this walk anyway.
+    parents = [...new Set(options.map((option) => option.child_dish_id).filter((id) => !groupsByDish.has(id)))];
+  }
+
+  const optionIds = optionRows.map((option) => option.id);
+  const overrides = optionIds.length
+    ? await db
+        .selectFrom("option_price_overrides")
+        .select(["option_id", "store_id", "channel", "price_delta"])
+        .where("option_id", "in", optionIds)
+        .where((eb) => eb.or([eb("store_id", "is", null), eb("store_id", "=", storeId)]))
+        .where((eb) => eb.or([eb("channel", "is", null), eb("channel", "=", channel)]))
+        .execute()
+    : [];
+  const overrideFor = new Map<string, { rank: number; delta: number }>();
+  for (const row of overrides) {
+    const rank = (row.store_id ? 2 : 0) + (row.channel ? 1 : 0);
+    const current = overrideFor.get(row.option_id);
+    if (!current || rank > current.rank) overrideFor.set(row.option_id, { rank, delta: Number(row.price_delta) });
+  }
+  for (const { price_delta, ...option } of optionRows) {
+    const row: TreeOptionRow = { ...option, priceDelta: overrideFor.get(option.id)?.delta ?? Number(price_delta) };
+    optionsByGroup.set(option.group_id, [...(optionsByGroup.get(option.group_id) ?? []), row]);
+  }
+  return { groupsByDish, optionsByGroup, maxDepth };
+}
+
+const noModifiers: TreeRows & { maxDepth: number } = { groupsByDish: new Map(), optionsByGroup: new Map(), maxDepth: 1 };
+
 /** The menu one store sells on one channel: its prices, availability, customizations and photos. */
 export async function loadMenuSnapshot(
   db: Kysely<DB>,
@@ -461,31 +549,9 @@ export async function loadMenuSnapshot(
     .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
   const dishIds = dishes.map((row) => row.id);
 
-  const [groups, options, photos, labels] = dishIds.length
+  const [modifiers, photos, labels] = dishIds.length
     ? await Promise.all([
-        db
-          .selectFrom("customization_groups")
-          .select(["id", "parent_dish_id", "name", "name_en", "min_select", "max_select"])
-          .where("merchant_id", "=", merchantId)
-          .where("parent_dish_id", "in", dishIds)
-          .orderBy("sort_order")
-          .orderBy("name")
-          .execute(),
-        db
-          .selectFrom("customization_options as o")
-          .innerJoin("customization_groups as g", "g.id", "o.group_id")
-          .innerJoin("dishes as child", "child.id", "o.child_dish_id")
-          .leftJoin("store_dish_prices as cp", (join) =>
-            join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", storeId).on("cp.channel", "=", channel),
-          )
-          .select(["o.id", "o.group_id", "o.price_delta", "child.name", "child.name_en", "cp.is_available"])
-          .where("o.merchant_id", "=", merchantId)
-          .where("g.parent_dish_id", "in", dishIds)
-          .where("child.deleted_at", "is", null)
-          .where("child.is_active", "=", true)
-          .orderBy("o.sort_order")
-          .orderBy("child.name")
-          .execute(),
+        loadModifierRows(db, merchantId, storeId, channel, dishIds),
         db
           .selectFrom("dish_images")
           .select(["dish_id", "url", "alt", "is_animated", "still_url"])
@@ -494,47 +560,8 @@ export async function loadMenuSnapshot(
           .execute(),
         loadMenuTags(db, merchantId, dishIds),
       ])
-    : [[], [], [], { tags: [], byDish: new Map<string, string[]>() }];
+    : [noModifiers, [], { tags: [], byDish: new Map<string, string[]>() }];
 
-  const optionIds = options.map((option) => option.id);
-  const overrides = optionIds.length
-    ? await db
-        .selectFrom("option_price_overrides")
-        .select(["option_id", "store_id", "channel", "price_delta"])
-        .where("option_id", "in", optionIds)
-        .where((eb) => eb.or([eb("store_id", "is", null), eb("store_id", "=", storeId)]))
-        .where((eb) => eb.or([eb("channel", "is", null), eb("channel", "=", channel)]))
-        .execute()
-    : [];
-  // The most specific override wins: store and channel, then store, then channel, then none.
-  const overrideFor = new Map<string, { rank: number; delta: number }>();
-  for (const row of overrides) {
-    const rank = (row.store_id ? 2 : 0) + (row.channel ? 1 : 0);
-    const current = overrideFor.get(row.option_id);
-    if (!current || rank > current.rank) overrideFor.set(row.option_id, { rank, delta: Number(row.price_delta) });
-  }
-
-  const groupsByDish = new Map<string, ModifierGroup[]>();
-  for (const group of groups) {
-    const list = groupsByDish.get(group.parent_dish_id) ?? [];
-    list.push({
-      id: group.id,
-      name: group.name,
-      nameEn: group.name_en ?? undefined,
-      helperText: "",
-      minSelections: group.min_select,
-      maxSelections: group.max_select,
-      modifierOptions: options
-        .filter((option) => option.group_id === group.id && option.is_available !== false)
-        .map((option) => ({
-          id: option.id,
-          name: option.name,
-          nameEn: option.name_en ?? undefined,
-          priceDeltaRupiah: overrideFor.get(option.id)?.delta ?? Number(option.price_delta),
-        })),
-    });
-    groupsByDish.set(group.parent_dish_id, list);
-  }
   const photoByDish = new Map(photos.map((photo) => [photo.dish_id, photo]));
   // Every category a dish is in, as checkout matches promo targets, not only the one it is shown under.
   const categoriesOf = new Map<string, string[]>();
@@ -551,10 +578,10 @@ export async function loadMenuSnapshot(
   const categories: MenuCategory[] = [];
   const menuItems: MenuItem[] = [];
   for (const [index, row] of dishes.entries()) {
-    const modifierGroups = groupsByDish.get(row.id) ?? [];
+    // Every level the guest may send (#364). A required choice with too few options left, at any level,
+    // cannot be completed, so the dish cannot be ordered.
+    const { groups: modifierGroups, complete: choicesComplete } = buildModifierTree(row.id, modifiers, modifiers.maxDepth);
     const soldOut = row.track_stock && (row.auto_sold_out ?? true) && Number(row.qty_on_hand ?? 0) <= 0;
-    // A required choice with too few options left cannot be completed, so the dish cannot be ordered.
-    const choicesComplete = modifierGroups.every((group) => group.modifierOptions.length >= group.minSelections);
     const available = row.is_available !== false && !soldOut && choicesComplete && onSchedule(schedules.dishes.get(row.id));
     if (!available && hideSoldOut) continue;
 
@@ -633,7 +660,7 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
  * The store's rules for a guest's checkout, from Studio:
  * - what checkout away from a table must ask for, "Wajib isi nama" and "Wajib isi nomor HP" (name off by
  *   default since 0053);
- * - "Jumlah maksimal per dish", so the page caps its buttons with the same number the server checks (#216);
+ * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216);
  * - "Tamu boleh menulis catatan untuk dapur", so the page hides the note field the server would refuse (#367).
  */
 export async function guestCheckoutRules(
@@ -711,7 +738,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
     guestCheckoutRules(db, entry.storeId),
   ]);
-  const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
   menuChannels.forEach((channel, index) => {
     menus[serviceModeOf[channel]] = menuList[index];
@@ -738,6 +764,12 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
+  // The first menu and the payment methods follow the first channel the guest can order on, so a link
+  // with one channel blocked never ships methods priced for it (nit of review 5566869963 of #201).
+  const firstChannel = orderable[0] ?? priceChannel;
+  const menu = (orderable.length ? menus[serviceModeOf[firstChannel]] : undefined) ?? menuList[0];
+  const shownPayment =
+    firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts);
   // No channel this link can order through: the menu is still shown, as an e-menu. When the link has
   // channels but none can take payment, it says so (the guest is told to order at the cashier).
   const ordering: OrderingState = !entry.channels.length
@@ -774,8 +806,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       theme,
       // A channel guests cannot pay on is not offered while another one can be ordered on (#201).
       serviceModes: (orderable.length ? orderable : entry.channels).map((channel) => serviceModeOf[channel]),
-      paymentChannels: payment.channels,
-      paymentLimits: payment.limits,
+      paymentChannels: shownPayment.channels,
+      paymentLimits: shownPayment.limits,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).
       preview: !gateway,
       guestPayment,
@@ -783,6 +815,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // The same settings placement enforces.
       // At a table QR both are optional, whatever the store set (ADR-018 amendment).
       contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
+      // A table QR at a counter dine-in store opens the store link (#139): dine in there is exempt as at a
+      // table, takeaway is not, so the exemption goes per mode (`contactExempt`, as placement checks it).
+      ...(entry.tableQrAtCounter
+        ? { contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]) }
+        : {}),
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

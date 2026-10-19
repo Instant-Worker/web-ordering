@@ -12,7 +12,7 @@ describe("Studio navigation groups (#188)", () => {
     const groups = studioNavGroups(BASE, every, { summary: true });
     expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
       ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Reservasi", "Tutup sementara"]],
-      ["Menu", ["Menu", "Stok", "Banner", "Promo"]],
+      ["Menu", ["Menu", "Stok", "Banner", "Promo", "Saran tambahan"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
       ["Uang", ["Laporan", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
       ["Lainnya", ["Pelanggan", "Brand", "Struk", "Staf & izin", "Pengaturan"]],
@@ -46,6 +46,16 @@ describe("Studio navigation groups (#188)", () => {
     const reports = studioNavGroups(BASE, only("report.read"));
     expect(reports.find((g) => g.id === "today")?.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan"]);
     expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Laba rugi", "Shift kasir"]);
+  });
+
+  it("lists Saran tambahan under Menu for anyone who may read CRM, and nowhere else (#400)", () => {
+    const crm = studioNavGroups(BASE, only("crm.read"));
+    expect(crm.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
+      ["Menu", ["Saran tambahan"]],
+      ["Lainnya", ["Pelanggan"]],
+    ]);
+    expect(crm.find((g) => g.id === "menu")?.items[0].href).toBe(`${BASE}/saran-tambahan`);
+    expect(studioNavGroups(BASE, only("menu.read")).flatMap((g) => g.items.map((i) => i.label))).not.toContain("Saran tambahan");
   });
 
   it("marks the longest matching address as current, so Ringkasan is not current on every page", () => {

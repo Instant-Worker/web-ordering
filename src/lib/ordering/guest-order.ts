@@ -1,4 +1,5 @@
 import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } from "@/types/ordering";
+import { optionTree } from "./customization";
 
 /*
  * The guest page's side of placing an order: the cart as the server takes it, and the two requests.
@@ -10,6 +11,12 @@ import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } f
  * per dish" cannot go above it, so the store's own limit is the one guests meet (#216).
  */
 export const GUEST_MAX_QTY = 50;
+
+/**
+ * The most levels of customization a guest order may carry: the schema's default `max_modifier_depth`.
+ * The guest menu shows no deeper than this or the merchant's own setting, whichever is lower (#364).
+ */
+export const GUEST_MAX_DEPTH = 5;
 
 /**
  * The longest note a guest may write on one dish, in characters. The dish sheet and the cart cap their
@@ -24,7 +31,7 @@ export function cartItems(lines: readonly CartLine[]) {
     dishId: line.menuItemId,
     qty: line.quantity,
     note: line.note.trim() || undefined,
-    options: line.selectedModifierOptions.map((option) => ({ optionId: option.modifierOptionId, qty: 1 })),
+    options: optionTree(line.selectedModifierOptions),
   }));
 }
 

@@ -466,6 +466,26 @@
   color: var(--c-ink-2);
 }
 
+/* Today is a closure date (#368): guests cannot order, the till still sells. */
+.c-closed-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--c-warn-bg);
+  color: var(--c-ink);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.c-closed-banner p {
+  display: grid;
+  margin: 0;
+}
+
+.c-closed-banner small {
+  color: var(--c-ink-2);
+}
+
 /* No internet: covers the till until the server answers again. */
 .c-offline {
   position: fixed;
@@ -2570,6 +2590,20 @@ select.c-input {
 .c-line-main span {
   font-size: 14px;
   color: var(--c-ink-2);
+}
+
+/* A line that can still be taken off without a PIN, with the time left (#363). */
+.c-line-main .c-pin-free {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  line-height: 1.4;
+  background: var(--c-ok-bg);
+  color: var(--c-ok);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .c-line-side {

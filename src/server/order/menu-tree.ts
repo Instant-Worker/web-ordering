@@ -1,0 +1,77 @@
+import type { ModifierGroup, ModifierOption } from "@/types/ordering";
+
+/*
+ * A dish's customizations for the guest menu, at every level (#364). The option of a group is a dish of
+ * its own, and that dish's groups are the next level. `buildOrderLines` (src/server/counter/orders.ts)
+ * walks the same rows when it prices an order, so what this leaves out is what the server would refuse.
+ */
+
+export interface TreeGroupRow {
+  id: string;
+  parent_dish_id: string;
+  name: string;
+  name_en: string | null;
+  min_select: number;
+  max_select: number;
+}
+
+export interface TreeOptionRow {
+  id: string;
+  group_id: string;
+  child_dish_id: string;
+  name: string;
+  name_en: string | null;
+  /** The option's dish on the store's channel; false hides the option. */
+  is_available: boolean | null;
+  /** The option's price on this store and channel, overrides applied. */
+  priceDelta: number;
+}
+
+export interface TreeRows {
+  /** Groups by the dish they customize, in menu order. */
+  groupsByDish: Map<string, TreeGroupRow[]>;
+  /** Options by group, in menu order. */
+  optionsByGroup: Map<string, TreeOptionRow[]>;
+}
+
+/**
+ * The groups of `dishId`, with each option's own groups below it, down to `maxDepth` levels. `complete`
+ * is false when a required group cannot be filled: too few options left, or a required group deeper
+ * than `maxDepth`. Such an option is left out of its group, so the level above decides, the way a
+ * required level-1 group with too few options marks the dish sold out.
+ */
+export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: number, level = 1): { groups: ModifierGroup[]; complete: boolean } {
+  const groupRows = rows.groupsByDish.get(dishId) ?? [];
+  if (level > maxDepth) return { groups: [], complete: groupRows.every((group) => group.min_select === 0) };
+
+  const groups: ModifierGroup[] = [];
+  let complete = true;
+  for (const row of groupRows) {
+    const modifierOptions: ModifierOption[] = [];
+    for (const option of rows.optionsByGroup.get(row.id) ?? []) {
+      if (option.is_available === false) continue;
+      const below = buildModifierTree(option.child_dish_id, rows, maxDepth, level + 1);
+      if (!below.complete) continue;
+      modifierOptions.push({
+        id: option.id,
+        name: option.name,
+        nameEn: option.name_en ?? undefined,
+        priceDeltaRupiah: option.priceDelta,
+        ...(below.groups.length ? { modifierGroups: below.groups } : {}),
+      });
+    }
+    if (modifierOptions.length < row.min_select) complete = false;
+    // Below level 1 an optional group with nothing left to pick is not shown at all.
+    if (level > 1 && modifierOptions.length === 0) continue;
+    groups.push({
+      id: row.id,
+      name: row.name,
+      nameEn: row.name_en ?? undefined,
+      helperText: "",
+      minSelections: row.min_select,
+      maxSelections: row.max_select,
+      modifierOptions,
+    });
+  }
+  return { groups, complete };
+}

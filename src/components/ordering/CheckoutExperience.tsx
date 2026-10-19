@@ -194,8 +194,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const [customerPhone, setCustomerPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
   // Required by the store (#164); the server refuses the order without them too.
-  const nameRequired = tenant.contact?.nameRequired ?? false;
-  const phoneRequired = !signedIn && (tenant.contact?.phoneRequired ?? false);
+  // Not on a mode the server exempts, such as dine in from a table QR at a counter dine-in store (#139).
+  const contactExempt = Boolean(serviceMode && tenant.contactExemptModes?.includes(serviceMode));
+  const nameRequired = !contactExempt && (tenant.contact?.nameRequired ?? false);
+  const phoneRequired = !contactExempt && !signedIn && (tenant.contact?.phoneRequired ?? false);
   const [nameMissing, setNameMissing] = useState(false);
   const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.
@@ -511,8 +513,15 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
                 <button className="icon-button icon-button--plain" type="button" onClick={removeVoucher} aria-label={copy.loyalty.removeVoucher(voucherCode)}><X size={18} aria-hidden="true" /></button>
               </div>
               {quote?.voucherError ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{locale === "id" ? quote.voucherError.message : copy.orderError.voucher_unavailable}</p> : null}
-              {/* A personal voucher from a number signed in without a code: the sheet sends the code (ADR-064). */}
-              {quote?.voucherError?.code === "verification_required" ? <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.verifyForVoucher}</button> : null}
+              {/* A voucher from a number signed in without a code: the sheet sends the code (ADR-064, ADR-067). Without a
+                  WhatsApp sender the sheet cannot, so the guest reads why instead of being sent there. */}
+              {quote?.voucherError?.code === "verification_required" ? (
+                loyalty?.verificationAvailable ? (
+                  <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.verifyForVoucher}</button>
+                ) : (
+                  <p className="text-field__hint loyalty-sheet__note">{copy.loyalty.spendUnavailable}</p>
+                )
+              ) : null}
             </div>
           ) : signedIn ? (
             <div className="voucher-field">
