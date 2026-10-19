@@ -114,3 +114,8 @@ export function restoreCart(
     attempt: attempt && isText(attempt.signature) && isText(attempt.key) ? { signature: attempt.signature, key: attempt.key } : null,
   };
 }
+
+/** Whether two carts hold the same lines, so a write from another tab that changes nothing is not news (#390). */
+export function sameCartLines(a: readonly CartLine[], b: readonly CartLine[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
