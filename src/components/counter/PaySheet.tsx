@@ -1,9 +1,10 @@
 "use client";
 
 import { ServingSpinner } from "@/components/motion/ServingLoader";
-import { useMemo, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
-import { quickCash } from "@/lib/counter/cash";
+import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
@@ -15,8 +16,31 @@ import { parseRupiah, rupiah } from "./format";
  * (when the store lists its machines, ADR-055) and its approval code, and a split
  * across several payments until nothing is left. Each payment keeps its id and idempotency key until
  * the server answers, so a payment whose answer was lost is sent again as the same payment, never as a
- * second one.
+ * second one. QRIS (#154) is shown here through the merchant's gateway and needs a connection: the
+ * sheet only shows the QR and asks the server, which alone decides it is paid (from Midtrans).
  */
+
+/** The QRIS choice, next to the store's counter methods. */
+const QRIS = "__qris";
+/** How often the sheet asks the server about a QR the guest may be paying. */
+const QRIS_POLL_MS = 3_000;
+
+interface QrisAnswer {
+  payment: { id: string; status: "pending" | "paid" | "expired" | "failed" | "cancelled"; amount: number; qrString: string | null; expiresAt: string | null };
+  order: { outstanding: number } | null;
+  tableSession: { outstanding: number } | null;
+  /** For the QRIS that cleared the bill: why its receipt did not print. */
+  printError?: string | null;
+  printSkipped?: "takeaway_receipt_off";
+}
+
+interface QrisState {
+  id: string;
+  amount: number;
+  status: QrisAnswer["payment"]["status"] | "starting";
+  qrString: string | null;
+  expiresAt: number | null;
+}
 
 export type PayTarget = { orderId: string } | { tableSessionId: string };
 
@@ -52,7 +76,7 @@ export function PaySheet({
   prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
 }) {
-  const { snapshot, client, notify, syncPrints, setOnline } = useCounter();
+  const { snapshot, client, notify, syncPrints, setOnline, online } = useCounter();
   const methods = useMemo(() => snapshot?.paymentMethods ?? [], [snapshot]);
   const terminals = useMemo(() => snapshot?.edcTerminals ?? [], [snapshot]);
   const [terminalId, setTerminalId] = useState<string | null>(terminals.length === 1 ? terminals[0].id : null);
@@ -65,34 +89,38 @@ export function PaySheet({
   const [reference, setReference] = useState("");
   const [last4, setLast4] = useState("");
   const [paid, setPaid] = useState<{ id: string; name: string; amount: number }[]>([]);
-  const [finished, setFinished] = useState<{ change: number; printError: string | null; printSkipped: boolean } | null>(null);
+  const [finished, setFinished] = useState<{ change: number; printError: string | null; printSkipped: boolean; qris?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Pending | null>(null);
   const [retrying, setRetrying] = useState(false);
   /** The server warned that this approval code was already used today on the same machine. */
   const [reusedCode, setReusedCode] = useState<Pending | null>(null);
+  const [qris, setQris] = useState<QrisState | null>(null);
+  const [qrDrawn, setQrDrawn] = useState<{ text: string; url: string } | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  const qrisAvailable = snapshot?.counterQris?.available ?? false;
+  // QRIS needs the gateway and a connection; it shows with the reason when it cannot be used.
+  const qrisBlocked = !qrisAvailable ? "QRIS belum aktif" : !online ? "Perlu internet" : null;
+  const qrisSelected = methodCode === QRIS;
 
-  const method = methods.find((m) => m.code === methodCode) ?? methods[0];
+  const method = qrisSelected ? undefined : (methods.find((m) => m.code === methodCode) ?? methods[0]);
   // Split with nothing typed yet means the rest of the bill.
   const amount = split && amountText ? Math.min(parseRupiah(amountText), outstanding) : outstanding;
   const tendered = method?.type === "cash" ? (tenderedText ? parseRupiah(tenderedText) : amount) : 0;
   const change = method?.type === "cash" ? tendered - amount : 0;
-  // The Studio range for this method; the payment that clears the bill may go below the minimum.
-  const rangeProblem =
-    method?.maxAmount != null && amount > method.maxAmount
-      ? `Metode ini maksimal ${rupiah(method.maxAmount)} per pembayaran.`
-      : method?.minAmount != null && amount < method.minAmount && amount !== outstanding
-        ? `Metode ini minimal ${rupiah(method.minAmount)} per pembayaran.`
-        : null;
+  // The Studio range for this method, QRIS included; the payment that clears the bill may go below the minimum.
+  const range = methodRangeProblem(qrisSelected ? snapshot?.counterQris : method, amount, outstanding);
+  const rangeProblem = range ? `Metode ini ${range.kind === "max" ? "maksimal" : "minimal"} ${rupiah(range.limit)} per pembayaran.` : null;
   const terminal = method?.type === "card_present" ? terminals.find((t) => t.id === terminalId) : undefined;
   const isManager = snapshot?.cashier.permissions.includes("payment.config") ?? false;
   const studioEdcUrl = snapshot ? `/admin/m/${snapshot.store.merchant.slug}/payments#edc-${snapshot.store.id}` : "/admin";
   const ready =
+    !qrisSelected &&
     Boolean(method) &&
     amount > 0 &&
     !rangeProblem &&
-    (method?.type === "cash" ? tendered >= amount : reference.length >= 4 && (last4.length === 0 || last4.length === 4) && (Boolean(terminal) || terminals.length === 0));
+    (method?.type === "cash" ? tendered >= amount : cardDetailsReady({ reference, last4, terminalPicked: Boolean(terminal), terminalCount: terminals.length }));
 
   async function send(p: Pending) {
     setBusy(true);
@@ -136,23 +164,27 @@ export function PaySheet({
     }
   }
 
+  /** The order or bill to pay; a new cart becomes an order first. Null when it could not, or its total changed. */
+  async function payTarget(): Promise<PayTarget | null> {
+    if (target) return target;
+    if (!prepare) return null;
+    setBusy(true);
+    const made = await prepare();
+    setBusy(false);
+    if (!made) return null;
+    setTarget(made.target);
+    if (made.due !== outstanding) {
+      setOutstanding(made.due);
+      setError(`Total berubah menjadi ${rupiah(made.due)}. Periksa lalu bayar lagi.`);
+      return null;
+    }
+    return made.target;
+  }
+
   async function pay() {
     if (!method || !ready) return;
-    let payFor = target;
-    if (!payFor) {
-      if (!prepare) return;
-      setBusy(true);
-      const made = await prepare();
-      setBusy(false);
-      if (!made) return;
-      payFor = made.target;
-      setTarget(made.target);
-      if (made.due !== outstanding) {
-        setOutstanding(made.due);
-        setError(`Total berubah menjadi ${rupiah(made.due)}. Periksa lalu bayar lagi.`);
-        return;
-      }
-    }
+    const payFor = await payTarget();
+    if (!payFor) return;
     const body = {
       id: client.newId(),
       ...payFor,
@@ -171,6 +203,125 @@ export function PaySheet({
     pending.current = { ...reusedCode, key: client.newId(), body: { ...reusedCode.body, confirmDuplicateReference: true } };
     await send(pending.current);
   }
+
+  /** A QRIS answer from the server: paid closes this part like any payment; ended clears the QR. */
+  function applyQris(answer: QrisAnswer) {
+    const p = answer.payment;
+    if (p.status === "paid") {
+      const left = answer.order?.outstanding ?? answer.tableSession?.outstanding ?? 0;
+      setQris(null);
+      setPaid((list) => (list.some((x) => x.id === p.id) ? list : [...list, { id: p.id, name: "QRIS", amount: p.amount }]));
+      setOutstanding(left);
+      setAmountText("");
+      if (left === 0) {
+        setFinished({ change: 0, printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off", qris: true });
+        void syncPrints().catch(() => undefined);
+      }
+      else {
+        setSplit(true);
+        notify("success", `QRIS ${rupiah(p.amount)} lunas. Sisa ${rupiah(left)}.`);
+      }
+      return;
+    }
+    setQris({ id: p.id, amount: p.amount, status: p.status, qrString: p.qrString, expiresAt: p.expiresAt ? new Date(p.expiresAt).getTime() : null });
+  }
+
+  async function startQris(fresh: boolean) {
+    if (qrisBlocked || amount <= 0 || rangeProblem) return;
+    const payFor = await payTarget();
+    if (!payFor) return;
+    // The same id until the server answers, so a lost answer asks for the same QR, never a second charge.
+    const id = !fresh && qris && (qris.status === "starting" || (qris.status === "pending" && !qris.qrString)) ? qris.id : client.newId();
+    setQris({ id, amount, status: "starting", qrString: null, expiresAt: null });
+    setBusy(true);
+    setError(null);
+    try {
+      applyQris(await client.send<QrisAnswer>("POST", "payments/qris", { id, ...payFor, amount }, id));
+      setOnline(true);
+    } catch (e) {
+      if (e instanceof CounterApiError && e.isNetwork) setOnline(false);
+      setError(e instanceof Error ? e.message : "QRIS tidak bisa dibuat.");
+      // Kept only when trying again may help: the same id is asked for again.
+      const retry = e instanceof CounterApiError && (e.isNetwork || e.details?.reason === "qris_retry");
+      if (!retry) setQris(null);
+      if (e instanceof CounterApiError && typeof e.details?.outstanding === "number") setOutstanding(e.details.outstanding);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function checkQris() {
+    if (!qris || qris.status === "starting") return;
+    setBusy(true);
+    try {
+      applyQris(await client.get<QrisAnswer>(`payments/${qris.id}`));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Status QRIS belum bisa dicek.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** "Ganti cara bayar": the QR is cancelled at the gateway first; one paid meanwhile counts as paid. */
+  async function leaveQris() {
+    if (qris && (qris.status === "pending" || qris.status === "starting")) {
+      setBusy(true);
+      try {
+        const answer = await client.send<QrisAnswer>("POST", `payments/${qris.id}/cancel`, {});
+        if (answer.payment.status === "paid") {
+          applyQris(answer);
+          return;
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "QRIS belum bisa dibatalkan.");
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    setQris(null);
+    setError(null);
+    setMethodCode(methods[0]?.code ?? "");
+  }
+
+  // While the guest may be paying: ask the server every few seconds, and count down the QR's time.
+  const waiting = qris?.status === "pending" && Boolean(qris.qrString);
+  const qrisId = qris?.id;
+  useEffect(() => {
+    if (!waiting || !qrisId) return;
+    const timer = window.setInterval(() => {
+      setClock(Date.now());
+      client
+        .get<QrisAnswer>(`payments/${qrisId}`)
+        .then(applyQris)
+        .catch(() => undefined);
+    }, QRIS_POLL_MS);
+    const tick = window.setInterval(() => setClock(Date.now()), 1_000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(tick);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- polls one QR; applyQris only sets state
+  }, [waiting, qrisId, client]);
+
+  const qrString = qris?.qrString ?? null;
+  useEffect(() => {
+    if (!qrString) return;
+    let live = true;
+    QRCode.toDataURL(qrString, { margin: 1, width: 360, errorCorrectionLevel: "M" })
+      .then((url) => {
+        if (live) setQrDrawn({ text: qrString, url });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [qrString]);
+  const qrImage = qrDrawn && qrDrawn.text === qrString ? qrDrawn.url : null;
+
+  const secondsLeft = qris?.expiresAt ? Math.max(0, Math.floor((qris.expiresAt - clock) / 1000)) : null;
+  const qrisExpired = qris !== null && (qris.status === "expired" || (qris.status === "pending" && secondsLeft === 0));
 
   const close = () => onClose({ paid: finished !== null, target });
 
@@ -197,7 +348,7 @@ export function PaySheet({
           ) : finished.printSkipped ? (
             <p>Struk bawa pulang tidak dicetak, sesuai pengaturan toko. Kalau tamu minta, cetak dari menu Pesanan.</p>
           ) : (
-            <p>Struk dikirim ke printer kasir.</p>
+            <p>{finished.qris ? "QRIS lunas, dikonfirmasi Midtrans. " : ""}Struk dikirim ke printer kasir.</p>
           )}
         </div>
       </Sheet>
@@ -214,10 +365,24 @@ export function PaySheet({
       onClose={close}
       wide
       footer={
-        <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || (!retrying && !ready)} onClick={() => (retrying && pending.current ? send(pending.current) : pay())}>
-          {busy ? <ServingSpinner /> : null}
-          {retrying ? "Kirim ulang pembayaran" : method?.type === "cash" ? `Terima ${rupiah(amount)} tunai` : `Simpan pembayaran kartu ${rupiah(amount)}`}
-        </button>
+        qrisSelected ? (
+          waiting || qrisExpired ? (
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy} onClick={checkQris}>
+              {busy ? <ServingSpinner /> : null}
+              Cek status
+            </button>
+          ) : (
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || Boolean(qrisBlocked) || amount <= 0 || qrisExpired || Boolean(rangeProblem)} onClick={() => startQris(false)}>
+              {busy ? <ServingSpinner /> : null}
+              {qris?.status === "starting" ? "Coba buat kode lagi" : `Buat kode QRIS ${rupiah(amount)}`}
+            </button>
+          )
+        ) : (
+          <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || (!retrying && !ready)} onClick={() => (retrying && pending.current ? send(pending.current) : pay())}>
+            {busy ? <ServingSpinner /> : null}
+            {retrying ? "Kirim ulang pembayaran" : method?.type === "cash" ? `Terima ${rupiah(amount)} tunai` : `Simpan pembayaran kartu ${rupiah(amount)}`}
+          </button>
+        )
       }
     >
       <div className="c-pay">
@@ -238,27 +403,54 @@ export function PaySheet({
           ) : null}
           <div className="c-methods" role="radiogroup" aria-label="Metode bayar">
             {methods.map((m) => (
-              <button key={m.code} type="button" role="radio" aria-checked={m.code === method?.code} className="c-option" disabled={retrying} onClick={() => setMethodCode(m.code)}>
+              <button key={m.code} type="button" role="radio" aria-checked={m.code === method?.code} className="c-option" disabled={retrying || Boolean(qris)} onClick={() => setMethodCode(m.code)}>
                 <span className="c-option-name">{m.name}</span>
               </button>
             ))}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={qrisSelected}
+              className="c-option c-terminal"
+              disabled={retrying || Boolean(qrisBlocked) || (Boolean(qris) && !qrisSelected)}
+              aria-describedby={qrisBlocked ? "qris-blocked" : undefined}
+              onClick={() => setMethodCode(QRIS)}
+            >
+              <span className="c-option-name">QRIS</span>
+              {qrisBlocked ? (
+                <span className="c-option-price" id="qris-blocked">
+                  {qrisBlocked}
+                </span>
+              ) : null}
+            </button>
           </div>
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}
           {rangeProblem ? <p className="c-error">{rangeProblem}</p> : null}
           <label className="c-switch">
-            <input type="checkbox" checked={split} disabled={retrying} onChange={(e) => setSplit(e.target.checked)} />
+            <input type="checkbox" checked={split} disabled={retrying || Boolean(qris)} onChange={(e) => setSplit(e.target.checked)} />
             Bagi pembayaran (split bill)
           </label>
           {split ? (
             <label className="c-field">
               <span>Jumlah dibayar sekarang</span>
-              <input className="c-input c-input-big" inputMode="numeric" disabled={retrying} value={amountText ? rupiah(parseRupiah(amountText)) : ""} placeholder={rupiah(outstanding)} onChange={(e) => setAmountText(e.target.value.replace(/\D/g, ""))} />
+              <input className="c-input c-input-big" inputMode="numeric" disabled={retrying || Boolean(qris)} value={amountText ? rupiah(parseRupiah(amountText)) : ""} placeholder={rupiah(outstanding)} onChange={(e) => setAmountText(e.target.value.replace(/\D/g, ""))} />
             </label>
           ) : null}
         </div>
 
         <div className="c-pay-summary">
-          {method?.type === "cash" ? (
+          {qrisSelected ? (
+            <QrisPanel
+              qris={qris}
+              image={qrImage}
+              amount={amount}
+              expired={qrisExpired}
+              secondsLeft={secondsLeft}
+              busy={busy}
+              onNew={() => startQris(true)}
+              onLeave={leaveQris}
+            />
+          ) : method?.type === "cash" ? (
             <>
               <label className="c-field">
                 <span>Uang diterima</span>
@@ -368,5 +560,80 @@ export function PaySheet({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** The QR the guest scans, its time left, and what the cashier can do (board f1-bayar). */
+function QrisPanel({
+  qris,
+  image,
+  amount,
+  expired,
+  secondsLeft,
+  busy,
+  onNew,
+  onLeave,
+}: {
+  qris: QrisState | null;
+  image: string | null;
+  amount: number;
+  expired: boolean;
+  secondsLeft: number | null;
+  busy: boolean;
+  onNew: () => void;
+  onLeave: () => void;
+}) {
+  if (!qris || qris.status === "starting" || (qris.status === "pending" && !qris.qrString)) {
+    return (
+      <div className="c-field" role="note">
+        <strong>QRIS {rupiah(amount)}</strong>
+        <p className="c-muted">Buat kode, lalu tunjukkan layar ini ke tamu. Status lunas hanya dari konfirmasi Midtrans, bukan dari layar tamu.</p>
+        {qris ? (
+          <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={onLeave}>
+            Ganti cara bayar
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+  const mmss = secondsLeft === null ? null : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
+  return (
+    <div className="c-qris">
+      {expired || qris.status !== "pending" ? null : (
+        <div className="c-qris-code">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL drawn here; nothing for next/image to optimise */}
+          {image ? <img src={image} alt={`Kode QRIS untuk ${rupiah(qris.amount)}`} width={240} height={240} /> : <span className="c-muted">Menyiapkan kode…</span>}
+        </div>
+      )}
+      <div className="c-qris-side" aria-live="polite">
+        {expired ? (
+          <>
+            <strong>Kode kedaluwarsa</strong>
+            <p className="c-muted">Tekan Cek status dulu: tamu mungkin sudah membayar. Kalau belum, buat kode baru.</p>
+          </>
+        ) : qris.status === "pending" ? (
+          <>
+            <strong className="c-qris-wait">Menunggu tamu membayar {rupiah(qris.amount)}</strong>
+            <p className="c-muted">Tunjukkan layar ini ke tamu, atau putar tablet. Status lunas hanya dari konfirmasi Midtrans, bukan dari layar tamu.</p>
+            {mmss ? <p className="c-muted">Kode berlaku 15 menit · sisa {mmss}</p> : null}
+          </>
+        ) : (
+          <>
+            <strong>QRIS {qris.status === "cancelled" ? "dibatalkan" : "gagal"}</strong>
+            <p className="c-muted">Buat kode baru atau pakai cara bayar lain.</p>
+          </>
+        )}
+        <div className="c-qris-actions">
+          {expired || qris.status !== "pending" ? (
+            <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={onNew}>
+              Buat kode baru
+            </button>
+          ) : null}
+          <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={onLeave}>
+            Ganti cara bayar
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

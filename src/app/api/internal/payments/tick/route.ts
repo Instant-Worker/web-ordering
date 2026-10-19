@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { getDb } from "@/server/db/client";
+import { sweepCounterQris } from "@/server/counter/qris";
 import { sweepExpiredTestOrders } from "@/server/order/test-orders";
 import { sweepExpiredPayments } from "@/server/payments/online";
 import { isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
@@ -24,7 +25,12 @@ export async function POST(request: NextRequest) {
   }
   const db = getDb();
   const report = await sweepExpiredPayments(db);
+  // QRIS shown at the counter (#154) end the same way.
+  const counterQris = await sweepCounterQris(db);
   // Test orders past their 24 hours go on the same minute tick (ADR-058).
   const testOrders = await sweepExpiredTestOrders(db);
-  return Response.json({ ...report, testOrdersDeleted: testOrders.deleted }, { status: report.failed ? 500 : 200 });
+  return Response.json(
+    { ...report, counterQris, testOrdersDeleted: testOrders.deleted },
+    { status: report.failed || counterQris.failed ? 500 : 200 },
+  );
 }

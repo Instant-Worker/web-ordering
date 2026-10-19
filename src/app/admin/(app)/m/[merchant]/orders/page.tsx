@@ -120,7 +120,13 @@ export default async function OrdersPage({
       <ReportFilters action={base} filter={filter} stores={stores} methods={methods} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan" />
 
       <p className="reports-note" aria-live="polite">
-        {formatNumber(result.total)} order · {formatIdr(result.totalAmount)} total tagihan (tanpa yang dibatalkan)
+        {formatNumber(result.total)} order · {formatIdr(result.soldAmount)} terjual
+        {result.awaitingCount > 0 ? (
+          <>
+            <br />
+            {formatIdr(result.awaitingAmount)} masih menunggu pembayaran
+          </>
+        ) : null}
       </p>
 
       <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar order">

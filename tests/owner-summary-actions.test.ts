@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const state = vi.hoisted(() => ({ allowed: false, canManageAll: true, queueSample: vi.fn() }));
+const state = vi.hoisted(() => ({ allowed: false, canManageAll: true, ready: false, queueSample: vi.fn() }));
 
 class NotFound extends Error {}
 
@@ -23,8 +23,8 @@ vi.mock("@/server/owner-summary/job", () => ({ queueSample: state.queueSample, d
 vi.mock("@/server/owner-summary/preview", () => ({
   // WhatsApp is not connected in these tests.
   whatsAppConnection: () => ({ mode: "off", connected: false }),
-  sampleBlockedReason: () => "Belum bisa dikirim karena WhatsApp belum tersambung.",
-  summaryPreview: vi.fn(),
+  sampleBlockedReason: () => (state.ready ? null : "Belum bisa dikirim karena WhatsApp belum tersambung."),
+  summaryPreview: vi.fn(async () => ({})),
 }));
 vi.mock("@/server/telemetry/staff", () => ({ trackStaffAction: vi.fn(), trackStaffActionRejected: vi.fn() }));
 
@@ -70,7 +70,26 @@ describe("report.read alone (#247, QA-153-09)", () => {
     number.set("name", "Teman");
     number.set("phone", "0812-3456-7890");
     expect(await addSummaryRecipientAction("nostro", {}, number)).toEqual({ error: expect.stringMatching(/^Hanya owner/) });
-    expect(await sendSummarySampleAction("nostro", {}, form())).toEqual({ error: expect.stringMatching(/^Hanya owner/) });
     expect(state.queueSample).not.toHaveBeenCalled();
+  });
+
+  it("sends a sample only to their own confirmed number (#259)", async () => {
+    // Past the WhatsApp check, the sample is queued only for the actor's own number.
+    state.ready = true;
+    state.queueSample.mockResolvedValueOnce(null);
+    expect(await sendSummarySampleAction("nostro", {}, form())).toEqual({
+      error: "Contoh hanya bisa dikirim ke nomor Anda sendiri yang sudah setuju.",
+      field: "recipient",
+    });
+    expect(state.queueSample).toHaveBeenCalledWith(
+      {},
+      "m1",
+      "8f8c70d6-1c2b-471e-a1b8-b2b4a2a80181",
+      undefined,
+      "abcdefghijklmnop1234",
+      expect.any(Date),
+      "a7d3c1e2-0000-4000-8000-000000000001",
+    );
+    state.ready = false;
   });
 });

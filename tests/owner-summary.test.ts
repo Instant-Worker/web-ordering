@@ -7,7 +7,7 @@ import { isoWeekday } from "@/lib/owner-summary/schedule";
 import { loadSummaryFacts, merchantClock } from "@/server/owner-summary/facts";
 import { mayUseSummary, summaryActor, summaryAllowed } from "@/server/owner-summary/access";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
-import { ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
+import { ACTIVATION_KEYWORD, activationLink, isLocked, ownNumberGuidance } from "@/server/owner-summary/activation";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
   addRecipient,
@@ -459,6 +459,22 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, reader(c.budi), self, at(98));
     });
 
+    it("#259: report.read sends a sample only to their own number, once it is confirmed", async () => {
+      const content = (await summaryPreview(db, a.merchant, AT_SEND, ENV)).content;
+      const mine = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0050", self: true }, T0);
+      const other = await addRecipient(db, c.merchant, manager(c.owner), { name: "Eka", phone: "0812-0000-0051" }, T0);
+      expect(await answerConsent(db, await tokenFor(other), true, at(1))).toBe(true);
+      // Pending: not yet.
+      expect(await queueSample(db, c.merchant, mine, content, "sample-own-pending-1", at(1), c.reader)).toBeNull();
+      expect(await answerConsent(db, await tokenFor(mine), true, at(2))).toBe(true);
+      expect(await queueSample(db, c.merchant, mine, content, "sample-own-active-1", at(2), c.reader)).not.toBeNull();
+      // Someone else's confirmed number: refused for them, allowed for the owner (no ownNumberOf).
+      expect(await queueSample(db, c.merchant, other, content, "sample-other-1234", at(2), c.reader)).toBeNull();
+      expect(await queueSample(db, c.merchant, other, content, "sample-other-owner", at(2))).not.toBeNull();
+      await removeRecipient(db, c.merchant, reader(c.reader), mine, at(3));
+      await removeRecipient(db, c.merchant, manager(c.owner), other, at(3));
+    });
+
     it("review of #251 (C1-C5): a declined number cannot be claimed as someone's own and asked again", async () => {
       const sari = await addRecipient(db, c.merchant, manager(c.owner), { name: "Sari", phone: "0812-0000-0060" }, T0);
       expect(await answerConsent(db, await tokenFor(sari), false, at(1))).toBe(true); // C1: Sari declines
@@ -657,5 +673,24 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       expect(resendState(4, T0)).toEqual({ left: 0, availableAt: null });
       expect(resendState(0, null)).toEqual({ left: 3, availableAt: new Date(0) });
     });
+  });
+});
+
+describe("Kirim contoh: what a staff member is told about their own number (review of #344)", () => {
+  const waiting = { left: 2, availableAt: null };
+  const locked = { left: 0, availableAt: null };
+
+  it("names the action each state really offers", () => {
+    // Pending: a confirmation is waiting in their WhatsApp.
+    expect(ownNumberGuidance({ status: "pending", resend: waiting }, false)).toBe("Nomor Anda belum setuju. Setujui lewat pesan konfirmasi di WhatsApp Anda dulu.");
+    // Declined: nothing is waiting; "Ikut lagi" on this page asks again.
+    expect(ownNumberGuidance({ status: "declined", resend: waiting }, false)).toBe('Nomor Anda menolak ringkasan. Tekan "Ikut lagi" untuk meminta konfirmasi baru.');
+    // Locked: no message will come, so only the activation link opens it.
+    const lockedText = ownNumberGuidance({ status: "pending", resend: locked }, true);
+    expect(lockedText).toContain("Nomor Anda terkunci karena belum menjawab 4 undangan.");
+    expect(lockedText).toContain('"Bagikan link aktivasi"');
+    expect(ownNumberGuidance({ status: "declined", resend: locked }, true)).toBe(lockedText);
+    // Before the link can be shown, the page points at no button that is not there.
+    expect(ownNumberGuidance({ status: "pending", resend: locked }, false)).toBe("Nomor Anda terkunci karena belum menjawab 4 undangan.");
   });
 });
