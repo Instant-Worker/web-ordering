@@ -56,6 +56,11 @@ The PM chose option A: stock is not held while the order waits. When the cashier
 
 - [x] A waiting order whose stock ran short shows the warning, and the payment is still taken.
 
+## Review of #454
+
+- Major (Hermes): a held order a comp or a void leaves with nothing to pay was never released, since a payment is refused once nothing is outstanding. `releaseIfNothingDue` (`counter/payments.ts`) runs after the reprice of a void, a discount and a discount removal: payments covering the total settle it; Rp0 with nothing paid releases it unpaid. DB tests: a 100% comp, and a part payment followed by a void of the rest.
+- Minor: the pay sheet keeps the stock warning through a split.
+
 ## Plan review
 
 - Coherence: units 3-5 give the hold and the single release; unit 1 proves each path, unit 6 records the decision.
