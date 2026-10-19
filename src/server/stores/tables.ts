@@ -18,9 +18,13 @@ export interface StoreQr {
   name: string;
   /** Dine in by table QR. */
   dineIn: boolean;
-  /** Dine in on in any mode, for an order mode based on dine in. */
+  /** Dine in on in any mode and open to guests, for an order mode based on dine in. */
   dineInEnabled: boolean;
   takeaway: boolean;
+  /** Dine in runs for the cashier but guests may not order it ("Hanya di kasir", #355), so no table QR works. */
+  dineInCashierOnly: boolean;
+  /** Dine in's mode while the store runs it, whoever may order it; null when dine in is off. */
+  dineInMode: "table_qr" | "counter" | null;
   tables: { id: string; code: string; qrToken: string; area: string | null; capacity: number | null; isActive: boolean }[];
 }
 
@@ -32,10 +36,25 @@ export function modesWithQr<M extends { isEnabled: boolean; baseChannel: string 
   return modes.filter((mode) => mode.isEnabled && (mode.baseChannel === "takeaway" ? store.takeaway : mode.baseChannel === "dine_in" && store.dineInEnabled));
 }
 
+/**
+ * Why the Meja & QR tab shows no table QR, from dine in's mode and who may order it, so its sentence names
+ * only the switches that really give the owner a table QR (review 5566965777). Null when the table QR works.
+ */
+export type DineInQrNote = "cashier_only" | "counter" | "counter_cashier_only" | "off";
+
+export function dineInQrNote(qr: Pick<StoreQr, "dineIn" | "dineInCashierOnly" | "dineInMode">): DineInQrNote | null {
+  if (qr.dineIn) return null;
+  if (qr.dineInMode === "counter") return qr.dineInCashierOnly ? "counter_cashier_only" : "counter";
+  if (qr.dineInMode === "table_qr" && qr.dineInCashierOnly) return "cashier_only";
+  return "off";
+}
+
 /** A QR token that cannot be guessed from the table number. */
 export function newQrToken(): string {
   return randomBytes(16).toString("base64url");
 }
+
+const modeOf = (mode: string | null | undefined): StoreQr["dineInMode"] => (mode === "table_qr" || mode === "counter" ? mode : null);
 
 /** Active stores of the merchant this membership manages, with their QR; `onlyStoreId` narrows it to one. */
 export async function listStoreQr(db: Kysely<DB>, merchantId: string, membershipId: string | null = null, onlyStoreId?: string): Promise<StoreQr[]> {
@@ -53,12 +72,10 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
     db
       .selectFrom("store_channels as sc")
       .innerJoin("stores as s", "s.id", "sc.store_id")
-      .select(["sc.store_id", "sc.channel", "sc.dine_in_mode"])
+      .select(["sc.store_id", "sc.channel", "sc.dine_in_mode", "sc.guest_ordering"])
       .where("s.merchant_id", "=", merchantId)
       .$if(onlyStoreId !== undefined, (q) => q.where("s.id", "=", onlyStoreId!))
       .where("sc.is_enabled", "=", true)
-      // The QR and links Studio hands out are guests' ways in: a channel only the cashier takes has none (#355).
-      .where("sc.guest_ordering", "=", true)
       .execute(),
     db
       .selectFrom("dining_tables as t")
@@ -70,7 +87,9 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       .execute(),
   ]);
   return stores.filter((store) => !allowed || allowed.has(store.id)).map((store) => {
-    const own = channels.filter((c) => c.store_id === store.id);
+    // The QR and links Studio hands out are guests' ways in: a channel only the cashier takes has none (#355).
+    const own = channels.filter((c) => c.store_id === store.id && c.guest_ordering);
+    const cashierOnly = channels.filter((c) => c.store_id === store.id && !c.guest_ordering);
     return {
       id: store.id,
       code: store.code,
@@ -78,6 +97,8 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       dineIn: own.some((c) => c.channel === "dine_in" && c.dine_in_mode === "table_qr"),
       dineInEnabled: own.some((c) => c.channel === "dine_in"),
       takeaway: own.some((c) => c.channel === "takeaway"),
+      dineInCashierOnly: cashierOnly.some((c) => c.channel === "dine_in"),
+      dineInMode: modeOf(channels.find((c) => c.store_id === store.id && c.channel === "dine_in")?.dine_in_mode),
       tables: tables
         .filter((t) => t.store_id === store.id)
         .map((t) => ({ id: t.id, code: t.code, qrToken: t.qr_token, area: t.area, capacity: t.capacity, isActive: t.is_active }))
