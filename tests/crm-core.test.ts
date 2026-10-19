@@ -5,7 +5,7 @@ import { crmDb, toInt, type CrmDb } from "@/server/crm/db";
 import { getCustomer, identifyCustomer, listCustomers, markVerified, recordConsent, eraseCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { expirePoints, holdPointsForOrder, releaseExpiredHolds, adjustPoints, listLedger } from "@/server/crm/points";
-import { ensureProgram, listTiers, saveTiers } from "@/server/crm/program";
+import { ensureProgram, listTiers, PROGRAM_DEFAULTS, saveProgram, saveTiers } from "@/server/crm/program";
 import { checkVoucher, holdVoucherForOrder, issueVoucher, LIVE_REDEMPTION, saveVoucherProgram, redeemReward, type VoucherProgramInput } from "@/server/crm/vouchers";
 import { countSegment, saveSegment, SEGMENT_PRESETS } from "@/server/crm/segments";
 import {
@@ -140,6 +140,22 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
         ["reverse", -6],
         ["earn", 11],
       ]);
+    });
+
+    it("credits points to the order's number whether or not it was verified, whatever the WhatsApp switch says (#435)", async () => {
+      // The switch decides who may sign in to "Poin saya"; seeing and spending need a code (ADR-067).
+      // Collecting points from an order does not, until the owner decides otherwise (#435).
+      try {
+        for (const [index, redeemRequiresVerified] of [true, false].entries()) {
+          await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, redeemRequiresVerified });
+          const result = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: `08123456788${index}`, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }), at(0)); // 110.000 → 11
+          expect(result.pointsDelta).toBe(11);
+          expect((await profile(result.customerId!))?.pointsBalance).toBe(11);
+        }
+      } finally {
+        // Back to the programme's defaults, which the other tests in this file use.
+        await saveProgram(crm, menu.merchantId, PROGRAM_DEFAULTS);
+      }
     });
 
     it("records the points a refund could not take back because they were spent, keeping the refund's note (#370, R-STU-16-17)", async () => {
@@ -344,7 +360,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(await checkVoucher(crm, { ...ctx, subtotal: 120000, customerId: null })).toMatchObject({ ok: false });
 
       const orderId = crypto.randomUUID();
-      expect(await holdVoucherForOrder(crm, { ...ctx, subtotal: 120000, orderId })).toMatchObject({ ok: true });
+      expect(await holdVoucherForOrder(crm, { ...ctx, holdUntil: null, subtotal: 120000, orderId })).toMatchObject({ ok: true });
       await applyOrderSnapshot(
         crm,
         orderSnapshot(menu, { orderId, phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }, { dish: "Nasi Ayam Sambal Matah" }, { dish: "Es Teh Lemon" }], discount: 25000, at: at(2) }),
@@ -360,7 +376,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       );
       const ctx = { merchantId: menu.merchantId, code: voucher.code, customerId, storeId: menu.storeIds[0], channel: "dine_in", lines: [], subtotal: 30000, now: at(3) };
       const orderId = crypto.randomUUID();
-      await holdVoucherForOrder(crm, { ...ctx, orderId });
+      await holdVoucherForOrder(crm, { ...ctx, holdUntil: null, orderId });
       const snap = orderSnapshot(menu, { orderId, phone, lines: [{ dish: "Kopi Susu" }], discount: 10000, at: at(3) });
       await applyOrderSnapshot(crm, snap, at(3));
       expect(await checkVoucher(crm, { ...ctx, now: at(4) })).toMatchObject({ ok: false });
@@ -375,14 +391,14 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       );
       const ctx = { merchantId: menu.merchantId, code: voucher.code, customerId, storeId: menu.storeIds[0], channel: "takeaway", lines: [], subtotal: 30000, now: at(4) };
       const first = crypto.randomUUID();
-      expect(await holdVoucherForOrder(crm, { ...ctx, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
+      expect(await holdVoucherForOrder(crm, { ...ctx, holdUntil: null, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
       // The voucher row is still active while the first order waits for its payment.
       const row = await db.selectFrom("crm_vouchers").select("status").where("id", "=", voucher.id).executeTakeFirstOrThrow();
       expect(row.status).toBe("active");
 
       // A second checkout must not be quoted the discount, and its hold is refused rather than a 23505.
       expect(await checkVoucher(crm, ctx)).toMatchObject({ ok: false, code: "held" });
-      expect(await holdVoucherForOrder(crm, { ...ctx, orderId: crypto.randomUUID() })).toMatchObject({ ok: false, code: "held" });
+      expect(await holdVoucherForOrder(crm, { ...ctx, holdUntil: null, orderId: crypto.randomUUID() })).toMatchObject({ ok: false, code: "held" });
       // The order that holds it still passes its own re-check at payment.
       expect(await checkVoucher(crm, { ...ctx, orderId: first })).toMatchObject({ ok: true, discount: 10000 });
 
@@ -418,6 +434,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
         Array.from({ length: 8 }, (_, i) =>
           identifyCustomer(crm, menu.merchantId, { phone: `08129000${String(i).padStart(4, "0")}` }, at(5)).then((c) =>
             holdVoucherForOrder(crm, {
+              holdUntil: null,
               merchantId: menu.merchantId,
               code: "bukabaru",
               customerId: c!.customerId,

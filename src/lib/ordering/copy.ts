@@ -206,6 +206,12 @@ const id = {
   paidAfterExpiryTitle: "Waktu bayar habis",
   paidAfterExpiryBody: "Pembayaranmu masuk setelah waktu bayar habis, dan pesanan ini tidak bisa dibuat lagi sekarang, jadi tidak diteruskan ke dapur. Kamu tidak perlu membayar lagi. Tunjukkan nomor pesanan ini ke kasir untuk pengembalian dana.",
   orderReceivedPaid: "Pembayaran sudah kami terima. Pesananmu diteruskan ke dapur.",
+  /** An order that went to the kitchen when it was placed, then paid at the counter or on the bill (#387). */
+  orderPaidAtCounter: "Pembayaran sudah kami terima.",
+  orderRefunded: "Pembayaran sudah kami kembalikan.",
+  orderPartlyRefunded: "Sebagian pembayaran sudah kami kembalikan.",
+  orderRefundPending: "Pengembalian dana sedang kami proses. Tanyakan ke kasir dengan nomor pesanan ini.",
+  itemNote: (note: string) => `Catatan: ${note}`,
   orderNotFoundTitle: "Pesanan tidak ditemukan",
   orderNotFoundBody: "Periksa lagi tautannya, atau pesan dari menu.",
   formEyebrow: "Detail pesanan",
@@ -236,6 +242,7 @@ const id = {
   includedCharge: (name: string) => `${name} (sudah termasuk)`,
   priceChanged: "Harga atau biaya berubah. Periksa total baru sebelum mengirim.",
   linePricesUpdated: "Ada harga yang berubah sejak masuk keranjang. Harga di atas sudah yang terbaru.",
+  cartChangedInOtherTab: "Keranjang diperbarui dari tab lain.",
   storeNotice: {
     view_only: { title: "Menu untuk dilihat", body: "Pesan langsung ke kasir, ya." },
     paused: { title: "Pesanan online sedang dijeda", body: "Menu tetap bisa dilihat. Untuk sekarang, pesan langsung ke kasir, ya." },
@@ -251,6 +258,7 @@ const id = {
     channel_unavailable: "Cara pesan ini sedang tidak tersedia. Pilih cara pesan lain.",
     table_unavailable: "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.",
     store_unavailable: "Toko ini sudah tidak aktif. Pilih toko lain.",
+    store_changed: "Cabang pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.",
     online_payment_unavailable: "Pembayaran online belum tersedia di toko ini.",
     no_payment: NO_PAYMENT_MESSAGE,
     payment_method_unavailable: "Cara bayar ini tidak bisa dipakai untuk pesanan ini. Pilih cara lain.",
@@ -286,8 +294,11 @@ const id = {
     ready: "Siap",
     completed: "Selesai",
     cancelled: "Dibatalkan",
+    refunded: "Dikembalikan",
   } as Record<string, string>,
-  paymentStatus: {
+  // The total row's label by payment state. No refund words: a refunded order's row still shows the
+  // full amount, so it reads "Total" (#387).
+  billLabel: {
     pending: "Menunggu pembayaran",
     unpaid: "Belum dibayar",
     pay_at_counter: "Bayar di kasir",
@@ -485,6 +496,7 @@ const id = {
     earnOnly: "Poin akan masuk ke nomor ini.",
     verifyToView: "Untuk melihat poin, tier, dan voucher, verifikasi nomor ini dengan kode WhatsApp.",
     verifyForVoucher: "Verifikasi nomor",
+    voucherNeedsVerification: "Voucher butuh nomor yang sudah diverifikasi. Verifikasi belum aktif di toko ini.",
     spendUnavailable: "Poin bisa dilihat dan dipakai setelah nomor diverifikasi. Fitur ini belum aktif di toko ini.",
     signedInAs: (phone: string) => `Masuk sebagai ${phone}`,
     greeting: (name: string) => `Halo, ${name}`,
@@ -705,6 +717,11 @@ const en: OrderingCopy = {
   paidAfterExpiryTitle: "Time to pay ran out",
   paidAfterExpiryBody: "Your payment came in after the time to pay ran out, and this order can't be made right now, so it wasn't sent to the kitchen. You don't need to pay again. Show this order number at the cashier to get your money back.",
   orderReceivedPaid: "We've received your payment. Your order is on its way to the kitchen.",
+  orderPaidAtCounter: "We've received your payment.",
+  orderRefunded: "We've returned your payment.",
+  orderPartlyRefunded: "We've returned part of your payment.",
+  orderRefundPending: "We're processing your refund. Ask the cashier, with this order number.",
+  itemNote: (note) => `Note: ${note}`,
   orderNotFoundTitle: "Order not found",
   orderNotFoundBody: "Check the link, or order from the menu.",
   formEyebrow: "Order details",
@@ -735,6 +752,7 @@ const en: OrderingCopy = {
   includedCharge: (name: string) => `${name} (included)`,
   priceChanged: "A price or charge changed. Check the new total before sending.",
   linePricesUpdated: "A price changed since you added it to the cart. The prices above are the latest.",
+  cartChangedInOtherTab: "Your cart was updated in another tab.",
   storeNotice: {
     view_only: { title: "View-only menu", body: "Please order at the cashier." },
     paused: { title: "Online orders are paused", body: "You can still browse the menu. For now, please order at the cashier." },
@@ -750,6 +768,7 @@ const en: OrderingCopy = {
     channel_unavailable: "This way of ordering isn't available right now. Pick another one.",
     table_unavailable: "This table's QR code is no longer active. Ask the cashier for a new one.",
     store_unavailable: "This store is no longer open. Pick another store.",
+    store_changed: "Your order's branch changed in another tab. Reload the page, then check your cart before sending.",
     online_payment_unavailable: "Online payment isn't available at this store yet.",
     no_payment: "This store isn't taking online orders yet. Please order at the cashier.",
     payment_method_unavailable: "This way to pay can't be used for this order. Pick another one.",
@@ -785,8 +804,9 @@ const en: OrderingCopy = {
     ready: "Ready",
     completed: "Done",
     cancelled: "Cancelled",
+    refunded: "Refunded",
   },
-  paymentStatus: {
+  billLabel: {
     pending: "Waiting for payment",
     unpaid: "Not paid",
     pay_at_counter: "Pay at the cashier",
@@ -982,6 +1002,7 @@ const en: OrderingCopy = {
     earnOnly: "Points will go to this number.",
     verifyToView: "To see your points, tier and vouchers, verify this number with a WhatsApp code.",
     verifyForVoucher: "Verify number",
+    voucherNeedsVerification: "Vouchers need a verified number. Verification isn't available at this store yet.",
     spendUnavailable: "Points can be seen and used once the number is verified. That isn't available at this store yet.",
     signedInAs: (phone: string) => `Signed in as ${phone}`,
     greeting: (name: string) => `Hi, ${name}`,

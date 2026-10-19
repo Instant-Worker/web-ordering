@@ -7,6 +7,7 @@ import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
+import type { Locale, OrderingCopy } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
@@ -16,6 +17,7 @@ import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
+import { PickedOptions } from "./PickedOptions";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
 import { useOrder } from "./OrderProvider";
@@ -183,7 +185,7 @@ export function PickupPicker({
  */
 function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill" | "online"; onLinePrices: (lines: QuotedLines | null) => void }) {
   const router = useMotionRouter();
-  const { tenant, cart, copy, locale, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
+  const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   const online = payment === "online";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const signedIn = memberReady(loyalty);
@@ -196,9 +198,10 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
   const [phoneError, setPhoneError] = useState(false);
   // Required by the store (#164); the server refuses the order without them too.
   // Not on a mode the server exempts, such as dine in from a table QR at a counter dine-in store (#139).
-  const contactExempt = Boolean(serviceMode && tenant.contactExemptModes?.includes(serviceMode));
-  const nameRequired = !contactExempt && (tenant.contact?.nameRequired ?? false);
-  const phoneRequired = !contactExempt && !signedIn && (tenant.contact?.phoneRequired ?? false);
+  // A lookup in the modes the server exempted (`contactExempt` in menu.ts), not the rule itself.
+  const modeExempt = Boolean(serviceMode && tenant.contactExemptModes?.includes(serviceMode));
+  const nameRequired = !modeExempt && (tenant.contact?.nameRequired ?? false);
+  const phoneRequired = !modeExempt && !signedIn && (tenant.contact?.phoneRequired ?? false);
   const [nameMissing, setNameMissing] = useState(false);
   const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.
@@ -237,7 +240,7 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
-    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode });
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId });
     if (result.ok) {
       setQuote(result.value);
       setQuoteState("ready");
@@ -248,7 +251,7 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode]);
+  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode, entry.storeId]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => void loadQuote());
@@ -514,16 +517,13 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
                 <span><Ticket size={17} aria-hidden="true" />{copy.loyalty.voucherApplied(voucherCode)}</span>
                 <button className="icon-button icon-button--plain" type="button" onClick={removeVoucher} aria-label={copy.loyalty.removeVoucher(voucherCode)}><X size={18} aria-hidden="true" /></button>
               </div>
-              {quote?.voucherError ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{locale === "id" ? quote.voucherError.message : copy.orderError.voucher_unavailable}</p> : null}
-              {/* A voucher from a number signed in without a code: the sheet sends the code (ADR-064, ADR-067). Without a
-                  WhatsApp sender the sheet cannot, so the guest reads why instead of being sent there. */}
-              {quote?.voucherError?.code === "verification_required" ? (
-                loyalty?.verificationAvailable ? (
-                  <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.verifyForVoucher}</button>
-                ) : (
-                  <p className="text-field__hint loyalty-sheet__note">{copy.loyalty.spendUnavailable}</p>
-                )
-              ) : null}
+              <VoucherRefusal
+                copy={copy}
+                locale={locale}
+                error={quote?.voucherError ?? null}
+                verificationAvailable={Boolean(loyalty?.verificationAvailable)}
+                onVerify={() => setLoyaltyOpen(true)}
+              />
             </div>
           ) : signedIn ? (
             <div className="voucher-field">
@@ -621,7 +621,7 @@ export function CheckoutItems({ lines, totals, changed }: { lines: readonly Cart
             <span>{line.quantity}×</span>
             <div>
               <strong>{line.menuItemName}</strong>
-              {line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}
+              <PickedOptions options={line.selectedModifierOptions} as="small" />
             </div>
             <strong>{formatIdr(totals[index] ?? getCartLineTotal(line))}</strong>
           </div>
@@ -632,6 +632,39 @@ export function CheckoutItems({ lines, totals, changed }: { lines: readonly Cart
           <AlertCircle size={17} aria-hidden="true" />
           {copy.linePricesUpdated}
         </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Why the server refused the voucher at checkout. A voucher needs a number verified by WhatsApp code
+ * (ADR-064, ADR-067): with a sender, "Verifikasi nomor" opens the sheet that sends the code. Without one
+ * (Qontak not set up) the sheet cannot, so the guest reads one sentence about the voucher instead of the
+ * server's "verify with a code" next to a sentence saying there is no code (#395 review). Exported for
+ * the DOM test.
+ */
+export function VoucherRefusal({
+  copy,
+  locale,
+  error,
+  verificationAvailable,
+  onVerify,
+}: {
+  copy: OrderingCopy;
+  locale: Locale;
+  error: { code: string; message: string } | null;
+  verificationAvailable: boolean;
+  onVerify: () => void;
+}) {
+  if (!error) return null;
+  const needsCode = error.code === "verification_required";
+  const message = needsCode && !verificationAvailable ? copy.loyalty.voucherNeedsVerification : locale === "id" ? error.message : copy.orderError.voucher_unavailable;
+  return (
+    <>
+      <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{message}</p>
+      {needsCode && verificationAvailable ? (
+        <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={onVerify}>{copy.loyalty.verifyForVoucher}</button>
       ) : null}
     </>
   );

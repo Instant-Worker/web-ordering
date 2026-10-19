@@ -1,5 +1,5 @@
 import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
-import { channelComboProblem, guestTiming, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
+import { channelComboProblem, dineInModeOf, guestTiming, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
 import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/ordering";
 
 /**
@@ -225,7 +225,7 @@ export function savedDraft(
       isEnabled: row?.isEnabled ?? false,
       guestOrdering: row?.guestOrdering !== false,
       paymentTiming: isPaymentTiming(timing) ? timing : "pay_per_order",
-      dineInMode: name === "dine_in" ? (row?.dineInMode === "counter" ? "counter" : "table_qr") : null,
+      dineInMode: name === "dine_in" ? dineInModeOf(row?.dineInMode) : null,
       minOrderAmount: row?.minOrderAmount ?? 0,
     };
   };

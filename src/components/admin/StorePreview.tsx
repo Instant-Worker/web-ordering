@@ -243,7 +243,7 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
   return (
     <PreviewShell
       onRead={readForms}
-      lead="Berubah saat Anda mengisi, sebelum disimpan. Kotak abu-abu menggantikan dish toko."
+      lead="Berubah saat Anda mengisi, sebelum disimpan. Kotak abu-abu menggantikan item toko."
       notes={previewNotes(model)}
       controls={
         <>

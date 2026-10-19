@@ -9,7 +9,7 @@ import { getDb } from "@/server/db/client";
 import { TAGS_PER_DISH_MAX, TAGS_PER_MERCHANT_MAX, TAG_NAME_MAX, listTags } from "@/server/menu/tags";
 import { createTagAction, deleteTagAction, moveTagAction, updateTagAction } from "./actions";
 
-export const metadata = { title: "Label dish · Servana Studio" };
+export const metadata = { title: "Label item · Servana Studio" };
 
 export default async function TagsPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
@@ -23,14 +23,14 @@ export default async function TagsPage({ params }: { params: Promise<{ merchant:
   return (
     <>
       <nav aria-label="Lokasi" className="admin-breadcrumb">
-        <Link href={`/admin/m/${slug}/menu`}>Menu</Link> / <span>Label dish</span>
+        <Link href={`/admin/m/${slug}/menu`}>Menu</Link> / <span>Label item</span>
       </nav>
       <header className="studio-page-head">
         <p className="studio-eyebrow">Menu</p>
-        <h1>Label dish</h1>
+        <h1>Label item</h1>
         <p>
-          Label pendek seperti Pedas atau Best Seller tampil di kartu dish di Servana Order, dan tamu bisa menyaring
-          menu dengan label. Pasang sampai {TAGS_PER_DISH_MAX} label di halaman tiap dish.
+          Label pendek seperti Pedas atau Best Seller tampil di kartu item di Servana Order, dan tamu bisa menyaring
+          menu dengan label. Pasang sampai {TAGS_PER_DISH_MAX} label di halaman tiap item.
         </p>
       </header>
 
@@ -42,8 +42,8 @@ export default async function TagsPage({ params }: { params: Promise<{ merchant:
           <div>
             <h2 id="judul-label">Label {access.merchantName}</h2>
             <p>
-              Urutan di sini adalah urutan label di kartu dish dan di baris saring menu tamu. Label yang belum dipasang
-              di dish mana pun tidak tampil ke tamu.
+              Urutan di sini adalah urutan label di kartu item dan di baris saring menu tamu. Label yang belum dipasang
+              di item mana pun tidak tampil ke tamu.
             </p>
           </div>
         </header>
@@ -76,7 +76,7 @@ export default async function TagsPage({ params }: { params: Promise<{ merchant:
                 </div>
                 <p className="studio-tag-dishes">
                   {tag.dishes.length === 0 ? (
-                    <span className="admin-muted">Belum dipasang di dish mana pun, jadi belum tampil ke tamu.</span>
+                    <span className="admin-muted">Belum dipasang di item mana pun, jadi belum tampil ke tamu.</span>
                   ) : (
                     <>
                       <span className="admin-muted">Dipasang di {tag.dishes.length} dish: </span>
@@ -104,7 +104,7 @@ export default async function TagsPage({ params }: { params: Promise<{ merchant:
                       action={deleteTagAction.bind(null, slug)}
                       confirm={
                         tag.dishes.length
-                          ? `Hapus label ${tag.name}? Label ini dilepas dari ${tag.dishes.length} dish. Dish-nya tetap di menu.`
+                          ? `Hapus label ${tag.name}? Label ini dilepas dari ${tag.dishes.length} item. Item-nya tetap di menu.`
                           : `Hapus label ${tag.name}?`
                       }
                     >

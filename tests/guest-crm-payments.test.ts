@@ -20,6 +20,7 @@ vi.mock("server-only", () => ({}));
 
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { saveMidtransAccount } = await import("@/server/payments/gateway");
+const { voucherHoldUntil } = await import("@/server/payments/settlement");
 const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/adapter");
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
@@ -369,6 +370,11 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
         const member = await guest();
         const first = await place(member);
         expect((await paymentOf(first.id)).expires_at).toEqual(minutes(30));
+        // The hold runs to the payment's own expiry plus the grace and margin, never a timer of its own (#387).
+        const hold = await db.selectFrom("crm_voucher_redemptions").select("hold_expires_at").where("source_order_id", "=", first.id).executeTakeFirstOrThrow();
+        expect(hold.hold_expires_at).toEqual(voucherHoldUntil(minutes(30)));
+        await releaseExpiredVoucherHolds(crm, minutes(16));
+        expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
 
         // The CRM tick at 25 minutes: the payment still waits, so the voucher stays with its order.
         await releaseExpiredVoucherHolds(crm, minutes(25));

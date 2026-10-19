@@ -69,6 +69,7 @@ export type GuestOrderErrorCode =
   | "invalid_form"
   | "form_unavailable"
   | "store_unavailable"
+  | "store_changed"
   | "online_payment_unavailable"
   | "no_payment"
   | "payment_method_unavailable"
@@ -96,6 +97,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   invalid_form: 422,
   form_unavailable: 503,
   store_unavailable: 409,
+  store_changed: 409,
   online_payment_unavailable: 409,
   no_payment: 409,
   payment_method_unavailable: 409,
@@ -158,6 +160,11 @@ export interface GuestOrderInput {
   paymentChannel: PaymentChannel | null;
   /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
   formAnswers: Record<string, string>;
+  /**
+   * The store the cart was filled at, from the page that sent it (#417). Another tab may since have switched
+   * the entry cookie to another store; the order is then refused, never moved. Absent from older pages.
+   */
+  storeId?: string | null;
   /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
   scheduledFor: Date | null;
 }
@@ -219,12 +226,12 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
  * phone, when given and the guest has no session, decides member-only promos and per-guest promo
  * limits; the voucher code is priced for the guest session's member.
  */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items"> & { customerPhone?: string | null; voucherCode?: string | null };
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items" | "storeId"> & { customerPhone?: string | null; voucherCode?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
-  const { raw, channel, items } = parseCart(body);
-  return { channel, items, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
+  const { raw, channel, items, storeId } = parseCart(body);
+  return { channel, items, storeId, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
 }
 
 /** A voucher code as CRM writes them: letters, digits and dashes, compared in upper case. */
@@ -237,11 +244,12 @@ function optionalVoucherCode(value: unknown): string | null {
 }
 
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
-  const { raw, channel, items } = parseCart(body);
+  const { raw, channel, items, storeId } = parseCart(body);
   return {
     idempotencyKey: parse(uuid, raw.idempotencyKey, "idempotencyKey"),
     channel,
     items,
+    storeId,
     customerName: optionalText(raw.customerName, "customerName", GUEST_LIMITS.name),
     customerPhone: optionalPhone(raw.customerPhone),
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
@@ -279,7 +287,7 @@ function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   return value as PaymentChannel;
 }
 
-function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[] } {
+function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[]; storeId: string | null } {
   if (typeof body !== "object" || body === null) throw invalid("Isi permintaan tidak valid.", "body");
   const raw = body as Record<string, unknown>;
   const channel = raw.channel;
@@ -296,7 +304,8 @@ function parseCart(body: unknown): { raw: Record<string, unknown>; channel: Gues
     };
   });
   if (!items.length) throw invalid("Keranjang masih kosong.", "items");
-  return { raw, channel, items };
+  const storeId = raw.storeId === undefined || raw.storeId === null ? null : parse(uuid, raw.storeId, "storeId");
+  return { raw, channel, items, storeId };
 }
 
 /** The guest's items with a server-made id on every line, as Counter's line builder takes them. */
@@ -440,6 +449,11 @@ export interface PlacedGuestOrder {
   isTest: boolean;
   /** Set on a cancelled order only. */
   cancellation: { by: "store" | "payment"; reason: string | null } | null;
+  /**
+   * Rupiah of this order's refunds not yet returned: an EDC or QRIS refund stays pending until staff return it
+   * in the provider's dashboard (ADR-034), so the page says "returned" only once this is 0 (#387).
+   */
+  refundPending: number;
 }
 
 /** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
@@ -472,7 +486,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     .where("o.source", "in", ["web", "qr_table"])
     .executeTakeFirst();
   if (!order) return null;
-  const [items, charges, discounts, payment] = await Promise.all([
+  const [items, charges, discounts, payment, pendingRefund] = await Promise.all([
     db
       .selectFrom("order_items as oi")
       // The dish's English name today, for a guest on EN (ADR-042). The order keeps name_snapshot.
@@ -492,6 +506,14 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("name")
       .execute(),
     latestPaymentSession(db, merchantId, orderId),
+    db
+      .selectFrom("refunds as r")
+      .innerJoin("orders as ro", "ro.id", "r.order_id")
+      .select((eb) => eb.fn.sum<string>("r.amount").as("amount"))
+      .where("r.order_id", "=", orderId)
+      .where("ro.merchant_id", "=", merchantId)
+      .where("r.status", "=", "pending")
+      .executeTakeFirst(),
   ]);
   const live = items.filter((item) => !item.voided_at);
   // Customizations are listed under their top-level dish, deeper levels included.
@@ -533,6 +555,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     pickup: order.scheduled_at ? { at: order.scheduled_at, timeZone: order.timezone } : null,
     payment,
     cancellation: guestCancellation(order.status, order.cancel_reason),
+    refundPending: Number(pendingRefund?.amount ?? 0),
   };
 }
 
@@ -598,6 +621,19 @@ export async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
     .executeTakeFirst();
   if (!merchant) throw new GuestOrderError("not_found", "Merchant tidak ditemukan.");
   return merchant;
+}
+
+/**
+ * A cart filled at one store and sent while the entry cookie points at another (#417): another tab switched
+ * store, or the store was switched off and the page fell back to another. Refused, so the order never
+ * reaches the wrong kitchen. A page that sends no store (loaded before #417) is checked by the cookie alone.
+ */
+export function checkCartStore(entryStoreId: string, cartStoreId: string | null | undefined) {
+  if (cartStoreId && cartStoreId !== entryStoreId) {
+    throw new GuestOrderError("store_changed", "Cabang pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.", {
+      storeId: cartStoreId,
+    });
+  }
 }
 
 /** The store (and table) of the link the guest scanned. */
@@ -1110,6 +1146,7 @@ export async function quoteGuestOrder(
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
+  checkCartStore(entry.storeId, cart.storeId);
   if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
     // A test order is priced without member, voucher or a phone's promo limits.
     const testCart = { ...cart, voucherCode: null, customerPhone: null };
@@ -1161,7 +1198,8 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
-  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : undefined;
+  // Paid online first: held as long as the payment runs. Otherwise it is committed below, in this transaction.
+  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : null;
   const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
   if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
   if (hold.discount !== input.discount) {
@@ -1259,6 +1297,7 @@ export async function placeGuestOrder(
 ): Promise<PlaceGuestOrderResult> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
+  checkCartStore(entry.storeId, input.storeId);
   const storeId = entry.storeId;
 
   // A repeat of a checkout that already went through returns that order, whatever changed since.

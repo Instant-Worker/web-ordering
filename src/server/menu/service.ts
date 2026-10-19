@@ -130,21 +130,21 @@ export async function audit(
 /** Translates database errors the staff member can act on. Everything else is rethrown. */
 export function friendlyDbError(error: unknown): never {
   const pg = error as { code?: string; constraint?: string; message?: string };
-  if (pg.code === "23505" && pg.constraint === "dishes_sku_uq") throw new MenuError("SKU sudah dipakai dish lain.");
-  if (pg.code === "23505" && pg.constraint === "dishes_plu_uq") throw new MenuError("PLU sudah dipakai dish lain.");
+  if (pg.code === "23505" && pg.constraint === "dishes_sku_uq") throw new MenuError("SKU sudah dipakai item lain.");
+  if (pg.code === "23505" && pg.constraint === "dishes_plu_uq") throw new MenuError("PLU sudah dipakai item lain.");
   if (pg.code === "23514" && pg.constraint === "dishes_open_price_ck") {
-    throw new MenuError("Dish berharga terbuka tidak bisa dijadikan pilihan di menu lain. Matikan harga terbuka dulu di bagian Servana Counter.");
+    throw new MenuError("Item berharga terbuka tidak bisa dijadikan pilihan di menu lain. Matikan harga terbuka dulu di bagian Servana Counter.");
   }
   if (pg.code === "23505" && pg.constraint === "customization_options_group_id_child_dish_id_key") {
-    throw new MenuError("Dish itu sudah ada di grup ini.");
+    throw new MenuError("Item itu sudah ada di grup ini.");
   }
   if (pg.code === "23503" && pg.constraint === "order_items_customization_option_id_fkey") {
-    throw new MenuError("Pilihan ini sudah ada di pesanan lama, jadi tidak bisa dihapus. Matikan dish pilihannya kalau tidak dijual lagi.");
+    throw new MenuError("Pilihan ini sudah ada di pesanan lama, jadi tidak bisa dihapus. Matikan item pilihannya kalau tidak dijual lagi.");
   }
   // Two edits waited on each other; Postgres cancelled this one and nothing of it was saved.
   if (pg.code === "40P01") throw new MenuError("Grup ini sedang diubah di tempat lain. Coba simpan lagi.");
   if (pg.code === "P0001" && pg.message?.startsWith("customization loop")) {
-    throw new MenuError("Dish ini tidak bisa jadi pilihan di dalam dirinya sendiri, langsung maupun lewat pilihan lain.");
+    throw new MenuError("Item ini tidak bisa jadi pilihan di dalam dirinya sendiri, langsung maupun lewat pilihan lain.");
   }
   if (pg.code === "P0001" && pg.message?.startsWith("customization terlalu dalam")) {
     const limit = /batas (\d+)/.exec(pg.message)?.[1];
@@ -701,7 +701,7 @@ export async function deleteDish(db: Kysely<DB>, actor: Actor, dishId: string): 
       .execute();
     if (parents.length > 0) {
       const names = [...new Set(parents.map((p) => p.name))].join(", ");
-      throw new MenuError(`Dish ini masih jadi pilihan di: ${names}. Hapus pilihannya di sana dulu.`);
+      throw new MenuError(`Item ini masih jadi pilihan di: ${names}. Hapus pilihannya di sana dulu.`);
     }
     await trx.deleteFrom("category_dishes").where("dish_id", "=", dishId).execute();
     // Featured lists and time windows would keep pointing at a dish nobody can order.
