@@ -5,6 +5,7 @@ import { getDb } from "@/server/db/client";
 import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
 import { CUSTOMER_FILTERS, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
 import { canSeeFullContact } from "../_lib/contact";
+import { clearSearchHref, customerListHref, filterHref } from "../_lib/customer-links";
 import { crmDb } from "@/server/crm/db";
 import { listTiers } from "@/server/crm/program";
 import { avatarColor, formatAgo, formatIdr, formatNumber, initials } from "../_ui/format";
@@ -41,23 +42,8 @@ export default async function CustomersPage({
     c.phone ? (fullContact ? formatPhone(c.phone) : maskPhone(c.phone)) : c.email ? (fullContact ? c.email : maskEmail(c.email)) : "";
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/crm/customers`;
-  const link = (p: number) => {
-    const next = new URLSearchParams();
-    if (query.q) next.set("q", query.q);
-    if (tierId) next.set("tier", tierId);
-    if (sort !== "recent") next.set("sort", sort);
-    if (filter !== "all") next.set("filter", filter);
-    if (p > 1) next.set("page", String(p));
-    const qs = next.toString();
-    return qs ? `${base}?${qs}` : base;
-  };
-  const filterLink = (key: CustomerFilter) => {
-    const next = new URLSearchParams();
-    if (query.q) next.set("q", query.q);
-    if (key !== "all") next.set("filter", key);
-    const qs = next.toString();
-    return qs ? `${base}?${qs}` : base;
-  };
+  const link = (p: number) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page: p });
+  const filterLink = (key: CustomerFilter) => filterHref(base, query.q, key);
   const now = new Date();
 
   return (
@@ -130,7 +116,7 @@ export default async function CustomersPage({
                 : "Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan poin, di menu QR atau di kasir."}
             </span>
             {query.q ? (
-              <Link href={filterLink(filter)}>Hapus pencarian</Link>
+              <Link href={clearSearchHref(base, filter)}>Hapus pencarian</Link>
             ) : filter === "all" ? (
               <Link href={`/admin/m/${slug}/crm/program`}>Mulai program poin</Link>
             ) : null}
