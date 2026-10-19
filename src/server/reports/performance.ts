@@ -6,7 +6,7 @@ import type { DB } from "@/server/db/types";
 import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
-import { COUNTED, SOLD } from "./sales";
+import { AWAITING_PAYMENT, COUNTED, SOLD } from "./sales";
 import { listReportStores, ordersWhere, todayFor, type ReportScope, type ReportStore } from "./scope";
 
 /**
@@ -216,15 +216,18 @@ export interface DaySales {
   date: string;
   orders: number;
   net: number;
+  /** Orders still to be paid (`AWAITING_PAYMENT`), as Laporan's `unpaidOrders` (review 5575155018 of #398). */
+  unpaidOrders: number;
 }
 
 /** Orders and net sales so far on one business date, counted like the sales report for the same day. */
 export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string): Promise<DaySales> {
-  const { rows } = await sql<{ orders: number; net: string }>`
-    SELECT count(*)::int AS orders, coalesce(sum(o.grand_total), 0) AS net
+  const { rows } = await sql<{ orders: number; net: string; unpaid: number }>`
+    SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders, coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0) AS net,
+           count(*) FILTER (WHERE ${AWAITING_PAYMENT})::int AS unpaid
       FROM orders o
-     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${SOLD}`.execute(db);
-  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
+     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))}`.execute(db);
+  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0), unpaidOrders: rows[0]?.unpaid ?? 0 };
 }
 
 /**
@@ -241,7 +244,12 @@ export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: rea
     byDate.set(day, [...(byDate.get(day) ?? []), store.id]);
   }
   const parts = await Promise.all([...byDate].map(([day, storeIds]) => daySales(db, { merchantId: scope.merchantId, storeIds }, day)));
-  return { date, orders: parts.reduce((sum, p) => sum + p.orders, 0), net: parts.reduce((sum, p) => sum + p.net, 0) };
+  return {
+    date,
+    orders: parts.reduce((sum, p) => sum + p.orders, 0),
+    net: parts.reduce((sum, p) => sum + p.net, 0),
+    unpaidOrders: parts.reduce((sum, p) => sum + p.unpaidOrders, 0),
+  };
 }
 
 export type HomePerformance = WeeklyPerformance & { today: DaySales };

@@ -93,12 +93,13 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     grand: number,
     items: [string, string, number, boolean?][] = [],
     paymentStatus = status === "completed" ? "paid" : "unpaid",
+    tableSession: string | null = null,
   ) {
     orderNo += 1;
     const { id } = await insert(sql<{ id: string }>`
-      INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total)
+      INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total, table_session_id)
       VALUES (${merchant}, ${store}, ${channel}, ${date}::date, ${`NO-${orderNo}`}, ${`${date}T05:00:00Z`}::timestamptz, ${status},
-              ${paymentStatus}, ${grand}, ${grand})
+              ${paymentStatus}, ${grand}, ${grand}, ${tableSession})
       RETURNING id`);
     for (const [dish, name, qty, voided] of items) {
       await sql`INSERT INTO order_items (order_id, depth, dish_id, name_snapshot, unit_price, qty, line_total, voided_at, voided_by, void_reason)
@@ -247,13 +248,13 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     await order(a.merchant, a.tebet, TODAY, "pending_payment", "takeaway", 40000);
     const scope = { merchantId: a.merchant, storeIds: null };
     const today = await daySales(db, scope, TODAY);
-    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000 });
+    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 0 });
     const report = await salesReport(db, scope, parseReportFilter({ from: TODAY, to: TODAY }, TODAY));
     expect({ orders: today.orders, net: today.net }).toEqual({ orders: report.summary.orders, net: report.summary.net });
-    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0 });
-    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0 });
+    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
+    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
     const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T05:00:00Z`));
-    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000 });
+    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 0 });
   });
 
   it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
@@ -374,15 +375,22 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
   // Review 5572836877 of #398: sales are paid orders only (#372), but a merchant whose orders are still
   // on a table bill or unpaid at the counter has traded, so the card is not "Belum ada penjualan".
   it("is not empty for a merchant whose only orders are still unpaid at the till, and counts no sale", async () => {
-    const bill = await order(c.merchant, c.store, "2026-10-04", "placed", "dine_in", 60000, [], "on_bill");
+    // An order on a table bill needs its open table session (orders_check1).
+    const table = await insert(sql<{ id: string }>`INSERT INTO dining_tables (store_id, code, qr_token) VALUES (${c.store}, 'T1', gen_random_uuid()::text) RETURNING id`);
+    const session = await insert(sql<{ id: string }>`INSERT INTO table_sessions (store_id, table_id, status) VALUES (${c.store}, ${table.id}, 'open') RETURNING id`);
+    const bill = await order(c.merchant, c.store, "2026-10-04", "placed", "dine_in", 60000, [], "on_bill", session.id);
     const counter = await order(c.merchant, c.store, "2026-10-05", "placed", "takeaway", 30000, [], "pay_at_counter");
     try {
       const p = await performanceOf({ merchantId: c.merchant, storeIds: null });
       expect(p.empty).toBe(false);
       expect(p.totals.current).toEqual({ orders: 0, net: 0, averageOrder: 0 });
       expect(p.topDish).toBeNull();
+      // "Penjualan hari ini" names them too, with no sale counted (review 5575155018 of #398).
+      expect(await daySales(db, { merchantId: c.merchant, storeIds: null }, "2026-10-04")).toEqual({ date: "2026-10-04", orders: 0, net: 0, unpaidOrders: 1 });
     } finally {
       await sql`DELETE FROM orders WHERE id IN (${bill}, ${counter})`.execute(db);
+      await sql`DELETE FROM table_sessions WHERE id = ${session.id}`.execute(db);
+      await sql`DELETE FROM dining_tables WHERE id = ${table.id}`.execute(db);
     }
   });
 

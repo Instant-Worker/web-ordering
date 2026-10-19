@@ -61,6 +61,8 @@ export interface SalesReport {
   summary: {
     orders: number;
     cancelledOrders: number;
+    /** Orders still to be paid (`AWAITING_PAYMENT`), as the order list's "masih menunggu pembayaran" counts them. */
+    unpaidOrders: number;
     guests: number;
     gross: number;
     discounts: number;
@@ -89,9 +91,10 @@ const n = (value: unknown) => Number(value ?? 0);
 export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<SalesReport> {
   const where = ordersWhere(scope, filter);
   const [summary, daily, hours, stores, channels, payments, dishes] = await Promise.all([
-    sql<{ orders: number; cancelled: number; guests: string; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
+    sql<{ orders: number; cancelled: number; unpaid: number; guests: string; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
       SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders,
              count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
+             count(*) FILTER (WHERE ${AWAITING_PAYMENT})::int AS unpaid,
              coalesce(sum(o.guest_count) FILTER (WHERE ${SOLD}), 0) AS guests,
              coalesce(sum(o.subtotal) FILTER (WHERE ${SOLD}), 0) AS gross,
              coalesce(sum(o.discount_total) FILTER (WHERE ${SOLD}), 0) AS discounts,
@@ -204,6 +207,7 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
     summary: {
       orders: total.orders,
       cancelledOrders: total.cancelled,
+      unpaidOrders: total.unpaid,
       guests: n(total.guests),
       gross: n(total.gross),
       discounts: n(total.discounts),

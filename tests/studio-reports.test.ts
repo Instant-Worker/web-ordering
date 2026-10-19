@@ -402,6 +402,8 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(report.summary.paid - report.summary.refunds).toBe(list.soldAmount);
       // Y: the counter order not paid yet and the online one waiting; the expired one in neither.
       expect([list.awaitingAmount, list.awaitingCount]).toEqual([30000 + 25000, 2]);
+      // Laporan names them when nothing is paid yet, with the order list's own count (review 5575218478 of #398).
+      expect(report.summary.unpaidOrders).toBe(list.awaitingCount);
       // Every real order is listed; the test order is not.
       expect(list.total).toBe(6);
       expect(list.items.map((o) => o.orderNo)).not.toContain("MIX-UJI");

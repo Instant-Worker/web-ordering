@@ -50,13 +50,13 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
 
   const one = async <T,>(query: ReturnType<typeof sql<T>>) => (await query.execute(db)).rows[0];
 
-  async function order(merchant: string, store: string, date: string, subtotal: number, status = "completed", paymentStatus?: string) {
+  async function order(merchant: string, store: string, date: string, subtotal: number, status = "completed", paymentStatus?: string, tableSession?: string) {
     seq++;
     return (
       await one(sql<{ id: string }>`
-        INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total)
+        INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total, table_session_id)
         VALUES (${merchant}, ${store}, 'dine_in', ${date}::date, ${`N-${seq}`}, ${`${date}T05:00:00Z`}::timestamptz, ${status},
-                ${paymentStatus ?? (status === "cancelled" ? "unpaid" : "paid")}, ${subtotal}, ${subtotal})
+                ${paymentStatus ?? (status === "cancelled" ? "unpaid" : "paid")}, ${subtotal}, ${subtotal}, ${tableSession ?? null})
         RETURNING id`)
     ).id;
   }
@@ -165,7 +165,10 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
   // summary says they are unpaid instead of "perlu dicek (kasir atau internet)", and the money stays SOLD.
   it("counts a store's orders still on a table bill as unpaid, not as a silent store", async () => {
     const day = "2026-10-01";
-    const bill = await order(a.merchant, a.kemang, day, 80_000, "placed", "on_bill");
+    // An order on a table bill needs its open table session (orders_check1).
+    const table = await one(sql<{ id: string }>`INSERT INTO dining_tables (store_id, code, qr_token) VALUES (${a.kemang}, 'T1', gen_random_uuid()::text) RETURNING id`);
+    const session = await one(sql<{ id: string }>`INSERT INTO table_sessions (store_id, table_id, status) VALUES (${a.kemang}, ${table.id}, 'open') RETURNING id`);
+    const bill = await order(a.merchant, a.kemang, day, 80_000, "placed", "on_bill", session.id);
     const counter = await order(a.merchant, a.kemang, day, 40_000, "placed", "pay_at_counter");
     try {
       const facts = await loadSummaryFacts(db, a.merchant, day, ENV.STUDIO_BASE_URL);
@@ -176,6 +179,8 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       expect(body).not.toContain("Nostro Kemang buka tanpa penjualan");
     } finally {
       await sql`DELETE FROM orders WHERE id IN (${bill}, ${counter})`.execute(db);
+      await sql`DELETE FROM table_sessions WHERE id = ${session.id}`.execute(db);
+      await sql`DELETE FROM dining_tables WHERE id = ${table.id}`.execute(db);
     }
   });
 

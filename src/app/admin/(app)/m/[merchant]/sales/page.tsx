@@ -84,7 +84,14 @@ export default async function SalesReportPage({
         ))}
       </div>
 
-      {s.orders === 0 ? (
+      {s.orders === 0 && s.unpaidOrders > 0 ? (
+        // Orders taken but none paid yet (open bills, counter orders): the store traded (review 5575218478 of #398).
+        <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
+          <strong>Belum ada penjualan dibayar. {formatNumber(s.unpaidOrders)} pesanan belum dibayar.</strong>
+          <span>Penjualan masuk laporan setelah pesanannya dibayar.</span>
+          <Link href={ordersLink}>Buka daftar order</Link>
+        </section>
+      ) : s.orders === 0 ? (
         <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
           <strong>Belum ada penjualan di periode ini</strong>
           <span>Pilih rentang tanggal lain, atau lihat semua order termasuk yang batal di halaman Order.</span>

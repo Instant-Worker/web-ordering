@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { DaySales } from "@/server/reports/performance";
-import { formatIdr, formatNumber } from "../crm/_ui/format";
+import { todayOrdersText } from "@/lib/reports/labels";
+import { formatIdr } from "../crm/_ui/format";
 
 /** Ringkasan's "Penjualan hari ini": today's figures so far, one tap from the sales report for today (#188). */
 export function TodayCard({ slug, today }: { slug: string; today: DaySales }) {
@@ -12,7 +13,7 @@ export function TodayCard({ slug, today }: { slug: string; today: DaySales }) {
         <span className="home-today-label">Penjualan hari ini</span>
         <strong>{formatIdr(today.net)}</strong>
         <span className="admin-muted">
-          {today.orders ? `${formatNumber(today.orders)} pesanan sejauh ini` : "Belum ada pesanan yang dihitung hari ini"}
+          {todayOrdersText(today)}
         </span>
       </span>
       <span className="home-today-go">
