@@ -164,6 +164,8 @@ function CampaignRow({
               { label: "Dibaca", value: c.read, display: formatNumber(c.read), color: "var(--crm-good)" },
               { label: "Gagal", value: c.failed, display: formatNumber(c.failed), color: "var(--crm-bad)" },
               { label: "Tanpa izin/kontak", value: c.suppressed, display: formatNumber(c.suppressed), color: "var(--crm-muted)" },
+              // Kept apart from refusals: the weekly limit protecting guests from too many promos.
+              { label: "Sudah dapat promo minggu ini", value: c.capped, display: formatNumber(c.capped), color: "var(--crm-muted)" },
               { label: "Pembanding", value: c.holdout, display: formatNumber(c.holdout), color: "var(--crm-warm)" },
             ]}
           />
@@ -172,7 +174,8 @@ function CampaignRow({
         <p className="admin-muted">
           Grup pembanding {campaign.holdoutPercent}% · atribusi {campaign.attributionDays} hari · dibuat {formatDate(campaign.createdAt)}
         </p>
-        {canSend && ["draft", "scheduled", "sending"].includes(campaign.status) && (
+        {/* A sent campaign can still be cancelled while some of its messages wait unclaimed (cancelCampaign). */}
+        {canSend && (["draft", "scheduled", "sending"].includes(campaign.status) || (campaign.status === "sent" && c.unclaimed > 0)) && (
           <ActionForm action={cancelCampaignAction.bind(null, slug)} confirm={`Batalkan kampanye "${campaign.name}"?`} announceSaved={false}>
             <input type="hidden" name="id" value={campaign.id} />
             <SubmitButton variant="danger">Batalkan kampanye</SubmitButton>

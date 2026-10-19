@@ -12,6 +12,7 @@ import {
   ProviderNotConfigured,
   cancelCampaign,
   dispatchDueMessages,
+  getCampaign,
   inHoldout,
   runDueCampaigns,
   runScheduledAutomations,
@@ -170,6 +171,9 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     await runDueCampaigns(c, at(3, 1));
     const capped = await messagesOf(second.campaignId);
     expect(capped.every((m) => m.status === "suppressed" && m.suppressed_reason === "promo_cap" && !m.voucher_id)).toBe(true);
+    // The campaign list shows them apart from refusals; the first promo still waits unclaimed (#412 review).
+    expect((await getCampaign(c, menu.merchantId, second.campaignId))!.counts).toMatchObject({ capped: 4, suppressed: 0 });
+    expect((await getCampaign(c, menu.merchantId, first.campaignId))!.counts).toMatchObject({ queued: 4, unclaimed: 4, capped: 0 });
 
     const info = await saveTemplate(c, menu.merchantId, null, { name: "Info", channel: "whatsapp", purpose: "transactional", subject: null, body: "Poin {{nama}}: {{poin}}", providerTemplateName: "info_v1" });
     const promoAuto = await saveAutomation(c, menu.merchantId, null, { name: "Kangen", trigger: "inactive", days: 2, templateId: promoTemplate, voucherProgramId: null, cooldownDays: 0, isActive: true });
@@ -187,6 +191,25 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     const uncapped = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-off-00000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(9, 5));
     await runDueCampaigns(c, at(9, 6));
     expect((await messagesOf(uncapped.campaignId)).filter((m) => m.status === "queued")).toHaveLength(customers.length);
+  });
+
+  it("never lets a promo in the week before cost the birthday greeting (#412 review)", async () => {
+    const { menu, customers, promoTemplate, known } = await merchantWith("promo-ultah", 1, "08137600");
+    // T0 is 2 March 2026; the birthday is 4 March, two days after the promo.
+    await c.updateTable("crm_customers").set({ birth_date: "1995-03-04" }).where("id", "=", customers[0]).execute();
+    const promo = await createQuickPromo(c, menu.merchantId, base({ creationKey: "ultah-promo-0001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(0));
+    await runDueCampaigns(c, at(0, 1));
+    expect((await messagesOf(promo.campaignId)).map((m) => m.status)).toEqual(["queued"]);
+
+    // The birthday automation sends a marketing style (unit 4), yet the cap does not hold it back.
+    const birthday = await saveAutomation(c, menu.merchantId, null, { name: "Ulang tahun", trigger: "birthday", days: 0, templateId: promoTemplate, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    const lapsed = await saveAutomation(c, menu.merchantId, null, { name: "Kangen", trigger: "inactive", days: 1, templateId: promoTemplate, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    const byAuto = (id: string) => c.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("automation_id", "=", id).execute();
+    await runScheduledAutomations(c, at(2));
+    await runScheduledAutomations(c, at(2, 60));
+    expect(await byAuto(birthday)).toEqual([{ status: "queued", suppressed_reason: null }]);
+    // A promo automation in the same week is still capped.
+    expect(await byAuto(lapsed)).toEqual([{ status: "suppressed", suppressed_reason: "promo_cap" }]);
   });
 
   it("can be undone until a message is claimed; a claimed message and its voucher stay", async () => {

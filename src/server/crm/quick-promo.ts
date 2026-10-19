@@ -224,7 +224,11 @@ export interface PromoSendState {
   status: "draft" | "scheduled" | "sending" | "sent" | "cancelled";
   /** True while "Batalkan" still withdraws the whole promo: nothing has been claimed yet. */
   undoable: boolean;
-  /** Messages queued or sent so far (not the control group or the suppressed). */
+  /**
+   * Messages queued or sent so far: the people it goes to. Smaller than the group the owner picked,
+   * because the control group and the suppressed (no consent, no contact, a promo within the cap)
+   * are not counted; the result card explains the difference, this number does not shrink later.
+   */
   recipients: number;
   claimed: number;
 }

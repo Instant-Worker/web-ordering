@@ -269,6 +269,12 @@ interface EnqueueInput {
   extraVars?: Partial<Record<TemplateVariable, string>>;
   /** The merchant's promo cap in days, when the caller already read it; otherwise read here. */
   promoCapDays?: number;
+  /**
+   * Not subject to the promo cap although it is a marketing message: the birthday greeting. It is
+   * sent once a year under a year key, so a promo in the week before would otherwise cost the whole
+   * year's greeting (#412 review). The cap protects guests from promos, not from their greeting.
+   */
+  skipPromoCap?: boolean;
   /** Who the message is from ({{cabang}}): one name, or the merchant's names by store (ADR-069). */
   sender?: string | SenderNames;
 }
@@ -373,8 +379,10 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       .where("purpose", "=", "marketing")
       .executeTakeFirst();
     if (!consent?.granted) return suppress("no_consent");
-    const capDays = input.promoCapDays ?? (await promoCapDays(trx, input.merchantId));
-    if (await hadRecentPromo(trx, input.merchantId, input.customerId, capDays, input.now)) return suppress("promo_cap");
+    if (!input.skipPromoCap) {
+      const capDays = input.promoCapDays ?? (await promoCapDays(trx, input.merchantId));
+      if (await hadRecentPromo(trx, input.merchantId, input.customerId, capDays, input.now)) return suppress("promo_cap");
+    }
   }
 
   if (input.holdout) return (await insert({ status: "holdout", to_address: address.value })) ? "holdout" : "duplicate";
@@ -454,7 +462,12 @@ export interface CampaignSummary extends CampaignInput {
   channel: MessageChannel;
   /** The campaign this one sends again ("Kirim lagi"), or null. */
   sourceCampaignId: string | null;
-  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "holdout", number>;
+  /**
+   * Messages by status. `suppressed` is no consent, no contact or cancelled; `capped` is suppressed by
+   * the promo cap (they had a promo within the cap), shown apart because it is a promise kept, not a
+   * refusal. `unclaimed` is queued and not yet taken by the sender, so the promo can still be cancelled.
+   */
+  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed", number>;
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -476,7 +489,7 @@ export function inHoldout(campaignId: string, customerId: string, percent: numbe
   return bucket < percent;
 }
 
-const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, holdout: 0 };
+const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0 };
 
 export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?: string): Promise<CampaignSummary[]> {
   const rows = await db
@@ -507,7 +520,13 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
   const counts = rows.length
     ? await db
         .selectFrom("crm_messages")
-        .select(["campaign_id", "status", (eb) => eb.fn.countAll<string>().as("n")])
+        .select([
+          "campaign_id",
+          "status",
+          (eb) => eb.fn.countAll<string>().as("n"),
+          sql<string>`count(*) filter (where suppressed_reason = 'promo_cap')`.as("capped"),
+          sql<string>`count(*) filter (where claimed_at is null)`.as("unclaimed"),
+        ])
         .where("merchant_id", "=", merchantId)
         .where(
           "campaign_id",
@@ -519,7 +538,13 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
     : [];
   return rows.map((row) => {
     const own = { ...EMPTY_COUNTS };
-    for (const c of counts) if (c.campaign_id === row.id) own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n);
+    for (const c of counts) {
+      if (c.campaign_id !== row.id) continue;
+      const capped = c.status === "suppressed" ? toInt(c.capped) : 0;
+      own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped;
+      own.capped += capped;
+      if (c.status === "queued") own.unclaimed = toInt(c.unclaimed);
+    }
     return {
       id: row.id,
       name: row.name,
@@ -1045,6 +1070,8 @@ async function fire(
     voucherReason: reason,
     extraVars,
     sender,
+    // The yearly greeting is not a promo; the lapsed-customer automation is, and stays capped.
+    skipPromoCap: automation.trigger === "birthday",
   });
 }
 
