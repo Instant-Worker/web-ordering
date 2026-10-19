@@ -1490,18 +1490,48 @@ button.service-chip:active .service-chip__swap {
   margin-top: 13px;
 }
 
+.modifier-option-row {
+  border-bottom: 1px dashed #ded8d1;
+}
+
+.modifier-option-row:last-child {
+  border-bottom: 0;
+}
+
 .modifier-option {
   min-height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  border-bottom: 1px dashed #ded8d1;
   cursor: pointer;
 }
 
-.modifier-option:last-child {
-  border-bottom: 0;
+/* The groups of a picked option, stepped in under it (#364); the rule ties them to the option. */
+.modifier-children {
+  margin: 0 0 14px 4px;
+  padding-left: 14px;
+  border-left: 2px solid color-mix(in srgb, var(--tenant-primary) 45%, #ded8d1);
+  animation: motion-rise-in var(--motion-base) var(--ease-enter) both;
+}
+
+.modifier-group--nested {
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 0;
+}
+
+.modifier-group--nested legend {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.modifier-group--nested .modifier-options {
+  margin-top: 6px;
+}
+
+.modifier-group--nested .modifier-option {
+  min-height: 48px;
 }
 
 .modifier-option > span {

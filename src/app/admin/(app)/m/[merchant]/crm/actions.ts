@@ -120,6 +120,8 @@ async function run(action: CrmAction, slug: string, permission: string, change: 
   }
   trackStaffAction("crm", action, context);
   revalidatePath(`/admin/m/${slug}/crm`, "layout");
+  // Offer rules live under Menu since #400.
+  if (action.startsWith("offer_rule_")) revalidatePath(`/admin/m/${slug}/saran-tambahan`);
   if (destination) redirect(destination);
   return { saved: Date.now() };
 }

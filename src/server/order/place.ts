@@ -4,7 +4,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
 import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -38,7 +38,7 @@ import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
@@ -162,7 +162,7 @@ export interface GuestOrderInput {
   scheduledFor: Date | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: GUEST_MAX_DEPTH, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
 
@@ -675,7 +675,7 @@ async function prepareGuestOrder(
   const onBill = timing === "open_bill" && entry.table !== null;
 
   const catalog = await loadCatalog(db, merchantId, storeId);
-  // The store's "Jumlah maksimal per dish" (#216), counted per dish over every line of the order, as
+  // The store's "Jumlah maksimal per item" (#216), counted per dish over every line of the order, as
   // Counter's own orders count it (#272). Checked on every quote, save and repricing before a new
   // payment, since the page's own cap is only a convenience; an order past it is refused, never trimmed.
   const over = firstDishOverLimit(cart.items, runtime.maxQtyPerItem);
@@ -1016,12 +1016,7 @@ interface VoucherInput {
   orderId?: string | null;
 }
 
-async function isPersonalVoucher(crm: CrmConn, merchantId: string, code: string): Promise<boolean> {
-  const row = await crm.selectFrom("crm_vouchers").select("id").where("merchant_id", "=", merchantId).where("code", "=", code.trim().toUpperCase()).executeTakeFirst();
-  return Boolean(row);
-}
-
-/** The member a voucher is checked for: the guest session's number, verified by code for a personal voucher. */
+/** The member a voucher is checked for: the guest session's number, verified by WhatsApp code. */
 async function voucherContext(
   crm: CrmConn,
   input: VoucherInput,
@@ -1029,9 +1024,11 @@ async function voucherContext(
   if (!input.member) return { ok: false, code: "member_required", message: "Masuk dengan nomor HP dulu untuk memakai voucher." };
   const program = await readSavedProgram(crm, input.merchantId);
   if (!program?.isActive) return { ok: false, code: "program_inactive", message: "Program poin sedang tidak aktif." };
-  // A personal voucher is the member's own, so it always needs a number verified by WhatsApp code,
-  // whatever the Studio switch says; a shared code spends nobody's points (#145 blocker 2, ADR-064).
-  if (!input.member.verified && (program.redeemRequiresVerified || (await isPersonalVoucher(crm, input.merchantId, input.code)))) {
+  // Every voucher needs a number verified by WhatsApp code, whatever the Studio switch says. A personal
+  // voucher is the member's own (#145 blocker 2, ADR-064), and a shared code is checked against the
+  // member's tier and earlier uses, which would tell a typed number's history (#365). The refusal comes
+  // before anything is looked up, so it is the same for every code and every number.
+  if (!input.member.verified) {
     return { ok: false, code: "verification_required", message: "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai voucher ini." };
   }
   const customerId = await memberIdForPhone(crm, input.merchantId, input.member.phone);
@@ -1267,9 +1264,12 @@ export async function placeGuestOrder(
     test,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
-  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough.
+  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
+  // dine in from a table QR at a counter dine-in store (#139); takeaway from it is not (`contactExempt`).
   // A test order is never contacted and keeps no number (ADR-058).
-  if (!entry.table && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  // Either way a table QR was scanned, so the order stays a QR order, also without a table.
+  const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
+  if (!contactExempt(entry, input.channel) && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1313,7 +1313,8 @@ export async function placeGuestOrder(
           id: orderId,
           merchant_id: merchant.id,
           store_id: storeId,
-          source: entry.table ? "qr_table" : "web",
+          // A table QR at a counter dine-in store stays a QR order, with no table (#139).
+          source: scannedTableQr ? "qr_table" : "web",
           channel: input.channel,
           order_mode_id: entry.mode?.id ?? null,
           order_mode_name: entry.mode?.name ?? null,

@@ -6,7 +6,7 @@ import { runCommand } from "./commands";
 import { normalizeVoidLines } from "./voids";
 import { latestClosing, previewDay } from "./day-close";
 import { CounterError } from "./errors";
-import { array, date, dateTime, int, object, oneOf, optional, parse, positiveRupiah, string, uuid, RUPIAH_MAX } from "./input";
+import { array, boolean, date, dateTime, int, object, oneOf, optional, parse, positiveRupiah, string, uuid, RUPIAH_MAX } from "./input";
 import { listKitchenItems } from "./kitchen";
 import { getOrder, listOrders } from "./orders";
 import { listCounterPaymentMethods } from "./payments";
@@ -142,7 +142,7 @@ route("POST", "auth/logout", async (env, _params, { device, actor }) => {
 });
 
 route("GET", "sync/pull", async (env, _params, { device, actor }) => {
-  const snapshot = await buildSnapshot(env.db, device, actor, env.url.searchParams.get("cursor"));
+  const snapshot = await buildSnapshot(env.db, device, actor, env.url.searchParams.get("cursor"), env.now);
   await recordPull(env.db, device, snapshot.cursor, env.request.headers.get("x-app-version"), env.now);
   return ok(snapshot);
 });
@@ -188,6 +188,10 @@ route("GET", "approvers", async (env, _params, { device }) => {
 const approvalInput = object({
   action: approvalAction,
   orderId: uuid,
+  /** `orderId` is the id the app made for an order it has not sent yet (#281); discounts only. */
+  newOrder: optional(boolean),
+  /** With `newOrder`: the cart subtotal shown to the manager; the approval is for that basket only. */
+  subtotal: optional(int({ min: 1, max: RUPIAH_MAX })),
   managerId: uuid,
   pin: string({ min: 1, max: 12 }),
   reason: string({ max: 300 }),
@@ -217,7 +221,7 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
   } else {
     request = { action: "cancel" };
   }
-  const approval = await requestApproval(env.db, device, actor, { managerId: body.managerId, pin: body.pin, orderId: body.orderId, reason: body.reason, request }, env.now);
+  const approval = await requestApproval(env.db, device, actor, { managerId: body.managerId, pin: body.pin, orderId: body.orderId, newOrder: body.newOrder === true, subtotal: body.subtotal, reason: body.reason, request }, env.now);
   return ok(approval);
 });
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));

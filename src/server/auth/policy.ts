@@ -4,6 +4,11 @@ export const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
 export const LOCKOUT_MAX_FAILURES = 5;
+/**
+ * What Studio and Counter say to a locked account. The window rolls from the latest failures, so a fixed
+ * "15 menit lagi" can be wrong; the sentence promises no number (review 5568918238 of #384).
+ */
+export const LOCKOUT_MESSAGE = "Terlalu banyak percobaan gagal. Tunggu beberapa menit, lalu coba lagi.";
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();

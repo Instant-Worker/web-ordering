@@ -350,7 +350,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           <span className="studio-icon-tile" aria-hidden="true"><Store size={20} /></span>
           <div>
             <h2 id="judul-per-toko">Per toko</h2>
-            <p>Toko bisa menampilkan sebagian metode saja, hanya di channel tertentu, atau mulai dari nominal tertentu.</p>
+            <p>Toko bisa menampilkan sebagian metode saja, hanya untuk cara pesan tertentu, atau mulai dari nominal tertentu.</p>
           </div>
         </header>
         <div className="studio-pay-stores">

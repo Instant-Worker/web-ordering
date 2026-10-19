@@ -89,7 +89,7 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
         },
       }),
     ).order;
-    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
+    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON, kitchen_sent_at: NOON }).where("order_id", "=", id).execute();
     return { id, nasi, croissant: order.items[1].id as string, order };
   };
   const riceMoves = (orderId: string) =>

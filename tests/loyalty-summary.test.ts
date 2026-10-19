@@ -10,9 +10,9 @@ const { LoyaltySummary } = await import("@/components/ordering/LoyaltySheet");
 
 /*
  * The loyalty sheet's signed-in view over the four states of ADR-064 (review of #331 and #335):
- * verified or not, with WhatsApp verification available or not. Spending needs a verified number,
- * so "Pakai" and "Tukar" show only then; an unverified number gets "Kirim kode WhatsApp" when codes
- * can be sent, and the PM's sentence when they cannot.
+ * verified or not, with WhatsApp verification available or not. A number without a code only collects
+ * points (#365): it reads "Poin akan masuk ke nomor ini" and nothing about the account, plus "Kirim kode
+ * WhatsApp" when codes can be sent. Only a verified number sees points, tier, vouchers and rewards.
  */
 
 const copy = getOrderingCopy("id");
@@ -57,7 +57,7 @@ describe("the loyalty sheet's signed-in view (ADR-064)", () => {
     const html = render({ verified: true, verificationAvailable: true });
     expect(buttons(html)).toEqual(expect.arrayContaining([copy.loyalty.use, copy.loyalty.redeem]));
     expect(buttons(html)).not.toContain(copy.loyalty.sendCode);
-    expect(html).not.toContain(copy.loyalty.verifyToSpend);
+    expect(html).not.toContain(copy.loyalty.verifyToView);
   });
 
   it("verified, codes not available: still spends, since the number was verified", () => {
@@ -66,20 +66,42 @@ describe("the loyalty sheet's signed-in view (ADR-064)", () => {
     expect(html).not.toContain(copy.loyalty.spendUnavailable);
   });
 
-  it("unverified, codes available: shows the balance, no spend buttons, and offers the code", () => {
-    const html = render({ verified: false, verificationAvailable: true });
-    expect(textOf(html, "loyalty-card__points")).toBe("500");
+  /** Nothing of the account: no points card, tier, voucher or reward, and no "this number has no points yet". */
+  const expectNoAccount = (html: string) => {
+    expect(textOf(html, "loyalty-card__points")).toBeNull();
+    expect(textOf(html, "loyalty-card__tier")).toBeNull();
+    expect(html).not.toContain('class="loyalty-card"');
+    for (const text of [copy.loyalty.vouchers, copy.loyalty.rewards, copy.loyalty.noMember, copy.loyalty.noVouchers, "HEMAT-1", "Hemat 10rb", "Hadiah 60 poin", "500"]) {
+      expect(html).not.toContain(text);
+    }
     expect(buttons(html)).not.toContain(copy.loyalty.use);
     expect(buttons(html)).not.toContain(copy.loyalty.redeem);
+  };
+
+  it("unverified, codes available: says points go to this number, shows nothing of the account, and offers the code (#365)", () => {
+    const html = render({ verified: false, verificationAvailable: true, withMember: false });
+    expect(copy.loyalty.earnOnly).toBe("Poin akan masuk ke nomor ini.");
+    expect(html).toContain(copy.loyalty.earnOnly);
+    expect(html).toContain(copy.loyalty.verifyToView);
     expect(buttons(html)).toContain(copy.loyalty.sendCode);
-    expect(html).toContain(copy.loyalty.verifyToSpend);
+    expectNoAccount(html);
   });
 
-  it("unverified, codes not available: no spend buttons, no code button, and the PM's sentence", () => {
-    const html = render({ verified: false, verificationAvailable: false });
-    expect(buttons(html)).not.toContain(copy.loyalty.use);
-    expect(buttons(html)).not.toContain(copy.loyalty.sendCode);
+  it("unverified, codes not available: points go to this number, and why they cannot be seen yet (#365)", () => {
+    const html = render({ verified: false, verificationAvailable: false, withMember: false });
+    expect(html).toContain(copy.loyalty.earnOnly);
     expect(html).toContain(copy.loyalty.spendUnavailable);
+    expect(html).not.toContain(copy.loyalty.verifyToView);
+    expect(buttons(html)).not.toContain(copy.loyalty.sendCode);
+    expectNoAccount(html);
+  });
+
+  it("unverified: draws no account even if an older server sent one (#365)", () => {
+    for (const verificationAvailable of [true, false]) {
+      const html = render({ verified: false, verificationAvailable });
+      expect(html).toContain(copy.loyalty.earnOnly);
+      expectNoAccount(html);
+    }
   });
 
   it("shows what the points are worth, the tier, the way to the next tier and the next expiry (review of #339)", () => {
@@ -104,12 +126,18 @@ describe("the loyalty sheet's signed-in view (ADR-064)", () => {
     expect(textOf(bare, "loyalty-card__tier")).toBeNull();
   });
 
-  it("unverified with no balance shown because the store asks for a code: offers the code to see it (#324 review)", () => {
+  it("unverified after the store started asking for a code: the same view, with the code to see the account (#324 review)", () => {
     const html = render({ verified: false, verificationAvailable: true, requiresVerification: true, withMember: false });
+    expect(html).toContain(copy.loyalty.earnOnly);
     expect(html).toContain(copy.loyalty.verifyToView);
     expect(buttons(html)).toContain(copy.loyalty.sendCode);
+    expect(html).toBe(render({ verified: false, verificationAvailable: true, requiresVerification: false, withMember: false }));
+  });
+
+  it("verified with no member yet: says the number has no points yet, and asks for no code", () => {
     const plain = render({ verified: true, verificationAvailable: true, withMember: false });
     expect(plain).toContain(copy.loyalty.noMember);
+    expect(plain).not.toContain(copy.loyalty.earnOnly);
     expect(buttons(plain)).not.toContain(copy.loyalty.sendCode);
   });
 });

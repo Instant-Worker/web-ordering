@@ -76,7 +76,9 @@ describe("the pay sheet's receipt line", () => {
     show(pendingUntil(5_000), recheck);
     await pass(5_500);
     expect(recheck).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain("Struk sedang dikirim ke printer.");
+    // The server never said "sedang dikirim" on this read: the line says it is asking again (review 5567198814 of #369).
+    expect(host.textContent).toContain("Status struk belum terbaca. Dicek lagi sebentar.");
+    expect(host.textContent).not.toContain("Struk sedang dikirim ke printer.");
     expect(host.textContent).not.toContain("belum bisa dicek");
     await pass(3_000);
     expect(recheck).toHaveBeenCalledTimes(2);
@@ -121,9 +123,28 @@ describe("the pay sheet's receipt line", () => {
     expect(idle).not.toHaveBeenCalled();
   });
 
-  it("waits at least a second, even when the tablet's clock is ahead of the server", () => {
+  it("waits at least a second, and backs off when the tablet's clock already reads past the server's deadline", () => {
     expect(receiptRecheckDelay(at(5_000), START)).toBe(5_500);
-    expect(receiptRecheckDelay(at(5_000), START + 60_000)).toBe(1_000);
+    expect(receiptRecheckDelay(at(5_000), START + 4_800)).toBe(1_000);
+    // A fast tablet clock: the retry pace, so three reads cross the server's window (review 5567198814 of #369).
+    expect(receiptRecheckDelay(at(5_000), START + 5_000)).toBe(3_000);
+    expect(receiptRecheckDelay(at(5_000), START + 60_000)).toBe(3_000);
     expect(receiptRecheckDelay(null, START)).toBe(1_000);
+  });
+
+  it("does not use up its reads inside the server's window when the tablet's clock runs a minute fast", async () => {
+    // The server queues the receipt at its 5 s; the tablet reads its deadline as a minute ago.
+    vi.setSystemTime(START + 60_000);
+    let serverNow = START;
+    const recheck = vi.fn<() => Promise<Answer>>().mockImplementation(async () =>
+      serverNow < START + 5_000 ? { printPending: true, printPendingUntil: at(5_000) } : { printError: null },
+    );
+    show(pendingUntil(5_000), recheck);
+    for (let i = 0; i < 100; i++) {
+      await pass(100);
+      serverNow += 100;
+    }
+    expect(host.textContent).toContain("Struk dikirim ke printer kasir.");
+    expect(host.textContent).not.toContain("belum bisa dicek");
   });
 });

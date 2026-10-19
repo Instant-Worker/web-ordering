@@ -66,7 +66,7 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | --- | --- | --- |
 | `order.visit_started` | `entry` (`table`, `store`), `service_mode`, `locale`, `dish_count`, `category_count` | A guest page loads. |
 | `order.dish_viewed` | `dish_id`, `dish_name`, `category_id`, `price_rupiah`, `available`, `source` (`menu`, `search`, `featured`, `pairing`, `cart_pairing`, `banner`) | A dish sheet opens. |
-| `order.customization_selected` | `dish_id`, `group_id`, `option_id`, `selected` | A choice is ticked or unticked. |
+| `order.customization_selected` | `dish_id`, `group_id`, `option_id`, `selected`, `level` | A choice is ticked or unticked; `level` is 1 for the dish's own groups, 2 and deeper for groups under a picked option. |
 | `order.dish_add_blocked` | `dish_id`, `missing_group_count` | Add was pressed with a required choice missing. |
 | `order.cart_item_added` | `dish_id`, `dish_name`, `quantity`, `unit_price_rupiah`, `customization_count`, `has_note`, `method` (`quick`, `sheet`) | A dish goes into the cart. The note itself is never sent. |
 | `order.cart_item_removed` | `dish_id`, `quantity`, `method` (`quick`, `cart`) | A line or one quick-added dish leaves the cart. |

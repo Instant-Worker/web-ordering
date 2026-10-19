@@ -109,3 +109,17 @@ export class CounterClient {
     throw new CounterApiError("unknown", "Jawaban server tidak dikenali.", response.status, undefined);
   }
 }
+
+/**
+ * The message for a refusal that means the till's cart is priced from a stale menu, or null for any other
+ * error. The caller drops the checkout and refreshes the menu, so the next send goes with new prices. A
+ * basket that no longer matches a manager's approval is one of them (#401): asking for the PIN again for
+ * the same stale cart would be refused again.
+ */
+export function staleCartMessage(error: unknown): string | null {
+  if (!(error instanceof CounterApiError)) return null;
+  if (error.code === "price_changed") return "Harga berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi.";
+  if (error.code === "unavailable") return error.message;
+  if (error.details?.reason === "approval_basket_changed") return "Harga atau isi pesanan berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi.";
+  return null;
+}

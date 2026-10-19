@@ -667,6 +667,9 @@ export function receiptRecheckDelay(pendingUntil: string | null, now: number): n
   const until = pendingUntil ? Date.parse(pendingUntil) : NaN;
   // No deadline (an older server): the shortest wait; a pending answer just schedules the next read.
   if (Number.isNaN(until)) return RECEIPT_RECHECK_MIN_MS;
+  // The deadline is the server's; a tablet clock that already reads past it may be running fast. Back off to
+  // the retry pace, so the reads cross the server's window instead of all landing inside it (review 5567198814 of #369).
+  if (until - now <= 0) return RECEIPT_RETRY_MS;
   return Math.max(RECEIPT_RECHECK_MIN_MS, until - now + RECEIPT_RECHECK_MARGIN_MS);
 }
 
@@ -686,7 +689,8 @@ export function ReceiptNote({
   qris: boolean;
   recheck?: () => Promise<ReceiptAnswer>;
 }) {
-  const [state, setState] = useState<ReceiptState & { unknown?: boolean }>(initial);
+  // `retrying`: the last read did not get through, so the sheet is asking again (not "sedang dikirim").
+  const [state, setState] = useState<ReceiptState & { unknown?: boolean; retrying?: boolean }>(initial);
   /** When to ask next, and how many reads are left; null when nothing is waiting. */
   const [next, setNext] = useState<{ wait: number; left: number } | null>(() =>
     initial.printPending && recheck ? { wait: receiptRecheckDelay(initial.pendingUntil, Date.now()), left: RECEIPT_READS } : null,
@@ -704,7 +708,7 @@ export function ReceiptNote({
     const timer = window.setTimeout(() => {
       const left = next.left - 1;
       const giveUp = () => {
-        setState((s) => ({ ...s, printPending: false, unknown: true }));
+        setState((s) => ({ ...s, printPending: false, pendingUntil: null, unknown: true, retrying: false }));
         setNext(null);
       };
       read()
@@ -714,13 +718,16 @@ export function ReceiptNote({
             setState({ printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off", printPending: false, pendingUntil: null });
             setNext(null);
           } else if (left > 0) {
+            setState((s) => ({ ...s, retrying: false }));
             setNext({ wait: receiptRecheckDelay(answer.printPendingUntil ?? null, Date.now()), left });
           } else giveUp();
         })
         .catch(() => {
           if (!live) return;
-          if (left > 0) setNext({ wait: RECEIPT_RETRY_MS, left });
-          else giveUp();
+          if (left > 0) {
+            setState((s) => ({ ...s, retrying: true }));
+            setNext({ wait: RECEIPT_RETRY_MS, left });
+          } else giveUp();
         });
     }, next.wait);
     return () => {
@@ -738,7 +745,9 @@ export function ReceiptNote({
     );
   }
   if (state.printSkipped) return <p>Struk bawa pulang tidak dicetak, sesuai pengaturan toko. Kalau tamu minta, cetak dari menu Pesanan.</p>;
-  if (state.printPending || (state.unknown && next)) return <p aria-live="polite">{paidBy}Struk sedang dikirim ke printer.</p>;
+  // Asking again after a read that did not get through, or after "Cek lagi": the server has not said "sedang dikirim".
+  if (state.retrying || (state.unknown && next)) return <p aria-live="polite">{paidBy}Status struk belum terbaca. Dicek lagi sebentar.</p>;
+  if (state.printPending) return <p aria-live="polite">{paidBy}Struk sedang dikirim ke printer.</p>;
   if (state.unknown) {
     return (
       <p>
