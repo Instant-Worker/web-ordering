@@ -92,6 +92,11 @@ export interface OrderEntry {
    * the page caps its buttons so the guest never gets that far. Absent on the demo menu: no cap.
    */
   maxQtyPerItem?: number;
+  /**
+   * False when the store turned "Tamu boleh menulis catatan untuk dapur" off: the page shows no note
+   * field, since the server refuses a note then (#367). Absent means notes are allowed, the default.
+   */
+  itemNotes?: boolean;
 }
 
 export interface TableServiceOptions {
@@ -328,6 +333,11 @@ export interface PlacedOrderItem {
   qty: number;
   lineTotal: number;
   options: string[];
+  /**
+   * For each of `options`, the index in `options` of the option it was picked under; null at level 1.
+   * Lets the success and status pages step nested picks in (#364). Absent from older pages: all level 1.
+   */
+  optionParents?: (number | null)[];
   note: string | null;
   /**
    * The same names in English, each falling back to the saved name, for a guest on EN; null when

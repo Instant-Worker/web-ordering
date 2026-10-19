@@ -304,6 +304,24 @@ export function contactExempt(entry: Pick<ResolvedEntry, "table" | "tableQrAtCou
 }
 
 /**
+ * The modes a guest page offers, and among them the ones exempt from the store's contact rules
+ * (`contactExempt`). Both come from one list: the channels a guest can order on, or every channel of
+ * the entry when none can be (#201). So the page never names an exempt mode it does not offer
+ * (review 5573077275 of #432).
+ */
+export function offeredModes(
+  entry: Pick<ResolvedEntry, "table" | "tableQrAtCounter">,
+  channels: readonly GuestChannel[],
+  orderable: readonly GuestChannel[],
+): { serviceModes: ServiceMode[]; contactExemptModes: ServiceMode[] } {
+  const offered = orderable.length ? orderable : channels;
+  return {
+    serviceModes: offered.map((channel) => serviceModeOf[channel]),
+    contactExemptModes: offered.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]),
+  };
+}
+
+/**
  * The channels a guest can order on from a store's link with no table, given the store's channel rows
  * that are enabled and open to guests (`is_enabled` and `guest_ordering`). Dine in at a table-QR store needs the table's QR, so only counter dine in counts.
  * The store picker uses the same rule, so a store it shows as open is one the guest can order from.
@@ -584,15 +602,24 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
  * The store's rules for a guest's checkout, from Studio:
  * - what checkout away from a table must ask for, "Wajib isi nama" and "Wajib isi nomor HP" (name off by
  *   default since 0053);
- * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216).
+ * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216);
+ * - "Tamu boleh menulis catatan untuk dapur", so the page hides the note field the server would refuse (#367).
  */
-export async function guestCheckoutRules(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null }> {
+export async function guestCheckoutRules(
+  db: Kysely<DB>,
+  storeId: string,
+): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null; itemNotes: boolean }> {
   const row = await db
     .selectFrom("effective_store_settings")
-    .select(["require_name", "require_phone", "max_qty_per_item"])
+    .select(["require_name", "require_phone", "max_qty_per_item", "allow_item_notes"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
-  return { name: row?.require_name ?? false, phone: row?.require_phone ?? false, maxQtyPerItem: row?.max_qty_per_item ?? null };
+  return {
+    name: row?.require_name ?? false,
+    phone: row?.require_phone ?? false,
+    maxQtyPerItem: row?.max_qty_per_item ?? null,
+    itemNotes: row?.allow_item_notes ?? true,
+  };
 }
 
 /** Everything a guest page needs for one merchant, or null when the merchant or its stores are not open to guests. */
@@ -682,6 +709,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   // The first menu and the payment methods follow the first channel the guest can order on, so a link
   // with one channel blocked never ships methods priced for it (nit of review 5566869963 of #201).
   const firstChannel = orderable[0] ?? priceChannel;
+  const modes = offeredModes(entry, entry.channels, orderable);
   const menu = (orderable.length ? menus[serviceModeOf[firstChannel]] : undefined) ?? menuList[0];
   const shownPayment =
     firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts);
@@ -720,7 +748,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       currency: "IDR",
       theme,
       // A channel guests cannot pay on is not offered while another one can be ordered on (#201).
-      serviceModes: (orderable.length ? orderable : entry.channels).map((channel) => serviceModeOf[channel]),
+      serviceModes: modes.serviceModes,
       paymentChannels: shownPayment.channels,
       paymentLimits: shownPayment.limits,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).
@@ -731,7 +759,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // `contactExempt`, as placement checks it: every mode at a table QR (ADR-018 amendment), and dine in
       // from a table QR at a counter dine-in store (#139).
       contact: { nameRequired: contact.name, phoneRequired: contact.phone },
-      contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]),
+      contactExemptModes: modes.contactExemptModes,
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,
@@ -763,6 +791,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
       ...(entry.mode ? { modeName: entry.mode.name } : {}),
       ...(contact.maxQtyPerItem !== null ? { maxQtyPerItem: contact.maxQtyPerItem } : {}),
+      ...(contact.itemNotes ? {} : { itemNotes: false }),
     },
     ordering,
     needsStoreChoice,

@@ -4,7 +4,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
 import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
-import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_ITEM_NOTE_MAX, GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -178,7 +178,7 @@ export interface GuestOrderInput {
   scheduledFor: Date | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: GUEST_MAX_DEPTH, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: GUEST_MAX_DEPTH, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
 
@@ -556,12 +556,15 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .filter((item) => item.depth === 0)
       .map((item) => {
         const options = live.filter((o) => o.depth > 0 && topOf.get(o.id) === item.id);
+        const indexOf = new Map(options.map((o, index) => [o.id, index]));
         const hasEnglish = item.name_en !== null || options.some((o) => o.name_en !== null);
         return {
           name: item.name_snapshot,
           qty: item.qty,
           lineTotal: Number(item.line_total) + options.reduce((sum, o) => sum + Number(o.line_total), 0),
           options: options.map((o) => o.name_snapshot),
+          // Display only: which option each one was picked under, so nested picks read nested (#364).
+          optionParents: options.map((o) => (o.parent_order_item_id ? (indexOf.get(o.parent_order_item_id) ?? null) : null)),
           note: item.note,
           en: hasEnglish
             ? { name: item.name_en ?? item.name_snapshot, options: options.map((o) => o.name_en ?? o.name_snapshot) }
@@ -666,7 +669,7 @@ export function checkCartTable(entryTableId: string | null, cartTableId: string 
 /** The store (and table) of the link the guest scanned. */
 export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: EntryRequest) {
   const entry = await resolveEntry(db, merchantId, entryRequest);
-  if (!entry) throw new GuestOrderError("not_found", "Toko tidak ditemukan.");
+  if (!entry) throw new GuestOrderError("not_found", "Cabang tidak ditemukan.");
   // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently
   // drop the table. At a counter dine-in store it is dropped on purpose: the page opened as the store link (#139).
   if (entryRequest.kind === "table" && !entry.table && !entry.tableQrAtCounter) {
@@ -674,11 +677,11 @@ export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest
   }
   // The same for an order mode: ordering without it would drop the room number the kitchen needs.
   if (entryRequest.kind === "mode" && !entry.mode) {
-    throw new GuestOrderError("mode_unavailable", "Link pesanan ini sudah tidak aktif. Minta link baru ke toko.");
+    throw new GuestOrderError("mode_unavailable", "Link pesanan ini sudah tidak aktif. Minta link baru ke cabang.");
   }
   // A picked store that has since closed for good falls back too; the order must not go to another branch.
   if (entry.staleChoice) {
-    throw new GuestOrderError("store_unavailable", "Toko ini sudah tidak aktif. Pilih toko lain.");
+    throw new GuestOrderError("store_unavailable", "Cabang ini sudah tidak aktif. Pilih cabang lain.");
   }
   return entry;
 }
@@ -709,7 +712,7 @@ async function prepareGuestOrder(
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
-    throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });
+    throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di cabang ini.", { channel: cart.channel });
   }
   const [ordering, channels, runtime, store] = await Promise.all([
     storeOrderingState(db, storeId, now),
@@ -722,11 +725,11 @@ async function prepareGuestOrder(
     // The merchant's note for guests rides along, so checkout can show it with the refusal.
     const note = ordering.message ? { message: ordering.message } : {};
     throw ordering.reason === "paused"
-      ? new GuestOrderError("paused", "Toko sedang tidak menerima pesanan online.", ordering.message ? note : undefined)
-      : new GuestOrderError("closed", "Toko sedang tutup.", { reason: ordering.reason, ...note });
+      ? new GuestOrderError("paused", "Cabang sedang tidak menerima pesanan online.", ordering.message ? note : undefined)
+      : new GuestOrderError("closed", "Cabang sedang tutup.", { reason: ordering.reason, ...note });
   }
   const channel = channels.find((c) => c.channel === cart.channel);
-  if (!channel?.isEnabled) throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di toko ini.", { channel: cart.channel });
+  if (!channel?.isEnabled) throw new GuestOrderError("channel_unavailable", "Cara pesan ini tidak tersedia di cabang ini.", { channel: cart.channel });
   // A scheduled pickup is valid only when it is one of the slots computed here, never because the browser sent it.
   const preorder = cart.channel === "takeaway" && channel.preorder?.enabled ? channel.preorder : null;
   const slots = preorder ? await pickupSlots(db, storeId, store.timezone, preorder, now) : [];
@@ -875,7 +878,7 @@ async function prepareGuestOrder(
   return { catalog, runtime, lines, totals, quote, onBill, online, promotions: saved.promotions, voucher, schedule: pickup.schedule, formTemplateId };
 }
 
-const FORM_UNAVAILABLE = "Form pesanan toko ini sedang bermasalah, jadi pesanan belum bisa dikirim. Minta bantuan staf.";
+const FORM_UNAVAILABLE = "Form pesanan cabang ini sedang bermasalah, jadi pesanan belum bisa dikirim. Minta bantuan staf.";
 
 /**
  * The guest's answers checked against the form as it is in the database now, as the snapshot saved on
@@ -1020,7 +1023,7 @@ async function activeGateway(db: Kysely<DB>, merchantId: string, options: PlaceG
     // A stored key that cannot be read here (PAYMENT_SECRETS_KEY missing or changed) is a setup problem.
     console.error("payment gateway could not be loaded", error);
   }
-  throw new GuestOrderError("online_payment_unavailable", "Pembayaran online belum tersedia di toko ini.");
+  throw new GuestOrderError("online_payment_unavailable", "Pembayaran online belum tersedia di cabang ini.");
 }
 
 /** Opens (or returns) the order's online payment, reporting a gateway failure in the guest's terms. */
@@ -1372,7 +1375,7 @@ export async function placeGuestOrder(
   // Guests share addresses (cafe Wi-Fi, mobile carriers), so the per-address limit is loose; this
   // caps what one store takes from the web at all, so a flood cannot bury its kitchen.
   if (!(await consumeRate(db, "guest_order_store", storeId, undefined, now))) {
-    throw new GuestOrderError("rate_limited", "Toko sedang menerima terlalu banyak pesanan online. Coba lagi sebentar lagi.");
+    throw new GuestOrderError("rate_limited", "Cabang sedang menerima terlalu banyak pesanan online. Coba lagi sebentar lagi.");
   }
 
   // A signed-in guest's points and voucher go to the number they signed in with; a number typed at

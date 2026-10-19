@@ -7,8 +7,10 @@
   --focus: #1667d9;
   --danger: #b42318;
   --success: #18794e;
-  /* A notice the guest should read (a price moved, a store message): one pair for every such surface. */
+  /* A notice the guest should read (a price moved, a store message) on one surface. The strong ink is a
+     shade darker for the store's own notices and the bill badge, which sit on busier screens. */
   --notice-ink: #7a4a0b;
+  --notice-ink-strong: #6b4109;
   --notice-surface: #fdf1dc;
   /* A brand may point this at another of the fonts loaded in the root layout (ADR-023). */
   --font-display: var(--font-brand-classic);
@@ -1862,6 +1864,37 @@ button.service-chip:active .service-chip__swap {
   font-size: 0.8rem;
 }
 
+/* "Tambah catatan" / "Ubah catatan" on a cart line (#367): a text button with a 44px touch target. */
+.cart-line__note-edit {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  color: var(--tenant-primary-strong);
+  background: none;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cart-line__note-editor .note-field {
+  padding: 14px 0 8px;
+}
+
+.cart-line__note-editor .note-field textarea {
+  min-height: 84px;
+}
+
+.cart-line__note-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 /* "Maksimal N per pesanan" (#216): the store's maximum per dish is reached, so "+" is off. */
 .qty-limit-note {
   margin: 8px 0 0;
@@ -2151,6 +2184,13 @@ button.service-chip:active .service-chip__swap {
   border-radius: 999px;
   color: var(--tenant-primary-strong);
   background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 9%, white);
+}
+
+/* The refund checks stopped after half an hour (#483 review): one quiet line and a button to check again. */
+.success-screen__refund-paused {
+  margin: 10px 0 0;
+  color: var(--tenant-muted-ink);
+  font-size: 0.84rem;
 }
 
 /* Pay at the counter or on the table's bill: no payment step, the order goes to the kitchen. */
@@ -2491,6 +2531,9 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .success-card__items li { padding: 7px 0; display: flex; justify-content: space-between; gap: 14px; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .success-card__items li > span:first-child { display: grid; gap: 2px; color: var(--tenant-ink); font-size: .84rem; }
 .success-card__items small { color: var(--tenant-muted-ink); font-size: .74rem; }
+/* Nested picks on the order's own page (#364): plain stepped lines, not the dish rows around them. */
+.success-card__items .picked-options { margin-top: 0; font-size: .74rem; }
+.success-card__items .picked-options li { padding: 0; display: block; font-size: inherit; }
 /* How the total adds up (#288): quieter rows than the card's own, one dashed line under them. */
 .success-card .success-card__bill { margin: 0; padding: 6px 0; border-bottom: 1px dashed #ded6ce; }
 .success-card .success-card__bill div { padding: 5px 0; border-bottom: 0; }
@@ -2755,7 +2798,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   align-items: flex-start;
   border: 1px solid #f1d9ad;
   border-radius: 14px;
-  color: #6b4109;
+  color: var(--notice-ink-strong);
   background: var(--notice-surface);
   animation: rise-in var(--motion-base) var(--ease-enter) both;
 }
@@ -3859,7 +3902,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   flex: none;
   padding: 5px 10px;
   border-radius: 999px;
-  color: #6b4109;
+  color: var(--notice-ink-strong);
   background: var(--notice-surface);
   font-size: 0.76rem;
   font-weight: 800;

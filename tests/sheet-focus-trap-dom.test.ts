@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { DemoPaymentSheet } = await import("@/components/ordering/CheckoutExperience");
+const { FOCUSABLE } = await import("@/components/ordering/focus-trap");
 const { LoyaltySheet } = await import("@/components/ordering/LoyaltySheet");
 const { OrderProvider, useOrder } = await import("@/components/ordering/OrderProvider");
 const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
@@ -73,7 +74,8 @@ async function click(element: Element) {
 }
 
 function focusables(dialog: Element) {
-  return [...dialog.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled)")];
+  // The helper's own list, so this test cannot disagree with the trap it tests (#491 review).
+  return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
 }
 
 function expectTrapped(dialog: Element) {
@@ -101,6 +103,18 @@ function PaymentHarness() {
   );
 }
 
+/** A checkout page that re-renders while the sheet is open, handing it a new onClose each time. */
+function RerenderingPaymentHarness() {
+  const [open, setOpen] = useState(true);
+  const [ticks, setTicks] = useState(0);
+  return createElement(
+    "div",
+    null,
+    createElement("button", { id: "tick", type: "button", onClick: () => setTicks(ticks + 1) }, `Tick ${ticks}`),
+    open ? createElement(DemoPaymentSheet, { channel: "QRIS", total: 25000, onClose: () => setOpen(false) }) : null,
+  );
+}
+
 function LoyaltyHarness() {
   const { setLoyaltyOpen } = useOrder();
   return createElement(
@@ -124,6 +138,18 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     await act(async () => void key("Escape"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("the demo payment sheet keeps one key listener while the page re-renders, and Esc still closes (#491 review)", async () => {
+    await render(createElement(RerenderingPaymentHarness));
+    const added = vi.spyOn(window, "addEventListener");
+    const tick = host.querySelector<HTMLButtonElement>("#tick")!;
+    await act(async () => tick.click());
+    await act(async () => tick.click());
+    expect(added.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(0);
+    added.mockRestore();
+    await act(async () => void key("Escape"));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("the loyalty sheet traps Tab, including focus that slipped out, and returns focus on Esc", async () => {

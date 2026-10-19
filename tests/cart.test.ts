@@ -7,6 +7,7 @@ import {
   resolveSelectedModifierOptions,
   validateModifierSelections,
   repriceCartLines,
+  setLineNote,
 } from "@/lib/ordering/cart";
 import type { CartLine, MenuItem } from "@/types/ordering";
 import { getOrderingCopy } from "@/lib/ordering/copy";
@@ -115,5 +116,35 @@ describe("checkout signature", () => {
     const a = cartSignature("TAKEAWAY", []);
     expect(cartSignature("TAKEAWAY", [])).toBe(a);
     expect(cartSignature("DINE_IN", [])).not.toBe(a);
+  });
+});
+
+describe("changing a line's note from the cart (#367)", () => {
+  const base: CartLine = {
+    id: "a",
+    tenantId: configurableMenuItem.tenantId,
+    menuSnapshotId: nostroFixtureMenu.id,
+    menuItemId: configurableMenuItem.id,
+    menuItemName: configurableMenuItem.name,
+    basePriceRupiah: configurableMenuItem.priceRupiah,
+    quantity: 1,
+    selectedModifierOptions: [],
+    note: "Tidak pedas",
+  };
+
+  it("sets the note, trimmed, and leaves the other lines alone", () => {
+    const other = { ...base, id: "b", note: "Saus dipisah" };
+    expect(setLineNote([base, other], "a", "  Es sedikit ")).toEqual([{ ...base, note: "Es sedikit" }, other]);
+  });
+
+  it("makes one line of two that become the same, keeping the dish's quantity", () => {
+    const plain = { ...base, id: "b", note: "", quantity: 2 };
+    expect(setLineNote([base, plain], "a", "")).toEqual([{ ...plain, quantity: 3 }]);
+  });
+
+  it("changes nothing for an unknown line or the same note", () => {
+    const lines = [base];
+    expect(setLineNote(lines, "zzz", "x")).toBe(lines);
+    expect(setLineNote(lines, "a", "Tidak pedas ")).toBe(lines);
   });
 });

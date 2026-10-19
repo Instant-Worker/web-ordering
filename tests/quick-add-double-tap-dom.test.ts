@@ -82,4 +82,24 @@ describe("adding a dish from its menu card (#376 follow-up)", () => {
     await act(async () => addButton().click());
     expect(quantity()).toBe(2);
   });
+
+  it("counts every fast tap on the stepper's +, once the stepper is showing (#457 review)", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(OrderProvider, props, createElement(DishAddControl, { menu, menuItem: dish, onCustomize: () => {} }), createElement(Probe)));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    await act(async () => addButton().click());
+    now += QUICK_ADD_REPEAT_MS;
+    for (let tap = 0; tap < 3; tap += 1) {
+      now += 80;
+      await act(async () => addButton().click());
+    }
+    expect(quantity()).toBe(4);
+  });
 });

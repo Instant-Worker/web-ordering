@@ -37,7 +37,7 @@ const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
 const NOON = new Date("2026-09-26T12:00:00+07:00");
 const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as const;
 const PASSWORD = "kasir-nostro-2026";
-const REFUSAL = "Toko ini belum menerima pesanan online. Silakan pesan langsung di kasir.";
+const REFUSAL = "Cabang ini belum menerima pesanan online. Silakan pesan langsung di kasir.";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON answers are read loosely; the assertions are the check
 type Loose = any;

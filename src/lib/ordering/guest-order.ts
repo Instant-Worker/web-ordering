@@ -18,6 +18,12 @@ export const GUEST_MAX_QTY = 50;
  */
 export const GUEST_MAX_DEPTH = 5;
 
+/**
+ * The longest note a guest may write on one dish, in characters. The dish sheet and the cart cap their
+ * note field at it and the server refuses more, so the guest never meets the limit only at checkout (#367).
+ */
+export const GUEST_ITEM_NOTE_MAX = 140;
+
 export const channelOf: Record<ServiceMode, "dine_in" | "takeaway"> = { DINE_IN: "dine_in", TAKEAWAY: "takeaway" };
 
 export function cartItems(lines: readonly CartLine[]) {
