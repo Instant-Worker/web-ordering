@@ -17,6 +17,7 @@ import { profitAndLoss } from "@/server/pnl/report";
 import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
 import { shiftSummary } from "@/server/counter/shifts";
 import { addDays } from "@/server/reports/filters";
+import { salesReport } from "@/server/reports/sales";
 import { setOwnPin } from "@/server/staff/pin";
 
 /*
@@ -724,5 +725,14 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       SELECT coalesce(sum(r.amount), 0) AS amount FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN orders o ON o.id = p.order_id
        WHERE r.status = 'succeeded' AND r.shift_id = ${b0.id}::uuid AND o.business_date <> ${today}::date`.execute(db);
     expect(Number(refundsOfOtherDays.rows[0].amount)).toBe(back);
+
+    // Studio's sales report reads each day as its close does, method by method.
+    for (const [date, day] of [[yesterday, day1], [today, day2]] as const) {
+      const report = await salesReport(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null });
+      expect([report.summary.paid, report.summary.refunds]).toEqual([day.paid, day.refundTotal]);
+      expect(report.payments.map((p) => [p.method, p.count, p.amount, p.refunded]).sort()).toEqual(
+        day.methods.map((m) => [m.payment_method_code, m.payment_count, Number(m.amount), Number(m.refund_amount)]).sort(),
+      );
+    }
   });
 });
