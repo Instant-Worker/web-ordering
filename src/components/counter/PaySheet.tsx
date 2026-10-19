@@ -4,7 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
-import { cardDetailsReady, quickCash } from "@/lib/counter/cash";
+import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
@@ -106,13 +106,9 @@ export function PaySheet({
   const amount = split && amountText ? Math.min(parseRupiah(amountText), outstanding) : outstanding;
   const tendered = method?.type === "cash" ? (tenderedText ? parseRupiah(tenderedText) : amount) : 0;
   const change = method?.type === "cash" ? tendered - amount : 0;
-  // The Studio range for this method; the payment that clears the bill may go below the minimum.
-  const rangeProblem =
-    method?.maxAmount != null && amount > method.maxAmount
-      ? `Metode ini maksimal ${rupiah(method.maxAmount)} per pembayaran.`
-      : method?.minAmount != null && amount < method.minAmount && amount !== outstanding
-        ? `Metode ini minimal ${rupiah(method.minAmount)} per pembayaran.`
-        : null;
+  // The Studio range for this method, QRIS included; the payment that clears the bill may go below the minimum.
+  const range = methodRangeProblem(qrisSelected ? snapshot?.counterQris : method, amount, outstanding);
+  const rangeProblem = range ? `Metode ini ${range.kind === "max" ? "maksimal" : "minimal"} ${rupiah(range.limit)} per pembayaran.` : null;
   const terminal = method?.type === "card_present" ? terminals.find((t) => t.id === terminalId) : undefined;
   const isManager = snapshot?.cashier.permissions.includes("payment.config") ?? false;
   const studioEdcUrl = snapshot ? `/admin/m/${snapshot.store.merchant.slug}/payments#edc-${snapshot.store.id}` : "/admin";
@@ -225,7 +221,7 @@ export function PaySheet({
   }
 
   async function startQris(fresh: boolean) {
-    if (qrisBlocked || amount <= 0) return;
+    if (qrisBlocked || amount <= 0 || rangeProblem) return;
     const payFor = await payTarget();
     if (!payFor) return;
     // The same id until the server answers, so a lost answer asks for the same QR, never a second charge.
@@ -372,7 +368,7 @@ export function PaySheet({
               Cek status
             </button>
           ) : (
-            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || Boolean(qrisBlocked) || amount <= 0 || qrisExpired} onClick={() => startQris(false)}>
+            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={busy || Boolean(qrisBlocked) || amount <= 0 || qrisExpired || Boolean(rangeProblem)} onClick={() => startQris(false)}>
               {busy ? <ServingSpinner /> : null}
               {qris?.status === "starting" ? "Coba buat kode lagi" : `Buat kode QRIS ${rupiah(amount)}`}
             </button>

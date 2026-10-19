@@ -177,9 +177,9 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
   });
 
   it("offers QRIS at the counter only while the merchant's gateway and QRIS method are on", async () => {
-    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: true });
+    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: true, minAmount: null, maxAmount: null });
     await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").execute();
-    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: false });
+    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: false, minAmount: null, maxAmount: null });
     const orderId = await newOrder();
     const refused = await qris({ orderId }, 50_000);
     expect(refused.status).toBe(422);
@@ -372,6 +372,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       ])
       .execute();
     try {
+      // The pay sheet gets the range too, to warn before it asks for a code.
+      expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: true, minAmount: 60_000, maxAmount: 120_000 });
       const created = await data(call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [{ id: randomUUID(), dishId: dish, qty: 3 }], printKitchen: false } }));
       const orderId = created.order.id as string;
       const below = await qris({ orderId }, 50_000);
