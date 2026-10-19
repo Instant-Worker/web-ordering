@@ -282,6 +282,16 @@ export interface DemoOrder {
   status: "DEMO_VERIFIED";
 }
 
+/** Every status an order row can hold: the CHECK on orders.status (0001_initial_schema.sql). */
+export const ORDER_STATUSES = ["pending_payment", "expired", "placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed", "cancelled", "refunded"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** Reads orders.status as the union; a value outside the CHECK means the schema and this list drifted, so it throws. */
+export function orderStatus(value: string): OrderStatus {
+  if ((ORDER_STATUSES as readonly string[]).includes(value)) return value as OrderStatus;
+  throw new Error(`Unknown order status: ${value}`);
+}
+
 /** A guest order the server saved, as the guest may see it. */
 export interface PlacedOrder {
   id: string;

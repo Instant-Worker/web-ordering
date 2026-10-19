@@ -8,6 +8,7 @@ import { buildOrderLines, type ItemInput, type OptionInput } from "@/server/coun
 import { storeOrderingState } from "@/server/stores/availability";
 import { getStoreChannels } from "@/server/stores/config";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
+import { orderStatus, type OrderStatus } from "@/types/ordering";
 
 /*
  * A payment that settles after its order expired ("Waktu bayar habis") is the guest's money, but the
@@ -28,7 +29,7 @@ export type LateOrderCheck = { ok: true } | { ok: false; reason: "closed" | "una
  * failed payment, the only cancelled orders that reach this check) is said to have ended instead, so
  * the owner is not told a timeout happened that did not (review of #383).
  */
-function lateOpening(status: string): string {
+function lateOpening(status: OrderStatus): string {
   return status === "expired" ? "Pembayaran online masuk setelah waktu bayar habis" : "Pembayaran online masuk setelah pesanan ini berakhir";
 }
 
@@ -56,7 +57,7 @@ export async function revalidateLateOrder(trx: Transaction<DB>, merchantId: stri
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
     .executeTakeFirstOrThrow();
-  const late = lateOpening(order.status);
+  const late = lateOpening(orderStatus(order.status));
   const closed: LateOrderCheck = { ok: false, reason: "closed", message: `${late}, saat toko sudah tutup, jadi pesanan tidak diteruskan ke dapur.` };
 
   const [ordering, channels] = await Promise.all([storeOrderingState(trx, order.store_id, now), getStoreChannels(trx, order.store_id)]);
