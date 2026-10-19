@@ -2,7 +2,7 @@
 
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { useState } from "react";
-import type { OrderItemView, OrderView } from "@/lib/counter/types";
+import type { OrderItemView, OrderView, RefundEntry } from "@/lib/counter/types";
 import { earlierDay, orderRef } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
 import { PaySheet } from "./PaySheet";
@@ -11,7 +11,7 @@ import { TablesScreen } from "./TablesScreen";
 import { OrderBoard } from "./OrderBoard";
 import { DiscountSheet } from "./PosScreen";
 import { useApproval, type ApprovalAsk } from "./ApprovalSheet";
-import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, moneyBack, refundNotice } from "./VoidSheet";
+import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, cancelRefundNotice, keptByMethod, moneyBack } from "./VoidSheet";
 import { GuestAnswers } from "./GuestAnswers";
 import { PinFreeLabel } from "./PinFreeLabel";
 import { Sheet } from "./Sheet";
@@ -350,11 +350,11 @@ export function OrderSheet({
                 className="c-btn c-btn-danger c-btn-xl"
                 disabled={busy || !reason || !allAnswered}
                 onClick={() =>
-                  void changeWithApproval<OrderView>(
-                    (result) => `Pesanan dibatalkan.${refundNotice(result.refunds ?? [])}`,
+                  void changeWithApproval<OrderView & { refundsGiven?: RefundEntry[] }>(
+                    (result) => `Pesanan dibatalkan.${cancelRefundNotice(result)}`,
                     { action: "cancel", orderId: order.id, reason, summary: `Batalkan pesanan ${order.orderNo} · ${orderWhere(order)}${cancelRefunds ? ` · kembalikan ${rupiah(cancelBack)}` : ""}` },
                     (approvalId) =>
-                      client.send<OrderView>("POST", `orders/${order.id}/cancel`, {
+                      client.send<OrderView & { refundsGiven?: RefundEntry[] }>("POST", `orders/${order.id}/cancel`, {
                         reason,
                         ...(sentLines.length ? { lines: sentLines.map((i) => ({ itemId: i.id, wasted: made[i.id] })) } : {}),
                         ...(approvalId ? { approvalId } : {}),
