@@ -121,6 +121,38 @@ describe("daily summary content", () => {
     expect(summary.lines[1]).toMatch(/^Toko buka tapi tanpa penjualan, perlu dicek \(kasir atau internet\)\. Lihat /);
   });
 
+  // Review 5572836877 of #398: sales count paid orders only (#372), so a store whose orders are still
+  // open at the counter or on a table bill sold nothing yet, but it was working.
+  it("says how many orders are still unpaid instead of calling a working store silent", () => {
+    const quiet = { flaggedShifts: [], soldOut: [], lowIngredients: [], foodCost: { foodCost: 0, costedSales: 0, itemSales: 0, uncostedItems: 0 } };
+    const single = buildSummary(
+      nostroDay({
+        ...quiet,
+        totals: { orders: 0, net: 0, lastWeekOrders: 30, lastWeekNet: 1_200_000, unpaidOrders: 3 },
+        stores: [{ storeId: "t", name: "Nostro Tebet", closed: false, orders: 0, net: 0, lastWeekNet: 1_200_000, unpaidOrders: 3 }],
+      }),
+    );
+    expect(single.lines[0]).toMatch(/^Belum ada penjualan dibayar, 3 pesanan belum dibayar; Kamis lalu Rp1,2 jt\./);
+    expect(single.lines[1]).toMatch(/^Toko buka, 3 pesanan belum dibayar\./);
+    expect(single.body).not.toContain("perlu dicek");
+
+    const several = buildSummary(
+      nostroDay({
+        ...quiet,
+        totals: { orders: 10, net: 1_000_000, lastWeekOrders: 20, lastWeekNet: 2_000_000, unpaidOrders: 2 },
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 10, net: 1_000_000, lastWeekNet: 1_000_000 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 0, net: 0, lastWeekNet: 1_000_000, unpaidOrders: 2 },
+          { storeId: "k", name: "Nostro Kemang", closed: false, orders: 0, net: 0, lastWeekNet: 0 },
+        ],
+      }),
+    );
+    expect(several.lines[0]).toMatch(/^Penjualan bersih Rp1 jt dari 10 pesanan, turun 50% dari Kamis lalu; 2 pesanan belum dibayar\./);
+    expect(several.lines[1]).toContain("RSPI Bintaro 2 pesanan belum dibayar");
+    expect(several.lines[1]).toContain("Nostro Kemang buka tanpa penjualan, perlu dicek (kasir atau internet)");
+    expect(several.lines[1]).not.toContain("RSPI Bintaro buka tanpa penjualan");
+  });
+
   it("names a missing recipe instead of a 0% food cost", () => {
     const summary = buildSummary(nostroDay({ foodCost: { foodCost: 0, costedSales: 0, itemSales: 5_000_000, uncostedItems: 120 }, soldOut: [], lowIngredients: [] }));
     expect(summary.lines[4]).toBe("Food cost belum dihitung: 120 item terjual belum punya resep. Lihat https://servana.example.id/admin/m/nostro/stock/ingredients");

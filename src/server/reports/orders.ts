@@ -3,7 +3,7 @@ import { getOrder } from "@/server/counter/orders";
 import type { DB } from "@/server/db/types";
 import { isUuid } from "@/server/menu/validation";
 import { containsPattern, type OrderFilter } from "./filters";
-import { COUNTED } from "./sales";
+import { AWAITING_PAYMENT, SOLD } from "./sales";
 import { ordersWhere, storesFor, type ReportScope } from "./scope";
 
 /** Studio's order list: every order of the viewer's stores, filtered, newest first. Read-only. */
@@ -137,16 +137,16 @@ export async function listStudioOrders(
       .execute(),
     db
       .selectFrom("orders as o")
-      // The heading says what the listed orders sold: the Laporan's "penjualan bersih" (`COUNTED`), so
-      // the two read the same for the same filter (PM decision on review 5566191809). A cancelled order
-      // keeps its totals (ADR-057) on its row, but sold nothing. Orders still waiting for an online
-      // payment are summed apart; an expired one is in neither.
+      // The heading says what the listed orders sold: the Laporan's "penjualan bersih" (`SOLD`, PM
+      // decision #372), so the two read the same for the same filter. Only paid orders sold; a cancelled
+      // one keeps its totals (ADR-057) on its row but sold nothing. What is still to be paid, online or
+      // at the counter (`AWAITING_PAYMENT`), is summed apart; an expired order is in neither.
       .select([
         sql<number>`count(*)::int`.as("n"),
-        sql<number>`(count(*) FILTER (WHERE ${COUNTED}))::int`.as("sold_n"),
-        sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE ${COUNTED}), 0)`.as("sold"),
-        sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE o.status = 'pending_payment'), 0)`.as("awaiting"),
-        sql<number>`(count(*) FILTER (WHERE o.status = 'pending_payment'))::int`.as("awaiting_n"),
+        sql<number>`(count(*) FILTER (WHERE ${SOLD}))::int`.as("sold_n"),
+        sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0)`.as("sold"),
+        sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE ${AWAITING_PAYMENT}), 0)`.as("awaiting"),
+        sql<number>`(count(*) FILTER (WHERE ${AWAITING_PAYMENT}))::int`.as("awaiting_n"),
       ])
       .where(orderListWhere(scope, filter))
       .executeTakeFirstOrThrow(),
