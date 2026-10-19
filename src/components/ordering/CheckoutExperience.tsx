@@ -40,6 +40,7 @@ const qrCells = [
   1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1,
 ];
 
+/** The demo payment sheet: aria-modal, Tab trapped, focus given back on close. Exported for the DOM test. */
 export function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel; total: number; onClose: () => void }) {
   const { completeDemoPayment, showToast, tenant, copy } = useOrder();
   const router = useMotionRouter();
@@ -47,6 +48,12 @@ export function DemoPaymentSheet({ channel, total, onClose }: { channel: Payment
   const sheetRef = useRef<HTMLElement>(null);
   const [checking, setChecking] = useState(false);
   const Icon = channelIcons[channel];
+  // The page hands a new onClose on every render; the key listener reads the latest through a ref,
+  // as ItemSheet does, so it is bound once per `checking` state instead of on every render.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
 
   // Opening moves focus into the sheet; closing gives it back to the payment button that opened it.
   useEffect(() => {
@@ -63,12 +70,12 @@ export function DemoPaymentSheet({ channel, total, onClose }: { channel: Payment
   // Esc closes (not while the payment is being checked) and Tab stays inside the sheet.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !checking) onClose();
+      if (event.key === "Escape" && !checking) closeRef.current();
       trapTab(event, sheetRef.current);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [checking, onClose]);
+  }, [checking]);
 
   function verifyDemoPayment() {
     setChecking(true);
