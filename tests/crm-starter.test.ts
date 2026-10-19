@@ -1,0 +1,185 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { crmDb, type CrmDb } from "@/server/crm/db";
+import { applyOrderSnapshot } from "@/server/crm/orders";
+import { identifyCustomer } from "@/server/crm/customers";
+import { readSavedProgram } from "@/server/crm/program";
+import { PROGRAM_MODES, STARTER_PRESETS, applyStarterPack, listSetupRuns, popularDishIds, undoSetupRun } from "@/server/crm/starter";
+import { MESSAGE_STYLES, automationStyleKey, findStyle } from "@/server/crm/styles";
+import { issueVoucher } from "@/server/crm/vouchers";
+import { inTransaction } from "@/server/crm/db";
+import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+
+vi.mock("server-only", () => ({}));
+
+const ROOT = process.cwd();
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const MIGRATION = read("db/migrations/0081_crm_setup_runs.sql");
+const CRM_UI = "src/app/admin/(app)/m/[merchant]/crm";
+
+describe("starter presets (#400 unit 8)", () => {
+  it("has one preset per programme mode, and the migration allows exactly those modes", () => {
+    expect(Object.keys(STARTER_PRESETS).sort()).toEqual([...PROGRAM_MODES].sort());
+    for (const [mode, preset] of Object.entries(STARTER_PRESETS)) {
+      expect(preset.mode).toBe(mode);
+      // The crm_setup_runs.preset CHECK.
+      expect(preset.key).toMatch(/^[a-z_]{1,20}\.v[0-9]{1,3}$/);
+      expect(preset.doneLine).toContain("{item}");
+    }
+    const modes = PROGRAM_MODES.map((m) => `'${m}'`).join(", ");
+    expect(MIGRATION).toContain(`crm_programs_mode_check CHECK (mode IN (${modes}))`);
+    expect(MIGRATION).toContain(`crm_setup_runs_mode_check CHECK (mode IN (${modes}))`);
+  });
+
+  it("sends each automatic message in a style from the catalogue", () => {
+    for (const preset of Object.values(STARTER_PRESETS)) {
+      expect(preset.automations.map((a) => a.trigger).sort()).toEqual(["birthday", "first_order", "inactive"]);
+      for (const auto of preset.automations) expect(findStyle(automationStyleKey(auto.trigger, auto.style)), auto.trigger).not.toBeNull();
+      expect(preset.automations.find((a) => a.trigger === "inactive")!.days).toBe(30);
+    }
+    expect(MESSAGE_STYLES.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the card, its loader, its actions, apply and undo free of any one mode", () => {
+    // Stamp mode (#405) is a new preset and a wider CHECK: nothing else may name points.
+    for (const file of [`${CRM_UI}/_ui/StarterPack.tsx`, `${CRM_UI}/_lib/starter.ts`, `${CRM_UI}/starter-actions.ts`]) {
+      expect(read(file), file).not.toMatch(/poin|"points"|STARTER_PRESETS\.points/i);
+    }
+    const server = read("src/server/crm/starter.ts");
+    const body = server.slice(server.indexOf("export async function applyStarterPack"), server.indexOf("/** The merchant's runs"));
+    expect(body.length).toBeGreaterThan(1000);
+    expect(body).not.toMatch(/"points"|STARTER_PRESETS\.points/);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let crm: CrmDb;
+  let menu: Menu;
+  let other: Menu;
+  const NOW = new Date("2026-10-19T03:00:00Z");
+  const preset = STARTER_PRESETS.points;
+  const allReady = new Set(MESSAGE_STYLES.map((s) => s.key));
+  const names = (m: Menu) => ({ dishNames: new Map(Object.entries(m.dishes).map(([name, d]) => [d.id, name])) });
+  const input = (m: Menu, key: string, readyStyles: ReadonlySet<string> = allReady) => ({
+    mode: preset.mode,
+    dishId: m.dishes["Kopi Susu"].id,
+    creationKey: key,
+    createdBy: null,
+    readyStyles,
+  });
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    crm = crmDb(db);
+  });
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  const fresh = async (slug: string) => seedMerchant(db, slug);
+  const counts = async (merchantId: string) => ({
+    automations: (await crm.selectFrom("crm_automations").select(["trigger", "is_active"]).where("merchant_id", "=", merchantId).orderBy("trigger").execute()),
+    rewards: (await crm.selectFrom("crm_voucher_programs").select(["name", "points_cost", "free_dish_id", "is_active"]).where("merchant_id", "=", merchantId).execute()),
+  });
+
+  it("switches on the programme, one reward and three automatic messages in one tap, once per creation key", async () => {
+    menu = await fresh("starter-a");
+    other = await fresh("starter-b");
+    const first = await applyStarterPack(crm, menu.merchantId, input(menu, "starter-key-0001"), names(menu), NOW);
+    const again = await applyStarterPack(crm, menu.merchantId, input(menu, "starter-key-0001"), names(menu), NOW);
+    expect(again.id).toBe(first.id);
+    expect(await readSavedProgram(crm, menu.merchantId)).toMatchObject({ isActive: true, spendPerPoint: 10_000, pointsExpiryMonths: 12 });
+    const after = await counts(menu.merchantId);
+    expect(after.rewards).toEqual([{ name: "Gratis Kopi Susu", points_cost: 50, free_dish_id: menu.dishes["Kopi Susu"].id, is_active: true }]);
+    expect(after.automations).toEqual([
+      { trigger: "birthday", is_active: true },
+      { trigger: "first_order", is_active: true },
+      { trigger: "inactive", is_active: true },
+    ]);
+    // The other merchant is untouched.
+    expect(await readSavedProgram(crm, other.merchantId)).toBeNull();
+    expect((await counts(other.merchantId)).rewards).toEqual([]);
+    // A second tap with a new key finds the programme already running.
+    await expect(applyStarterPack(crm, menu.merchantId, input(menu, "starter-key-0002"), names(menu), NOW)).rejects.toThrow(/sudah berjalan/);
+    // A dish from another merchant's menu is refused.
+    await expect(
+      applyStarterPack(crm, other.merchantId, { ...input(other, "starter-key-0003"), dishId: menu.dishes["Kopi Susu"].id }, names(other), NOW),
+    ).rejects.toThrow(/tidak ditemukan/);
+  });
+
+  it("undoes to the state before: nothing used is deleted, and undoing twice changes nothing", async () => {
+    const [run] = await listSetupRuns(crm, menu.merchantId);
+    // Another merchant cannot undo it.
+    await expect(undoSetupRun(crm, other.merchantId, run.id, null, NOW)).rejects.toThrow(/tidak ditemukan/);
+    const undone = await undoSetupRun(crm, menu.merchantId, run.id, null, NOW);
+    expect(undone.undoneAt).not.toBeNull();
+    expect(await readSavedProgram(crm, menu.merchantId)).toBeNull();
+    expect(await counts(menu.merchantId)).toEqual({ automations: [], rewards: [] });
+    expect((await undoSetupRun(crm, menu.merchantId, run.id, null, NOW)).undoneAt).toEqual(undone.undoneAt);
+    // With the programme undone, the pack can be applied again.
+    await applyStarterPack(crm, menu.merchantId, input(menu, "starter-key-0004"), names(menu), NOW);
+    expect(await readSavedProgram(crm, menu.merchantId)).not.toBeNull();
+  });
+
+  it("switches off instead of deleting what was used before the undo", async () => {
+    const [run] = await listSetupRuns(crm, menu.merchantId);
+    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081380000001", name: "Rina", lines: [{ dish: "Kopi Susu" }], at: NOW }), NOW);
+    const customerId = (await identifyCustomer(crm, menu.merchantId, { phone: "081380000001" }, NOW))!.customerId;
+    await inTransaction(crm, (trx) => issueVoucher(trx, { merchantId: menu.merchantId, programId: run.applied.voucherProgramId, customerId, reason: "reward", now: NOW }));
+    const automation = await crm.selectFrom("crm_automations").select(["id", "template_id"]).where("id", "=", run.applied.automationIds[0]).executeTakeFirstOrThrow();
+    await crm
+      .insertInto("crm_messages")
+      .values({
+        merchant_id: menu.merchantId,
+        customer_id: customerId,
+        automation_id: automation.id,
+        template_id: automation.template_id,
+        channel: "whatsapp",
+        purpose: "transactional",
+        dedupe_key: "starter-test",
+      })
+      .execute();
+    await undoSetupRun(crm, menu.merchantId, run.id, null, NOW);
+    const after = await counts(menu.merchantId);
+    expect(after.rewards).toEqual([expect.objectContaining({ is_active: false })]);
+    expect(after.automations).toEqual([expect.objectContaining({ is_active: false })]);
+  });
+
+  it("leaves automatic messages waiting while WhatsApp cannot send their style, and keeps a merchant's own automation", async () => {
+    const waiting = await fresh("starter-c");
+    const run = await applyStarterPack(crm, waiting.merchantId, input(waiting, "starter-key-0005", new Set()), names(waiting), NOW);
+    expect(run.applied.automationIds).toEqual([]);
+    expect(run.applied.waitingTriggers.sort()).toEqual(["birthday", "first_order", "inactive"]);
+    expect(await readSavedProgram(crm, waiting.merchantId)).not.toBeNull();
+    await undoSetupRun(crm, waiting.merchantId, run.id, null, NOW);
+
+    // The merchant's own birthday automation stays as it is, and undo leaves it alone.
+    const template = await crm
+      .insertInto("crm_message_templates")
+      .values({ merchant_id: waiting.merchantId, name: "Ultah", channel: "whatsapp", purpose: "marketing", body: "Selamat ulang tahun dari {{cabang}}." })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await crm
+      .insertInto("crm_automations")
+      .values({ merchant_id: waiting.merchantId, name: "Ultah sendiri", trigger: "birthday", template_id: template.id, is_active: false })
+      .execute();
+    const second = await applyStarterPack(crm, waiting.merchantId, input(waiting, "starter-key-0006"), names(waiting), NOW);
+    expect(second.applied.automationIds).toHaveLength(2);
+    await undoSetupRun(crm, waiting.merchantId, second.id, null, NOW);
+    expect((await counts(waiting.merchantId)).automations).toEqual([{ trigger: "birthday", is_active: false }]);
+  });
+
+  it("offers the merchant's own most ordered dishes first", async () => {
+    const shop = await fresh("starter-d");
+    for (const [i, dish] of (["Croissant", "Croissant", "Americano"] as const).entries()) {
+      const at = new Date(NOW.getTime() - (i + 1) * 86_400_000);
+      await applyOrderSnapshot(crm, orderSnapshot(shop, { phone: `08139000000${i}`, name: "Tamu", lines: [{ dish }], at }), at);
+    }
+    expect(await popularDishIds(crm, shop.merchantId, NOW)).toEqual([shop.dishes["Croissant"].id, shop.dishes["Americano"].id]);
+    expect(await popularDishIds(crm, other.merchantId, NOW)).toEqual([]);
+  });
+});

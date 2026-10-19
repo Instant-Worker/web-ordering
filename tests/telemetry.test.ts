@@ -115,6 +115,8 @@ describe("the event catalogue matches the code and the docs", () => {
       const text = await readFile(file, "utf8");
       const service = file.includes(`${path.sep}crm${path.sep}`) ? "crm" : "studio";
       for (const match of text.matchAll(/\brun(?:Link)?\("([a-z_]+)"/g)) used[service].add(match[1]);
+      // Actions that answer a client component directly (no form) track the action themselves.
+      for (const match of text.matchAll(/\btrackStaffAction\("(crm|studio)", "([a-z_]+)"/g)) used[match[1] as "crm" | "studio"].add(match[2]);
     }
     expect([...used.studio].sort()).toEqual([...STUDIO_ACTIONS].sort());
     expect([...used.crm].sort()).toEqual([...CRM_ACTIONS].sort());

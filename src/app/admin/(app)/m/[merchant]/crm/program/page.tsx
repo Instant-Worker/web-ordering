@@ -9,6 +9,8 @@ import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram 
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
+import { StarterPack, StarterRuns } from "../_ui/StarterPack";
+import { loadStarterCard, loadStarterHistory } from "../_lib/starter";
 
 export const metadata = { title: "Poin & hadiah · Servana Studio" };
 
@@ -24,10 +26,12 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
   // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, tiers, winCampaigns] = await Promise.all([
+  const [stored, tiers, winCampaigns, starter, runs] = await Promise.all([
     readProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
+    loadStarterCard(access, storeScope),
+    loadStarterHistory(access, storeScope),
   ]);
   const program = stored ?? {
     merchantId: access.merchantId,
@@ -80,7 +84,9 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
         </span>
       </header>
 
-      <section className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
+      <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
+
+      <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
           <h2>Aturan poin</h2>
         </header>
@@ -234,6 +240,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
           </section>
         </div>
       </details>
+
+      <StarterRuns slug={slug} runs={runs} />
 
       <p className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
         <Link href={`${base}/reports/points`}>Riwayat poin</Link>
