@@ -106,7 +106,7 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
         },
       }),
     ).order;
-    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON }).where("order_id", "=", id).execute();
+    if (sent) await db.updateTable("order_items").set({ kitchen_printed_at: NOON, kitchen_sent_at: NOON }).where("order_id", "=", id).execute();
     return { id, nasi, croissant: order.items[1].id as string, order };
   };
   // An EDC payment needs an approval code of 4 to 8 letters or digits, and one code twice in a day on the

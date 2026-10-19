@@ -210,6 +210,8 @@ export interface OrderView {
   /** When its kitchen ticket and POS push go, while they still wait. */
   kitchenHeldUntil?: string | null;
   items: OrderItemView[];
+  /** The server's time when it answered, for counting `pinFree.until` down (#363). */
+  serverNow?: string;
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   discounts: { id: string; name: string; amount: number; reason: string | null }[];
   /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
@@ -246,6 +248,8 @@ export interface OrderItemView {
   /** An open-price line's range when sold; `outsideOpenPrice` marks a synced offline price outside it. */
   openPrice: { min: number; max: number } | null;
   outsideOpenPrice: boolean;
+  /** Until when this line can be taken off without a PIN, on the server's clock (#363); `until` null while a scheduled order is held. */
+  pinFree?: { until: string | null } | null;
   options: OrderItemView[];
 }
 

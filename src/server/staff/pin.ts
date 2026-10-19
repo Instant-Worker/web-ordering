@@ -14,10 +14,15 @@ import { StaffError } from "./staff";
 
 export type ApprovalAction = "void" | "cancel" | "discount";
 
-/** What a manager approves on Counter, and the permission that lets a cashier do it without one. */
+/**
+ * What a manager approves on Counter, and the permission that lets a cashier do it without one. A
+ * cancel of an order the kitchen has follows the item rule (#363, PM decision): it is a void of every
+ * line, so it takes `order.void`, not `order.cancel`. The starter Kasir role holds `order.cancel`,
+ * which now only shows the cancel button and deletes test orders; before, it skipped the PIN.
+ */
 export const APPROVAL_PERMISSION: Record<ApprovalAction, string> = {
   void: "order.void",
-  cancel: "order.cancel",
+  cancel: "order.void",
   discount: "order.discount",
 };
 

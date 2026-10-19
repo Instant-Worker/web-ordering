@@ -1319,6 +1319,7 @@ export interface OrderItems {
   group_name_snapshot: string | null;
   id: Generated<string>;
   kitchen_printed_at: Timestamp | null;
+  kitchen_sent_at: Timestamp | null;
   kitchen_status: string | null;
   kitchen_updated_by: string | null;
   line_total: Int8;
@@ -1608,6 +1609,7 @@ export interface PrintJobs {
   id: Generated<string>;
   is_reprint: Generated<boolean>;
   order_id: string | null;
+  order_item_ids: string[] | null;
   printed_at: Timestamp | null;
   printer_id: string;
   requested_by: string | null;
