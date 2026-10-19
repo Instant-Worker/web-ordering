@@ -4,11 +4,13 @@ import type { DB } from "@/server/db/types";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { gatewayCanTake, isGatewayOn } from "@/server/payments/providers";
 import { EXPIRY_GRACE_MS, keptAmount } from "@/server/payments/settlement";
+import { loadPrintSettings } from "@/server/printing/settings";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { loadActor, lockKey, requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { balance, checkMethodRange, paymentResult, settle } from "./payments";
+import { printDocument, receiptPrinterProblem } from "./printing";
 import { recountClosedShift } from "./shifts";
 
 /*
@@ -19,7 +21,8 @@ import { recountClosedShift } from "./shifts";
  * notification says so, with the amount and a transaction id no other payment holds; the browser never
  * marks it paid. Paid, it counts as any counter payment of the shift and closes the bill when it is the
  * last part. Paid after it was cancelled or expired, or when the bill no longer owes it, the money is
- * flagged for a refund (a pending `refunds` row), never kept silently.
+ * flagged for a refund (a pending `refunds` row), never kept silently. The QRIS that clears the bill
+ * queues its receipt on the device that made the code, as a cash payment that clears it does.
  *
  * A counter QRIS is a gateway payment with `device_id` set; the guest's online checkout (online.ts)
  * leaves those alone. It needs a connection: there is no offline command for it.
@@ -75,7 +78,7 @@ async function findCounterQris(db: Db, device: Pick<CounterDevice, "merchantId" 
     .selectFrom("payments as p")
     .innerJoin("ordering_devices as d", "d.id", "p.device_id")
     .innerJoin("integrations as i", "i.id", "p.integration_id")
-    .select(["p.id", "p.status", "p.amount", "p.qr_string", "p.expires_at", "p.order_id", "p.table_session_id", "p.integration_id", "p.status_checked_at", "p.provider_status", "p.device_id"])
+    .select(["p.id", "p.status", "p.amount", "p.qr_string", "p.expires_at", "p.order_id", "p.table_session_id", "p.integration_id", "p.status_checked_at", "p.provider_status", "p.device_id", "p.paid_at"])
     .where("p.id", "=", paymentId)
     .where("d.store_id", "=", device.storeId)
     .where("i.merchant_id", "=", device.merchantId)
@@ -88,6 +91,7 @@ async function answer(db: Kysely<DB>, device: CounterDevice, actor: CounterActor
   if (!row) throw notFound("Pembayaran QRIS");
   const ctx: CounterContext = { db, device, actor, now, at: now, offline: false, orderBaseUrl: null };
   const bill = await paymentResult(ctx, targetOf(row), row.id);
+  const print = await receiptOutcome(ctx, row);
   return {
     payment: {
       id: row.id,
@@ -102,8 +106,63 @@ async function answer(db: Kysely<DB>, device: CounterDevice, actor: CounterActor
     },
     order: bill.order,
     tableSession: bill.tableSession,
-    printError: null,
+    ...print,
   };
+}
+
+/**
+ * What became of the receipt of a paid QRIS, for the counter's answer: nothing to say unless this QRIS
+ * cleared the bill (its orders were paid at the same moment); then the receipt (the bill, for a table)
+ * was queued at settlement, skipped by the store's takeaway setting, or why it was not.
+ */
+async function receiptOutcome(ctx: CounterContext, row: { status: string; paid_at: Date | null; order_id: string | null; table_session_id: string | null }): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off" }> {
+  if (row.status !== "paid" || !row.paid_at) return { printError: null };
+  const target = targetOf(row);
+  const cleared = await ctx.db
+    .selectFrom("orders")
+    .select("channel")
+    .where(target.kind === "order" ? "id" : "table_session_id", "=", target.id)
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .where("paid_at", "=", row.paid_at)
+    .executeTakeFirst();
+  if (!cleared) return { printError: null };
+  const queued = await ctx.db
+    .selectFrom("print_jobs")
+    .select("id")
+    .where("store_id", "=", ctx.device.storeId)
+    .where(target.kind === "order" ? "order_id" : "table_session_id", "=", target.id)
+    .where("type", "=", target.kind === "order" ? "receipt" : "bill")
+    .where("created_at", ">=", row.paid_at)
+    .executeTakeFirst();
+  if (queued) return { printError: null };
+  if (target.kind === "order" && cleared.channel === "takeaway" && !(await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId)).takeawayReceipt) {
+    return { printError: null, printSkipped: "takeaway_receipt_off" };
+  }
+  return { printError: (await receiptPrinterProblem(ctx)) ?? "Struk belum masuk antrean cetak." };
+}
+
+/**
+ * Queues the receipt of a QRIS that cleared its bill, on the device that made the code, after the
+ * payment is committed: the money is never undone by the paper. No printer is told to the counter by
+ * `receiptOutcome`; anything else is reported, and the cashier can print from Pesanan.
+ */
+async function printClearedBill(db: Kysely<DB>, payment: { id: string; device_id: string | null; received_by: string | null }, target: Target, now: Date) {
+  try {
+    // In its own transaction, as a print command is: the job's duplicate guard is a transaction lock.
+    await db.transaction().execute(async (trx) => {
+      const ctx = await contextFor(trx, payment, now);
+      if (target.kind === "session") {
+        await printDocument(ctx, { kind: "bill", tableSessionId: target.id });
+        return;
+      }
+      const order = await trx.selectFrom("orders").select("channel").where("id", "=", target.id).where("merchant_id", "=", ctx.device.merchantId).executeTakeFirstOrThrow();
+      if (order.channel === "takeaway" && !(await loadPrintSettings(trx, ctx.device.merchantId, ctx.device.storeId)).takeawayReceipt) return;
+      await printDocument(ctx, { kind: "receipt", orderId: target.id });
+    });
+  } catch (error) {
+    if (error instanceof CounterError && error.details?.reason === "no_printer") return;
+    captureServerError(error, { service: "counter", tags: { area: "printing", payment_id: payment.id } });
+  }
 }
 
 export interface CounterQrisInput {
@@ -295,7 +354,7 @@ export async function syncCounterQris(db: Kysely<DB>, gateway: PaymentGateway, m
 }
 
 /** The device and cashier a counter QRIS was taken by, to settle the bill as they would have. */
-async function contextFor(trx: Transaction<DB>, payment: { device_id: string | null; received_by: string | null }, now: Date): Promise<CounterContext> {
+async function contextFor(trx: Db, payment: { device_id: string | null; received_by: string | null }, now: Date): Promise<CounterContext> {
   // Any state: a device switched off since still took this payment.
   const device = await trx
     .selectFrom("ordering_devices as d")
@@ -332,7 +391,9 @@ export async function applyCounterQrisStatus(
   now = new Date(),
 ): Promise<CounterQrisOutcome> {
   if (status.providerPaymentId !== paymentId) throw new Error(`status for ${status.providerPaymentId} applied to payment ${paymentId}`);
-  return db.transaction().execute(async (trx) => {
+  // Set inside the transaction when this status cleared the bill; its receipt is queued after commit.
+  const cleared: { bill: { payment: { id: string; device_id: string | null; received_by: string | null }; target: Target } | null } = { bill: null };
+  const outcome = await db.transaction().execute(async (trx): Promise<CounterQrisOutcome> => {
     const first = await trx
       .selectFrom("payments as p")
       .innerJoin("integrations as i", "i.id", "p.integration_id")
@@ -420,7 +481,10 @@ export async function applyCounterQrisStatus(
         return "needs_refund";
       }
       if (amount > outstanding) await flagRefund(amount - outstanding, "QRIS di kasir melebihi sisa tagihan; kelebihannya dikembalikan.");
-      if (amount >= outstanding) await settle(await contextFor(trx, payment, now), target);
+      if (amount >= outstanding) {
+        await settle(await contextFor(trx, payment, now), target);
+        cleared.bill = { payment, target };
+      }
       const shift = payment.shift_id ? await trx.selectFrom("cashier_shifts").select("status").where("id", "=", payment.shift_id).executeTakeFirst() : undefined;
       if (shift?.status === "closed") await recountClosedShift(trx, bill.store_id, payment.shift_id!, merchantId);
       return "paid";
@@ -448,6 +512,9 @@ export async function applyCounterQrisStatus(
     await trx.updateTable("payments").set({ ...provider, status: ended }).where("id", "=", payment.id).execute();
     return "ended";
   });
+  // Only the request that moved the payment to paid gets here with it, so the receipt is queued once.
+  if (cleared.bill) await printClearedBill(db, cleared.bill.payment, cleared.bill.target, now);
+  return outcome;
 }
 
 /** Ends counter QRIS past their time after one last check with the gateway. Runs with the online payments sweep. */

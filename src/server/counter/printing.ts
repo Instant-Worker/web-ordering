@@ -83,6 +83,17 @@ async function receiptPrinter(ctx: CounterContext, printerId: string | undefined
   return printer;
 }
 
+/** Why this device has no receipt printer, or null when it has one. */
+export async function receiptPrinterProblem(ctx: CounterContext): Promise<string | null> {
+  try {
+    await receiptPrinter(ctx, undefined);
+    return null;
+  } catch (error) {
+    if (error instanceof CounterError && error.details?.reason === "no_printer") return error.message;
+    throw error;
+  }
+}
+
 /**
  * Which kitchen printer each item goes to: a route for the dish wins, then a route for one of its
  * categories, then the kitchen printers that have no routes (the default kitchen printer).

@@ -108,7 +108,8 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     // The machines the cashier picks from for a card payment (ADR-055).
     edcTerminals: edcTerminals.map((t) => ({ id: t.id, bank: t.bank, name: t.name })),
     // Whether the counter can show a QRIS through the merchant's gateway (#154); never any key.
-    counterQris: { available: qris !== null },
+    // Its Studio range too, so the pay sheet warns before it asks for a code (review of #194).
+    counterQris: { available: qris !== null, minAmount: qris?.range.min ?? null, maxAmount: qris?.range.max ?? null },
     printers,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };
