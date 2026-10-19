@@ -686,7 +686,7 @@ async function prepareGuestOrder(
   const onBill = timing === "open_bill" && entry.table !== null;
 
   const catalog = await loadCatalog(db, merchantId, storeId);
-  // The store's "Jumlah maksimal per dish" (#216), counted per dish over every line of the order, as
+  // The store's "Jumlah maksimal per item" (#216), counted per dish over every line of the order, as
   // Counter's own orders count it (#272). Checked on every quote, save and repricing before a new
   // payment, since the page's own cap is only a convenience; an order past it is refused, never trimmed.
   const over = firstDishOverLimit(cart.items, runtime.maxQtyPerItem);

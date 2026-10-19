@@ -150,7 +150,7 @@ function readPreorder(formData: FormData) {
 export async function saveChannelAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("channel_saved", slug, "store.write", async (actor, can) => {
     const channel = field(formData, "channel") as OwnChannel;
-    if (!OWN_CHANNELS.includes(channel)) throw new InputError("Channel tidak dikenal.");
+    if (!OWN_CHANNELS.includes(channel)) throw new InputError("Cara pesan tidak dikenal.");
     const minText = field(formData, "minOrderAmount").replace(/[.\s]/g, "") || "0";
     if (!/^\d{1,12}$/.test(minText)) throw new InputError("Minimal pesanan diisi angka rupiah tanpa koma.");
     await saveStoreChannel(getDb(), actor, storeId(formData), {

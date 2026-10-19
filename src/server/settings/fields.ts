@@ -108,10 +108,10 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     },
   },
   { key: "allow_item_notes", label: "Tamu boleh menulis catatan untuk dapur", group: "menu", kind: yes },
-  { key: "max_qty_per_item", label: "Jumlah maksimal per dish", group: "menu", kind: { type: "int", min: 1, max: GUEST_MAX_QTY } },
+  { key: "max_qty_per_item", label: "Jumlah maksimal per item", group: "menu", kind: { type: "int", min: 1, max: GUEST_MAX_QTY } },
   {
     key: "max_modifier_depth",
-    label: "Kedalaman kustomisasi maksimal",
+    label: "Tingkat pilihan maksimal",
     help: "Berapa tingkat pilihan di dalam pilihan. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.",
     group: "menu",
     kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
@@ -287,7 +287,7 @@ export const STORE_FIELDS = SETTING_FIELDS.filter((field) => !field.merchantOnly
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
 
 /**
- * A saved number above what the field now allows, e.g. a "Jumlah maksimal per dish" of 100 kept from
+ * A saved number above what the field now allows, e.g. a "Jumlah maksimal per item" of 100 kept from
  * before its maximum became 50 (#216). The form shows it next to the field, and the save says the same,
  * so a save of another setting on the page is not refused without a reason.
  */

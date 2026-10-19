@@ -83,7 +83,7 @@ function readStoreMethods(raw: string): StoreMethod[] | null {
     const m = item as Record<string, unknown>;
     if (typeof m.code !== "string" || typeof m.isEnabled !== "boolean") throw new PaymentConfigError("Data pembayaran tidak terbaca.");
     const channels = Array.isArray(m.channels) ? m.channels.map(String) : null;
-    if (channels && !channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new PaymentConfigError("Channel tidak dikenal.");
+    if (channels && !channels.every((c) => (OWN_CHANNELS as readonly string[]).includes(c))) throw new PaymentConfigError("Cara pesan tidak dikenal.");
     return {
       code: m.code,
       isEnabled: m.isEnabled,

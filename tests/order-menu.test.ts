@@ -249,7 +249,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       canSwitchStore: false,
       // Both switches start off for every store (migration 0028).
       tableService: { callWaiter: false, requestBill: false, openBill: false },
-      // "Jumlah maksimal per dish" rides with the entry so the page can cap its steppers (#216).
+      // "Jumlah maksimal per item" rides with the entry so the page can cap its steppers (#216).
       maxQtyPerItem: 20,
     });
     expect(page?.needsStoreChoice).toBe(false);

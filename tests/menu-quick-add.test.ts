@@ -392,7 +392,7 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
       ["Bagian", [["Dada", 0]]],
       ["Saus", [["Saus Keju", 3000], ["Sambal Bawang", 0]]],
     ]);
-    await expect(copyGroupsToDish(db, other, pedas, [saus], { canChangePrice: true })).rejects.toThrow("Dish tidak ditemukan.");
+    await expect(copyGroupsToDish(db, other, pedas, [saus], { canChangePrice: true })).rejects.toThrow("Item menu tidak ditemukan.");
   });
 
   it("picks the category of the item added last, and hides a just-added item on undo", async () => {

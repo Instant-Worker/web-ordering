@@ -41,7 +41,7 @@ describe("setting fields", () => {
     expect(parseSetting(field("accept_mode"), "later").ok).toBe(false);
     expect(parseSetting(field("business_day_cutoff"), "04:00:00")).toEqual({ ok: true, value: "04:00" });
     expect(parseSetting(field("business_day_cutoff"), "24:00").ok).toBe(false);
-    // "Jumlah maksimal per dish" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
+    // "Jumlah maksimal per item" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
     expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY))).toEqual({ ok: true, value: GUEST_MAX_QTY });
     expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY + 1)).ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
@@ -290,7 +290,7 @@ describe("store details", () => {
     expect(() => config.checkChannel({ ...ok, paymentTiming: "pay_per_order", dineInMode: null })).toThrow(/makan di tempat/);
     expect(() => config.checkChannel({ ...ok, channel: "takeaway", paymentTiming: "pay_at_counter", dineInMode: "counter" })).toThrow(/Mode meja/);
     expect(() => config.checkChannel({ ...ok, minOrderAmount: -1 })).toThrow(/Minimal/);
-    expect(() => config.checkChannel({ ...ok, channel: "delivery" as never, dineInMode: null })).toThrow(/Channel/);
+    expect(() => config.checkChannel({ ...ok, channel: "delivery" as never, dineInMode: null })).toThrow(/Cara pesan tidak dikenal/);
     // Calling a waiter or asking for the bill needs the table, so only dine in at a table QR.
     const counter = { ...ok, paymentTiming: "pay_at_counter" as const, dineInMode: "counter" as const };
     expect(() => config.checkChannel({ ...counter, requestBill: false })).toThrow(/QR di meja/);

@@ -47,7 +47,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
 
   const perChannel = <T>(fn: (channel: string) => T) => Object.fromEntries(channels.map((channel) => [channel, fn(channel)]));
   const menu = {
-    // "Jumlah maksimal per dish" from Studio, the store's own or the merchant's: the till caps its add
+    // "Jumlah maksimal per item" from Studio, the store's own or the merchant's: the till caps its add
     // buttons at it, and POST orders refuses an online order over it (#272).
     maxQtyPerItem: config.maxQtyPerItem,
     categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),

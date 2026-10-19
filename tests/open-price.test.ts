@@ -244,7 +244,7 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
   it("saves the open price and the button colour in Studio, for this merchant only, with an audit row", async () => {
     await expect(
       saveDishCounterSettings(db, { merchantId: otherMerchant, membershipId: null }, kue, { openPrice: { min: 5000, max: 50000 }, counterColor: null }, price),
-    ).rejects.toThrow("Dish tidak ditemukan.");
+    ).rejects.toThrow("Item menu tidak ditemukan.");
 
     await saveDishCounterSettings(db, owner, kue, { openPrice: { min: 5000, max: 50000 }, counterColor: "#2f5d50" }, price);
     expect(await getDishDetail(db, MERCHANT, kue)).toMatchObject({ openPrice: { min: 5000, max: 50000 }, counterColor: "#2f5d50" });

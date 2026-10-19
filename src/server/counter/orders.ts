@@ -405,7 +405,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
 
   const runtime = await loadStoreRuntime(db, device.storeId);
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
-  // The store's "Jumlah maksimal per dish" counts the dish across every line of the order, as guest
+  // The store's "Jumlah maksimal per item" counts the dish across every line of the order, as guest
   // orders do (#272). An order synced from offline was already sold at the till, so it is never refused
   // after the fact.
   const over = ctx.offline ? null : firstDishOverLimit(input.items, runtime.maxQtyPerItem);
