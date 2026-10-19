@@ -3,7 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import type { CounterActor, CounterDevice } from "./auth";
-import { dishPrice, isDishAvailable, isSoldOut, loadCatalog, optionPrice } from "./catalog";
+import { dishPrice, isDishAvailable, loadCatalog, markedSoldOut, optionPrice } from "./catalog";
 import { COUNTER_CHANNELS } from "./orders";
 import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
@@ -66,7 +66,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
         imageUrl: dish.imageUrl,
         trackStock: dish.trackStock,
         qtyOnHand: dish.trackStock ? (dish.qtyOnHand ?? 0) : null,
-        soldOut: isSoldOut(dish),
+        soldOut: markedSoldOut(dish, channels),
         price: perChannel((channel) => dishPrice(dish, channel)),
         // The cashier types an open-price dish's price within this range when adding it.
         openPrice: dish.openPrice,

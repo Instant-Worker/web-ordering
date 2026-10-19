@@ -809,7 +809,21 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(soldOut.channels.sort()).toEqual(["dine_in", "takeaway"]);
     const refused = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Chicken Mentai", 1)] } });
     expect(refused.body.error?.code).toBe("unavailable");
+    // Off on every channel of the store is "Habis" on the till, not "Tidak dijual" (#397).
+    const menuDish = (snapshot: { menu: { dishes: { id: string; soldOut: boolean }[] } }) => snapshot.menu.dishes.find((d) => d.id === dish["Chicken Mentai"])!;
+    expect(menuDish(data(await call("GET", "sync/pull"))).soldOut).toBe(true);
     data(await call("POST", `dishes/${dish["Chicken Mentai"]}/availability`, { body: { isAvailable: true } }));
+    expect(menuDish(data(await call("GET", "sync/pull"))).soldOut).toBe(false);
+
+    // The store's own "catatan per item" setting reaches the till, over the merchant's (#397).
+    expect(data(await call("GET", "store-config")).allowItemNotes).toBe(true);
+    await db
+      .insertInto("store_settings")
+      .values({ store_id: STORE, allow_item_notes: false })
+      .onConflict((oc) => oc.column("store_id").doUpdateSet({ allow_item_notes: false }))
+      .execute();
+    expect(data(await call("GET", "store-config")).allowItemNotes).toBe(false);
+    await db.updateTable("store_settings").set({ allow_item_notes: null }).where("store_id", "=", STORE).execute();
 
     const audit = await db.selectFrom("settings_audit_log").select(["table_name", "changed_via", "device_id"]).where("merchant_id", "=", MERCHANT).execute();
     expect(audit.filter((a) => a.table_name === "store_settings")).toHaveLength(2);
