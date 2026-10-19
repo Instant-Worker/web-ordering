@@ -2,6 +2,10 @@ import type { Locale } from "./copy";
 
 /** Guest copy for table reservations, in the same two languages as the rest of Servana Order. */
 
+/* One sentence per language for a booking that is not there: the cancel refusal and the not-found page say the same thing. */
+const NOT_FOUND_ID = "Reservasi tidak ditemukan.";
+const NOT_FOUND_EN = "Booking not found.";
+
 const id = {
   menuLink: "Reservasi meja",
   title: "Reservasi meja",
@@ -73,11 +77,11 @@ const id = {
     too_late: "Batas pembatalan sudah lewat. Hubungi store langsung.",
     not_cancellable: "Store sudah mencatat reservasi ini, jadi tidak bisa dibatalkan dari sini.",
     rate_limited: "Terlalu banyak percobaan dari jaringan ini. Coba lagi sebentar lagi.",
-    not_found: "Reservasi tidak ditemukan.",
+    not_found: NOT_FOUND_ID,
     other: "Pembatalan belum terkirim. Coba lagi.",
   } as Record<string, string>,
   newReservation: "Buat reservasi lain",
-  notFoundTitle: "Reservasi tidak ditemukan.",
+  notFoundTitle: NOT_FOUND_ID,
   notFoundBody: "Periksa lagi link reservasimu. Mungkin ada bagian yang terpotong atau berubah.",
   makeReservation: "Buat reservasi",
 };
@@ -154,11 +158,11 @@ const en: ReservationCopy = {
     too_late: "The cancellation deadline has passed. Contact the store.",
     not_cancellable: "The store has already recorded this booking, so it can't be cancelled here.",
     rate_limited: "Too many attempts from this network. Try again shortly.",
-    not_found: "Booking not found.",
+    not_found: NOT_FOUND_EN,
     other: "The cancellation wasn't sent. Try again.",
   },
   newReservation: "Make another booking",
-  notFoundTitle: "Booking not found.",
+  notFoundTitle: NOT_FOUND_EN,
   notFoundBody: "Check your booking link again. Part of it may be cut off or changed.",
   makeReservation: "Book a table",
 };
