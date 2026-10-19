@@ -47,7 +47,7 @@ export function parseCostAmount(input: string): Parsed<number> {
   if (!match) return fail("Jumlah harus rupiah bulat, misalnya 6000000 atau 6.000.000.");
   const value = Number(match[1].replaceAll(".", ""));
   if (value <= 0) return fail("Jumlah harus lebih dari 0.");
-  if (!Number.isSafeInteger(value) || value > COST_AMOUNT_MAX) return fail("Jumlah terlalu besar.");
+  if (!Number.isSafeInteger(value) || value > COST_AMOUNT_MAX) return fail(`Jumlah paling besar Rp${COST_AMOUNT_MAX.toLocaleString("id-ID")}.`);
   return { ok: true, value };
 }
 

@@ -302,7 +302,9 @@ export function* pnlCsvLines(report: ProfitAndLoss): Generator<string> {
   const cols = report.all ? [...report.stores, report.all] : report.stores;
   yield csvLine(["Laba rugi", ...cols.map((c) => c.name)]);
   yield csvLine(["Periode", `${report.from} s/d ${report.to}`]);
-  for (const r of pnlRows(report)) yield csvLine([r.label, ...r.values]);
+  // The screen's "-" (no recipe coverage to show) is an empty cell: the formula guard would write it as
+  // "'-", which spreadsheets show with the apostrophe (#497).
+  for (const r of pnlRows(report)) yield csvLine([r.label, ...r.values.map((v) => (v === "-" ? null : v))]);
   if (headOfficeShown(report)) yield csvLine(["Biaya pusat (dalam Semua)", ...cols.map((c) => (c.storeId === null ? -report.headOffice!.total : null))]);
   for (const note of pnlNotes(report)) yield csvLine(["Catatan", note]);
 }
