@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag } from "lucide-react";
+import { ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal, noteTwin } from "@/lib/ordering/cart";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
@@ -94,6 +94,7 @@ export function CartExperience() {
                   <article
                     className={removingIds.includes(line.id) ? "cart-line cart-line--removing" : "cart-line"}
                     key={line.id}
+                    data-line-id={line.id}
                     style={{ "--i": Math.min(index, 6) } as CSSProperties}
                   >
                     <div className="cart-line__top">
@@ -138,6 +139,27 @@ export function CartExperience() {
                           >
                             <PencilLine size={15} aria-hidden="true" />
                             {line.note ? copy.editNote : copy.addNote}
+                          </button>
+                        ) : line.note ? (
+                          // Notes turned off after the guest wrote one: the server would refuse it, so the guest can take it out (#428).
+                          <button
+                            className="cart-line__note-edit"
+                            type="button"
+                            aria-label={copy.removeNoteFor(line.menuItemName)}
+                            onClick={(event) => {
+                              // The button leaves with the note; keep focus on the line's controls. When the line
+                              // merges into its twin it is unmounted, so focus goes to the twin that took it in.
+                              const targetId = noteTwin(cart.lines, line.id, "")?.id ?? line.id;
+                              const list = event.currentTarget.closest(".cart-lines");
+                              updateLineNote(line.id, "");
+                              window.requestAnimationFrame(() => {
+                                const target = [...(list?.querySelectorAll<HTMLElement>(".cart-line") ?? [])].find((el) => el.dataset.lineId === targetId);
+                                target?.querySelector<HTMLElement>(".cart-line__actions button")?.focus();
+                              });
+                            }}
+                          >
+                            <X size={15} aria-hidden="true" />
+                            {copy.removeNote}
                           </button>
                         ) : null}
                       </>

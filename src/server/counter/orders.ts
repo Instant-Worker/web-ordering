@@ -165,7 +165,7 @@ export function buildOrderLines(
     seenIds.add(id);
   };
   const note = (value: string | undefined) => {
-    if (value && !opts.allowNotes) throw problem("Toko ini tidak menerima catatan per item.", {});
+    if (value && !opts.allowNotes) throw problem("Cabang ini tidak menerima catatan per item.", {});
     return value ?? null;
   };
   const unitPriceOf = (serverPrice: number, devicePrice: number | undefined, lineId: string) => {

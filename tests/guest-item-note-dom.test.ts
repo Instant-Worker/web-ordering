@@ -140,6 +140,46 @@ describe("the item note on the guest page", () => {
     expect(button(host, `Ubah catatan untuk ${dish.name}`)).toBeUndefined();
   });
 
+  it("lets the guest remove a note already in the cart when the store turned notes off, but not change it (#428)", () => {
+    const ctx = context({ itemNotes: false }, [line]);
+    order.value = ctx;
+    show(createElement(CartExperience));
+    expect(host.textContent).toContain("Tidak pedas");
+    expect(button(host, `Ubah catatan untuk ${dish.name}`)).toBeUndefined();
+    const remove = button(host, `Hapus catatan untuk ${dish.name}`)!;
+    expect(remove.textContent).toContain("Hapus catatan");
+    act(() => remove.click());
+    expect(ctx.updateLineNote).toHaveBeenCalledWith("line-1", "");
+  });
+
+  it("keeps focus on the cart when removing the note merges the line into its twin (#434 review)", async () => {
+    const plain: CartLine = { ...line, id: "line-2", note: "", quantity: 2 };
+    const ctx = context({ itemNotes: false }, [line, plain]);
+    // As setLineNote does: the noted line goes, and its twin takes its quantity.
+    ctx.updateLineNote.mockImplementation(() => {
+      order.value = { ...ctx, cart: { ...ctx.cart, lines: [{ ...plain, quantity: 3 }] } };
+      show(createElement(CartExperience));
+    });
+    order.value = ctx;
+    show(createElement(CartExperience));
+    const remove = button(host, `Hapus catatan untuk ${dish.name}`)!;
+    remove.focus();
+    act(() => remove.click());
+    await act(async () => {
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    const lines = host.querySelectorAll(".cart-line");
+    expect(lines).toHaveLength(1);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(lines[0].querySelector(".cart-line__actions")?.contains(document.activeElement)).toBe(true);
+  });
+
+  it("offers no remove button while notes are on, where the editor clears a note (#428)", () => {
+    order.value = context({}, [line]);
+    show(createElement(CartExperience));
+    expect(button(host, `Hapus catatan untuk ${dish.name}`)).toBeUndefined();
+  });
+
   it("reads \"Lanjut\" on the cart's button, however the guest pays", () => {
     order.value = context({}, [line]);
     show(createElement(CartExperience));

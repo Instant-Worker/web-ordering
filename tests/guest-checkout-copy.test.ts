@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { formatIdr } from "@/lib/ordering/cart";
 import { checkoutButtonText } from "@/lib/ordering/checkout-mode";
-import { getOrderingCopy } from "@/lib/ordering/copy";
+import { getOrderingCopy, NO_PAYMENT_MESSAGE } from "@/lib/ordering/copy";
 import { reservationCopy } from "@/lib/ordering/reservation-copy";
 
 /*
@@ -40,11 +43,11 @@ describe("the guest's store words", () => {
     expect(id.storePicker.title).toBe("Pilih cabang");
   });
 
-  it("never says \"store\" anywhere in the Indonesian guest copy, the reservation page included", () => {
+  it("never says \"store\" or \"toko\" anywhere in the Indonesian guest copy, the reservation page included (#428)", () => {
     const found: string[] = [];
     const walk = (value: unknown, path: string) => {
       if (typeof value === "string") {
-        if (/\bstore\b/i.test(value)) found.push(`${path}: ${value}`);
+        if (/\b(store|toko)\b/i.test(value)) found.push(`${path}: ${value}`);
       } else if (typeof value === "function") {
         // Every phrase built from arguments, filled with a stand-in for each.
         let text: unknown;
@@ -60,7 +63,24 @@ describe("the guest's store words", () => {
     };
     walk(id, "copy");
     walk(reservationCopy("id"), "reservation");
+    walk(NO_PAYMENT_MESSAGE, "NO_PAYMENT_MESSAGE");
     expect(found).toEqual([]);
+  });
+
+  it("never says \"toko\" in the messages the guest order and table services send back (#428)", () => {
+    const found: string[] = [];
+    for (const { file, only } of GUEST_MESSAGE_SOURCES) {
+      for (const literal of stringLiterals(file, only)) {
+        if (/\btoko\b/i.test(literal)) found.push(`${file}: ${literal}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("reads every quote style and only the named function of a shared file (#434 review)", () => {
+    const literals = stringLiterals("tests/fixtures/guest-copy-guard-sample.ts", "guestReachable");
+    expect(literals).toEqual(expect.arrayContaining(["double", "single", "template ", " tail", "plain template"]));
+    expect(literals).not.toContain("staff only");
   });
 
   it("reads \"Lanjut\" on the cart button", () => {
@@ -68,3 +88,42 @@ describe("the guest's store words", () => {
     expect(getOrderingCopy("en").cartContinue).toBe("Continue");
   });
 });
+
+/*
+ * The modules whose own words reach a guest. counter/orders.ts is shared with the Counter: only
+ * buildOrderLines, whose refusals place.ts relays to the guest unchanged, is guest copy; the rest of
+ * the file is staff copy and keeps "toko". Adding a guest-facing service means adding one line here.
+ */
+const GUEST_MESSAGE_SOURCES: readonly { file: string; only?: string }[] = [
+  { file: "src/server/order/place.ts" },
+  { file: "src/server/order/table-service.ts" },
+  { file: "src/server/counter/orders.ts", only: "buildOrderLines" },
+];
+
+/** Every string and template text in the file, or in the one named function, whatever the quotes. */
+function stringLiterals(file: string, only?: string): string[] {
+  const source = ts.createSourceFile(file, readFileSync(join(process.cwd(), file), "utf8"), ts.ScriptTarget.Latest, true);
+  const texts: string[] = [];
+  const collect = (node: ts.Node) => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      texts.push(node.text);
+    }
+    ts.forEachChild(node, collect);
+  };
+  let matched = false;
+  const find = (node: ts.Node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === only) {
+      matched = true;
+      collect(node);
+    } else {
+      ts.forEachChild(node, find);
+    }
+  };
+  if (only) {
+    find(source);
+    if (!matched) throw new Error(`${file} has no function ${only}`);
+  } else {
+    collect(source);
+  }
+  return texts;
+}
