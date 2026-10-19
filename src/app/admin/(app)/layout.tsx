@@ -1,12 +1,20 @@
 import { LeaveSaveNotice } from "@/components/admin/LeaveSaveNotice";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
-import { requireUser } from "@/server/auth/session";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { PLATFORM_PATH_HEADER } from "@/lib/auth/platform-path";
+import { getCurrentUser } from "@/server/auth/session";
 import { logout } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminAppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const user = await requireUser();
+  const user = await getCurrentUser();
+  if (!user) {
+    // The platform console answers a signed-out visitor with a 404, like any other non-admin (#508).
+    if ((await headers()).get(PLATFORM_PATH_HEADER)) notFound();
+    redirect("/admin/login");
+  }
 
   return (
     <div className="admin-shell">

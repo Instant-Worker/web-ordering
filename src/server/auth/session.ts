@@ -74,9 +74,10 @@ export const requireMerchant = cache(async (slug: string): Promise<MerchantConte
   return { user, access };
 });
 
-/** Use at the top of every platform console page and action. Other staff get a 404. */
+/** Use at the top of every platform console page and action. Everyone else, signed in or not, gets a 404. */
 export async function requirePlatformAdmin(): Promise<SessionUser> {
-  const user = await requireUser();
-  if (!user.isPlatformAdmin) notFound();
+  // Signed out is a 404 too, not the login redirect, so the console's addresses are not probed (#508).
+  const user = await getCurrentUser();
+  if (!user?.isPlatformAdmin) notFound();
   return user;
 }
