@@ -77,7 +77,10 @@ export class GuestLoyaltyError extends Error {
   }
 }
 
-/** What the loyalty sheet shows. `member` is null until the guest is signed in, or when the number has no member yet. */
+/**
+ * What the loyalty sheet shows. `member` is null until the guest is signed in with a number verified by
+ * WhatsApp code, or when the number has no member yet (#365).
+ */
 export interface GuestLoyaltyView {
   /** The merchant saved an active points programme in Studio. */
   active: boolean;
@@ -91,9 +94,9 @@ export interface GuestLoyaltyView {
   available: boolean;
   session: { phone: string; verified: boolean } | null;
   /**
-   * Whether this browser may spend points and personal vouchers: only a number verified by WhatsApp
-   * code, whatever the Studio switch says (#145, ADR-064). The switch only decides whether a typed
-   * number may sign in to collect points and see the balance.
+   * Whether this browser may spend points and vouchers: only a number verified by WhatsApp code,
+   * whatever the Studio switch says (#145, ADR-064). The switch only decides whether collecting points
+   * needs a code too (#365).
    */
   canSpend: boolean;
   member: GuestLoyalty["member"];
@@ -121,8 +124,10 @@ async function limit(db: Kysely<DB>, kind: Parameters<typeof consumeRate>[1], su
 }
 
 /**
- * The loyalty sheet for this browser. A session of a programme that now asks for verification, made
- * before it did, shows nothing until the number is verified.
+ * The loyalty sheet for this browser. Only a number verified by WhatsApp code sees its points, tier,
+ * vouchers and rewards (#365, PM rule of 19 Oct 2026). A number typed without a code only collects
+ * points: its view has no member, and the member is not even looked up, so the answer has the same shape
+ * and work for a member and a stranger.
  */
 export async function loyaltyView(
   db: Kysely<DB>,
@@ -143,21 +148,18 @@ export async function loyaltyView(
   const session = await readGuestSession(crm, merchantId, token, now);
   if (!session) return { ...base, session: null, member: null };
   const view = { phone: maskPhone(session.phone), verified: session.verified };
-  if (requiresVerification && !session.verified) return { ...base, session: view, member: null };
-  const canSpend = session.verified;
+  if (!session.verified) return { ...base, session: view, member: null };
   const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now });
-  // Anyone can type a number when the programme does not ask for a code, so the member's name is
-  // shown only to a verified number.
-  const member = loyalty.member && !session.verified ? { ...loyalty.member, firstName: null } : loyalty.member;
-  return { ...base, canSpend, session: view, member };
+  return { ...base, canSpend: true, session: view, member: loyalty.member };
 }
 
 export type IdentifyResult = { state: "code_sent"; phone: string; expiresAt: Date } | { state: "signed_in"; token: string; expiresAt: Date };
 
 /**
  * A guest types their number. When the programme asks for verification a code goes out by WhatsApp;
- * otherwise the guest is signed in with the number as typed. With `verify`, a guest signed in that way
- * asks for a code to spend points: it goes to the session's own number, never to one typed with it.
+ * otherwise the guest is signed in with the number as typed, to collect points only (#365). With
+ * `verify`, a guest signed in that way asks for a code to see and spend points: it goes to the
+ * session's own number, never to one typed with it.
  */
 export async function identifyGuest(
   db: Kysely<DB>,
