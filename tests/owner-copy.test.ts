@@ -22,8 +22,28 @@ const RETIRED: { words: RegExp; instead: string }[] = [
   { words: /mode tabel/i, instead: "nothing: the menu editor has no table mode" },
 ];
 
-const ROOTS = ["src/app/admin", "src/components/admin", "src/server", "src/components/counter/format.ts", "src/lib/reports"];
-// English for engineers or the model, not staff: AI prompts, the dev seed and the ESB adapter's job notes.
+/**
+ * Where staff copy lives: Studio's pages and components, the servers whose errors they show, Counter's
+ * screens (the cashier reads the same words as the owner), and the `src/lib` modules those screens
+ * render text from (report labels, banner link names, printed slips). A new folder of staff copy
+ * belongs here; one left out is how "Dish: dihapus" outlived a PR that edited the file beside it.
+ */
+const ROOTS = [
+  "src/app/admin",
+  "src/components/admin",
+  "src/server",
+  "src/components/counter",
+  "src/app/counter",
+  "src/lib/reports",
+  "src/lib/banners",
+  "src/lib/printing",
+];
+/**
+ * Folders under ROOTS that hold no staff copy, each for its own reason. Add one only with a reason.
+ * - src/server/ai: prompts written in English for the model; the merchant never reads them.
+ * - src/server/seed: the dev seed's fixtures and its English errors for engineers.
+ * - src/server/pos: the ESB adapter's English job notes (`last_error`), read by engineers in the logs.
+ */
 const NOT_STAFF = ["src/server/ai", "src/server/seed", "src/server/pos"].map((dir) => path.join(dir, path.sep));
 
 function files(target: string): string[] {
@@ -69,13 +89,15 @@ function isCopy(text: string): boolean {
 }
 
 describe("owner copy in Studio", () => {
-  it("uses the PM's words, not the retired ones", () => {
+  it("uses the PM's words, not the retired ones, in every folder of staff copy (ROOTS)", () => {
     const found: string[] = [];
     for (const fileName of ROOTS.flatMap(files).filter((f) => !NOT_STAFF.some((dir) => f.startsWith(dir)))) {
       for (const { line, text } of texts(fileName)) {
-        if (!isCopy(text)) continue;
+        // A receipt template's variables ("{{channel}}") are names the merchant picks from, not copy.
+        const shown = text.replace(/\{\{\w+\}\}/g, "");
+        if (!isCopy(shown)) continue;
         for (const { words, instead } of RETIRED) {
-          if (words.test(text)) found.push(`${fileName}:${line}: "${text}" (say ${instead})`);
+          if (words.test(shown)) found.push(`${fileName}:${line}: "${text}" (say ${instead})`);
         }
       }
     }

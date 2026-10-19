@@ -614,6 +614,109 @@ export async function queueAvailabilityNotices(
   return jobs;
 }
 
+/** Locks an order's kitchen tickets that a void may lay out again, before the void writes its items. */
+export async function lockKitchenTicketsOf(ctx: CounterContext, orderId: string) {
+  await ctx.db
+    .selectFrom("print_jobs")
+    .select("id")
+    .where("store_id", "=", ctx.device.storeId)
+    .where("order_id", "=", orderId)
+    .where("type", "=", "kitchen_ticket")
+    .where("status", "in", ["queued", "failed"])
+    .orderBy("id")
+    .forUpdate()
+    .execute();
+}
+
+/**
+ * After a void or a cancel, a kitchen ticket that is still only queued, or failed and waiting for the
+ * spooler's retry, is laid out again from the order as it is now, so it never prints a voided line or a
+ * voided part of one; a ticket left with no line is cancelled. This runs in the void's transaction. A
+ * queued ticket never reached the kitchen, so the cashier is not asked "sudah dibuat?" and the
+ * ingredients come back (#420); without this the ticket would still print the food. A ticket that names
+ * no items (before 0077) is left as it is.
+ *
+ * Lock order: a claim locks the job and then its 0077 trigger writes `order_items`. A void writes
+ * `order_items` before it gets here, so the void and cancel commands take these jobs' locks first, with
+ * `lockKitchenTicketsOf`, before they touch any item; otherwise the two would deadlock. Each write here
+ * also names the statuses it may change, so a ticket claimed before the lock is left to print, and it
+ * gets a void ticket below.
+ *
+ * Returns the voided rows the kitchen still has to hear about: a row whose line the kitchen never got
+ * (not sent, and no ticket naming it beyond queued or cancelled) gets no void ticket.
+ */
+export async function withdrawVoidedKitchenLines(ctx: CounterContext, input: { orderId: string; voidedItemIds: readonly string[] }) {
+  const queued = await ctx.db
+    .selectFrom("print_jobs")
+    .select(["id", "order_item_ids"])
+    .where("store_id", "=", ctx.device.storeId)
+    .where("order_id", "=", input.orderId)
+    .where("type", "=", "kitchen_ticket")
+    // A failed ticket is retried by the spooler on its own, so it is laid out again too.
+    .where("status", "in", ["queued", "failed"])
+    .execute();
+  if (queued.some((job) => job.order_item_ids?.length)) {
+    const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId, ctx.now);
+    for (const job of queued) {
+      if (!job.order_item_ids?.length) continue;
+      const ids = job.order_item_ids;
+      const items = order.items.filter((item) => ids.includes(item.id) && !item.voided);
+      if (!items.length) {
+        await ctx.db
+          .updateTable("print_jobs")
+          .set({ status: "cancelled", resolution: "cancel", claim_expires_at: null, resolved_by: ctx.actor.membershipId, resolved_at: ctx.at })
+          .where("id", "=", job.id)
+          .where("status", "in", ["queued", "failed"])
+          .execute();
+        continue;
+      }
+      const lines = kitchenLines(items.map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) })));
+      await ctx.db
+        .updateTable("print_jobs")
+        .set({
+          order_item_ids: items.map((item) => item.id),
+          document: sql<Json>`jsonb_set(document, '{items}', ${JSON.stringify(lines)}::jsonb)`,
+        })
+        .where("id", "=", job.id)
+        .where("status", "in", ["queued", "failed"])
+        .execute();
+    }
+  }
+
+  if (!input.voidedItemIds.length) return [];
+  // A part voided off a line is a copy of it; whether the kitchen had it is a question about the line.
+  const events = await ctx.db
+    .selectFrom("order_item_voids")
+    .select(["order_item_id", "source_item_id"])
+    .where("order_id", "=", input.orderId)
+    .where("order_item_id", "in", [...input.voidedItemIds])
+    .execute();
+  const lineOf = new Map(events.map((e) => [e.order_item_id, e.source_item_id ?? e.order_item_id]));
+  const lineIds = [...new Set(lineOf.values())];
+  if (!lineIds.length) return [...input.voidedItemIds];
+  const sentLines = await ctx.db
+    .selectFrom("order_items")
+    .select(["id", "kitchen_sent_at"])
+    .where("id", "in", lineIds)
+    .execute();
+  const tickets = await ctx.db
+    .selectFrom("print_jobs")
+    .select(["status", "order_item_ids"])
+    .where("store_id", "=", ctx.device.storeId)
+    .where("order_id", "=", input.orderId)
+    .where("type", "=", "kitchen_ticket")
+    .where("status", "!=", "cancelled")
+    .execute();
+  // A ticket that names no items may carry any line, and it was not laid out again, so it counts even queued.
+  const kitchenHad = (lineId: string) =>
+    Boolean(sentLines.find((row) => row.id === lineId)?.kitchen_sent_at) ||
+    tickets.some((job) => (!job.order_item_ids?.length ? true : job.status !== "queued" && job.order_item_ids.includes(lineId)));
+  return input.voidedItemIds.filter((id) => {
+    const lineId = lineOf.get(id);
+    return lineId === undefined || kitchenHad(lineId);
+  });
+}
+
 /** Tells each kitchen station that already had the items that they were voided. */
 export async function printVoidTickets(ctx: CounterContext, input: { orderId: string; itemIds: string[]; reason: string }) {
   const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId, ctx.now);
@@ -777,8 +880,9 @@ async function lockJob(ctx: CounterContext, jobId: string) {
 
 /**
  * A kitchen ticket queued before 0077, or by the previous app version during a rolling deploy, names
- * no items (`order_item_ids` null), so the 0077 trigger cannot stamp them when it goes out and their
- * PIN-free window would stay open until the 2 minutes (review 5569461243 of #380). When such a job is
+ * no items (`order_item_ids` null; an empty list counts too, since the trigger matches nothing in it),
+ * so the 0077 trigger cannot stamp them when it goes out and their PIN-free window would stay open
+ * until the 2 minutes (review 5569461243 of #380). When such a job is
  * taken to the printer or printed, the items of its order that had been taken for a ticket by the time
  * it was queued are stamped sent. That can include an item another printer's ticket carries and has
  * not printed yet: it errs towards asking for a PIN, never away from it.
@@ -788,7 +892,7 @@ async function markLegacyKitchenJobSent(
   job: { type: string; order_id: string | null; order_item_ids: string[] | null; created_at: Date },
   at: Date,
 ) {
-  if (job.type !== "kitchen_ticket" || !job.order_id || job.order_item_ids) return;
+  if (job.type !== "kitchen_ticket" || !job.order_id || job.order_item_ids?.length) return;
   await db
     .updateTable("order_items")
     .set({ kitchen_sent_at: at })

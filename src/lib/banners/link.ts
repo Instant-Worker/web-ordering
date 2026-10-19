@@ -17,9 +17,9 @@ export function describeBannerLink(
   if (!link) return null;
   if (link.kind === "dish") {
     const dish = link.id ? index.dishes.get(link.id) : undefined;
-    if (!dish) return { text: "Dish: dihapus", problem: "Dish tujuan sudah dihapus. Tamu melihat gambar tanpa tautan; pilih tujuan baru." };
-    if (!dish.isActive) return { text: `Dish: ${dish.name}`, problem: "Dish ini nonaktif, jadi banner tampil tanpa tautan." };
-    return { text: `Dish: ${dish.name}`, problem: null };
+    if (!dish) return { text: "Item: dihapus", problem: "Item tujuan sudah dihapus. Tamu melihat gambar tanpa tautan; pilih tujuan baru." };
+    if (!dish.isActive) return { text: `Item: ${dish.name}`, problem: "Item ini nonaktif, jadi banner tampil tanpa tautan." };
+    return { text: `Item: ${dish.name}`, problem: null };
   }
   const category = link.id ? index.categories.get(link.id) : undefined;
   if (!category) return { text: "Kategori: dihapus", problem: "Kategori tujuan sudah dihapus. Tamu melihat gambar tanpa tautan; pilih tujuan baru." };

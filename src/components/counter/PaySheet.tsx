@@ -9,6 +9,7 @@ import type { PaymentMethod } from "@/lib/counter/types";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { IconCheck } from "./icons";
+import { moveInRadioGroup, radioTabIndex } from "./radio";
 import { parseRupiah, rupiah } from "./format";
 
 /*
@@ -130,6 +131,12 @@ export function PaySheet({
   const terminal = method?.type === "card_present" ? terminals.find((t) => t.id === terminalId) : undefined;
   const isManager = snapshot?.cashier.permissions.includes("payment.config") ?? false;
   const studioEdcUrl = snapshot ? `/admin/m/${snapshot.store.merchant.slug}/payments#edc-${snapshot.store.id}` : "/admin";
+  // One Tab stop per radio group, on the chosen radio (#404); QRIS is the last method.
+  const methodRadios = [
+    ...methods.map((m) => ({ checked: m.code === method?.code, disabled: retrying || Boolean(qris) })),
+    { checked: qrisSelected, disabled: retrying || Boolean(qrisBlocked) || (Boolean(qris) && !qrisSelected) },
+  ];
+  const terminalRadios = terminals.map((t) => ({ checked: t.id === terminal?.id, disabled: retrying }));
   const ready =
     !qrisSelected &&
     Boolean(method) &&
@@ -420,8 +427,18 @@ export function PaySheet({
             </ul>
           ) : null}
           <div className="c-methods" role="radiogroup" aria-label="Metode bayar">
-            {methods.map((m) => (
-              <button key={m.code} type="button" role="radio" aria-checked={m.code === method?.code} className="c-option" disabled={retrying || Boolean(qris)} onClick={() => setMethodCode(m.code)}>
+            {methods.map((m, index) => (
+              <button
+                key={m.code}
+                type="button"
+                role="radio"
+                aria-checked={m.code === method?.code}
+                tabIndex={radioTabIndex(methodRadios, index)}
+                onKeyDown={moveInRadioGroup}
+                className="c-option"
+                disabled={retrying || Boolean(qris)}
+                onClick={() => setMethodCode(m.code)}
+              >
                 <span className="c-option-name">{m.name}</span>
               </button>
             ))}
@@ -429,6 +446,8 @@ export function PaySheet({
               type="button"
               role="radio"
               aria-checked={qrisSelected}
+              tabIndex={radioTabIndex(methodRadios, methods.length)}
+              onKeyDown={moveInRadioGroup}
               className="c-option c-terminal"
               disabled={retrying || Boolean(qrisBlocked) || (Boolean(qris) && !qrisSelected)}
               aria-describedby={qrisBlocked ? "qris-blocked" : undefined}
@@ -504,8 +523,18 @@ export function PaySheet({
               <div className="c-field">
                 <span id="edc-terminal-label">1. Pilih mesin EDC yang dipakai</span>
                 <div className="c-methods" role="radiogroup" aria-labelledby="edc-terminal-label">
-                  {terminals.map((t) => (
-                    <button key={t.id} type="button" role="radio" aria-checked={t.id === terminal?.id} className="c-option c-terminal" disabled={retrying} onClick={() => setTerminalId(t.id)}>
+                  {terminals.map((t, index) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={t.id === terminal?.id}
+                      tabIndex={radioTabIndex(terminalRadios, index)}
+                      onKeyDown={moveInRadioGroup}
+                      className="c-option c-terminal"
+                      disabled={retrying}
+                      onClick={() => setTerminalId(t.id)}
+                    >
                       <span className="c-option-name">{t.bank}</span>
                       <span className="c-option-price">{t.name}</span>
                     </button>

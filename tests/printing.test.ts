@@ -333,12 +333,12 @@ describe("layout", () => {
     expect(soldOut).toContain("Nostro Cafe Kemang");
     expect(soldOut).toContain("26/09/2026 13:05");
     expect(soldOut).toContain("Oleh: Rina (Counter)");
-    expect(soldOut).not.toContain("Channel");
+    expect(soldOut).not.toContain("Cara pesan");
 
     const back = renderText(layoutDocument({ ...doc, available: true, channels: ["dine_in"], changedBy: null, via: "studio" }, opts), 58);
     expect(back).toContain("T E R S E D I A   L A G I");
     expect(back).not.toContain("H A B I S");
-    expect(back).toMatch(/^Channel: \S.*$/m);
+    expect(back).toMatch(/^Cara pesan: \S.*$/m);
     expect(back).toContain("Oleh: staf (Studio)");
   });
 

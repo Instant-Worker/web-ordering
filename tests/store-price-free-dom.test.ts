@@ -32,7 +32,7 @@ describe("Gratis? in the per-store price grid", () => {
     document.body.innerHTML = "";
   });
 
-  const render = (props: { basePrice: number; price: number | null; canPrice?: boolean }) =>
+  const render = (props: { basePrice: number; price: number | null; canPrice?: boolean; rows?: StorePriceFieldRow[] }) =>
     act(() =>
       root!.render(
         createElement(StorePriceFields, {
@@ -40,14 +40,14 @@ describe("Gratis? in the per-store price grid", () => {
           storeName: "Tebet",
           basePrice: props.basePrice,
           showPrice: true,
-          rows: rows(props.price),
+          rows: props.rows ?? rows(props.price),
           canPrice: props.canPrice ?? true,
           canAvailability: true,
         }),
       ),
     );
-  const type = (text: string) => {
-    const input = host.querySelector<HTMLInputElement>(`input[name="price:${STORE}"]`)!;
+  const type = (text: string, name = `price:${STORE}`) => {
+    const input = host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -78,5 +78,18 @@ describe("Gratis? in the per-store price grid", () => {
     render({ basePrice: 25000, price: null, canPrice: false });
     type("0");
     expect(tick()).toBeNull();
+  });
+
+  it("asks per channel when the store is set per channel, so one tick confirms only its own row", () => {
+    // Prices that differ per channel open the store per channel.
+    render({ basePrice: 25000, price: null, rows: [{ ...rows(20000)[0] }, { ...rows(null)[1] }] });
+    type("0", `price:${STORE}:dine_in`);
+    const dineIn = host.querySelector<HTMLInputElement>(`input[name="${storeFreeConfirmField(STORE, "dine_in")}"]`);
+    expect(dineIn).not.toBeNull();
+    expect(dineIn!.closest("label")!.textContent).toContain("untuk Makan di tempat");
+    expect(host.querySelector(`input[name="${storeFreeConfirmField(STORE, "takeaway")}"]`)).toBeNull();
+    expect(tick()).toBeNull();
+    type("0", `price:${STORE}:takeaway`);
+    expect(host.querySelector(`input[name="${storeFreeConfirmField(STORE, "takeaway")}"]`)).not.toBeNull();
   });
 });

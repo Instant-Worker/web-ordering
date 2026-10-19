@@ -353,10 +353,10 @@ export function lockedSettingKeys(can: (permission: string) => boolean): Setting
   return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission.code)).map((field) => field.key);
 }
 
-/** The refusal when a locked setting arrives changed anyway. */
 /** Why a locked setting cannot be changed: the permission it needs, by the name staff see on Roles. */
 export const lockedSettingNote = (field: SettingField) =>
   field.permission ? `Perlu izin “${field.permission.name}” untuk mengubahnya.` : "";
+/** The refusal when a locked setting arrives changed anyway. */
 export const lockedSettingMessage = (field: SettingField) => `${field.label}: ${lockedSettingNote(field)}`;
 
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };

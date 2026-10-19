@@ -147,9 +147,9 @@ describe("banner links", () => {
 
   it("tells staff when a link's target was deleted or switched off", () => {
     const index = { dishes: new Map([["d1", { name: "Canele", isActive: true }], ["d2", { name: "Quiche", isActive: false }]]), categories: new Map([["c1", "Pastry"]]) };
-    expect(describeBannerLink({ kind: "dish", id: "d1" }, index)).toEqual({ text: "Dish: Canele", problem: null });
+    expect(describeBannerLink({ kind: "dish", id: "d1" }, index)).toEqual({ text: "Item: Canele", problem: null });
     expect(describeBannerLink({ kind: "dish", id: "d2" }, index)?.problem).toMatch(/nonaktif/);
-    expect(describeBannerLink({ kind: "dish", id: null }, index)).toMatchObject({ text: "Dish: dihapus", problem: expect.stringMatching(/sudah dihapus/) });
+    expect(describeBannerLink({ kind: "dish", id: null }, index)).toMatchObject({ text: "Item: dihapus", problem: expect.stringMatching(/sudah dihapus/) });
     expect(describeBannerLink({ kind: "category", id: "c-gone" }, index)).toMatchObject({ text: "Kategori: dihapus" });
     expect(describeBannerLink(null, index)).toBeNull();
   });

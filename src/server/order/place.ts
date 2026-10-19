@@ -50,10 +50,11 @@ import { findTestPass, testOrderColumns } from "./test-orders";
  * re-checks every dish, customization and price against the menu in the database; prices the order
  * with the store's charge rules; and saves it once per idempotency key.
  *
- * An order paid at the counter (or on the table's open bill) goes to the kitchen at once (CLAUDE.md,
- * `pay_at_counter`). An order on a channel paid online first is saved as `pending_payment` and opens a
- * payment with the merchant's gateway (ADR-034); it reaches the kitchen only once the server has
- * verified that payment. Without a connected gateway such a channel is paid at the counter for now
+ * An order paid at the counter waits for that payment before it reaches the kitchen (#442, ADR-028
+ * amendment): it is saved with `kitchen_awaits_payment` and released when Counter settles it. One on
+ * the table's open bill, a test order and an Rp0 order go to the kitchen at once. An order on a
+ * channel paid online first is saved as `pending_payment` and opens a payment with the merchant's
+ * gateway (ADR-034); it reaches the kitchen only once the server has verified that payment. Without a connected gateway such a channel is paid at the counter for now
  * (`effectiveTiming`, ADR-034): the order is saved as a pay-at-counter order, never as paid.
  */
 

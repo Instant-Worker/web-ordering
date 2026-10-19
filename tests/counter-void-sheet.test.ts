@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { keptByMethod, moneyBack, releasedBy, voidDecision } from "@/components/counter/VoidSheet";
+import { rupiah as rupiahText } from "@/components/counter/format";
+import { cancelRefundNotice, keptByMethod, moneyBack, releasedBy, voidDecision } from "@/components/counter/VoidSheet";
 
 const payment = (amount: number, kept?: number) => ({ id: `p${amount}`, method: "cash_at_counter", amount, tendered: null, change: null, referenceNo: null, status: "paid", kept });
 
@@ -48,5 +49,19 @@ describe("Counter void sheet money (review of #236)", () => {
     expect(voidDecision(onBill, 20_000, 1)).toEqual({ back: 22_000, label: "Batalkan dan kembalikan uang" });
     // The same bill not yet paid: nothing goes back, and the button says only what is voided.
     expect(voidDecision({ ...onBill, payments: [], keptTotal: 0 }, 20_000, 2)).toEqual({ back: 0, label: "Batalkan 2 item" });
+  });
+
+  it("tells the cashier to give back only what this cancel refunded, not an earlier void's refund too (#426)", () => {
+    // QA round 2: 3× Rp20.000 paid in cash; one voided (Rp20.000 back), then the order cancelled.
+    const result = {
+      refunds: [
+        { amount: 20_000, status: "succeeded" },
+        { amount: 40_000, status: "succeeded" },
+      ],
+      refundsGiven: [{ amount: 40_000, status: "succeeded" }],
+    };
+    expect(cancelRefundNotice(result)).toBe(` Kembalikan ${rupiahText(40_000)} tunai ke tamu.`);
+    // An answer without the field names no amount rather than the order's total.
+    expect(cancelRefundNotice({})).toBe("");
   });
 });
