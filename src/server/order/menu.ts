@@ -17,7 +17,7 @@ import { storeOrderingState, type OrderingState } from "@/server/stores/availabi
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import { offeredMethodCodes } from "@/lib/stores/method-order";
-import { guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
+import { dineInModeOf, guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import type {
   AmountRange,
@@ -149,7 +149,7 @@ export function readTheme(extra: unknown): TenantTheme {
 export function tableServiceOptions(
   row: { payment_timing: string | null; dine_in_mode: string | null; call_waiter_enabled: boolean; request_bill_enabled: boolean } | undefined,
 ): TableServiceOptions {
-  const tableQr = row?.dine_in_mode === "table_qr";
+  const tableQr = row !== undefined && dineInModeOf(row.dine_in_mode) === "table_qr";
   return {
     callWaiter: tableQr && (row?.call_waiter_enabled ?? false),
     requestBill: tableQr && (row?.request_bill_enabled ?? false),

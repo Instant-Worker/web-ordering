@@ -1,6 +1,6 @@
 import "server-only";
 import { parseFormFields } from "@/lib/ordering/forms";
-import { channelComboProblem } from "@/lib/stores/channel-rules";
+import { channelComboProblem, dineInModeOf } from "@/lib/stores/channel-rules";
 import { isPausedNow } from "@/lib/stores/pause";
 import { normalizeGuestMessage } from "@/lib/stores/guest-message";
 import type { Kysely, Transaction } from "kysely";
@@ -521,7 +521,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
       isEnabled: row?.is_enabled ?? false,
       ...(row?.guest_ordering === false ? { guestOrdering: false } : {}),
       paymentTiming: (row?.payment_timing as PaymentTiming | null) ?? "pay_per_order",
-      dineInMode: channel === "dine_in" ? ((row?.dine_in_mode as DineInMode | null) ?? "table_qr") : null,
+      dineInMode: channel === "dine_in" ? dineInModeOf(row?.dine_in_mode) : null,
       minOrderAmount: Number(row?.min_order_amount ?? 0),
       callWaiter: row?.call_waiter_enabled ?? false,
       requestBill: row?.request_bill_enabled ?? false,
