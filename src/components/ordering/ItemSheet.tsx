@@ -44,6 +44,8 @@ export function ItemSheet({
   const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // Set once the dish is in the cart: a second tap while the sheet slides away adds nothing (#376).
+  const addedRef = useRef(false);
 
   const selectedModifierOptions = useMemo(
     () => resolveSelectedModifierOptions(item, selectionsByGroup),
@@ -96,6 +98,7 @@ export function ItemSheet({
   }
 
   function addItem(event: React.MouseEvent<HTMLButtonElement>) {
+    if (addedRef.current || closing) return;
     const button = event.currentTarget;
     const nextErrors = validateModifierSelections(item, selectionsByGroup, copy);
     setErrors(nextErrors);
@@ -108,6 +111,7 @@ export function ItemSheet({
     }
 
     if (inline) return;
+    addedRef.current = true;
     addCartLine({
       tenantId: tenant.id,
       menuSnapshotId: menu.id,

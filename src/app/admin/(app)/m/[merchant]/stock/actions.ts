@@ -75,7 +75,7 @@ export async function setTrackStockAction(slug: string, dishId: string, _prev: A
 export async function startTrackingAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("dish_stock_tracking_changed", slug, async ({ actor }) => {
     const dishIds = formData.getAll("dishId").map(String);
-    if (dishIds.length === 0) throw new InputError("Pilih dish yang stoknya mau dihitung.");
+    if (dishIds.length === 0) throw new InputError("Pilih item yang stoknya mau dihitung.");
     for (const dishId of dishIds) {
       if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
       await setDishTracksStock(getDb(), actor, dishId, true);

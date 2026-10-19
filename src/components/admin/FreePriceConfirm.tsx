@@ -4,12 +4,23 @@ import { useEffect, useState } from "react";
 import { FREE_CONFIRM_FIELD, FREE_CONFIRM_LABEL, typedPriceIsZero } from "@/lib/menu/free-price";
 
 /** The "Gratis? Ya, item ini Rp0" tick, the same in quick add and the full editor. */
-export function FreePriceConfirm({ checked, onChange, className }: { checked?: boolean; onChange?: (checked: boolean) => void; className?: string }) {
+export function FreePriceConfirm({
+  checked,
+  onChange,
+  className,
+  name = FREE_CONFIRM_FIELD,
+}: {
+  checked?: boolean;
+  onChange?: (checked: boolean) => void;
+  className?: string;
+  /** The "Harga per toko" grid names one tick per store (`storeFreeConfirmField`). */
+  name?: string;
+}) {
   return (
     <label className={["admin-check studio-quick-free", className].filter(Boolean).join(" ")}>
       <input
         type="checkbox"
-        name={FREE_CONFIRM_FIELD}
+        name={name}
         checked={checked}
         onChange={onChange ? (event) => onChange(event.target.checked) : undefined}
       />{" "}

@@ -16,7 +16,6 @@ import {
   senderModes,
   whatsAppProvider,
   type Template,
-  type WhatsAppProvider,
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
@@ -44,8 +43,11 @@ const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
-function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; template: Template | null; aiDraft: boolean; provider: WhatsAppProvider }) {
-  const key = template?.id ?? "new";
+/**
+ * The owner's own template. The WhatsApp template id and variable order are not here: a technical
+ * admin enters them in the platform's WhatsApp set-up (#400). Changing a WhatsApp text clears them.
+ */
+function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Template | null; aiDraft: boolean }) {
   return (
     <ActionForm action={saveTemplateAction.bind(null, slug)} className="admin-form">
       {template && <input type="hidden" name="id" value={template.id} />}
@@ -61,51 +63,6 @@ function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; tem
             <option value="transactional">Info akun (poin, tier, terima kasih)</option>
           </select>
         </label>
-        {provider === "qontak" ? (
-          <>
-            <label>
-              <span>
-                ID template Qontak <small>khusus WhatsApp</small>
-              </span>
-              <input
-                name="providerTemplateName"
-                defaultValue={template?.providerTemplateName ?? ""}
-                maxLength={80}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder="Contoh: 0f8e0c1a-…"
-                aria-describedby={`qontak-id-hint-${key}`}
-              />
-              <small id={`qontak-id-hint-${key}`} className="admin-muted">
-                Salin dari template yang sudah disetujui di Qontak. Tanpa ID ini, pesan WhatsApp menunggu di antrean.
-              </small>
-            </label>
-            <label>
-              <span>
-                Urutan variabel di template Qontak <small>khusus WhatsApp</small>
-              </span>
-              <input
-                name="providerVariables"
-                defaultValue={template?.providerVariables?.join(", ") ?? ""}
-                maxLength={200}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder="Contoh: nama, poin"
-                aria-describedby={`qontak-vars-hint-${key}`}
-              />
-              <small id={`qontak-vars-hint-${key}`} className="admin-muted">
-                Variabel untuk {"{{1}}"}, {"{{2}}"}, dan seterusnya di template Qontak. Kosongkan untuk memakai urutan di isi pesan.
-              </small>
-            </label>
-          </>
-        ) : (
-          <label>
-            <span>
-              Nama template WhatsApp <small>yang disetujui Meta, jika ada</small>
-            </span>
-            <input name="providerTemplateName" defaultValue={template?.providerTemplateName ?? ""} maxLength={80} />
-          </label>
-        )}
       </div>
       <TemplateEditor
         variables={TEMPLATE_VARIABLES}
@@ -114,6 +71,9 @@ function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; tem
         defaultSubject={template?.subject ?? ""}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
+      {template?.channel === "whatsapp" && template.providerTemplateName && (
+        <p className="admin-muted">Isi yang diubah perlu disetujui WhatsApp lagi. Sampai admin memasangnya, pesan dengan template ini menunggu.</p>
+      )}
       <SubmitButton>{template ? "Simpan template" : "Buat template"}</SubmitButton>
     </ActionForm>
   );
@@ -463,7 +423,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <details className="crm-details crm-new">
             <summary>+ Template baru</summary>
             <div className="crm-details-body">
-              <TemplateForm slug={slug} template={null} aiDraft={aiDraft} provider={provider} />
+              <TemplateForm slug={slug} template={null} aiDraft={aiDraft} />
             </div>
           </details>
         )}
@@ -474,11 +434,11 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 <strong>{t.name}</strong>
                 <span className="crm-summary-meta">
                   {t.channel === "whatsapp" ? "WhatsApp" : "Email"} · {t.purpose === "marketing" ? "Promo" : "Info akun"}
-                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Belum ada ID template Qontak, pesan menunggu"}
+                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Menunggu disetujui WhatsApp, pesan ditahan dulu"}
                 </span>
               </span>
             </summary>
-            <div className="crm-details-body">{canSend ? <TemplateForm slug={slug} template={t} aiDraft={aiDraft} provider={provider} /> : <p className="crm-template-preview">{t.body}</p>}</div>
+            <div className="crm-details-body">{canSend ? <TemplateForm slug={slug} template={t} aiDraft={aiDraft} /> : <p className="crm-template-preview">{t.body}</p>}</div>
           </details>
         ))}
       </section>

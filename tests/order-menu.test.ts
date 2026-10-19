@@ -13,6 +13,8 @@ const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadMenuSnapshot, 
 );
 const { listGuestStores } = await import("@/server/order/stores");
 const { localizeMenu } = await import("@/lib/ordering/menu-locale");
+const { loadModifierRows } = await import("@/server/order/modifier-rows");
+const { buildModifierTree } = await import("@/server/order/menu-tree");
 const { findEntry, quoteGuestOrder } = await import("@/server/order/place");
 
 describe("guest entry links", () => {
@@ -683,6 +685,12 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       const level2 = ayamOption.modifierGroups!;
       expect(level2.map((g) => [g.name, g.minSelections, g.modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])])).toEqual([["Potongan", 1, [["Paha", 2500]]]]);
       expect(level2[0].modifierOptions[0].modifierGroups![0].modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])).toEqual([["Sambal Matah", 1000]]);
+
+      // Studio's preview reads the same levels at the option's own price, whatever a store switched off (#364 follow-up).
+      const base = await loadModifierRows(db, merchantId, [paket], null);
+      const below = buildModifierTree(ayam, base, base.maxDepth, 2);
+      expect(below.groups[0].modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])).toEqual([["Paha", 2000], ["Dada", 0]]);
+      expect(below.complete).toBe(true);
 
       // A merchant that allows two levels: Paha's required Sambal cannot be sent and Dada is off, so Ayam has nothing left and goes.
       await db.updateTable("merchant_settings").set({ max_modifier_depth: 2 }).where("merchant_id", "=", merchantId).execute();

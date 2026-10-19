@@ -37,7 +37,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 
 | Term | Istilah | Meaning | Table | Not |
 | --- | --- | --- | --- | --- |
-| dish | menu / item | Anything sold: a single dish, a drink, or a bundle. | `dishes` | menu item, product |
+| dish | menu / item | Anything sold: a single dish, a drink, or a bundle. Studio shows it to the owner as "item" or "item menu", never "dish" (`tests/owner-copy.test.ts`). | `dishes` | menu item, product |
 | category | kategori | A menu section. A dish can sit in several categories. | `categories`, `category_dishes` | |
 | customization group | grup kustomisasi | A choice attached to a dish, with min/max selections (for example "Pilih minuman"). | `customization_groups` | modifier group |
 | customization option | opsi kustomisasi | One answer in a group. It can point to another dish that has its own groups, which is how customizations nest to several levels. | `customization_options` | modifier, modifier option |

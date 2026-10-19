@@ -15,12 +15,16 @@ const RETIRED: { words: RegExp; instead: string }[] = [
   { words: /Kedalaman kustomisasi/i, instead: "Tingkat pilihan" },
   { words: /maksimal per dish/i, instead: "Jumlah maksimal per item" },
   { words: /label per dish/i, instead: "label per item" },
-  { words: /^Channel$|Channel tidak dikenal|Semua channel|Channel teratas|Simpan channel/, instead: "Cara pesan" },
+  // Whole words, not phrases: "Pilih minimal satu channel" or `Channel: ${x}` is the same retired word.
+  { words: /\bchannels?\b/i, instead: "cara pesan" },
+  { words: /\bdish(es)?\b/i, instead: "item menu" },
   { words: /Gagal ke POS/, instead: "Belum masuk POS · perlu dicek" },
   { words: /mode tabel/i, instead: "nothing: the menu editor has no table mode" },
 ];
 
 const ROOTS = ["src/app/admin", "src/components/admin", "src/server", "src/components/counter/format.ts", "src/lib/reports"];
+// English for engineers or the model, not staff: AI prompts, the dev seed and the ESB adapter's job notes.
+const NOT_STAFF = ["src/server/ai", "src/server/seed", "src/server/pos"].map((dir) => path.join(dir, path.sep));
 
 function files(target: string): string[] {
   if (statSync(target).isFile()) return [target];
@@ -36,6 +40,11 @@ function texts(fileName: string): { line: number; text: string }[] {
   const file = ts.createSourceFile(fileName, readFileSync(fileName, "utf8"), ts.ScriptTarget.Latest, true);
   const out: { line: number; text: string }[] = [];
   const visit = (node: ts.Node) => {
+    // A module path is not copy, nor a log line for engineers (console, captureServerMessage).
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) return;
+    if (ts.isCallExpression(node) && /^(console\.\w+|captureServerMessage)$/.test(node.expression.getText(file))) return;
+    // Nor a class name.
+    if (ts.isJsxAttribute(node) && node.name.getText(file) === "className") return;
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       out.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.text });
     } else if (ts.isJsxText(node) && node.text.trim()) {
@@ -47,11 +56,24 @@ function texts(fileName: string): { line: number; text: string }[] {
   return out;
 }
 
+/**
+ * Text staff could read. Not copy: a key, column or class name ("channel", "o.channel", "dish-card"),
+ * a table alias or SQL ("dishes as d", "WHERE d.merchant_id = "), or a route ("dishes/:id/availability").
+ */
+function isCopy(text: string): boolean {
+  const t = text.trim();
+  if (/^[a-z0-9_.:/&=?-]+$/.test(t)) return false;
+  if (/^\w+ as \w+$/.test(t) || /\b(SELECT|FROM|WHERE|JOIN|ORDER BY|GROUP BY)\b/.test(text) || /^[a-z]+\.\w+\s*[=<>]/.test(t)) return false;
+  if (/^\/?[\w-]+(\/[\w:-]+)+\/?$/.test(t)) return false;
+  return true;
+}
+
 describe("owner copy in Studio", () => {
   it("uses the PM's words, not the retired ones", () => {
     const found: string[] = [];
-    for (const fileName of ROOTS.flatMap(files)) {
+    for (const fileName of ROOTS.flatMap(files).filter((f) => !NOT_STAFF.some((dir) => f.startsWith(dir)))) {
       for (const { line, text } of texts(fileName)) {
+        if (!isCopy(text)) continue;
         for (const { words, instead } of RETIRED) {
           if (words.test(text)) found.push(`${fileName}:${line}: "${text}" (say ${instead})`);
         }
