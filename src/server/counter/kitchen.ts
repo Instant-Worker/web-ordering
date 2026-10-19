@@ -46,9 +46,32 @@ export async function updateKitchenStatus(ctx: CounterContext, input: { itemIds:
   return listKitchenItems(ctx, { orderIds });
 }
 
-/** placed > preparing when cooking starts, > ready when every item is ready, > completed when served and paid. */
+/**
+ * The order's status from its items' kitchen statuses: placed > preparing when cooking starts, > ready when
+ * every item is ready, > completed when every item is served and nothing is owed. A Rp0 order outside an
+ * open bill owes nothing, so it completes without a payment that will never come (#439). An order never
+ * moves back from ready because one more item was marked.
+ */
+export function nextOrderStatus(
+  order: { status: string; payment_status: string; grand_total: string | number | bigint; table_session_id: string | null },
+  kitchenStatuses: readonly (string | null)[],
+) {
+  if (!FOLLOWS_ITEMS.includes(order.status) || !kitchenStatuses.length) return order.status;
+  const ranks = kitchenStatuses.map((status) => RANK[status ?? "queued"]);
+  const lowest = Math.min(...ranks);
+  const settled = order.payment_status === "paid" || (order.table_session_id === null && Number(order.grand_total) === 0);
+  if (lowest === RANK.served && settled) return "completed";
+  if (lowest >= RANK.ready) return "ready";
+  if (Math.max(...ranks) >= RANK.preparing && order.status !== "ready") return "preparing";
+  return order.status;
+}
+
 export async function syncOrderWithItems(ctx: CounterContext, orderId: string) {
-  const order = await ctx.db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+  const order = await ctx.db
+    .selectFrom("orders")
+    .select(["status", "payment_status", "grand_total", "table_session_id"])
+    .where("id", "=", orderId)
+    .executeTakeFirstOrThrow();
   if (!FOLLOWS_ITEMS.includes(order.status)) return;
   const items = await ctx.db
     .selectFrom("order_items")
@@ -57,18 +80,8 @@ export async function syncOrderWithItems(ctx: CounterContext, orderId: string) {
     .where("depth", "=", 0)
     .where("kitchen_status", "!=", "cancelled")
     .execute();
-  if (!items.length) return;
-  const ranks = items.map((item) => RANK[item.kitchen_status ?? "queued"]);
-  const lowest = Math.min(...ranks);
-
-  let next = order.status;
-  if (lowest === RANK.served && order.payment_status === "paid") next = "completed";
-  else if (lowest >= RANK.ready) next = "ready";
-  else if (Math.max(...ranks) >= RANK.preparing && order.status !== "ready") next = "preparing";
-  // An order never moves back from ready because one more item was marked.
-  if (next !== order.status && !(order.status === "ready" && next === "preparing")) {
-    await setOrderStatus(ctx, orderId, order.status, next, "Status dapur");
-  }
+  const next = nextOrderStatus(order, items.map((item) => item.kitchen_status));
+  if (next !== order.status) await setOrderStatus(ctx, orderId, order.status, next, "Status dapur");
 }
 
 /** Items the kitchen still has to finish, oldest order first, with their customizations as text. */
