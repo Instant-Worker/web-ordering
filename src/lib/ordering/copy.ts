@@ -206,6 +206,12 @@ const id = {
   paidAfterExpiryTitle: "Waktu bayar habis",
   paidAfterExpiryBody: "Pembayaranmu masuk setelah waktu bayar habis, dan pesanan ini tidak bisa dibuat lagi sekarang, jadi tidak diteruskan ke dapur. Kamu tidak perlu membayar lagi. Tunjukkan nomor pesanan ini ke kasir untuk pengembalian dana.",
   orderReceivedPaid: "Pembayaran sudah kami terima. Pesananmu diteruskan ke dapur.",
+  /** An order that went to the kitchen when it was placed, then paid at the counter or on the bill (#387). */
+  orderPaidAtCounter: "Pembayaran sudah kami terima.",
+  orderRefunded: "Pembayaran sudah kami kembalikan.",
+  orderPartlyRefunded: "Sebagian pembayaran sudah kami kembalikan.",
+  orderRefundPending: "Pengembalian dana sedang kami proses. Tanyakan ke kasir dengan nomor pesanan ini.",
+  itemNote: (note: string) => `Catatan: ${note}`,
   orderNotFoundTitle: "Pesanan tidak ditemukan",
   orderNotFoundBody: "Periksa lagi tautannya, atau pesan dari menu.",
   formEyebrow: "Detail pesanan",
@@ -287,8 +293,11 @@ const id = {
     ready: "Siap",
     completed: "Selesai",
     cancelled: "Dibatalkan",
+    refunded: "Dikembalikan",
   } as Record<string, string>,
-  paymentStatus: {
+  // The total row's label by payment state. No refund words: a refunded order's row still shows the
+  // full amount, so it reads "Total" (#387).
+  billLabel: {
     pending: "Menunggu pembayaran",
     unpaid: "Belum dibayar",
     pay_at_counter: "Bayar di kasir",
@@ -706,6 +715,11 @@ const en: OrderingCopy = {
   paidAfterExpiryTitle: "Time to pay ran out",
   paidAfterExpiryBody: "Your payment came in after the time to pay ran out, and this order can't be made right now, so it wasn't sent to the kitchen. You don't need to pay again. Show this order number at the cashier to get your money back.",
   orderReceivedPaid: "We've received your payment. Your order is on its way to the kitchen.",
+  orderPaidAtCounter: "We've received your payment.",
+  orderRefunded: "We've returned your payment.",
+  orderPartlyRefunded: "We've returned part of your payment.",
+  orderRefundPending: "We're processing your refund. Ask the cashier, with this order number.",
+  itemNote: (note) => `Note: ${note}`,
   orderNotFoundTitle: "Order not found",
   orderNotFoundBody: "Check the link, or order from the menu.",
   formEyebrow: "Order details",
@@ -787,8 +801,9 @@ const en: OrderingCopy = {
     ready: "Ready",
     completed: "Done",
     cancelled: "Cancelled",
+    refunded: "Refunded",
   },
-  paymentStatus: {
+  billLabel: {
     pending: "Waiting for payment",
     unpaid: "Not paid",
     pay_at_counter: "Pay at the cashier",

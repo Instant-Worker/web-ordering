@@ -437,6 +437,11 @@ export interface PlacedGuestOrder {
   isTest: boolean;
   /** Set on a cancelled order only. */
   cancellation: { by: "store" | "payment"; reason: string | null } | null;
+  /**
+   * Rupiah of this order's refunds not yet returned: an EDC or QRIS refund stays pending until staff return it
+   * in the provider's dashboard (ADR-034), so the page says "returned" only once this is 0 (#387).
+   */
+  refundPending: number;
 }
 
 /** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
@@ -469,7 +474,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     .where("o.source", "in", ["web", "qr_table"])
     .executeTakeFirst();
   if (!order) return null;
-  const [items, charges, discounts, payment] = await Promise.all([
+  const [items, charges, discounts, payment, pendingRefund] = await Promise.all([
     db
       .selectFrom("order_items as oi")
       // The dish's English name today, for a guest on EN (ADR-042). The order keeps name_snapshot.
@@ -489,6 +494,14 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("name")
       .execute(),
     latestPaymentSession(db, merchantId, orderId),
+    db
+      .selectFrom("refunds as r")
+      .innerJoin("orders as ro", "ro.id", "r.order_id")
+      .select((eb) => eb.fn.sum<string>("r.amount").as("amount"))
+      .where("r.order_id", "=", orderId)
+      .where("ro.merchant_id", "=", merchantId)
+      .where("r.status", "=", "pending")
+      .executeTakeFirst(),
   ]);
   const live = items.filter((item) => !item.voided_at);
   // Customizations are listed under their top-level dish, deeper levels included.
@@ -530,6 +543,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     pickup: order.scheduled_at ? { at: order.scheduled_at, timeZone: order.timezone } : null,
     payment,
     cancellation: guestCancellation(order.status, order.cancel_reason),
+    refundPending: Number(pendingRefund?.amount ?? 0),
   };
 }
 
@@ -1165,7 +1179,8 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
-  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : undefined;
+  // Paid online first: held as long as the payment runs. Otherwise it is committed below, in this transaction.
+  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : null;
   const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
   if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
   if (hold.discount !== input.discount) {

@@ -303,6 +303,8 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     const bill = (await getTableService(db, SLUG, TABLE_1)).bill!;
     expect(bill.status).toBe("open");
     expect(bill.rounds.map((r) => r.id)).toEqual([first.id, second.id]);
+    // Each round is named by the order number the guest saw, not "#<queue number>" (#387).
+    expect(bill.rounds.map((r) => r.label)).toEqual([first.orderNo, second.orderNo]);
     expect(bill.rounds[0].items).toEqual([{ name: "Kopi Susu Gula Aren", qty: 2, options: ["Less sugar"], lineTotal: first.subtotal }]);
     expect(bill.charges.map((c) => c.name)).toEqual(["Service 5%", "PB1 10%"]);
     expect(bill.subtotal).toBe(first.subtotal + second.subtotal);

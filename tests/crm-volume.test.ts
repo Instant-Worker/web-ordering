@@ -256,7 +256,10 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
         finals.set(snap.orderId, states[states.length - 1]);
         if (phone) phoneOfOrder.set(snap.orderId, phone);
       }
-    }, 240_000);
+      // About 5,700 snapshots applied one at a time: about 80 s on a quiet CI runner, but over 240 s on a
+      // runner busy enough to make every phase of the run three to four times slower (#396, run 39258914460).
+      // The budget catches a seed that hangs, not one that waits for a shared host.
+    }, 600_000);
 
     it("keeps every ledger consistent", async () => {
       expect(applied).toBeGreaterThan(5000);

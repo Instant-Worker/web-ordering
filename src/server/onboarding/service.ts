@@ -97,7 +97,9 @@ export async function seedMerchant(
     .values({ name: input.name, slug: input.slug })
     .returning("id")
     .executeTakeFirstOrThrow();
-  await trx.insertInto("merchant_settings").values({ merchant_id: merchant.id }).execute();
+  // A new merchant does not ask guests for a phone number until it wants to (#387). Only here: the column
+  // default stays, so no merchant made before has its setting changed (DEFAULTS RULE).
+  await trx.insertInto("merchant_settings").values({ merchant_id: merchant.id, require_phone: false }).execute();
 
   const role = await trx
     .insertInto("roles")

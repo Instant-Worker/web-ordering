@@ -513,6 +513,28 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(await getGuestOrder(db, randomUUID(), placed.id)).toBeNull();
   });
 
+  it("tells the guest page how much of a refund is still pending, so a card refund is not called returned (#387)", async () => {
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
+    const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Ice Americano")], quote.grandTotal), NOON);
+    expect((await getGuestOrder(db, MERCHANT, placed.id))!.refundPending).toBe(0);
+    const method = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow();
+    const payment = await db
+      .insertInto("payments")
+      .values({ order_id: placed.id, merchant_payment_method_id: method.id, amount: quote.grandTotal, status: "paid", reference_no: "EDC12345", idempotency_key: `edc-${placed.id}` })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    // An EDC refund is written pending and returned by hand in the bank's dashboard (ADR-034).
+    const refund = await db
+      .insertInto("refunds")
+      .values({ order_id: placed.id, payment_id: payment.id, amount: quote.grandTotal, reason: "Salah pesan", status: "pending" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.updateTable("orders").set({ payment_status: "refunded" }).where("id", "=", placed.id).execute();
+    expect(await getGuestOrder(db, MERCHANT, placed.id)).toMatchObject({ paymentStatus: "refunded", refundPending: quote.grandTotal });
+    await db.updateTable("refunds").set({ status: "succeeded", completed_at: new Date() }).where("id", "=", refund.id).execute();
+    expect((await getGuestOrder(db, MERCHANT, placed.id))!.refundPending).toBe(0);
+  });
+
   it("names a placed order in English for a guest on EN, while the order keeps its Indonesian names", async () => {
     const childOf = async (optionId: string) =>
       (await db.selectFrom("customization_options").select("child_dish_id").where("id", "=", optionId).executeTakeFirstOrThrow()).child_dish_id;

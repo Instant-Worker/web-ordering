@@ -308,6 +308,8 @@ export interface PlacedOrder {
   payment: OrderPayment | null;
   /** On a cancelled order: whether the store cancelled it (with its reason) or its payment ended. Absent from older pages. */
   cancellation?: { by: "store" | "payment"; reason: string | null } | null;
+  /** Rupiah of the order's refunds not yet returned (a card or QRIS refund waits for staff). Absent from older pages. */
+  refundPending?: number;
 }
 
 /** One dish of a placed order, named as the order saved it (Indonesian). */
