@@ -73,3 +73,11 @@ Two nits from Hermes' approval of #382:
 2. The page now sends one field for every entry. `tenant.contact` always carries the store's rules. `tenant.contactExemptModes` lists the modes `contactExempt` waives: every mode at a real table, dine-in only at a counter-mode table QR, and none on the store's link. The `entry.table` branch on `contact` in `menu.ts` is gone.
 
 Test: `tests/guest-orders.test.ts`, "lists every mode of a real table QR as exempt…". The store link test now also checks that its list is empty.
+
+## Follow-up: review 5573077275 (#432)
+
+Hermes, minor: `contactExemptModes` was built from `entry.channels`, while `serviceModes` was built from the channels a guest can order on. So the exempt list could name a mode the page does not offer, for example dine-in at a counter-mode table QR when dine-in cannot be paid for there.
+
+Fix: one helper, `offeredModes(entry, channels, orderable)` in `src/server/order/menu.ts`, builds both lists from the same array. The modes offered are the orderable channels, or every channel of the entry when none can be ordered (#201). The exempt modes are the offered modes `contactExempt` waives.
+
+Test: `tests/order-menu.test.ts`, "modes a guest page offers" (unit, no database).

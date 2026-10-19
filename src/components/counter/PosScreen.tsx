@@ -27,6 +27,7 @@ import { PaySheet, type PayTarget } from "./PaySheet";
 import { Sheet } from "./Sheet";
 import { IconSearch, IconSell } from "./icons";
 import { CHANNEL_LABEL, rupiah } from "./format";
+import { formatPercent } from "@/lib/counter/percent";
 
 /*
  * Selling: the menu on the left, the cart on the right (a sheet on a handheld). The cart is priced here
@@ -203,7 +204,7 @@ export function PosScreen() {
             newOrder: true,
             subtotal: c.subtotal,
             reason: d.reason,
-            summary: `Diskon ${d.amount !== undefined ? rupiah(d.amount) : `${d.percent}%`} · pesanan baru`,
+            summary: `Diskon ${d.amount !== undefined ? rupiah(d.amount) : `${formatPercent(d.percent ?? "")}%`} · pesanan baru`,
             ...(d.amount !== undefined ? { amount: d.amount } : { percent: d.percent }),
           },
           e.message,
@@ -490,6 +491,7 @@ export function PosScreen() {
           initial={editing.draft}
           editing={editing.key !== null}
           maxQty={roomFor(editing.draft.dishId, editing.key)}
+          allowNotes={snapshot?.config?.allowItemNotes ?? true}
           onClose={() => setEditing(null)}
           onSave={saveDraft}
         />
@@ -576,7 +578,8 @@ export function DiscountSheet({
         <input
           className="c-input c-input-big"
           inputMode={draft.kind === "percent" ? "decimal" : "numeric"}
-          value={draft.value}
+          // A percent is kept with a dot for the server and shown with the decimal comma the cashier typed (#414).
+          value={draft.kind === "percent" ? draft.value.replace(".", ",") : draft.value}
           onChange={(e) => setDraft({ ...draft, value: draft.kind === "percent" ? e.target.value.replace(",", ".").replace(/[^\d.]/g, "") : e.target.value.replace(/\D/g, "") })}
           data-autofocus
         />

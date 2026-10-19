@@ -14,7 +14,7 @@ import { quickCash } from "@/lib/counter/cash";
 import { spoolerApi } from "@/lib/counter/print-api";
 import { LocalJournal } from "@/lib/counter/storage";
 import type { Snapshot } from "@/lib/counter/types";
-import { formatRupiah } from "@/lib/printing/layout";
+import { formatRupiah, layoutDocument, renderText } from "@/lib/printing/layout";
 import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
 import { PrintSpooler } from "@/lib/printing/spooler";
 import { hashPassword } from "@/server/auth/password";
@@ -809,7 +809,21 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(soldOut.channels.sort()).toEqual(["dine_in", "takeaway"]);
     const refused = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Chicken Mentai", 1)] } });
     expect(refused.body.error?.code).toBe("unavailable");
+    // Off on every channel of the store is "Habis" on the till, not "Tidak dijual" (#397).
+    const menuDish = (snapshot: { menu: { dishes: { id: string; soldOut: boolean }[] } }) => snapshot.menu.dishes.find((d) => d.id === dish["Chicken Mentai"])!;
+    expect(menuDish(data(await call("GET", "sync/pull"))).soldOut).toBe(true);
     data(await call("POST", `dishes/${dish["Chicken Mentai"]}/availability`, { body: { isAvailable: true } }));
+    expect(menuDish(data(await call("GET", "sync/pull"))).soldOut).toBe(false);
+
+    // The store's own "catatan per item" setting reaches the till, over the merchant's (#397).
+    expect(data(await call("GET", "store-config")).allowItemNotes).toBe(true);
+    await db
+      .insertInto("store_settings")
+      .values({ store_id: STORE, allow_item_notes: false })
+      .onConflict((oc) => oc.column("store_id").doUpdateSet({ allow_item_notes: false }))
+      .execute();
+    expect(data(await call("GET", "store-config")).allowItemNotes).toBe(false);
+    await db.updateTable("store_settings").set({ allow_item_notes: null }).where("store_id", "=", STORE).execute();
 
     const audit = await db.selectFrom("settings_audit_log").select(["table_name", "changed_via", "device_id"]).where("merchant_id", "=", MERCHANT).execute();
     expect(audit.filter((a) => a.table_name === "store_settings")).toHaveLength(2);
@@ -1326,7 +1340,18 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         expect(printed.printSkipped).toBeUndefined();
         expect(printed.printJob.document).toMatchObject({ kind: "receipt", orderNo: nextOrder.orderNo });
         expect(await receiptJobs(next)).toHaveLength(1);
-        expect(data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document).not.toHaveProperty("salesInfo");
+        const withSales = data(await as("POST", "print-jobs", { body: { kind: "shift_report", shiftId: shift.id } })).document;
+        expect(withSales).not.toHaveProperty("salesInfo");
+        // The paper is printed from the job's own document, built from the real shift summary: its sales
+        // lines add up to bersih and print in the day sheet's order (#451, review 5577507920 of #499).
+        const figures = withSales.shift;
+        expect(figures.grossSales - figures.discountTotal + figures.chargeTotal + figures.roundingTotal).toBe(figures.salesTotal);
+        const paper = renderText(layoutDocument(withSales, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+        const line = (label: string) => paper.search(new RegExp(`^${label}\\s`, "m"));
+        expect(paper).toMatch(new RegExp(`Penjualan kotor\\s+${formatRupiah(figures.grossSales).replace(/\./g, "\\.")}\\n`));
+        expect(paper).toMatch(new RegExp(`Penjualan bersih\\s+${formatRupiah(figures.salesTotal).replace(/\./g, "\\.")}\\n`));
+        expect(line("Penjualan kotor")).toBeLessThan(line("Penjualan bersih"));
+        if (figures.discountTotal) expect(line("Diskon")).toBeLessThan(line("Penjualan bersih"));
       } finally {
         await setPrinting({ print_takeaway_receipt: null, print_shift_sales: null });
       }
@@ -1985,6 +2010,19 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       data(await as("POST", "payments", { session: till, body: { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: order.grandTotal } }));
       data(await as("POST", "kitchen/items/status", { session: till, body: { itemIds: items, status: "served" } }));
       expect(data(await as("GET", `orders/${id}`)).status).toBe("completed");
+    });
+
+    it("completes a Rp0 order once everything is served, with no payment to wait for (#439)", async () => {
+      const free = await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Harga Nol", base_price: 0, plu: "QA-0" }).returning("id").executeTakeFirstOrThrow();
+      await db.insertInto("category_dishes").values({ category_id: Object.values(category)[0], dish_id: free.id, sort_order: 99 }).execute();
+      const id = randomUUID();
+      const placed = data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: free.id, qty: 1 }], printKitchen: false } }));
+      expect(placed.order).toMatchObject({ grandTotal: 0, paymentStatus: "pay_at_counter" });
+      const itemIds = placed.order.items.map((item: { id: string }) => item.id);
+      for (const status of ["preparing", "ready", "served"]) data(await as("POST", "kitchen/items/status", { body: { itemIds, status } }));
+      const done = data(await as("GET", `orders/${id}`));
+      expect(done.status).toBe("completed");
+      expect(done.completedAt).not.toBeNull();
     });
 
     it("shows a guest's QR order on its table until it is completed, even without a bill (#157)", async () => {

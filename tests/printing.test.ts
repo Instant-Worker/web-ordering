@@ -333,12 +333,12 @@ describe("layout", () => {
     expect(soldOut).toContain("Nostro Cafe Kemang");
     expect(soldOut).toContain("26/09/2026 13:05");
     expect(soldOut).toContain("Oleh: Rina (Counter)");
-    expect(soldOut).not.toContain("Channel");
+    expect(soldOut).not.toContain("Cara pesan");
 
     const back = renderText(layoutDocument({ ...doc, available: true, channels: ["dine_in"], changedBy: null, via: "studio" }, opts), 58);
     expect(back).toContain("T E R S E D I A   L A G I");
     expect(back).not.toContain("H A B I S");
-    expect(back).toMatch(/^Channel: \S.*$/m);
+    expect(back).toMatch(/^Cara pesan: \S.*$/m);
     expect(back).toContain("Oleh: staf (Studio)");
   });
 
@@ -416,6 +416,46 @@ describe("layout", () => {
     expect(cashOnly).toMatch(/Selisih\s+-700/);
     expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan bersih/m);
     expect(renderText(layoutDocument({ ...doc, salesInfo: true }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toBe(text);
+  });
+
+  it("prints the shift's sales as the day sheet does: kotor, diskon, pajak & biaya, pembulatan, then bersih (#451)", () => {
+    const doc: ShiftReportDocument = {
+      kind: "shift_report",
+      ...header,
+      reprint: false,
+      shift: {
+        businessDate: "2026-10-19",
+        openedBy: { name: "Rina" },
+        openedAt: "2026-10-19T01:00:00.000Z",
+        closedAt: null,
+        status: "open",
+        openingCash: 0,
+        cashSales: 50_000,
+        cashIn: 0,
+        cashOut: 0,
+        expectedCash: 50_000,
+        countedCash: null,
+        cashDifference: null,
+        orderCount: 1,
+        cancelledOrderCount: 0,
+        grossSales: 50_000,
+        discountTotal: 5_000,
+        chargeTotal: 4_950,
+        roundingTotal: 50,
+        salesTotal: 50_000,
+        payments: [{ name: "Tunai", count: 1, amount: 50_000 }],
+      },
+    };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toMatch(/Penjualan kotor\s+50\.000\nDiskon\s+-5\.000\nPajak & biaya\s+4\.950\nPembulatan\s+50\nPenjualan bersih\s+50\.000/);
+
+    // Lines that are zero are left out; a job from before the breakdown still prints Diskon above bersih.
+    const plain = renderText(layoutDocument({ ...doc, shift: { ...doc.shift, discountTotal: 0, chargeTotal: 0, roundingTotal: 0 } }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(plain).toMatch(/Penjualan kotor\s+50\.000\nPenjualan bersih\s+50\.000/);
+    const older = { ...doc.shift, grossSales: undefined, chargeTotal: undefined, roundingTotal: undefined };
+    const old = renderText(layoutDocument({ ...doc, shift: older }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(old).toMatch(/Diskon\s+-5\.000\nPenjualan bersih\s+50\.000/);
+    expect(old).not.toContain("Penjualan kotor");
   });
 
   it("adds up on paper after cash went back: received, refunded and expected, gross and net labelled (QA round 1)", () => {

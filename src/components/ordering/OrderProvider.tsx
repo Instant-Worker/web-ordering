@@ -11,8 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
-import { cartStorageKey, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
+import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
+import { adoptOtherTabCart, cartStorageKey, rememberLineIds, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
@@ -58,6 +58,8 @@ interface OrderContextValue {
   lastAddedMenuItemId: string | null;
   clearLastAdded: () => void;
   updateLineQuantity: (lineId: string, quantity: number) => void;
+  /** Changes one line's note from the cart (#367); a line that becomes the same as another joins it. */
+  updateLineNote: (lineId: string, note: string) => void;
   removeLine: (lineId: string) => void;
   toastMessage: string | null;
   showToast: (message: string) => void;
@@ -128,6 +130,9 @@ export function OrderProvider({
   // new one. The name, phone and voucher are payload: changing them after a lost answer returns the order
   // already placed, never a second one. It is kept with the cart, so this holds across a reload too.
   const attemptRef = useRef<StoredCheckout | null>(null);
+  // Every line id this tab has held or read, oldest first, saved with the cart as `known` (#500 review): the
+  // other tab drops a line of its own only when this tab knew it, so a removal here is never undone there.
+  const knownIdsRef = useRef<string[]>([]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimeoutRef = useRef<number | null>(null);
@@ -157,6 +162,8 @@ export function OrderProvider({
       if (restored) {
         setCart(restored.cart);
         attemptRef.current = restored.attempt;
+        seenIdsRef.current = new Set(restored.cart.lines.map((line) => line.id));
+        knownIdsRef.current = rememberLineIds(knownIdsRef.current, restored.cart.lines);
         // A cart saved before the store lowered its maximum comes back as it was, never trimmed, and
         // says so when it loads rather than at checkout, naming every dish over it (#267, #272). The
         // guest's language is read here: `locale` is still the default until its own effect has run.
@@ -172,6 +179,8 @@ export function OrderProvider({
   }, [cartKey]);
   // The lines this tab holds, for comparing with what another tab saved without re-rendering on every write.
   const shownLinesRef = useRef(cart.lines);
+  // The lines of the last cart read from storage, to tell a line another tab removed from one it never saw.
+  const seenIdsRef = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     shownLinesRef.current = cart.lines;
   }, [cart.lines]);
@@ -181,13 +190,23 @@ export function OrderProvider({
     if (!cartRestored) return;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== cartKey || event.storageArea !== window.localStorage) return;
-      const restored = restoreCart(event.newValue, {
-        tenantId: tenant.id,
-        serviceModes: tenant.serviceModes,
-        menuFor: (mode) => (mode && menus[mode]) || firstMenu,
-        now: Date.now(),
-      });
-      const lines = restored?.cart.lines ?? [];
+      // Only a removal empties the cart: the other tab sent the order or emptied it.
+      const restored =
+        event.newValue === null
+          ? null
+          : restoreCart(event.newValue, {
+              tenantId: tenant.id,
+              serviceModes: tenant.serviceModes,
+              menuFor: (mode) => (mode && menus[mode]) || firstMenu,
+              now: Date.now(),
+            });
+      // A cart this page cannot read (lines not on its menu, an old version) changes nothing here.
+      if (event.newValue !== null && !restored) return;
+      const incoming = restored?.cart.lines ?? [];
+      const writerSaw = restored?.known ? new Set(restored.known) : seenIdsRef.current;
+      const lines = restored ? adoptOtherTabCart(shownLinesRef.current, incoming, writerSaw) : [];
+      seenIdsRef.current = new Set(incoming.map((line) => line.id));
+      knownIdsRef.current = rememberLineIds(knownIdsRef.current, incoming);
       if (sameCartLines(shownLinesRef.current, lines)) return;
       attemptRef.current = restored?.attempt ?? null;
       setCart((current) => ({ ...current, serviceMode: restored?.cart.serviceMode ?? current.serviceMode, lines }));
@@ -200,7 +219,8 @@ export function OrderProvider({
   useEffect(() => {
     if (!cartRestored) return;
     try {
-      if (cart.lines.length) window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now()));
+      knownIdsRef.current = rememberLineIds(knownIdsRef.current, cart.lines);
+      if (cart.lines.length) window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now(), knownIdsRef.current));
       else window.localStorage.removeItem(cartKey);
     } catch {
       // Full or blocked storage: the cart still works for this visit.
@@ -324,6 +344,10 @@ export function OrderProvider({
     setCart((current) => ({ ...current, lines: setLineQuantity(current.lines, lineId, quantity, maxQty) }));
   }, [cart.lines, maxQty]);
 
+  const updateLineNote = useCallback((lineId: string, note: string) => {
+    setCart((current) => ({ ...current, lines: setLineNote(current.lines, lineId, note) }));
+  }, []);
+
   const removeLine = useCallback((lineId: string) => {
     const line = cart.lines.find((existing) => existing.id === lineId);
     if (line) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
@@ -390,7 +414,7 @@ export function OrderProvider({
       attemptRef.current = { signature, key: crypto.randomUUID() };
       // Saved before sending, so a reload while the answer is on its way resends under the same key.
       try {
-        window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now()));
+        window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now(), knownIdsRef.current));
       } catch {
         // Kept for this visit only.
       }
@@ -447,12 +471,12 @@ export function OrderProvider({
   const value = useMemo(
     () => ({
       tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
-      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine,
+      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
+    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -506,6 +530,7 @@ export function OrderPreviewProvider({
       lastAddedMenuItemId: null,
       clearLastAdded: noop,
       updateLineQuantity: noop,
+      updateLineNote: noop,
       removeLine: noop,
       toastMessage: null,
       showToast: noop,

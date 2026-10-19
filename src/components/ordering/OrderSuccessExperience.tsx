@@ -12,7 +12,9 @@ import { guestStatusView } from "@/lib/ordering/status-view";
 import { formatPickup } from "@/lib/ordering/pickup";
 import type { PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
+import { placedPicks } from "@/lib/ordering/customization";
 import { OrderFeedback } from "./OrderFeedback";
+import { PickedOptions } from "./PickedOptions";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 import { WinCampaignCard } from "./WinCampaignCard";
@@ -21,6 +23,11 @@ const FINAL = new Set(["completed", "cancelled", "refunded"]);
 // Still with the kitchen: a steaming bowl sits beside the status until the order is ready.
 const COOKING = new Set(["placed", "sent_to_pos", "pos_failed", "preparing"]);
 const POLL_MS = 10_000;
+// A refund waits for staff, which can take long (ADR-034). Its page checks every 10 s for five minutes,
+// then once a minute, and stops after half an hour with a "Muat ulang" button (#483 review).
+const REFUND_SLOW_AFTER_MS = 5 * 60_000;
+const REFUND_SLOW_POLL_MS = 60_000;
+const REFUND_STOP_AFTER_MS = 30 * 60_000;
 
 /** A real order: its number for the cashier, and its status, refreshed while the guest waits. */
 export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
@@ -35,15 +42,45 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   // A card or QRIS refund stays pending until staff return it (ADR-034), often after the order is final;
   // the page keeps refreshing until it is returned (#480).
   const refundPending = (order.refundPending ?? 0) > 0;
+  const refundOnly = FINAL.has(order.status) && refundPending;
+  // Bumped by "Muat ulang" to start the refund checks over.
+  const [refundRound, setRefundRound] = useState(0);
+  const [refundPaused, setRefundPaused] = useState(false);
   useEffect(() => {
     if (FINAL.has(order.status) && !refundPending) return;
-    const timer = window.setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      const next = await fetchOrder(tenant.slug, order.id);
-      if (next) setOrder(next);
-    }, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [order.id, order.status, refundPending, tenant.slug]);
+    const started = Date.now();
+    let timer = 0;
+    // A check still on its way when the page goes neither updates it nor schedules another (#500 review).
+    let cancelled = false;
+    const schedule = () => {
+      if (cancelled) return;
+      const elapsed = Date.now() - started;
+      if (refundOnly && elapsed >= REFUND_STOP_AFTER_MS) {
+        setRefundPaused(true);
+        return;
+      }
+      timer = window.setTimeout(tick, refundOnly && elapsed >= REFUND_SLOW_AFTER_MS ? REFUND_SLOW_POLL_MS : POLL_MS);
+    };
+    const tick = async () => {
+      if (document.visibilityState === "visible") {
+        const next = await fetchOrder(tenant.slug, order.id);
+        if (next && !cancelled) setOrder(next);
+      }
+      schedule();
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [order.id, order.status, refundPending, refundOnly, refundRound, tenant.slug]);
+
+  async function reloadRefund() {
+    setRefundPaused(false);
+    const next = await fetchOrder(tenant.slug, order.id);
+    if (next) setOrder(next);
+    setRefundRound((round) => round + 1);
+  }
 
   // Cancelled by the store while the guest watched: the same screen as after a reload (#164).
   if (guestStatusView(order) === "cancelled") return <CancelledOrder order={order} />;
@@ -55,7 +92,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">
         {order.paymentStatus === "paid"
-          ? // Paid online first, it goes to the kitchen now; paid at the counter or on the bill, it went when placed (#387).
+          ? // Paid online first, it goes to the kitchen now; paid at the counter, it goes when Counter takes the money (#442); on the bill, when placed (#387).
             order.payment
             ? copy.orderReceivedPaid
             : copy.orderPaidAtCounter
@@ -70,6 +107,12 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
                 ? copy.orderReceivedBill(order.tableCode)
                 : copy.orderReceivedCounter}
       </p>
+      {refundOnly && refundPaused ? (
+        <p className="success-screen__refund-paused" role="status">
+          {copy.refundCheckPaused}{" "}
+          <button className="text-button" type="button" onClick={reloadRefund}>{copy.refundCheckReload}</button>
+        </p>
+      ) : null}
       {order.pickup ? (
         <p className="success-screen__pickup">
           <CalendarClock size={19} aria-hidden="true" />
@@ -81,7 +124,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={billTotalLabel(order.paymentStatus, copy)} />

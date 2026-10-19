@@ -50,13 +50,13 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
 
   const one = async <T,>(query: ReturnType<typeof sql<T>>) => (await query.execute(db)).rows[0];
 
-  async function order(merchant: string, store: string, date: string, subtotal: number, status = "completed") {
+  async function order(merchant: string, store: string, date: string, subtotal: number, status = "completed", paymentStatus?: string, tableSession?: string) {
     seq++;
     return (
       await one(sql<{ id: string }>`
-        INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total)
+        INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total, table_session_id)
         VALUES (${merchant}, ${store}, 'dine_in', ${date}::date, ${`N-${seq}`}, ${`${date}T05:00:00Z`}::timestamptz, ${status},
-                ${status === "cancelled" ? "unpaid" : "paid"}, ${subtotal}, ${subtotal})
+                ${paymentStatus ?? (status === "cancelled" ? "unpaid" : "paid")}, ${subtotal}, ${subtotal}, ${tableSession ?? null})
         RETURNING id`)
     ).id;
   }
@@ -135,7 +135,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const facts = await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL);
     const report = await salesReport(db, { merchantId: a.merchant, storeIds: null }, { storeId: null, from: DAY, to: DAY, channel: null });
     expect(facts.totals.net).toBe(report.summary.net);
-    expect(facts.totals).toEqual({ orders: 14, net: 1_678_000, lastWeekOrders: 19, lastWeekNet: 1_900_000 });
+    expect(facts.totals).toEqual({ orders: 14, net: 1_678_000, lastWeekOrders: 19, lastWeekNet: 1_900_000, unpaidOrders: 0 });
     expect(facts.stores.map((s) => [s.name, s.closed, s.net, s.lastWeekNet])).toEqual([
       ["Nostro Kemang", true, 0, 0],
       ["Nostro Tebet", false, 1_078_000, 1_000_000],
@@ -159,6 +159,29 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(body).not.toMatch(/Rina|Kopi Lain/);
     // Every link opens a Studio page of this merchant, which asks for a login.
     for (const link of body.match(/https?:\/\/\S+/g) ?? []) expect(link.startsWith("https://studio.servana.test/admin/m/nostro-test/")).toBe(true);
+  });
+
+  // Review 5572836877 of #398: a store whose only orders are on an open table bill was working; the
+  // summary says they are unpaid instead of "perlu dicek (kasir atau internet)", and the money stays SOLD.
+  it("counts a store's orders still on a table bill as unpaid, not as a silent store", async () => {
+    const day = "2026-10-01";
+    // An order on a table bill needs its open table session (orders_check1).
+    const table = await one(sql<{ id: string }>`INSERT INTO dining_tables (store_id, code, qr_token) VALUES (${a.kemang}, 'T1', gen_random_uuid()::text) RETURNING id`);
+    const session = await one(sql<{ id: string }>`INSERT INTO table_sessions (store_id, table_id, status) VALUES (${a.kemang}, ${table.id}, 'open') RETURNING id`);
+    const bill = await order(a.merchant, a.kemang, day, 80_000, "placed", "on_bill", session.id);
+    const counter = await order(a.merchant, a.kemang, day, 40_000, "placed", "pay_at_counter");
+    try {
+      const facts = await loadSummaryFacts(db, a.merchant, day, ENV.STUDIO_BASE_URL);
+      expect(facts.totals).toMatchObject({ orders: 0, net: 0, unpaidOrders: 2 });
+      expect(facts.stores.find((s) => s.name === "Nostro Kemang")).toMatchObject({ closed: false, orders: 0, net: 0, unpaidOrders: 2 });
+      const body = buildSummary(facts).body;
+      expect(body).toContain("Nostro Kemang 2 pesanan belum dibayar");
+      expect(body).not.toContain("Nostro Kemang buka tanpa penjualan");
+    } finally {
+      await sql`DELETE FROM orders WHERE id IN (${bill}, ${counter})`.execute(db);
+      await sql`DELETE FROM table_sessions WHERE id = ${session.id}`.execute(db);
+      await sql`DELETE FROM dining_tables WHERE id = ${table.id}`.execute(db);
+    }
   });
 
   it("counts the voids of an order Counter cancelled by voiding its last item", async () => {

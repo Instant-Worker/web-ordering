@@ -465,6 +465,44 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           expect(sent.items.find((i: { id: string }) => i.id === order.items[0]).sentToKitchen).toBe(true);
         });
 
+        it("asks no \"sudah dibuat?\" on a cancel either while the ticket is only queued (#420 review)", async () => {
+          const order = await newOrder(false);
+          await queueTicket(order.id, at(5));
+          // The cashier answers "made" for both, per line and for the order: nothing was made yet.
+          const lines = order.items.map((itemId) => ({ itemId, wasted: true }));
+          expect(data(await cancel(order.id, at(20), { wasted: true, lines })).status).toBe("cancelled");
+          const voids = await db.selectFrom("order_item_voids").select(["wasted", "answer_defaulted"]).where("order_id", "=", order.id).execute();
+          expect(voids).toEqual([
+            { wasted: false, answer_defaulted: false },
+            { wasted: false, answer_defaulted: false },
+          ]);
+        });
+
+        it("takes a voided line off its queued kitchen ticket, and withdraws a ticket left with nothing (#420 review)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          const ticket = () =>
+            db.selectFrom("print_jobs").select(["status", "order_item_ids", "document"]).where("id", "=", job.id).executeTakeFirstOrThrow();
+          const voided = data(await voidOne(order.id, order.items[1], at(20)));
+          // The kitchen never got the Es Teh, so it gets no void ticket for it either.
+          expect(voided.printJobs).toEqual([]);
+          const kept = await ticket();
+          expect(kept).toMatchObject({ status: "queued", order_item_ids: [order.items[0]] });
+          expect((kept.document as { items: { name: string }[] }).items.map((line) => line.name)).toEqual(["Nasi Goreng"]);
+
+          expect(data(await cancel(order.id, at(30))).status).toBe("cancelled");
+          expect(await ticket()).toMatchObject({ status: "cancelled", order_item_ids: [order.items[0]] });
+        });
+
+        it("lays a failed kitchen ticket out again too, since the spooler retries it on its own (review of #502)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          await db.updateTable("print_jobs").set({ status: "failed" }).where("id", "=", job.id).execute();
+          data(await voidOne(order.id, order.items[1], at(20)));
+          const kept = await db.selectFrom("print_jobs").select(["status", "order_item_ids"]).where("id", "=", job.id).executeTakeFirstOrThrow();
+          expect(kept).toEqual({ status: "failed", order_item_ids: [order.items[0]] });
+        });
+
         it("ends once a device takes the ticket to the printer, and stays ended when it prints", async () => {
           const order = await newOrder(false);
           const [job] = await queueTicket(order.id, at(5));
@@ -484,6 +522,17 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           const [job] = await queueTicket(order.id, at(5));
           // As the previous app version queued it during a rolling deploy.
           await db.updateTable("print_jobs").set({ order_item_ids: null }).where("id", "=", job.id).execute();
+          const claim = data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(10) }));
+          expect(claim.claimed).toBe(true);
+          expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
+          refusedForPin(await cancel(order.id, at(20)));
+        });
+
+        it("treats a ticket whose item list is empty as one that names no items (Hermes on #427)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          // 0077's trigger matches nothing in an empty list, so only the legacy path can stamp these items.
+          await db.updateTable("print_jobs").set({ order_item_ids: [] }).where("id", "=", job.id).execute();
           const claim = data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(10) }));
           expect(claim.claimed).toBe(true);
           expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
@@ -602,6 +651,8 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(mismatch.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
     const discountId = randomUUID();
     data(await call("POST", `orders/${order.id}/discounts`, { body: { id: discountId, amount: 10_000, reason: "Pelanggan tetap", approvalId: approval.approvalId } }));
+    // The order sheet offers "Hapus" on it: a discount typed in at the till (#413).
+    expect(data(await call("GET", `orders/${order.id}`)).discounts).toEqual([expect.objectContaining({ id: discountId, manual: true })]);
     const stored = await db.selectFrom("order_discounts").select(["approval_id", "applied_by"]).where("id", "=", discountId).executeTakeFirstOrThrow();
     expect(stored).toEqual({ approval_id: approval.approvalId, applied_by: member.rina });
     const row = await db.selectFrom("manager_approvals").select("payload").where("id", "=", approval.approvalId).executeTakeFirstOrThrow();

@@ -7,8 +7,13 @@
 /** The checkbox's form field; "on" when ticked. */
 export const FREE_CONFIRM_FIELD = "confirmFree";
 
-/** The tick of one store in the editor's "Harga per toko" grid, which saves several stores in one form. */
-export const storeFreeConfirmField = (storeId: string) => `${FREE_CONFIRM_FIELD}:${storeId}`;
+/**
+ * A tick in the editor's "Harga per toko" grid, which saves several stores in one form: one per store
+ * and channel when the store is set per channel, or one per store when one price covers all its
+ * channels (no `channel`). A tick confirms only the row it stands in.
+ */
+export const storeFreeConfirmField = (storeId: string, channel?: string) =>
+  channel ? `${FREE_CONFIRM_FIELD}:${storeId}:${channel}` : `${FREE_CONFIRM_FIELD}:${storeId}`;
 
 /** What the checkbox says. */
 export const FREE_CONFIRM_LABEL = "Gratis? Ya, item ini Rp0";

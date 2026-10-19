@@ -148,7 +148,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
               ) : current.orders ? (
                 "Ada pesanan, tanpa item tercatat"
               ) : (
-                "Tidak ada penjualan"
+                "Belum ada penjualan dibayar"
               )}
             </dd>
           </div>
@@ -163,7 +163,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
                   </small>
                 </>
               ) : (
-                "Tidak ada penjualan"
+                "Belum ada penjualan dibayar"
               )}
             </dd>
           </div>

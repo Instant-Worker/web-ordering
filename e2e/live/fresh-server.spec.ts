@@ -136,7 +136,7 @@ test("Order: a guest orders takeaway with a phone number, and Counter gets it", 
   await add.click();
   await guest.getByRole("button", { name: `Tambah jumlah: ${DISH.name}` }).click();
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
-  await guest.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+  await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(TOTAL));
   await guest.getByLabel("Nama untuk dipanggil").fill(GUEST.name);
   await guest.getByLabel(/^Nomor HP/).fill(GUEST.phone);

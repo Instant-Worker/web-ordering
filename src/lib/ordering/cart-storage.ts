@@ -1,5 +1,5 @@
 import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
-import { repriceCartLines } from "./cart";
+import { mergeCartLine, repriceCartLines } from "./cart";
 import { findSelectedOption } from "./customization";
 
 /*
@@ -21,15 +21,29 @@ export interface StoredCheckout {
 export interface RestoredCart {
   cart: CartState;
   attempt: StoredCheckout | null;
+  /**
+   * Every line id the tab that saved this cart had held or read (#500 review), so another tab can tell a
+   * line that tab removed from one it never saw. Null on a cart saved without it.
+   */
+  known: string[] | null;
 }
+
+/** Enough for any cart a guest builds in one visit; older ids fall off first. */
+export const KNOWN_IDS_MAX = 200;
 
 /** One cart per merchant, store and table: a cart from table 3 does not follow the guest to the takeaway link. */
 export function cartStorageKey(tenantId: string, storeId: string, tableId: string | null | undefined): string {
   return `servana-order-cart:${tenantId}:${storeId}:${tableId ?? "-"}`;
 }
 
-export function serializeCart(cart: CartState, attempt: StoredCheckout | null, now: number): string {
-  return JSON.stringify({ v: VERSION, savedAt: now, cart, attempt });
+/** `known` with these lines' ids added at the end (moved there if already in), capped at KNOWN_IDS_MAX. */
+export function rememberLineIds(known: readonly string[], lines: readonly CartLine[]): string[] {
+  const ids = new Set(lines.map((line) => line.id));
+  return [...known.filter((id) => !ids.has(id)), ...ids].slice(-KNOWN_IDS_MAX);
+}
+
+export function serializeCart(cart: CartState, attempt: StoredCheckout | null, now: number, known?: readonly string[]): string {
+  return JSON.stringify({ v: VERSION, savedAt: now, cart, attempt, ...(known ? { known: known.slice(-KNOWN_IDS_MAX) } : {}) });
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -109,13 +123,52 @@ export function restoreCart(
   if (!lines.length) return null;
 
   const attempt = stored.attempt as Record<string, unknown> | null;
+  const known = stored.known;
   return {
     cart: { tenantId: context.tenantId, serviceMode: mode, lines: repriceCartLines(lines, menu) },
     attempt: attempt && isText(attempt.signature) && isText(attempt.key) ? { signature: attempt.signature, key: attempt.key } : null,
+    known: Array.isArray(known) && known.length <= KNOWN_IDS_MAX && known.every(isText) ? [...known] : null,
   };
 }
 
-/** Whether two carts hold the same lines, so a write from another tab that changes nothing is not news (#390). */
+/** One line's content, field by field, so two copies compare equal whatever order their fields were written in. */
+function lineContent(line: CartLine): string {
+  return JSON.stringify([
+    line.tenantId,
+    line.menuSnapshotId,
+    line.menuItemId,
+    line.menuItemName,
+    line.basePriceRupiah,
+    line.quantity,
+    line.note,
+    line.selectedModifierOptions.map((o) => [o.modifierGroupId, o.modifierOptionId, o.modifierOptionName, o.priceDeltaRupiah, o.parentOptionIds ?? []]),
+  ]);
+}
+
+/**
+ * Whether two carts hold the same lines, by id and content and in any order, so a write from another tab
+ * that changes nothing is not news (#390).
+ */
 export function sameCartLines(a: readonly CartLine[], b: readonly CartLine[]): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  if (a.length !== b.length) return false;
+  const byId = new Map(a.map((line) => [line.id, lineContent(line)]));
+  return b.every((line) => byId.get(line.id) === lineContent(line));
+}
+
+/**
+ * The cart this tab keeps when another tab saved `incoming` (#390). The other tab's lines win, its version
+ * of a line included. A line only this tab has stays when the other tab never saw it (an add here not yet
+ * saved there, so two adds at once both survive) and goes when the other tab saw it and removed it.
+ * `seenIds` are the line ids the other tab had seen: the `known` it saved with its cart, or, for a cart
+ * saved without it, the lines of the last cart this tab read from storage.
+ */
+export function adoptOtherTabCart(local: readonly CartLine[], incoming: readonly CartLine[], seenIds: ReadonlySet<string>): CartLine[] {
+  const incomingIds = new Set(incoming.map((line) => line.id));
+  let merged = [...incoming];
+  for (const line of local) {
+    if (incomingIds.has(line.id) || seenIds.has(line.id)) continue;
+    // The same dish, choices and note as an incoming line adds to it, as adding it again would.
+    merged = mergeCartLine(merged, line, () => line.id);
+  }
+  return merged;
 }

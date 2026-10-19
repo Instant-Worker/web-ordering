@@ -18,6 +18,7 @@ import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
 import { DishTagList } from "./DishTags";
+import { NoteField } from "./NoteField";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useOrder } from "./OrderProvider";
 
@@ -39,6 +40,7 @@ export function ItemSheet({
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
   const limit = entry.maxQtyPerItem;
   const room = dishRoom(cart.lines, item.id, limit);
+  const notesAllowed = entry.itemNotes !== false;
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   // Picks by `groupKey`: a level-1 group's id, or the path of options above a deeper group (#364).
@@ -168,17 +170,8 @@ export function ItemSheet({
 
           <CustomizationGroups groups={item.modifierGroups} selections={selectionsByGroup} errors={errors} copy={copy} onToggle={selectOption} />
 
-          <div className="note-field">
-            <label htmlFor="item-note">{copy.noteLabel}</label>
-            <textarea
-              id="item-note"
-              value={note}
-              maxLength={200}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder={copy.notePlaceholder}
-            />
-            <span>{note.length}/200</span>
-          </div>
+          {/* No field when the store turned "Tamu boleh menulis catatan" off: the server would refuse the note. */}
+          {notesAllowed ? <NoteField id="item-note" value={note} onChange={setNote} /> : null}
         </div>
 
         <footer className="item-sheet__footer">

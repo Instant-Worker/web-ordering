@@ -9,12 +9,15 @@ export function FreePriceConfirm({
   onChange,
   className,
   name = FREE_CONFIRM_FIELD,
+  label = FREE_CONFIRM_LABEL,
 }: {
   checked?: boolean;
   onChange?: (checked: boolean) => void;
   className?: string;
-  /** The "Harga per toko" grid names one tick per store (`storeFreeConfirmField`). */
+  /** The "Harga per toko" grid names one tick per store or per store and channel (`storeFreeConfirmField`). */
   name?: string;
+  /** A per-channel tick names its channel, so each reads apart from the others. */
+  label?: string;
 }) {
   return (
     <label className={["admin-check studio-quick-free", className].filter(Boolean).join(" ")}>
@@ -24,7 +27,7 @@ export function FreePriceConfirm({
         checked={checked}
         onChange={onChange ? (event) => onChange(event.target.checked) : undefined}
       />{" "}
-      {FREE_CONFIRM_LABEL}
+      {label}
     </label>
   );
 }

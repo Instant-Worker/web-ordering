@@ -6,7 +6,7 @@ import { cashierNumbers, listFlaggedShifts } from "@/server/anomaly/shifts";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
-import { REACHED_TILL, salesReport } from "@/server/reports/sales";
+import { AWAITING_PAYMENT, REACHED_TILL, salesReport } from "@/server/reports/sales";
 import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 
 /*
@@ -75,7 +75,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
   const day: ReportFilter = { storeId: null, from: date, to: date, channel: null };
   const lastWeek: ReportFilter = { ...day, from: addDays(date, -7), to: addDays(date, -7) };
   const merchant = await db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow();
-  const [now, before, stores, closures, voids, flagged, food, soldOut, low] = await Promise.all([
+  const [now, before, stores, closures, voids, flagged, food, soldOut, low, unpaid] = await Promise.all([
     salesReport(db, scope, day),
     salesReport(db, scope, lastWeek),
     db
@@ -98,6 +98,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     foodCostSummary(db, scope, day),
     soldOutDishes(db, merchantId),
     lowIngredients(db, merchantId),
+    unpaidOrders(db, scope, day),
   ]);
   const shiftTimes = flagged.length
     ? await db
@@ -114,18 +115,26 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
   const closedIds = new Set(closures.map((c) => c.store_id));
   const sales = new Map(now.stores.map((s) => [s.storeId, s]));
   const salesBefore = new Map(before.stores.map((s) => [s.storeId, s]));
+  const unpaidOf = new Map(unpaid.map((u) => [u.storeId, u.orders]));
   return {
     merchantName: merchant.name,
     merchantSlug: merchant.slug,
     businessDate: date,
     studioBaseUrl: baseUrl,
-    totals: { orders: now.summary.orders, net: now.summary.net, lastWeekOrders: before.summary.orders, lastWeekNet: before.summary.net },
+    totals: {
+      orders: now.summary.orders,
+      net: now.summary.net,
+      lastWeekOrders: before.summary.orders,
+      lastWeekNet: before.summary.net,
+      unpaidOrders: unpaid.reduce((sum, u) => sum + u.orders, 0),
+    },
     stores: stores.map((s) => ({
       storeId: s.id,
       name: s.name,
-      // A store that sold anyway was open, whatever the closure says.
-      closed: closedIds.has(s.id) && !sales.has(s.id),
+      // A store that took orders anyway was open, whatever the closure says.
+      closed: closedIds.has(s.id) && !sales.has(s.id) && !unpaidOf.has(s.id),
       orders: sales.get(s.id)?.orders ?? 0,
+      unpaidOrders: unpaidOf.get(s.id) ?? 0,
       net: sales.get(s.id)?.net ?? 0,
       lastWeekNet: salesBefore.get(s.id)?.net ?? 0,
     })),
@@ -146,6 +155,20 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     soldOut,
     lowIngredients: low,
   };
+}
+
+/**
+ * Per store, the day's orders that reached the till and are still to be paid: on a table bill or at the
+ * counter. Sales count paid orders only (`SOLD`, #372), so without these a store that worked all day on
+ * open bills would read as one with no sales (review 5572836877 of #398).
+ */
+async function unpaidOrders(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<{ storeId: string; orders: number }[]> {
+  const { rows } = await sql<{ storeId: string; orders: number }>`
+    SELECT o.store_id AS "storeId", count(*)::int AS orders
+      FROM orders o
+     WHERE ${ordersWhere(scope, filter)} AND ${REACHED_TILL} AND ${AWAITING_PAYMENT}
+     GROUP BY o.store_id`.execute(db);
+  return rows;
 }
 
 /**

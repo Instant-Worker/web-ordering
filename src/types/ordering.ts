@@ -92,6 +92,11 @@ export interface OrderEntry {
    * the page caps its buttons so the guest never gets that far. Absent on the demo menu: no cap.
    */
   maxQtyPerItem?: number;
+  /**
+   * False when the store turned "Tamu boleh menulis catatan untuk dapur" off: the page shows no note
+   * field, since the server refuses a note then (#367). Absent means notes are allowed, the default.
+   */
+  itemNotes?: boolean;
 }
 
 export interface TableServiceOptions {
@@ -282,6 +287,16 @@ export interface DemoOrder {
   status: "DEMO_VERIFIED";
 }
 
+/** Every status an order row can hold: the CHECK on orders.status (0001_initial_schema.sql). */
+export const ORDER_STATUSES = ["pending_payment", "expired", "placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed", "cancelled", "refunded"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** Reads orders.status as the union; a value outside the CHECK means the schema and this list drifted, so it throws. */
+export function orderStatus(value: string): OrderStatus {
+  if ((ORDER_STATUSES as readonly string[]).includes(value)) return value as OrderStatus;
+  throw new Error(`Unknown order status: ${value}`);
+}
+
 /** A guest order the server saved, as the guest may see it. */
 export interface PlacedOrder {
   id: string;
@@ -318,6 +333,11 @@ export interface PlacedOrderItem {
   qty: number;
   lineTotal: number;
   options: string[];
+  /**
+   * For each of `options`, the index in `options` of the option it was picked under; null at level 1.
+   * Lets the success and status pages step nested picks in (#364). Absent from older pages: all level 1.
+   */
+  optionParents?: (number | null)[];
   note: string | null;
   /**
    * The same names in English, each falling back to the saved name, for a guest on EN; null when
