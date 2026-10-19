@@ -7,7 +7,7 @@ import { isoWeekday } from "@/lib/owner-summary/schedule";
 import { loadSummaryFacts, merchantClock } from "@/server/owner-summary/facts";
 import { mayUseSummary, summaryActor, summaryAllowed } from "@/server/owner-summary/access";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
-import { ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
+import { ACTIVATION_KEYWORD, activationLink, isLocked, ownNumberGuidance } from "@/server/owner-summary/activation";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
   addRecipient,
@@ -648,5 +648,24 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       expect(resendState(4, T0)).toEqual({ left: 0, availableAt: null });
       expect(resendState(0, null)).toEqual({ left: 3, availableAt: new Date(0) });
     });
+  });
+});
+
+describe("Kirim contoh: what a staff member is told about their own number (review of #344)", () => {
+  const waiting = { left: 2, availableAt: null };
+  const locked = { left: 0, availableAt: null };
+
+  it("names the action each state really offers", () => {
+    // Pending: a confirmation is waiting in their WhatsApp.
+    expect(ownNumberGuidance({ status: "pending", resend: waiting }, false)).toBe("Nomor Anda belum setuju. Setujui lewat pesan konfirmasi di WhatsApp Anda dulu.");
+    // Declined: nothing is waiting; "Ikut lagi" on this page asks again.
+    expect(ownNumberGuidance({ status: "declined", resend: waiting }, false)).toBe('Nomor Anda menolak ringkasan. Tekan "Ikut lagi" untuk meminta konfirmasi baru.');
+    // Locked: no message will come, so only the activation link opens it.
+    const lockedText = ownNumberGuidance({ status: "pending", resend: locked }, true);
+    expect(lockedText).toContain("Nomor Anda terkunci karena belum menjawab 4 undangan.");
+    expect(lockedText).toContain('"Bagikan link aktivasi"');
+    expect(ownNumberGuidance({ status: "declined", resend: locked }, true)).toBe(lockedText);
+    // Before the link can be shown, the page points at no button that is not there.
+    expect(ownNumberGuidance({ status: "pending", resend: locked }, false)).toBe("Nomor Anda terkunci karena belum menjawab 4 undangan.");
   });
 });

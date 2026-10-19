@@ -7,7 +7,7 @@ import { dayLabel } from "@/lib/owner-summary/content";
 import { chosenOffset, offsetLabel, zoneLabel } from "@/lib/owner-summary/schedule";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
-import { ACTIVATION_BY_REPLY, ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
+import { ACTIVATION_BY_REPLY, ACTIVATION_KEYWORD, activationLink, isLocked, ownNumberGuidance } from "@/server/owner-summary/activation";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { listRecipients, MAX_RECIPIENTS, MAX_RESENDS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
@@ -92,18 +92,20 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
   // The owner or staff.manage sends a sample to anyone who agreed; anyone else only to their own number (#259).
   const agreed = recipients.filter((r) => r.status === "active" && (actor.canManageAll || r.id === mine?.id));
   const showSample = actor.canManageAll || Boolean(mine);
+  const activation = ACTIVATION_BY_REPLY ? activationLink() : null;
   const notReady = sampleBlockedReason(connection);
   const sampleBlocked = notReady
     ? `${notReady} Setelah itu, penerima harus setuju dulu lewat pesan konfirmasi pertama.`
     : agreed.length === 0
       ? actor.canManageAll
         ? "Belum ada penerima yang setuju. Penerima setuju lewat pesan konfirmasi pertama."
-        : "Nomor Anda belum setuju. Setujui lewat pesan konfirmasi di WhatsApp Anda dulu."
+        : mine
+          ? ownNumberGuidance(mine, Boolean(activation))
+          : "Nomor Anda belum setuju. Setujui lewat pesan konfirmasi di WhatsApp Anda dulu."
       : null;
   const fmt = clock(preview.timeZone);
   const now = new Date();
   const full = recipients.length >= MAX_RECIPIENTS;
-  const activation = ACTIVATION_BY_REPLY ? activationLink() : null;
   const sendText = preview.setting.sendTime
     ? `${offsetLabel(chosenOffset(preview.setting.sendTime))} ${zone}`
     : `30 menit setelah toko terakhir tutup (${dayLabel(preview.next.date)}: ${offsetLabel(preview.next.offset)} ${zone})`;
