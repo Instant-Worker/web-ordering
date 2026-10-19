@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { getOrderingCopy } from "@/lib/ordering/copy";
 import { requestQuote, sendOrder } from "@/lib/ordering/guest-order";
-import { checkCartTable, GuestOrderError, parseGuestOrderInput, parseGuestQuoteInput } from "@/server/order/place";
+import { checkCartStore, checkCartTable, GuestOrderError, parseGuestOrderInput, parseGuestQuoteInput } from "@/server/order/place";
 import type { CartLine } from "@/types/ordering";
 
 /*
@@ -63,6 +63,17 @@ describe("a cart from another table", () => {
     expect(code(() => checkCartTable(TABLE_10, TABLE_3))).toBe("table_changed");
     expect(code(() => checkCartTable(TABLE_10, null))).toBe("table_changed");
     expect(code(() => checkCartTable(null, TABLE_3))).toBe("table_changed");
+  });
+
+  it("does not echo the ids the page sent back in the error (#479 review)", () => {
+    for (const fn of [() => checkCartTable(TABLE_10, TABLE_3), () => checkCartStore(TABLE_10, TABLE_3)]) {
+      try {
+        fn();
+        throw new Error("not refused");
+      } catch (error) {
+        expect((error as GuestOrderError).details).toBeUndefined();
+      }
+    }
   });
 
   it("passes for the same table, for no table on both sides, and for a page that sends none", () => {

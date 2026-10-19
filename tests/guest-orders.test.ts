@@ -525,6 +525,20 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect((await db.selectFrom("orders").select("table_id").where("id", "=", placed.id).executeTakeFirstOrThrow()).table_id).toBe(table.id);
   });
 
+  it("returns the placed order to a retry with the same key after the table or link changed (#479 review)", async () => {
+    const table = await db.selectFrom("dining_tables").select("id").where("qr_token", "=", TABLE_1.qrToken).executeTakeFirstOrThrow();
+    const items = [plainItem("Ice Americano")];
+    const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, { channel: "dine_in", items, tableId: table.id }, NOON);
+    const input = { ...order(items, quote.grandTotal, { channel: "dine_in" }), storeId: STORE, tableId: table.id };
+    const { order: placed, created } = await placeGuestOrder(db, "nostro-cafe", TABLE_1, input, NOON);
+    expect(created).toBe(true);
+    // The answer was lost; meanwhile another tab scanned table 2, or opened the store's takeaway link.
+    for (const entry of [{ kind: "table", qrToken: "dev-table-2" } as const, TAKEAWAY]) {
+      const retry = await placeGuestOrder(db, "nostro-cafe", entry, input, NOON);
+      expect(retry).toMatchObject({ created: false, order: { id: placed.id } });
+    }
+  });
+
   it("shows a guest order only under its own merchant", async () => {
     const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [plainItem("Ice Americano")] }, NOON);
     const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order([plainItem("Ice Americano")], quote.grandTotal), NOON);
