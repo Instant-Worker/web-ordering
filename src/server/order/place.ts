@@ -22,7 +22,6 @@ import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
-import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { voucherHoldUntil } from "@/server/payments/settlement";
@@ -36,10 +35,10 @@ import { storeOrderingState } from "@/server/stores/availability";
 import { effectiveTiming } from "@/lib/stores/channel-rules";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
-import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
 import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
+import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
 import { findTestPass, testOrderColumns } from "./test-orders";
 
@@ -305,35 +304,15 @@ function withLineIds(items: readonly GuestItemInput[]): ItemInput[] {
 
 /** Top-level dishes must be on the guest menu right now: in a category that is on schedule, and on their own schedule. */
 async function checkSchedules(db: Kysely<DB>, catalog: Catalog, lines: readonly OrderLine[], timezone: string, now: Date) {
-  const schedules = await loadStoreSchedules(db, catalog.merchantId, catalog.storeId);
-  const clock = localClock(now, timezone);
-  const onSchedule = (ranges: Parameters<typeof rangesContain>[0] | undefined) => !ranges?.length || rangesContain(ranges, clock);
-  for (const line of lines.filter((l) => l.depth === 0)) {
-    const dish = catalog.dishes.get(line.dishId);
-    const listed = dish?.categoryIds.some((categoryId) => onSchedule(schedules.categories.get(categoryId)));
-    if (!dish || !listed || !onSchedule(schedules.dishes.get(dish.id))) {
-      throw new GuestOrderError("unavailable", `${line.name} sedang tidak tersedia.`, { dishId: line.dishId });
-    }
-  }
-}
-
-/** How many of each stock-tracked dish the order takes. */
-function stockNeeded(lines: readonly OrderLine[], catalog: Catalog): Map<string, number> {
-  const needed = new Map<string, number>();
-  for (const line of lines) {
-    if (catalog.dishes.get(line.dishId)?.trackStock) needed.set(line.dishId, (needed.get(line.dishId) ?? 0) + line.qty);
-  }
-  return needed;
+  const line = await offScheduleLine(db, catalog, lines, timezone, now);
+  if (line) throw new GuestOrderError("unavailable", `${line.name} sedang tidak tersedia.`, { dishId: line.dishId });
 }
 
 function checkStock(needed: ReadonlyMap<string, number>, stock: ReadonlyMap<string, { onHand: number; autoSoldOut: boolean }>, catalog: Catalog) {
-  for (const [dishId, qty] of needed) {
-    const row = stock.get(dishId);
-    const onHand = row?.onHand ?? 0;
-    if ((row?.autoSoldOut ?? true) && onHand < qty) {
-      const name = catalog.dishes.get(dishId)?.name ?? "Menu";
-      throw new GuestOrderError("unavailable", onHand > 0 ? `Stok ${name} tinggal ${onHand}.` : `${name} sudah habis.`, { dishId, onHand });
-    }
+  const short = shortStock(needed, stock, catalog);
+  if (short) {
+    const { dishId, name, onHand } = short;
+    throw new GuestOrderError("unavailable", onHand > 0 ? `Stok ${name} tinggal ${onHand}.` : `${name} sudah habis.`, { dishId, onHand });
   }
 }
 
@@ -715,11 +694,7 @@ async function prepareGuestOrder(
   }
   await checkSchedules(db, catalog, lines, store.timezone, now);
   // Checked again under a lock when the order is saved; this tells the guest before they send it.
-  checkStock(
-    stockNeeded(lines, catalog),
-    new Map([...catalog.dishes.values()].map((d) => [d.id, { onHand: d.qtyOnHand ?? 0, autoSoldOut: d.autoSoldOut }])),
-    catalog,
-  );
+  checkStock(stockNeeded(lines, catalog), catalogStock(catalog), catalog);
 
   // The phone the order is saved under: the guest session's, else the one typed at checkout. Member
   // promos and per-guest limits count that same phone, so a guest cannot dodge a limit by typing another.
