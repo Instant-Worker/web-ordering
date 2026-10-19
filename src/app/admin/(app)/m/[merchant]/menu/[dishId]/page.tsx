@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { choicesShortAt } from "@/server/menu/choice-availability";
 import { StorePriceFields } from "@/components/admin/StorePriceFields";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
@@ -475,6 +476,12 @@ function GroupCard({
               aria-label={`Grup ${group.name}`}
             >
               <input type="hidden" name="groupId" value={group.id} />
+              {/* What this page loaded, so a save from another tab meanwhile is not overwritten (#449). */}
+              <input
+                type="hidden"
+                name="seen"
+                value={JSON.stringify({ name: group.name, nameEn: group.nameEn, minSelect: group.minSelect, maxSelect: group.maxSelect })}
+              />
               <GroupFields idPrefix={group.id} group={group} />
             </AutoSaveForm>
             <ActionForm
@@ -779,6 +786,20 @@ export default async function DishPage({
     permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
   ]);
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
+  // R-STU-5-13 (#449): branches where a required choice ran out, so guests there cannot order this
+  // item; and, for a choice, the items it is part of that it leaves unorderable. A handful of parents
+  // at most, so the page stays one round of queries per branch and way of ordering.
+  const parents = [...new Map(dish.usedIn.map((use) => [use.dishId, use.dishName])).entries()].slice(0, 10);
+  const [shortHere, shortAbove] = await Promise.all([
+    dish.groups.some((group) => group.minSelect > 0) ? choicesShortAt(db, access.merchantId, dish.id, storePrices) : [],
+    Promise.all(
+      parents.map(async ([parentId, parentName]) => ({
+        parentId,
+        parentName,
+        stores: await choicesShortAt(db, access.merchantId, parentId, storePrices),
+      })),
+    ).then((list) => list.filter((entry) => entry.stores.length > 0)),
+  ]);
   const guestPrice = priceRange(dish.basePrice, dish.groups);
   // Groups of other items only: one this item already carries is not offered again.
   const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.presentOn.includes(dish.id)) : [];
@@ -814,6 +835,13 @@ export default async function DishPage({
           ))}
         </p>
       )}
+      {shortAbove.map((entry) => (
+        <p key={entry.parentId} className="admin-warning" role="note">
+          <Link href={`/admin/m/${slug}/menu/${entry.parentId}`}>{entry.parentName}</Link> tidak bisa dipesan di{" "}
+          {entry.stores.map((store) => store.storeName).join(", ")}: pilihan wajib {entry.stores[0].groups.join(", ")} sudah habis atau
+          dimatikan semua di sana.
+        </p>
+      ))}
       {dish.kind === "item" && (
         <nav aria-label="Bagian halaman" className="studio-dish-steps">
           <a href="#details-title">1. Info &amp; harga</a>
@@ -1038,6 +1066,13 @@ export default async function DishPage({
               " Toko atau cara pesan dengan harga khusus di bagian Harga per toko bisa berbeda."}
           </p>
         )}
+        {shortHere.map((store) => (
+          <p key={store.storeId} className="admin-warning" role="note">
+            {store.everywhere ? `Tamu ${store.storeName} tidak bisa memesan ${dish.name}` : `Di sebagian cara pesan ${store.storeName}, tamu tidak bisa memesan ${dish.name}`}:
+            semua pilihan di {store.groups.join(", ")} sedang habis atau dimatikan di cabang ini. Nyalakan salah satu pilihannya
+            lagi, atau jadikan grupnya boleh dilewati.
+          </p>
+        ))}
         {dish.groups.map((group, index) => (
           <GroupCard
             key={group.id}

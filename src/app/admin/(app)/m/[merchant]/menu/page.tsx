@@ -87,7 +87,7 @@ function DishRow({
               : dish.openPrice
                 ? `Harga terbuka ${formatIdr(dish.openPrice.min)}–${formatIdr(dish.openPrice.max)}, khusus kasir`
                 : formatIdr(dish.basePrice),
-            dish.groupCount > 0 ? `${dish.groupCount} grup kustomisasi` : null,
+            dish.groupCount > 0 ? `${dish.groupCount} grup pilihan` : null,
           ]
             .filter(Boolean)
             .join(" · ")}

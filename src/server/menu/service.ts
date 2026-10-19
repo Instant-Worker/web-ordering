@@ -1,6 +1,7 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
+import { mergeGroupEdit, type GroupValues } from "@/lib/menu/group-edit";
 import { moveInOrder } from "./validation";
 
 /** A problem the staff member can fix. Its message is shown on the page as written. */
@@ -378,6 +379,8 @@ export async function listOptionCandidates(db: Kysely<DB>, merchantId: string, d
     .where("merchant_id", "=", merchantId)
     .where("deleted_at", "is", null)
     .where("id", "!=", dishId)
+    // An open-price item is sold at the counter only and cannot be a choice (#449).
+    .where("is_open_price", "=", false)
     .orderBy(sql`kind = 'modifier'`, "desc")
     .orderBy("name")
     .execute();
@@ -1058,10 +1061,21 @@ async function assertRuleFitsOptions(
   );
 }
 
-export async function updateGroup(db: Kysely<DB>, actor: Actor, groupId: string, input: GroupInput): Promise<void> {
+/**
+ * `seen` is what the form loaded: with it, only the fields typed in that form change, and a field
+ * another tab changed meanwhile to something else is refused (#449, `mergeGroupEdit`).
+ */
+export async function updateGroup(db: Kysely<DB>, actor: Actor, groupId: string, edit: GroupInput, seen?: GroupValues): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
       const { group: before, copies } = await lockFamily(trx, actor.merchantId, groupId);
+      const merged = mergeGroupEdit(
+        { name: before.name, nameEn: before.name_en, minSelect: before.min_select, maxSelect: before.max_select },
+        edit,
+        seen,
+      );
+      if (!merged.ok) throw new MenuError(merged.error);
+      const input = merged.values;
       // Only a raised minimum can newly break an item; a rename or a looser rule on a group that is
       // still being filled (a new required group with no options yet) must keep saving.
       if (input.minSelect > before.min_select) await assertRuleFitsOptions(trx, actor.merchantId, [groupId, ...copies], input.minSelect);

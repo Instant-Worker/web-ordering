@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
-  SELECTION_LIMIT,
   describeRange,
   guestRuleSentence,
   rangeFromRule,
   ruleFromRange,
+  ruleProblem,
   type SelectionRule,
 } from "@/lib/menu/selection-rule";
 import { defaultLocale, getOrderingCopy } from "@/lib/ordering/copy";
@@ -47,10 +47,13 @@ export function SelectionRuleFields({
 }) {
   const id = useId();
   const [rule, setRule] = useState<SelectionRule>(() => ruleFromRange(min, max));
-  const range = rangeFromRule(rule);
+  // Counts typed out of range are named, not pulled in silently, and are never saved (#449).
+  const problem = ruleProblem(rule);
+  const typed = rangeFromRule(rule);
   // What minSelect and maxSelect send: the rule as last committed.
-  const [committed, setCommitted] = useState(range);
-  const pending = committed.min !== range.min || committed.max !== range.max;
+  const [committed, setCommitted] = useState(typed);
+  const range = problem ? committed : typed;
+  const pending = !problem && (committed.min !== range.min || committed.max !== range.max);
   const root = useRef<HTMLDivElement>(null);
   const [commits, setCommits] = useState(0);
   const commit = (next: { min: number; max: number }) => {
@@ -74,6 +77,10 @@ export function SelectionRuleFields({
   useEffect(() => {
     shown.current = range;
   });
+  const problemRef = useRef(problem);
+  useEffect(() => {
+    problemRef.current = problem;
+  });
   // A layout effect: its cleanup runs while React removes the tree, before any passive cleanup, so
   // before the form's own unmount (a passive effect) reads the fields.
   useLayoutEffect(() => {
@@ -92,7 +99,14 @@ export function SelectionRuleFields({
   useEffect(() => {
     const form = minField.current?.form;
     if (!form) return;
-    const flush = () => {
+    const flush = (event: Event) => {
+      // Counts out of range stop the save; the line under them says why, and focus goes to them.
+      if (problemRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        root.current?.querySelector<HTMLInputElement>(".studio-rule-counts input[aria-invalid]")?.focus();
+        return;
+      }
       if (minField.current) minField.current.value = String(shown.current.min);
       if (maxField.current) maxField.current.value = String(shown.current.max);
       setCommitted(shown.current);
@@ -166,10 +180,10 @@ export function SelectionRuleFields({
               <input
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={range.max}
                 value={rule.atLeast}
                 onChange={(event) => change({ atLeast: count(event.target.value) })}
+                aria-invalid={problem?.startsWith("Paling sedikit") || undefined}
+                aria-describedby={problem ? `${id}-problem` : undefined}
                 disabled={disabled}
               />
             </label>
@@ -179,19 +193,25 @@ export function SelectionRuleFields({
             <input
               type="number"
               inputMode="numeric"
-              min={2}
-              max={SELECTION_LIMIT}
               value={rule.atMost}
               onChange={(event) => change({ atMost: count(event.target.value) })}
+              aria-invalid={problem?.startsWith("Paling banyak") || undefined}
+              aria-describedby={problem ? `${id}-problem` : undefined}
               disabled={disabled}
             />
           </label>
         </div>
       )}
-      <p className="studio-rule-preview" aria-live="polite">
-        <strong>{describeRange(range.min, range.max)}.</strong> Yang tamu lihat: {guestRuleSentence(range.min, range.max, guestCopy)}
-        {pending && <span className="admin-muted"> Disimpan setelah jumlahnya selesai diisi.</span>}
-      </p>
+      {problem ? (
+        <p id={`${id}-problem`} className="admin-field-error" role="alert">
+          {problem} Belum disimpan.
+        </p>
+      ) : (
+        <p className="studio-rule-preview" aria-live="polite">
+          <strong>{describeRange(range.min, range.max)}.</strong> Yang tamu lihat: {guestRuleSentence(range.min, range.max, guestCopy)}
+          {pending && <span className="admin-muted"> Disimpan setelah jumlahnya selesai diisi.</span>}
+        </p>
+      )}
       <input ref={minField} type="hidden" name="minSelect" value={committed.min} />
       <input ref={maxField} type="hidden" name="maxSelect" value={committed.max} />
     </div>

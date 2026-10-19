@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRange, guestRuleHint, guestRuleSentence, priceRange, rangeFromRule, ruleFromRange } from "@/lib/menu/selection-rule";
+import { describeRange, guestRuleHint, guestRuleSentence, priceRange, rangeFromRule, ruleFromRange, ruleProblem } from "@/lib/menu/selection-rule";
 import { parsePieces } from "@/lib/menu/pieces";
 
 const copy = {
@@ -25,6 +25,21 @@ describe("customization selection rule", () => {
     expect(rangeFromRule({ required: true, multiple: true, atLeast: 0, atMost: 4 })).toEqual({ min: 1, max: 4 });
     expect(rangeFromRule({ required: false, multiple: true, atLeast: 1, atMost: 500 })).toEqual({ min: 0, max: 50 });
     expect(rangeFromRule({ required: false, multiple: true, atLeast: 1, atMost: Number.NaN })).toEqual({ min: 0, max: 2 });
+  });
+
+  // #449: counts out of range are named in Studio's words instead of being pulled in silently.
+  it("names a typed count that is out of range, and says nothing for one that fits", () => {
+    const some = (atLeast: number, atMost: number, required = true) => ruleProblem({ required, multiple: true, atLeast, atMost });
+    expect(some(2, 3)).toBeNull();
+    expect(some(0, 3, false)).toBeNull();
+    expect(some(1, 51)).toBe("Paling banyak 50.");
+    expect(some(1, 1)).toBe("Paling banyak harus 2 atau lebih. Untuk satu pilihan, pakai “pilih satu”.");
+    expect(some(1, 0, false)).toBe("Paling banyak harus 2 atau lebih. Untuk satu pilihan, pakai “pilih satu”.");
+    expect(some(0, 3)).toBe("Paling sedikit harus 1 atau lebih.");
+    expect(some(-1, 3)).toBe("Paling sedikit harus 1 atau lebih.");
+    expect(some(3, 2)).toBe("Paling sedikit tidak boleh lebih dari paling banyak.");
+    // A rule without counts has nothing to check.
+    expect(ruleProblem({ required: true, multiple: false, atLeast: 9, atMost: 0 })).toBeNull();
   });
 
   it("reads a stored min/max back into the same answers", () => {
