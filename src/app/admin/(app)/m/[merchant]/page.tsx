@@ -57,7 +57,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
-      {fallback && <PaymentFallbackBanner slug={slug} />}
+      {fallback && <PaymentFallbackBanner slug={slug} reason={fallback} />}
       {checklist && !checklist.finished && (
         <SetupCard
           slug={slug}

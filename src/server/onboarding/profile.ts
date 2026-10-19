@@ -172,21 +172,21 @@ export async function hideSetupCardAs(db: Db, actor: Actor, now = new Date()): P
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) return false;
   const wasHidden = (await setupCardHiddenAt(db, actor.merchantId)) !== null;
   await hideSetupCard(db, actor.merchantId, now);
-  // Who hid the card for the whole business is in the settings log, like the other business-wide settings (#336).
-  if (!wasHidden) await audit(db, actor, "merchant_settings", actor.merchantId, { setupCardHidden: false }, { setupCardHidden: true });
+  // Who hid the card for the whole business is in the settings log, under the key that moves (#336, review of #338).
+  if (!wasHidden) await audit(db, actor, "merchant_settings", actor.merchantId, { setupCardHiddenAt: null }, { setupCardHiddenAt: now.toISOString() });
   return true;
 }
 
 /** "Tampilkan lagi" on Ringkasan: undoes the hide, with the same reach rule. False when refused. */
 export async function showSetupCardAgain(db: Db, actor: Actor): Promise<boolean> {
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) return false;
-  const wasHidden = (await setupCardHiddenAt(db, actor.merchantId)) !== null;
+  const hiddenAt = await setupCardHiddenAt(db, actor.merchantId);
   await db
     .updateTable("merchant_settings")
     .set({ extra: sql`coalesce(extra, '{}'::jsonb) - 'setupCardHiddenAt'` })
     .where("merchant_id", "=", actor.merchantId)
     .execute();
-  if (wasHidden) await audit(db, actor, "merchant_settings", actor.merchantId, { setupCardHidden: true }, { setupCardHidden: false });
+  if (hiddenAt !== null) await audit(db, actor, "merchant_settings", actor.merchantId, { setupCardHiddenAt: hiddenAt }, { setupCardHiddenAt: null });
   return true;
 }
 
