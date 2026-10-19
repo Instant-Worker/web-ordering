@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
@@ -30,6 +31,7 @@ import {
   toggleAutomationAction,
 } from "../actions";
 import { Meters } from "../_ui/Charts";
+import { SendAgain } from "../_ui/SendAgain";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
 
@@ -181,6 +183,7 @@ function CampaignRow({
             <SubmitButton variant="danger">Batalkan promo</SubmitButton>
           </ActionForm>
         )}
+        {canSend && campaign.status === "sent" && <SendAgain slug={slug} campaignId={campaign.id} />}
       </div>
     </details>
   );
@@ -244,8 +247,16 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <h2 style={{ margin: 0 }}>Kirim promo</h2>
         </header>
         {canSend && (
-          <details className="crm-details crm-new" style={{ marginBottom: 10 }}>
-            <summary>+ Kirim promo baru</summary>
+          <p style={{ margin: "0 0 10px" }}>
+            <Link href={`/admin/m/${slug}/crm/messages/promo`} className="admin-button admin-button-link">
+              Kirim promo
+            </Link>{" "}
+            <span className="admin-muted">Pilih penerima, hadiah, dan gaya pesan di satu layar.</span>
+          </p>
+        )}
+        {canSend && (
+          <details className="crm-details" style={{ marginBottom: 10 }}>
+            <summary>Kirim ke kelompok yang Anda buat sendiri</summary>
             <div className="crm-details-body">
               {segments.length === 0 || marketing.length === 0 ? (
                 <p className="admin-muted">Buat dulu {segments.length === 0 ? "kelompok pelanggan" : ""}{segments.length === 0 && marketing.length === 0 ? " dan " : ""}{marketing.length === 0 ? "isi pesan promo" : ""}.</p>

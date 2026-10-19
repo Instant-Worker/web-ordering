@@ -8,7 +8,8 @@ const POLL_MS = 2_500;
 const DONE_MS = 6_000;
 const CANCELLED = "Dibatalkan. Tidak ada pesan yang terkirim.";
 
-type Toast = { kind: "sending"; campaignId: string; audience: number; error?: string } | { kind: "done"; text: string };
+/** `audience` is null when it is not known yet ("Kirim lagi" counts when it runs). */
+type Toast = { kind: "sending"; campaignId: string; audience: number | null; error?: string } | { kind: "done"; text: string };
 
 /**
  * The toast after "Kirim" (ADR-069): no confirm dialog before sending, and "Batalkan" for exactly as
@@ -25,7 +26,7 @@ export function useSendToast(slug: string) {
     const timer = window.setInterval(async () => {
       const result = await readySendState(slug, toast.campaignId);
       if (stopped || !result.ok) return;
-      if (result.state === "sent") setToast({ kind: "done", text: `Terkirim ke ${count(result.recipients || toast.audience)} orang. Hasilnya muncul di Kirim pesan.` });
+      if (result.state === "sent") setToast({ kind: "done", text: `Terkirim ke ${count(result.recipients || toast.audience || 0)} orang. Hasilnya muncul di Kirim pesan.` });
       if (result.state === "cancelled") setToast({ kind: "done", text: CANCELLED });
     }, POLL_MS);
     return () => {
@@ -40,7 +41,7 @@ export function useSendToast(slug: string) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const cancel = (campaignId: string, audience: number) =>
+  const cancel = (campaignId: string, audience: number | null) =>
     start(async () => {
       const result = await cancelReadySend(slug, campaignId);
       setToast(result.ok ? { kind: "done", text: CANCELLED } : { kind: "sending", campaignId, audience, error: result.error });
@@ -51,7 +52,7 @@ export function useSendToast(slug: string) {
       {toast.kind === "sending" ? (
         <>
           <span>
-            Mengirim ke {count(toast.audience)} orang…
+            {toast.audience === null ? "Mengirim…" : `Mengirim ke ${count(toast.audience)} orang…`}
             <small>{toast.error ?? "Bisa dibatalkan sampai pesan diambil sistem"}</small>
           </span>
           <button type="button" onClick={() => cancel(toast.campaignId, toast.audience)} disabled={pending}>
@@ -66,7 +67,7 @@ export function useSendToast(slug: string) {
 
   return {
     element,
-    sending: (campaignId: string, audience: number) => setToast({ kind: "sending", campaignId, audience }),
+    sending: (campaignId: string, audience: number | null) => setToast({ kind: "sending", campaignId, audience }),
     done: (text: string) => setToast({ kind: "done", text }),
   };
 }

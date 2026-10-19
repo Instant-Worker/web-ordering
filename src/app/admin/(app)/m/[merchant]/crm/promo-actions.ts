@@ -6,7 +6,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { createQuickPromo } from "@/server/crm/quick-promo";
+import { createQuickPromo, sendAgain } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
 import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
@@ -115,4 +115,34 @@ export async function readPromoSentence(slug: string, sentence: string): Promise
     trackAiUse(context, "pick_promo", { ok: false, reason: "provider" });
     return keywords();
   }
+}
+
+/**
+ * "Kirim lagi" on a sent promo (#400 unit 5, spec §10 F): the same group, message, reward and control
+ * group, without the customers it brought back or who still hold its voucher. Two taps: this button,
+ * then the toast's time to undo.
+ */
+export async function sendPromoAgain(slug: string, campaignId: string, creationKey: string): Promise<ReadyResult<{ campaignId: string }>> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  const merchantId = access.merchantId;
+  if (!hasPermission(access, "crm.campaign") || (await crmStoreScope(merchantId, access.membershipId))) {
+    trackStaffActionDenied("campaign_scheduled", context);
+    return { ok: false, error: DENIED };
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(String(campaignId ?? ""))) return { ok: false, error: "Promo tidak ditemukan." };
+  let created: string;
+  try {
+    if (senderModes().whatsapp === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
+    created = (await sendAgain(crmDb(getDb()), merchantId, campaignId, String(creationKey ?? ""), access.membershipId)).campaignId;
+  } catch (error) {
+    if (error instanceof CrmError) {
+      trackStaffActionRejected("campaign_scheduled", context, "rule");
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+  trackStaffAction("crm", "campaign_scheduled", context);
+  revalidatePath(`/admin/m/${slug}/crm`, "layout");
+  return { ok: true, campaignId: created };
 }
