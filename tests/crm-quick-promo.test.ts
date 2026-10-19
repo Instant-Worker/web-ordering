@@ -113,6 +113,13 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     return { menu, customers, phones, promoTemplate, known };
   }
 
+  /**
+   * The dispatcher is global: it takes the oldest due messages of every merchant. A test that
+   * dispatches a limited number puts its own campaign first, so the claim lands on it (review of #412).
+   */
+  const firstInQueue = (campaignId: string) =>
+    c.updateTable("crm_messages").set({ send_after: new Date(T0.getTime() - day) }).where("campaign_id", "=", campaignId).where("status", "=", "queued").execute();
+
   const messagesOf = (campaignId: string) =>
     c.selectFrom("crm_messages").select(["customer_id", "status", "suppressed_reason", "voucher_id", "claimed_at"]).where("campaign_id", "=", campaignId).execute();
 
@@ -191,12 +198,17 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
     // A provider with no template id yet: nothing reached it, so the message is still withdrawable.
     const unconfigured = new UnconfiguredSender();
+    await firstInQueue(campaignId);
     await dispatchDueMessages(c, unconfigured, at(1, 2), 1);
     expect(unconfigured.seen).toHaveLength(1);
+    const triedId = unconfigured.seen[0].id;
+    const tried = await c.selectFrom("crm_messages").select(["campaign_id", "claimed_at", "attempts", "status"]).where("id", "=", triedId).executeTakeFirstOrThrow();
+    // The claim landed on this campaign, and the not-configured answer gave the claim back.
+    expect(tried).toEqual({ campaign_id: campaignId, claimed_at: null, attempts: 0, status: "queued" });
     expect(await promoSendState(c, menu.merchantId, campaignId)).toMatchObject({ undoable: true, claimed: 0 });
 
     // The provider timed out on one message: it may have gone out, so it is claimed for good.
-    await c.updateTable("crm_messages").set({ send_after: at(1, 2) }).where("campaign_id", "=", campaignId).execute();
+    await firstInQueue(campaignId);
     await dispatchDueMessages(c, new FlakySender(), at(1, 3), 1);
     expect(await promoSendState(c, menu.merchantId, campaignId)).toMatchObject({ undoable: false, claimed: 1 });
 
@@ -218,7 +230,8 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "again-first-0001", templateId: promoTemplate, holdoutPercent: 20 }), known, null, at(1));
     await expect(sendAgain(c, menu.merchantId, first.campaignId, "again-early-0001", null, at(1))).rejects.toThrow(/belum selesai/);
     await runDueCampaigns(c, at(1, 1));
-    await dispatchDueMessages(c, new FakeMessageSender(), at(1, 2));
+    await firstInQueue(first.campaignId);
+    await dispatchDueMessages(c, new FakeMessageSender(), at(1, 2), 40);
     const firstMessages = await messagesOf(first.campaignId);
     const held = new Set(firstMessages.filter((m) => m.status === "holdout").map((m) => m.customer_id));
     expect(held.size).toBeGreaterThan(0);

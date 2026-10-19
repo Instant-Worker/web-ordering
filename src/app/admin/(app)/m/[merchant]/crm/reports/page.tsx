@@ -17,7 +17,7 @@ import {
 import { listTiers } from "@/server/crm/program";
 import { storesInScope } from "@/server/crm/scope";
 import { getDb } from "@/server/db/client";
-import { ExportLink, ReportPager, ReportSwitch } from "../_ui/ReportParts";
+import { ExportLink, ReportPager } from "../_ui/ReportParts";
 import { avatarColor, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
 export const metadata = { title: "Laporan member · Servana Studio" };
@@ -99,7 +99,6 @@ export default async function MemberReportPage({
         <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />
       </header>
 
-      <ReportSwitch base={crmBase} current="members" />
 
       {/* Keyed by the filters: a sort header or pager link re-renders this page without remounting it,
           and the fields would otherwise keep the values they had before. */}

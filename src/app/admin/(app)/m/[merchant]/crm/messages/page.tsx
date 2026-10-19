@@ -168,9 +168,12 @@ function CampaignRow({
   showResults: boolean;
   index: number;
 }) {
-  const status = CAMPAIGN_STATUS[campaign.status];
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
+  // Cancelling stops only what the dispatcher has not taken (ADR-069). Messages it took are sent or
+  // still retrying, so a promo some customers received is not called "Dibatalkan" (review of #412).
+  const partlySent = campaign.status === "cancelled" && reached + c.queued > 0;
+  const status = partlySent ? { label: "Dihentikan, sebagian terkirim", tone: "warn" } : CAMPAIGN_STATUS[campaign.status];
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>

@@ -966,39 +966,6 @@
 
 /* ---------------------------------------------------------------- Reports */
 
-.crm-report-switch {
-  display: inline-flex;
-  gap: 4px;
-  margin-bottom: 14px;
-  padding: 4px;
-  border: 1px solid var(--crm-line);
-  border-radius: 999px;
-  background: var(--crm-surface);
-}
-
-.crm-report-switch a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-  color: var(--crm-muted);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color var(--motion-fast) var(--crm-ease),
-    color var(--motion-fast) var(--crm-ease);
-}
-
-.crm-report-switch a:hover {
-  color: var(--crm-ink);
-}
-
-.crm-report-switch a[aria-current="page"] {
-  background: var(--crm-accent-soft);
-  color: var(--crm-accent);
-}
-
 .crm-report-filters {
   display: grid;
   gap: 12px;

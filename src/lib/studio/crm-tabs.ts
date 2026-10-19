@@ -24,7 +24,9 @@ export function crmTabs(base: string): CrmTab[] {
       label: "Daftar pelanggan",
       sections: [
         { href: `${base}/customers`, label: "Pelanggan" },
-        { href: `${base}/reports`, label: "Unduh daftar" },
+        // Both reports sit under one tab, and this row is their only switch (review of #407).
+        { href: `${base}/reports`, label: "Laporan pelanggan" },
+        { href: `${base}/reports/points`, label: "Riwayat poin" },
       ],
     },
     {
@@ -34,7 +36,6 @@ export function crmTabs(base: string): CrmTab[] {
         { href: `${base}/program`, label: "Aturan poin" },
         { href: `${base}/vouchers`, label: "Voucher" },
         { href: `${base}/win-campaigns`, label: "Kartu gosok & hadiah" },
-        { href: `${base}/reports/points`, label: "Riwayat poin" },
       ],
     },
     {
@@ -53,8 +54,8 @@ const under = (pathname: string, href: string) => pathname === href || pathname.
 
 /**
  * The tab and section a page sits under: the longest address that is the path or a parent of it.
- * Ringkasan matches only itself, since every CRM page sits below its address. So
- * `/reports/points` belongs to Poin & hadiah even though `/reports` belongs to Daftar pelanggan.
+ * Ringkasan matches only itself, since every CRM page sits below its address, and
+ * `/reports/points` is Riwayat poin, not Laporan pelanggan at its parent.
  */
 export function currentCrmTab(tabs: readonly CrmTab[], pathname: string): { tab: CrmTab; section: CrmSection | null } | null {
   let best: { tab: CrmTab; section: CrmSection | null; length: number } | null = null;
