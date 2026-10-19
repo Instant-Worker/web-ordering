@@ -206,7 +206,8 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     // Switched on but the store takes dine in at the counter: no table to send staff to.
     await setDineIn({ request_bill_enabled: true, payment_timing: "pay_at_counter", dine_in_mode: "counter" });
     expect((await errorOf(requestTableService(db, SLUG, TABLE_1, "call_waiter", NOON))).code).toBe("disabled");
-    expect((await getTableService(db, SLUG, TABLE_1))).toMatchObject({ callWaiter: false, requestBill: false, openBill: false });
+    // Its table QR opens the store link (#139), so the table-service read is refused the same way.
+    expect((await errorOf(getTableService(db, SLUG, TABLE_1))).code).toBe("disabled");
     expect(await db.selectFrom("table_service_requests").select("id").execute()).toEqual([]);
   });
 

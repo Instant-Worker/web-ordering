@@ -28,6 +28,8 @@ Option (a). In counter mode the store does not seat guests by table, so the tabl
 
 1. **Server follows the preview**: `resolveEntry` returns the store's `chosen` link with `tableQrAtCounter: true` for a table QR whose store runs dine in on the counter QR. `findEntry` accepts that fallback. Test: `tests/order-menu.test.ts`, "opens a table QR at a counter dine-in store as that store's link, without the table", plus "still refuses an order on a rotated table QR at a table-QR store".
 
+2. **Table service says why** (CI on b49440a): `findGuestTable` (`src/server/order/table-service.ts`) refused the fallback as "QR meja ini sudah tidak aktif" (`table_unavailable`). A counter dine-in store's QR still works for ordering, so table service now answers `disabled`, "Toko ini belum menerima permintaan dari meja. Silakan ke kasir.", for both the read and a request. Test: `tests/table-service.test.ts`, "refuses a request the store has switched off, and both at a counter dine-in store".
+
 ## Definition of Done
 
 - [ ] A table QR at a counter dine-in store opens that store's link, without the table (server test).
