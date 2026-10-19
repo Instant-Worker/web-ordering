@@ -6,6 +6,7 @@ import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
+import type { Locale, OrderingCopy } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
@@ -513,16 +514,13 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
                 <span><Ticket size={17} aria-hidden="true" />{copy.loyalty.voucherApplied(voucherCode)}</span>
                 <button className="icon-button icon-button--plain" type="button" onClick={removeVoucher} aria-label={copy.loyalty.removeVoucher(voucherCode)}><X size={18} aria-hidden="true" /></button>
               </div>
-              {quote?.voucherError ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{locale === "id" ? quote.voucherError.message : copy.orderError.voucher_unavailable}</p> : null}
-              {/* A voucher from a number signed in without a code: the sheet sends the code (ADR-064, ADR-067). Without a
-                  WhatsApp sender the sheet cannot, so the guest reads why instead of being sent there. */}
-              {quote?.voucherError?.code === "verification_required" ? (
-                loyalty?.verificationAvailable ? (
-                  <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.verifyForVoucher}</button>
-                ) : (
-                  <p className="text-field__hint loyalty-sheet__note">{copy.loyalty.spendUnavailable}</p>
-                )
-              ) : null}
+              <VoucherRefusal
+                copy={copy}
+                locale={locale}
+                error={quote?.voucherError ?? null}
+                verificationAvailable={Boolean(loyalty?.verificationAvailable)}
+                onVerify={() => setLoyaltyOpen(true)}
+              />
             </div>
           ) : signedIn ? (
             <div className="voucher-field">
@@ -602,6 +600,39 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
         </button>
         {waitingForSlot ? <p id="pickup-wait">{copy.pickup.choose}</p> : null}
       </div>
+    </>
+  );
+}
+
+/**
+ * Why the server refused the voucher at checkout. A voucher needs a number verified by WhatsApp code
+ * (ADR-064, ADR-067): with a sender, "Verifikasi nomor" opens the sheet that sends the code. Without one
+ * (Qontak not set up) the sheet cannot, so the guest reads one sentence about the voucher instead of the
+ * server's "verify with a code" next to a sentence saying there is no code (#395 review). Exported for
+ * the DOM test.
+ */
+export function VoucherRefusal({
+  copy,
+  locale,
+  error,
+  verificationAvailable,
+  onVerify,
+}: {
+  copy: OrderingCopy;
+  locale: Locale;
+  error: { code: string; message: string } | null;
+  verificationAvailable: boolean;
+  onVerify: () => void;
+}) {
+  if (!error) return null;
+  const needsCode = error.code === "verification_required";
+  const message = needsCode && !verificationAvailable ? copy.loyalty.voucherNeedsVerification : locale === "id" ? error.message : copy.orderError.voucher_unavailable;
+  return (
+    <>
+      <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{message}</p>
+      {needsCode && verificationAvailable ? (
+        <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={onVerify}>{copy.loyalty.verifyForVoucher}</button>
+      ) : null}
     </>
   );
 }
