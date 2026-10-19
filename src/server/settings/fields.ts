@@ -28,6 +28,9 @@ export interface SettingField {
    * A permission needed to change it on top of `store.write`: its code, and its name as the Roles page
    * shows it (the `permissions.description` seeded with it). Staff without it see the value but cannot
    * change it, on the form, past it, or through a copy from another store (`lockedSettingKeys`).
+   * On the form every input of a locked setting is disabled, the hidden "false" of a yes/no too, so the
+   * form sends nothing for it and `readSettingsForm` leaves it out: a locked setting never blocks a
+   * save of the others (review of #391).
    */
   permission?: { code: string; name: string };
   /**
@@ -330,7 +333,9 @@ export function readSettingsForm(
       if (formData.has(`mode:${key}`)) changes[key] = null;
       continue;
     }
-    if (!formData.has(key) && fieldDef.kind.type !== "bool") continue;
+    // Not on the form, or locked (its inputs are disabled, so nothing is sent): left as it is. A shown
+    // yes/no always sends its hidden "false", so an unticked checkbox still reads as false.
+    if (!formData.has(key)) continue;
     // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
     const values = formData.getAll(key).map(String);
     const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
