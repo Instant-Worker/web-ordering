@@ -592,6 +592,30 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, manager(c.owner), tari, at(28));
     });
 
+    it("review of #343: a confirmation answered while the provider is sending it stays dropped", async () => {
+      const phone = "0812-0000-0069";
+      const yogi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Yogi", phone }, T0);
+      await deliver("+6281200000069", T0);
+      await resendConsent(db, c.merchant, manager(c.owner), yogi, at(25));
+      const token = await tokenFor(yogi);
+      // The dispatcher has claimed the resend; Yogi declines before the provider answers.
+      class SlowSender extends FakeMessageSender {
+        override async send(message: Parameters<FakeMessageSender["send"]>[0]) {
+          expect(await answerConsent(db, token, false, at(26))).toBe(true);
+          return super.send(message);
+        }
+      }
+      const sender = new SlowSender();
+      const queued = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", yogi).where("status", "=", "queued").execute();
+      expect(await dispatchOwnerSummaryMessages(db, sender, at(26), ENV, { ids: queued.map((m) => m.id) })).toEqual({ sent: 0, failed: 0, waiting: 0 });
+      expect(sender.sent).toHaveLength(1);
+      const stored = await db.selectFrom("owner_summary_messages").select(["status", "error", "sent_at", "provider_message_id"]).where("id", "=", queued[0].id).executeTakeFirstOrThrow();
+      // Still failed, so it is not counted as a confirmation the number got; the provider's id is kept.
+      expect(stored).toMatchObject({ status: "failed", error: "Penerima sudah menjawab sebelum pesan terkirim.", sent_at: null, provider_message_id: `fake-${queued[0].id}` });
+      expect((await row(yogi)).status).toBe("declined");
+      await removeRecipient(db, c.merchant, manager(c.owner), yogi, at(27));
+    });
+
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
       // Each confirmation reaches the provider right away (only accepted ones count, third review of #251).
       const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);
