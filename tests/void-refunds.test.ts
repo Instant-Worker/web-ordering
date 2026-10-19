@@ -16,6 +16,7 @@ import { listPendingRefunds } from "@/server/payments/refunds";
 import { profitAndLoss } from "@/server/pnl/report";
 import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
 import { shiftSummary } from "@/server/counter/shifts";
+import { addDays } from "@/server/reports/filters";
 import { setOwnPin } from "@/server/staff/pin";
 
 /*
@@ -655,5 +656,73 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
       await client.query("ROLLBACK");
       await client.end();
     }
+  });
+
+  it("closes a cash refund on the day whose drawer gave it, not on the day that took the payment (review 5566191809)", async () => {
+    const b0 = await shift();
+    const today = String(b0.businessDate).slice(0, 10);
+    const yesterday = addDays(today, -1);
+    // Day 1: shift A took a cash payment and closed. Day 2: shift B is open on the device when the money goes back.
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const a = (
+      await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, opened_by: member.budi, closed_by: member.budi, status: "closed", opening_cash: 0, expected_cash: order.order.grandTotal, business_date: yesterday, opened_at: later(-1500), closed_at: later(-1440) })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db.updateTable("payments").set({ shift_id: a }).where("order_id", "=", order.id).execute();
+    await db.updateTable("orders").set({ shift_id: a, business_date: yesterday }).where("id", "=", order.id).execute();
+
+    const lines = [{ itemId: order.croissant, qty: 1 }];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const back = done.refunds[0].amount as number;
+    expect(back).toBeGreaterThan(0);
+    expect((await refundsOf(order.id))[0]).toMatchObject({ status: "succeeded", shift_id: b0.id });
+
+    const close = async (date: string) => {
+      const { id } = (await sql<{ id: string }>`SELECT close_business_day(${STORE}::uuid, ${date}::date, ${member.budi}::uuid, 'console') AS id`.execute(db)).rows[0];
+      const day = await db.selectFrom("daily_closings").select(["refund_total", "refund_count", "paid_total"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const methods = await db.selectFrom("daily_closing_payments").selectAll().where("closing_id", "=", id).execute();
+      return { refundTotal: Number(day.refund_total), paid: Number(day.paid_total), methods };
+    };
+    /**
+     * What a day's refund total should be, read from the shift sheets: the cash its drawers gave back
+     * (less what went back on cancelled orders, whose payments the close leaves out of the day's money),
+     * plus the refunds no drawer gave (EDC, QRIS) on the day's own orders.
+     */
+    const expected = async (date: string) => {
+      const shifts = await db.selectFrom("cashier_shifts").select("id").where("store_id", "=", STORE).where(sql<boolean>`business_date = ${date}::date`).execute();
+      let drawers = 0;
+      for (const s of shifts) drawers += (await shiftSummary(db, STORE, s.id)).cashRefunds;
+      const rest = await sql<{ cancelled: string; noDrawer: string }>`
+        SELECT coalesce(sum(r.amount) FILTER (WHERE r.shift_id IS NOT NULL AND o.status = 'cancelled'), 0) AS "cancelled",
+               coalesce(sum(r.amount) FILTER (WHERE r.shift_id IS NULL AND o.business_date = ${date}::date AND o.status <> 'cancelled'), 0) AS "noDrawer"
+          FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN orders o ON o.id = p.order_id
+         WHERE r.status = 'succeeded' AND o.store_id = ${STORE}::uuid
+           AND (r.shift_id IS NULL OR r.shift_id IN (SELECT id FROM cashier_shifts WHERE store_id = ${STORE}::uuid AND business_date = ${date}::date))`.execute(db);
+      return drawers - Number(rest.rows[0].cancelled) + Number(rest.rows[0].noDrawer);
+    };
+    const refunded = (day: Awaited<ReturnType<typeof close>>) => day.methods.reduce((sum, m) => sum + Number(m.refund_amount), 0);
+    const cashRow = (day: Awaited<ReturnType<typeof close>>) => day.methods.find((m) => m.payment_method_code === "cash_at_counter");
+
+    // Day 1 keeps the sale and its payment, and gave nothing back: no drawer of that day paid the refund.
+    const day1 = await close(yesterday);
+    expect(day1.paid).toBe(order.order.grandTotal);
+    expect(day1.refundTotal).toBe(0);
+    expect(cashRow(day1)).toMatchObject({ payment_count: 1, amount: String(order.order.grandTotal), refund_amount: "0" });
+    expect(day1.refundTotal).toBe(await expected(yesterday));
+    // Day 2 carries it, once, on the cash row, and its refunds add up to its drawers'.
+    const day2 = await close(today);
+    expect(day2.refundTotal).toBe(await expected(today));
+    expect(day2.refundTotal).toBeGreaterThanOrEqual(back);
+    expect(refunded(day2)).toBe(day2.refundTotal);
+    expect(refunded(day1)).toBe(day1.refundTotal);
+    const refundsOfOtherDays = await sql<{ amount: string }>`
+      SELECT coalesce(sum(r.amount), 0) AS amount FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN orders o ON o.id = p.order_id
+       WHERE r.status = 'succeeded' AND r.shift_id = ${b0.id}::uuid AND o.business_date <> ${today}::date`.execute(db);
+    expect(Number(refundsOfOtherDays.rows[0].amount)).toBe(back);
   });
 });
