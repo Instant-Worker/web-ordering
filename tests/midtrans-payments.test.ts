@@ -32,7 +32,7 @@ const { getGatewayAccount, saveMidtransAccount } = await import("@/server/paymen
 const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/adapter");
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
-const { listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
+const { countPendingRefunds, listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
 const { applyProviderStatus, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
@@ -1108,6 +1108,148 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     // Payment methods stay under payment.config alone.
     const method = { code: "qris", isEnabled: true, feePercent: "0", feeFixed: 0, feeChargedToCustomer: false };
     await expect(saveMerchantMethods(db, staff, [method])).resolves.not.toThrow();
+  });
+
+  describe("a settlement after the order expired is checked again before it revives the order (#366)", () => {
+    /** A dish of its own on the menu, so changing it leaves the other tests' Kopi alone. */
+    async function ownDish(name: string, price: number) {
+      const category = await db.selectFrom("category_dishes").select("category_id").where("dish_id", "=", kopi).executeTakeFirstOrThrow();
+      const dish = await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, base_price: price }).returning("id").executeTakeFirstOrThrow();
+      await db.insertInto("category_dishes").values({ category_id: category.category_id, dish_id: dish.id, sort_order: 1 }).execute();
+      return dish.id;
+    }
+    const line = (dishId: string) => [{ dishId, qty: 1, note: null, options: [] as never[] }];
+    /** Places the order at `at` and lets its payment time run out ("Waktu bayar habis"). */
+    async function expiredOrder(items: ReturnType<typeof cart>, at = NOON) {
+      const order = (await place({ items }, at)).result.order;
+      const paymentId = order.payment!.paymentId;
+      const expiredAt = await pastGrace(order.id);
+      expect(await checkOrderPayment(db, MERCHANT, order.id, deps(), expiredAt)).toMatchObject({ status: "expired" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
+      return { order, paymentId, expiredAt };
+    }
+    /** The guest's late money, through a signed notification confirmed by the status API. */
+    async function settleLate(paymentId: string, amount: number, at: Date) {
+      midtrans.set(paymentId, amount, "settlement");
+      return handleMidtransNotification(db, notification(paymentId, amount, "settlement"), deps(), at);
+    }
+    /** The order is left expired, the money is on the payment, and its whole amount waits in Refund menunggu. */
+    async function expectQueuedForRefund(orderId: string, paymentId: string, amount: number, stockBefore: number, reason: RegExp) {
+      expect(await orderRow(orderId)).toMatchObject({ status: "expired", payment_status: "unpaid", paid_at: null });
+      expect(await paymentsOf(orderId)).toEqual([expect.objectContaining({ id: paymentId, status: "paid", verified_via: "notification" })]);
+      const refunds = await refundsOf(orderId);
+      expect(refunds).toEqual([expect.objectContaining({ payment_id: paymentId, amount: String(amount), status: "pending" })]);
+      expect(refunds[0].reason).toMatch(reason);
+      expect(await jobsOf(orderId)).toEqual([]);
+      expect(kitchen.calls).toEqual([]);
+      expect(await stockOnHand()).toBe(stockBefore);
+      // The guest is told the money comes back, never asked to pay again.
+      const guest = await getGuestOrder(db, MERCHANT, orderId);
+      expect(guestStatusView(guest!)).toBe("paid_after_expiry");
+    }
+
+    it("revives the order when the store is open and every item is still available at its price", async () => {
+      const { order, paymentId, expiredAt } = await expiredOrder(cart());
+      const stockBefore = await stockOnHand();
+      expect(await settleLate(paymentId, order.grandTotal, new Date(expiredAt.getTime() + 60_000))).toEqual({ status: 200, outcome: "paid" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+      expect(await refundsOf(order.id)).toEqual([]);
+      expect(await jobsOf(order.id)).toHaveLength(1);
+      expect(kitchen.calls).toEqual([order.id]);
+      expect(await stockOnHand()).toBe(stockBefore - 1);
+    });
+
+    it("queues the payment for a refund when the store has closed since", async () => {
+      // Placed at 21:15, before the last order 30 minutes ahead of the 22:00 close; the money arrives after closing.
+      const { order, paymentId } = await expiredOrder(cart(), new Date("2026-09-26T21:15:00+07:00"));
+      const stockBefore = await stockOnHand();
+      expect(await settleLate(paymentId, order.grandTotal, new Date("2026-09-26T22:10:00+07:00"))).toEqual({ status: 200, outcome: "needs_refund" });
+      await expectQueuedForRefund(order.id, paymentId, order.grandTotal, stockBefore, /toko sudah tutup/);
+    });
+
+    it("queues the payment for a refund when an item is no longer available", async () => {
+      const teh = await ownDish("Teh Tarik", 15_000);
+      const { order, paymentId, expiredAt } = await expiredOrder(line(teh));
+      await db.updateTable("dishes").set({ is_active: false }).where("id", "=", teh).execute();
+      const stockBefore = await stockOnHand();
+      expect(await settleLate(paymentId, order.grandTotal, new Date(expiredAt.getTime() + 60_000))).toEqual({ status: 200, outcome: "needs_refund" });
+      await expectQueuedForRefund(order.id, paymentId, order.grandTotal, stockBefore, /Teh Tarik sudah tidak tersedia/);
+    });
+
+    it("queues the payment for a refund when an item's price changed", async () => {
+      const roti = await ownDish("Roti Bakar", 18_000);
+      const { order, paymentId, expiredAt } = await expiredOrder(line(roti));
+      await db.updateTable("dishes").set({ base_price: 21_000 }).where("id", "=", roti).execute();
+      const stockBefore = await stockOnHand();
+      expect(await settleLate(paymentId, order.grandTotal, new Date(expiredAt.getTime() + 60_000))).toEqual({ status: 200, outcome: "needs_refund" });
+      await expectQueuedForRefund(order.id, paymentId, order.grandTotal, stockBefore, /harga Roti Bakar sudah berubah/);
+    });
+
+    it("does nothing more for a repeated notification or status check, revived or refunded", async () => {
+      // Revived: Midtrans sends the same notification again, and a status check reports it once more.
+      const revived = await expiredOrder(cart());
+      const later = new Date(revived.expiredAt.getTime() + 60_000);
+      expect(await settleLate(revived.paymentId, revived.order.grandTotal, later)).toMatchObject({ outcome: "paid" });
+      const stockAfter = await stockOnHand();
+      expect(await settleLate(revived.paymentId, revived.order.grandTotal, later)).toEqual({ status: 200, outcome: "duplicate" });
+      expect(await applyProviderStatus(db, MERCHANT, revived.paymentId, settled(revived.paymentId, revived.order.grandTotal), "status_check", later)).toMatchObject({ outcome: "unchanged" });
+      expect(await jobsOf(revived.order.id)).toHaveLength(1);
+      expect(kitchen.calls).toEqual([revived.order.id]);
+      expect(await stockOnHand()).toBe(stockAfter);
+      expect(await db.selectFrom("order_status_history").select("to_status").where("order_id", "=", revived.order.id).where("to_status", "=", "placed").execute()).toHaveLength(1);
+
+      // Refunded: the dish went away; repeats leave one refund row and the order expired.
+      const kue = await ownDish("Kue Lumpur", 12_000);
+      const refunded = await expiredOrder(line(kue));
+      await db.updateTable("dishes").set({ is_active: false }).where("id", "=", kue).execute();
+      const at = new Date(refunded.expiredAt.getTime() + 60_000);
+      expect(await settleLate(refunded.paymentId, refunded.order.grandTotal, at)).toMatchObject({ outcome: "needs_refund" });
+      // Even once the dish is back, a repeat does not revive what was already queued for a refund.
+      await db.updateTable("dishes").set({ is_active: true }).where("id", "=", kue).execute();
+      expect(await settleLate(refunded.paymentId, refunded.order.grandTotal, at)).toEqual({ status: 200, outcome: "duplicate" });
+      expect(await applyProviderStatus(db, MERCHANT, refunded.paymentId, settled(refunded.paymentId, refunded.order.grandTotal), "status_check", at)).toMatchObject({ outcome: "unchanged" });
+      expect(await refundsOf(refunded.order.id)).toHaveLength(1);
+      expect(await orderRow(refunded.order.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
+      expect(await jobsOf(refunded.order.id)).toEqual([]);
+    });
+
+    it("refuses a late settlement whose gross amount does not match the payment, and changes nothing", async () => {
+      const { order, paymentId, expiredAt } = await expiredOrder(cart());
+      const at = new Date(expiredAt.getTime() + 60_000);
+      // The status API reports another amount than the payment asked for: answered 500 so Midtrans resends.
+      midtrans.set(paymentId, order.grandTotal - 1_000, "settlement");
+      expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), at)).toEqual({ status: 500, outcome: "rejected_mismatch" });
+      // Applied straight from a status check with the wrong amount: refused as well.
+      expect(await applyProviderStatus(db, MERCHANT, paymentId, settled(paymentId, order.grandTotal + 1_000), "status_check", at)).toMatchObject({ outcome: "rejected_mismatch" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
+      expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "expired", paid_at: null, provider_transaction_id: null });
+      expect(await refundsOf(order.id)).toEqual([]);
+      expect(await jobsOf(order.id)).toEqual([]);
+      expect(kitchen.calls).toEqual([]);
+    });
+  });
+
+  it("counts pending refunds for Studio's Hari ini badge, only in the stores the staff member can access (#366)", async () => {
+    const pending = await listPendingRefunds(db, OWNER);
+    expect(pending.length).toBeGreaterThan(0);
+    expect(await countPendingRefunds(db, OWNER)).toBe(pending.length);
+    // Another merchant, or staff without payment.config, count none.
+    expect(await countPendingRefunds(db, { merchantId: randomUUID(), membershipId: null, permissions: new Set(["payment.config"]) })).toBe(0);
+    expect(await countPendingRefunds(db, { merchantId: MERCHANT, membershipId: null, permissions: new Set(["report.read"]) })).toBe(0);
+    // A manager limited to another store of the same merchant counts none of Tebet's.
+    const kemang = await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "KMG", name: "Nostro Cafe Kemang" }).returning("id").executeTakeFirstOrThrow();
+    const user = await db.insertInto("users").values({ email: `manajer-${randomUUID()}@nostro.test`, full_name: "Manajer Kemang" }).returning("id").executeTakeFirstOrThrow();
+    const membership = await db
+      .insertInto("memberships")
+      .values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.insertInto("membership_stores").values({ membership_id: membership.id, merchant_id: MERCHANT, store_id: kemang.id }).execute();
+    const manager = { merchantId: MERCHANT, membershipId: membership.id, permissions: new Set(["payment.config"]) };
+    expect(await countPendingRefunds(db, manager)).toBe(0);
+    // Given Tebet as well, they count all of it.
+    await db.insertInto("membership_stores").values({ membership_id: membership.id, merchant_id: MERCHANT, store_id: STORE }).execute();
+    expect(await countPendingRefunds(db, manager)).toBe(pending.length);
   });
 
   it("lists pending refunds in Studio and records one staff returned in the Midtrans dashboard", async () => {
