@@ -7,7 +7,7 @@ import { dayLabel } from "@/lib/owner-summary/content";
 import { chosenOffset, offsetLabel, zoneLabel } from "@/lib/owner-summary/schedule";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
-import { ACTIVATION_BY_REPLY, ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
+import { ACTIVATION_KEYWORD, activationByReply, activationLink, isLocked } from "@/server/owner-summary/activation";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { listRecipients, MAX_RECIPIENTS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
@@ -99,7 +99,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
   const now = new Date();
   const mine = recipients.find((r) => actor.membershipId !== null && r.membershipId === actor.membershipId);
   const full = recipients.length >= MAX_RECIPIENTS;
-  const activation = ACTIVATION_BY_REPLY ? activationLink() : null;
+  const activation = activationByReply() ? activationLink() : null;
   const sendText = preview.setting.sendTime
     ? `${offsetLabel(chosenOffset(preview.setting.sendTime))} ${zone}`
     : `30 menit setelah toko terakhir tutup (${dayLabel(preview.next.date)}: ${offsetLabel(preview.next.offset)} ${zone})`;

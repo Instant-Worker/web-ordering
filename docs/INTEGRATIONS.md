@@ -158,14 +158,16 @@ The adapter is `src/server/crm/providers/qontak.ts`. Everything below about Qont
 
 #### What to set up in Qontak
 
-1. Connect the merchant's WhatsApp Business number in Qontak and copy its channel integration id into `QONTAK_CHANNEL_INTEGRATION_ID`. Put that number in `QONTAK_WHATSAPP_NUMBER`: the daily summary's activation link (ADR-054) is a wa.me link to it. Qontak's inbound webhook, which reads the reply to that link, is not built yet (#330).
+1. Connect the merchant's WhatsApp Business number in Qontak and copy its channel integration id into `QONTAK_CHANNEL_INTEGRATION_ID`. Put that number in `QONTAK_WHATSAPP_NUMBER`: the daily summary's activation link (ADR-054) is a wa.me link to it. The reply to that link is read by Qontak's inbound webhook; see step 6.
 2. Create an Open API access token and put it in `QONTAK_ACCESS_TOKEN` (a secret; never in the browser or the repository).
 3. Submit an authentication template in Indonesian whose `{{1}}` is the code, preferably with a copy-code button, and put its template id in `QONTAK_OTP_TEMPLATE_ID` once approved. Until then guests cannot verify their number, and a programme that asks for verification is not offered to guests.
 4. For each CRM WhatsApp template in Studio (CRM, Pesan), submit a matching template in Qontak. Once approved, enter its template id in "ID template Qontak", and in "Urutan variabel di template Qontak" list the CRM variables that fill `{{1}}`, `{{2}}` and so on (for example `nama, poin`). Left empty, the variables are used in the order they first appear in the CRM body. Messages from a template without an id wait in the queue, with the reason shown on the message, and go out within the hour after the id is added.
 
 5. For the owner's daily summary (ADR-054), submit two utility templates in Indonesian with exactly the text of `SUMMARY_TEMPLATE_TEXT` (`{{1}}` the header, `{{2}}` to `{{7}}` the six lines) and `CONSENT_TEMPLATE_TEXT` (`{{1}}` name, `{{2}}` business, `{{3}}` link) in `src/lib/owner-summary/content.ts`, and put their template ids in `OWNER_SUMMARY_WHATSAPP_TEMPLATE` and `OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE`. ASSUMPTION: a template parameter cannot hold a line break, which is why each line is its own parameter. Until the ids are set, summaries and confirmations wait in the outbox and Studio shows them as not sent.
 
-Qontak does not call us back in this set-up: the minute tick (`/api/internal/crm/tick`) asks Qontak for the status of sent messages for 3 days after sending, with growing gaps between checks.
+6. For the daily summary's activation keyword (ADR-054, ADR-065), generate a random secret of at least 24 characters and put it in `QONTAK_WEBHOOK_SECRET`. In Qontak, register `https://<studio host>/api/whatsapp/qontak/inbound?token=<that secret>` as the webhook for incoming WhatsApp messages (or send the secret in an `x-webhook-token` header if Qontak allows custom headers). ASSUMPTION: how Qontak authenticates its webhook and the shape of an inbound text are not documented where we could find them. Before setting `QONTAK_WHATSAPP_NUMBER`, which makes the "Bagikan link aktivasi" button appear, send one message to the number and compare its row in `whatsapp_inbound_events` with the fields ADR-065 assumes. An `unrecognised` outcome means the shape differs and `src/server/crm/providers/qontak-inbound.ts` needs adjusting.
+
+For delivery status Qontak does not call us back: the minute tick (`/api/internal/crm/tick`) asks Qontak for the status of sent messages for 3 days after sending, with growing gaps between checks.
 
 ### WhatsApp through Meta (alternative)
 

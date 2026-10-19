@@ -155,7 +155,8 @@ async function phoneConsents(db: Kysely<DB>, merchantId: string, phones: string[
   return counts;
 }
 
-async function phoneResendState(db: Kysely<DB>, merchantId: string, phone: string): Promise<ResendState> {
+/** The resend state of a phone at a merchant, from the confirmations sent to it (also the lock, ADR-054). */
+export async function phoneResendState(db: Kysely<DB>, merchantId: string, phone: string): Promise<ResendState> {
   const count = (await phoneConsents(db, merchantId, [phone])).get(phone);
   return resendState(count?.sent ?? 0, count?.last ?? null);
 }

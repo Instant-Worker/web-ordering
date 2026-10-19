@@ -1,5 +1,8 @@
 import "server-only";
 import { normalizePhone } from "@/lib/contact";
+import { whatsAppProvider } from "@/server/crm/providers";
+import { qontakConfig } from "@/server/crm/providers/qontak";
+import { qontakWebhookSecret } from "@/server/crm/providers/qontak-inbound";
 import type { SummaryRecipient } from "./settings";
 
 type Env = Record<string, string | undefined>;
@@ -14,10 +17,18 @@ type Env = Record<string, string | undefined>;
 export const ACTIVATION_KEYWORD = "AKTIFKAN RINGKASAN";
 
 /**
- * Off until the Qontak inbound webhook reads the keyword (#330). Until then the link would send a message
- * nobody reads, so Studio shows the lock without the button.
+ * Whether a reply with the keyword is read (#330, ADR-065): WhatsApp goes through Qontak, Qontak can
+ * send, its inbound webhook has a secret, and the sender number is set for the link. Otherwise the link
+ * would send a message nobody reads, so Studio shows the lock without the button.
  */
-export const ACTIVATION_BY_REPLY = false;
+export function activationByReply(env: Env = process.env): boolean {
+  return whatsAppProvider(env) === "qontak" && qontakConfig(env) !== null && qontakWebhookSecret(env) !== null && activationLink(env) !== null;
+}
+
+/** The keyword as people type it: any case, extra spaces, a full stop or "!" at the end. */
+export function isActivationKeyword(text: string): boolean {
+  return text.trim().replace(/[.!]+$/, "").trim().replace(/\s+/g, " ").toUpperCase() === ACTIVATION_KEYWORD;
+}
 
 /** True when the number got its first confirmation and every resend without answering. */
 export function isLocked(r: Pick<SummaryRecipient, "status" | "resend">): boolean {
