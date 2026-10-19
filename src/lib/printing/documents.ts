@@ -198,6 +198,10 @@ export interface ShiftReportDocument extends StoreHeader {
     cancelledOrderCount: number;
     salesTotal: number;
     discountTotal: number;
+    /** Kotor, charges and rounding, so the paper adds up to bersih (#451); absent on jobs from before it. */
+    grossSales?: number;
+    chargeTotal?: number;
+    roundingTotal?: number;
     /** `amount` is what the payments took; `refunded` what went back and `refundPending` what still waits (absent on older jobs). */
     payments: { name: string; count: number; amount: number; refunded?: number; refundPending?: number }[];
     /** Card payments per EDC machine (ADR-055). Missing on older jobs. */

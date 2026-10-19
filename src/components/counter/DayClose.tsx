@@ -48,44 +48,59 @@ export type DaySalesFigures = Pick<
 >;
 
 /**
+ * The rows from kotor to bersih, shared by the day close and the shift screen so both read the same
+ * (#451): Penjualan kotor, Diskon, Pajak & biaya, Pembulatan, then Penjualan bersih. A line that is zero
+ * is left out, and so is kotor when an older server did not send it.
+ */
+export function SalesBreakdown({ gross, discount, charge, rounding, net }: { gross?: number; discount?: number; charge?: number; rounding?: number; net: number }) {
+  const signed = (amount: number) => `${amount < 0 ? "−" : "+"}${rupiah(Math.abs(amount))}`;
+  return (
+    <>
+      {gross !== undefined ? (
+        <div>
+          <dt>Penjualan kotor</dt>
+          <dd>{rupiah(gross)}</dd>
+        </div>
+      ) : null}
+      {discount !== undefined && discount !== 0 ? (
+        <div>
+          <dt>Diskon</dt>
+          <dd>−{rupiah(discount)}</dd>
+        </div>
+      ) : null}
+      {charge !== undefined && charge !== 0 ? (
+        <div>
+          <dt>Pajak &amp; biaya</dt>
+          <dd>{signed(charge)}</dd>
+        </div>
+      ) : null}
+      {rounding !== undefined && rounding !== 0 ? (
+        <div>
+          <dt>Pembulatan</dt>
+          <dd>{signed(rounding)}</dd>
+        </div>
+      ) : null}
+      <div className="c-grand">
+        <dt>Penjualan bersih</dt>
+        <dd>{rupiah(net)}</dd>
+      </div>
+    </>
+  );
+}
+
+/**
  * Penjualan bersih is the day's grand totals, so it carries taxes, charges and rounding. Each is shown
  * above it, as in Studio's sales report, so kotor − diskon + pajak & biaya + pembulatan = bersih and the
  * manager can check the day from the till (#451). A line that is zero is left out.
  */
 export function DaySales({ figures }: { figures: DaySalesFigures }) {
-  const signed = (amount: number) => `${amount < 0 ? "−" : "+"}${rupiah(Math.abs(amount))}`;
   return (
     <dl className="c-totals c-totals-plain">
       <div>
         <dt>Pesanan</dt>
         <dd>{figures.orderCount}</dd>
       </div>
-      <div>
-        <dt>Penjualan kotor</dt>
-        <dd>{rupiah(figures.grossSales)}</dd>
-      </div>
-      {figures.discountTotal ? (
-        <div>
-          <dt>Diskon</dt>
-          <dd>−{rupiah(figures.discountTotal)}</dd>
-        </div>
-      ) : null}
-      {figures.chargeTotal ? (
-        <div>
-          <dt>Pajak &amp; biaya</dt>
-          <dd>{signed(figures.chargeTotal)}</dd>
-        </div>
-      ) : null}
-      {figures.roundingTotal ? (
-        <div>
-          <dt>Pembulatan</dt>
-          <dd>{signed(figures.roundingTotal)}</dd>
-        </div>
-      ) : null}
-      <div className="c-grand">
-        <dt>Penjualan bersih</dt>
-        <dd>{rupiah(figures.netSales)}</dd>
-      </div>
+      <SalesBreakdown gross={figures.grossSales} discount={figures.discountTotal} charge={figures.chargeTotal} rounding={figures.roundingTotal} net={figures.netSales} />
       {figures.cancelledOrderCount ? (
         <div>
           <dt>Pesanan batal (tidak dihitung)</dt>

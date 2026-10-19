@@ -5,7 +5,7 @@ import { Fragment, useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
 import { edcTerminalLabel } from "@/lib/printing/layout";
 import { useCounter } from "./CounterProvider";
-import { DayCloseButton } from "./DayClose";
+import { DayCloseButton, SalesBreakdown } from "./DayClose";
 import { OpenShiftScreen } from "./Gates";
 import { parseRupiah, rupiah, timeOf } from "./format";
 
@@ -59,23 +59,7 @@ export function ShiftScreen() {
             <dd>{rupiah(shift.expectedCash)}</dd>
           </div>
         </dl>
-        <dl className="c-totals c-totals-plain">
-          <div>
-            <dt>Pesanan</dt>
-            <dd>{shift.orderCount}</dd>
-          </div>
-          {shift.cancelledOrderCount ? (
-            <div>
-              <dt>Dibatalkan</dt>
-              <dd>{shift.cancelledOrderCount}</dd>
-            </div>
-          ) : null}
-          <div>
-            {/* Net: cancelled orders left out, each order at its total after voids (QA round 1). */}
-            <dt>Penjualan bersih</dt>
-            <dd>{rupiah(shift.salesTotal)}</dd>
-          </div>
-        </dl>
+        <ShiftSales shift={shift} />
         {shift.otherShiftPayments?.count ? (
           <p className="c-muted c-method-note">
             Pembayaran dari pesanan shift lain: {shift.otherShiftPayments.count} ({rupiah(shift.otherShiftPayments.amount)}). Uangnya masuk shift ini;
@@ -94,6 +78,32 @@ export function ShiftScreen() {
         <p className="c-muted">Hanya supervisor yang bisa mencatat kas dan menutup shift.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * The shift's orders and sales, in the day close's order so the lines add up to bersih (#451). Bersih
+ * leaves out cancelled orders and counts each order at its total after voids (QA round 1).
+ */
+export function ShiftSales({
+  shift,
+}: {
+  shift: Pick<ShiftSummary, "orderCount" | "cancelledOrderCount" | "grossSales" | "discountTotal" | "chargeTotal" | "roundingTotal" | "salesTotal">;
+}) {
+  return (
+    <dl className="c-totals c-totals-plain">
+      <div>
+        <dt>Pesanan</dt>
+        <dd>{shift.orderCount}</dd>
+      </div>
+      {shift.cancelledOrderCount ? (
+        <div>
+          <dt>Dibatalkan</dt>
+          <dd>{shift.cancelledOrderCount}</dd>
+        </div>
+      ) : null}
+      <SalesBreakdown gross={shift.grossSales} discount={shift.discountTotal} charge={shift.chargeTotal} rounding={shift.roundingTotal} net={shift.salesTotal} />
+    </dl>
   );
 }
 

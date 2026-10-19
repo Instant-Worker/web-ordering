@@ -175,6 +175,39 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     .executeTakeFirst();
   if (!shift) throw notFound("Shift");
 
+  // An order counts in exactly one shift: the shift that took it, or, for an order without a shift
+  // (a guest's QR order paid at the till), the shift that took its first payment at the till. Any
+  // other shift that takes money for it counts only the payment, never the order or the sale.
+  // Each arm starts from an index (orders_shift, payments_shift), so the store's history is never scanned.
+  // The orders and sales below and the "shift lain" payments read this one set (#481).
+  const countedOrders = db
+    .selectFrom("orders")
+    .select("id")
+    .where("shift_id", "=", shiftId)
+    .where("store_id", "=", storeId)
+    .union(
+      db
+        .selectFrom("payments as p")
+        .innerJoin("orders as o", "o.id", "p.order_id")
+        .select("o.id")
+        .where("p.shift_id", "=", shiftId)
+        .where("p.status", "=", "paid")
+        .where("o.shift_id", "is", null)
+        .where("o.store_id", "=", storeId)
+        .where(firstTillPayment("order_id")),
+    )
+    .union(
+      db
+        .selectFrom("payments as p")
+        .innerJoin("orders as o", "o.table_session_id", "p.table_session_id")
+        .select("o.id")
+        .where("p.shift_id", "=", shiftId)
+        .where("p.status", "=", "paid")
+        .where("o.shift_id", "is", null)
+        .where("o.store_id", "=", storeId)
+        .where(firstTillPayment("table_session_id")),
+    );
+
   const [methods, terminals, movements, orders, otherShift, refunds] = await Promise.all([
     db
       .selectFrom("payments as p")
@@ -230,40 +263,12 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<number>`count(*) FILTER (WHERE status = 'cancelled')::int`.as("cancelled"),
         sql<string>`coalesce(sum(grand_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("sales"),
         sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
+        // Kotor, charges and rounding, so the shift's lines add up to bersih as on the day close (#451).
+        sql<string>`coalesce(sum(subtotal) FILTER (WHERE status <> 'cancelled'), 0)`.as("gross"),
+        sql<string>`coalesce(sum(charge_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("charges"),
+        sql<string>`coalesce(sum(rounding_amount) FILTER (WHERE status <> 'cancelled'), 0)`.as("rounding"),
       ])
-      // An order counts in exactly one shift: the shift that took it, or, for an order without a shift
-      // (a guest's QR order paid at the till), the shift that took its first payment at the till. Any
-      // other shift that takes money for it counts only the payment, never the order or the sale.
-      // Each arm starts from an index (orders_shift, payments_shift), so the store's history is never scanned.
-      .where("id", "in", (eb) =>
-        eb
-          .selectFrom("orders")
-          .select("id")
-          .where("shift_id", "=", shiftId)
-          .where("store_id", "=", storeId)
-          .union(
-            eb
-              .selectFrom("payments as p")
-              .innerJoin("orders as o", "o.id", "p.order_id")
-              .select("o.id")
-              .where("p.shift_id", "=", shiftId)
-              .where("p.status", "=", "paid")
-              .where("o.shift_id", "is", null)
-              .where("o.store_id", "=", storeId)
-              .where(firstTillPayment("order_id")),
-          )
-          .union(
-            eb
-              .selectFrom("payments as p")
-              .innerJoin("orders as o", "o.table_session_id", "p.table_session_id")
-              .select("o.id")
-              .where("p.shift_id", "=", shiftId)
-              .where("p.status", "=", "paid")
-              .where("o.shift_id", "is", null)
-              .where("o.store_id", "=", storeId)
-              .where(firstTillPayment("table_session_id")),
-          ),
-      )
+      .where("id", "in", countedOrders)
       // A test order (ADR-058) never counts in a shift.
       .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
@@ -274,17 +279,35 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
       .select([sql<number>`count(*)::int`.as("count"), sql<string>`coalesce(sum(p.amount), 0)`.as("amount")])
       .where("p.shift_id", "=", shiftId)
       .where("p.status", "=", "paid")
-      .where(
-        sql<boolean>`NOT EXISTS (
-          SELECT 1 FROM orders o
-          WHERE o.store_id = ${storeId}
-            AND ((p.order_id IS NOT NULL AND o.id = p.order_id) OR (p.table_session_id IS NOT NULL AND o.table_session_id = p.table_session_id))
-            AND (o.shift_id = ${shiftId} OR (o.shift_id IS NULL AND (
-              (p.order_id IS NOT NULL AND ${firstTillPayment("order_id")}) OR (p.table_session_id IS NOT NULL AND ${firstTillPayment("table_session_id")})
-            )))
-        )`,
+      // The shift's own money when the payment's order, or an order on the payment's bill, is one this
+      // shift counts: the same set as the orders and sales above, so a split payment or a bill paid in parts
+      // in the shift that counts the order is never "from another shift" (QA round 2, CTR-4, #481).
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("orders as o")
+              .select(sql<number>`1`.as("one"))
+              .where("o.id", "in", countedOrders)
+              .where((inner) => inner.or([inner("o.id", "=", inner.ref("p.order_id")), inner("o.table_session_id", "=", inner.ref("p.table_session_id"))])),
+          ),
+        ),
       )
-      .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
+      // Only money for a real order of this store: a payment with no order or bill is not for an order,
+      // and a test order never counts in a shift (ADR-058), as in the orders query above. This is a
+      // where of its own, so it cannot become a bare OR that Kysely would AND onto the conditions above:
+      // `… AND NOT EXISTS (…) AND p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL` read every
+      // bill payment as another shift's (#481, review 5577507920 of #499).
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("orders as o")
+            .select(sql<number>`1`.as("one"))
+            .where("o.store_id", "=", storeId)
+            .where(realOrder("o"))
+            .where((inner) => inner.or([inner("o.id", "=", inner.ref("p.order_id")), inner("o.table_session_id", "=", inner.ref("p.table_session_id"))])),
+        ),
+      )
       .executeTakeFirstOrThrow(),
     // Cash given back out of this drawer for a void or cancel after payment (#158).
     db
@@ -323,8 +346,12 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
     orderCount: orders.orders,
     cancelledOrderCount: orders.cancelled,
+    /** `grossSales - discountTotal + chargeTotal + roundingTotal = salesTotal`, as on the day close (#451). */
+    grossSales: Number(orders.gross),
     salesTotal: Number(orders.sales),
     discountTotal: Number(orders.discounts),
+    chargeTotal: Number(orders.charges),
+    roundingTotal: Number(orders.rounding),
     /**
      * Per method, what the shift's payments took (`amount`, gross, counting a payment for an order later
      * cancelled), what was given back on them since (`refunded`, money that left: `succeeded`) and what

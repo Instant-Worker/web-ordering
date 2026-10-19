@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { channelLabel } from "@/lib/reports/labels";
+import { channelLabel, REFUND_RULE, SALES_RULE } from "@/lib/reports/labels";
 import { filterQuery, parseReportFilter } from "@/server/reports/filters";
 import { salesReport } from "@/server/reports/sales";
 import { todayFor } from "@/server/reports/scope";
@@ -41,7 +41,7 @@ export default async function SalesReportPage({
   const ordersLink = `/admin/m/${slug}/orders?${qs}`;
 
   const kpis = [
-    { label: "Order", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `${formatNumber(s.cancelledOrders)} order batal tidak dihitung` : "tanpa order batal", color: "var(--crm-accent)" },
+    { label: "Order", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `yang sudah dibayar; ${formatNumber(s.cancelledOrders)} order batal tidak dihitung` : "yang sudah dibayar", color: "var(--crm-accent)" },
     { label: "Penjualan kotor", value: s.gross, format: "rupiah" as const, note: "jumlah subtotal", color: "var(--crm-accent)" },
     { label: "Diskon", value: s.discounts, format: "rupiah" as const, note: "promo dan diskon kasir", color: "var(--crm-warm)" },
     { label: "Pajak & biaya", value: s.charges, format: "rupiah" as const, note: "pajak, servis, biaya lain", color: "var(--crm-warm)" },
@@ -52,7 +52,7 @@ export default async function SalesReportPage({
       note: s.rounding ? `termasuk pembulatan ${formatIdr(s.rounding)}` : `rata-rata ${formatIdr(s.averageOrder)} per order`,
       color: "var(--crm-good)",
     },
-    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "sudah termasuk di penjualan bersih, tidak dikurangkan", color: "var(--crm-bad)" },
+    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "uang yang kembali ke tamu, sudah tidak masuk penjualan bersih", color: "var(--crm-bad)" },
   ];
   // "Pembulatan" only when some branch rounded, so each row reads gross − discount + charges + rounding = net.
   const storeRounding = report.stores.some((r) => r.rounding !== 0);
@@ -64,8 +64,7 @@ export default async function SalesReportPage({
         <div>
           <h1>Laporan penjualan</h1>
           <p className="admin-muted">
-            Order dihitung sama seperti tutup hari di Counter: semua order di tanggal usaha ini, kecuali yang masih menunggu bayar, kedaluwarsa,
-            atau batal. Order yang di-refund tetap masuk penjualan bersih, seperti di tutup hari; jumlah refund-nya ditampilkan terpisah.
+            {SALES_RULE} {REFUND_RULE}
             {scope.storeIds && " Hanya cabang yang Anda kelola."}
           </p>
         </div>
@@ -85,7 +84,14 @@ export default async function SalesReportPage({
         ))}
       </div>
 
-      {s.orders === 0 ? (
+      {s.orders === 0 && s.unpaidOrders > 0 ? (
+        // Orders taken but none paid yet (open bills, counter orders): the store traded (review 5575218478 of #398).
+        <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
+          <strong>Belum ada penjualan dibayar. {formatNumber(s.unpaidOrders)} pesanan belum dibayar.</strong>
+          <span>Penjualan masuk laporan setelah pesanannya dibayar.</span>
+          <Link href={ordersLink}>Buka daftar order</Link>
+        </section>
+      ) : s.orders === 0 ? (
         <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
           <strong>Belum ada penjualan di periode ini</strong>
           <span>Pilih rentang tanggal lain, atau lihat semua order termasuk yang batal di halaman Order.</span>

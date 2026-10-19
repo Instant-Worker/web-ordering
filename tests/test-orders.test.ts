@@ -153,6 +153,8 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
 
   it("is in no report and not in the day close", async () => {
     const scope = { merchantId: MERCHANT, storeIds: null };
+    // Both paid at the counter, so only the test marker can keep one out of the sales (#372 counts paid orders).
+    await db.updateTable("orders").set({ payment_status: "paid" }).where("id", "in", [realOrderId, testOrderId]).execute();
     const report = await salesReport(db, scope, { storeId: null, from: DAY, to: DAY, channel: null });
     expect(report.summary.orders).toBe(1);
     expect(report.summary.gross).toBe(40000);
@@ -163,6 +165,8 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     const day = await db.selectFrom("daily_closings").select(["order_count", "gross_sales"]).where("id", "=", closing.rows[0].id).executeTakeFirstOrThrow();
     expect(day).toMatchObject({ order_count: 1 });
     expect(Number(day.gross_sales)).toBe(40000);
+    // Back to how they were placed, for the tests below.
+    await db.updateTable("orders").set({ payment_status: "pay_at_counter" }).where("id", "in", [realOrderId, testOrderId]).execute();
   });
 
   it("takes no payment and cannot be turned into a real order, nor a real order into a test", async () => {
