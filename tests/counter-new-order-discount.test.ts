@@ -198,6 +198,30 @@ describe.skipIf(!testDatabaseUrl)("an over-limit discount on a new Counter order
     expect(moreDishes.body.error?.details).toMatchObject({ reason: "approval_basket_changed" });
   });
 
+  // #401: a price that moves between the PIN and the send is a price change, not a basket change, so
+  // the till reprices its cart instead of asking the manager again for the same stale cart.
+  it("answers price_changed, not approval_basket_changed, when a price moves after the PIN, and leaves the approval unused", async () => {
+    const id = randomUUID();
+    const approval = data(await approveNew(id, { percent: "50" }));
+    // The total the till showed for the two croissants at 20.000: a wrong guess answers it, spending nothing.
+    const probe = await call("POST", "orders", { body: orderBody(id, { percent: "50" }, { approvalId: approval.approvalId, expectedGrandTotal: 1 }) });
+    expect(probe.body.error).toMatchObject({ code: "price_changed" });
+    const shown = probe.body.error!.details.totals.grandTotal as number;
+    expect((await approvalRow(approval.approvalId)).used_at).toBeNull();
+
+    await db.updateTable("dishes").set({ base_price: 22_000 }).where("id", "=", croissant).execute();
+    try {
+      const stale = await call("POST", "orders", { body: orderBody(id, { percent: "50" }, { approvalId: approval.approvalId, expectedGrandTotal: shown }) });
+      expect(stale.status).toBe(409);
+      expect(stale.body.error).toMatchObject({ code: "price_changed", details: { expectedGrandTotal: shown } });
+      expect(stale.body.error!.details.totals.grandTotal).not.toBe(shown);
+      expect(await db.selectFrom("orders").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
+      expect(await approvalRow(approval.approvalId)).toMatchObject({ order_id: null, used_at: null });
+    } finally {
+      await db.updateTable("dishes").set({ base_price: 20_000 }).where("id", "=", croissant).execute();
+    }
+  });
+
   it("refuses an over-limit order with two manual discounts, and says to add the second after", async () => {
     const id = randomUUID();
     const refused = await call("POST", "orders", {

@@ -73,3 +73,18 @@ Migration `0073` runs on start before the new code serves (ADR-031). It is addit
 ## Plan review
 
 One pass. A first draft used an approval with no order, spent by amount alone. That approval could be used on any new order by the same cashier within 5 minutes, so it was dropped for the order-id binding. The log's inner join would have hidden unsent approvals, so unit 3 was added.
+
+## Follow-up: review 5569111992 (#401)
+
+One minor and two nits from Hermes' approval of #371, fixed in a follow-up PR from main:
+
+1. **A price change after the PIN looped the till.**
+   - `createOrder` checked the approval before the totals, so a price that moved between the PIN and the send answered `approval_basket_changed`.
+   - `PosScreen` repriced the cart only on `price_changed` and `unavailable`. On this refusal it kept the stale cart, and each new send asked for another PIN until the snapshot poll caught up.
+   - Fix: the price check now runs before the approval. `staleCartMessage` (`src/lib/counter/api.ts`) treats `approval_basket_changed` as a stale cart too, so the till refreshes and reprices before the next PIN.
+2. **`docs/COUNTER_API.md`.** The command's refusals now name `approval_basket_changed`, and say that `price_changed` comes first.
+3. **Retention.** ADR-070 now says an unspent new-order approval is kept as the record of a PIN given. Any retention period is an owner decision.
+
+Tests:
+- `tests/counter-new-order-discount.test.ts`, "answers price_changed, not approval_basket_changed, when a price moves after the PIN, and leaves the approval unused". It fails before the fix with 403.
+- `tests/counter-client.test.ts`, `staleCartMessage`.

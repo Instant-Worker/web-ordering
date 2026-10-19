@@ -436,9 +436,25 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   const discounts = (input.discounts ?? []).map((discount) => ({ ...discount, value: discountAmount(discount, deviceSubtotal) }));
   const discount = discounts.reduce((sum, d) => sum + d.value, 0);
   if (discount > deviceSubtotal) throw new CounterError("unprocessable", "Diskon lebih besar dari subtotal.");
+  const serverTotals = computeOrderTotals({
+    lines: lines.map((line) => ({ lineTotal: line.serverUnitPrice * line.qty, taxCategoryId: line.taxCategoryId })),
+    discount: Math.min(discount, serverSubtotal),
+    rules: pricing.rules,
+    rounding: pricing.rounding,
+  });
+  const totals = input.offline ? offlineTotals(lines, discount, input.offline, pricing) : serverTotals;
+  if (!input.offline && input.expectedGrandTotal !== undefined && input.expectedGrandTotal !== totals.grandTotal) {
+    throw new CounterError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum menyimpan.", {
+      expectedGrandTotal: input.expectedGrandTotal,
+      totals,
+    });
+  }
+
   // A discount over the store's PIN limit needs a manager's approval asked for this order's id before
   // it existed (#281, ADR-070), spent here in the order's own transaction. Offline the holder acts in
-  // their own name, as with any discount, and an approval sent along is left unused.
+  // their own name, as with any discount, and an approval sent along is left unused. It runs after the
+  // price check, so a price that moved since the PIN answers price_changed and the till reprices its
+  // cart, rather than approval_basket_changed for the same stale cart again (#401).
   let approval: Authorization = { approvalId: null, approvedBy: null };
   if (discount > 0 && !ctx.offline) {
     const limit = await discountPinLimit(ctx);
@@ -465,20 +481,6 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
         { newOrder: { subtotal: deviceSubtotal } },
       );
     }
-  }
-
-  const serverTotals = computeOrderTotals({
-    lines: lines.map((line) => ({ lineTotal: line.serverUnitPrice * line.qty, taxCategoryId: line.taxCategoryId })),
-    discount: Math.min(discount, serverSubtotal),
-    rules: pricing.rules,
-    rounding: pricing.rounding,
-  });
-  const totals = input.offline ? offlineTotals(lines, discount, input.offline, pricing) : serverTotals;
-  if (!input.offline && input.expectedGrandTotal !== undefined && input.expectedGrandTotal !== totals.grandTotal) {
-    throw new CounterError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum menyimpan.", {
-      expectedGrandTotal: input.expectedGrandTotal,
-      totals,
-    });
   }
 
   const date = businessDate(runtime, ctx.at);
