@@ -466,6 +466,26 @@
   color: var(--c-ink-2);
 }
 
+/* Today is a closure date (#368): guests cannot order, the till still sells. */
+.c-closed-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--c-warn-bg);
+  color: var(--c-ink);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.c-closed-banner p {
+  display: grid;
+  margin: 0;
+}
+
+.c-closed-banner small {
+  color: var(--c-ink-2);
+}
+
 /* No internet: covers the till until the server answers again. */
 .c-offline {
   position: fixed;

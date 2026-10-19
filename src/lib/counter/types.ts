@@ -144,6 +144,8 @@ export interface Snapshot {
   cashier: Cashier;
   shift: ShiftSummary | null;
   tables: SnapshotTable[];
+  /** Today is a closure date in Studio: guests cannot order, the till still sells (#368). Absent on older servers. */
+  closedToday?: boolean;
   store: { id: string; code: string; name: string; timezone: string; merchant: { id: string; name: string; slug: string } };
   device: { id: string; code: string; name: string };
   channels: Channel[];

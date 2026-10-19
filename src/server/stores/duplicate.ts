@@ -456,12 +456,15 @@ const settings: GroupOps<Overrides> = {
   read: async (db, ctx, store) => (await getStoreSettings(db, ctx.actor.merchantId, store.id)).overrides,
   next: (source) => source,
   rows: (state, ctx) =>
-    (Object.entries(state) as [SettingKey, SettingValue][]).map(([key, value]) => ({
-      key,
-      label: FIELD_BY_KEY.get(key)!.label,
-      value: settingValueText(key, value),
-      fallback: `ikut semua toko (${settingValueText(key, ctx.merchantSettings[key])})`,
-    })),
+    (Object.entries(state) as [SettingKey, SettingValue][])
+      // A setting Studio does not show yet (#368) is copied as it is but not listed.
+      .filter(([key]) => !FIELD_BY_KEY.get(key)!.hidden)
+      .map(([key, value]) => ({
+        key,
+        label: FIELD_BY_KEY.get(key)!.label,
+        value: settingValueText(key, value),
+        fallback: `ikut semua toko (${settingValueText(key, ctx.merchantSettings[key])})`,
+      })),
   empty: "Mengikuti pengaturan semua toko",
   records: (state, ctx) => [{ table: "store_settings", key: ctx.target.id, value: state }],
   check: (state, ctx) => crossCheck(mergeSettings(ctx.merchantSettings, state)),

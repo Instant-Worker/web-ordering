@@ -383,6 +383,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const routed = data(await call("PUT", `printers/${printer.bar}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
     expect(routed.routes.categoryIds).toEqual([category["Cold · Specialties"]]);
 
+    // Today is a closure date in Studio (#368): guests cannot order, Counter still sells and says so.
+    expect(data(await call("GET", "sync/pull")).closedToday).toBe(false);
+    await db.insertInto("store_closures").values({ store_id: STORE, closed_on: DAY as unknown as Date, reason: "Acara internal" }).execute();
+    expect(data(await call("GET", "sync/pull")).closedToday).toBe(true);
+
     takeawayId = randomUUID();
     const reply = await call("POST", "orders", {
       body: {
@@ -395,6 +400,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       },
     });
     const { order, printJobs, unroutedItemIds } = data(reply);
+    await db.deleteFrom("store_closures").where("store_id", "=", STORE).execute();
     // Kopi 2 x (20.000 + oat 8.000 + extra oat 3.000 + 2 shots x 6.000) = 86.000, croissant 32.000.
     expect(order).toMatchObject({
       orderNo: "A001",
