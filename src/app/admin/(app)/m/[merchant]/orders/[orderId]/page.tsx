@@ -15,7 +15,7 @@ import { formatIdr } from "../../crm/_ui/format";
 import "../../crm/crm.css";
 import "../../_reports/reports.css";
 
-export const metadata = { title: "Detail order · Servana Studio" };
+export const metadata = { title: "Detail pesanan · Servana Studio" };
 
 const ACTORS: Record<string, string> = { customer: "Tamu", staff: "Staf", system: "Sistem", pos: "POS", partner: "Mitra" };
 const PAYMENT_ROW_STATUS: Record<string, string> = {
@@ -59,11 +59,11 @@ export default async function OrderDetailPage({
     <div className="crm reports">
       <Link href={back} className="reports-back">
         <ArrowLeft size={18} aria-hidden="true" />
-        Semua order
+        Semua pesanan
       </Link>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Order {order.orderNo}</h1>
+          <h1>Pesanan {order.orderNo}</h1>
           <p className="admin-muted">
             {order.storeName} · {channelLabel(order.channel)} · {SOURCE_LABELS[order.source] ?? order.source} · tanggal usaha {businessDate}
           </p>
@@ -208,7 +208,7 @@ export default async function OrderDetailPage({
               {order.tableSessionId && <span className="admin-muted">dibayar lewat bill meja</span>}
             </header>
             {order.payments.length === 0 ? (
-              <p className="admin-muted">Belum ada pembayaran untuk order ini.</p>
+              <p className="admin-muted">Belum ada pembayaran untuk pesanan ini.</p>
             ) : (
               <table className="crm-table">
                 <thead>

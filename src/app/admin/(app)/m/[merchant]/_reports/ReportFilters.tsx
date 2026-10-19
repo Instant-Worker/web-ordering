@@ -62,7 +62,7 @@ export function ReportFilters({
         {orders && (
           <>
             <label>
-              Status order
+              Status pesanan
               <select name="status" defaultValue={orders.status ?? ""}>
                 <option value="">Semua status</option>
                 {ORDER_STATUSES.map((s) => (
@@ -95,7 +95,7 @@ export function ReportFilters({
               </select>
             </label>
             <label className="reports-search">
-              No. order
+              No. pesanan
               <input type="search" name="q" defaultValue={orders.q ?? ""} placeholder="mis. 0012" maxLength={40} />
             </label>
           </>
