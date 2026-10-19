@@ -112,6 +112,9 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
   // A store gets the copy when a chosen group changes there and no group has a problem: the server
   // refuses the whole store over one problem, so the button never counts it (review of #214).
   const copyable = previews.filter((p) => p.preview && copiesToTarget(p.preview.groups));
+  // The rest are named apart, so the check step says in one place which stores get the copy (review of #214).
+  const skipped = previews.filter((p) => !copyable.includes(p));
+  const names = (list: TargetPreview[]) => list.map((p) => nameOf.get(p.targetStoreId) ?? "").join(", ");
   // Tax, charges, payment methods and prices reach the next orders at once: said before the copy.
   const moneyTargets = copyable.filter((p) => p.preview!.groups.some((g) => g.changed && g.money)).map((p) => nameOf.get(p.targetStoreId) ?? "");
 
@@ -331,10 +334,24 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
               );
             })}
           </ul>
+          {previews.length > 0 && (
+            <ul className="cabang-push-summary" aria-label="Ringkasan">
+              {copyable.length > 0 && (
+                <li data-list="copied">
+                  <strong>Disalin ke {copyable.length} cabang:</strong> {names(copyable)}
+                </li>
+              )}
+              {skipped.length > 0 && (
+                <li data-list="skipped">
+                  <strong>Tidak disalin ({skipped.length}):</strong> {names(skipped)}
+                </li>
+              )}
+            </ul>
+          )}
           {moneyTargets.length > 0 && (
             <p className="studio-notice" data-tone="warning">
               <TriangleAlert size={16} aria-hidden="true" /> Pajak, biaya, metode bayar dan harga yang disalin berlaku untuk pesanan berikutnya di{" "}
-              {moneyTargets.length > 3 ? `${moneyTargets.length} cabang` : moneyTargets.join(", ")}.
+              {moneyTargets.length > 3 ? `${moneyTargets.length} cabang yang disalin` : moneyTargets.join(", ")}.
             </p>
           )}
           {copyable.length > 0 ? (
