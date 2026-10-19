@@ -113,7 +113,7 @@ export default async function PlatformHomePage({ searchParams }: { searchParams:
                   <dd>{m.staffCount}</dd>
                 </div>
                 <div>
-                  <dt>Dish</dt>
+                  <dt>Item</dt>
                   <dd>{m.dishCount}</dd>
                 </div>
                 <div>

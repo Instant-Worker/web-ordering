@@ -55,7 +55,7 @@ export function checkPromotionInput(input: PromotionInput): PromotionInput {
   if (input.valueType === "percent" && (input.value < 1 || input.value > 100)) fail("Persen antara 1 dan 100.");
   if (input.valueType === "amount") wholeRupiah(input.value, "Potongan");
   if (input.valueType === "fixed_price") wholeRupiah(input.value, "Harga promo");
-  if (input.valueType === "free_item" && (input.value < 1 || input.value > 10)) fail("Jumlah dish gratis antara 1 dan 10.");
+  if (input.valueType === "free_item" && (input.value < 1 || input.value > 10)) fail("Jumlah item gratis antara 1 dan 10.");
   if (input.maxDiscount !== null && input.valueType !== "percent") fail("Maksimal potongan hanya untuk potongan persen.");
   wholeRupiah(input.maxDiscount, "Maksimal potongan");
   wholeRupiah(input.minSpend, "Minimal belanja", 0);
@@ -64,9 +64,9 @@ export function checkPromotionInput(input: PromotionInput): PromotionInput {
   const targetCategoryIds = [...new Set(input.targetCategoryIds)].sort();
   const hasTargets = targetDishIds.length + targetCategoryIds.length > 0;
   const needsTargets = input.kind === "dish_discount" || input.kind === "special_price" || input.kind === "buy_x_get_y";
-  if (needsTargets && !hasTargets) fail("Pilih minimal satu dish atau kategori.");
-  if (!needsTargets && hasTargets) fail("Promo ini tidak memakai pilihan dish atau kategori.");
-  if (![...targetDishIds, ...targetCategoryIds].every(isUuid)) fail("Dish atau kategori tidak dikenal.");
+  if (needsTargets && !hasTargets) fail("Pilih minimal satu item atau kategori.");
+  if (!needsTargets && hasTargets) fail("Promo ini tidak memakai pilihan item atau kategori.");
+  if (![...targetDishIds, ...targetCategoryIds].every(isUuid)) fail("Item atau kategori tidak dikenal.");
 
   let { buyQty, getQty, rewardDishId } = input;
   if (input.kind === "buy_x_get_y") {
@@ -76,9 +76,9 @@ export function checkPromotionInput(input: PromotionInput): PromotionInput {
     buyQty = null;
     getQty = null;
   }
-  if (input.kind === "free_item" && !rewardDishId) fail("Pilih dish yang digratiskan.");
+  if (input.kind === "free_item" && !rewardDishId) fail("Pilih item yang digratiskan.");
   if (input.kind !== "free_item" && input.kind !== "buy_x_get_y") rewardDishId = null;
-  if (rewardDishId !== null && !isUuid(rewardDishId)) fail("Dish hadiah tidak dikenal.");
+  if (rewardDishId !== null && !isUuid(rewardDishId)) fail("Item hadiah tidak dikenal.");
 
   if (input.startsOn !== null && !realDate(input.startsOn)) fail("Tanggal mulai tidak valid.");
   if (input.endsOn !== null && !realDate(input.endsOn)) fail("Tanggal selesai tidak valid.");

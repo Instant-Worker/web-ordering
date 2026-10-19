@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import type { SenderNames, SenderNamesLookup } from "./contracts";
 import { CrmError } from "./errors";
 import { refreshSegment } from "./segments";
+import { senderNameForCustomer } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
@@ -29,6 +31,9 @@ export const TEMPLATE_VARIABLES = [
   { key: "nilai_voucher", label: "Nilai voucher", example: "Rp25.000" },
   { key: "berlaku_sampai", label: "Voucher atau poin berlaku sampai", example: "12 Oktober 2026" },
   { key: "poin_hangus", label: "Poin yang akan hangus", example: "300" },
+  // Message styles (#400, ADR-069): who the message is from, and the reward as one sentence.
+  { key: "cabang", label: "Nama pengirim: cabang, merchant, atau brand", example: "Nostro Cafe" },
+  { key: "hadiah", label: "Kalimat hadiah, atau ajakan bila tanpa hadiah", example: "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 sampai 12 Oktober 2026" },
 ] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]["key"];
 const VARIABLE_KEYS = new Set<string>(TEMPLATE_VARIABLES.map((v) => v.key));
@@ -41,6 +46,28 @@ export function templateVariables(body: string): string[] {
 /** Fills {{placeholders}}. A variable with no value becomes empty rather than leaking braces to a customer. */
 export function renderTemplate(body: string, vars: Partial<Record<TemplateVariable, string>>): string {
   return body.replace(PLACEHOLDER, (_, key: string) => vars[key as TemplateVariable] ?? "").replace(/[ \t]{2,}/g, " ");
+}
+
+/** {{hadiah}} for a message without a reward: an invitation, so the sentence around it still reads. */
+export const NO_REWARD_SENTENCE = "Kunjungi kami kapan saja";
+
+/**
+ * {{hadiah}}: the reward in one sentence, without a closing full stop (the styles add it). Amounts
+ * are integer rupiah; the code and the date are the voucher's own.
+ */
+export function rewardSentence(
+  program: { name: string; discountType: string; value: number; maxDiscount: number | null; minSpend: number } | null,
+  voucher: { code: string; expiresAt: Date } | null,
+): string {
+  if (!program || !voucher) return NO_REWARD_SENTENCE;
+  const what =
+    program.discountType === "percent"
+      ? `diskon ${program.value}%${program.maxDiscount ? ` (maksimal ${formatIdr(program.maxDiscount)})` : ""}`
+      : program.discountType === "amount"
+        ? `potongan ${formatIdr(program.value)}`
+        : `hadiah ${program.name.trim()}`;
+  const minimum = program.minSpend > 0 ? ` dengan belanja minimal ${formatIdr(program.minSpend)}` : "";
+  return `Gunakan kode ${voucher.code} untuk ${what}${minimum}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
 }
 
 export function formatDateId(date: Date): string {
@@ -76,7 +103,15 @@ export interface Template {
   approvalStatus: "draft" | "pending" | "approved" | "rejected";
 }
 
-export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVariables"> & { providerVariables?: string[] | null };
+/**
+ * What a template form saves. The provider fields are the technical admin's (platform WhatsApp set-up,
+ * #400): left out, as Studio's own form does, they stay as they are, except that a WhatsApp body that
+ * changes drops them, since the approved Qontak template no longer matches the text.
+ */
+export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVariables" | "providerTemplateName"> & {
+  providerTemplateName?: string | null;
+  providerVariables?: string[] | null;
+};
 
 /** The most variables a provider template's body takes here. */
 const MAX_PROVIDER_VARIABLES = 10;
@@ -145,8 +180,15 @@ function toTemplate(row: TemplateRow): Template {
   };
 }
 
+/** The merchant's own templates. Message styles (styles.ts) are not listed: their text is fixed. */
 export async function listTemplates(db: CrmConn, merchantId: string): Promise<Template[]> {
-  const rows = await db.selectFrom("crm_message_templates").select(templateColumns).where("merchant_id", "=", merchantId).orderBy("name").execute();
+  const rows = await db
+    .selectFrom("crm_message_templates")
+    .select(templateColumns)
+    .where("merchant_id", "=", merchantId)
+    .where("style_key", "is", null)
+    .orderBy("name")
+    .execute();
   return rows.map(toTemplate);
 }
 
@@ -162,21 +204,42 @@ export async function getTemplate(db: CrmConn, merchantId: string, id: string): 
 
 export async function saveTemplate(db: CrmConn, merchantId: string, id: string | null, input: TemplateInput, now = new Date()): Promise<string> {
   validateTemplate(input);
+  const body = input.body.trim();
+  const provider =
+    input.providerTemplateName === undefined
+      ? null
+      : {
+          provider_template_name: input.channel === "whatsapp" ? input.providerTemplateName?.trim() || null : null,
+          provider_variables: input.channel === "whatsapp" && input.providerVariables?.length ? input.providerVariables : null,
+        };
   const values = {
     name: input.name.trim(),
     channel: input.channel,
     purpose: input.purpose,
     subject: input.channel === "email" ? input.subject!.trim() : null,
-    body: input.body.trim(),
-    provider_template_name: input.channel === "whatsapp" ? input.providerTemplateName?.trim() || null : null,
-    provider_variables: input.channel === "whatsapp" && input.providerVariables?.length ? input.providerVariables : null,
+    body,
   };
   if (id) {
-    const row = await db
-      .updateTable("crm_message_templates")
-      .set({ ...values, updated_at: now })
+    // A message style's text is fixed: it is what was registered with WhatsApp (styles.ts).
+    const before = await db
+      .selectFrom("crm_message_templates")
+      .select(["body", "channel"])
       .where("merchant_id", "=", merchantId)
       .where("id", "=", id)
+      .where("style_key", "is", null)
+      .executeTakeFirst();
+    if (!before) throw new CrmError("Template tidak ditemukan.", "not_found");
+    const unmatched = input.channel !== "whatsapp" || before.channel !== "whatsapp" || before.body !== body;
+    const row = await db
+      .updateTable("crm_message_templates")
+      .set({
+        ...values,
+        ...(provider ?? (unmatched ? { provider_template_name: null, provider_variables: null } : {})),
+        updated_at: now,
+      })
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", id)
+      .where("style_key", "is", null)
       .returning("id")
       .executeTakeFirst();
     if (!row) throw new CrmError("Template tidak ditemukan.", "not_found");
@@ -184,7 +247,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
   }
   const row = await db
     .insertInto("crm_message_templates")
-    .values({ merchant_id: merchantId, ...values })
+    .values({ merchant_id: merchantId, ...values, ...(provider ?? {}) })
     .returning("id")
     .executeTakeFirstOrThrow();
   return row.id;
@@ -206,6 +269,8 @@ interface EnqueueInput {
   extraVars?: Partial<Record<TemplateVariable, string>>;
   /** The merchant's promo cap in days, when the caller already read it; otherwise read here. */
   promoCapDays?: number;
+  /** Who the message is from ({{cabang}}): one name, or the merchant's names by store (ADR-069). */
+  sender?: string | SenderNames;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -320,6 +385,10 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     tier: customer.tier_name ?? "",
     ...input.extraVars,
   };
+  if (templateVariables(`${template.subject ?? ""} ${template.body}`).includes("cabang") || template.providerVariables?.includes("cabang")) {
+    vars.cabang = await senderNameForCustomer(trx, input.merchantId, input.customerId, input.sender);
+  }
+  vars.hadiah = NO_REWARD_SENTENCE;
   let voucherId: string | null = null;
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(trx, input.merchantId, input.voucherProgramId);
@@ -348,6 +417,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
         : program.discountType === "amount"
           ? formatIdr(program.value)
           : program.name;
+    vars.hadiah = rewardSentence(program, voucher);
   }
   const body = renderTemplate(template.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
@@ -611,7 +681,7 @@ async function claimMerchantMessaging(trx: CrmTx, merchantId: string): Promise<b
  * Turns due campaigns into messages. The segment is re-snapshotted at send time; each member's
  * message has a dedupe key, so a crash half way and a re-run never double-sends.
  */
-export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaigns: number; queued: number }> {
+export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: SenderNamesLookup): Promise<{ campaigns: number; queued: number }> {
   const due = await db
     .selectFrom("crm_campaigns")
     .select(["id", "merchant_id"])
@@ -632,6 +702,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
     if (!campaign) continue;
     const template = await getTemplate(db, merchantId, campaign.template_id);
     if (!template) continue;
+    const sender = senderNames ? await senderNames(merchantId) : undefined;
     await refreshSegment(db, merchantId, campaign.segment_id, now);
     const capDays = await promoCapDays(db, merchantId);
     // "Kirim lagi" leaves out whoever the first send already brought back or still holds its voucher.
@@ -668,6 +739,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date): Promise<{ campaig
             voucherReason: "campaign",
             holdout: inHoldout(seed, customerId, campaign.holdout_percent),
             promoCapDays: capDays,
+            sender,
           });
           if (outcome === "queued") queued++;
         }
@@ -955,6 +1027,7 @@ async function fire(
   key: string,
   now: Date,
   extraVars?: Partial<Record<TemplateVariable, string>>,
+  sender?: string | SenderNames,
 ): Promise<EnqueueOutcome | "cooldown"> {
   if (await inCooldown(trx, automation, customerId, now)) return "cooldown";
   const template = await getTemplate(trx, merchantId, automation.templateId);
@@ -971,13 +1044,14 @@ async function fire(
     voucherProgramId: automation.voucherProgramId,
     voucherReason: reason,
     extraVars,
+    sender,
   });
 }
 
 /** Event-driven automations, called in the same transaction that applied an order. */
 export async function onOrderApplied(
   trx: CrmTx,
-  input: { merchantId: string; customerId: string; firstOrder: boolean; upgradedToTierIds: string[]; now: Date },
+  input: { merchantId: string; customerId: string; firstOrder: boolean; upgradedToTierIds: string[]; now: Date; senderName?: string },
 ): Promise<number> {
   if (!input.firstOrder && !input.upgradedToTierIds.length) return 0;
   const automations = (await listAutomations(trx, input.merchantId, true)).filter(
@@ -986,11 +1060,11 @@ export async function onOrderApplied(
   let queued = 0;
   for (const automation of automations) {
     if (automation.trigger === "first_order" && input.firstOrder) {
-      if ((await fire(trx, input.merchantId, automation, input.customerId, "first", input.now)) === "queued") queued++;
+      if ((await fire(trx, input.merchantId, automation, input.customerId, "first", input.now, undefined, input.senderName)) === "queued") queued++;
     }
     if (automation.trigger === "tier_upgraded") {
       for (const tierId of input.upgradedToTierIds) {
-        if ((await fire(trx, input.merchantId, automation, input.customerId, `tier:${tierId}`, input.now)) === "queued") queued++;
+        if ((await fire(trx, input.merchantId, automation, input.customerId, `tier:${tierId}`, input.now, undefined, input.senderName)) === "queued") queued++;
       }
     }
   }
@@ -1019,7 +1093,7 @@ async function withoutAlreadyMessaged<T extends { id: string; key: string }>(db:
 }
 
 /** Time-based automations: birthdays, lapsed customers, points about to expire. Safe to run many times a day. */
-export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<number> {
+export async function runScheduledAutomations(db: CrmConn, now: Date, senderNames?: SenderNamesLookup): Promise<number> {
   const automations = await db
     .selectFrom("crm_automations")
     .select(["merchant_id"])
@@ -1030,6 +1104,7 @@ export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<n
   const today = localDate(now);
   let queued = 0;
   for (const { merchant_id: merchantId } of automations) {
+    let sender: SenderNames | undefined;
     for (const automation of await listAutomations(db, merchantId, true)) {
       let targets: { id: string; key: string; vars?: Partial<Record<TemplateVariable, string>> }[] = [];
       if (automation.trigger === "birthday") {
@@ -1075,12 +1150,13 @@ export async function runScheduledAutomations(db: CrmConn, now: Date): Promise<n
         });
       }
       targets = await withoutAlreadyMessaged(db, merchantId, automation.id, targets);
+      if (targets.length && senderNames && !sender) sender = await senderNames(merchantId);
       for (let i = 0; i < targets.length; i += 200) {
         const batch = targets.slice(i, i + 200);
         const claimed = await inTransaction(db, async (trx) => {
           if (!(await claimMerchantMessaging(trx, merchantId))) return false;
           for (const target of batch) {
-            if ((await fire(trx, merchantId, automation, target.id, target.key, now, target.vars)) === "queued") queued++;
+            if ((await fire(trx, merchantId, automation, target.id, target.key, now, target.vars, sender)) === "queued") queued++;
           }
           return true;
         });

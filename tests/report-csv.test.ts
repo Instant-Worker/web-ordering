@@ -218,9 +218,9 @@ describe("export rows", () => {
       ),
     ];
     expect(lines).toContain("Ringkasan,Penjualan bersih,,,50000\r\n");
-    expect(lines).toContain("Per channel,Makan di tempat,2,,50000\r\n");
+    expect(lines).toContain("Per cara pesan,Makan di tempat,2,,50000\r\n");
     expect(lines).toContain("Per metode bayar,QRIS,2,,50000,0\r\n");
-    expect(lines).toContain("Per dish,Es Kopi Susu,,2,56000\r\n");
+    expect(lines).toContain("Per item,Es Kopi Susu,,2,56000\r\n");
     expect(lines).toContain("Per jam,09:00-09:59,2,,50000\r\n");
     expect(lines.filter((l) => l.startsWith("Per jam"))).toHaveLength(24);
   });

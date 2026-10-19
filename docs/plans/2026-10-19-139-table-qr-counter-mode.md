@@ -64,3 +64,12 @@ Test: `tests/guest-orders.test.ts`, "keeps the QR facts of a table QR at a count
 Hermes (major): the exemption covered every channel on the fallback link, so a takeaway order from a table QR skipped the store's phone rule. ADR-018 exempts guests at a table, which means dine-in only. One predicate now decides it, `contactExempt(entry, channel)` in `src/server/order/menu.ts`: `entry.table !== null || (entry.tableQrAtCounter === true && channel === "dine_in")`. Placement uses it in `place.ts`. The page keeps the store's `contact` rules and lists the exempt service modes in `tenant.contactExemptModes` (`["DINE_IN"]` here), and checkout (`CheckoutExperience.tsx`) drops the name and phone requirement only when the chosen mode is in that list. The source stays `qr_table` for both channels.
 
 Test: the same test now also places a takeaway order on the fallback link. Without a name it is refused on `customerName`, with a name but no phone on `customerPhone`, and with both it is saved as `qr_table` with no table.
+
+## Follow-up: review 5569338115
+
+Two nits from Hermes' approval of #382:
+
+1. In checkout (`CheckoutExperience.tsx`), the client's `contactExempt` is renamed `modeExempt`. It is a lookup in the list the server computed, not the rule.
+2. The page now sends one field for every entry. `tenant.contact` always carries the store's rules. `tenant.contactExemptModes` lists the modes `contactExempt` waives: every mode at a real table, dine-in only at a counter-mode table QR, and none on the store's link. The `entry.table` branch on `contact` in `menu.ts` is gone.
+
+Test: `tests/guest-orders.test.ts`, "lists every mode of a real table QR as exempt…". The store link test now also checks that its list is empty.
