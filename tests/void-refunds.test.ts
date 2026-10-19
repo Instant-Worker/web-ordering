@@ -13,7 +13,11 @@ import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, attributeRefunds, splitByWe
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { listPendingRefunds } from "@/server/payments/refunds";
+import { profitAndLoss } from "@/server/pnl/report";
 import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
+import { shiftSummary } from "@/server/counter/shifts";
+import { addDays } from "@/server/reports/filters";
+import { salesReport } from "@/server/reports/sales";
 import { setOwnPin } from "@/server/staff/pin";
 
 /*
@@ -244,6 +248,162 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(after.expectedCash).toBe(before.expectedCash - back);
   });
 
+  it("shows the shift's cash gross and net apart, so they add up: QA's 3 orders at Rp90.000 beside Tunai (4) Rp122.000 (QA round 1)", async () => {
+    const before = await shift();
+    const cash = (s: Loose) => s.payments.find((p: { method: string }) => p.method === "cash_at_counter") ?? { count: 0, amount: 0, refunded: 0 };
+    // Two orders paid in cash. One then loses an item and is cancelled, each with money back.
+    const kept = await newOrder(false);
+    await pay(kept.id, kept.order.grandTotal);
+    const gone = await newOrder(false);
+    await pay(gone.id, gone.order.grandTotal);
+    const voidApproval = data(await approve({ action: "void", orderId: gone.id, lines: [{ itemId: gone.croissant, qty: 1 }] }));
+    const voided = data(await call("POST", `orders/${gone.id}/void`, { session: rina, body: { lines: [{ itemId: gone.croissant, qty: 1 }], reason: "Tamu batal", approvalId: voidApproval.approvalId } }));
+    const firstBack = gone.order.grandTotal - voided.order.grandTotal;
+    const cancelApproval = data(await approve({ action: "cancel", orderId: gone.id }));
+    data(await call("POST", `orders/${gone.id}/cancel`, { session: rina, body: { reason: "Tamu pergi", approvalId: cancelApproval.approvalId } }));
+    const after = await shift();
+
+    // The cash payments taken stay gross: both orders' payments, the cancelled one's too ("Tunai (4)").
+    expect(cash(after).count - cash(before).count).toBe(2);
+    expect(cash(after).amount - cash(before).amount).toBe(kept.order.grandTotal + gone.order.grandTotal);
+    expect(after.cashSales - before.cashSales).toBe(kept.order.grandTotal + gone.order.grandTotal);
+    // What went back on them, in two refunds, is the whole of the cancelled order.
+    expect(cash(after).refunded - cash(before).refunded).toBe(gone.order.grandTotal);
+    expect(after.cashRefunds - before.cashRefunds).toBe(gone.order.grandTotal);
+    expect(firstBack).toBeGreaterThan(0);
+    // Sales are net: the cancelled order is out. Net cash equals them, and the drawer adds up.
+    expect(after.orderCount - before.orderCount).toBe(1);
+    expect(after.cancelledOrderCount - before.cancelledOrderCount).toBe(1);
+    expect(after.salesTotal - before.salesTotal).toBe(kept.order.grandTotal);
+    expect(cash(after).amount - cash(after).refunded - (cash(before).amount - cash(before).refunded)).toBe(after.salesTotal - before.salesTotal);
+    expect(after.expectedCash - before.expectedCash).toBe(kept.order.grandTotal);
+  });
+
+  it("keeps a paid order cancelled at the Counter, discount and all, in the P&L as its sale and its refund (review of #312)", async () => {
+    const date = String((await shift()).businessDate).slice(0, 10);
+    const pnl = async () =>
+      (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null })).stores.find((s) => s.storeId === STORE)!;
+    const p0 = await pnl();
+    const order = await newOrder(false);
+    expect(order.order.businessDate).toBe(date);
+    // Budi holds order.discount: Rp10.000 off, under the store's 20% limit, so no PIN.
+    const discounted = data(await call("POST", `orders/${order.id}/discounts`, { body: { id: randomUUID(), amount: 10_000, reason: "Pelanggan tetap" } }));
+    await pay(order.id, discounted.grandTotal);
+    const p1 = await pnl();
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", approvalId: approval.approvalId } }));
+    // The cancel keeps the totals it was sold for: they are the record of the sale; it owes nothing.
+    expect(cancelled).toMatchObject({ status: "cancelled", grandTotal: discounted.grandTotal, discountTotal: 10_000, outstanding: 0, refundTotal: discounted.grandTotal });
+    const p2 = await pnl();
+    // The sale and its discount stay as they were; the cancel adds the order's sales as its refund.
+    expect(p2.gross).toBe(p1.gross);
+    expect(p2.discounts).toBe(p1.discounts);
+    expect(p1.discounts - p0.discounts).toBe(10_000);
+    expect(p2.refunds - p1.refunds).toBe(p1.net - p0.net);
+    expect(p2.net).toBe(p0.net);
+  });
+
+  it("keeps the totals when the last item of a paid order is voided, so it prices in the P&L as a cancel does (review of #312)", async () => {
+    const date = String((await shift()).businessDate).slice(0, 10);
+    const pnl = async () =>
+      (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null })).stores.find((s) => s.storeId === STORE)!;
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const p1 = await pnl();
+    const lines = [
+      { itemId: order.nasi, qty: 3 },
+      { itemId: order.croissant, qty: 2 },
+    ];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    expect(done.order).toMatchObject({ status: "cancelled", grandTotal: order.order.grandTotal, subtotal: order.order.subtotal, outstanding: 0, refundTotal: order.order.grandTotal });
+    const p2 = await pnl();
+    expect(p2.gross).toBe(p1.gross);
+    expect(p2.refunds - p1.refunds).toBe(order.order.subtotal);
+  });
+
+  it("brings the P&L back to where it was when every item of a half-paid order is voided (review 5565726091)", async () => {
+    const date = String((await shift()).businessDate).slice(0, 10);
+    const pnl = async () =>
+      (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null })).stores.find((s) => s.storeId === STORE)!;
+    const p0 = await pnl();
+    const order = await newOrder(false);
+    const half = Math.round(order.order.grandTotal / 2);
+    await pay(order.id, half);
+    const lines = [
+      { itemId: order.nasi, qty: 3 },
+      { itemId: order.croissant, qty: 2 },
+    ];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    // The guest gets back the half they paid; the order keeps its totals and owes nothing.
+    expect(done.order).toMatchObject({ status: "cancelled", grandTotal: order.order.grandTotal, outstanding: 0, refundTotal: half });
+    const p2 = await pnl();
+    // The sale is in gross and wholly back out as its refund: no profit from money never taken.
+    expect(p2.gross - p0.gross).toBe(order.order.subtotal);
+    expect(p2.refunds - p0.refunds).toBe(order.order.subtotal);
+    expect(p2.net).toBe(p0.net);
+  });
+
+  it("puts a cash refund on the shift that gave it back, not on the one that took the payment (review 5566116602)", async () => {
+    const cash = (s: Loose) => s.payments.find((p: { method: string }) => p.method === "cash_at_counter") ?? { count: 0, amount: 0, refunded: 0 };
+    const b0 = await shift();
+    // Shift A took the payment and closed; shift B is open on the device when the money goes back.
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const a = (
+      await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, opened_by: member.budi, closed_by: member.budi, status: "closed", opening_cash: 0, expected_cash: order.order.grandTotal, business_date: b0.businessDate, opened_at: later(-120), closed_at: later(-60) })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db.updateTable("payments").set({ shift_id: a }).where("order_id", "=", order.id).execute();
+    await db.updateTable("orders").set({ shift_id: a }).where("id", "=", order.id).execute();
+    const a0 = await shiftSummary(db, STORE, a);
+
+    const lines = [{ itemId: order.croissant, qty: 1 }];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const back = done.refunds[0].amount as number;
+    expect(back).toBeGreaterThan(0);
+    expect((await refundsOf(order.id))[0]).toMatchObject({ status: "succeeded", shift_id: b0.id });
+
+    // A's sheet is as it closed: its cash row is the payment, nothing given back, and it adds up to its expected cash.
+    const a1 = await shiftSummary(db, STORE, a);
+    expect(cash(a1)).toMatchObject({ count: 1, amount: order.order.grandTotal, refunded: 0 });
+    expect(a1.cashRefunds).toBe(0);
+    expect(cash(a1).amount - cash(a1).refunded).toBe(a1.expectedCash - a1.openingCash);
+    expect(cash(a1)).toEqual(cash(a0));
+    // B carries the refund, once: in the drawer, not on a method row for a payment it never took.
+    const b1 = await shift();
+    expect(b1.cashRefunds - b0.cashRefunds).toBe(back);
+    expect(b1.expectedCash - b0.expectedCash).toBe(-back);
+    expect(cash(b1)).toEqual(cash(b0));
+  });
+
+  it("shows a pending card refund on the shift apart from money given back, and keeps it in bersih (review of #312)", async () => {
+    const before = await shift();
+    const card = (s: Loose) => s.payments.find((p: { method: string }) => p.method === "edc_debit") ?? { amount: 0, refunded: 0, refundPending: 0 };
+    const order = await newOrder(true);
+    await pay(order.id, order.order.grandTotal, "edc_debit");
+    const approval = data(await approve({ action: "cancel", orderId: order.id }));
+    data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId } }));
+    const after = await shift();
+    expect(card(after).amount - card(before).amount).toBe(order.order.grandTotal);
+    // Not given back yet: Studio still has to return it on the terminal (ADR-057).
+    expect(card(after).refunded - card(before).refunded).toBe(0);
+    expect(card(after).refundPending - card(before).refundPending).toBe(order.order.grandTotal);
+    expect(after.cashRefunds).toBe(before.cashRefunds);
+    expect(after.expectedCash).toBe(before.expectedCash);
+
+    // Marked returned in Studio: now it is money given back.
+    await db.updateTable("refunds").set({ status: "succeeded", completed_at: NOON }).where("order_id", "=", order.id).execute();
+    const done = await shift();
+    expect(card(done).refunded - card(before).refunded).toBe(order.order.grandTotal);
+    expect(card(done).refundPending - card(before).refundPending).toBe(0);
+  });
+
   it("cancels an EDC-paid order with a pending refund for Studio, and keeps the drawer as it was", async () => {
     const order = await newOrder(true);
     await pay(order.id, order.order.grandTotal, "edc_debit");
@@ -251,6 +411,9 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     const approval = data(await approve({ action: "cancel", orderId: order.id }));
     const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { session: rina, body: { reason: "Salah pesan", wasted: false, approvalId: approval.approvalId } }));
     expect(cancelled).toMatchObject({ status: "cancelled", paymentStatus: "refunded", refundTotal: order.order.grandTotal });
+    // It keeps the totals it was sold for and owes nothing; the lines stay, voided (review of #312).
+    expect(cancelled).toMatchObject({ grandTotal: order.order.grandTotal, subtotal: order.order.subtotal, outstanding: 0 });
+    expect(cancelled.items.every((item: { voided: boolean }) => item.voided)).toBe(true);
     expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ amount: String(order.order.grandTotal), status: "pending", shift_id: null })]);
     expect((await shift()).expectedCash).toBe(before.expectedCash);
 
@@ -493,6 +656,83 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     } finally {
       await client.query("ROLLBACK");
       await client.end();
+    }
+  });
+
+  it("closes a cash refund on the day whose drawer gave it, not on the day that took the payment (review 5566191809)", async () => {
+    const b0 = await shift();
+    const today = String(b0.businessDate).slice(0, 10);
+    const yesterday = addDays(today, -1);
+    // Day 1: shift A took a cash payment and closed. Day 2: shift B is open on the device when the money goes back.
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const a = (
+      await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, opened_by: member.budi, closed_by: member.budi, status: "closed", opening_cash: 0, expected_cash: order.order.grandTotal, business_date: yesterday, opened_at: later(-1500), closed_at: later(-1440) })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db.updateTable("payments").set({ shift_id: a }).where("order_id", "=", order.id).execute();
+    await db.updateTable("orders").set({ shift_id: a, business_date: yesterday }).where("id", "=", order.id).execute();
+
+    const lines = [{ itemId: order.croissant, qty: 1 }];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const back = done.refunds[0].amount as number;
+    expect(back).toBeGreaterThan(0);
+    expect((await refundsOf(order.id))[0]).toMatchObject({ status: "succeeded", shift_id: b0.id });
+
+    const close = async (date: string) => {
+      const { id } = (await sql<{ id: string }>`SELECT close_business_day(${STORE}::uuid, ${date}::date, ${member.budi}::uuid, 'console') AS id`.execute(db)).rows[0];
+      const day = await db.selectFrom("daily_closings").select(["refund_total", "refund_count", "paid_total"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const methods = await db.selectFrom("daily_closing_payments").selectAll().where("closing_id", "=", id).execute();
+      return { refundTotal: Number(day.refund_total), paid: Number(day.paid_total), methods };
+    };
+    /**
+     * What a day's refund total should be, read from the shift sheets: the cash its drawers gave back
+     * (less what went back on cancelled orders, whose payments the close leaves out of the day's money),
+     * plus the refunds no drawer gave (EDC, QRIS) on the day's own orders.
+     */
+    const expected = async (date: string) => {
+      const shifts = await db.selectFrom("cashier_shifts").select("id").where("store_id", "=", STORE).where(sql<boolean>`business_date = ${date}::date`).execute();
+      let drawers = 0;
+      for (const s of shifts) drawers += (await shiftSummary(db, STORE, s.id)).cashRefunds;
+      const rest = await sql<{ cancelled: string; noDrawer: string }>`
+        SELECT coalesce(sum(r.amount) FILTER (WHERE r.shift_id IS NOT NULL AND o.status = 'cancelled'), 0) AS "cancelled",
+               coalesce(sum(r.amount) FILTER (WHERE r.shift_id IS NULL AND o.business_date = ${date}::date AND o.status <> 'cancelled'), 0) AS "noDrawer"
+          FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN orders o ON o.id = p.order_id
+         WHERE r.status = 'succeeded' AND o.store_id = ${STORE}::uuid
+           AND (r.shift_id IS NULL OR r.shift_id IN (SELECT id FROM cashier_shifts WHERE store_id = ${STORE}::uuid AND business_date = ${date}::date))`.execute(db);
+      return drawers - Number(rest.rows[0].cancelled) + Number(rest.rows[0].noDrawer);
+    };
+    const refunded = (day: Awaited<ReturnType<typeof close>>) => day.methods.reduce((sum, m) => sum + Number(m.refund_amount), 0);
+    const cashRow = (day: Awaited<ReturnType<typeof close>>) => day.methods.find((m) => m.payment_method_code === "cash_at_counter");
+
+    // Day 1 keeps the sale and its payment, and gave nothing back: no drawer of that day paid the refund.
+    const day1 = await close(yesterday);
+    expect(day1.paid).toBe(order.order.grandTotal);
+    expect(day1.refundTotal).toBe(0);
+    expect(cashRow(day1)).toMatchObject({ payment_count: 1, amount: String(order.order.grandTotal), refund_amount: "0" });
+    expect(day1.refundTotal).toBe(await expected(yesterday));
+    // Day 2 carries it, once, on the cash row, and its refunds add up to its drawers'.
+    const day2 = await close(today);
+    expect(day2.refundTotal).toBe(await expected(today));
+    expect(day2.refundTotal).toBeGreaterThanOrEqual(back);
+    expect(refunded(day2)).toBe(day2.refundTotal);
+    expect(refunded(day1)).toBe(day1.refundTotal);
+    const refundsOfOtherDays = await sql<{ amount: string }>`
+      SELECT coalesce(sum(r.amount), 0) AS amount FROM refunds r JOIN payments p ON p.id = r.payment_id JOIN orders o ON o.id = p.order_id
+       WHERE r.status = 'succeeded' AND r.shift_id = ${b0.id}::uuid AND o.business_date <> ${today}::date`.execute(db);
+    expect(Number(refundsOfOtherDays.rows[0].amount)).toBe(back);
+
+    // Studio's sales report reads each day as its close does, method by method.
+    for (const [date, day] of [[yesterday, day1], [today, day2]] as const) {
+      const report = await salesReport(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null });
+      expect([report.summary.paid, report.summary.refunds]).toEqual([day.paid, day.refundTotal]);
+      expect(report.payments.map((p) => [p.method, p.count, p.amount, p.refunded]).sort()).toEqual(
+        day.methods.map((m) => [m.payment_method_code, m.payment_count, Number(m.amount), Number(m.refund_amount)]).sort(),
+      );
     }
   });
 });

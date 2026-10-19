@@ -85,7 +85,6 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
   let other: { merchantId: string; membershipId: string | null };
   let tebet: string;
   let kemang: string;
-  let otherStore: string;
   const cat: Record<string, string> = {};
   const dish: Record<string, string> = {};
 
@@ -115,7 +114,7 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
     const store = (code: string, name: string) => config.parseStoreInput({ code, name, address: "", phone: "", timezone: "", isActive: true });
     tebet = await config.createStore(db, owner, store("TBT", "Nostro Cafe Tebet"));
     kemang = await config.createStore(db, owner, store("KMG", "Nostro Cafe Kemang"));
-    otherStore = await config.createStore(db, other, store("LN1", "Kopi Lain Senopati"));
+    await config.createStore(db, other, store("LN1", "Kopi Lain Senopati"));
 
     for (const name of ["Pasta", "Rice", "Cold · Coffee"]) cat[name] = await service.createCategory(db, owner, name);
     const add = async (name: string, price: number, category: string) =>
@@ -365,9 +364,7 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and printers from Studio agai
     await expect(devices.removePrinter(db, other, tebet, receipt)).rejects.toThrow(/Toko tidak ditemukan/);
   });
 
-  it("counts hardware for the store page and offers the merchant's menu for routes", async () => {
-    expect(await devices.countStoreHardware(db, tebet)).toEqual({ total: 2, active: 1, printers: 0 });
-    expect(await devices.countStoreHardware(db, otherStore)).toEqual({ total: 0, active: 0, printers: 0 });
+  it("offers the merchant's menu for routes", async () => {
     const choices = await devices.listRouteChoices(db, owner.merchantId);
     expect(choices.map((c) => c.name)).toEqual(["Pasta", "Rice", "Cold · Coffee"]);
     expect(choices.find((c) => c.name === "Rice")!.dishes.map((d) => d.name)).toEqual(["Chicken with Balckpaper Sauce"]);

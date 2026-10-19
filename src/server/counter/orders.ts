@@ -24,7 +24,7 @@ import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, typ
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { businessDateAt } from "./time";
-import { refuseWhilePayingOnline } from "./online-payment";
+import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { kitchenHasItem, normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
@@ -396,6 +396,9 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     tableId = session.table_id;
     // A new round after the bill was asked for reopens the bill.
     if (session.status === "bill_requested") {
+      // Not while a QRIS for the bill is open: its code is for the bill as it was asked for (review of
+      // #194). An order synced from offline was already sold at the till, so it still goes on the bill.
+      if (!ctx.offline) await refuseWhileCounterQrisOpen(ctx, "table_session_id", session.id);
       await db.updateTable("table_sessions").set({ status: "open" }).where("id", "=", session.id).execute();
     }
   }
@@ -745,6 +748,9 @@ async function assertChangeable(
   }
   // A void, discount or cancel would change the total the guest is paying online right now.
   await refuseWhilePayingOnline(ctx, order.id);
+  // A QRIS shown for the whole table bill is for the bill's total: changing one of its orders would
+  // change that total under a code the guest may be paying (review of #194).
+  if (order.table_session_id) await refuseWhileCounterQrisOpen(ctx, "table_session_id", order.table_session_id);
   const paid = await isPaid(ctx, order);
   // A completed order was paid and served; only giving money back can still change it.
   if (order.status === "completed" && !(paid && change === "void")) {
@@ -817,7 +823,6 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   const lines = resolveMadeAnswers(items, asked, input.wasted);
 
   const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order, lines, { reason: input.reason, wasted: false, approvalId: null });
-  await repriceOrder(ctx.db, order.id);
 
   const remaining = await ctx.db
     .selectFrom("order_items")
@@ -826,6 +831,10 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
     .where("depth", "=", 0)
     .where("voided_at", "is", null)
     .executeTakeFirst();
+  // A cancelled order keeps the totals it had, whichever way it was cancelled (review of #312): they
+  // are the record of what was sold, which the P&L prices like any order. Voiding the last item is a
+  // cancel, so the totals stay as before that void; screens show "Rp0 setelah batal" from the status.
+  if (remaining) await repriceOrder(ctx.db, order.id);
   if (!remaining) await setOrderStatus(ctx, order.id, order.status, "cancelled", `Semua item di-void: ${input.reason}`);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
 
@@ -1214,7 +1223,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     roundingAmount: Number(order.rounding_amount),
     grandTotal: Number(order.grand_total),
     paidTotal,
-    outstanding: order.table_session_id ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
+    // A cancelled order keeps its totals as the record of what was sold, but owes nothing.
+    outstanding: order.table_session_id || order.status === "cancelled" ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
     placedAt: order.placed_at,
     /** Pickup time of a scheduled takeaway order (ADR-043); null = as soon as ready. */
     scheduledAt: order.scheduled_at,

@@ -133,15 +133,18 @@ export async function queueSample(
   content: SummaryContent,
   nonce: string,
   now = new Date(),
+  /** Set for someone who may send a sample only to their own number (#259): the recipient must be theirs. */
+  ownNumberOf?: string,
 ): Promise<string | null> {
-  const recipient = await db
+  let query = db
     .selectFrom("owner_summary_recipients")
     .select(["id", "phone"])
     .where("merchant_id", "=", merchantId)
     .where("id", "=", recipientId)
     .where("status", "=", "active")
-    .where("removed_at", "is", null)
-    .executeTakeFirst();
+    .where("removed_at", "is", null);
+  if (ownNumberOf !== undefined) query = query.where("membership_id", "=", ownNumberOf);
+  const recipient = await query.executeTakeFirst();
   if (!recipient) return null;
   const row = await db
     .insertInto("owner_summary_messages")
@@ -265,7 +268,11 @@ export async function dispatchOwnerSummaryMessages(
       if (giveUp) result.failed++;
       continue;
     }
-    await db
+    const providerMessageId = String(sent.providerMessageId).slice(0, 200);
+    // Only a row still queued becomes sent: one dropped while the provider was answering (the number
+    // answered, was removed, or a newer confirmation replaced it) stays failed (review of #343). The
+    // provider's id and log are still kept on it, so the outbox shows what did leave.
+    const marked = await db
       .updateTable("owner_summary_messages")
       .set({
         status: "sent",
@@ -273,12 +280,21 @@ export async function dispatchOwnerSummaryMessages(
         attempts: message.attempts + 1,
         error: null,
         sent_mode: mode,
-        provider_message_id: String(sent.providerMessageId).slice(0, 200),
+        provider_message_id: providerMessageId,
         provider_log: logJson(sent.log),
       })
       .where("id", "=", message.id)
+      .where("status", "=", "queued")
+      .executeTakeFirst();
+    if (Number(marked.numUpdatedRows) > 0) {
+      result.sent++;
+      continue;
+    }
+    await db
+      .updateTable("owner_summary_messages")
+      .set({ provider_message_id: providerMessageId, provider_log: logJson(sent.log) })
+      .where("id", "=", message.id)
       .execute();
-    result.sent++;
   }
   return result;
 }

@@ -83,6 +83,17 @@ async function receiptPrinter(ctx: CounterContext, printerId: string | undefined
   return printer;
 }
 
+/** Why this device has no receipt printer, or null when it has one. */
+export async function receiptPrinterProblem(ctx: CounterContext): Promise<string | null> {
+  try {
+    await receiptPrinter(ctx, undefined);
+    return null;
+  } catch (error) {
+    if (error instanceof CounterError && error.details?.reason === "no_printer") return error.message;
+    throw error;
+  }
+}
+
 /**
  * Which kitchen printer each item goes to: a route for the dish wins, then a route for one of its
  * categories, then the kitchen printers that have no routes (the default kitchen printer).
@@ -327,6 +338,13 @@ async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: b
       .map((p) => ({ method: names.get(p.method) ?? p.method, amount: p.amount, tendered: p.tendered, change: p.change, referenceNo: p.referenceNo })),
     paidTotal: order.paidTotal,
     outstanding: order.outstanding,
+    // A reprint of a cancelled order says so, and what went back, so the paper adds up (review of #312).
+    ...(order.status === "cancelled"
+      ? {
+          cancelled: true,
+          refunds: (order.refunds ?? []).map((r) => ({ method: names.get(r.method) ?? r.method, amount: r.amount, pending: r.status === "pending" })),
+        }
+      : {}),
   };
 }
 

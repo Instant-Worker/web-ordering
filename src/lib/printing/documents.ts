@@ -86,6 +86,10 @@ export interface ReceiptDocument extends StoreHeader {
   payments: DocumentPayment[];
   paidTotal: number;
   outstanding: number;
+  /** A cancelled order: its totals are what it was sold for, it now comes to Rp0. Absent otherwise and on older jobs. */
+  cancelled?: boolean;
+  /** Money given back on a cancelled order; `pending` still waits in Studio. */
+  refunds?: { method: string; amount: number; pending: boolean }[];
   /**
    * The merchant's receipt template with its images (template.ts, ADR-026). Absent on receipts printed
    * before templates existed; those print with the default template.
@@ -185,6 +189,8 @@ export interface ShiftReportDocument extends StoreHeader {
     cashSales: number;
     cashIn: number;
     cashOut: number;
+    /** Cash given back from this drawer (#158); absent on jobs from before it. */
+    cashRefunds?: number;
     expectedCash: number;
     countedCash: number | null;
     cashDifference: number | null;
@@ -192,7 +198,8 @@ export interface ShiftReportDocument extends StoreHeader {
     cancelledOrderCount: number;
     salesTotal: number;
     discountTotal: number;
-    payments: { name: string; count: number; amount: number }[];
+    /** `amount` is what the payments took; `refunded` what went back and `refundPending` what still waits (absent on older jobs). */
+    payments: { name: string; count: number; amount: number; refunded?: number; refundPending?: number }[];
     /** Card payments per EDC machine (ADR-055). Missing on older jobs. */
     edcTerminals?: { bank: string | null; name: string | null; count: number; amount: number }[];
   };

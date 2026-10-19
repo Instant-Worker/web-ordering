@@ -13,7 +13,8 @@ import { registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { EdcTerminalError, listEdcTerminals, saveEdcTerminal } from "@/server/payments/edc-terminals";
+import { cardDetailsReady } from "@/lib/counter/cash";
+import { EDC_TERMINALS_MAX, EdcTerminalError, listEdcTerminals, saveEdcTerminal } from "@/server/payments/edc-terminals";
 import { StoreAccessError } from "@/server/stores/access";
 
 /*
@@ -49,6 +50,15 @@ describe("printed shift report", () => {
       ...(edcTerminals ? { edcTerminals } : {}),
     },
   }) as ShiftReportDocument;
+
+  it("lets the pay sheet take a card without a machine only while the store lists none (review of #208)", () => {
+    const card = { reference: "A25000", last4: "", terminalPicked: false };
+    expect(cardDetailsReady({ ...card, terminalCount: 0 })).toBe(true);
+    expect(cardDetailsReady({ ...card, terminalCount: 2 })).toBe(false);
+    expect(cardDetailsReady({ ...card, terminalPicked: true, terminalCount: 2 })).toBe(true);
+    expect(cardDetailsReady({ ...card, reference: "A25", terminalCount: 0 })).toBe(false);
+    expect(cardDetailsReady({ ...card, last4: "12", terminalCount: 0 })).toBe(false);
+  });
 
   it("lists card payments per EDC machine, and machine-less ones apart", () => {
     const text = printed(doc([
@@ -176,6 +186,19 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
     const limited = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("membership_stores").values({ merchant_id: MERCHANT, membership_id: limited.id, store_id: secondStore }).execute();
     await expect(saveEdcTerminal(db, { merchantId: MERCHANT, membershipId: limited.id }, STORE, { bank: "BCA", name: "EDC 5", isActive: true })).rejects.toThrow(StoreAccessError);
+  });
+
+  it("keeps the cap on active machines when one is switched back on (review of #208)", async () => {
+    const actor = { merchantId: otherMerchant, membershipId: null };
+    const spare = await saveEdcTerminal(db, actor, otherStore, { bank: "BCA", name: "Cadangan", isActive: true });
+    await saveEdcTerminal(db, actor, otherStore, { id: spare, bank: "BCA", name: "Cadangan", isActive: false });
+    const active = (await listEdcTerminals(db, otherMerchant, otherStore)).filter((t) => t.isActive).length;
+    for (let n = active; n < EDC_TERMINALS_MAX; n++) {
+      await saveEdcTerminal(db, actor, otherStore, { bank: "BCA", name: `EDC ${n + 10}`, isActive: true });
+    }
+    await expect(saveEdcTerminal(db, actor, otherStore, { id: spare, bank: "BCA", name: "Cadangan", isActive: true })).rejects.toThrow(`paling banyak ${EDC_TERMINALS_MAX}`);
+    // Editing a machine that is already active still works at the cap.
+    await saveEdcTerminal(db, actor, otherStore, { id: otherTerminal, bank: "BCA", name: "EDC 1", isActive: true });
   });
 
   it("tells the store's tills over the live channel when Studio changes their methods or machines", async () => {

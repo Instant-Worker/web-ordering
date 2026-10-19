@@ -164,7 +164,7 @@ export const STUDIO_ACTIONS = [
   // stores, channels, tables
   "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
-  "tables_added", "table_qr_rotated", "store_setup_copied",
+  "tables_added", "table_qr_rotated", "table_qr_restored", "store_setup_copied", "store_copy_undone",
   // reservations
   "reservation_settings_saved", "reservation_hours_saved",
   // order forms and order modes (ADR-038)
@@ -290,6 +290,11 @@ type SystemEvents = {
     failed_steps: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };
+  /** One call to Qontak's inbound webhook and what it decided (ADR-065); never the message itself. */
+  "crm.whatsapp_inbound": {
+    outcome: "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured";
+    status: number;
+  };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
   "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };
   "pos.menu_pushed": { provider: string; attempt: number; item_count: number; warning_count: number };

@@ -3,6 +3,7 @@ import { getOrder } from "@/server/counter/orders";
 import type { DB } from "@/server/db/types";
 import { isUuid } from "@/server/menu/validation";
 import { containsPattern, type OrderFilter } from "./filters";
+import { COUNTED } from "./sales";
 import { ordersWhere, storesFor, type ReportScope } from "./scope";
 
 /** Studio's order list: every order of the viewer's stores, filtered, newest first. Read-only. */
@@ -126,7 +127,7 @@ export async function listStudioOrders(
   filter: OrderFilter,
   page = 1,
   pageSize = ORDER_PAGE_SIZE,
-): Promise<{ items: OrderRow[]; total: number; totalAmount: number; page: number; pageSize: number }> {
+): Promise<{ items: OrderRow[]; total: number; soldCount: number; soldAmount: number; awaitingAmount: number; awaitingCount: number; page: number; pageSize: number }> {
   const [rows, count] = await Promise.all([
     orderRows(db, scope, filter)
       .orderBy("o.placed_at", "desc")
@@ -136,11 +137,30 @@ export async function listStudioOrders(
       .execute(),
     db
       .selectFrom("orders as o")
-      .select([sql<number>`count(*)::int`.as("n"), sql<string>`coalesce(sum(o.grand_total), 0)`.as("amount")])
+      // The heading says what the listed orders sold: the Laporan's "penjualan bersih" (`COUNTED`), so
+      // the two read the same for the same filter (PM decision on review 5566191809). A cancelled order
+      // keeps its totals (ADR-057) on its row, but sold nothing. Orders still waiting for an online
+      // payment are summed apart; an expired one is in neither.
+      .select([
+        sql<number>`count(*)::int`.as("n"),
+        sql<number>`(count(*) FILTER (WHERE ${COUNTED}))::int`.as("sold_n"),
+        sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE ${COUNTED}), 0)`.as("sold"),
+        sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE o.status = 'pending_payment'), 0)`.as("awaiting"),
+        sql<number>`(count(*) FILTER (WHERE o.status = 'pending_payment'))::int`.as("awaiting_n"),
+      ])
       .where(orderListWhere(scope, filter))
       .executeTakeFirstOrThrow(),
   ]);
-  return { items: rows.map(toOrderRow), total: count.n, totalAmount: Number(count.amount), page, pageSize };
+  return {
+    items: rows.map(toOrderRow),
+    total: count.n,
+    soldCount: count.sold_n,
+    soldAmount: Number(count.sold),
+    awaitingAmount: Number(count.awaiting),
+    awaitingCount: count.awaiting_n,
+    page,
+    pageSize,
+  };
 }
 
 /** Every matching order for the CSV export, read in batches so a long range is never loaded at once. */

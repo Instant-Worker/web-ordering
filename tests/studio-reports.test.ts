@@ -317,6 +317,31 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(result.items.find((o) => o.orderNo === "TBT-0004")?.paymentMethods).toBeNull();
     });
 
+    it("heads the list with what it sold, the same as the Laporan's penjualan bersih for the same date, store and channel filter (review 5566191809)", async () => {
+      // The PM's call: "Rp X terjual" is the report's net sales. A cancelled order keeps its own total on its
+      // row (ADR-057) but sold nothing; an order waiting for its online payment is its own line; an expired one is in neither.
+      for (const extra of [{}, { store: a.tebet }, { store: a.bali }, { channel: "takeaway" }] as Record<string, string>[]) {
+        const list = await listStudioOrders(db, owner(), orderFilter(extra));
+        const report = await salesReport(db, owner(), dayFilter(extra));
+        expect(list.soldAmount, JSON.stringify(extra)).toBe(report.summary.net);
+        // "4 dari 7 order": the sold count is the Laporan's order count; the list's total counts every listed order (review 5566447248).
+        expect(list.soldCount, JSON.stringify(extra)).toBe(report.summary.orders);
+      }
+      const result = await listStudioOrders(db, owner(), orderFilter());
+      const byNo = (no: string) => result.items.find((o) => o.orderNo === no)!;
+      expect(byNo("TBT-0003")).toMatchObject({ status: "cancelled" });
+      expect(byNo("TBT-0003").grandTotal).toBeGreaterThan(0);
+      // A refunded order stays a sale, its refund shown apart, as on the Laporan.
+      expect(byNo("TBT-0006")).toMatchObject({ status: "refunded" });
+      const sold = result.items.filter((o) => !["pending_payment", "expired", "cancelled"].includes(o.status)).reduce((sum, o) => sum + o.grandTotal, 0);
+      expect(result.soldAmount).toBe(sold);
+      expect([result.soldCount, result.total]).toEqual([4, 7]);
+      expect(result).toMatchObject({ awaitingCount: 1, awaitingAmount: byNo("TBT-0004").grandTotal });
+      // Picking a status that sold nothing still lists and counts its orders, at Rp0 sold.
+      expect(await listStudioOrders(db, owner(), orderFilter({ status: "cancelled" }))).toMatchObject({ total: 1, soldCount: 0, soldAmount: 0, awaitingCount: 0 });
+      expect(await listStudioOrders(db, owner(), orderFilter({ status: "expired" }))).toMatchObject({ total: 1, soldAmount: 0, awaitingAmount: 0, awaitingCount: 0 });
+    });
+
     it("filters by status, payment status, method, channel and order number", async () => {
       const numbers = async (extra: Record<string, string>) => (await listStudioOrders(db, owner(), orderFilter(extra))).items.map((o) => o.orderNo);
       expect(await numbers({ status: "cancelled" })).toEqual(["TBT-0003"]);

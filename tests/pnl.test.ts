@@ -149,7 +149,8 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
       ])
       .execute();
     await pay({ order: a.id }, a.grand, [21_000]);
-    // B: paid Rp50.000, refunded in full, then cancelled: stays as sale and refund.
+    // B: paid Rp50.000, refunded in full, then cancelled: stays as sale and refund. A cancel keeps the
+    // order's totals (review of #312; void-refunds.test.ts cancels one through Counter).
     const b = await order({ status: "cancelled", subtotal: 50_000 });
     await pay({ order: b.id }, 50_000, [50_000]);
     // Never sales: cancelled before paying, still waiting for payment, outside the period.
@@ -356,6 +357,33 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     expect(parseCostInput({ store: "x", category: "rent", recurrence: "monthly", amount: "1", startsOn: "2026-10-01" }).ok).toBe(false);
     // A one-off cost drops an end date.
     expect(parseCostInput({ category: "other", recurrence: "once", amount: "1", startsOn: "2026-10-01", endsOn: "2026-12-01" })).toMatchObject({ ok: true, value: { endsOn: null } });
+  });
+
+  it("prices a cancelled order with a discount and a charge on top like any order: sales, discount, and its refund (review of #312)", async () => {
+    // Kota: subtotal 110.000 with PB1 10.000 inside, a 10.000 discount and 5.000 service on top, paid
+    // 105.000, then cancelled and refunded in full. Its sales are 100.000 − 10.000; the service is never sales.
+    const kota = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "KTA", name: "Nostro Cafe Kota" }).returning("id").executeTakeFirstOrThrow()).id;
+    const c = await order({ store: kota, status: "cancelled", subtotal: 110_000, discount: 10_000, charge: 5_000 });
+    await db
+      .insertInto("order_charges")
+      .values([
+        { order_id: c.id, type: "tax", code: "pb1", rounding: "round", name: "PB1", sequence: 1, base: "after_discount", base_amount: 100_000, amount: 10_000, is_inclusive: true },
+        { order_id: c.id, type: "service", code: "service", rounding: "round", name: "Service", sequence: 2, base: "after_discount", base_amount: 100_000, amount: 5_000, is_inclusive: false },
+      ])
+      .execute();
+    await pay({ order: c.id }, c.grand, [c.grand]);
+    const report = await profitAndLoss(db, full, { ...october, storeId: kota });
+    expect(report.stores.find((s) => s.storeId === kota)).toMatchObject({ gross: 100_000, discounts: 10_000, refunds: 90_000, net: 0 });
+  });
+
+  it("reads an older cancelled order whose totals were already 0 from its refunds, so a past period keeps them (Hermes 6256763978)", async () => {
+    // Before #312 a cancel repriced the order to 0. Paid 50.000 and refunded in full, it is read as a
+    // sale of the money refunded and the same refund: in gross and refunds, net 0. No row is changed.
+    const lama = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "LMA", name: "Nostro Cafe Lama" }).returning("id").executeTakeFirstOrThrow()).id;
+    const c = await order({ store: lama, status: "cancelled", subtotal: 0 });
+    await pay({ order: c.id }, 50_000, [50_000]);
+    const report = await profitAndLoss(db, full, { ...october, storeId: lama });
+    expect(report.stores.find((s) => s.storeId === lama)).toMatchObject({ gross: 50_000, discounts: 0, refunds: 50_000, net: 0 });
   });
 });
 

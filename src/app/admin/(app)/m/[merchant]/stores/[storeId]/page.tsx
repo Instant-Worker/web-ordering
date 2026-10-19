@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BedDouble, CalendarClock, CalendarX, ChevronRight, Clock, CopyPlus, PauseCircle, Printer, Send, Settings2, ShoppingBag, Store, Table2, UtensilsCrossed } from "lucide-react";
+import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Send, Settings2, ShoppingBag, Store, UtensilsCrossed } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { PayPerOrderFallbackNote } from "@/components/admin/PaymentFallbackBanner";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
-import { StoreCopyDialog } from "@/components/admin/StoreCopyDialog";
+import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { formatIdr } from "@/lib/ordering/cart";
-import { parseCopyRevisions } from "@/lib/stores/store-copy";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -26,19 +25,15 @@ import {
 } from "@/server/stores/config";
 import { PREORDER_KITCHEN_MAX, PREORDER_LEAD_MAX, PREORDER_MAX_DAYS, PREORDER_SLOT_MINUTES } from "@/server/order/preorder";
 import { localClock, openState } from "@/server/stores/hours";
-import { countStoreHardware } from "@/server/stores/devices";
-import { storeTakesReservations } from "@/server/reservations/book";
-import { COPY_GROUPS, COPY_GROUP_INFO, NEVER_COPIED, copyGroupBlocked, listCopySources } from "@/server/stores/duplicate";
+import { getBranchCopyRecord } from "@/server/stores/create-branch";
+import { COPY_GROUP_INFO, listCopySources } from "@/server/stores/duplicate";
 import { listFormTemplates, listOrderModes, type OrderMode } from "@/server/stores/forms";
 import { orderModeUrl } from "@/server/stores/qr";
-import { listStoreQr } from "@/server/stores/tables";
 import { orderBaseUrl } from "../../order-base-url";
 import {
   addClosureAction,
-  copyStoreAction,
   deleteOrderModeAction,
   pauseAction,
-  previewStoreCopyAction,
   pushMenuToPosAction,
   removeClosureAction,
   saveChannelAction,
@@ -46,19 +41,27 @@ import {
   saveOrderModeAction,
   saveStoreSettingsAction,
   updateStoreAction,
-  updateTableAction,
 } from "../actions";
 import { CHANNEL_NAMES, PAYMENT_TIMING_NAMES } from "../labels";
 import { StorePreviewLayout } from "@/components/admin/StorePreview";
 import { initialStatus, savedDraft } from "@/lib/stores/guest-preview";
 import { getGuestLook } from "@/server/brand/guest-look";
+import "@/app/admin/cabang.css";
 
-export const metadata = { title: "Toko · Servana Studio" };
+export const metadata = { title: "Cabang · Servana Studio" };
 
 function formatDate(date: string): string {
   return new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${date}T00:00:00Z`),
   );
+}
+
+/** How long a new store's page says what its creation copied (the setup is checked in the first days). */
+const BRANCH_COPY_NOTICE_DAYS = 14;
+
+/** "18 Okt 2026", in the store's time zone. */
+function formatDay(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone }).format(date);
 }
 
 function formatTime(date: Date, timeZone: string): string {
@@ -70,7 +73,7 @@ function menuPushSummary(
   push: MenuPushStatus | null,
   timeZone: string,
 ): { label: string; text: string; tone?: "success" | "warning" } {
-  if (!push) return { label: "Belum dikirim", text: "Menu toko ini belum pernah dikirim ke POS." };
+  if (!push) return { label: "Belum dikirim", text: "Menu cabang ini belum pernah dikirim ke POS." };
   switch (push.status) {
     case "queued":
       return { label: "Menunggu", text: "Menu menunggu giliran dikirim." };
@@ -124,7 +127,7 @@ function PreorderFields({ preorder, canWrite }: { preorder: NonNullable<ChannelC
         <span>Tamu bisa memilih jam ambil</span>
       </label>
       <small id="preorder-help" className="admin-muted">
-        Slot mengikuti jam buka dan tanggal tutup toko. Tiket dapur dan POS dikirim menjelang jam ambil.
+        Slot mengikuti jam buka dan tanggal tutup cabang. Tiket dapur dan POS dikirim menjelang jam ambil.
       </small>
       <div className="studio-preorder-grid">
         <ActionField
@@ -360,7 +363,7 @@ function ModeCard({
       </ActionForm>
       {mode.isEnabled && !baseEnabled && (
         <p className="admin-error" role="note">
-          {CHANNEL_NAMES[mode.baseChannel]} belum aktif di toko ini, jadi tamu belum bisa memesan lewat mode ini.
+          {CHANNEL_NAMES[mode.baseChannel]} belum aktif di cabang ini, jadi tamu belum bisa memesan lewat mode ini.
         </p>
       )}
       {url && (
@@ -390,16 +393,18 @@ export default async function StorePage({
   searchParams,
 }: {
   params: Promise<{ merchant: string; storeId: string }>;
-  searchParams: Promise<{ disalin?: string | string[] }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { merchant: slug, storeId } = await params;
-  // Set after "Salin dari toko lain": the forms of the copied groups start again from the copied data;
-  // the others keep what staff were typing.
-  const revisions = parseCopyRevisions((await searchParams).disalin);
-  const copyRevision = (group: string) => revisions.get(group) ?? "";
+  // A copy now runs on "Salin ke cabang", so this page always renders from the database after one
+  // (the old in-page dialog needed ?disalin= revisions to reset its forms; review of #214). That holds
+  // only while the page renders dynamically (requireMerchant reads cookies): a cached or static shell
+  // would show pre-copy values in these forms, with nothing left to reset them.
+  const query = await searchParams;
+  const tab = storePageTab(query.tab);
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "store.read")) {
-    return <p className="admin-error">Akun Anda tidak punya izin melihat toko {access.merchantName}.</p>;
+    return <p className="admin-error">Akun Anda tidak punya izin melihat cabang {access.merchantName}.</p>;
   }
   if (!isUuid(storeId)) notFound();
   const db = getDb();
@@ -410,25 +415,23 @@ export default async function StorePage({
   const now = new Date();
   const today = localClock(now, store.timezone).date;
   const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, qr, devices, pos, reservations, templateRows, modes, baseUrl, copySources, gateway] = await Promise.all([
+  const [settings, channels, hours, closures, pos, templateRows, modes, baseUrl, copySources, gateway, branchCopy] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
     getStoreClosures(db, storeId, today),
-    listStoreQr(db, access.merchantId, access.membershipId),
-    countStoreHardware(db, storeId),
     storePosPanel(db, access.merchantId, storeId),
-    storeTakesReservations(db, access.merchantId, storeId),
     listFormTemplates(db, access.merchantId),
     listOrderModes(db, access.merchantId, storeId),
     orderBaseUrl(),
     canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
     publicGatewayState(db, access.merchantId),
+    getBranchCopyRecord(db, access.merchantId, storeId),
   ]);
+  // What "Salin dari cabang X" brought when this store was made, as saved then (review of #202); shown
+  // for the store's first two weeks, while its setup is being checked.
+  const newCopy = branchCopy && now.getTime() - branchCopy.createdAt.getTime() < BRANCH_COPY_NOTICE_DAYS * 86_400_000 ? branchCopy : null;
   const templates = templateRows.map((t) => ({ id: t.id, name: t.name }));
-  const can = (code: string) => hasPermission(access, code);
-  const copyGroups = COPY_GROUPS.map((id) => ({ id, ...COPY_GROUP_INFO[id], blocked: copyGroupBlocked(id, can) }));
-  const tables = qr.find((entry) => entry.id === storeId)?.tables ?? [];
   const paused = isPausedNow(settings.isPaused, settings.pausedUntil, now);
   const state = paused
     ? { open: false, reason: "paused" as const }
@@ -454,7 +457,7 @@ export default async function StorePage({
     <>
       <StorePreviewLayout setup={preview}>
       <nav aria-label="Lokasi" className="admin-breadcrumb">
-        <Link href={base}>Toko</Link> / <span>{store.name}</span>
+        <Link href={base}>Cabang</Link> / <span>{store.name}</span>
       </nav>
       <header className="studio-page-head studio-store-head">
         <div>
@@ -475,41 +478,48 @@ export default async function StorePage({
         )}
       </header>
 
-      <ul className="studio-anchor-nav" aria-label="Bagian halaman">
-        {copySources.length > 0 && <li><a href="#salin"><CopyPlus size={16} aria-hidden="true" /> Salin</a></li>}
-        <li><a href="#jeda"><PauseCircle size={16} aria-hidden="true" /> Jeda</a></li>
-        <li><a href="#channel"><ShoppingBag size={16} aria-hidden="true" /> Channel</a></li>
-        <li><a href="#mode"><BedDouble size={16} aria-hidden="true" /> Mode pesanan</a></li>
-        <li><a href="#jam"><Clock size={16} aria-hidden="true" /> Jam buka</a></li>
-        <li><a href="#tutup"><CalendarX size={16} aria-hidden="true" /> Tanggal tutup</a></li>
-        <li><a href="#pengaturan"><Settings2 size={16} aria-hidden="true" /> Pengaturan</a></li>
-        <li><a href="#meja"><Table2 size={16} aria-hidden="true" /> Meja</a></li>
-        <li><a href="#perangkat"><Printer size={16} aria-hidden="true" /> Perangkat</a></li>
-        {pos && <li><a href="#pos"><Send size={16} aria-hidden="true" /> POS</a></li>}
-        <li><a href="#detail"><Store size={16} aria-hidden="true" /> Detail</a></li>
-      </ul>
+      <StoreTabs slug={slug} storeId={storeId} active={tab} />
 
-      {copySources.length > 0 && (
+      {newCopy && (
+        <div className="studio-notice studio-notice-stack" data-tone={newCopy.skipped.length ? "warning" : undefined} role="status">
+          <p>
+            Saat cabang ini dibuat ({formatDay(newCopy.createdAt, store.timezone)}{newCopy.by ? ` oleh ${newCopy.by}` : ""}),{" "}
+            {newCopy.copied.length
+              ? `disalin dari ${newCopy.sourceName ?? "cabang sumber"}: ${newCopy.copied.map((g) => COPY_GROUP_INFO[g].label.toLowerCase()).join(", ")}.`
+              : `tidak ada bagian yang disalin dari ${newCopy.sourceName ?? "cabang sumber"}.`}
+          </p>
+          {newCopy.skipped.length > 0 && (
+            <>
+              <p>Tidak disalin, karena akun pembuatnya tidak punya izinnya:</p>
+              <ul>
+                {newCopy.skipped.map((s) => (
+                  <li key={s.group}>
+                    {COPY_GROUP_INFO[s.group].label}. {s.reason}
+                  </li>
+                ))}
+              </ul>
+              <p>Bagian ini mulai dari pengaturan bawaan merchant. Staf yang punya izin bisa menyalinnya lewat Salin di halaman ini.</p>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === "info" && copySources.length > 0 && (
         <section id="salin" className="studio-section studio-copy-section" aria-labelledby="judul-salin">
           <header>
             <span className="studio-icon-tile" aria-hidden="true"><CopyPlus size={20} /></span>
             <div>
-              <h2 id="judul-salin">Salin dari toko lain</h2>
-              <p>Pakai jam buka, channel, biaya, metode bayar dan harga toko lain sebagai awal, lalu ubah yang perlu berbeda.</p>
+              <h2 id="judul-salin">Salin ke cabang lain</h2>
+              <p>Pakai jam buka, cara pesan, biaya, metode bayar dan harga cabang ini di cabang lain sekaligus. Anda melihat perubahan per cabang dulu, dan bisa membatalkannya dari Riwayat.</p>
             </div>
           </header>
-          <StoreCopyDialog
-            storeId={storeId}
-            storeName={store.name}
-            sources={copySources}
-            groups={copyGroups.map(({ id, label, help, money, blocked }) => ({ id, label, help, money, blocked }))}
-            neverCopied={NEVER_COPIED}
-            previewAction={previewStoreCopyAction.bind(null, slug)}
-            copyAction={copyStoreAction.bind(null, slug)}
-          />
+          <Link className="admin-button admin-button-quiet" href={`/admin/m/${slug}/stores/salin?dari=${storeId}`}>
+            <CopyPlus size={18} aria-hidden="true" /> Salin ke cabang lain
+          </Link>
         </section>
       )}
 
+      {tab === "info" && (
       <section id="jeda" className="studio-section" aria-labelledby="judul-jeda" data-tone={paused ? "warning" : undefined}>
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><PauseCircle size={20} /></span>
@@ -553,13 +563,15 @@ export default async function StorePage({
           </ActionForm>
         )}
       </section>
+      )}
 
-      <section key={`channel${copyRevision("channels")}`} id="channel" className="studio-section" aria-labelledby="judul-channel">
+      {tab === "cara-pesan" && (
+      <section id="channel" className="studio-section" aria-labelledby="judul-channel">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><ShoppingBag size={20} /></span>
           <div>
-            <h2 id="judul-channel">Channel</h2>
-            <p>Cara tamu memesan di toko ini dan kapan mereka membayar.</p>
+            <h2 id="judul-channel">Cara pesan</h2>
+            <p>Cara tamu memesan di cabang ini dan kapan mereka membayar.</p>
           </div>
         </header>
         <div className="studio-channel-grid">
@@ -568,14 +580,16 @@ export default async function StorePage({
           ))}
         </div>
       </section>
+      )}
 
+      {tab === "cara-pesan" && (
       <section id="mode" className="studio-section" aria-labelledby="judul-mode">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><BedDouble size={20} /></span>
           <div>
             <h2 id="judul-mode">Mode pesanan</h2>
             <p>
-              Cara pesan khusus toko ini dengan link dan QR sendiri, misalnya room service yang menanyakan nomor kamar. Mode ikut harga
+              Cara pesan khusus cabang ini dengan link dan QR sendiri, misalnya room service yang menanyakan nomor kamar. Mode ikut harga
               dan cara bayar channel dasarnya. <Link href={`/admin/m/${slug}/forms`}>Atur form pesanan</Link>
             </p>
           </div>
@@ -633,8 +647,10 @@ export default async function StorePage({
           )
         )}
       </section>
+      )}
 
-      <section key={`jam${copyRevision("hours")}`} id="jam" className="studio-section" aria-labelledby="judul-jam">
+      {tab === "jam" && (
+      <section id="jam" className="studio-section" aria-labelledby="judul-jam">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Clock size={20} /></span>
           <div>
@@ -644,13 +660,15 @@ export default async function StorePage({
         </header>
         <HoursEditor action={saveHoursAction.bind(null, slug)} fields={{ storeId }} initial={hours} disabled={!canWrite} />
       </section>
+      )}
 
+      {tab === "jam" && (
       <section id="tutup" className="studio-section" aria-labelledby="judul-tutup">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><CalendarX size={20} /></span>
           <div>
             <h2 id="judul-tutup">Tanggal tutup</h2>
-            <p>Hari libur atau acara khusus. Toko tutup seharian di tanggal ini.</p>
+            <p>Hari libur atau acara khusus. Cabang tutup seharian di tanggal ini.</p>
           </div>
         </header>
         {closures.length === 0 ? (
@@ -696,14 +714,16 @@ export default async function StorePage({
           </ActionForm>
         )}
       </section>
+      )}
 
-      <section key={`pengaturan${copyRevision("settings")}`} id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
+      {tab === "cara-pesan" && (
+      <section id="pengaturan" className="studio-section studio-section-plain" aria-labelledby="judul-pengaturan">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Settings2 size={20} /></span>
           <div>
             <h2 id="judul-pengaturan">Pengaturan pesanan</h2>
             <p>
-              Toko ini mengikuti <Link href={`/admin/m/${slug}/settings`}>pengaturan semua toko</Link>. Ubah hanya yang perlu berbeda di sini.
+              Cabang ini mengikuti <Link href={`/admin/m/${slug}/settings`}>pengaturan semua cabang</Link>. Ubah hanya yang perlu berbeda di sini.
             </p>
           </div>
         </header>
@@ -716,84 +736,15 @@ export default async function StorePage({
           disabled={!canWrite}
         />
       </section>
+      )}
 
-      <section id="meja" className="studio-section" aria-labelledby="judul-meja">
-        <header>
-          <span className="studio-icon-tile" aria-hidden="true"><Table2 size={20} /></span>
-          <div>
-            <h2 id="judul-meja">Meja</h2>
-            <p>
-              Ubah nomor, area dan kapasitas. Meja yang dimatikan QR-nya langsung berhenti.{" "}
-              <Link href={`/admin/m/${slug}/qr`}>Tambah meja dan cetak QR</Link>
-            </p>
-          </div>
-        </header>
-        {tables.length === 0 ? (
-          <p className="studio-empty">Belum ada meja. Tambahkan di halaman QR.</p>
-        ) : (
-          <ul className="studio-table-grid">
-            {tables.map((table) => (
-              <li key={table.id} className="studio-table" data-active={table.isActive}>
-                <ActionForm action={updateTableAction.bind(null, slug)} className="admin-form" aria-label={`Meja ${table.code}`}>
-                  <input type="hidden" name="tableId" value={table.id} />
-                  <div className="studio-table-head">
-                    <strong>Meja {table.code}</strong>
-                    <label className="studio-switch">
-                      <input type="checkbox" name="isActive" defaultChecked={table.isActive} disabled={!canWrite} />
-                      <span className="studio-switch-track" aria-hidden="true" />
-                      <span className="admin-visually-hidden">Meja {table.code} aktif</span>
-                    </label>
-                  </div>
-                  <div className="studio-table-fields">
-                    <label>
-                      Nomor
-                      <input name="code" defaultValue={table.code} maxLength={20} required disabled={!canWrite} />
-                    </label>
-                    <label>
-                      Area
-                      <input name="area" defaultValue={table.area ?? ""} maxLength={40} placeholder="Indoor" disabled={!canWrite} />
-                    </label>
-                    <label>
-                      Kursi
-                      <input name="capacity" inputMode="numeric" defaultValue={table.capacity ?? ""} maxLength={3} disabled={!canWrite} />
-                    </label>
-                  </div>
-                  {canWrite && <SubmitButton variant="quiet">Simpan</SubmitButton>}
-                </ActionForm>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section id="perangkat" className="studio-section studio-section-plain studio-store-links" aria-label="Perangkat, printer dan reservasi">
-        <Link href={`${base}/${storeId}/devices`} className="studio-store-link">
-          <span className="studio-icon-tile" aria-hidden="true"><Printer size={20} /></span>
-          <span>
-            <strong>Perangkat & printer</strong>
-            <span className="studio-device-meta">
-              {devices.total === 0 ? "Pasang tablet kasir dan printer" : `${devices.active} dari ${devices.total} perangkat aktif · ${devices.printers} printer`}
-            </span>
-          </span>
-          <span aria-hidden="true"><ChevronRight size={20} /></span>
-        </Link>
-        <Link href={`${base}/${storeId}/reservations`} className="studio-store-link">
-          <span className="studio-icon-tile" aria-hidden="true"><CalendarClock size={20} /></span>
-          <span>
-            <strong>Reservasi meja</strong>
-            <span className="studio-device-meta">{reservations ? "Menerima reservasi online" : "Belum aktif"}</span>
-          </span>
-          <span aria-hidden="true"><ChevronRight size={20} /></span>
-        </Link>
-      </section>
-
-      {pos && menuPush && (
+      {tab === "info" && pos && menuPush && (
         <section id="pos" className="studio-section" aria-labelledby="judul-pos">
           <header>
             <span className="studio-icon-tile" aria-hidden="true"><Send size={20} /></span>
             <div>
               <h2 id="judul-pos">{pos.providerName}</h2>
-              <p>Pesanan dan menu toko ini dikirim ke {pos.providerName}. Kirim menu lagi setelah mengubah menu, harga atau kode POS.</p>
+              <p>Pesanan dan menu cabang ini dikirim ke {pos.providerName}. Kirim menu lagi setelah mengubah menu, harga atau kode POS.</p>
             </div>
           </header>
           <div className="studio-card-meta">
@@ -808,7 +759,7 @@ export default async function StorePage({
           </div>
           {pos.configError && (
             <p>
-              Pengaturan {pos.providerName} untuk toko ini salah, jadi pesanan dan menu ditahan dan belum dikirim. Minta admin Servana memperbaikinya.
+              Pengaturan {pos.providerName} untuk cabang ini salah, jadi pesanan dan menu ditahan dan belum dikirim. Minta admin Servana memperbaikinya.
               <span className="admin-muted"> Penyebab: {pos.configError}</span>
             </p>
           )}
@@ -820,7 +771,7 @@ export default async function StorePage({
           )}
           {!pos.configError && !pos.priceChannelEnabled && (
             <p>
-              Harga menu di POS memakai harga {priceChannelName}, tapi toko ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti channel harga POS.
+              Harga menu di POS memakai harga {priceChannelName}, tapi cabang ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti channel harga POS.
             </p>
           )}
           <p>{menuPush.text}</p>
@@ -846,22 +797,23 @@ export default async function StorePage({
         </section>
       )}
 
+      {tab === "info" && (
       <section id="detail" className="studio-section" aria-labelledby="judul-detail">
         <header>
           <span className="studio-icon-tile" aria-hidden="true"><Store size={20} /></span>
           <div>
-            <h2 id="judul-detail">Detail toko</h2>
+            <h2 id="judul-detail">Detail cabang</h2>
             <p>Nama dan kode tampil di struk dan link bawa pulang.</p>
           </div>
         </header>
-        <ActionForm action={updateStoreAction.bind(null, slug)} className="admin-form studio-form-grid" aria-label="Detail toko">
+        <ActionForm action={updateStoreAction.bind(null, slug)} className="admin-form studio-form-grid" aria-label="Detail cabang">
           <input type="hidden" name="storeId" value={storeId} />
           <label>
-            Nama toko
+            Nama cabang
             <input name="name" defaultValue={store.name} required maxLength={120} disabled={!canWrite} />
           </label>
           <label>
-            Kode toko
+            Kode cabang
             <input name="code" defaultValue={store.code} required maxLength={32} disabled={!canWrite} style={{ textTransform: "uppercase" }} />
             <small className="admin-muted">Mengubah kode membuat link bawa pulang lama berhenti bekerja.</small>
           </label>
@@ -887,7 +839,7 @@ export default async function StorePage({
           <label className="studio-switch studio-switch-row">
             <input type="checkbox" name="isActive" defaultChecked={store.is_active} disabled={!canWrite} />
             <span className="studio-switch-track" aria-hidden="true" />
-            Toko aktif
+            Cabang aktif
           </label>
           {canWrite && (
             <div className="studio-form-actions">
@@ -896,6 +848,7 @@ export default async function StorePage({
           )}
         </ActionForm>
       </section>
+      )}
       </StorePreviewLayout>
     </>
   );

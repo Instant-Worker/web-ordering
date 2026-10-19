@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
+import { DISCOUNT_NO_PERMISSION_MESSAGE } from "@/server/counter/approvals";
 import { registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
 import { repriceOrder } from "@/server/counter/orders";
@@ -260,6 +261,28 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     expect(await discountTotal()).toBe(0);
   });
 
+  it("keeps a dish promo on an order that a void of every item or a cancel ends, so its kept totals add up on the reprint (review 5565726091)", async () => {
+    const addsUp = (o: { subtotal: number; discountTotal: number; grandTotal: number; discounts: { amount: number }[]; charges: { amount: number; isInclusive: boolean }[] }) => {
+      expect(o.discounts.reduce((sum, d) => sum + d.amount, 0)).toBe(o.discountTotal);
+      const onTop = o.charges.filter((c) => !c.isInclusive).reduce((sum, c) => sum + c.amount, 0);
+      expect(o.subtotal - o.discountTotal + onTop).toBe(o.grandTotal);
+    };
+    for (const end of ["void", "cancel"] as const) {
+      const order = await newOrder(false);
+      await db.insertInto("order_discounts").values({ order_id: order.id, order_item_id: order.nasi, name: "Promo Nasi Goreng", amount: 30_000, applied_by: member.budi }).execute();
+      await repriceOrder(db, order.id);
+      // A plate goes first: the promo is cut to two thirds and the order repriced with it.
+      data(await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 1 }], reason: "Tamu batal" } }));
+      const ended =
+        end === "void"
+          ? data(await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 2 }, { itemId: order.croissant, qty: 2 }], reason: "Tamu batal" } })).order
+          : data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu pergi" } }));
+      expect(ended).toMatchObject({ status: "cancelled", discountTotal: 20_000 });
+      expect(ended.discounts).toEqual([expect.objectContaining({ name: "Promo Nasi Goreng", amount: 20_000 })]);
+      addsUp(ended);
+    }
+  });
+
   it("asks 'sudah dibuat?' per line on a cancel: made food goes to waste, queued food comes back (review of #222)", async () => {
     const stock = await croissantStock();
     const order = await newOrder(true);
@@ -367,6 +390,15 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
       expect(over.body.error).toMatchObject({ message: "Diskon di atas 20% dari subtotal perlu PIN manajer.", details: { reason: "approval_required", limitPercent: 20 } });
       const approval = data(await call("POST", "approvals", { body: { action: "discount", orderId: order.id, managerId: member.budi, pin: PIN, reason: "Pelanggan tetap", amount: 10_000 } }));
       data(await discount(order.id, { amount: 10_000, approvalId: approval.approvalId }));
+    });
+
+    it("tells a cashier without order.discount that every discount needs a PIN, not only one above the limit (QA round 1)", async () => {
+      const order = await newOrder(false);
+      for (const body of [{ amount: 1_000 }, { percent: "20" }, { percent: "25" }]) {
+        const asked = await call("POST", `orders/${order.id}/discounts`, { session: rina, body: { id: randomUUID(), reason: "Pelanggan tetap", ...body } });
+        expect(asked.status).toBe(403);
+        expect(asked.body.error).toMatchObject({ message: DISCOUNT_NO_PERMISSION_MESSAGE, details: { reason: "approval_required", action: "discount" } });
+      }
     });
 
     it("follows the store's own setting: 'selalu' asks for every discount, 'tidak pernah' for none", async () => {
