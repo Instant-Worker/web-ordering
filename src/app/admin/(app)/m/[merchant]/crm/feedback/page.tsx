@@ -6,13 +6,13 @@ import { hasPermission } from "@/server/auth/policy";
 import { loadStoreNames } from "@/server/crm-bridge";
 import { storesInScope } from "@/server/crm/scope";
 import { getDb } from "@/server/db/client";
-import { feedbackSummary, getFeedbackSettings, listFeedback, parseFeedbackQuery, type FeedbackQuery } from "@/server/feedback/feedback";
+import { NEEDS_ACTION, contactLink, feedbackSummary, getFeedbackSettings, listFeedback, parseFeedbackQuery, type FeedbackQuery } from "@/server/feedback/feedback";
 import { saveFeedbackSettingsAction } from "../actions";
 import { Meters } from "../_ui/Charts";
 import { CountUp } from "../_ui/CountUp";
 import { formatDateTime, formatNumber, formatPercent } from "../_ui/format";
 
-export const metadata = { title: "Feedback tamu · Servana Studio" };
+export const metadata = { title: "Penilaian tamu · Servana Studio" };
 
 const PAGE_SIZE = 25;
 const RATING_COLORS: Record<number, string> = { 5: "var(--crm-good)", 4: "var(--crm-good)", 3: "var(--crm-warm)", 2: "var(--crm-bad)", 1: "var(--crm-bad)" };
@@ -33,7 +33,8 @@ export default async function FeedbackPage({
   const storeNames = await loadStoreNames(db, access.merchantId);
   const allowed = storesInScope(storeNames.keys(), storeScope);
   const query = await searchParams;
-  const { filter, values } = parseFeedbackQuery(query, allowed);
+  // The page opens on what needs a reply: ratings 1-3 (#400). "Semua nilai" sends an empty rating.
+  const { filter, values } = parseFeedbackQuery(query.rating === undefined ? { ...query, rating: NEEDS_ACTION } : query, allowed);
   const page = Math.max(1, Math.min(10_000, Math.trunc(Number(query.page)) || 1));
   const [summary, list, settings] = await Promise.all([
     feedbackSummary(db, access.merchantId, filter, storeScope),
@@ -52,7 +53,8 @@ export default async function FeedbackPage({
     return qs ? `${path}?${qs}` : path;
   };
   const pages = Math.max(1, Math.ceil(list.total / PAGE_SIZE));
-  const filtered = Boolean(values.store || values.rating || values.from || values.to);
+  const needsAction = values.rating === NEEDS_ACTION;
+  const filtered = Boolean(values.store || (values.rating && !needsAction) || values.from || values.to);
   const low = summary.perRating.filter((row) => row.rating <= 3).reduce((sum, row) => sum + row.count, 0);
   const stores = [...allowed].map((id) => ({ id, name: storeNames.get(id) ?? "" })).sort((a, b) => a.name.localeCompare(b.name, "id"));
 
@@ -60,10 +62,10 @@ export default async function FeedbackPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Feedback tamu</h1>
+          <h1>Penilaian tamu</h1>
           <p className="admin-muted">
             Nilai 1–5 dan komentar dari tamu setelah pesanan web atau QR selesai, satu kali per pesanan.
-            {storeScope && " Hanya toko yang Anda kelola."}
+            {storeScope && " Hanya cabang yang Anda kelola."}
           </p>
         </div>
         <a href={withQuery(`${base}/export`)} className="admin-button admin-button-link" download>
@@ -82,7 +84,7 @@ export default async function FeedbackPage({
           <span className="crm-kpi-value">
             <CountUp value={summary.count} />
           </span>
-          <span className="crm-kpi-note">{filtered ? "sesuai toko dan tanggal yang dipilih" : "sejak fitur ini aktif"}</span>
+          <span className="crm-kpi-note">{values.store || values.from || values.to ? "sesuai cabang dan tanggal yang dipilih" : "sejak fitur ini aktif"}</span>
         </article>
         <article className="crm-card crm-kpi crm-rise" style={{ "--i": 3, "--kpi-color": "var(--crm-warm)" } as CSSProperties}>
           <span className="crm-kpi-label">Nilai 1–3</span>
@@ -108,11 +110,11 @@ export default async function FeedbackPage({
         />
       </section>
 
-      <form className="crm-toolbar crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} action={base} aria-label="Saring feedback">
+      <form className="crm-toolbar crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} action={base} aria-label="Saring penilaian">
         <label>
-          Toko
+          Cabang
           <select name="store" defaultValue={values.store}>
-            <option value="">{storeScope ? "Semua toko saya" : "Semua toko"}</option>
+            <option value="">{storeScope ? "Semua cabang saya" : "Semua cabang"}</option>
             {stores.map((store) => (
               <option key={store.id} value={store.id}>
                 {store.name}
@@ -123,6 +125,7 @@ export default async function FeedbackPage({
         <label>
           Nilai
           <select name="rating" defaultValue={values.rating}>
+            <option value={NEEDS_ACTION}>Perlu ditindak (nilai 1-3)</option>
             <option value="">Semua nilai</option>
             {[5, 4, 3, 2, 1].map((rating) => (
               <option key={rating} value={rating}>
@@ -149,13 +152,15 @@ export default async function FeedbackPage({
         )}
       </form>
 
-      <section className="crm-card crm-rise" style={{ "--i": 6, padding: "6px 8px" } as CSSProperties} aria-label="Daftar feedback">
+      <section className="crm-card crm-rise" style={{ "--i": 6, padding: "6px 8px" } as CSSProperties} aria-label="Daftar penilaian">
         {list.items.length === 0 ? (
           <div className="crm-empty">
-            <strong>{filtered ? "Tidak ada feedback yang cocok" : "Belum ada feedback"}</strong>
+            <strong>{filtered ? "Tidak ada penilaian yang cocok" : needsAction ? "Tidak ada penilaian yang perlu ditindak" : "Belum ada penilaian"}</strong>
             <span>
               {filtered
                 ? "Coba rentang tanggal lain, atau hapus filter."
+                : needsAction && summary.count
+                  ? "Semua penilaian bernilai 4 atau 5. Pilih \"Semua nilai\" untuk melihatnya."
                 : settings.enabled
                   ? "Tamu bisa memberi nilai dari halaman status setelah pesanannya selesai."
                   : "Form penilaian sedang dimatikan. Nyalakan di pengaturan di bawah."}
@@ -184,8 +189,19 @@ export default async function FeedbackPage({
                   <td className="feedback-comment">
                     {row.comment ? <p>{row.comment}</p> : <span className="admin-muted">Tanpa komentar</span>}
                     {row.contactChannel && row.contactValue && (
-                      <small>
+                      <small className="feedback-contact">
                         Minta dihubungi lewat {CONTACT_LABELS[row.contactChannel] ?? row.contactChannel}: {row.contactValue}
+                        {contactLink(row.contactChannel, row.contactValue) && (
+                          <a
+                            href={contactLink(row.contactChannel, row.contactValue)!}
+                            className="admin-button admin-button-link"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Hubungi tamu pesanan ${row.orderNo} lewat ${CONTACT_LABELS[row.contactChannel] ?? row.contactChannel} (buka di tab baru)`}
+                          >
+                            Hubungi
+                          </a>
+                        )}
                       </small>
                     )}
                   </td>
@@ -221,12 +237,12 @@ export default async function FeedbackPage({
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
         <header>
-          <h2>Pengaturan feedback</h2>
+          <h2>Pengaturan penilaian</h2>
           <span className="crm-status" data-tone={settings.enabled ? "good" : "warn"}>
             {settings.enabled ? "Form aktif" : "Form mati"}
           </span>
         </header>
-        {storeScope && <p className="admin-muted">Pengaturan ini berlaku untuk semua toko, jadi akun Anda hanya bisa melihatnya.</p>}
+        {storeScope && <p className="admin-muted">Pengaturan ini berlaku untuk semua cabang, jadi akun Anda hanya bisa melihatnya.</p>}
         <ActionForm action={saveFeedbackSettingsAction.bind(null, slug)} className="admin-form">
           <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }}>
             <label className="admin-check">
@@ -234,12 +250,12 @@ export default async function FeedbackPage({
             </label>
             <div className="crm-fields">
               <label>
-                <span>Tautan ulasan publik</span>
+                <span>Link ulasan Google Maps Anda</span>
                 <input name="reviewUrl" type="url" inputMode="url" defaultValue={settings.reviewUrl ?? ""} placeholder="https://g.page/r/…/review" maxLength={500} aria-describedby="review-url-hint" />
               </label>
             </div>
             <p id="review-url-hint" className="admin-muted">
-              Harus diawali https://, misalnya tautan ulasan Google Maps toko. Tamu yang memberi nilai 4 atau 5 melihat tombol &ldquo;Tulis ulasan publik&rdquo; setelah
+              Harus diawali https://, misalnya link ulasan Google Maps cabang Anda. Tamu yang memberi nilai 4 atau 5 melihat tombol &ldquo;Tulis ulasan publik&rdquo; setelah
               mengirim. Kosongkan bila tidak dipakai.
             </p>
             {canWrite && <SubmitButton>Simpan pengaturan</SubmitButton>}

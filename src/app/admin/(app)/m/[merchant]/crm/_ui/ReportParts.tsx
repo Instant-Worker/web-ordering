@@ -2,20 +2,6 @@ import Link from "next/link";
 import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
 import { formatNumber } from "./format";
 
-/** Member and points reports, as two pages under one CRM tab. */
-export function ReportSwitch({ base, current }: { base: string; current: "members" | "points" }) {
-  return (
-    <nav className="crm-report-switch" aria-label="Jenis laporan">
-      <Link href={`${base}/reports`} aria-current={current === "members" ? "page" : undefined}>
-        Member
-      </Link>
-      <Link href={`${base}/reports/points`} aria-current={current === "points" ? "page" : undefined}>
-        Poin
-      </Link>
-    </nav>
-  );
-}
-
 /** "Halaman 2 dari 9" with previous and next links; nothing when everything fits on one page. */
 export function ReportPager({ page, total, pageSize, link }: { page: number; total: number; pageSize: number; link: (page: number) => string }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));

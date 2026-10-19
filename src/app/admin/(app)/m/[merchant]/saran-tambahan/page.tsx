@@ -178,7 +178,7 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ me
       <header className="crm-head crm-rise">
         <div>
           <h1>Saran tambahan</h1>
-          <p className="admin-muted">Tawarkan menu lain saat tamu memesan, misalnya croissant saat ada kopi di keranjang. Menu yang habis tidak pernah disarankan.</p>
+          <p className="admin-muted">Tawarkan menu lain saat tamu memesan, misalnya croissant saat ada kopi di keranjang.</p>
           {storeScope && (
             <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Saran berlaku untuk semua cabang, jadi hanya bisa dilihat.</p>
           )}

@@ -115,10 +115,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           <Ring
             value={progress}
             color={customer.nextTier?.color ?? customer.tier.color}
-            title={customer.nextTier ? customer.nextTier.name : "Tier puncak"}
+            title={customer.nextTier ? customer.nextTier.name : "Level tertinggi"}
             caption={
               customer.nextTier
-                ? `kurang ${formatIdr(Math.max(0, customer.nextTier.minSpend - customer.windowSpend))}${storeScope ? " (semua toko)" : ""}`
+                ? `kurang ${formatIdr(Math.max(0, customer.nextTier.minSpend - customer.windowSpend))}${storeScope ? " (semua cabang)" : ""}`
                 : `${customer.tier.earnMultiplier}x poin`
             }
           />
@@ -127,35 +127,35 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
 
       <dl className="crm-facts crm-section crm-rise" style={{ "--i": 2, marginTop: 12 } as CSSProperties}>
         <div>
-          <dt>Poin{storeScope ? " (semua toko)" : ""}</dt>
+          <dt>Poin{storeScope ? " (semua cabang)" : ""}</dt>
           <dd>
             <CountUp value={customer.pointsBalance} />
           </dd>
         </div>
         <div>
-          <dt>Nilai poin{storeScope ? " (semua toko)" : ""}</dt>
+          <dt>Nilai poin{storeScope ? " (semua cabang)" : ""}</dt>
           <dd>
             <CountUp value={customer.pointsValue} format="rupiah" />
           </dd>
         </div>
         <div>
-          <dt>Order selesai{storeScope ? " (semua toko)" : ""}</dt>
+          <dt>Pesanan selesai{storeScope ? " (semua cabang)" : ""}</dt>
           <dd>
             <CountUp value={customer.orderCount} />
           </dd>
         </div>
         <div>
-          <dt>Total belanja{storeScope ? " (semua toko)" : ""}</dt>
+          <dt>Total belanja{storeScope ? " (semua cabang)" : ""}</dt>
           <dd>
             <CountUp value={customer.totalSpent} format="rupiah" />
           </dd>
         </div>
         <div>
-          <dt>Terakhir order{storeScope ? " (semua toko)" : ""}</dt>
+          <dt>Terakhir datang{storeScope ? " (semua cabang)" : ""}</dt>
           <dd>{formatAgo(customer.lastOrderAt)}</dd>
         </div>
         <div>
-          <dt>Poin terdekat hangus{storeScope ? " (semua toko)" : ""}</dt>
+          <dt>Poin terdekat hangus{storeScope ? " (semua cabang)" : ""}</dt>
           <dd>{customer.nextExpiry ? `${formatNumber(customer.nextExpiry.points)} · ${formatDate(customer.nextExpiry.expiresAt)}` : "-"}</dd>
         </div>
       </dl>
@@ -164,14 +164,14 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
         <div className="crm-grid">
           <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties}>
             <header>
-              <h2>Order</h2>
+              <h2>Pesanan</h2>
               <span className="admin-muted">
                 {orders.length ? `${orders.length} terakhir` : ""}
-                {storeScope ? `${orders.length ? " · " : ""}di toko Anda` : ""}
+                {storeScope ? `${orders.length ? " · " : ""}di cabang Anda` : ""}
               </span>
             </header>
             {orders.length === 0 ? (
-              <p className="admin-muted">Belum ada order.</p>
+              <p className="admin-muted">Belum ada pesanan.</p>
             ) : (
               <ul className="crm-timeline">
                 {orders.map((order, i) => {
@@ -319,13 +319,13 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             <section className="crm-card crm-rise" style={{ "--i": 6 } as CSSProperties}>
               <header>
                 <h2>Yang disukai</h2>
-                <span className="admin-muted">dari order dan menu yang dilihat</span>
+                <span className="admin-muted">dari pesanan dan menu yang dilihat</span>
               </header>
               <Meters
                 rows={interests.map((item) => ({
                   label: item.name,
                   value: item.strength,
-                  display: item.orderCount ? `${item.orderCount}x order` : "dilihat",
+                  display: item.orderCount ? `${item.orderCount}x dipesan` : "dilihat",
                 }))}
               />
             </section>
@@ -333,7 +333,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
 
           <section className="crm-card crm-rise" style={{ "--i": 7 } as CSSProperties}>
             <header>
-              <h2>Izin promo</h2>
+              <h2>Mau terima promo</h2>
               <span className="admin-muted">sesuai UU PDP</span>
             </header>
             {(["whatsapp", "email"] as const).map((channel) => {

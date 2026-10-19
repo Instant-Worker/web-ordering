@@ -395,7 +395,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
         code: "reward_refused",
         details: { reason: "store" },
       });
-      await expect(redeemReward(crm, { merchantId: MERCHANT, customerId: (await member(phone))!, programId: elsewhere, storeId: STORE, now: NOON })).rejects.toThrow(/toko ini/);
+      await expect(redeemReward(crm, { merchantId: MERCHANT, customerId: (await member(phone))!, programId: elsewhere, storeId: STORE, now: NOON })).rejects.toThrow(/cabang ini/);
 
       const anywhere = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah semua toko", pointsCost: 50 });
       const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });

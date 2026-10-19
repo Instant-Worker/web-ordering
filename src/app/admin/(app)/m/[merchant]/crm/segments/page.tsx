@@ -11,7 +11,7 @@ import { SEGMENT_PRESETS, countSegment, listSegments, sampleSegment, type Segmen
 import { deleteSegmentAction, saveSegmentAction } from "../actions";
 import { SOURCE_LABELS, formatAgo, formatDateTime, formatIdr, formatNumber } from "../_ui/format";
 
-export const metadata = { title: "Segmen · Servana Studio" };
+export const metadata = { title: "Kelompok pelanggan · Servana Studio" };
 
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
@@ -26,7 +26,7 @@ function describeRules(rules: SegmentRules, tiers: Tier[], stores: Map<string, s
   if (rules.minPoints !== undefined) out.push(`poin ≥ ${formatNumber(rules.minPoints)}`);
   if (rules.joinedWithinDays !== undefined) out.push(`bergabung ${rules.joinedWithinDays} hari terakhir`);
   if (rules.birthdayMonth !== undefined) out.push(`ulang tahun ${MONTHS[rules.birthdayMonth - 1]}`);
-  if (rules.tierIds?.length) out.push(`tier ${rules.tierIds.map((id) => tiers.find((t) => t.id === id)?.name ?? "?").join("/")}`);
+  if (rules.tierIds?.length) out.push(`level ${rules.tierIds.map((id) => tiers.find((t) => t.id === id)?.name ?? "?").join("/")}`);
   if (rules.storeIds?.length) out.push(`di ${rules.storeIds.map((id) => stores.get(id) ?? "?").join("/")}`);
   if (rules.sources?.length) out.push(`lewat ${rules.sources.map((s) => SOURCE_LABELS[s] ?? s).join("/")}`);
   if (rules.boughtDishIds?.length) out.push(`pernah beli ${rules.boughtDishIds.map((id) => dishes.get(id) ?? "?").join("/")}`);
@@ -57,7 +57,7 @@ function SegmentForm({
         {segment && <input type="hidden" name="id" value={segment.id} />}
         <div className="crm-fields">
           <label>
-            <span>Nama segmen</span>
+            <span>Nama kelompok</span>
             <input name="name" defaultValue={segment?.name ?? ""} maxLength={80} required />
           </label>
           <label>
@@ -65,7 +65,7 @@ function SegmentForm({
             <input name="description" defaultValue={segment?.description ?? ""} maxLength={200} />
           </label>
         </div>
-        <p className="crm-hint">Isi yang perlu saja. Pelanggan masuk segmen kalau semua aturan yang diisi terpenuhi.</p>
+        <p className="crm-hint">Isi yang perlu saja. Pelanggan masuk kelompok kalau semua aturan yang diisi terpenuhi.</p>
         <div className="crm-fields">
           <label>
             <span>Pernah order dalam (hari)</span>
@@ -127,7 +127,7 @@ function SegmentForm({
           </label>
         </div>
         <fieldset className="crm-choices">
-          <legend>Tier</legend>
+          <legend>Level</legend>
           {tiers.map((t) => (
             <label key={t.id}>
               <input type="checkbox" name="tierIds" value={t.id} defaultChecked={r.tierIds?.includes(t.id)} /> {t.name}
@@ -144,7 +144,7 @@ function SegmentForm({
         </fieldset>
         {stores.length > 1 && (
           <fieldset className="crm-choices">
-            <legend>Pernah order di toko</legend>
+            <legend>Pernah memesan di cabang</legend>
             {stores.map(([id, name]) => (
               <label key={id}>
                 <input type="checkbox" name="storeIds" value={id} defaultChecked={r.storeIds?.includes(id)} /> {name}
@@ -152,7 +152,7 @@ function SegmentForm({
             ))}
           </fieldset>
         )}
-        {!disabled && <SubmitButton>{segment ? "Simpan dan hitung ulang" : "Buat segmen"}</SubmitButton>}
+        {!disabled && <SubmitButton>{segment ? "Simpan dan hitung ulang" : "Buat kelompok"}</SubmitButton>}
       </fieldset>
     </ActionForm>
   );
@@ -192,10 +192,10 @@ export default async function SegmentsPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Segmen</h1>
-          <p className="admin-muted">Kelompok pelanggan untuk kampanye. Isinya dihitung ulang setiap disimpan dan setiap kampanye dikirim.</p>
+          <h1>Kelompok pelanggan</h1>
+          <p className="admin-muted">Pelanggan yang dikirimi promo. Isinya dihitung ulang setiap disimpan dan setiap promo dikirim.</p>
           {storeScope && (
-            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Segmen berlaku untuk semua toko, jadi hanya bisa dilihat, dan jumlahnya hanya pelanggan toko Anda.</p>
+            <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Kelompok pelanggan berlaku untuk semua cabang, jadi hanya bisa dilihat, dan jumlahnya hanya pelanggan cabang Anda.</p>
           )}
         </div>
       </header>
@@ -230,7 +230,7 @@ export default async function SegmentsPage({
 
       {canWrite && (
         <details className="crm-details crm-new crm-rise" style={{ "--i": 2, marginBottom: 12 } as CSSProperties}>
-          <summary>+ Segmen sendiri</summary>
+          <summary>+ Kelompok sendiri</summary>
           <div className="crm-details-body">
             <SegmentForm slug={slug} segment={null} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={false} />
           </div>
@@ -246,7 +246,7 @@ export default async function SegmentsPage({
             </span>
             <span className="crm-summary-meta">
               <strong style={{ color: "var(--crm-ink)", fontSize: "1.1rem" }}>{formatNumber(scopedCounts?.get(segment.id) ?? segment.memberCount)}</strong>{" "}
-              {scopedCounts ? "pelanggan di toko Anda" : "pelanggan"}
+              {scopedCounts ? "pelanggan di cabang Anda" : "pelanggan"}
               {!scopedCounts && <span>· dihitung {formatDateTime(segment.refreshedAt)}</span>}
               {segment.id !== open && <Link href={`?open=${segment.id}`}>Lihat contoh</Link>}
             </span>
@@ -274,9 +274,9 @@ export default async function SegmentsPage({
             )}
             <SegmentForm slug={slug} segment={segment} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={!canWrite} />
             {canWrite && (
-              <ActionForm action={deleteSegmentAction.bind(null, slug)} confirm={`Hapus segmen "${segment.name}"?`} announceSaved={false}>
+              <ActionForm action={deleteSegmentAction.bind(null, slug)} confirm={`Hapus kelompok "${segment.name}"?`} announceSaved={false}>
                 <input type="hidden" name="id" value={segment.id} />
-                <SubmitButton variant="danger">Hapus segmen</SubmitButton>
+                <SubmitButton variant="danger">Hapus kelompok</SubmitButton>
               </ActionForm>
             )}
           </div>

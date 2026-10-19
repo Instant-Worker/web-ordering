@@ -95,8 +95,8 @@ export interface GuestLoyaltyView {
   session: { phone: string; verified: boolean } | null;
   /**
    * Whether this browser may spend points and vouchers: only a number verified by WhatsApp code,
-   * whatever the Studio switch says (#145, ADR-064). The switch only decides whether collecting points
-   * needs a code too (#365).
+   * whatever the Studio switch says (#145, ADR-064). The switch only decides whether signing in to
+   * "Poin saya" needs a code too (ADR-067, corrected in #435).
    */
   canSpend: boolean;
   member: GuestLoyalty["member"];

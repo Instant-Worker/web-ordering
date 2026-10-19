@@ -138,14 +138,14 @@ export async function saveProgramAction(slug: string, _prev: ActionState, formDa
       minRedeemPoints: whole(formData, "minRedeemPoints", "Minimal poin ditukar"),
       maxRedeemPercent: whole(formData, "maxRedeemPercent", "Maksimal bayar dengan poin"),
       redeemRequiresVerified: checked(formData, "redeemRequiresVerified"),
-      tierWindowMonths: whole(formData, "tierWindowMonths", "Periode hitung tier"),
+      tierWindowMonths: whole(formData, "tierWindowMonths", "Periode hitung level"),
     });
   });
 }
 
 export async function saveTiersAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("tiers_saved", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "tier");
+    requireAllStores(storeScope, "level");
     const existing = new Set((await listTiers(crm, merchantId)).map((t) => t.id));
     const ids = formData.getAll("tierId").map(String);
     const tiers = ids
@@ -172,7 +172,7 @@ export async function saveTiersAction(slug: string, _prev: ActionState, formData
 /** The guest feedback switch and public review link apply to every store (ADR-041). */
 export async function saveFeedbackSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("feedback_settings_saved", slug, "crm.write", async ({ merchantId, storeScope }) => {
-    requireAllStores(storeScope, "pengaturan feedback");
+    requireAllStores(storeScope, "pengaturan penilaian tamu");
     await saveFeedbackSettings(getDb(), merchantId, { enabled: checked(formData, "isEnabled"), reviewUrl: parseReviewUrl(text(formData, "reviewUrl")) });
   });
 }
@@ -206,7 +206,7 @@ export async function saveVoucherProgramAction(slug: string, _prev: ActionState,
       usageLimit: optionalWhole(formData, "usageLimit", "Kuota"),
       perCustomerLimit: whole(formData, "perCustomerLimit", "Batas per pelanggan", 1),
       pointsCost: optionalWhole(formData, "pointsCost", "Harga poin"),
-      minTierRank: whole(formData, "minTierRank", "Tier minimal", 0),
+      minTierRank: whole(formData, "minTierRank", "Level minimal", 0),
       isActive: checked(formData, "isActive"),
     }, known);
   });
@@ -216,7 +216,7 @@ export async function saveVoucherProgramAction(slug: string, _prev: ActionState,
 
 export async function saveWinCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("win_campaign_saved", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "kampanye hadiah");
+    requireAllStores(storeScope, "kartu gosok & hadiah");
     const id = optionalUuid(formData, "id");
     const conditionType = text(formData, "conditionType") as WinCondition;
     const prizeType = text(formData, "prizeType") as WinPrize;
@@ -324,7 +324,7 @@ export async function eraseCustomerAction(slug: string, customerId: string, _pre
 
 export async function saveSegmentAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("segment_saved", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "segmen");
+    requireAllStores(storeScope, "kelompok pelanggan");
     const id = optionalUuid(formData, "id");
     const rules = parseSegmentRules({
       orderedWithinDays: text(formData, "orderedWithinDays"),
@@ -354,7 +354,7 @@ export async function saveSegmentAction(slug: string, _prev: ActionState, formDa
 
 export async function deleteSegmentAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("segment_deleted", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "segmen");
+    requireAllStores(storeScope, "kelompok pelanggan");
     await deleteSegment(crm, merchantId, uuid(formData, "id"));
   });
 }
@@ -363,7 +363,7 @@ export async function deleteSegmentAction(slug: string, _prev: ActionState, form
 
 export async function saveTemplateAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("template_saved", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "template pesan");
+    requireAllStores(storeScope, "isi pesan");
     await saveTemplate(crm, merchantId, optionalUuid(formData, "id"), {
       name: text(formData, "name"),
       channel: text(formData, "channel") as MessageChannel,
@@ -390,7 +390,7 @@ export async function draftTemplateAction(slug: string, _prev: DraftTemplateStat
   const context = await requireMerchant(slug);
   if (!hasPermission(context.access, "crm.campaign")) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   const merchantId = context.access.merchantId;
-  if (await crmStoreScope(merchantId, context.access.membershipId)) return { error: "Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah template pesan untuk semua toko." };
+  if (await crmStoreScope(merchantId, context.access.membershipId)) return { error: "Akun Anda hanya mengelola cabang tertentu, jadi tidak bisa mengubah isi pesan untuk semua cabang." };
   const brief = text(formData, "brief");
   if (!brief) return { error: "Tulis dulu pesan yang ingin disampaikan." };
   if (brief.length > DRAFT_BRIEF_MAX) return { error: `Arahan maksimal ${DRAFT_BRIEF_MAX} karakter.` };
@@ -417,7 +417,7 @@ export async function draftTemplateAction(slug: string, _prev: DraftTemplateStat
 
 export async function saveCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_saved", slug, "crm.campaign", async ({ crm, merchantId, access, storeScope }) => {
-    requireAllStores(storeScope, "kampanye");
+    requireAllStores(storeScope, "promo");
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
       crm,
@@ -445,21 +445,21 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
 
 export async function scheduleCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "kampanye");
+    requireAllStores(storeScope, "promo");
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
 
 export async function cancelCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_cancelled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "kampanye");
+    requireAllStores(storeScope, "promo");
     await cancelCampaign(crm, merchantId, uuid(formData, "id"));
   });
 }
 
 export async function saveAutomationAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("automation_saved", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "otomasi");
+    requireAllStores(storeScope, "pesan otomatis");
     await saveAutomation(crm, merchantId, optionalUuid(formData, "id"), {
       name: text(formData, "name"),
       trigger: text(formData, "trigger") as AutomationTrigger,
@@ -474,7 +474,7 @@ export async function saveAutomationAction(slug: string, _prev: ActionState, for
 
 export async function toggleAutomationAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("automation_toggled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "otomasi");
+    requireAllStores(storeScope, "pesan otomatis");
     await setAutomationActive(crm, merchantId, uuid(formData, "id"), text(formData, "active") === "true");
   });
 }
@@ -491,7 +491,7 @@ export async function saveOfferRuleAction(slug: string, _prev: ActionState, form
     const [triggerKind, triggerId] = trigger.includes(":") ? trigger.split(":") : ["any", ""];
     const optionId = text(formData, "offerOptionId");
     if (offerType === "upsize" && optionId && menu.options.find((o) => o.id === optionId)?.dishId !== triggerId) {
-      throw new InputError("Pilihan ukuran harus milik menu pemicu.");
+      throw new InputError("Pilihan ukuran harus milik menu yang memicu saran.");
     }
     await saveOfferRule(
       crm,

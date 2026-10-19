@@ -14,11 +14,11 @@ import { CrmError } from "./errors";
  */
 export type StoreScope = readonly string[] | null;
 
-export const LIMITED_TO_STORES = "Akun Anda hanya mengelola toko tertentu";
+export const LIMITED_TO_STORES = "Akun Anda hanya mengelola cabang tertentu";
 
 /** Refuses a change to a setting that applies to every store. `what` names it, e.g. "voucher". */
 export function requireAllStores(scope: StoreScope, what: string): void {
-  if (scope) throw new CrmError(`${LIMITED_TO_STORES}, jadi tidak bisa mengubah ${what} untuk semua toko.`, "store_scope");
+  if (scope) throw new CrmError(`${LIMITED_TO_STORES}, jadi tidak bisa mengubah ${what} untuk semua cabang.`, "store_scope");
 }
 
 export type CustomerEb = ExpressionBuilder<CrmTables & { c: CrmTables["crm_customers"] }, "c">;
