@@ -541,7 +541,7 @@ const TOTAL_ROUNDING_NAMES: Record<string, string> = {
   up_100: "ke atas, kelipatan Rp100",
 };
 // As the charges page names them.
-const CHARGE_TYPE_NAMES: Record<string, string> = { tax: "pajak", service: "service charge", packaging: "kemasan", delivery: "ongkir", custom: "lainnya" };
+const CHARGE_TYPE_NAMES: Record<string, string> = { tax: "pajak", service: "biaya layanan", packaging: "kemasan", delivery: "ongkir", custom: "lainnya" };
 const RULE_ROUNDING_NAMES: Record<string, string> = { round: "pembulatan biasa", floor: "pembulatan ke bawah", ceil: "pembulatan ke atas" };
 const BASE_NAMES: Record<string, string> = {
   subtotal: "dari subtotal",

@@ -19,7 +19,7 @@ import {
 
 export const metadata = { title: "Pajak & biaya · Servana Studio" };
 
-const TYPE_NAMES: Record<string, string> = { tax: "Pajak", service: "Service charge", packaging: "Kemasan", custom: "Lainnya" };
+const TYPE_NAMES: Record<string, string> = { tax: "Pajak", service: "Biaya layanan", packaging: "Kemasan", custom: "Lainnya" };
 const BASE_NAMES: Record<string, { label: string; help: string }> = {
   subtotal: { label: "Subtotal", help: "Harga item sebelum diskon" },
   after_discount: { label: "Setelah diskon", help: "Subtotal dikurangi diskon" },
@@ -211,7 +211,7 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
     <>
       <header className="studio-page-head">
         <p className="studio-eyebrow">Pajak & biaya</p>
-        <h1>Pajak, service charge dan biaya lain</h1>
+        <h1>Pajak, biaya layanan dan biaya lain</h1>
         <p>Biaya dihitung dari atas ke bawah, lalu total dibulatkan. Urutan ini yang dipakai checkout tamu dan kasir.</p>
       </header>
 
@@ -247,7 +247,7 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
           <span className="studio-icon-tile" aria-hidden="true"><Receipt size={20} /></span>
           <div>
             <h2 id="judul-biaya">Biaya untuk semua toko</h2>
-            <p>Contoh: PB1 10% dari setelah diskon, service charge 5% dari subtotal, kantong Rp2.000 untuk bawa pulang.</p>
+            <p>Contoh: PB1 10% dari setelah diskon, biaya layanan 5% dari subtotal, kantong Rp2.000 untuk bawa pulang.</p>
             {!canEditAll && (
               <p className="admin-muted">
                 Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah biaya untuk semua toko. Ubah biaya toko Anda di bagian Beda per toko.
@@ -353,7 +353,7 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
             <span className="studio-icon-tile" aria-hidden="true"><Store size={20} /></span>
             <div>
               <h2 id="judul-toko">Beda per toko</h2>
-              <p>Misalnya PB1 11% di kota lain, atau service charge dimatikan di satu toko.</p>
+              <p>Misalnya PB1 11% di kota lain, atau biaya layanan dimatikan di satu toko.</p>
             </div>
           </header>
           <div className="studio-pay-stores">

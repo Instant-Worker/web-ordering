@@ -276,7 +276,7 @@ export function pnlRows(report: ProfitAndLoss): { label: string; key: string; va
 export function pnlNotes(report: ProfitAndLoss): string[] {
   const prorata = report.months.filter((m) => m.days < m.of).map((m) => `${m.days} dari ${m.of} hari (${m.month})`);
   const notes = [
-    "PB1 dan service charge tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
+    "PB1 dan biaya layanan tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
     "Batal dan refund: uang yang dikembalikan untuk pesanan periode ini, tanpa bagian pajak dan biaya.",
     prorata.length ? `Biaya bulanan diprorata per hari: ${prorata.join(", ")}.` : "Biaya bulanan dihitung penuh untuk bulan yang lengkap.",
     // Head-office money is said once, with its amount, and only when there is a Semua column holding it.
