@@ -604,8 +604,9 @@ export async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
 export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: EntryRequest) {
   const entry = await resolveEntry(db, merchantId, entryRequest);
   if (!entry) throw new GuestOrderError("not_found", "Toko tidak ditemukan.");
-  // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently drop the table.
-  if (entryRequest.kind === "table" && !entry.table) {
+  // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently
+  // drop the table. At a counter dine-in store it is dropped on purpose: the page opened as the store link (#139).
+  if (entryRequest.kind === "table" && !entry.table && !entry.tableQrAtCounter) {
     throw new GuestOrderError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
   }
   // The same for an order mode: ordering without it would drop the room number the kitchen needs.
