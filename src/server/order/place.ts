@@ -324,7 +324,12 @@ function cartLineTotals(inputs: readonly ItemInput[], lines: readonly OrderLine[
     topOf.set(line.id, top);
     totalOf.set(top, (totalOf.get(top) ?? 0) + line.lineTotal);
   }
-  return inputs.map((input) => totalOf.get(input.id) ?? 0);
+  return inputs.map((input) => {
+    const total = totalOf.get(input.id);
+    // Every cart item becomes a top-level line; a missing one is a programming error, not a Rp0 line.
+    if (total === undefined) throw new Error(`No priced line for cart item ${input.id}.`);
+    return total;
+  });
 }
 
 /** Top-level dishes must be on the guest menu right now: in a category that is on schedule, and on their own schedule. */

@@ -237,15 +237,20 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
   const scheduled = Boolean(preorder) && pickupMode === "later";
   const slotAt = scheduled && pickedSlot && preorder!.slots.some((slot) => slot.at === pickedSlot) ? pickedSlot : null;
 
+  /** Every quote the page takes, from a quote request or from a refused total, also prices the line list (#389). */
+  const applyQuote = (fresh: OrderQuote) => {
+    setQuote(fresh);
+    onLinePrices(fresh.lineTotals ? { signature, totals: fresh.lineTotals } : null);
+  };
+
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
     const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId });
     if (result.ok) {
-      setQuote(result.value);
+      applyQuote(result.value);
       setQuoteState("ready");
       setFailure(null);
-      onLinePrices(result.value.lineTotals ? { signature, totals: result.value.lineTotals } : null);
     } else {
       setQuoteState("failed");
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
@@ -364,7 +369,8 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
       return;
     }
     if (result.error.code === "price_changed" && result.error.details) {
-      setQuote(result.error.details as unknown as OrderQuote);
+      // The refusal carries the server's fresh quote: its line prices replace the old ones too (#389 review).
+      applyQuote(result.error.details as unknown as OrderQuote);
       setPriceChanged(true);
       return;
     }
@@ -617,7 +623,8 @@ export function CheckoutItems({ lines, totals, changed }: { lines: readonly Cart
     <>
       <div className="checkout-items">
         {lines.map((line, index) => (
-          <div className="checkout-item" key={line.id}>
+          // A line whose price moved since it went into the cart is marked, so the guest sees which one did.
+          <div className="checkout-item" key={line.id} data-changed={totals[index] !== undefined && totals[index] !== getCartLineTotal(line) ? "true" : undefined}>
             <span>{line.quantity}×</span>
             <div>
               <strong>{line.menuItemName}</strong>
