@@ -12,7 +12,7 @@ import {
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
-import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
+import { cartStorageKey, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
@@ -172,6 +172,33 @@ export function OrderProvider({
     return () => window.cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per page load and cart
   }, [cartKey]);
+  // The lines this tab holds, for comparing with what another tab saved without re-rendering on every write.
+  const shownLinesRef = useRef(cart.lines);
+  useEffect(() => {
+    shownLinesRef.current = cart.lines;
+  }, [cart.lines]);
+  // Another tab at the same store and table saved the cart (#390): take its cart, so the next add here lands
+  // on top of the other tab's instead of overwriting it, and an order the other tab sent empties this one.
+  useEffect(() => {
+    if (!cartRestored) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== cartKey || event.storageArea !== window.localStorage) return;
+      const restored = restoreCart(event.newValue, {
+        tenantId: tenant.id,
+        serviceModes: tenant.serviceModes,
+        menuFor: (mode) => (mode && menus[mode]) || firstMenu,
+        now: Date.now(),
+      });
+      const lines = restored?.cart.lines ?? [];
+      if (sameCartLines(shownLinesRef.current, lines)) return;
+      attemptRef.current = restored?.attempt ?? null;
+      setCart((current) => ({ ...current, serviceMode: restored?.cart.serviceMode ?? current.serviceMode, lines }));
+      showToast(getOrderingCopy(storedLocale()).cartChangedInOtherTab);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the menus are this page's; the key names the cart
+  }, [cartKey, cartRestored]);
   useEffect(() => {
     if (!cartRestored) return;
     try {
@@ -376,6 +403,7 @@ export function OrderProvider({
     }
     const result = await sendOrder(tenant.slug, {
       idempotencyKey: attemptRef.current.key,
+      storeId: entry.storeId,
       serviceMode,
       lines: cart.lines,
       customerName: input.customerName,
@@ -398,7 +426,7 @@ export function OrderProvider({
       }
     }
     return result;
-  }, [cart, cartKey, tenant.serviceModes, tenant.slug, voucherCode]);
+  }, [cart, cartKey, entry.storeId, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 

@@ -3,11 +3,12 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadMenuSnapshot } from "@/server/order/menu";
 import { realOrder } from "@/server/order/test-orders";
-import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource } from "@/server/crm/contracts";
+import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource, SenderNames } from "@/server/crm/contracts";
 import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { senderNameFor, senderNamesFrom } from "@/server/crm/sender-names";
 import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { captureServerError } from "@/server/telemetry/posthog";
@@ -82,6 +83,7 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
   const phone = order.customer_phone ?? order.c_phone;
   const email = order.customer_email ?? order.c_email;
   const name = order.customer_name ?? order.c_name;
+  const senderName = senderNameFor(await loadSenderNames(db, order.merchant_id), order.store_id);
   const identifiedBy: IdentifiedBy =
     !phone && !email ? "none" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
   return {
@@ -113,6 +115,7 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
       unitPrice: Number(item.unit_price),
       lineTotal: Number(item.line_total),
     })),
+    senderName,
   };
 }
 
@@ -223,7 +226,7 @@ export async function runCrmTick(
 ): Promise<{ relay: { applied: number; failed: number }; ownerSummary: OwnerSummaryReport; inboundEvents: { deleted: number; trimmed: number } } & MaintenanceReport> {
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
-  const report = await runCrmMaintenance(crmDb(db), sender, now);
+  const report = await runCrmMaintenance(crmDb(db), sender, now, (merchantId) => loadSenderNames(db, merchantId));
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
     ownerSummary = await runOwnerSummaries(db, sender, now);
@@ -304,4 +307,32 @@ export async function loadMenuIndex(db: Kysely<DB>, merchantId: string): Promise
 export async function loadStoreNames(db: Kysely<DB>, merchantId: string): Promise<Map<string, string>> {
   const rows = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).execute();
   return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/**
+ * Who CRM messages say they are from ({{cabang}}, ADR-069): read from the merchant's active stores and
+ * brands. The main brand's own name wins over the merchant's, as on the guest pages (ADR-049).
+ */
+export async function loadSenderNames(db: Kysely<DB>, merchantId: string): Promise<SenderNames> {
+  const [main, stores] = await Promise.all([
+    db
+      .selectFrom("merchants as m")
+      .leftJoin("merchant_brand as mb", "mb.merchant_id", "m.id")
+      .select(["m.name", "mb.brand_name"])
+      .where("m.id", "=", merchantId)
+      .executeTakeFirst(),
+    db
+      .selectFrom("stores as s")
+      .leftJoin("brands as b", (join) => join.onRef("b.id", "=", "s.brand_id").onRef("b.merchant_id", "=", "s.merchant_id"))
+      .select(["s.id", "s.name", "b.brand_name"])
+      .where("s.merchant_id", "=", merchantId)
+      .where("s.deleted_at", "is", null)
+      .where("s.is_active", "=", true)
+      .orderBy("s.created_at")
+      .execute(),
+  ]);
+  return senderNamesFrom(
+    main?.brand_name?.trim() || main?.name || "",
+    stores.map((s) => ({ id: s.id, name: s.name, brandName: s.brand_name ?? null })),
+  );
 }

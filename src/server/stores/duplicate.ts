@@ -7,7 +7,7 @@ import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { PaymentConfigError, checkStoreMethodsCoverage } from "@/server/payments/methods";
-import { FIELD_BY_KEY, crossCheck, mergeSettings, type SettingKey, type SettingValue, type SettingValues } from "@/server/settings/fields";
+import { FIELD_BY_KEY, crossCheck, lockedSettingKeys, lockedSettingNote, mergeSettings, type SettingKey, type SettingValue, type SettingValues } from "@/server/settings/fields";
 import { accessibleStoreIds } from "./access";
 import {
   StoreConfigError,
@@ -172,6 +172,8 @@ interface Context {
   merchantSettings: SettingValues;
   /** The target keeps its own dish and option prices (the default of "Salin ke cabang", ADR-059). */
   keepTargetPrices: boolean;
+  /** Settings the actor may not change (`lockedSettingKeys`): a copy leaves the target's as they are (#374). */
+  locked: readonly SettingKey[];
 }
 
 /**
@@ -331,7 +333,7 @@ const TIMING_NAMES: Record<string, string> = {
   open_bill: "open bill",
 };
 const channelName = (channel: string) => (CHANNEL_NAMES[channel] ?? channel).toLowerCase();
-const channelList = (channels: readonly string[] | null) => (channels ? channels.map(channelName).join(", ") : "semua channel");
+const channelList = (channels: readonly string[] | null) => (channels ? channels.map(channelName).join(", ") : "semua cara pesan");
 /** A rate as the charges page writes it: "7,5%", "10%", "100%". */
 export const percentText = (rate: string) => `${canonicalRate(rate).replace(".", ",")}%`;
 const rupiah = (value: string | number) => formatIdr(Number(value));
@@ -415,7 +417,7 @@ const channels: GroupOps<ChannelConfig[]> = {
       ];
       return { key: c.channel, label: CHANNEL_NAMES[c.channel], value: parts.filter(Boolean).join(", "), fallback: "nonaktif" };
     }),
-  empty: "Tidak ada channel",
+  empty: "Tidak ada cara pesan",
   records: (state) => state.map((c) => ({ table: "store_channels", key: c.channel, value: c })),
   write: async (trx, ctx, state) => {
     for (const config of state) {
@@ -450,11 +452,31 @@ function settingValueText(key: SettingKey, value: SettingValue): string {
   return String(value);
 }
 
+/** `next` with the target's own value of every locked setting put back, or none if it had none. */
+function keepLocked(next: Overrides, target: Overrides, locked: readonly SettingKey[]): Overrides {
+  const out = { ...next };
+  for (const key of locked) {
+    if (key in target) out[key] = target[key];
+    else delete out[key];
+  }
+  return out;
+}
+
 // Settings: the target's own values are replaced by the source's. One the target set and the source
-// did not goes back to the merchant's value; the preview names it.
+// did not goes back to the merchant's value; the preview names it. A setting the actor may not change
+// (the manual-discount limit without order.discount, #374) stays as the target has it, and the preview
+// says so: copying would otherwise change it past the lock the settings form enforces.
 const settings: GroupOps<Overrides> = {
   read: async (db, ctx, store) => (await getStoreSettings(db, ctx.actor.merchantId, store.id)).overrides,
-  next: (source) => source,
+  next: (source, target, ctx) => keepLocked(source, target, ctx.locked),
+  kept: (source, target, ctx) =>
+    ctx.locked
+      .filter((key) => (source[key] ?? null) !== (target[key] ?? null))
+      .map((key) => {
+        const field = FIELD_BY_KEY.get(key)!;
+        const value = key in target ? settingValueText(key, target[key] ?? null) : `ikut semua toko (${settingValueText(key, ctx.merchantSettings[key])})`;
+        return `${field.label} tetap ${value}. ${lockedSettingNote(field)}`;
+      }),
   rows: (state, ctx) =>
     (Object.entries(state) as [SettingKey, SettingValue][])
       // A setting Studio does not show yet (#368) is copied as it is but not listed.
@@ -468,8 +490,10 @@ const settings: GroupOps<Overrides> = {
   empty: "Mengikuti pengaturan semua toko",
   records: (state, ctx) => [{ table: "store_settings", key: ctx.target.id, value: state }],
   check: (state, ctx) => crossCheck(mergeSettings(ctx.merchantSettings, state)),
-  write: async (trx, ctx, state) => {
+  write: async (trx, ctx, planned) => {
     const current = await getStoreSettings(trx, ctx.actor.merchantId, ctx.target.id);
+    // Read again under the lock: whatever the plan held, the target's locked values are what it has now.
+    const state = keepLocked(planned, current.overrides, ctx.locked);
     const problem = crossCheck(mergeSettings(current.merchant, state));
     if (problem) throw new StoreCopyError(problem);
     const columns: Record<string, SettingValue> = {};
@@ -831,12 +855,12 @@ const prices: GroupOps<PricesState> = {
     })),
     ...state.options.map((o) => ({
       key: `option:${o.option_id}:${o.channel ?? ""}`,
-      label: `${o.name} (${o.channel ? channelName(o.channel) : "semua channel"})`,
+      label: `${o.name} (${o.channel ? channelName(o.channel) : "semua cara pesan"})`,
       value: signedRupiah(o.price_delta),
       fallback: `${signedRupiah(o.base_delta)} (harga semua toko)`,
     })),
   ],
-  empty: "Harga dasar, semua dish tersedia",
+  empty: "Harga dasar, semua item tersedia",
   records: (state) => [
     ...state.dishes.map((d) => ({ table: "store_dish_prices", key: `${d.dish_id}:${d.channel}`, value: { price: d.price, isAvailable: d.is_available } })),
     ...state.options.map((o) => ({ table: "option_price_overrides", key: `${o.option_id}:${o.channel ?? "all"}`, value: { priceDelta: o.price_delta } })),
@@ -922,7 +946,7 @@ const menuDisplay: GroupOps<MenuState> = {
     refuseForeign(
       schedules.filter((s) => (s.category_merchant ?? s.dish_merchant) !== merchantId).length +
         featured.filter((f) => f.merchant_id !== merchantId).length,
-      "Jadwal dan dish unggulan",
+      "Jadwal dan item unggulan",
       store,
     );
     return {
@@ -956,11 +980,11 @@ const menuDisplay: GroupOps<MenuState> = {
     const { inherited, dishes } = state.featured;
     if (dishes.length) {
       const names = dishes.map((f) => f.name).join(", ");
-      rows.push({ key: "featured", label: "Dish unggulan", value: inherited ? `${names} (ikut semua toko)` : names, fallback: "tidak ada" });
+      rows.push({ key: "featured", label: "Item unggulan", value: inherited ? `${names} (ikut semua toko)` : names, fallback: "tidak ada" });
     }
     return rows;
   },
-  empty: "Jadwal menu dan dish unggulan mengikuti semua toko",
+  empty: "Jadwal menu dan item unggulan mengikuti semua toko",
   records: (state, ctx) => {
     const schedules = new Map<string, unknown[]>();
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- name is for the preview, not a column
@@ -1056,6 +1080,7 @@ async function prepare(db: Db, actor: Actor, can: Can, request: CopyRequest, now
     today: localClock(now, target.timezone).date,
     merchantSettings: await getMerchantSettings(db, actor.merchantId),
     keepTargetPrices: request.keepTargetPrices ?? false,
+    locked: lockedSettingKeys(can),
   };
 }
 

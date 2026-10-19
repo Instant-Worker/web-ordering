@@ -61,7 +61,7 @@ export interface TenantConfig {
   testMode?: "on" | "ended";
   /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
   contact?: { nameRequired: boolean; phoneRequired: boolean };
-  /** Service modes on which `contact` does not apply: dine in from a table QR at a counter dine-in store (#139). */
+  /** Service modes on which `contact` does not apply: every mode at a table QR, and dine in from a table QR at a counter dine-in store (#139). */
   contactExemptModes?: ServiceMode[];
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
@@ -313,6 +313,8 @@ export interface PlacedOrder {
   payment: OrderPayment | null;
   /** On a cancelled order: whether the store cancelled it (with its reason) or its payment ended. Absent from older pages. */
   cancellation?: { by: "store" | "payment"; reason: string | null } | null;
+  /** Rupiah of the order's refunds not yet returned (a card or QRIS refund waits for staff). Absent from older pages. */
+  refundPending?: number;
 }
 
 /** One dish of a placed order, named as the order saved it (Indonesian). */

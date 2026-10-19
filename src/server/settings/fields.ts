@@ -5,7 +5,7 @@
  */
 
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 export type SettingKind =
   | { type: "enum"; options: readonly { value: string; label: string }[] }
@@ -25,13 +25,22 @@ export interface SettingField {
   /** Only the merchant sets it; stores always follow. */
   merchantOnly?: boolean;
   /**
+   * A permission needed to change it on top of `store.write`: its code, and its name as the Roles page
+   * shows it (the `permissions.description` seeded with it). Staff without it see the value but cannot
+   * change it, on the form, past it, or through a copy from another store (`lockedSettingKeys`).
+   * On the form every input of a locked setting is disabled, the hidden "false" of a yes/no too, so the
+   * form sends nothing for it and `readSettingsForm` leaves it out: a locked setting never blocks a
+   * save of the others (review of #391).
+   */
+  permission?: { code: string; name: string };
+  /**
    * No code reads it yet, so Studio does not show it until it works (#368). Its stored value is kept:
    * the forms neither show nor read it, and no migration rewrites it (DEFAULTS RULE).
    */
   hidden?: true;
 }
 
-export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "printing";
+export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "counter" | "printing";
 
 export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "menu", title: "Menu untuk tamu" },
@@ -42,6 +51,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "schedule", title: "Waktu dan kapasitas" },
   { id: "numbering", title: "Nomor pesanan" },
   { id: "receipt", title: "Struk" },
+  { id: "counter", title: "Kasir di Servana Counter" },
   { id: "printing", title: "Cetak di Servana Counter" },
 ];
 
@@ -79,6 +89,7 @@ export const SETTING_KEYS = [
   "print_shift_sales",
   "print_table_checker",
   "print_sold_out",
+  "discount_pin_over_percent",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -102,7 +113,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   },
   {
     key: "sold_out_display",
-    label: "Dish yang habis",
+    label: "Item yang habis",
     group: "menu",
     kind: {
       type: "enum",
@@ -117,7 +128,8 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "max_modifier_depth",
     label: "Tingkat pilihan maksimal",
-    help: "Berapa tingkat pilihan di dalam pilihan. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.",
+    // Not capped at GUEST_MAX_DEPTH: Counter sells every level the merchant sets; only the guest page stops there (#364).
+    help: `Berapa tingkat pilihan di dalam pilihan. Kasir mengikuti angka ini; halaman tamu menampilkan paling banyak ${GUEST_MAX_DEPTH} tingkat. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.`,
     group: "menu",
     kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
     merchantOnly: true,
@@ -276,16 +288,27 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "print_table_checker",
     label: "Cetak Table Checker",
-    help: "Untuk pesanan meja: daftar dish dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
+    help: "Untuk pesanan meja: daftar item dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
     group: "printing",
     kind: yes,
   },
   {
     key: "print_sold_out",
-    label: "Cetak saat dish habis",
-    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai dish habis atau tersedia lagi, dari Counter maupun Studio.",
+    label: "Cetak saat item habis",
+    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai item habis atau tersedia lagi, dari Counter maupun Studio.",
     group: "printing",
     kind: yes,
+  },
+  {
+    // ADR-057: above this share of the subtotal even staff with `order.discount` need a manager's PIN
+    // (online). Stored since 0047 with default 20; the field only shows and changes it.
+    key: "discount_pin_over_percent",
+    label: "Diskon manual tanpa PIN maksimal (%)",
+    help: "Diskon manual di kasir yang melebihi persen subtotal ini perlu PIN manajer, juga untuk staf yang boleh memberi diskon. Semua diskon manual di satu pesanan dijumlahkan. 0: selalu perlu PIN. 100: tidak pernah.",
+    group: "counter",
+    kind: { type: "int", min: 0, max: 100 },
+    // The owner and the store manager hold it by default; a role that only edits store settings does not.
+    permission: { code: "order.discount", name: "Beri diskon manual dengan alasan" },
   },
 ];
 
@@ -311,7 +334,9 @@ export function readSettingsForm(
       if (formData.has(`mode:${key}`)) changes[key] = null;
       continue;
     }
-    if (!formData.has(key) && fieldDef.kind.type !== "bool") continue;
+    // Not on the form, or locked (its inputs are disabled, so nothing is sent): left as it is. A shown
+    // yes/no always sends its hidden "false", so an unticked checkbox still reads as false.
+    if (!formData.has(key)) continue;
     // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
     const values = formData.getAll(key).map(String);
     const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
@@ -322,6 +347,17 @@ export function readSettingsForm(
   }
   return { ok: true, changes };
 }
+
+/** The settings this viewer may see but not change, by the extra permission each needs. */
+export function lockedSettingKeys(can: (permission: string) => boolean): SettingKey[] {
+  return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission.code)).map((field) => field.key);
+}
+
+/** The refusal when a locked setting arrives changed anyway. */
+/** Why a locked setting cannot be changed: the permission it needs, by the name staff see on Roles. */
+export const lockedSettingNote = (field: SettingField) =>
+  field.permission ? `Perlu izin “${field.permission.name}” untuk mengubahnya.` : "";
+export const lockedSettingMessage = (field: SettingField) => `${field.label}: ${lockedSettingNote(field)}`;
 
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
 

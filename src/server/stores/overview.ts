@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { dineInModeOf } from "@/lib/stores/channel-rules";
 
 export interface StoreFacts {
   /** Opening hours are set; without them the store counts as always open. */
@@ -42,16 +43,16 @@ export async function storeFacts(db: Kysely<DB>, merchantId: string, storeIds: r
     db
       .selectFrom("store_channels as c")
       .innerJoin("stores as s", "s.id", "c.store_id")
-      .select("c.store_id")
+      .select(["c.store_id", "c.dine_in_mode"])
       .where("s.merchant_id", "=", merchantId)
       .where("c.store_id", "in", ids)
       .where("c.channel", "=", "dine_in")
       .where("c.is_enabled", "=", true)
-      .where("c.dine_in_mode", "=", "table_qr")
       .execute(),
   ]);
   for (const row of hours) facts.get(row.store_id)!.hasHours = true;
   for (const row of devices) facts.get(row.store_id)!.counters = Number(row.n);
-  for (const row of qr) facts.get(row.store_id)!.tableQr = true;
+  // The mode is read in code, by the one rule, so a row with no stored mode counts as table QR here too.
+  for (const row of qr) if (dineInModeOf(row.dine_in_mode) === "table_qr") facts.get(row.store_id)!.tableQr = true;
   return facts;
 }

@@ -57,10 +57,10 @@ export async function getFeatured(db: Db, merchantId: string, storeId: string | 
 /** Replaces the featured list of a scope. For a store, null clears its own list so it follows the merchant. */
 export async function saveFeatured(db: Kysely<DB>, actor: Actor, storeId: string | null, dishIds: string[] | null): Promise<void> {
   if (dishIds) {
-    if (dishIds.length > FEATURED_MAX) throw new HighlightError(`Paling banyak ${FEATURED_MAX} dish unggulan.`);
-    if (new Set(dishIds).size !== dishIds.length || !dishIds.every(isUuid)) throw new HighlightError("Daftar dish tidak valid.");
+    if (dishIds.length > FEATURED_MAX) throw new HighlightError(`Paling banyak ${FEATURED_MAX} item unggulan.`);
+    if (new Set(dishIds).size !== dishIds.length || !dishIds.every(isUuid)) throw new HighlightError("Daftar item tidak valid.");
   }
-  if (storeId === null && dishIds === null) throw new HighlightError("Daftar dish tidak valid.");
+  if (storeId === null && dishIds === null) throw new HighlightError("Daftar item tidak valid.");
   await db.transaction().execute(async (trx) => {
     await checkScope(trx, actor, storeId);
     if (dishIds?.length) {
@@ -74,7 +74,7 @@ export async function saveFeatured(db: Kysely<DB>, actor: Actor, storeId: string
         .where("deleted_at", "is", null)
         .execute();
       if (found.length !== dishIds.length) {
-        throw new HighlightError("Ada dish yang tidak ditemukan, sedang tidak dijual, atau bukan dish menu.");
+        throw new HighlightError("Ada item yang tidak ditemukan, sedang tidak dijual, atau bukan item menu.");
       }
     }
     const before = await getFeatured(trx, actor.merchantId, storeId);

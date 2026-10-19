@@ -66,7 +66,7 @@ describe("payment and charge parsing", () => {
     expect(() => charges.checkChargeInput(rule({ type: "service", isInclusive: true }))).toThrow(/Hanya pajak/);
     expect(() => charges.checkChargeInput(rule({ rate: null, fixedAmount: 2000, isInclusive: true }))).toThrow(/persen/);
     expect(() => charges.checkChargeInput(rule({ code: "PB 1" }))).toThrow(/Kode/);
-    expect(() => charges.checkChargeInput(rule({ channels: [] }))).toThrow(/channel/);
+    expect(() => charges.checkChargeInput(rule({ channels: [] }))).toThrow(/cara pesan/);
     expect(() => charges.checkChargeInput(rule({ type: "delivery" as never }))).toThrow(/Jenis/);
   });
 

@@ -203,7 +203,7 @@ export function BannerForm({ action, cancelHref, initial, stores, categories, re
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Dish (membuka detail dish)">
+              <optgroup label="Item (membuka detail item)">
                 {categories.flatMap((c) =>
                   c.dishes.map((d) => (
                     <option key={d.id} value={`dish:${d.id}`}>

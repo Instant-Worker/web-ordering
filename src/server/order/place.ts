@@ -22,7 +22,6 @@ import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
-import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { voucherHoldUntil } from "@/server/payments/settlement";
@@ -38,10 +37,10 @@ import { NO_PAYMENT_MESSAGE } from "@/lib/ordering/copy";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
-import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
 import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
+import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
 import { findTestPass, testOrderColumns } from "./test-orders";
 
@@ -70,6 +69,7 @@ export type GuestOrderErrorCode =
   | "invalid_form"
   | "form_unavailable"
   | "store_unavailable"
+  | "store_changed"
   | "online_payment_unavailable"
   | "no_payment"
   | "payment_method_unavailable"
@@ -97,6 +97,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   invalid_form: 422,
   form_unavailable: 503,
   store_unavailable: 409,
+  store_changed: 409,
   online_payment_unavailable: 409,
   no_payment: 409,
   payment_method_unavailable: 409,
@@ -159,6 +160,11 @@ export interface GuestOrderInput {
   paymentChannel: PaymentChannel | null;
   /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
   formAnswers: Record<string, string>;
+  /**
+   * The store the cart was filled at, from the page that sent it (#417). Another tab may since have switched
+   * the entry cookie to another store; the order is then refused, never moved. Absent from older pages.
+   */
+  storeId?: string | null;
   /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
   scheduledFor: Date | null;
 }
@@ -220,12 +226,12 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
  * phone, when given and the guest has no session, decides member-only promos and per-guest promo
  * limits; the voucher code is priced for the guest session's member.
  */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items"> & { customerPhone?: string | null; voucherCode?: string | null };
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items" | "storeId"> & { customerPhone?: string | null; voucherCode?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
-  const { raw, channel, items } = parseCart(body);
-  return { channel, items, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
+  const { raw, channel, items, storeId } = parseCart(body);
+  return { channel, items, storeId, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
 }
 
 /** A voucher code as CRM writes them: letters, digits and dashes, compared in upper case. */
@@ -238,11 +244,12 @@ function optionalVoucherCode(value: unknown): string | null {
 }
 
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
-  const { raw, channel, items } = parseCart(body);
+  const { raw, channel, items, storeId } = parseCart(body);
   return {
     idempotencyKey: parse(uuid, raw.idempotencyKey, "idempotencyKey"),
     channel,
     items,
+    storeId,
     customerName: optionalText(raw.customerName, "customerName", GUEST_LIMITS.name),
     customerPhone: optionalPhone(raw.customerPhone),
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
@@ -280,7 +287,7 @@ function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   return value as PaymentChannel;
 }
 
-function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[] } {
+function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[]; storeId: string | null } {
   if (typeof body !== "object" || body === null) throw invalid("Isi permintaan tidak valid.", "body");
   const raw = body as Record<string, unknown>;
   const channel = raw.channel;
@@ -297,7 +304,8 @@ function parseCart(body: unknown): { raw: Record<string, unknown>; channel: Gues
     };
   });
   if (!items.length) throw invalid("Keranjang masih kosong.", "items");
-  return { raw, channel, items };
+  const storeId = raw.storeId === undefined || raw.storeId === null ? null : parse(uuid, raw.storeId, "storeId");
+  return { raw, channel, items, storeId };
 }
 
 /** The guest's items with a server-made id on every line, as Counter's line builder takes them. */
@@ -309,35 +317,15 @@ function withLineIds(items: readonly GuestItemInput[]): ItemInput[] {
 
 /** Top-level dishes must be on the guest menu right now: in a category that is on schedule, and on their own schedule. */
 async function checkSchedules(db: Kysely<DB>, catalog: Catalog, lines: readonly OrderLine[], timezone: string, now: Date) {
-  const schedules = await loadStoreSchedules(db, catalog.merchantId, catalog.storeId);
-  const clock = localClock(now, timezone);
-  const onSchedule = (ranges: Parameters<typeof rangesContain>[0] | undefined) => !ranges?.length || rangesContain(ranges, clock);
-  for (const line of lines.filter((l) => l.depth === 0)) {
-    const dish = catalog.dishes.get(line.dishId);
-    const listed = dish?.categoryIds.some((categoryId) => onSchedule(schedules.categories.get(categoryId)));
-    if (!dish || !listed || !onSchedule(schedules.dishes.get(dish.id))) {
-      throw new GuestOrderError("unavailable", `${line.name} sedang tidak tersedia.`, { dishId: line.dishId });
-    }
-  }
-}
-
-/** How many of each stock-tracked dish the order takes. */
-function stockNeeded(lines: readonly OrderLine[], catalog: Catalog): Map<string, number> {
-  const needed = new Map<string, number>();
-  for (const line of lines) {
-    if (catalog.dishes.get(line.dishId)?.trackStock) needed.set(line.dishId, (needed.get(line.dishId) ?? 0) + line.qty);
-  }
-  return needed;
+  const line = await offScheduleLine(db, catalog, lines, timezone, now);
+  if (line) throw new GuestOrderError("unavailable", `${line.name} sedang tidak tersedia.`, { dishId: line.dishId });
 }
 
 function checkStock(needed: ReadonlyMap<string, number>, stock: ReadonlyMap<string, { onHand: number; autoSoldOut: boolean }>, catalog: Catalog) {
-  for (const [dishId, qty] of needed) {
-    const row = stock.get(dishId);
-    const onHand = row?.onHand ?? 0;
-    if ((row?.autoSoldOut ?? true) && onHand < qty) {
-      const name = catalog.dishes.get(dishId)?.name ?? "Menu";
-      throw new GuestOrderError("unavailable", onHand > 0 ? `Stok ${name} tinggal ${onHand}.` : `${name} sudah habis.`, { dishId, onHand });
-    }
+  const short = shortStock(needed, stock, catalog);
+  if (short) {
+    const { dishId, name, onHand } = short;
+    throw new GuestOrderError("unavailable", onHand > 0 ? `Stok ${name} tinggal ${onHand}.` : `${name} sudah habis.`, { dishId, onHand });
   }
 }
 
@@ -449,6 +437,11 @@ export interface PlacedGuestOrder {
   isTest: boolean;
   /** Set on a cancelled order only. */
   cancellation: { by: "store" | "payment"; reason: string | null } | null;
+  /**
+   * Rupiah of this order's refunds not yet returned: an EDC or QRIS refund stays pending until staff return it
+   * in the provider's dashboard (ADR-034), so the page says "returned" only once this is 0 (#387).
+   */
+  refundPending: number;
 }
 
 /** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
@@ -481,7 +474,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     .where("o.source", "in", ["web", "qr_table"])
     .executeTakeFirst();
   if (!order) return null;
-  const [items, charges, discounts, payment] = await Promise.all([
+  const [items, charges, discounts, payment, pendingRefund] = await Promise.all([
     db
       .selectFrom("order_items as oi")
       // The dish's English name today, for a guest on EN (ADR-042). The order keeps name_snapshot.
@@ -501,6 +494,14 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("name")
       .execute(),
     latestPaymentSession(db, merchantId, orderId),
+    db
+      .selectFrom("refunds as r")
+      .innerJoin("orders as ro", "ro.id", "r.order_id")
+      .select((eb) => eb.fn.sum<string>("r.amount").as("amount"))
+      .where("r.order_id", "=", orderId)
+      .where("ro.merchant_id", "=", merchantId)
+      .where("r.status", "=", "pending")
+      .executeTakeFirst(),
   ]);
   const live = items.filter((item) => !item.voided_at);
   // Customizations are listed under their top-level dish, deeper levels included.
@@ -542,6 +543,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     pickup: order.scheduled_at ? { at: order.scheduled_at, timeZone: order.timezone } : null,
     payment,
     cancellation: guestCancellation(order.status, order.cancel_reason),
+    refundPending: Number(pendingRefund?.amount ?? 0),
   };
 }
 
@@ -602,6 +604,19 @@ export async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
     .executeTakeFirst();
   if (!merchant) throw new GuestOrderError("not_found", "Merchant tidak ditemukan.");
   return merchant;
+}
+
+/**
+ * A cart filled at one store and sent while the entry cookie points at another (#417): another tab switched
+ * store, or the store was switched off and the page fell back to another. Refused, so the order never
+ * reaches the wrong kitchen. A page that sends no store (loaded before #417) is checked by the cookie alone.
+ */
+export function checkCartStore(entryStoreId: string, cartStoreId: string | null | undefined) {
+  if (cartStoreId && cartStoreId !== entryStoreId) {
+    throw new GuestOrderError("store_changed", "Cabang pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.", {
+      storeId: cartStoreId,
+    });
+  }
 }
 
 /** The store (and table) of the link the guest scanned. */
@@ -725,11 +740,7 @@ async function prepareGuestOrder(
   }
   await checkSchedules(db, catalog, lines, store.timezone, now);
   // Checked again under a lock when the order is saved; this tells the guest before they send it.
-  checkStock(
-    stockNeeded(lines, catalog),
-    new Map([...catalog.dishes.values()].map((d) => [d.id, { onHand: d.qtyOnHand ?? 0, autoSoldOut: d.autoSoldOut }])),
-    catalog,
-  );
+  checkStock(stockNeeded(lines, catalog), catalogStock(catalog), catalog);
 
   // The phone the order is saved under: the guest session's, else the one typed at checkout. Member
   // promos and per-guest limits count that same phone, so a guest cannot dodge a limit by typing another.
@@ -1116,6 +1127,7 @@ export async function quoteGuestOrder(
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
+  checkCartStore(entry.storeId, cart.storeId);
   if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
     // A test order is priced without member, voucher or a phone's promo limits.
     const testCart = { ...cart, voucherCode: null, customerPhone: null };
@@ -1167,7 +1179,8 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
-  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : undefined;
+  // Paid online first: held as long as the payment runs. Otherwise it is committed below, in this transaction.
+  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : null;
   const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
   if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
   if (hold.discount !== input.discount) {
@@ -1265,6 +1278,7 @@ export async function placeGuestOrder(
 ): Promise<PlaceGuestOrderResult> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
+  checkCartStore(entry.storeId, input.storeId);
   const storeId = entry.storeId;
 
   // A repeat of a checkout that already went through returns that order, whatever changed since.

@@ -183,7 +183,7 @@ export default async function MenuPage({
           href={`/admin/m/${slug}/menu/tags`}
           className="admin-button admin-button-quiet"
         >
-          <Tags size={16} aria-hidden="true" /> Label dish
+          <Tags size={16} aria-hidden="true" /> Label item
         </Link>
         {canWrite && (
           <Link
@@ -269,7 +269,7 @@ export default async function MenuPage({
               )}
             </div>
             {category.dishes.length === 0 ? (
-              <p className="admin-muted">Belum ada dish di kategori ini.</p>
+              <p className="admin-muted">Belum ada item di kategori ini.</p>
             ) : (
               <ul className="admin-list">
                 {category.dishes.map((dish) => (
@@ -350,7 +350,7 @@ export default async function MenuPage({
                 </ActionForm>
                 <ActionForm
                   action={deleteCategoryAction.bind(null, slug)}
-                  confirm={`Hapus kategori ${category.name}? Dish di dalamnya tidak ikut terhapus.`}
+                  confirm={`Hapus kategori ${category.name}? Item di dalamnya tidak ikut terhapus.`}
                 >
                   <input type="hidden" name="categoryId" value={category.id} />
                   <SubmitButton variant="danger">Hapus kategori</SubmitButton>

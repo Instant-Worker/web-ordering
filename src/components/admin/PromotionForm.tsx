@@ -138,7 +138,7 @@ export function PromotionForm({
                 <small className="admin-muted">100 berarti gratis.</small>
               </label>
               <label>
-                Dish yang didapat
+                Item yang didapat
                 <select name="rewardDishId" defaultValue={rule?.kind === "buy_x_get_y" ? (rule.rewardDishId ?? "") : ""}>
                   <option value="">Sama dengan yang dibeli (termurah)</option>
                   {options.dishes.map((d) => (
@@ -153,10 +153,10 @@ export function PromotionForm({
           {kind === "free_item" && (
             <>
               <label>
-                Dish gratis
+                Item gratis
                 <select name="freeDishId" required defaultValue={rule?.kind === "free_item" ? (rule.rewardDishId ?? "") : ""}>
                   <option value="" disabled>
-                    Pilih dish
+                    Pilih item
                   </option>
                   {options.dishes.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -181,7 +181,7 @@ export function PromotionForm({
             Minimal belanja (Rp)
             <input name="minSpend" inputMode="numeric" defaultValue={rule?.minSpend ? typed(rule.minSpend) : ""} placeholder="Tanpa minimal" />
             <small className="admin-muted">
-              {kind === "free_item" ? "Dihitung dari belanja selain dish gratis, sebelum diskon." : "Dihitung dari subtotal sebelum diskon."}
+              {kind === "free_item" ? "Dihitung dari belanja selain item gratis, sebelum diskon." : "Dihitung dari subtotal sebelum diskon."}
             </small>
           </label>
         </div>
@@ -189,8 +189,8 @@ export function PromotionForm({
 
       {usesTargets && (
         <fieldset className="studio-promo-block">
-          <legend>{kind === "buy_x_get_y" ? "Dish yang dibeli" : "Berlaku untuk"}</legend>
-          <p className="admin-muted">Pilih kategori, dish, atau keduanya. Satu porsi hanya dapat satu promo dish; yang potongannya paling besar dipakai.</p>
+          <legend>{kind === "buy_x_get_y" ? "Item yang dibeli" : "Berlaku untuk"}</legend>
+          <p className="admin-muted">Pilih kategori, item, atau keduanya. Satu porsi hanya dapat satu promo item; yang potongannya paling besar dipakai.</p>
           <div className="studio-promo-picker">
             <div>
               <strong id={`${id}-cat`}>Kategori</strong>
@@ -207,8 +207,8 @@ export function PromotionForm({
             </div>
             <div>
               <label className="studio-promo-filter">
-                <span id={`${id}-dish`}>Dish</span>
-                <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Cari dish" aria-label="Cari dish" />
+                <span id={`${id}-dish`}>Item</span>
+                <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Cari item" aria-label="Cari item" />
               </label>
               <ul aria-labelledby={`${id}-dish`}>
                 {options.dishes.map((d) => (
