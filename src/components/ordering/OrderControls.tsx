@@ -8,7 +8,7 @@ import { flyToCart } from "./motion";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 
-const noticeIcon = { view_only: Store, paused: PauseCircle, closed_day: Store, outside_hours: Clock } as const;
+const noticeIcon = { view_only: Store, no_payment: Store, paused: PauseCircle, closed_day: Store, outside_hours: Clock } as const;
 
 /** Tells guests why they cannot order right now (e-menu, paused, closed); nothing when they can. */
 export function StoreNotice({ compact = false }: { compact?: boolean }) {

@@ -73,16 +73,26 @@ export interface PublicGateway {
   canTake: (methodCode: string) => boolean;
 }
 
-export async function getPublicGateway(db: Db, merchantId: string): Promise<PublicGateway | null> {
+/** The guest-facing gateway, or why there is none: "sandbox" when only sandbox keys block it (#336), else "none". */
+export type PublicGatewayState = { gateway: PublicGateway; reason: null } | { gateway: null; reason: "none" | "sandbox" };
+
+export async function publicGatewayState(db: Db, merchantId: string): Promise<PublicGatewayState> {
   // A key that cannot be decrypted here cannot take payments, so the page must not offer them.
   const on = await isGatewayOn(db, merchantId);
-  if (on?.providerCode !== PROVIDER) return null;
+  if (on?.providerCode !== PROVIDER) return { gateway: null, reason: "none" };
   const account = await getGatewayAccount(db, merchantId);
-  if (!account) return null;
+  if (!account) return { gateway: null, reason: "none" };
   // A sandbox account takes no money. In a production build a guest sent to it would believe they paid, so
-  // it counts as no gateway and guests pay at the counter (#336). Development and tests keep sandbox keys.
-  if (account.environment !== "production" && process.env.NODE_ENV === "production") return null;
-  return { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => gatewayCanTake(PROVIDER, code) };
+  // it counts as no gateway and guests pay at the counter (#336). Only next dev and vitest keep sandbox.
+  if (account.environment !== "production" && process.env.NODE_ENV === "production") return { gateway: null, reason: "sandbox" };
+  return {
+    gateway: { provider: PROVIDER, clientKey: account.clientKey, scriptUrl: snapScriptUrl(account.environment), canTake: (code) => gatewayCanTake(PROVIDER, code) },
+    reason: null,
+  };
+}
+
+export async function getPublicGateway(db: Db, merchantId: string): Promise<PublicGateway | null> {
+  return (await publicGatewayState(db, merchantId)).gateway;
 }
 
 export interface GatewayCredentials {

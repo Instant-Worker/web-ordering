@@ -4,9 +4,11 @@ import type { DB } from "@/server/db/types";
 import { isPausedNow } from "./config";
 import { localClock, openState, type OpenState } from "./hours";
 
-export interface OrderingState extends OpenState {
+export interface OrderingState extends Omit<OpenState, "reason"> {
   /** "view_only" is the e-menu: guests see the menu and cannot order, whatever the time. */
   mode: "order" | "view_only";
+  /** "no_payment" is set by the guest page, never here: no gateway and no way to take money at the till (#201). */
+  reason?: OpenState["reason"] | "no_payment";
   /** The merchant's note for guests, only while the store is paused or closed for the day. */
   message?: string;
 }
