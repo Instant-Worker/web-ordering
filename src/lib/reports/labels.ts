@@ -28,3 +28,11 @@ export const paymentStatusLabel = (code: string) => PAYMENT_STATUS[code]?.label 
 
 /** Counter's tones in the CRM chip vocabulary. */
 export const statusTone = (tone: string | undefined) => (tone === "ok" ? "good" : tone === "warn" ? "warn" : tone === "bad" ? "bad" : "");
+
+/**
+ * How Laporan counts, in the owner's words, once for the page, its CSV and Studio home (#372): sales are
+ * paid orders (`SOLD`), while the day close still counts every order that reached the till (`COUNTED`).
+ */
+export const SALES_RULE =
+  "Laporan menghitung order yang sudah dibayar. Tutup hari di Counter tetap menghitung semua order yang sampai ke kasir, termasuk yang belum dibayar.";
+export const REFUND_RULE = "Order yang di-refund penuh tidak masuk penjualan bersih; uang refund-nya tetap tercatat di Refund dan per metode bayar.";

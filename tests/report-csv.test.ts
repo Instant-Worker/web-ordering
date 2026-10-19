@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CSV_BOM, csvField, csvLine, csvResponse } from "@/server/reports/csv";
 import { orderCsvLines, salesCsvLines } from "@/server/reports/export";
+import { REFUND_RULE, SALES_RULE } from "@/lib/reports/labels";
 import type { OrderRow } from "@/server/reports/orders";
 import { addDays, containsPattern, filterQuery, parseOrderFilter, parsePage, parseReportFilter } from "@/server/reports/filters";
 
@@ -223,5 +224,10 @@ describe("export rows", () => {
     expect(lines).toContain("Per dish,Es Kopi Susu,,2,56000\r\n");
     expect(lines).toContain("Per jam,09:00-09:59,2,,50000\r\n");
     expect(lines.filter((l) => l.startsWith("Per jam"))).toHaveLength(24);
+    // The notes state the rule the totals use (#372, review 5569655637 of #398): paid orders only.
+    const notes = lines.filter((l) => l.startsWith("Catatan")).join("");
+    expect(notes).toContain(SALES_RULE);
+    expect(notes).toContain(REFUND_RULE);
+    expect(notes).not.toContain("tetap masuk penjualan bersih");
   });
 });

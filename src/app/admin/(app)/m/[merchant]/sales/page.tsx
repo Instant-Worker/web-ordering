@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { channelLabel } from "@/lib/reports/labels";
+import { channelLabel, REFUND_RULE, SALES_RULE } from "@/lib/reports/labels";
 import { filterQuery, parseReportFilter } from "@/server/reports/filters";
 import { salesReport } from "@/server/reports/sales";
 import { todayFor } from "@/server/reports/scope";
@@ -64,8 +64,7 @@ export default async function SalesReportPage({
         <div>
           <h1>Laporan penjualan</h1>
           <p className="admin-muted">
-            Order dihitung sama seperti tutup hari di Counter: semua order di tanggal usaha ini, kecuali yang masih menunggu bayar, kedaluwarsa,
-            atau batal. Order yang di-refund tetap masuk penjualan bersih, seperti di tutup hari; jumlah refund-nya ditampilkan terpisah.
+            {SALES_RULE} {REFUND_RULE}
             {scope.storeIds && " Hanya cabang yang Anda kelola."}
           </p>
         </div>
