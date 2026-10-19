@@ -105,7 +105,20 @@ function readPercent(text: string): number | null {
   return words ? wordsToNumber(words[1]) : null;
 }
 
-function readDays(text: string): number | null {
+const DURATION = `(?:se(?:minggu|bulan)|satu (?:minggu|bulan)|\\d{1,3} ?(?:hari|minggu|bulan)|${NUMBER_WORD}(?:hari|minggu|bulan))`;
+const NOT = "(?:nggak|ngga|enggak|gak|ga|tidak|tak|belum|ndak)";
+const VISIT = "(?:datang|dateng|mampir|ke sini|kesini|beli|pesan|belanja|order)";
+/**
+ * "sebulan nggak datang", "belum mampir selama 2 minggu": how long a guest stayed away picks the group,
+ * so it is taken out before the voucher's validity is read (QA smoke of #511).
+ */
+const ABSENCE = new RegExp(
+  `(?:(?:sudah|udah|lebih dari) )?${DURATION} (?:terakhir )?${NOT} ${VISIT}|${NOT} ${VISIT}(?: lagi)?(?: (?:selama|sejak|lebih dari))? ${DURATION}`,
+  "g",
+);
+
+function readDays(sentence: string): number | null {
+  const text = sentence.replace(ABSENCE, " ");
   if (/\bseminggu\b|\bsatu minggu\b|\b1 minggu\b/.test(text)) return 7;
   if (/\bsebulan\b|\bsatu bulan\b|\b1 bulan\b/.test(text)) return 30;
   const weeks = text.match(/\b(\d{1,2})\s*minggu\b/) ?? text.match(new RegExp(`\\b(${NUMBER_WORD})\\s*minggu\\b`));

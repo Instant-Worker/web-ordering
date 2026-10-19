@@ -14,7 +14,7 @@ const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 const CODE_MASK = "••••••";
 const PERCENT = 10;
 
-type Picked = { group?: boolean; reward?: boolean; style?: boolean };
+type Picked = { group?: boolean; reward?: boolean; validDays?: boolean; style?: boolean };
 
 /** "dipilih AI" or "dipilih otomatis" (PM decision 2 of #400), next to what the sentence filled. */
 function PickedTag({ by }: { by: "ai" | "keywords" }) {
@@ -140,7 +140,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       }
       if (intent.validDays) {
         setValidDaysValue(intent.validDays);
-        next.reward = true;
+        next.validDays = true;
       }
       if (intent.style) {
         setStyleKey(intent.style);
@@ -148,7 +148,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       }
       setPicked(next);
       setPickedBy(result.by);
-      if (!next.group && !next.reward && !next.style) setError("Belum ada yang bisa dipilih dari kalimat itu. Pilih sendiri di bawah.");
+      if (!next.group && !next.reward && !next.validDays && !next.style) setError("Belum ada yang bisa dipilih dari kalimat itu. Pilih sendiri di bawah.");
     });
 
   const rewards: { key: RewardChoice; label: string }[] = screen.canReward
@@ -234,7 +234,12 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
             ? "Hadiah butuh izin voucher dari owner."
             : reward === "none"
               ? "Pesan tanpa voucher."
-              : `Voucher pribadi, belanja minimal ${formatIdr(minSpend)}, berlaku ${validDays} hari.`}
+              : (
+                <>
+                  Voucher pribadi, belanja minimal {formatIdr(minSpend)}, berlaku {validDays} hari.{" "}
+                  {picked.validDays && <PickedTag by={pickedBy} />}
+                </>
+              )}
         </p>
       </fieldset>
 

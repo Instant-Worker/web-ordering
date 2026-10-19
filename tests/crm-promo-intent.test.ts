@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { checkPromoIntent, matchPromoIntent, wordsToNumber, type IntentDish } from "@/server/crm/promo-intent";
 
@@ -37,6 +38,22 @@ describe("Mau kirim apa? without AI (#400 unit 7)", () => {
     expect(match("berlaku 10 hari").validDays).toBe(10);
     // Beyond the screen's 90 days: left for the owner to pick.
     expect(match("berlaku 3 bulan 100 hari").validDays).toBeNull();
+  });
+
+  it("reads 'sebulan nggak datang' as who to reach, not how long the voucher lasts (QA smoke of #511)", () => {
+    expect(match("voucher 10 ribu buat yang sebulan nggak datang")).toMatchObject({ group: "lapsed", reward: { kind: "amount", amount: 10_000 }, validDays: null });
+    expect(match("yang udah 2 minggu tidak datang")).toMatchObject({ group: "lapsed", validDays: null });
+    expect(match("pelanggan yang belum mampir selama sebulan")).toMatchObject({ validDays: null });
+    expect(match("yang tiga minggu ga dateng")).toMatchObject({ validDays: null });
+    // The reverse case: a validity in the same sentence is still read.
+    expect(match("voucher 10 ribu berlaku seminggu buat yang sebulan nggak datang").validDays).toBe(7);
+    expect(match("buat yang sebulan nggak datang, voucher berlaku 14 hari").validDays).toBe(14);
+  });
+
+  it("marks the validity it filled with 'dipilih otomatis' on the screen", () => {
+    const source = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
+    expect(source).toMatch(/next\.validDays = true/);
+    expect(source).toMatch(/picked\.validDays && <PickedTag by=\{pickedBy\} \/>/);
   });
 
   it("reads the style", () => {
