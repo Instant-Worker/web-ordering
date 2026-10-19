@@ -8,6 +8,7 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { motionDuration } from "@/lib/motion";
 import { readTableService, sendTableRequest, withPending } from "@/lib/ordering/table-service";
 import type { GuestTableService, TableServiceType } from "@/types/ordering";
+import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useExit } from "./motion";
 import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -204,6 +205,7 @@ function ConfirmSheet({
 }) {
   const { copy } = useOrder();
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const { closing, close } = useExit(onClose, motionDuration.base);
   const closeRef = useRef(close);
   useEffect(() => {
@@ -212,15 +214,17 @@ function ConfirmSheet({
   const Icon = ICONS[type];
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = currentFocus();
     confirmRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
+      // aria-modal: Tab and Shift+Tab go round "Tutup", "Batal" and "Ya, …" only (#377).
+      else trapTab(event, dialogRef.current);
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      opener?.focus?.();
+      restoreFocus(opener);
     };
   }, []);
 
@@ -229,6 +233,7 @@ function ConfirmSheet({
   return createPortal(
     <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onClick={(event) => event.target === event.currentTarget && close()}>
       <div
+        ref={dialogRef}
         className={closing ? "confirm-sheet confirm-sheet--closing" : "confirm-sheet"}
         role="alertdialog"
         aria-modal="true"
