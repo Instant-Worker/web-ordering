@@ -4,7 +4,8 @@
  * page body, say) comes back in. Returning focus to the control that opened the sheet is the sheet's job.
  */
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+/** The one list of focusable controls for every guest sheet; a sheet that needs another list should change this one. */
+export const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /** Handles one keydown for a modal `container`; anything but Tab is left alone. */
 export function trapTab(event: KeyboardEvent, container: HTMLElement | null): void {
