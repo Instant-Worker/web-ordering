@@ -8,6 +8,12 @@ vi.mock("@/server/payments/online", () => ({
     return { checked: 0, expired: 0, paid: 0, failed: 0 };
   },
 }));
+vi.mock("@/server/counter/qris", () => ({
+  sweepCounterQris: async () => {
+    sweep.calls += 1;
+    return { checked: 0, ended: 0, paid: 0, failed: 0 };
+  },
+}));
 vi.mock("@/server/order/test-orders", () => ({
   sweepExpiredTestOrders: async () => {
     sweep.testCalls += 1;
@@ -38,7 +44,8 @@ describe("payments tick", () => {
     recordTelemetry();
     const response = await call();
     expect(response.status).toBe(200);
-    expect(sweep.calls).toBe(1);
+    // Guest payments and the counter's QRIS.
+    expect(sweep.calls).toBe(2);
     // Expired test orders go on the same tick (ADR-058).
     expect(sweep.testCalls).toBe(1);
     expect(await response.json()).toMatchObject({ testOrdersDeleted: 0 });

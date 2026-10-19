@@ -144,7 +144,7 @@ export async function pairDevice(
   return { deviceToken: token, device };
 }
 
-async function loadDevice(db: Kysely<DB>, deviceId: string): Promise<CounterDevice | null> {
+export async function loadDevice(db: Kysely<DB>, deviceId: string): Promise<CounterDevice | null> {
   const row = await db
     .selectFrom("ordering_devices as d")
     .innerJoin("stores as s", "s.id", "d.store_id")

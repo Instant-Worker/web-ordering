@@ -7,3 +7,11 @@ export function quickCash(amount: number): number[] {
   }
   return [...values].sort((a, b) => a - b).slice(0, 6);
 }
+
+/**
+ * Whether a card payment's details are complete. A store that lists EDC machines needs one picked;
+ * a store with none listed takes the card without a machine (ADR-055, review of #208).
+ */
+export function cardDetailsReady(card: { reference: string; last4: string; terminalPicked: boolean; terminalCount: number }): boolean {
+  return card.reference.length >= 4 && (card.last4.length === 0 || card.last4.length === 4) && (card.terminalPicked || card.terminalCount === 0);
+}
