@@ -3,10 +3,11 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
-import { inHoldout, saveTemplate } from "@/server/crm/messaging";
+import { inHoldout, runDueCampaigns, saveTemplate } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { birthdayDays, parseSegmentRules } from "@/server/crm/segments";
 import {
+  cancelSuggestionSend,
   REWARD_MIN_ORDERS,
   SUGGESTION_RULES,
   defaultPromoReward,
@@ -257,6 +258,31 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
     expect(await listSuggestions(c, mine.menu.merchantId, new Date(at(40).getTime() + 60_000))).toEqual([]);
     // The neighbour's suggestion is untouched.
     expect((await getSuggestion(c, other.menu.merchantId, theirs.id, at(40)))?.id).toBe(theirs.id);
+  });
+
+  it("brings a suggestion back when its send is cancelled in time, and keeps it sent once a message went (QA smoke of #511)", async () => {
+    const mine = await merchantWith("saran-batal", "08138500", 8);
+    await refreshSuggestions(c, mine.menu.merchantId, at(40));
+    const [suggestion] = await listSuggestions(c, mine.menu.merchantId, at(40));
+    const send = (key: string) =>
+      sendSuggestion(c, mine.menu.merchantId, { suggestionId: suggestion.id, creationKey: key, templateId: mine.template, name: "Ajak balik" }, null, at(40));
+
+    // Cancelled before the system claims anything: the card is back, ready for a new send.
+    const first = await send("saran-batal-0001");
+    await cancelSuggestionSend(c, mine.menu.merchantId, first.campaignId, at(40));
+    const [back] = await listSuggestions(c, mine.menu.merchantId, at(40));
+    expect(back?.id).toBe(suggestion.id);
+    const second = await send("saran-batal-0002");
+    expect(second.campaignId).not.toBe(first.campaignId);
+
+    // The reverse case: a message was claimed, so the send happened and the card stays away.
+    await runDueCampaigns(c, new Date(at(40).getTime() + 3_600_000));
+    const [claimed] = await c.selectFrom("crm_messages").select("id").where("campaign_id", "=", second.campaignId).where("status", "=", "queued").limit(1).execute();
+    await c.updateTable("crm_messages").set({ claimed_at: at(40) }).where("id", "=", claimed.id).execute();
+    await cancelSuggestionSend(c, mine.menu.merchantId, second.campaignId, at(40));
+    expect(await listSuggestions(c, mine.menu.merchantId, at(40))).toEqual([]);
+    const row = await c.selectFrom("crm_suggestions").select(["status", "campaign_id"]).where("id", "=", suggestion.id).executeTakeFirstOrThrow();
+    expect(row).toEqual({ status: "sent", campaign_id: second.campaignId });
   });
 
   it("dismisses for the day only", async () => {

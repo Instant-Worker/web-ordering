@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { CrmError } from "./errors";
-import { AUTOMATION_TRIGGERS, inHoldout, promoCapDays, saveAutomation, type TemplateVariable } from "./messaging";
+import { AUTOMATION_TRIGGERS, cancelCampaign, inHoldout, promoCapDays, saveAutomation, type TemplateVariable } from "./messaging";
 import { createQuickPromo } from "./quick-promo";
 import { segmentCondition, type SegmentRules } from "./segments";
 import { automationStyleKey, ensureStyleTemplate } from "./styles";
@@ -409,6 +409,36 @@ export async function sendSuggestion(
       .where("id", "=", input.suggestionId)
       .execute();
     return result;
+  });
+}
+
+/**
+ * "Batalkan" on the send toast (QA smoke of #511): cancels the promo and, when none of its messages was
+ * claimed yet, brings back the suggestion it came from, so the owner can send it again today. Once a
+ * message was claimed the promo went out, and the suggestion stays sent.
+ */
+export async function cancelSuggestionSend(db: CrmConn, merchantId: string, campaignId: string, now = new Date()): Promise<void> {
+  await inTransaction(db, async (trx) => {
+    await cancelCampaign(trx, merchantId, campaignId);
+    await trx
+      .updateTable("crm_suggestions")
+      .set({ status: "open", campaign_id: null, updated_at: now })
+      .where("merchant_id", "=", merchantId)
+      .where("campaign_id", "=", campaignId)
+      .where("status", "=", "sent")
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("crm_messages as m")
+              .select(sql`1`.as("one"))
+              .where("m.merchant_id", "=", merchantId)
+              .where("m.campaign_id", "=", campaignId)
+              .where("m.claimed_at", "is not", null),
+          ),
+        ),
+      )
+      .execute();
   });
 }
 

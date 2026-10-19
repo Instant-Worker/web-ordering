@@ -6,10 +6,10 @@ import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { cancelCampaign, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { senderModes, whatsAppProvider } from "@/server/crm/messaging";
 import { promoSendState } from "@/server/crm/quick-promo";
 import { STYLE_LABELS, ensureStyleTemplate, promoStyleKey, readyStyleKeys, type PromoStyle } from "@/server/crm/styles";
-import { SUGGESTION_PROMO_KIND, getSuggestion, sendSuggestion, switchOnPointsReminder } from "@/server/crm/suggestions";
+import { SUGGESTION_PROMO_KIND, cancelSuggestionSend, getSuggestion, sendSuggestion, switchOnPointsReminder } from "@/server/crm/suggestions";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { CrmAction } from "@/lib/telemetry/events";
 import { crmStoreScope } from "./_lib/access";
@@ -94,7 +94,8 @@ export async function readySendState(slug: string, campaignId: string): Promise<
 export async function cancelReadySend(slug: string, campaignId: string): Promise<ReadyResult> {
   if (!UUID.test(campaignId)) return { ok: false, error: NOT_FOUND };
   return act("campaign_cancelled", slug, ["crm.campaign"], async ({ crm, merchantId }) => {
-    await cancelCampaign(crm, merchantId, campaignId);
+    // A promo from a ready suggestion gives its card back when nothing was claimed yet.
+    await cancelSuggestionSend(crm, merchantId, campaignId);
     return {};
   });
 }
