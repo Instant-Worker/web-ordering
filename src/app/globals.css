@@ -7,8 +7,10 @@
   --focus: #1667d9;
   --danger: #b42318;
   --success: #18794e;
-  /* A notice the guest should read (a price moved, a store message): one pair for every such surface. */
+  /* A notice the guest should read (a price moved, a store message) on one surface. The strong ink is a
+     shade darker for the store's own notices and the bill badge, which sit on busier screens. */
   --notice-ink: #7a4a0b;
+  --notice-ink-strong: #6b4109;
   --notice-surface: #fdf1dc;
   /* A brand may point this at another of the fonts loaded in the root layout (ADR-023). */
   --font-display: var(--font-brand-classic);
@@ -2796,7 +2798,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   align-items: flex-start;
   border: 1px solid #f1d9ad;
   border-radius: 14px;
-  color: #6b4109;
+  color: var(--notice-ink-strong);
   background: var(--notice-surface);
   animation: rise-in var(--motion-base) var(--ease-enter) both;
 }
@@ -3900,7 +3902,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   flex: none;
   padding: 5px 10px;
   border-radius: 999px;
-  color: #6b4109;
+  color: var(--notice-ink-strong);
   background: var(--notice-surface);
   font-size: 0.76rem;
   font-weight: 800;
