@@ -1,5 +1,5 @@
 import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
-import { channelComboProblem, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
+import { channelComboProblem, guestTiming, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
 import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/ordering";
 
 /**
@@ -40,6 +40,13 @@ export interface PreviewView {
   status: PreviewStatus;
   /** The service mode picked on the guest's chip; ignored when the link does not offer it. */
   serviceMode?: ServiceMode | null;
+  /**
+   * Whether the merchant's gateway can take payments, and whether this store's till can take money
+   * (Tunai or an EDC card), as the guest page reads them (`loadOrderPage`, `guestTiming`). Both default
+   * to true, which draws the channel as stored (review 5566073407 of #201).
+   */
+  gatewayOn?: boolean;
+  tillOn?: boolean;
 }
 
 export interface GuestPreviewModel {
@@ -139,15 +146,24 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
   const tableQrOffered = forGuests(dineIn) && dineIn.dineInMode === "table_qr";
   const fallback =
     resolvedEntry === view.entry ? null : view.entry === "table" && forGuests(dineIn) && !tableQrOffered ? "no_table_qr" : "channel_off";
-  const channels = resolvedEntry === view.entry ? direct : linkChannels(draft, "link");
+  // Only channels shown to guests (#355) are linked; of those, the pay mode guests really get: without the
+  // gateway "bayar tiap pesan" is paid at the counter, and a channel paid at the till cannot be ordered on
+  // at all without a till that takes money, as on the guest page (#201).
+  const linked = resolvedEntry === view.entry ? direct : linkChannels(draft, "link");
+  const timingOf = (channel: PreviewChannel) => guestTiming(draft.channels[channel].paymentTiming, view.gatewayOn ?? true, view.tillOn ?? true);
+  const orderable = linked.filter((channel) => timingOf(channel) !== null);
+  const channels = orderable.length ? orderable : linked;
   const serviceModes = channels.map((channel) => SERVICE_MODE[channel]);
   const serviceMode = view.serviceMode && serviceModes.includes(view.serviceMode) ? view.serviceMode : (serviceModes[0] ?? null);
 
-  const ordering: OrderingAvailability = {
-    mode: channels.length ? draft.webOrderingMode : "view_only",
-    open: view.status === "open",
-    ...(view.status === "open" ? {} : { reason: view.status }),
-  };
+  const ordering: OrderingAvailability =
+    channels.length && !orderable.length
+      ? { mode: draft.webOrderingMode, open: false, reason: "no_payment" }
+      : {
+          mode: channels.length ? draft.webOrderingMode : "view_only",
+          open: view.status === "open",
+          ...(view.status === "open" ? {} : { reason: view.status }),
+        };
   const block = orderingBlock(ordering);
 
   const problems = (Object.keys(draft.channels) as PreviewChannel[]).flatMap((channel) => {
@@ -160,11 +176,12 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
   const config = shown ? draft.channels[shown] : null;
   let payment: GuestPayment | null = null;
   // A combination the save path refuses is not drawn; the problem is shown to staff instead.
-  if (config && !problems.some((problem) => problem.channel === shown)) {
+  const timing = shown ? timingOf(shown) : null;
+  if (config && timing && !problems.some((problem) => problem.channel === shown)) {
     payment =
-      config.paymentTiming === "pay_at_counter"
+      timing === "pay_at_counter"
         ? "counter"
-        : config.paymentTiming === "open_bill"
+        : timing === "open_bill"
           ? resolvedEntry === "table"
             ? "bill"
             : "counter"

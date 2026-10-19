@@ -66,6 +66,9 @@ async function findGuestTable(db: Kysely<DB>, merchantSlug: string, entry: Entry
   if (!merchant) throw new TableServiceError("not_found", "Merchant tidak ditemukan.");
   // The same check as ordering: a rotated, switched-off or other merchant's QR does not resolve to a table.
   const resolved = await resolveEntry(db, merchant.id, entry);
+  // A store that takes dine in at the counter opens its table QRs as the store link (#139): there is no
+  // table to send staff to, and the QR itself still works for ordering, so say that, not "not active".
+  if (resolved?.tableQrAtCounter) throw new TableServiceError("disabled", "Toko ini belum menerima permintaan dari meja. Silakan ke kasir.");
   if (!resolved?.table) throw new TableServiceError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
   const channel = await db
     .selectFrom("store_channels")

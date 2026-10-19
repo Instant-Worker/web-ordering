@@ -1,4 +1,5 @@
 import "server-only";
+import { ownerChannelName, paymentTimingLabel } from "@/lib/stores/owner-words";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
@@ -125,6 +126,9 @@ export function parseRupiahAmount(raw: string, label: string, max = PRICE_MAX_RU
 
 const isCash = (code: string) => code === "cash_at_counter";
 
+/** Method types Counter can take at the till without a gateway (src/server/counter/payments.ts). */
+const TILL_TYPES = new Set(["cash", "card_present"]);
+
 /** Method types a guest can pay online with in the demo checkout (ADR-028): not cash, EDC or cards. */
 const DEMO_ONLINE_TYPES = new Set(["qris", "ewallet", "va"]);
 
@@ -153,17 +157,26 @@ export async function payFirstRule(db: Db, merchantId: string): Promise<PayFirst
  */
 async function checkStoreCoverage(db: Db, storeId: string, storeName: string, methods: StoreMethod[], rule: PayFirstRule): Promise<void> {
   const channels = await getStoreChannels(db, storeId);
+  // A channel paid at the till (or on a table's bill) needs Tunai or an EDC card on, the methods Counter
+  // can take (review 5566249844 of #201): without one the order reaches the kitchen and is never settled.
+  const tillTypes = new Map((await listCatalog(db)).map((m) => [m.code, m.type]));
+  const till = methods.some((m) => m.isEnabled && TILL_TYPES.has(tillTypes.get(m.code) ?? ""));
   for (const channel of channels) {
-    if (!channel.isEnabled || channel.paymentTiming !== "pay_per_order") continue;
+    if (!channel.isEnabled) continue;
+    // In the owner's words: "Nostro Tebet: QR meja diatur Open bill, …" (PM, 19 Okt 2026).
+    const name = `${ownerChannelName(channel.channel, channel.dineInMode)} diatur ${paymentTimingLabel(channel.paymentTiming)}`;
+    if ((channel.paymentTiming === "pay_at_counter" || channel.paymentTiming === "open_bill") && !till) {
+      throw new PaymentConfigError(`${storeName}: ${name}, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.`);
+    }
+    if (channel.paymentTiming !== "pay_per_order") continue;
     const online = methods.some(
       (m) => m.isEnabled && rule.accepts(m.code) && (!m.channels || m.channels.includes(channel.channel)),
     );
     if (!online) {
-      const name = channel.channel === "dine_in" ? "makan di tempat" : "bawa pulang";
       throw new PaymentConfigError(
         rule.gatewayName
-          ? `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode yang bisa diproses ${rule.gatewayName}, misalnya QRIS atau virtual account.`
-          : `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode online (QRIS, e-wallet atau VA).`,
+          ? `${storeName}: ${name}, jadi butuh minimal satu metode yang bisa diproses ${rule.gatewayName}, misalnya QRIS atau virtual account.`
+          : `${storeName}: ${name}, jadi butuh minimal satu metode online (QRIS, e-wallet atau VA).`,
       );
     }
   }

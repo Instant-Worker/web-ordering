@@ -8,7 +8,9 @@ import { nextTableCodes, orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@
 
 vi.mock("server-only", () => ({}));
 
-const { QR_UNDO_MINUTES, StoreError, addTables, listStoreQr, modesWithQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
+type Entry = Awaited<ReturnType<typeof import("@/server/order/menu").resolveEntry>>;
+
+const { QR_UNDO_MINUTES, StoreError, addTables, dineInQrNote, listStoreQr, modesWithQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
 
 describe("QR links", () => {
   it("point to the merchant's Servana Order page", () => {
@@ -35,6 +37,18 @@ describe("QR links", () => {
     expect(ids({ dineInEnabled: false, takeaway: true })).toEqual(["kantor"]);
     expect(ids({ dineInEnabled: true, takeaway: true })).toEqual(["kamar", "kantor"]);
     expect(ids({ dineInEnabled: false, takeaway: false })).toEqual([]);
+  });
+
+  // Which sentence the Meja & QR tab shows instead of the table QR, from dine in's mode and who may order it
+  // (review 5566965777): each one names only switches that really give the owner a table QR.
+  it.each([
+    [{ dineInMode: "table_qr", dineIn: true, dineInCashierOnly: false }, null],
+    [{ dineInMode: "table_qr", dineIn: false, dineInCashierOnly: true }, "cashier_only"],
+    [{ dineInMode: "counter", dineIn: false, dineInCashierOnly: false }, "counter"],
+    [{ dineInMode: "counter", dineIn: false, dineInCashierOnly: true }, "counter_cashier_only"],
+    [{ dineInMode: null, dineIn: false, dineInCashierOnly: false }, "off"],
+  ] as const)("dine in %j shows the note %s", (qr, note) => {
+    expect(dineInQrNote(qr)).toBe(note);
   });
 
   it("numbers new tables after the highest number", () => {
@@ -96,6 +110,81 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
     expect(store.tables.map((t) => t.code)).toEqual(["1", "2", "3", "4", "5"]);
     expect(new Set(store.tables.map((t) => t.qrToken)).size).toBe(5);
     expect(store.tables[0].qrToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  // "Hanya di kasir" (store_channels.guest_ordering, PM decision on #355, review 5566771694): each guest way in
+  // that `resolveEntry` opens by itself (table QR, takeaway link, order mode) is shut on a channel only the
+  // cashier takes, so each of its `guest_ordering` filters is pinned on its own. A shut entry falls back to the
+  // store link, which then offers no table, mode or takeaway.
+  describe("a channel only the cashier takes", () => {
+    let templateId: string;
+    const modeIds: Record<string, string> = {};
+    let qrToken: string;
+
+    beforeAll(async () => {
+      const template = await db
+        .insertInto("form_templates")
+        .values({ merchant_id: actor.merchantId, name: "Kamar", fields: JSON.stringify([{ id: "room", label: "Nomor kamar", labelEn: "Room number", type: "number", required: true }]) })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      templateId = template.id;
+      for (const base of ["dine_in", "takeaway"]) {
+        const mode = await db
+          .insertInto("store_order_modes")
+          .values({ merchant_id: actor.merchantId, store_id: storeId, name: base === "dine_in" ? "Kamar" : "Antar", base_channel: base, form_template_id: templateId })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        modeIds[base] = mode.id;
+      }
+      qrToken = (await listStoreQr(db, actor.merchantId))[0].tables[0].qrToken;
+    });
+
+    afterAll(async () => {
+      await db.updateTable("store_channels").set({ guest_ordering: true }).where("store_id", "=", storeId).execute();
+      await db.deleteFrom("store_order_modes").where("store_id", "=", storeId).execute();
+      await db.deleteFrom("form_templates").where("id", "=", templateId).execute();
+    });
+
+    const guests = (channel: string, on: boolean) =>
+      db.updateTable("store_channels").set({ guest_ordering: on }).where("store_id", "=", storeId).where("channel", "=", channel).execute();
+
+    it.each([
+      ["table QR", "dine_in", () => ({ kind: "table" as const, qrToken }), (got: Entry) => got?.table ?? null],
+      ["takeaway link", "takeaway", () => ({ kind: "store" as const, storeCode: "UTAMA", channel: "takeaway" as const }), (got: Entry) => (got?.channels.includes("takeaway") ? got : null)],
+      ["dine-in order mode", "dine_in", () => ({ kind: "mode" as const, storeCode: "UTAMA", modeId: modeIds.dine_in }), (got: Entry) => got?.mode ?? null],
+      ["takeaway order mode", "takeaway", () => ({ kind: "mode" as const, storeCode: "UTAMA", modeId: modeIds.takeaway }), (got: Entry) => got?.mode ?? null],
+    ])("the %s opens nothing while %s is only the cashier's", async (_name, channel, entry, opened) => {
+      const { resolveEntry } = await import("@/server/order/menu");
+      expect(opened(await resolveEntry(db, actor.merchantId, entry()))).not.toBeNull();
+      await guests(channel, false);
+      try {
+        expect(opened(await resolveEntry(db, actor.merchantId, entry()))).toBeNull();
+      } finally {
+        await guests(channel, true);
+      }
+    });
+
+    it("tells the Meja & QR tab that dine in is the cashier's, not off", async () => {
+      await guests("dine_in", false);
+      await guests("takeaway", false);
+      try {
+        expect((await listStoreQr(db, actor.merchantId))[0]).toMatchObject({ dineIn: false, dineInEnabled: false, takeaway: false, dineInCashierOnly: true, dineInMode: "table_qr" });
+        // The mode is carried whoever may order, so the tab can name both switches (review 5566965777).
+        await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+        const counter = (await listStoreQr(db, actor.merchantId))[0];
+        expect(counter).toMatchObject({ dineInMode: "counter", dineInCashierOnly: true });
+        expect(dineInQrNote(counter)).toBe("counter_cashier_only");
+        await guests("dine_in", true);
+        const counterGuests = (await listStoreQr(db, actor.merchantId))[0];
+        expect(counterGuests).toMatchObject({ dineIn: false, dineInEnabled: true, dineInCashierOnly: false, dineInMode: "counter" });
+        expect(dineInQrNote(counterGuests)).toBe("counter");
+      } finally {
+        await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+        await guests("dine_in", true);
+        await guests("takeaway", true);
+      }
+      expect((await listStoreQr(db, actor.merchantId))[0]).toMatchObject({ dineIn: true, dineInCashierOnly: false });
+    });
   });
 
   it("rotates one table's token", async () => {

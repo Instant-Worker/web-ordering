@@ -449,10 +449,12 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       // answers "not known yet" (printPending), neither sent nor failed; after the window, the error (reviews of #358).
       await db.deleteFrom("print_jobs").where("order_id", "=", orderId).where("type", "=", "receipt").execute();
       const paidAt = new Date(device.paid_at!).getTime();
-      expect(await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 1_000) }))).toMatchObject({ printError: null, printPending: true });
+      // With the moment the server decides, so the counter asks again just after it (review 5566940276).
+      expect(await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 1_000) }))).toMatchObject({ printError: null, printPending: true, printPendingUntil: new Date(paidAt + 5_000).toISOString() });
       const late = await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 6_000) }));
       expect(late.printError).toBe("Struk belum masuk antrean cetak.");
       expect(late.printPending).toBeUndefined();
+      expect(late.printPendingUntil).toBeUndefined();
       // The window runs from settlement, not from the request: settled 10 s ago, the first read already says so.
       const tenBack = new Date(NOON.getTime() - 10_000);
       await db.updateTable("payments").set({ paid_at: tenBack }).where("id", "=", last).execute();

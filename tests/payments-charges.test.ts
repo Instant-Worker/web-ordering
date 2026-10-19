@@ -257,7 +257,7 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
         { code: "qris", isEnabled: true, channels: ["takeaway"], minAmount: null, maxAmount: null },
         { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null },
       ]),
-    ).rejects.toThrow(/Tebet: makan di tempat/);
+    ).rejects.toThrow(/Tebet: QR meja diatur Bayar tiap pesan/);
     await expect(payments.saveStoreMethods(db, limited, tebet, null)).rejects.toThrow();
     await payments.saveStoreMethods(db, limited, kemang, [{ code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null }]);
     await payments.saveStoreMethods(db, owner, tebet, null);

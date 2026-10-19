@@ -105,7 +105,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
       </header>
 
       {fallback ? (
-        <PaymentFallbackBanner slug={slug} reason={fallback} />
+        <PaymentFallbackBanner slug={slug} fallback={fallback} />
       ) : !gatewayConnected ? (
         <p className="studio-callout" role="note">
           Akun Midtrans {access.merchantName} belum tersambung atau sedang dimatikan. Tamu membayar di kasir sampai akun di bawah
