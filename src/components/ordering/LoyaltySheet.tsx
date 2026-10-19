@@ -14,8 +14,9 @@ import { useOrder } from "./OrderProvider";
 
 /*
  * The guest's points in Servana Order (ADR-035): sign in with a phone number (and a WhatsApp code when
- * the programme asks for one), then see points, tier, vouchers and rewards for this store. Vouchers are
- * picked here and priced by the server at checkout.
+ * the programme asks for one). A number without a code only collects points; a number verified by code
+ * sees points, tier, vouchers and rewards for this store (#365). Vouchers are picked here and priced by
+ * the server at checkout.
  */
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -365,40 +366,38 @@ export function LoyaltySummary({
   onVerify: () => void;
   onSignOut: () => void;
 }) {
-  // Spending needs a number verified by code, whatever the store's sign-in setting (ADR-064): the balance
-  // shows, the buttons that spend do not.
+  // Spending needs a number verified by code, whatever the store's sign-in setting (ADR-064).
   const canSpend = view.canSpend;
+  // A number without a code only collects points (#365). The server sends no account for it; the sheet
+  // draws none either, so an answer from an older server shows nothing of someone else's account.
   const unverifiedSession = Boolean(view.session && !view.session.verified);
   const n = (value: number) => value.toLocaleString("id-ID");
-  const verifyBlock = (note: string) => (
-    <div className="loyalty-sheet__verify">
-      <p className="loyalty-sheet__note">{note}</p>
-      {view.verificationAvailable && unverifiedSession ? (
-        <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
-          {busy === "verify" ? <ServingSpinner /> : null}
-          {copy.loyalty.sendCode}
-        </button>
-      ) : null}
-    </div>
-  );
   return (
     <div className="loyalty-summary">
       <div className="loyalty-summary__who">
-        <span>{member?.firstName ? copy.loyalty.greeting(member.firstName) : view.session ? copy.loyalty.signedInAs(view.session.phone) : null}</span>
+        <span>{member?.firstName && !unverifiedSession ? copy.loyalty.greeting(member.firstName) : view.session ? copy.loyalty.signedInAs(view.session.phone) : null}</span>
         <button className="text-button" type="button" onClick={onSignOut} disabled={busy === "sign_out"}>
           <LogOut size={15} aria-hidden="true" />
           {copy.loyalty.signOut}
         </button>
       </div>
-      {!member ? (
-        // A session signed in without a code, after the store started asking for one, sees no balance;
-        // it can still ask for a code to its own number instead of signing out (#324 review). verifyBlock
-        // alone decides whether the button shows.
-        unverifiedSession ? (
-          verifyBlock(view.requiresVerification ? copy.loyalty.verifyToView : copy.loyalty.noMember)
-        ) : (
-          <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
-        )
+      {unverifiedSession ? (
+        // The same view for a member and a stranger. The code goes to the session's own number, so the
+        // guest does not have to sign out first (#324 review).
+        <div className="loyalty-sheet__verify">
+          <p className="loyalty-sheet__note">{copy.loyalty.earnOnly}</p>
+          {view.verificationAvailable ? (
+            <>
+              <p className="loyalty-sheet__note">{copy.loyalty.verifyToView}</p>
+              <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
+                {busy === "verify" ? <ServingSpinner /> : null}
+                {copy.loyalty.sendCode}
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : !member ? (
+        <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
       ) : (
         <>
           <div className="loyalty-card">
@@ -419,7 +418,6 @@ export function LoyaltySummary({
           </div>
           {member.nextTier ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
           {member.nextExpiry ? <p className="loyalty-sheet__note">{copy.loyalty.expiring(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}</p> : null}
-          {!canSpend ? verifyBlock(view.verificationAvailable ? copy.loyalty.verifyToSpend : copy.loyalty.spendUnavailable) : null}
 
           <h3 className="loyalty-summary__heading">{copy.loyalty.vouchers}</h3>
           {member.vouchers.length ? (
