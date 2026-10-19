@@ -141,6 +141,18 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
   });
 
+  it("breaks the shift's net sales into gross, discount, charges and rounding that add up, as the day close does (#451)", async () => {
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    // 50.000 - 5.000 + 4.950 + 50 = 50.000.
+    const qr = await guestOrder(STORE, 50_000);
+    await db.updateTable("orders").set({ discount_total: 5_000, charge_total: 4_950, rounding_amount: 50 }).where("id", "=", qr).execute();
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: qr, method: "cash_at_counter", amount: 50_000 } }));
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    const delta = (key: string) => after[key] - before[key];
+    expect(["grossSales", "discountTotal", "chargeTotal", "roundingTotal", "salesTotal"].map(delta)).toEqual([50_000, 5_000, 4_950, 50, 50_000]);
+    expect(after.grossSales - after.discountTotal + after.chargeTotal + after.roundingTotal).toBe(after.salesTotal);
+  });
+
   it("counts an order taken in one shift and paid in the next only in the shift that took it", async () => {
     const earlier = await db
       .insertInto("cashier_shifts")
