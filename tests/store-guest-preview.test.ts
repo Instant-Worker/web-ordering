@@ -49,7 +49,7 @@ describe("applyFormToDraft", () => {
       channelForm("dine_in", { isEnabled: "on", dineInMode: "counter", paymentTiming: "pay_at_counter", minOrderAmount: "50.000" }),
       MERCHANT,
     );
-    expect(draft.channels.dine_in).toEqual({ isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: "counter", minOrderAmount: 50_000 });
+    expect(draft.channels.dine_in).toEqual({ isEnabled: true, guestOrdering: true, paymentTiming: "pay_at_counter", dineInMode: "counter", minOrderAmount: 50_000 });
     expect(draft.channels.takeaway).toEqual(nostroKemang().channels.takeaway);
   });
 
@@ -271,15 +271,15 @@ describe("savedDraft", () => {
       storeActive: true,
       webOrderingMode: "view_only",
       channels: {
-        dine_in: { isEnabled: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
-        takeaway: { isEnabled: false, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25_000 },
+        dine_in: { isEnabled: true, guestOrdering: true, paymentTiming: "open_bill", dineInMode: "table_qr", minOrderAmount: 0 },
+        takeaway: { isEnabled: false, guestOrdering: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 25_000 },
       },
     });
   });
 
   it("treats a channel without a row as off", () => {
     const draft = savedDraft({ name: "Nostro Kemang", is_active: true }, [], "order");
-    expect(draft.channels.takeaway).toEqual({ isEnabled: false, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
+    expect(draft.channels.takeaway).toEqual({ isEnabled: false, guestOrdering: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
     expect(draft.channels.dine_in.dineInMode).toBe("table_qr");
   });
 });

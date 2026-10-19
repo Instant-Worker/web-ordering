@@ -3,6 +3,7 @@ import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { NAME_MAX_LENGTH } from "@/server/menu/validation";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { applyChannelState, channelSwitches, type ChannelState } from "@/server/stores/channel-answer";
 
 /*
  * "Ceritakan usaha" (#159, artboard on-2): what the owner sells, how many stores they run and how
@@ -23,6 +24,8 @@ export interface BusinessProfile {
   businessType: BusinessType;
   storeBand: StoreBand;
   guestChannels: GuestChannel[];
+  /** "Toko ini tidak melayani bawa pulang sama sekali": the only answer that switches takeaway off at the till. */
+  noTakeaway: boolean;
   firstStoreName: string;
 }
 
@@ -37,29 +40,34 @@ export class ProfileError extends Error {}
 export const menuViewFor = (band: StoreBand): "table" | "cards" => (band === "6-20" || band === "21+" ? "table" : "cards");
 
 /**
- * What the "how do guests order" answer does to the first store's channels: the one rule the save
- * applies and the tests read back through the guest page (review 5566300215 of #206). A channel the
- * owner did not pick is switched off for the whole store, Counter included, as a new branch's form does
- * (`src/server/stores/create-branch.ts`). "Pesan di kasir saja" keeps both on, because the cashier rings
- * every order there; guests only read the menu (`web_ordering_mode = 'view_only'`).
+ * What the answers do to the first store's channels, through the rule "Cabang baru" uses too
+ * (`channelSwitches`): the guest answer sets what guests order, Counter keeps both channels, and only
+ * "no takeaway at all" switches takeaway off (PM decision on #355, after review 5566300215 of #206).
+ * "Pesan di kasir saja" keeps both channels open to guests, dine in on the counter, while guests only
+ * read the menu (`web_ordering_mode = 'view_only'`), so opening ordering later needs no other change.
  */
-export interface ChannelState {
-  dineIn: boolean;
-  takeaway: boolean;
-  dineInMode: "table_qr" | "counter";
-}
-
-export function channelStateFor(guestChannels: readonly GuestChannel[]): ChannelState {
-  if (guestChannels.includes("counter_only")) return { dineIn: true, takeaway: true, dineInMode: "counter" };
-  const dineIn = guestChannels.includes("table_qr");
-  return { dineIn, takeaway: guestChannels.includes("takeaway"), dineInMode: dineIn ? "table_qr" : "counter" };
+export function channelStateFor(answer: Pick<BusinessProfile, "guestChannels" | "noTakeaway">): ChannelState {
+  const counterOnly = answer.guestChannels.includes("counter_only");
+  const state = channelSwitches({
+    dineIn: counterOnly || answer.guestChannels.includes("table_qr"),
+    takeaway: counterOnly || answer.guestChannels.includes("takeaway"),
+    noTakeaway: answer.noTakeaway,
+  });
+  // Dine in that guests do not order at a table is the cashier's: counter mode, as before #355.
+  return counterOnly || !state.dineIn.dineInMode ? { ...state, dineIn: { ...state.dineIn, dineInMode: "counter" } } : state;
 }
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =>
   typeof value === "string" && (list as readonly string[]).includes(value) ? (value as T) : null;
 
 /** Checks the posted answers. Throws ProfileError with the sentence to show. */
-export function parseBusinessProfile(input: { businessType: unknown; storeBand: unknown; guestChannels: unknown[]; firstStoreName: unknown }): BusinessProfile {
+export function parseBusinessProfile(input: {
+  businessType: unknown;
+  storeBand: unknown;
+  guestChannels: unknown[];
+  noTakeaway?: unknown;
+  firstStoreName: unknown;
+}): BusinessProfile {
   const businessType = oneOf(BUSINESS_TYPES, input.businessType);
   if (!businessType) throw new ProfileError("Pilih jenis usaha.");
   const storeBand = oneOf(STORE_BANDS, input.storeBand);
@@ -71,10 +79,14 @@ export function parseBusinessProfile(input: { businessType: unknown; storeBand: 
   if (guestChannels.includes("counter_only") && guestChannels.length > 1) {
     throw new ProfileError("\"Pesan di kasir saja\" tidak bisa digabung dengan cara pesan lain.");
   }
+  const noTakeaway = input.noTakeaway === true || input.noTakeaway === "on";
+  if (noTakeaway && guestChannels.includes("takeaway")) {
+    throw new ProfileError("\"Bawa pulang\" tidak bisa dipilih kalau toko tidak melayani bawa pulang sama sekali.");
+  }
   const name = typeof input.firstStoreName === "string" ? input.firstStoreName.trim().replace(/\s+/g, " ") : "";
   if (!name) throw new ProfileError("Isi nama cabang pertama.");
   if (name.length > NAME_MAX_LENGTH) throw new ProfileError(`Nama cabang maksimal ${NAME_MAX_LENGTH} karakter.`);
-  return { businessType, storeBand, guestChannels: GUEST_CHANNELS.filter((c) => guestChannels.includes(c)), firstStoreName: name };
+  return { businessType, storeBand, guestChannels: GUEST_CHANNELS.filter((c) => guestChannels.includes(c)), noTakeaway, firstStoreName: name };
 }
 
 function readStored(extra: unknown): StoredProfile | null {
@@ -89,6 +101,7 @@ function readStored(extra: unknown): StoredProfile | null {
     businessType,
     storeBand,
     guestChannels,
+    noTakeaway: r.noTakeaway === true,
     menuView: r.menuView === "table" ? "table" : "cards",
     answeredAt: r.answeredAt,
   };
@@ -147,6 +160,7 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
       businessType: profile.businessType,
       storeBand: profile.storeBand,
       guestChannels: profile.guestChannels,
+      noTakeaway: profile.noTakeaway,
       menuView: menuViewFor(profile.storeBand),
       answeredAt: previous?.answeredAt ?? now.toISOString(),
     };
@@ -159,28 +173,11 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
     if (store.name !== profile.firstStoreName) {
       await trx.updateTable("stores").set({ name: profile.firstStoreName, updated_at: now }).where("id", "=", store.id).where("merchant_id", "=", actor.merchantId).execute();
     }
-    const channels = channelStateFor(profile.guestChannels);
-    const before = await trx
-      .selectFrom("store_channels")
-      .select(["channel", "is_enabled", "dine_in_mode"])
-      .where("store_id", "=", store.id)
-      .where("channel", "in", ["dine_in", "takeaway"])
-      .orderBy("channel")
-      .execute();
-    await trx
-      .updateTable("store_channels")
-      .set({ is_enabled: channels.dineIn, dine_in_mode: channels.dineInMode })
-      .where("store_id", "=", store.id)
-      .where("channel", "=", "dine_in")
-      .execute();
-    await trx.updateTable("store_channels").set({ is_enabled: channels.takeaway }).where("store_id", "=", store.id).where("channel", "=", "takeaway").execute();
-    const dineInBefore = before.find((row) => row.channel === "dine_in");
-    const takeawayBefore = before.find((row) => row.channel === "takeaway");
-    const channelsChanged =
-      dineInBefore?.is_enabled !== channels.dineIn || dineInBefore?.dine_in_mode !== channels.dineInMode || takeawayBefore?.is_enabled !== channels.takeaway;
+    const channels = channelStateFor(profile);
+    const { before, changed } = await applyChannelState(trx, store.id, channels);
     await audit(trx, actor, "merchant_settings", actor.merchantId, previous ?? undefined, { onboarding: stored, web_ordering_mode: webOrderingMode });
     if (store.name !== profile.firstStoreName) await audit(trx, actor, "stores", store.id, { name: store.name }, { name: profile.firstStoreName });
-    if (channelsChanged) await audit(trx, actor, "store_channels", store.id, before, channels);
+    if (changed) await audit(trx, actor, "store_channels", store.id, before, channels);
   });
 }
 

@@ -38,6 +38,7 @@ export async function listGuestStores(db: Kysely<DB>, merchantId: string, now: D
         .select(["store_id", "channel", "dine_in_mode"])
         .where("store_id", "in", rows.map((row) => row.id))
         .where("is_enabled", "=", true)
+        .where("guest_ordering", "=", true)
         .execute()
     : [];
   return Promise.all(

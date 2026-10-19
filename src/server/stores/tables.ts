@@ -57,6 +57,8 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       .where("s.merchant_id", "=", merchantId)
       .$if(onlyStoreId !== undefined, (q) => q.where("s.id", "=", onlyStoreId!))
       .where("sc.is_enabled", "=", true)
+      // The QR and links Studio hands out are guests' ways in: a channel only the cashier takes has none (#355).
+      .where("sc.guest_ordering", "=", true)
       .execute(),
     db
       .selectFrom("dining_tables as t")
