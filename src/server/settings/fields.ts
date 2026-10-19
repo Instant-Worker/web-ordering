@@ -25,13 +25,19 @@ export interface SettingField {
   /** Only the merchant sets it; stores always follow. */
   merchantOnly?: boolean;
   /**
+   * A permission needed to change it on top of `store.write`: its code, and its name as the Roles page
+   * shows it (the `permissions.description` seeded with it). Staff without it see the value but cannot
+   * change it, on the form, past it, or through a copy from another store (`lockedSettingKeys`).
+   */
+  permission?: { code: string; name: string };
+  /**
    * No code reads it yet, so Studio does not show it until it works (#368). Its stored value is kept:
    * the forms neither show nor read it, and no migration rewrites it (DEFAULTS RULE).
    */
   hidden?: true;
 }
 
-export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "printing";
+export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "counter" | "printing";
 
 export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "menu", title: "Menu untuk tamu" },
@@ -42,6 +48,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroup; title: string }[] = [
   { id: "schedule", title: "Waktu dan kapasitas" },
   { id: "numbering", title: "Nomor pesanan" },
   { id: "receipt", title: "Struk" },
+  { id: "counter", title: "Kasir di Servana Counter" },
   { id: "printing", title: "Cetak di Servana Counter" },
 ];
 
@@ -79,6 +86,7 @@ export const SETTING_KEYS = [
   "print_shift_sales",
   "print_table_checker",
   "print_sold_out",
+  "discount_pin_over_percent",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -287,6 +295,17 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     group: "printing",
     kind: yes,
   },
+  {
+    // ADR-057: above this share of the subtotal even staff with `order.discount` need a manager's PIN
+    // (online). Stored since 0047 with default 20; the field only shows and changes it.
+    key: "discount_pin_over_percent",
+    label: "Diskon manual tanpa PIN maksimal (%)",
+    help: "Diskon manual di kasir yang melebihi persen subtotal ini perlu PIN manajer, juga untuk staf yang boleh memberi diskon. Semua diskon manual di satu pesanan dijumlahkan. 0: selalu perlu PIN. 100: tidak pernah.",
+    group: "counter",
+    kind: { type: "int", min: 0, max: 100 },
+    // The owner and the store manager hold it by default; a role that only edits store settings does not.
+    permission: { code: "order.discount", name: "Beri diskon manual dengan alasan" },
+  },
 ];
 
 export const FIELD_BY_KEY = new Map(SETTING_FIELDS.map((field) => [field.key, field]));
@@ -322,6 +341,17 @@ export function readSettingsForm(
   }
   return { ok: true, changes };
 }
+
+/** The settings this viewer may see but not change, by the extra permission each needs. */
+export function lockedSettingKeys(can: (permission: string) => boolean): SettingKey[] {
+  return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission.code)).map((field) => field.key);
+}
+
+/** The refusal when a locked setting arrives changed anyway. */
+/** Why a locked setting cannot be changed: the permission it needs, by the name staff see on Roles. */
+export const lockedSettingNote = (field: SettingField) =>
+  field.permission ? `Perlu izin “${field.permission.name}” untuk mengubahnya.` : "";
+export const lockedSettingMessage = (field: SettingField) => `${field.label}: ${lockedSettingNote(field)}`;
 
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
 

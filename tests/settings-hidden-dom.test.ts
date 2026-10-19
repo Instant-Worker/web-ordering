@@ -44,6 +44,7 @@ const merchant: SettingValues = {
   receipt_channel: "whatsapp",
   receipt_footer: null,
   notify_sound: true,
+  discount_pin_over_percent: 20,
   guest_landing: "menu",
   back_url: null,
   print_takeaway_receipt: true,

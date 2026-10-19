@@ -8,7 +8,9 @@ import type { DB } from "@/server/db/types";
 import {
   FIELD_BY_KEY,
   SETTING_FIELDS,
+  STORE_FIELDS,
   crossCheck,
+  lockedSettingKeys,
   mergeSettings,
   overMaxHint,
   parseSetting,
@@ -24,6 +26,7 @@ const tables = await import("@/server/stores/tables");
 const forms = await import("@/server/stores/forms");
 const { StoreAccessError } = await import("@/server/stores/access");
 const { StoreConfigError } = config;
+const duplicate = await import("@/server/stores/duplicate");
 
 const field = (key: string) => FIELD_BY_KEY.get(key as never)!;
 
@@ -72,6 +75,35 @@ describe("setting fields", () => {
     expect(parseSetting(back, `https://nostro.co.id/${"a".repeat(279)}`).ok).toBe(true);
   });
 
+  it("reads the manual-discount limit as a whole percent from 0 to 100, changed only by an owner or a manager (#374)", () => {
+    const limit = field("discount_pin_over_percent");
+    expect(limit.label).toBe("Diskon manual tanpa PIN maksimal (%)");
+    expect(STORE_FIELDS.map((f) => f.key)).toContain("discount_pin_over_percent");
+    expect(parseSetting(limit, "20")).toEqual({ ok: true, value: 20 });
+    expect(parseSetting(limit, "0")).toEqual({ ok: true, value: 0 });
+    expect(parseSetting(limit, "100")).toEqual({ ok: true, value: 100 });
+    for (const bad of ["101", "-1", "12.5", "", "dua puluh"]) expect(parseSetting(limit, bad).ok, bad).toBe(false);
+    // Owner (every permission) and Manajer toko (store.write and order.discount) may change it; anyone else sees it locked.
+    const holding = (...codes: string[]) => (code: string) => codes.includes(code);
+    expect(lockedSettingKeys(holding("store.write", "order.discount"))).toEqual([]);
+    expect(lockedSettingKeys(holding("store.write"))).toEqual(["discount_pin_over_percent"]);
+  });
+
+  it("shows the manual-discount limit read-only, with the reason, to staff who may not change it (#374)", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { SettingsForm } = await import("@/components/admin/SettingsForm");
+    const input = /<input[^>]*name="discount_pin_over_percent"[^>]*>/;
+    const open = renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base }));
+    expect(open).toContain("Diskon manual tanpa PIN maksimal (%)");
+    expect(open.match(input)?.[0]).not.toContain("disabled");
+    const shut = renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base, locked: ["discount_pin_over_percent"] }));
+    expect(shut.match(input)?.[0]).toContain("disabled");
+    expect(shut).toContain("Perlu izin “Beri diskon manual dengan alasan” untuk mengubahnya.");
+    // Other settings stay editable.
+    expect(shut.match(/<input[^>]*name="payment_timeout_min"[^>]*>/)?.[0]).not.toContain("disabled");
+  });
+
   it("covers every column of merchant_settings it names, and nothing twice", () => {
     const keys = SETTING_FIELDS.map((f) => f.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -111,6 +143,7 @@ describe("setting fields", () => {
     print_shift_sales: true,
     print_table_checker: false,
     print_sold_out: false,
+    discount_pin_over_percent: 20,
   };
 
   it("explains a saved maximum per dish above 50 on the page, and when another setting is saved (#249 review)", async () => {
@@ -456,7 +489,7 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     const after = await config.getStoreSettings(db, owner.merchantId, mainStore);
     expect(after).toMatchObject({ version: 1, overrides: { payment_timeout_min: 10, business_day_cutoff: "03:30" } });
     expect(after.effective.payment_timeout_min).toBe(10);
-    await expect(config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: 12 }, 0)).rejects.toThrow(/orang lain/);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: 15 }, 0)).rejects.toThrow(/orang lain/);
     await expect(config.saveStoreSettings(db, owner, mainStore, { max_modifier_depth: 2 } as never, 1)).rejects.toThrow(/semua toko/);
     // Clearing an override follows the merchant again.
     await config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: null }, 1);
@@ -803,5 +836,101 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     const last = await config.getStoreSettings(db, owner.merchantId, kemang);
     await config.saveStoreSettings(db, owner, kemang, { print_table_checker: null }, last.version);
     await config.saveMerchantSettings(db, owner, { print_sold_out: false });
+  });
+
+  it("saves the manual-discount limit for all stores and per store, by an owner or manager only, with an audit row and without rewriting what is stored (#374)", async () => {
+    const stored = () => db.selectFrom("merchant_settings").select("discount_pin_over_percent").where("merchant_id", "=", owner.merchantId).executeTakeFirstOrThrow();
+    // A merchant that already holds its own limit keeps it when another setting is saved (defaults rule).
+    await db.updateTable("merchant_settings").set({ discount_pin_over_percent: 35 }).where("merchant_id", "=", owner.merchantId).execute();
+    await config.saveMerchantSettings(db, owner, { payment_timeout_min: 25 });
+    expect(await stored()).toEqual({ discount_pin_over_percent: 35 });
+    expect((await config.getMerchantSettings(db, owner.merchantId)).discount_pin_over_percent).toBe(35);
+    // The other merchant still has the column default.
+    expect((await config.getMerchantSettings(db, other.merchantId)).discount_pin_over_percent).toBe(20);
+
+    const audits = await auditCount("merchant_settings");
+    await config.saveMerchantSettings(db, owner, { discount_pin_over_percent: 10 });
+    expect(await stored()).toEqual({ discount_pin_over_percent: 10 });
+    expect(await auditCount("merchant_settings")).toBe(audits + 1);
+    const row = await db
+      .selectFrom("settings_audit_log")
+      .select(["old_value", "new_value"])
+      .where("table_name", "=", "merchant_settings")
+      .orderBy("id", "desc")
+      .executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ old_value: { discount_pin_over_percent: 35 }, new_value: { discount_pin_over_percent: 10 } });
+
+    // Someone with store.write but not order.discount (not an owner or manager) cannot change it, even past the form.
+    const locked = ["discount_pin_over_percent"] as const;
+    await expect(config.saveMerchantSettings(db, owner, { discount_pin_over_percent: 50 }, { locked })).rejects.toThrow(/Perlu izin “Beri diskon manual dengan alasan”/);
+    expect(await stored()).toEqual({ discount_pin_over_percent: 10 });
+    // Their save of other settings goes through, with the locked value sent unchanged or left out.
+    await config.saveMerchantSettings(db, owner, { payment_timeout_min: 20, discount_pin_over_percent: 10 }, { locked });
+    await config.saveMerchantSettings(db, owner, { payment_timeout_min: 20 }, { locked });
+
+    // A store holds its own value; a locked save keeps it, and only an owner or manager clears it.
+    const tebet = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    await config.saveStoreSettings(db, owner, mainStore, { discount_pin_over_percent: 0 }, tebet.version);
+    const own = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    expect(own.overrides.discount_pin_over_percent).toBe(0);
+    expect(own.effective.discount_pin_over_percent).toBe(0);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { discount_pin_over_percent: null }, own.version, { locked })).rejects.toThrow(/Perlu izin “Beri diskon manual dengan alasan”/);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { discount_pin_over_percent: 30 }, own.version, { locked })).rejects.toThrow(/Perlu izin “Beri diskon manual dengan alasan”/);
+    await config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: 15, discount_pin_over_percent: 0 }, own.version, { locked });
+    const kept = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    expect(kept.overrides).toMatchObject({ payment_timeout_min: 15, discount_pin_over_percent: 0 });
+    // The database refuses a value outside 0-100 too.
+    await expect(config.saveStoreSettings(db, owner, mainStore, { discount_pin_over_percent: 101 }, kept.version)).rejects.toThrow(/tidak bisa disimpan/);
+    await config.saveStoreSettings(db, owner, mainStore, { payment_timeout_min: null, discount_pin_over_percent: null }, kept.version);
+    expect((await config.getStoreSettings(db, owner.merchantId, mainStore)).effective.discount_pin_over_percent).toBe(10);
+    await config.saveMerchantSettings(db, owner, { discount_pin_over_percent: 20 });
+  });
+
+  it("keeps the target's manual-discount limit when someone without order.discount copies settings from another store (#374)", async () => {
+    const now = new Date("2026-10-19T03:00:00Z");
+    const all = () => true;
+    const storeWriteOnly = (p: string) => p === "store.write";
+    const request = (source: string, target: string) => ({ sourceStoreId: source, targetStoreId: target, groups: ["settings" as const] });
+    const copy = async (can: (p: string) => boolean, source: string, target: string) => {
+      const preview = await duplicate.previewStoreCopy(db, owner, can, request(source, target), now);
+      await duplicate.copyStoreConfig(db, owner, can, { ...request(source, target), fingerprint: preview.fingerprint }, now);
+      return preview;
+    };
+    // Only the two settings this test sets; earlier tests may leave others on these stores.
+    const own = async (store: string) => {
+      const { payment_timeout_min, discount_pin_over_percent } = (await config.getStoreSettings(db, owner.merchantId, store)).overrides;
+      return { payment_timeout_min, discount_pin_over_percent };
+    };
+    const setOwn = async (store: string, changes: Parameters<typeof config.saveStoreSettings>[3]) =>
+      config.saveStoreSettings(db, owner, store, changes, (await config.getStoreSettings(db, owner.merchantId, store)).version);
+
+    // Tebet holds a stricter 5; Kemang follows all stores (20) but sets its own payment timeout.
+    await setOwn(mainStore, { discount_pin_over_percent: 5 });
+    await setOwn(kemang, { payment_timeout_min: 15 });
+
+    // The copy moves the timeout but not the limit, and the preview says the limit stays and why.
+    const preview = await copy(storeWriteOnly, kemang, mainStore);
+    expect(preview.kept).toEqual(["Diskon manual tanpa PIN maksimal (%) tetap 5. Perlu izin “Beri diskon manual dengan alasan” untuk mengubahnya."]);
+    expect(preview.groups[0].after.join(" ")).not.toContain("Diskon manual");
+    expect(await own(mainStore)).toEqual({ payment_timeout_min: 15, discount_pin_over_percent: 5 });
+
+    // The other way: Tebet's own 5 is not given to Kemang, which follows all stores.
+    await setOwn(mainStore, { payment_timeout_min: 25 });
+    const back = await copy(storeWriteOnly, mainStore, kemang);
+    expect(back.kept).toEqual(["Diskon manual tanpa PIN maksimal (%) tetap ikut semua toko (20). Perlu izin “Beri diskon manual dengan alasan” untuk mengubahnya."]);
+    expect(await own(kemang)).toEqual({ payment_timeout_min: 25, discount_pin_over_percent: undefined });
+
+    // "Salin dari cabang" (copyIntoNewStore) goes through the same rule: the target's own 60 stays.
+    await setOwn(kemang, { payment_timeout_min: 15, discount_pin_over_percent: 60 });
+    await db.transaction().execute((trx) => duplicate.copyIntoNewStore(trx, owner, storeWriteOnly, mainStore, kemang, now));
+    expect(await own(kemang)).toEqual({ payment_timeout_min: 25, discount_pin_over_percent: 60 });
+
+    // An owner or manager copies the limit like any other setting.
+    const full = await copy(all, mainStore, kemang);
+    expect(full.kept).toEqual([]);
+    expect(await own(kemang)).toEqual({ payment_timeout_min: 25, discount_pin_over_percent: 5 });
+
+    await setOwn(mainStore, { payment_timeout_min: null, discount_pin_over_percent: null });
+    await setOwn(kemang, { payment_timeout_min: null, discount_pin_over_percent: null });
   });
 });
