@@ -588,6 +588,8 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(mismatch.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
     const discountId = randomUUID();
     data(await call("POST", `orders/${order.id}/discounts`, { body: { id: discountId, amount: 10_000, reason: "Pelanggan tetap", approvalId: approval.approvalId } }));
+    // The order sheet offers "Hapus" on it: a discount typed in at the till (#413).
+    expect(data(await call("GET", `orders/${order.id}`)).discounts).toEqual([expect.objectContaining({ id: discountId, manual: true })]);
     const stored = await db.selectFrom("order_discounts").select(["approval_id", "applied_by"]).where("id", "=", discountId).executeTakeFirstOrThrow();
     expect(stored).toEqual({ approval_id: approval.approvalId, applied_by: member.rina });
     const row = await db.selectFrom("manager_approvals").select("payload").where("id", "=", approval.approvalId).executeTakeFirstOrThrow();

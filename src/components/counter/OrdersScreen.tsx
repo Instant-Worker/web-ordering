@@ -11,6 +11,7 @@ import { OrderBoard } from "./OrderBoard";
 import { DiscountSheet } from "./PosScreen";
 import { useApproval, type ApprovalAsk } from "./ApprovalSheet";
 import { CANCEL_REASONS, ReasonPicker, RefundNote, VoidSheet, WastedPicker, keptByMethod, moneyBack, refundNotice } from "./VoidSheet";
+import { DiscountRows } from "./DiscountRows";
 import { GuestAnswers } from "./GuestAnswers";
 import { PinFreeLabel } from "./PinFreeLabel";
 import { Sheet } from "./Sheet";
@@ -483,15 +484,12 @@ export function OrderSheet({
               <dt>Subtotal</dt>
               <dd>{rupiah(order.subtotal)}</dd>
             </div>
-            {order.discounts.map((d) => (
-              <div key={d.id}>
-                <dt>
-                  {d.name}
-                  {d.reason ? ` · ${d.reason}` : ""}
-                </dt>
-                <dd>−{rupiah(d.amount)}</dd>
-              </div>
-            ))}
+            <DiscountRows
+              discounts={order.discounts}
+              removable={changeable && !paid}
+              busy={busy}
+              onRemove={(d) => void run("Diskon dihapus.", () => client.send("DELETE", `orders/${order.id}/discounts/${d.id}`))}
+            />
             {order.charges.map((c, i) => (
               <div key={`${c.type}-${i}`}>
                 <dt>
