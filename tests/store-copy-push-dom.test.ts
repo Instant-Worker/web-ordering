@@ -70,7 +70,7 @@ const click = (el: Element | null | undefined) => act(async () => void (el as HT
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
 const item = (name: string) => [...host.querySelectorAll("li.cabang-push-done")].find((li) => li.textContent?.includes(name))!;
 
-async function renderPush(undoAction: (state: object, data: FormData) => Promise<{ error?: string }>) {
+async function renderPush(undoAction: (state: object, data: FormData) => Promise<{ error?: string }>, previews: TargetPreview[] = PREVIEWS) {
   const results: TargetResult[] = [
     { targetStoreId: "t1", status: "copied", changed: ["prices"], copyId: "c1" },
     { targetStoreId: "t4", status: "copied", changed: ["hours"], copyId: "c4" },
@@ -93,7 +93,7 @@ async function renderPush(undoAction: (state: object, data: FormData) => Promise
         perCall: 25,
         sourceHrefBase: "/salin?dari=",
         doneHref: "/stores",
-        previewAction: async () => ({ previews: PREVIEWS }),
+        previewAction: async () => ({ previews }),
         copyAction: async () => ({ results }),
         undoAction: undoAction as never,
       }),
@@ -108,16 +108,24 @@ async function renderPush(undoAction: (state: object, data: FormData) => Promise
 }
 
 describe("Salin ke cabang in a DOM (#160, review of #214)", () => {
-  it("names the copied and the skipped stores in separate lists, and the money notice only copied ones", async () => {
+  it("names the copied, refused and unchanged stores in separate lists, and the money notice only copied ones", async () => {
     await renderPush(async () => ({}));
-    const copied = host.querySelector('[data-list="copied"]')!.textContent!;
-    const skipped = host.querySelector('[data-list="skipped"]')!.textContent!;
-    expect(copied).toBe("Disalin ke 2 cabang: Bintaro, Serpong");
-    expect(skipped).toBe("Tidak disalin (2): Depok, Bogor");
+    const list = (name: string) => host.querySelector(`[data-list="${name}"]`)?.textContent;
+    expect(list("copied")).toBe("Disalin ke 2 cabang: Bintaro, Serpong");
+    // A store refused over a problem and one where nothing differs are told apart (review 5566208928 of #350).
+    expect(list("refused")).toBe("Tidak bisa disalin (1): Depok");
+    expect(list("unchanged")).toBe("Tidak ada perubahan (1): Bogor");
     const notice = host.querySelector('.studio-notice[data-tone="warning"]')!.textContent!;
     expect(notice).toContain("berikutnya di Bintaro.");
     expect(notice).not.toContain("Depok");
     expect(button("Salin ke")?.textContent).toContain("Salin ke 2 cabang");
+  });
+
+  it("counts a store the server refused outright as refused, and names a store it cannot name by its id", async () => {
+    await renderPush(async () => ({}), [PREVIEWS[0], { targetStoreId: "t9", error: "Cabang ini sudah tidak aktif." }, { targetStoreId: "t2", error: "Cabang tujuan tidak ditemukan." }]);
+    const list = (name: string) => host.querySelector(`[data-list="${name}"]`)?.textContent;
+    expect(list("refused")).toBe("Tidak bisa disalin (2): t9, Depok");
+    expect(list("unchanged")).toBeUndefined();
   });
 
   it("shows one refused undo as a failure, in the icon and the text, beside a done one", async () => {
