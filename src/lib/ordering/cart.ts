@@ -184,11 +184,19 @@ export function setLineNote(lines: CartLine[], lineId: string, note: string): Ca
   if (!line) return lines;
   const changed = { ...line, note: note.trim() };
   if (changed.note === line.note) return lines;
-  const twin = lines.find((existing) => existing.id !== lineId && sameChoices(existing, changed));
+  const twin = noteTwin(lines, lineId, changed.note);
   if (!twin) return lines.map((existing) => (existing.id === lineId ? changed : existing));
   return lines
     .filter((existing) => existing.id !== lineId)
     .map((existing) => (existing.id === twin.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing));
+}
+
+/** The other line that `setLineNote(lines, lineId, note)` would merge the line into, if any. */
+export function noteTwin(lines: readonly CartLine[], lineId: string, note: string): CartLine | undefined {
+  const line = lines.find((existing) => existing.id === lineId);
+  if (!line) return undefined;
+  const changed = { ...line, note: note.trim() };
+  return lines.find((existing) => existing.id !== lineId && sameChoices(existing, changed));
 }
 
 /** The line a quick "+" or "−" on the menu acts on: the dish with no choices and no note. */
