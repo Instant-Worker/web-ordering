@@ -113,6 +113,30 @@ export function optionTree(selected: readonly SelectedModifierOption[]): SentOpt
   return roots;
 }
 
+/**
+ * A placed order's option names as picks `PickedOptions` can draw: `parents[i]` is the index of the
+ * option the i-th one was picked under, null at level 1. Ids are positions; only the shape matters.
+ */
+export function placedPicks(names: readonly string[], parents: readonly (number | null)[] | undefined): SelectedModifierOption[] {
+  const pathOf = (index: number, seen = new Set<number>()): string[] => {
+    const parent = parents?.[index] ?? null;
+    if (parent === null || seen.has(parent) || parent < 0 || parent >= names.length) return [];
+    seen.add(parent);
+    return [...pathOf(parent, seen), String(parent)];
+  };
+  return names.map((name, index) => {
+    const path = pathOf(index);
+    return {
+      modifierGroupId: "",
+      modifierGroupName: "",
+      modifierOptionId: String(index),
+      modifierOptionName: name,
+      priceDeltaRupiah: 0,
+      ...(path.length ? { parentOptionIds: path } : {}),
+    };
+  });
+}
+
 /** A picked option as the cart and checkout list it, with the options picked under it. */
 export interface PickedNode {
   key: string;

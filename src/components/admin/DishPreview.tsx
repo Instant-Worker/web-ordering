@@ -127,6 +127,10 @@ export function dishNotes(draft: DishDraft): string[] {
   if (!guestItem(draft).available) notes.push("Ada grup wajib yang pilihannya kurang, jadi tamu melihat menu ini habis.");
   if (draft.isActive && !draft.photoUrl) notes.push("Tanpa foto, tamu melihat nama dan harga saja.");
   for (const group of draft.groups) {
+    // Hidden from guests as the guest menu hides it (#364): a required choice below it cannot be filled.
+    for (const option of group.options.filter((o) => o.isActive && o.below?.complete === false)) {
+      notes.push(`${option.name} di grup ${group.name} tidak tampil untuk tamu: ada pilihan wajib di bawahnya yang belum bisa dipilih.`);
+    }
     const other = group.options.filter((option) => option.storePriceMax !== undefined && option.isActive);
     if (other.length > 0) {
       const highest = Math.max(...other.map((option) => option.storePriceMax!));

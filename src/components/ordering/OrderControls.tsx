@@ -111,7 +111,10 @@ export function ServiceModeChip() {
   );
 }
 
-/** A second add of the same dish from its card sooner than this is the same tap twice, not a second portion. */
+/**
+ * A "+" on the stepper sooner than this after "Tambah" is the second tap of a double tap, landing on the
+ * stepper that replaced the button under the finger, not a second portion. Taps on "+" itself all count.
+ */
 export const QUICK_ADD_REPEAT_MS = 300;
 
 /**
@@ -128,16 +131,16 @@ export function DishAddControl({
   onCustomize: (menuItem: MenuItem) => void;
 }) {
   const { cart, copy, quickAdd, quickRemove, orderingBlock, entry } = useOrder();
-  // When this dish was last added from its card. "Tambah" turns into the stepper under the finger, so a
-  // double tap lands its second tap on "+"; that repeat is dropped, a deliberate second tap is not (#376).
-  const lastAddRef = useRef(Number.NEGATIVE_INFINITY);
+  // When "Tambah" last added this dish. It turns into the stepper under the finger, so a double tap lands
+  // its second tap on "+"; that one tap is dropped. Fast taps on "+" itself are never dropped (#376).
+  const firstAddRef = useRef(Number.NEGATIVE_INFINITY);
   if (!menuItem.available || orderingBlock) return null;
 
   const needsChoices = menuItem.modifierGroups.length > 0;
-  const add = (button: HTMLElement) => {
+  const add = (button: HTMLElement, from: "button" | "stepper") => {
     const now = Date.now();
-    if (now - lastAddRef.current < QUICK_ADD_REPEAT_MS) return;
-    lastAddRef.current = now;
+    if (from === "button") firstAddRef.current = now;
+    else if (now - firstAddRef.current < QUICK_ADD_REPEAT_MS) return;
     quickAdd(menu, menuItem);
     flyToCart(button, menuItem.imageSrc);
   };
@@ -161,7 +164,7 @@ export function DishAddControl({
         <span className="dish-stepper__count" key={plainLine.quantity} aria-live="polite" aria-label={`${menuItem.name}, ${copy.quantity(plainLine.quantity)}`}>{plainLine.quantity}</span>
         <button
           type="button"
-          onClick={(event) => add(event.currentTarget)}
+          onClick={(event) => add(event.currentTarget, "stepper")}
           disabled={atLimit}
           aria-label={`${copy.increase}: ${menuItem.name}`}
           title={limitText}
@@ -176,7 +179,7 @@ export function DishAddControl({
     <button
       className={needsChoices ? "dish-add dish-add--choices" : "dish-add"}
       type="button"
-      onClick={(event) => (needsChoices ? onCustomize(menuItem) : add(event.currentTarget))}
+      onClick={(event) => (needsChoices ? onCustomize(menuItem) : add(event.currentTarget, "button"))}
       // A dish with choices still opens its sheet, which says why it cannot be added.
       disabled={!needsChoices && atLimit}
       title={needsChoices ? undefined : limitText}

@@ -1,3 +1,5 @@
+import { formatIdr } from "@/lib/ordering/cart";
+import type { OrderingCopy } from "@/lib/ordering/copy";
 import type { GuestPayment, ServiceMode, TenantConfig } from "@/types/ordering";
 
 /**
@@ -20,4 +22,18 @@ export function checkoutMode(
   if (payment === "counter" || payment === "bill") return { kind: "server", payment };
   if (!tenant.guestPayment && nodeEnv !== "production") return { kind: "demo" };
   return { kind: "unavailable" };
+}
+
+/**
+ * The final checkout button (#367): "Bayar Rp X" where the guest pays online, written like every other
+ * rupiah amount on the page, and "Kirim pesanan" where they pay at the counter or on the table's bill.
+ * A changed total is shown beside the button and in the notice above it, so the label stays the same.
+ */
+export function checkoutButtonText(
+  copy: Pick<OrderingCopy, "payWithTotal" | "sendOrder" | "openingPayment" | "sendingOrder">,
+  state: { online: boolean; sending: boolean; grandTotal: number | null },
+): string {
+  if (state.sending) return state.online ? copy.openingPayment : copy.sendingOrder;
+  if (!state.online) return copy.sendOrder;
+  return copy.payWithTotal(state.grandTotal === null ? "…" : formatIdr(state.grandTotal));
 }

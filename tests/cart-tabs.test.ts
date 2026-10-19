@@ -59,7 +59,9 @@ const line = (dish: typeof dishA, quantity: number): CartLine => ({
   selectedModifierOptions: [],
   note: "",
 });
-const saved = (lines: CartLine[]) => serializeCart({ tenantId: tenant.id, serviceMode: tenant.serviceModes[0] ?? null, lines }, null, Date.now());
+/** Another tab's save; `known` is every line id that tab has held or read, as a tab writes it since #500. */
+const saved = (lines: CartLine[], known?: string[]) =>
+  serializeCart({ tenantId: tenant.id, serviceMode: tenant.serviceModes[0] ?? null, lines }, null, Date.now(), known);
 
 /** What the browser does in this tab when another tab writes the same storage key. */
 async function otherTabWrites(storageKey: string, value: string | null) {
@@ -113,5 +115,50 @@ describe("two tabs at the same table", () => {
     await act(async () => seen.current!.dismissToast());
     await otherTabWrites(key, saved([line(dishA, 2)]));
     expect(seen.current!.toastMessage).toBeNull();
+  });
+
+  it("keeps its cart when another tab saved one whose lines this page cannot read, and says nothing (#390 review)", async () => {
+    window.localStorage.setItem(key, saved([line(dishA, 2)]));
+    await render();
+    await act(async () => seen.current!.dismissToast());
+    const unknown = { ...line(dishB, 1), menuItemId: "dish-not-on-this-menu" };
+    await otherTabWrites(key, saved([unknown]));
+    expect(seen.current!.cart.lines.map((l) => [l.menuItemId, l.quantity])).toEqual([[dishA.id, 2]]);
+    expect(seen.current!.toastMessage).toBeNull();
+  });
+
+  it("keeps both dishes when two tabs add at the same moment, and still drops a line the other tab removed (#390 review)", async () => {
+    await render();
+    // This tab adds dish A; before its save reaches the other tab, the other tab saves its own add of dish B.
+    await act(async () => seen.current!.quickAdd(menu, dishA));
+    await settle();
+    await otherTabWrites(key, saved([line(dishB, 1)]));
+    expect(seen.current!.cart.lines.map((l) => l.menuItemId).sort()).toEqual([dishA.id, dishB.id].sort());
+    // Both tabs now hold both lines; the other tab removes dish B.
+    const both = seen.current!.cart.lines;
+    await otherTabWrites(key, saved(both));
+    await otherTabWrites(key, saved(both.filter((l) => l.menuItemId === dishA.id)));
+    expect(seen.current!.cart.lines.map((l) => l.menuItemId)).toEqual([dishA.id]);
+  });
+
+  it("drops a line this tab added once the other tab, having read it, removes it, and does not write it back (#500 review)", async () => {
+    await render();
+    // This tab adds dish A and saves it; the other tab reads it, adds dish B, then removes dish A.
+    await act(async () => seen.current!.quickAdd(menu, dishA));
+    await settle();
+    const mine = seen.current!.cart.lines[0];
+    await otherTabWrites(key, saved([line(dishB, 1)], [mine.id, line(dishB, 1).id]));
+    expect(seen.current!.cart.lines.map((l) => l.menuItemId)).toEqual([dishB.id]);
+    const stored = JSON.parse(window.localStorage.getItem(key)!) as { cart: { lines: CartLine[] } };
+    expect(stored.cart.lines.map((l) => l.menuItemId)).toEqual([dishB.id]);
+  });
+
+  it("writes the ids it has known with its cart, so the other tab can tell a removal from an add it never saw (#500 review)", async () => {
+    await render();
+    await otherTabWrites(key, saved([line(dishB, 1)]));
+    await act(async () => seen.current!.quickAdd(menu, dishA));
+    await settle();
+    const stored = JSON.parse(window.localStorage.getItem(key)!) as { known?: string[]; cart: { lines: CartLine[] } };
+    expect(new Set(stored.known)).toEqual(new Set(stored.cart.lines.map((l) => l.id)));
   });
 });

@@ -34,7 +34,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   try {
     const input = parseBookingInput(body);
     if (!(await consumeRate(db, "reservation_store", `${tenantSlug}:${input.storeCode}`))) {
-      return problem(429, "rate_limited", "Store ini sedang menerima terlalu banyak reservasi. Coba lagi sebentar lagi.");
+      return problem(429, "rate_limited", "Cabang ini sedang menerima terlalu banyak reservasi. Coba lagi sebentar lagi.");
     }
     const origin = publicOrigin((name) => request.headers.get(name), request.nextUrl);
     const result = await bookReservation(db, tenantSlug, input, new Date(), {

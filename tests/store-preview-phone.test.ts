@@ -83,8 +83,8 @@ describe("GuestPhone", () => {
 
   it("shows Order's own notice for a pause, a closed day, closing time and the e-menu", () => {
     expect(render(kemang(), { ...atTable, status: "paused" })).toContain("Pesanan online sedang dijeda");
-    expect(render(kemang(), { ...atTable, status: "closed_day" })).toContain("Toko tutup hari ini");
-    expect(render(kemang(), { ...atTable, status: "outside_hours" })).toContain("Toko sedang tutup");
+    expect(render(kemang(), { ...atTable, status: "closed_day" })).toContain("Cabang tutup hari ini");
+    expect(render(kemang(), { ...atTable, status: "outside_hours" })).toContain("Cabang sedang tutup");
     expect(render({ ...kemang(), webOrderingMode: "view_only" }, atTable)).toContain("Menu untuk dilihat");
   });
 

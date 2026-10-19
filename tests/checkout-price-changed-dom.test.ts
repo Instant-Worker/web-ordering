@@ -105,5 +105,8 @@ describe("checkout after a refused total", () => {
     // The moved line is marked, and the refused total's notice is the only one: no second "a price moved" (#450 review).
     expect(host.querySelectorAll('.checkout-item[data-changed="true"]')).toHaveLength(1);
     expect(host.querySelectorAll(".checkout-alert--notice")).toHaveLength(1);
+    // And it is the refused total's own words, not the line list's (#493 review).
+    expect(host.textContent).toContain(copy.priceChanged);
+    expect(host.textContent).not.toContain(copy.linePricesUpdated);
   });
 });

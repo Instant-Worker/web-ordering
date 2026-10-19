@@ -8,7 +8,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadMenuSnapshot, loadOrderPage, parseEntryRequest, readTheme } = await import(
+const { decodeEntryRequest, defaultTheme, encodeEntryRequest, loadMenuSnapshot, loadOrderPage, offeredModes, parseEntryRequest, readTheme } = await import(
   "@/server/order/menu"
 );
 const { listGuestStores } = await import("@/server/order/stores");
@@ -70,6 +70,29 @@ describe("guest entry links", () => {
       ...defaultTheme,
       primary: "#112233",
     });
+  });
+});
+
+// Review 5573077275 of #432: the modes exempt from the store's contact rules come from the same list as
+// the modes the page offers, so the page never names an exempt mode it does not offer.
+describe("modes a guest page offers", () => {
+  const atTable = { table: { id: "t", code: "A1" } as never, tableQrAtCounter: undefined };
+  const atCounterQr = { table: null, tableQrAtCounter: true as const };
+  const storeLink = { table: null, tableQrAtCounter: undefined };
+
+  it("lists exempt modes only among the modes offered", () => {
+    // Dine in cannot be paid for here, so only takeaway is offered: nothing to exempt at a counter-mode table QR.
+    expect(offeredModes(atCounterQr, ["dine_in", "takeaway"], ["takeaway"])).toEqual({ serviceModes: ["TAKEAWAY"], contactExemptModes: [] });
+    expect(offeredModes(atCounterQr, ["dine_in", "takeaway"], ["dine_in", "takeaway"])).toEqual({
+      serviceModes: ["DINE_IN", "TAKEAWAY"],
+      contactExemptModes: ["DINE_IN"],
+    });
+    expect(offeredModes(atTable, ["dine_in", "takeaway"], ["dine_in"])).toEqual({ serviceModes: ["DINE_IN"], contactExemptModes: ["DINE_IN"] });
+    expect(offeredModes(storeLink, ["dine_in", "takeaway"], ["takeaway"])).toEqual({ serviceModes: ["TAKEAWAY"], contactExemptModes: [] });
+  });
+
+  it("falls back to every channel of the entry when none can be ordered, for both lists", () => {
+    expect(offeredModes(atTable, ["dine_in", "takeaway"], [])).toEqual({ serviceModes: ["DINE_IN", "TAKEAWAY"], contactExemptModes: ["DINE_IN", "TAKEAWAY"] });
   });
 });
 
@@ -400,6 +423,18 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
       expect(page!.menu.menuItems.map((item) => item.name)).toEqual(["Es Kopi"]);
       expect(page!.menu.categories.map((c) => c.name)).toEqual(["All", "Makanan"]);
+    } finally {
+      await db.deleteFrom("store_settings").where("store_id", "=", storeId).execute();
+    }
+  });
+
+  it("tells the page when the store turned item notes off, so it hides the note field (#367)", async () => {
+    const before = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    expect(before!.entry.itemNotes).toBeUndefined();
+    await db.insertInto("store_settings").values({ store_id: storeId, allow_item_notes: false }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+      expect(page!.entry.itemNotes).toBe(false);
     } finally {
       await db.deleteFrom("store_settings").where("store_id", "=", storeId).execute();
     }

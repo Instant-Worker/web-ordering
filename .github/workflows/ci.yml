@@ -46,6 +46,12 @@ concurrency:
 
 env:
   CI: true
+  # `tsc --noEmit` (Lint and typecheck) and `next build`'s type check (Build) each check the whole
+  # project in one process; a clean `tsc` of main already needs about 2.2 GB. Node's default heap on
+  # these runners stops near 1.5 GB, so both ran out of memory on #511 (jobs 118357056264 and
+  # 118361496647, exit 134). Every job here gets the same headroom. The deploy's `docker build`
+  # does not inherit this environment, so the Dockerfile's builder stage sets the same limit.
+  NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
   # Classify the changed paths once, for every job that needs to know whether this is a docs-only
