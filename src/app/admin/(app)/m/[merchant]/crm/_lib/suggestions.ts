@@ -98,6 +98,8 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   }
   const low = ratings.perRating.filter((r) => r.rating <= LOW_RATING_MAX).reduce((sum, r) => sum + r.count, 0);
   if (low > 0) {
+    // At most three cards; low ratings keep their place (a one-tap task in spec §10), so promos give way.
+    cards.splice(2);
     cards.push({
       id: "ratings",
       kind: "ratings",
