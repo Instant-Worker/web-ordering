@@ -230,6 +230,10 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         sql<number>`count(*) FILTER (WHERE status = 'cancelled')::int`.as("cancelled"),
         sql<string>`coalesce(sum(grand_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("sales"),
         sql<string>`coalesce(sum(discount_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("discounts"),
+        // Kotor, charges and rounding, so the shift's lines add up to bersih as on the day close (#451).
+        sql<string>`coalesce(sum(subtotal) FILTER (WHERE status <> 'cancelled'), 0)`.as("gross"),
+        sql<string>`coalesce(sum(charge_total) FILTER (WHERE status <> 'cancelled'), 0)`.as("charges"),
+        sql<string>`coalesce(sum(rounding_amount) FILTER (WHERE status <> 'cancelled'), 0)`.as("rounding"),
       ])
       // An order counts in exactly one shift: the shift that took it, or, for an order without a shift
       // (a guest's QR order paid at the till), the shift that took its first payment at the till. Any
@@ -323,8 +327,12 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
     orderCount: orders.orders,
     cancelledOrderCount: orders.cancelled,
+    /** `grossSales - discountTotal + chargeTotal + roundingTotal = salesTotal`, as on the day close (#451). */
+    grossSales: Number(orders.gross),
     salesTotal: Number(orders.sales),
     discountTotal: Number(orders.discounts),
+    chargeTotal: Number(orders.charges),
+    roundingTotal: Number(orders.rounding),
     /**
      * Per method, what the shift's payments took (`amount`, gross, counting a payment for an order later
      * cancelled), what was given back on them since (`refunded`, money that left: `succeeded`) and what

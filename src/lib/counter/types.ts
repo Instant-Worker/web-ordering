@@ -106,6 +106,14 @@ export interface ShiftSummary {
   orderCount: number;
   cancelledOrderCount?: number;
   salesTotal: number;
+  /**
+   * What makes up `salesTotal`: kotor − diskon + pajak & biaya + pembulatan = bersih, as on the day
+   * close (#451). Absent on older servers.
+   */
+  grossSales?: number;
+  discountTotal?: number;
+  chargeTotal?: number;
+  roundingTotal?: number;
   cashIn: number;
   cashOut: number;
   /** Cash given back from this drawer for a void or cancel after payment (#158). */

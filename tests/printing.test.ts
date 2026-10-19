@@ -452,7 +452,7 @@ describe("layout", () => {
     // Lines that are zero are left out; a job from before the breakdown still prints Diskon above bersih.
     const plain = renderText(layoutDocument({ ...doc, shift: { ...doc.shift, discountTotal: 0, chargeTotal: 0, roundingTotal: 0 } }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
     expect(plain).toMatch(/Penjualan kotor\s+50\.000\nPenjualan bersih\s+50\.000/);
-    const { grossSales: _gross, chargeTotal: _charge, roundingTotal: _rounding, ...older } = doc.shift;
+    const older = { ...doc.shift, grossSales: undefined, chargeTotal: undefined, roundingTotal: undefined };
     const old = renderText(layoutDocument({ ...doc, shift: older }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
     expect(old).toMatch(/Diskon\s+-5\.000\nPenjualan bersih\s+50\.000/);
     expect(old).not.toContain("Penjualan kotor");
