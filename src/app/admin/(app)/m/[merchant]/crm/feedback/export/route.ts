@@ -16,5 +16,5 @@ export async function GET(request: Request, ctx: { params: Promise<{ merchant: s
   const allowed = storesInScope((await loadStoreNames(db, access.merchantId)).keys(), storeScope);
   const { filter } = parseFeedbackQuery(Object.fromEntries(new URL(request.url).searchParams), allowed);
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta" }).format(new Date());
-  return csvResponse(`feedback-${access.merchantSlug}-${day}.csv`, await feedbackCsvLines(db, access.merchantId, filter, storeScope));
+  return csvResponse(`penilaian-tamu-${access.merchantSlug}-${day}.csv`, await feedbackCsvLines(db, access.merchantId, filter, storeScope));
 }

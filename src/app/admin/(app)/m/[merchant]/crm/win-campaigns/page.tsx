@@ -19,7 +19,7 @@ import {
 import { saveWinCampaignAction } from "../actions";
 import { formatDate, formatIdr, formatNumber } from "../_ui/format";
 
-export const metadata = { title: "Hadiah order · Servana Studio" };
+export const metadata = { title: "Kartu gosok & hadiah · Servana Studio" };
 
 const KIND_LABEL = { direct: "Langsung menang", scratch: "Gosok & menang" } as const;
 
@@ -62,7 +62,7 @@ function CampaignForm({
         {c && <input type="hidden" name="id" value={c.id} />}
         <div className="crm-fields">
           <label>
-            <span>Nama kampanye</span>
+            <span>Nama kartu</span>
             <input name="name" defaultValue={c?.name ?? ""} maxLength={80} required placeholder="Contoh: Gosok & Menang Oktober" />
           </label>
           <label>
@@ -148,7 +148,7 @@ function CampaignForm({
         </div>
         {stores.length > 1 && (
           <fieldset className="crm-choices">
-            <legend>Toko (kosong = semua toko)</legend>
+            <legend>Cabang (kosong = semua cabang)</legend>
             {stores.map(([id, name]) => (
               <label key={id}>
                 <input type="checkbox" name="storeIds" value={id} defaultChecked={c?.storeIds?.includes(id)} /> {name}
@@ -159,7 +159,7 @@ function CampaignForm({
         <label className="admin-check">
           <input type="checkbox" name="isActive" defaultChecked={c?.isActive ?? true} /> Aktif
         </label>
-        {!disabled && <SubmitButton>{c ? "Simpan kampanye" : "Buat kampanye"}</SubmitButton>}
+        {!disabled && <SubmitButton>{c ? "Simpan kartu" : "Buat kartu"}</SubmitButton>}
       </fieldset>
     </ActionForm>
   );
@@ -194,19 +194,19 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Hadiah order</h1>
+          <h1>Kartu gosok & hadiah</h1>
           <p className="admin-muted">
             Setelah pesanan dari HP tamu (web atau QR meja) dibayar dan memenuhi syarat, tamu melihat hasilnya langsung atau menggosok kartu. Hasil
             diundi di server, sekali per pesanan, sampai kuota hadiah habis. Pesanan bisa ikut sampai {DRAW_WINDOW_HOURS} jam setelah dibuat.
           </p>
           <p className="admin-muted">
-            Hadiah masuk ke member lewat nomor HP pesanan. Tamu yang menang tanpa nomor HP diminta mengisinya untuk klaim; sampai itu hadiahnya
+            Hadiah masuk ke pelanggan lewat nomor HP pesanan. Tamu yang menang tanpa nomor HP diminta mengisinya untuk klaim; sampai itu hadiahnya
             tercatat belum diklaim.
           </p>
           {storeScope && (
             <p className="admin-muted">
-              Akun Anda hanya mengelola toko tertentu. Kampanye diatur untuk semua toko, jadi hanya bisa dilihat. Yang tampil hanya kampanye yang
-              berjalan di toko Anda.
+              Akun Anda hanya mengelola cabang tertentu. Kartu gosok diatur untuk semua cabang, jadi hanya bisa dilihat. Yang tampil hanya kartu yang
+              berjalan di cabang Anda.
             </p>
           )}
         </div>
@@ -214,7 +214,7 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
 
       {canWrite && (
         <details className="crm-details crm-new crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
-          <summary>+ Kampanye baru</summary>
+          <summary>+ Kartu baru</summary>
           <div className="crm-details-body">
             <CampaignForm slug={slug} campaign={null} stores={stores} dishes={menu.dishes} vouchers={vouchers} disabled={false} />
           </div>
@@ -223,8 +223,8 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
 
       {campaigns.length === 0 ? (
         <section className="crm-card crm-empty crm-rise">
-          <strong>Belum ada kampanye hadiah</strong>
-          <span>Buat kampanye gosok atau langsung menang untuk pesanan dengan minimal belanja atau menu tertentu.</span>
+          <strong>Belum ada kartu gosok atau hadiah</strong>
+          <span>Buat kartu gosok atau hadiah langsung untuk pesanan dengan minimal belanja atau menu tertentu.</span>
         </section>
       ) : (
         campaigns.map((c, i) => {
@@ -234,7 +234,7 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
           const condition =
             c.conditionType === "min_spend" ? `Belanja min. ${formatIdr(c.minSpend)}` : `Pesan ${dishName.get(c.conditionDishId!) ?? "menu yang tidak aktif lagi"}`;
           const prize = c.prizeType === "points" ? `${formatNumber(c.prizePoints!)} poin` : `Voucher ${voucher?.name ?? "yang tidak ditemukan"}`;
-          const where = c.storeIds ? c.storeIds.map((id) => storeNames.get(id) ?? "toko dihapus").join(", ") : "Semua toko";
+          const where = c.storeIds ? c.storeIds.map((id) => storeNames.get(id) ?? "cabang dihapus").join(", ") : "Semua cabang";
           return (
             <details key={c.id} className="crm-details crm-rise" style={{ "--i": i + 2 } as CSSProperties}>
               <summary>
@@ -266,7 +266,7 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
                 </span>
               </summary>
               <div className="crm-details-body">
-                {blocker && <p className="crm-hint">{blocker} Tamu tidak melihat kampanye ini sampai hadiahnya bisa diberikan.</p>}
+                {blocker && <p className="crm-hint">{blocker} Tamu tidak melihat kartu ini sampai hadiahnya bisa diberikan.</p>}
                 <CampaignForm
                   slug={slug}
                   campaign={c}

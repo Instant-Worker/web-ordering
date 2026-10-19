@@ -117,15 +117,15 @@ export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVa
 const MAX_PROVIDER_VARIABLES = 10;
 
 export function validateTemplate(input: TemplateInput): void {
-  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama template wajib diisi, maksimal 80 karakter.");
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama isi pesan wajib diisi, maksimal 80 karakter.");
   if (!["whatsapp", "email"].includes(input.channel)) throw new CrmError("Pilih WhatsApp atau email.");
-  if (!["transactional", "marketing"].includes(input.purpose)) throw new CrmError("Pilih tujuan template.");
+  if (!["transactional", "marketing"].includes(input.purpose)) throw new CrmError("Pilih tujuan isi pesan.");
   if (!input.body.trim()) throw new CrmError("Isi pesan wajib diisi.");
   if (input.body.length > 1024) throw new CrmError("Isi pesan maksimal 1.024 karakter.");
   if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
   const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
   if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
-  if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama template penyedia maksimal 80 karakter.");
+  if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama pesan di penyedia WhatsApp maksimal 80 karakter.");
   const order = input.providerVariables ?? [];
   if (order.length > MAX_PROVIDER_VARIABLES) throw new CrmError(`Urutan variabel maksimal ${MAX_PROVIDER_VARIABLES}.`);
   const unknownOrder = order.filter((key) => !VARIABLE_KEYS.has(key));
@@ -228,7 +228,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
       .where("id", "=", id)
       .where("style_key", "is", null)
       .executeTakeFirst();
-    if (!before) throw new CrmError("Template tidak ditemukan.", "not_found");
+    if (!before) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
     const unmatched = input.channel !== "whatsapp" || before.channel !== "whatsapp" || before.body !== body;
     const row = await db
       .updateTable("crm_message_templates")
@@ -242,7 +242,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
       .where("style_key", "is", null)
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Template tidak ditemukan.", "not_found");
+    if (!row) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
     return row.id;
   }
   const row = await db
@@ -267,16 +267,53 @@ interface EnqueueInput {
   voucherReason?: VoucherReason;
   holdout?: boolean;
   extraVars?: Partial<Record<TemplateVariable, string>>;
+  /** The merchant's promo cap in days, when the caller already read it; otherwise read here. */
+  promoCapDays?: number;
+  /**
+   * Not subject to the promo cap although it is a marketing message: the birthday greeting. It is
+   * sent once a year under a year key, so a promo in the week before would otherwise cost the whole
+   * year's greeting (#412 review). The cap protects guests from promos, not from their greeting.
+   */
+  skipPromoCap?: boolean;
   /** Who the message is from ({{cabang}}): one name, or the merchant's names by store (ADR-069). */
   sender?: string | SenderNames;
+}
+
+/** The cap a merchant without a saved programme gets (ADR-069). */
+export const DEFAULT_PROMO_CAP_DAYS = 7;
+
+/** How many days must pass between two promos to one customer; 0 means no cap (ADR-069). */
+export async function promoCapDays(db: CrmConn, merchantId: string): Promise<number> {
+  const row = await db.selectFrom("crm_programs").select("promo_cap_days").where("merchant_id", "=", merchantId).executeTakeFirst();
+  return row ? row.promo_cap_days : DEFAULT_PROMO_CAP_DAYS;
+}
+
+/**
+ * True when the customer already has a promo queued or sent within the cap. Promos held back for a
+ * control group, suppressed or failed do not count: the customer never received them.
+ */
+export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId: string, days: number, now: Date): Promise<boolean> {
+  if (days <= 0) return false;
+  const recent = await db
+    .selectFrom("crm_messages")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("purpose", "=", "marketing")
+    .where("status", "in", ["queued", "sent", "delivered", "read"])
+    .where("created_at", ">", new Date(now.getTime() - days * 86_400_000))
+    .executeTakeFirst();
+  return Boolean(recent);
 }
 
 export type EnqueueOutcome = "queued" | "holdout" | "suppressed" | "duplicate";
 
 /**
- * Decides one message: skipped when it was already decided (dedupe key), held back for the control
- * group, suppressed when there is no address or no marketing consent, otherwise rendered and queued.
- * A voucher is issued only for a message that will actually go out.
+ * Decides one message: skipped when it was already decided (dedupe key), suppressed when there is no
+ * address, no marketing consent, or (for a promo) another promo reached the customer within the
+ * merchant's cap; held back for the control group; otherwise rendered and queued. The cap comes before
+ * the control group, so both groups are drawn from the same customers. A voucher is issued only for a
+ * message that will actually go out. Account messages (points, level) are never capped.
  */
 export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<EnqueueOutcome> {
   const { template } = input;
@@ -342,6 +379,10 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       .where("purpose", "=", "marketing")
       .executeTakeFirst();
     if (!consent?.granted) return suppress("no_consent");
+    if (!input.skipPromoCap) {
+      const capDays = input.promoCapDays ?? (await promoCapDays(trx, input.merchantId));
+      if (await hadRecentPromo(trx, input.merchantId, input.customerId, capDays, input.now)) return suppress("promo_cap");
+    }
   }
 
   if (input.holdout) return (await insert({ status: "holdout", to_address: address.value })) ? "holdout" : "duplicate";
@@ -419,13 +460,20 @@ export interface CampaignSummary extends CampaignInput {
   segmentName: string;
   templateName: string;
   channel: MessageChannel;
-  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "holdout", number>;
+  /** The campaign this one sends again ("Kirim lagi"), or null. */
+  sourceCampaignId: string | null;
+  /**
+   * Messages by status. `suppressed` is no consent, no contact or cancelled; `capped` is suppressed by
+   * the promo cap (they had a promo within the cap), shown apart because it is a promise kept, not a
+   * refusal. `unclaimed` is queued and not yet taken by the sender, so the promo can still be cancelled.
+   */
+  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed", number>;
 }
 
 export function validateCampaign(input: CampaignInput): void {
-  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama kampanye wajib diisi, maksimal 80 karakter.");
-  if (!input.segmentId) throw new CrmError("Pilih segmen penerima.");
-  if (!input.templateId) throw new CrmError("Pilih template pesan.");
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama promo wajib diisi, maksimal 80 karakter.");
+  if (!input.segmentId) throw new CrmError("Pilih kelompok pelanggan penerima.");
+  if (!input.templateId) throw new CrmError("Pilih isi pesan.");
   if (!Number.isInteger(input.holdoutPercent) || input.holdoutPercent < 0 || input.holdoutPercent > 50) {
     throw new CrmError("Kelompok pembanding 0 sampai 50%.");
   }
@@ -441,7 +489,7 @@ export function inHoldout(campaignId: string, customerId: string, percent: numbe
   return bucket < percent;
 }
 
-const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, holdout: 0 };
+const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0 };
 
 export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?: string): Promise<CampaignSummary[]> {
   const rows = await db
@@ -460,6 +508,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       "c.scheduled_at",
       "c.started_at",
       "c.created_at",
+      "c.source_campaign_id",
       "s.name as segment_name",
       "t.name as template_name",
       "t.channel",
@@ -471,7 +520,13 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
   const counts = rows.length
     ? await db
         .selectFrom("crm_messages")
-        .select(["campaign_id", "status", (eb) => eb.fn.countAll<string>().as("n")])
+        .select([
+          "campaign_id",
+          "status",
+          (eb) => eb.fn.countAll<string>().as("n"),
+          sql<string>`count(*) filter (where suppressed_reason = 'promo_cap')`.as("capped"),
+          sql<string>`count(*) filter (where claimed_at is null)`.as("unclaimed"),
+        ])
         .where("merchant_id", "=", merchantId)
         .where(
           "campaign_id",
@@ -483,7 +538,13 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
     : [];
   return rows.map((row) => {
     const own = { ...EMPTY_COUNTS };
-    for (const c of counts) if (c.campaign_id === row.id) own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n);
+    for (const c of counts) {
+      if (c.campaign_id !== row.id) continue;
+      const capped = c.status === "suppressed" ? toInt(c.capped) : 0;
+      own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped;
+      own.capped += capped;
+      if (c.status === "queued") own.unclaimed = toInt(c.unclaimed);
+    }
     return {
       id: row.id,
       name: row.name,
@@ -499,6 +560,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       segmentName: row.segment_name,
       templateName: row.template_name,
       channel: row.channel as MessageChannel,
+      sourceCampaignId: row.source_campaign_id,
       counts: own,
     };
   });
@@ -513,13 +575,13 @@ async function assertOwned(db: CrmConn, merchantId: string, input: CampaignInput
     db.selectFrom("crm_segments").select("id").where("merchant_id", "=", merchantId).where("id", "=", input.segmentId).executeTakeFirst(),
     getTemplate(db, merchantId, input.templateId),
   ]);
-  if (!segment) throw new CrmError("Segmen tidak ditemukan.", "not_found");
-  if (!template) throw new CrmError("Template tidak ditemukan.", "not_found");
-  if (template.purpose !== "marketing") throw new CrmError("Kampanye memakai template marketing.");
+  if (!segment) throw new CrmError("Kelompok pelanggan tidak ditemukan.", "not_found");
+  if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
+  if (template.purpose !== "marketing") throw new CrmError("Kirim promo memakai isi pesan promo.");
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
-    if (program.sharedCode) throw new CrmError("Kampanye membagikan voucher pribadi, bukan kode bersama.");
+    if (program.sharedCode) throw new CrmError("Kirim promo membagikan voucher pribadi, bukan kode bersama.");
   }
   return template;
 }
@@ -550,7 +612,7 @@ export async function saveCampaign(
       .where("status", "=", "draft")
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Hanya kampanye draf yang bisa diubah.");
+    if (!row) throw new CrmError("Hanya promo draf yang bisa diubah.");
     return row.id;
   }
   const row = await db
@@ -572,10 +634,14 @@ export async function scheduleCampaign(db: CrmConn, merchantId: string, campaign
     .where("status", "=", "draft")
     .returning("id")
     .executeTakeFirst();
-  if (!row) throw new CrmError("Hanya kampanye draf yang bisa dijadwalkan.");
+  if (!row) throw new CrmError("Hanya promo draf yang bisa dijadwalkan.");
 }
 
-/** Stops a campaign that has not started sending and drops anything it queued but never sent. */
+/**
+ * Stops a campaign and withdraws what it queued and the dispatcher has not yet claimed, with their
+ * vouchers. A claimed message is being sent or was sent: it stays, and so does its voucher (ADR-069).
+ * A campaign that already finished queueing can still be cancelled while some messages are unclaimed.
+ */
 export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId: string) {
   await inTransaction(db, async (trx) => {
     const row = await trx
@@ -583,16 +649,33 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
       .set({ status: "cancelled" })
       .where("merchant_id", "=", merchantId)
       .where("id", "=", campaignId)
-      .where("status", "in", ["draft", "scheduled", "sending"])
+      .where((eb) =>
+        eb.or([
+          eb("status", "in", ["draft", "scheduled", "sending"]),
+          eb.and([
+            eb("status", "=", "sent"),
+            eb.exists(
+              eb
+                .selectFrom("crm_messages as m")
+                .select(sql`1`.as("one"))
+                .where("m.merchant_id", "=", merchantId)
+                .whereRef("m.campaign_id", "=", "crm_campaigns.id")
+                .where("m.status", "=", "queued")
+                .where("m.claimed_at", "is", null),
+            ),
+          ]),
+        ]),
+      )
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Kampanye ini sudah terkirim atau dibatalkan.");
+    if (!row) throw new CrmError("Promo ini sudah terkirim atau dibatalkan.");
     const withdrawn = await trx
       .updateTable("crm_messages")
       .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" })
       .where("merchant_id", "=", merchantId)
       .where("campaign_id", "=", campaignId)
       .where("status", "=", "queued")
+      .where("claimed_at", "is", null)
       .returning("voucher_id")
       .execute();
     // Vouchers made for messages that will never go out are withdrawn with them.
@@ -639,13 +722,17 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
       .set({ status: "sending", started_at: sql`coalesce(started_at, ${now})` })
       .where("id", "=", id)
       .where("status", "in", ["scheduled", "sending"])
-      .returning(["segment_id", "template_id", "voucher_program_id", "holdout_percent", "started_at"])
+      .returning(["segment_id", "template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id", "started_at"])
       .executeTakeFirst();
     if (!campaign) continue;
     const template = await getTemplate(db, merchantId, campaign.template_id);
     if (!template) continue;
     const sender = senderNames ? await senderNames(merchantId) : undefined;
     await refreshSegment(db, merchantId, campaign.segment_id, now);
+    const capDays = await promoCapDays(db, merchantId);
+    // "Kirim lagi" leaves out whoever the first send already brought back or still holds its voucher.
+    const skip = campaign.source_campaign_id ? await sendAgainSkips(db, merchantId, campaign.source_campaign_id, now) : new Set<string>();
+    const seed = campaign.holdout_seed ?? id;
     let after = "00000000-0000-0000-0000-000000000000";
     let complete = true;
     for (;;) {
@@ -665,6 +752,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
         const current = await trx.selectFrom("crm_campaigns").select("status").where("id", "=", id).forUpdate().executeTakeFirst();
         if (current?.status !== "sending") return false;
         for (const { customer_id: customerId } of members) {
+          if (skip.has(customerId)) continue;
           const outcome = await enqueueMessage(trx, {
             merchantId,
             customerId,
@@ -674,7 +762,8 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
             campaignId: id,
             voucherProgramId: campaign.voucher_program_id,
             voucherReason: "campaign",
-            holdout: inHoldout(id, customerId, campaign.holdout_percent),
+            holdout: inHoldout(seed, customerId, campaign.holdout_percent),
+            promoCapDays: capDays,
             sender,
           });
           if (outcome === "queued") queued++;
@@ -694,6 +783,50 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
     if (finished) campaigns++;
   }
   return { campaigns, queued };
+}
+
+/**
+ * Customers a "Kirim lagi" of `sourceCampaignId` leaves out (ADR-069): those who ordered since the
+ * first send of the chain started, and those still holding an active voucher from any send of it.
+ */
+export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<Set<string>> {
+  const chain: string[] = [];
+  let firstStartedAt: Date | null = null;
+  // A send again of a send again walks back to the first send; ten hops is far more than staff make.
+  for (let id: string | null = sourceCampaignId; id && chain.length < 10; ) {
+    const row = await db
+      .selectFrom("crm_campaigns")
+      .select(["id", "started_at", "source_campaign_id"])
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", id)
+      .executeTakeFirst();
+    if (!row) break;
+    chain.push(row.id);
+    if (row.started_at) firstStartedAt = row.started_at;
+    id = row.source_campaign_id;
+  }
+  if (!chain.length || !firstStartedAt) return new Set();
+  const [returned, holding] = await Promise.all([
+    db
+      .selectFrom("crm_orders")
+      .select("customer_id")
+      .distinct()
+      .where("merchant_id", "=", merchantId)
+      .where("customer_id", "is not", null)
+      .where("counted_spend", ">", "0")
+      .where("ordered_at", ">=", firstStartedAt)
+      .execute(),
+    db
+      .selectFrom("crm_messages as m")
+      .innerJoin("crm_vouchers as v", "v.id", "m.voucher_id")
+      .select("m.customer_id")
+      .where("m.merchant_id", "=", merchantId)
+      .where("m.campaign_id", "in", chain)
+      .where("v.status", "=", "active")
+      .where("v.expires_at", ">", now)
+      .execute(),
+  ]);
+  return new Set([...returned.map((r) => r.customer_id!), ...holding.map((r) => r.customer_id)]);
 }
 
 export interface CampaignGroupResult {
@@ -789,11 +922,11 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
 // ---------------------------------------------------------------- Automations
 
 export const AUTOMATION_TRIGGERS: readonly { key: AutomationTrigger; name: string; daysLabel: string | null; description: string }[] = [
-  { key: "first_order", name: "Order pertama", daysLabel: null, description: "Terima kasih setelah order pertama selesai." },
+  { key: "first_order", name: "Pesanan pertama", daysLabel: null, description: "Terima kasih setelah pesanan pertama selesai." },
   { key: "birthday", name: "Ulang tahun", daysLabel: null, description: "Dikirim pagi hari di tanggal ulang tahun." },
-  { key: "inactive", name: "Lama tidak order", daysLabel: "Tidak order selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak order." },
+  { key: "inactive", name: "Lama tidak datang", daysLabel: "Tidak datang selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak datang." },
   { key: "points_expiring", name: "Poin akan hangus", daysLabel: "Ingatkan sebelum (hari)", description: "Mengingatkan poin yang akan hangus." },
-  { key: "tier_upgraded", name: "Naik tier", daysLabel: null, description: "Ucapan selamat saat pelanggan naik tier." },
+  { key: "tier_upgraded", name: "Naik level", daysLabel: null, description: "Ucapan selamat saat pelanggan naik level." },
 ];
 
 export interface Automation {
@@ -851,21 +984,21 @@ export async function listAutomations(db: CrmConn, merchantId: string, onlyActiv
 }
 
 export async function saveAutomation(db: CrmConn, merchantId: string, id: string | null, input: AutomationInput): Promise<string> {
-  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama otomasi wajib diisi, maksimal 80 karakter.");
-  if (!AUTOMATION_TRIGGERS.some((t) => t.key === input.trigger)) throw new CrmError("Pemicu tidak dikenal.");
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama pesan otomatis wajib diisi, maksimal 80 karakter.");
+  if (!AUTOMATION_TRIGGERS.some((t) => t.key === input.trigger)) throw new CrmError("Pilihan “dikirim saat” tidak dikenal.");
   if (!Number.isInteger(input.days) || input.days < 0 || input.days > 365) throw new CrmError("Jumlah hari 0 sampai 365.");
   if ((input.trigger === "inactive" || input.trigger === "points_expiring") && input.days < 1) {
-    throw new CrmError("Isi jumlah hari untuk pemicu ini.");
+    throw new CrmError("Isi jumlah hari untuk pesan otomatis ini.");
   }
   if (!Number.isInteger(input.cooldownDays) || input.cooldownDays < 0 || input.cooldownDays > 365) {
     throw new CrmError("Jeda antar pesan 0 sampai 365 hari.");
   }
   const template = await getTemplate(db, merchantId, input.templateId);
-  if (!template) throw new CrmError("Template tidak ditemukan.", "not_found");
+  if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
-    if (program.sharedCode) throw new CrmError("Otomasi membagikan voucher pribadi, bukan kode bersama.");
+    if (program.sharedCode) throw new CrmError("Pesan otomatis membagikan voucher pribadi, bukan kode bersama.");
   }
   const values = {
     name: input.name.trim(),
@@ -884,7 +1017,7 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
       .where("id", "=", id)
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Otomasi tidak ditemukan.", "not_found");
+    if (!row) throw new CrmError("Pesan otomatis tidak ditemukan.", "not_found");
     return row.id;
   }
   return (await db.insertInto("crm_automations").values({ merchant_id: merchantId, ...values }).returning("id").executeTakeFirstOrThrow()).id;
@@ -937,6 +1070,8 @@ async function fire(
     voucherReason: reason,
     extraVars,
     sender,
+    // The yearly greeting is not a promo; the lapsed-customer automation is, and stays capped.
+    skipPromoCap: automation.trigger === "birthday",
   });
 }
 
@@ -1117,9 +1252,11 @@ export async function dispatchDueMessages(
       .skipLocked()
       .execute();
     if (rows.length) {
+      // claimed_at marks the point of no return for staff: from here the message may reach the
+      // provider, so "Batalkan" no longer withdraws it (ADR-069). The first claim's time is kept.
       await trx
         .updateTable("crm_messages")
-        .set({ send_after: new Date(now.getTime() + SEND_LEASE_MS) })
+        .set((eb) => ({ send_after: new Date(now.getTime() + SEND_LEASE_MS), claimed_at: eb.fn.coalesce("claimed_at", eb.val(now)) }))
         .where("id", "in", rows.map((r) => r.id))
         .execute();
     }
@@ -1146,9 +1283,14 @@ export async function dispatchDueMessages(
     } catch (error) {
       if (error instanceof ProviderNotConfigured) {
         // Waiting for staff to finish the set-up: kept in the queue with the reason, no attempt used.
+        // Nothing reached the provider, so staff may still withdraw it, unless an earlier attempt did.
         await db
           .updateTable("crm_messages")
-          .set({ error: error.message.slice(0, 500), send_after: new Date(now.getTime() + NOT_CONFIGURED_RETRY_MS) })
+          .set({
+            error: error.message.slice(0, 500),
+            send_after: new Date(now.getTime() + NOT_CONFIGURED_RETRY_MS),
+            ...(message.attempts === 0 ? { claimed_at: null } : {}),
+          })
           .where("id", "=", message.id)
           .where("status", "=", "queued")
           .execute();

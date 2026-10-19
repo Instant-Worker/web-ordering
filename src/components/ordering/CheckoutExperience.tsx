@@ -7,7 +7,7 @@ import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
-import type { Locale, OrderingCopy } from "@/lib/ordering/copy";
+import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
@@ -20,6 +20,7 @@ import { AnimatedRupiah } from "./motion";
 import { PickedOptions } from "./PickedOptions";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
+import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -39,23 +40,34 @@ const qrCells = [
   1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1,
 ];
 
-function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel; total: number; onClose: () => void }) {
+export function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel; total: number; onClose: () => void }) {
   const { completeDemoPayment, showToast, tenant, copy } = useOrder();
   const router = useMotionRouter();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   const [checking, setChecking] = useState(false);
   const Icon = channelIcons[channel];
 
+  // Opening moves focus into the sheet; closing gives it back to the payment button that opened it.
   useEffect(() => {
+    const opener = currentFocus();
     closeButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && !checking && onClose();
-    window.addEventListener("keydown", closeOnEscape);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
+      restoreFocus(opener);
     };
+  }, []);
+
+  // Esc closes (not while the payment is being checked) and Tab stays inside the sheet.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !checking) onClose();
+      trapTab(event, sheetRef.current);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [checking, onClose]);
 
   function verifyDemoPayment() {
@@ -77,7 +89,7 @@ function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel
 
   return (
     <div className="sheet-backdrop" onMouseDown={(event) => !checking && event.target === event.currentTarget && onClose()}>
-      <section className="payment-sheet payment-sheet--demo" role="dialog" aria-modal="true" aria-labelledby="payment-demo-heading">
+      <section ref={sheetRef} className="payment-sheet payment-sheet--demo" role="dialog" aria-modal="true" aria-labelledby="payment-demo-heading">
         <button ref={closeButtonRef} className="icon-button payment-sheet__close" type="button" onClick={onClose} disabled={checking} aria-label={copy.closePaymentDemo}><X size={21} aria-hidden="true" /></button>
         <span className="payment-sheet__icon" aria-hidden="true"><Icon size={31} /></span>
         <p className="eyebrow">{copy.demoPayment}</p>
@@ -679,7 +691,10 @@ export function VoucherRefusal({
 }) {
   if (!error) return null;
   const needsCode = error.code === "verification_required";
-  const message = needsCode && !verificationAvailable ? copy.loyalty.voucherNeedsVerification : locale === "id" ? error.message : copy.orderError.voucher_unavailable;
+  // The server writes Indonesian, with amounts such as the minimum spend; other languages read the
+  // reason by its code, or the general sentence for a code the page does not know yet (#424 review).
+  const translated = copy.voucherReasons[error.code as VoucherRefusalCode] ?? copy.orderError.voucher_unavailable;
+  const message = needsCode && !verificationAvailable ? copy.loyalty.voucherNeedsVerification : locale === "id" ? error.message : translated;
   return (
     <>
       <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{message}</p>
