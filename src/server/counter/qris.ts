@@ -111,15 +111,20 @@ async function answer(db: Kysely<DB>, device: CounterDevice, actor: CounterActor
 }
 
 /** How long after settlement a missing receipt job is taken as "not queued yet" rather than "not queued". */
-const RECEIPT_QUEUE_GRACE_MS = 5_000;
+export const RECEIPT_QUEUE_GRACE_MS = 5_000;
 
 /**
  * What became of the receipt of a paid QRIS, for the counter's answer: nothing to say unless this QRIS
  * cleared the bill; then the receipt (the bill, for a table) was queued at settlement, skipped by the
  * store's takeaway setting, or why it was not. The job is written just after the payment commits, so
- * a poll in between with a printer in place says nothing rather than a false "not printed" (review of #356).
+ * within RECEIPT_QUEUE_GRACE_MS of settlement, with a printer in place, the answer is "not known yet"
+ * (`printPending`), neither sent nor failed; the counter asks again after the window (reviews of #356, #358).
  */
-async function receiptOutcome(ctx: CounterContext, row: { status: string; paid_at: Date | null; order_id: string | null; table_session_id: string | null }, now: Date): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off" }> {
+async function receiptOutcome(
+  ctx: CounterContext,
+  row: { status: string; paid_at: Date | null; order_id: string | null; table_session_id: string | null },
+  now: Date,
+): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off"; printPending?: true }> {
   if (row.status !== "paid" || !row.paid_at) return { printError: null };
   const target = targetOf(row);
   // "This QRIS cleared the bill" is read as "its orders were paid at the moment it was": the settle path
@@ -147,7 +152,8 @@ async function receiptOutcome(ctx: CounterContext, row: { status: string; paid_a
   }
   const problem = await receiptPrinterProblem(ctx);
   if (problem) return { printError: problem };
-  if (now.getTime() - new Date(row.paid_at).getTime() < RECEIPT_QUEUE_GRACE_MS) return { printError: null };
+  // Measured from settlement (the payment's own stamp), so polling again does not extend it.
+  if (now.getTime() - new Date(row.paid_at).getTime() < RECEIPT_QUEUE_GRACE_MS) return { printError: null, printPending: true };
   return { printError: "Struk belum masuk antrean cetak." };
 }
 

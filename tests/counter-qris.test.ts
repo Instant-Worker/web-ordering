@@ -446,11 +446,20 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       expect(await receipts(orderId)).toEqual([{ printer_id: printer.id, device_id: device.device_id, type: "receipt" }]);
 
       // The job is written just after the payment commits. A poll in between, with a printer in place,
-      // says nothing for a few seconds rather than a false "not printed"; after that it says so (review of #358).
+      // answers "not known yet" (printPending), neither sent nor failed; after the window, the error (reviews of #358).
       await db.deleteFrom("print_jobs").where("order_id", "=", orderId).where("type", "=", "receipt").execute();
       const paidAt = new Date(device.paid_at!).getTime();
-      expect((await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 1_000) }))).printError).toBeNull();
-      expect((await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 6_000) }))).printError).toBe("Struk belum masuk antrean cetak.");
+      expect(await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 1_000) }))).toMatchObject({ printError: null, printPending: true });
+      const late = await data(call("GET", `payments/${last}`, { now: new Date(paidAt + 6_000) }));
+      expect(late.printError).toBe("Struk belum masuk antrean cetak.");
+      expect(late.printPending).toBeUndefined();
+      // The window runs from settlement, not from the request: settled 10 s ago, the first read already says so.
+      const tenBack = new Date(NOON.getTime() - 10_000);
+      await db.updateTable("payments").set({ paid_at: tenBack }).where("id", "=", last).execute();
+      await db.updateTable("orders").set({ paid_at: tenBack }).where("id", "=", orderId).execute();
+      const settledEarlier = await data(call("GET", `payments/${last}`, { now: NOON }));
+      expect(settledEarlier.printError).toBe("Struk belum masuk antrean cetak.");
+      expect(settledEarlier.printPending).toBeUndefined();
 
       // A store that prints no takeaway receipt: nothing queued, and the answer says why.
       await db.updateTable("merchant_settings").set({ print_takeaway_receipt: false }).where("merchant_id", "=", MERCHANT).execute();
