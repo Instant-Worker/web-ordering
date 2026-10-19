@@ -320,8 +320,13 @@ jobs:
           restore-keys: |
             next-cache-${{ runner.os }}-
 
+      # `next build` type-checks the whole project in one process, and a clean `tsc` of main already
+      # needs about 2.2 GB. Node's default heap on this runner stops near 1.5 GB, so the TypeScript
+      # step ran out of memory on #511 (job 118357056264). Give it the same headroom as a dev machine.
       - name: Build
         shell: bash
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |-
           set -o pipefail
           npm run build 2>&1 | tee reports/build.log
