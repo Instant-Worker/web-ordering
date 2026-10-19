@@ -79,11 +79,14 @@ export function PaySheet({
   due,
   target: initialTarget,
   prepare,
+  warning = null,
   onClose,
 }: {
   title: string;
   due: number;
   target: PayTarget | null;
+  /** Said before the money is taken, without blocking it (a stock shortfall, #442). */
+  warning?: string | null;
   /** Makes the order the payment is for (first payment of a new cart). Null when it could not. */
   prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
@@ -400,6 +403,7 @@ export function PaySheet({
     >
       <div className="c-pay">
         <div className="c-pay-summary">
+          {paid.length === 0 ? <PayWarning text={warning} /> : null}
           <div className="c-due">
             <span>{paid.length ? "Sisa tagihan" : "Total tagihan"}</span>
             <strong aria-live="polite">{rupiah(outstanding)}</strong>
@@ -573,6 +577,16 @@ export function PaySheet({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** A warning shown above the total before the first payment; the payment buttons stay as they are. */
+export function PayWarning({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  return (
+    <p className="c-pay-warning" role="status">
+      {text}
+    </p>
   );
 }
 

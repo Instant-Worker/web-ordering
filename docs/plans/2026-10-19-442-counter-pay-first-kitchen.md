@@ -50,6 +50,12 @@ PM decision R-ORD-5-04 (QA round 2). A guest order paid per order at the counter
 
 Migration `0076` is additive, default false; the previous app version ignores the column and keeps sending orders to the kitchen at placement during the deploy. Orders placed before the deploy are not held. Rollback: revert the PR; held orders still waiting then have the flag set and nothing reads it, so the cashier must print their tickets by hand ("Cetak ulang dapur") after taking payment. The migration file stays (ADR-031).
 
+## Follow-up: stock warning before payment (PM, option A)
+
+The PM chose option A: stock is not held while the order waits. When the cashier opens "Terima bayar" on a waiting order whose stock ran short meanwhile, the pay sheet says "Stok <item> sudah habis. Tawarkan ganti atau batalkan item dulu." and the payment still goes on. The server returns the short dishes on the order view (`stockShort`, `stockShortNames` in `src/server/counter/orders.ts`, placement's `shortStock` rule); the pay sheet shows them as a status line (`PayWarning`, `stockShortWarning`). Tests: the DB suite's "warns before payment" case and `tests/pay-sheet-stock-warning-dom.test.ts`.
+
+- [x] A waiting order whose stock ran short shows the warning, and the payment is still taken.
+
 ## Plan review
 
 - Coherence: units 3-5 give the hold and the single release; unit 1 proves each path, unit 6 records the decision.

@@ -216,6 +216,20 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await posJobs(id)).toHaveLength(1);
   });
 
+  it("warns before payment when the stock ran out while it waited, and still takes the payment (PM option A)", async () => {
+    const id = await place(TAKEAWAY, kopi, 40_000);
+    expect((await call("GET", `orders/${id}`)).stockShort).toEqual([]);
+    // Other sales took the rest while this one waited: one coffee left for two.
+    const onHand = Number((await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", kopi).executeTakeFirstOrThrow()).qty_on_hand);
+    await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: kopi, type: "adjustment", qty: String(1 - onHand), reason: "Uji" }).execute();
+    expect((await call("GET", `orders/${id}`)).stockShort).toEqual(["Kopi Uji"]);
+    const paid = await pay(id, 40_000);
+    expect(paid.order).toMatchObject({ outstanding: 0, kitchenAwaitsPayment: false, stockShort: [] });
+    expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
+    expect(await tickets(id)).toHaveLength(1);
+    await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: kopi, type: "stock_in", qty: "50" }).execute();
+  });
+
   it("takes stock at the payment from what the order still has, after a void while it waited", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
     const item = (await call("GET", `orders/${id}`)).items[0];

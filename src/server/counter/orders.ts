@@ -1108,6 +1108,30 @@ export interface OrderItemView {
  * One order with its items and payments. `today` is the store's current business date at `now`, so
  * Counter can name an order from an earlier day ("A001 kemarin"; numbers restart each day, #227).
  */
+/**
+ * The dishes of a guest order waiting for its payment at the counter (#442) that the store's stock no
+ * longer covers, by the rule placement refuses with (`shortStock`: counted, the store sells out at zero,
+ * and less on hand than the order's live lines need). Counter warns before the money is taken; the
+ * payment still goes through, since the order was never a reservation (PM, option A).
+ */
+async function stockShortNames(db: Kysely<DB>, storeId: string, orderId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom("order_items as oi")
+    .innerJoin("orders as o", "o.id", "oi.order_id")
+    .innerJoin("dishes as d", (join) => join.onRef("d.id", "=", "oi.dish_id").onRef("d.merchant_id", "=", "o.merchant_id"))
+    .leftJoin("store_stock as s", (join) => join.onRef("s.dish_id", "=", "oi.dish_id").on("s.store_id", "=", storeId))
+    .select(["d.name", sql<string>`sum(oi.qty)`.as("needed"), sql<string>`coalesce(max(s.qty_on_hand), 0)`.as("on_hand")])
+    .where("oi.order_id", "=", orderId)
+    .where("o.store_id", "=", storeId)
+    .where("oi.voided_at", "is", null)
+    .where("d.track_stock", "=", true)
+    .where(sql<boolean>`coalesce(s.auto_sold_out, true)`)
+    .groupBy(["d.id", "d.name"])
+    .orderBy("d.name")
+    .execute();
+  return rows.filter((row) => Number(row.on_hand) < Number(row.needed)).map((row) => row.name);
+}
+
 export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string, now: Date = new Date()) {
   const order = await db
     .selectFrom("orders as o")
@@ -1274,6 +1298,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     kitchenHeldUntil: order.kitchen_release_at && !order.kitchen_released_at ? order.kitchen_release_at : null,
     /** A guest order paid at the counter: nothing reaches the kitchen, stock or the POS until it is paid in full (#442). */
     kitchenAwaitsPayment: order.kitchen_awaits_payment,
+    /** While it waits: dishes its stock no longer covers, for a warning before payment that never blocks it (#442). */
+    stockShort: order.kitchen_awaits_payment && !closedStatus ? await stockShortNames(db, storeId, orderId) : [],
     paidAt: order.paid_at,
     completedAt: order.completed_at,
     cancelReason: order.cancel_reason,
