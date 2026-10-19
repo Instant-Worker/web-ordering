@@ -1292,9 +1292,11 @@ export async function placeGuestOrder(
     test,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
-  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough.
+  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
+  // a table QR at a counter dine-in store, which opens the store link without the table (#139).
   // A test order is never contacted and keeps no number (ADR-058).
-  if (!entry.table && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
+  if (!scannedTableQr && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1338,7 +1340,8 @@ export async function placeGuestOrder(
           id: orderId,
           merchant_id: merchant.id,
           store_id: storeId,
-          source: entry.table ? "qr_table" : "web",
+          // A table QR at a counter dine-in store stays a QR order, with no table (#139).
+          source: scannedTableQr ? "qr_table" : "web",
           channel: input.channel,
           order_mode_id: entry.mode?.id ?? null,
           order_mode_name: entry.mode?.name ?? null,

@@ -772,8 +772,9 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       guestPayment,
       forms,
       // The same settings placement enforces.
-      // At a table QR both are optional, whatever the store set (ADR-018 amendment).
-      contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
+      // At a table QR both are optional, whatever the store set (ADR-018 amendment), also one that opens
+      // the store link at a counter dine-in store: the guest still scanned it in the store (#139).
+      contact: entry.table || entry.tableQrAtCounter ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

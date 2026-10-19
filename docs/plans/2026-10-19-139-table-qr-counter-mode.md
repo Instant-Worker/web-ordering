@@ -49,3 +49,12 @@ No migration, no env. Roll back by reverting the PR.
 ## Plan review
 
 One pass. The first draft changed only `resolveEntry`. Tracing the cookie into `findEntry` showed that placement would then refuse every order from the fallback page, so the `tableQrAtCounter` flag was added.
+
+## Follow-up: review 5567146154
+
+Two minors from Hermes after merge, fixed in a follow-up PR:
+
+1. **Contact details.** The ADR-018 table exemption keyed on `entry.table`, which the fallback sets to null, so these guests were asked for name and phone. `tableQrAtCounter` now counts as a scanned table QR for the page's `contact` (`src/server/order/menu.ts`) and for `checkRequiredContact` at placement (`src/server/order/place.ts`).
+2. **Source.** These orders were saved as `web`. They are now `qr_table` with `table_id` null, so no new enum value is needed. Readers checked: Counter's "QR meja" filter and label (`OrderBoard.tsx`, `OrdersScreen.tsx`; the place still reads the channel when there is no table, via `orderWhere`), the report labels (`src/lib/reports/labels.ts`), the day close grouping by source, the CRM source lists, the guest order page (`source in ('web','qr_table')`), and the ESB push (which reads the table only through `table_id`, so `tableNo` stays null).
+
+Test: `tests/guest-orders.test.ts`, "keeps the QR facts of a table QR at a counter dine-in store…". It fails on main.
