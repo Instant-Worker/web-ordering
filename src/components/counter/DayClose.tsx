@@ -32,6 +32,8 @@ interface DayReport {
   cashDifference: number;
   /** Money that went back on the day's refunds (0071: a cash refund on the day of the drawer that gave it). */
   refundTotal: number;
+  /** How many refunds make up `refundTotal`. */
+  refundCount: number;
   payments: DayPayment[];
 }
 
@@ -140,7 +142,7 @@ function DayCloseSheet({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
           </dl>
-          <DayPayments payments={shown.payments} refundTotal={shown.refundTotal} />
+          <DayPayments payments={shown.payments} refundTotal={shown.refundTotal} refundCount={shown.refundCount} />
           {shown.shiftCount ? (
             <dl className="c-totals c-totals-plain">
               <div>
@@ -178,10 +180,11 @@ function DayCloseSheet({ onClose }: { onClose: () => void }) {
 
 /**
  * The day's money per way of paying. Under a method, "dikembalikan" is what went back on its payments
- * that day, as on the shift screen; a cash refund given today for an earlier day's payment is today's
- * (0071, ADR-057). A method with only refunds today has no "(0) Rp0" line, just what went back.
+ * that day and "bersih" what it kept, as on the shift screen; a cash refund given today for an earlier
+ * day's payment is today's (0071, ADR-057), so a method with only refunds today has no "(0) Rp0" line and
+ * its "bersih" is below zero. "Uang dikembalikan" carries how many refunds it adds up (review 5566600287).
  */
-export function DayPayments({ payments, refundTotal }: { payments: DayPayment[]; refundTotal: number }) {
+export function DayPayments({ payments, refundTotal, refundCount }: { payments: DayPayment[]; refundTotal: number; refundCount: number }) {
   if (!payments.length) return null;
   return (
     <>
@@ -203,11 +206,17 @@ export function DayPayments({ payments, refundTotal }: { payments: DayPayment[];
                 <dd>−{rupiah(p.refundAmount)}</dd>
               </div>
             ) : null}
+            {p.refundAmount ? (
+              <div className="c-totals-sub">
+                <dt>{p.name} bersih</dt>
+                <dd>{rupiah(p.amount - p.refundAmount)}</dd>
+              </div>
+            ) : null}
           </Fragment>
         ))}
         {refundTotal ? (
           <div>
-            <dt>Uang dikembalikan</dt>
+            <dt>Uang dikembalikan ({refundCount})</dt>
             <dd>−{rupiah(refundTotal)}</dd>
           </div>
         ) : null}

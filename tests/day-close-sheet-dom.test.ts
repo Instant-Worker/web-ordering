@@ -22,27 +22,29 @@ describe("the day close sheet's payments", () => {
     document.body.innerHTML = "";
   });
 
-  function show(payments: DayPayment[], refundTotal: number) {
+  function show(payments: DayPayment[], refundTotal: number, refundCount = refundTotal ? 1 : 0) {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    act(() => root!.render(createElement(DayPayments, { payments, refundTotal })));
+    act(() => root!.render(createElement(DayPayments, { payments, refundTotal, refundCount })));
     return [...host.querySelectorAll("dl > div")].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!.textContent]);
   }
 
-  it("shows what went back under its method, and the day's total given back", () => {
+  it("shows what went back under its method and what it kept, and the day's total given back with its count", () => {
     const rows = show(
       [
         { method: "cash_at_counter", name: "Tunai", count: 3, amount: 122_000, refundAmount: 20_000 },
         { method: "qris", name: "QRIS", count: 1, amount: 45_000, refundAmount: 0 },
       ],
       20_000,
+      2,
     );
     expect(rows).toEqual([
       ["Tunai (3)", rupiah(122_000)],
       ["Tunai dikembalikan", `−${rupiah(20_000)}`],
+      ["Tunai bersih", rupiah(102_000)],
       ["QRIS (1)", rupiah(45_000)],
-      ["Uang dikembalikan", `−${rupiah(20_000)}`],
+      ["Uang dikembalikan (2)", `−${rupiah(20_000)}`],
     ]);
   });
 
@@ -58,7 +60,9 @@ describe("the day close sheet's payments", () => {
     expect(rows).toEqual([
       ["QRIS (2)", rupiah(90_000)],
       ["Tunai dikembalikan", `−${rupiah(15_000)}`],
-      ["Uang dikembalikan", `−${rupiah(15_000)}`],
+      // Nothing came in as cash today, so what cash kept today is below zero.
+      ["Tunai bersih", rupiah(-15_000)],
+      ["Uang dikembalikan (1)", `−${rupiah(15_000)}`],
     ]);
     expect(document.body.textContent).not.toContain("(0)");
   });
