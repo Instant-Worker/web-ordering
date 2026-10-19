@@ -394,7 +394,9 @@ export default async function StorePage({
 }) {
   const { merchant: slug, storeId } = await params;
   // A copy now runs on "Salin ke cabang", so this page always renders from the database after one
-  // (the old in-page dialog needed ?disalin= revisions to reset its forms; review of #214).
+  // (the old in-page dialog needed ?disalin= revisions to reset its forms; review of #214). That holds
+  // only while the page renders dynamically (requireMerchant reads cookies): a cached or static shell
+  // would show pre-copy values in these forms, with nothing left to reset them.
   const query = await searchParams;
   const tab = storePageTab(query.tab);
   const { access } = await requireMerchant(slug);
