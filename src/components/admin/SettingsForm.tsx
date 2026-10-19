@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 import {
+  lockedSettingNote,
   overMaxHint,
   SETTING_GROUPS,
   SHOWN_FIELDS,
@@ -238,7 +239,7 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
                         {field.label}
                       </label>
                       {field.help && <small>{field.help}</small>}
-                      {!disabled && locked.includes(field.key) && <small className="admin-muted">Hanya pemilik atau manajer yang bisa mengubahnya.</small>}
+                      {!disabled && locked.includes(field.key) && <small className="admin-muted">{lockedSettingNote(field)}</small>}
                       {perStore && (
                         <span className="studio-source">
                           <input type="hidden" name={`mode:${field.key}`} value={isOwn ? "own" : "inherit"} />

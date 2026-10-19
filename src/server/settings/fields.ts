@@ -25,10 +25,11 @@ export interface SettingField {
   /** Only the merchant sets it; stores always follow. */
   merchantOnly?: boolean;
   /**
-   * A permission needed to change it on top of `store.write`. Staff without it see the value but
-   * cannot change it, on the form or past it (`lockedSettingKeys`, checked again when saving).
+   * A permission needed to change it on top of `store.write`: its code, and its name as the Roles page
+   * shows it (the `permissions.description` seeded with it). Staff without it see the value but cannot
+   * change it, on the form, past it, or through a copy from another store (`lockedSettingKeys`).
    */
-  permission?: string;
+  permission?: { code: string; name: string };
   /**
    * No code reads it yet, so Studio does not show it until it works (#368). Its stored value is kept:
    * the forms neither show nor read it, and no migration rewrites it (DEFAULTS RULE).
@@ -303,7 +304,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     group: "counter",
     kind: { type: "int", min: 0, max: 100 },
     // The owner and the store manager hold it by default; a role that only edits store settings does not.
-    permission: "order.discount",
+    permission: { code: "order.discount", name: "Beri diskon manual dengan alasan" },
   },
 ];
 
@@ -343,11 +344,14 @@ export function readSettingsForm(
 
 /** The settings this viewer may see but not change, by the extra permission each needs. */
 export function lockedSettingKeys(can: (permission: string) => boolean): SettingKey[] {
-  return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission)).map((field) => field.key);
+  return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission.code)).map((field) => field.key);
 }
 
 /** The refusal when a locked setting arrives changed anyway. */
-export const lockedSettingMessage = (field: SettingField) => `${field.label}: hanya pemilik atau manajer yang bisa mengubahnya.`;
+/** Why a locked setting cannot be changed: the permission it needs, by the name staff see on Roles. */
+export const lockedSettingNote = (field: SettingField) =>
+  field.permission ? `Perlu izin “${field.permission.name}” untuk mengubahnya.` : "";
+export const lockedSettingMessage = (field: SettingField) => `${field.label}: ${lockedSettingNote(field)}`;
 
 export type ParsedSetting = { ok: true; value: SettingValue } | { ok: false; error: string };
 
