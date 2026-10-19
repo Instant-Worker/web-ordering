@@ -803,14 +803,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       preview: !gateway,
       guestPayment,
       forms,
-      // The same settings placement enforces.
-      // At a table QR both are optional, whatever the store set (ADR-018 amendment).
-      contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
-      // A table QR at a counter dine-in store opens the store link (#139): dine in there is exempt as at a
-      // table, takeaway is not, so the exemption goes per mode (`contactExempt`, as placement checks it).
-      ...(entry.tableQrAtCounter
-        ? { contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]) }
-        : {}),
+      // The same settings placement enforces. The modes a guest is exempt on come from one predicate,
+      // `contactExempt`, as placement checks it: every mode at a table QR (ADR-018 amendment), and dine in
+      // from a table QR at a counter dine-in store (#139).
+      contact: { nameRequired: contact.name, phoneRequired: contact.phone },
+      contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]),
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

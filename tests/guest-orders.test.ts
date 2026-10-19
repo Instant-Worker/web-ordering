@@ -421,6 +421,27 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
   // Review 5567146154 of #361: a table QR at a counter dine-in store opens the store link (#139), but the
   // guest still scanned a QR in the store. The table exemption from contact details (ADR-018) holds, and
   // the order is a QR order without a table, not a web order.
+  // One field for the exemption (#382 review 5569338115): a real table is exempt on every mode it offers.
+  it("lists every mode of a real table QR as exempt from the store's contact rules, and places an order there without them", async () => {
+    const { loadOrderPage } = await import("@/server/order/menu");
+    await db.updateTable("merchant_settings").set({ require_name: true, require_phone: true }).where("merchant_id", "=", MERCHANT).execute();
+    try {
+      const page = await loadOrderPage(db, "nostro-cafe", TABLE_1);
+      expect(page?.entry.table).not.toBeNull();
+      expect(page?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+      expect(page?.tenant.contactExemptModes).toContain("DINE_IN");
+      for (const mode of page?.tenant.serviceModes ?? []) expect(page?.tenant.contactExemptModes).toContain(mode);
+
+      const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+      const placed = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+      const row = await db.selectFrom("orders").select(["source", "customer_phone", "customer_name"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+      expect(row).toMatchObject({ source: "qr_table", customer_phone: null });
+    } finally {
+      await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false }).where("merchant_id", "=", MERCHANT).execute();
+    }
+  });
+
   it("keeps the QR facts of a table QR at a counter dine-in store: no contact asked for dine-in, source qr_table, no table", async () => {
     const { loadOrderPage } = await import("@/server/order/menu");
     await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
@@ -462,6 +483,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       // The store's own link still asks, as before.
       const link = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: (await db.selectFrom("stores").select("code").where("id", "=", STORE).executeTakeFirstOrThrow()).code });
       expect(link?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+      expect(link?.tenant.contactExemptModes).toEqual([]);
     } finally {
       await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
       await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false }).where("merchant_id", "=", MERCHANT).execute();
