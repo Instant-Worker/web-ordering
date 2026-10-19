@@ -81,6 +81,17 @@
     transform var(--motion-fast) var(--crm-ease);
 }
 
+/* A label with a second line, such as "Kirim pesan / lewat WhatsApp". */
+.crm-tab-label {
+  display: grid;
+  line-height: 1.15;
+}
+
+.crm-tab-label small {
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
 .crm-tabs a:hover {
   background: var(--crm-surface);
   color: var(--crm-ink);
@@ -100,11 +111,10 @@
 /* The current tab's own pages, as a quieter second row. */
 .crm-subtabs {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 0 4px;
   margin: -12px -4px 16px;
   padding: 0 4px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--crm-line);
 }
 
@@ -965,39 +975,6 @@
 }
 
 /* ---------------------------------------------------------------- Reports */
-
-.crm-report-switch {
-  display: inline-flex;
-  gap: 4px;
-  margin-bottom: 14px;
-  padding: 4px;
-  border: 1px solid var(--crm-line);
-  border-radius: 999px;
-  background: var(--crm-surface);
-}
-
-.crm-report-switch a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-  color: var(--crm-muted);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color var(--motion-fast) var(--crm-ease),
-    color var(--motion-fast) var(--crm-ease);
-}
-
-.crm-report-switch a:hover {
-  color: var(--crm-ink);
-}
-
-.crm-report-switch a[aria-current="page"] {
-  background: var(--crm-accent-soft);
-  color: var(--crm-accent);
-}
 
 .crm-report-filters {
   display: grid;

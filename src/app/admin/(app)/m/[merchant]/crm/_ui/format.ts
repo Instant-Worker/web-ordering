@@ -60,4 +60,5 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
   template_not_approved: "template belum disetujui",
   voucher_unavailable: "voucher tidak aktif",
   campaign_cancelled: "kampanye dibatalkan",
+  promo_cap: "sudah menerima promo minggu ini",
 };

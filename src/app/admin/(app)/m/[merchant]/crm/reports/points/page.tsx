@@ -19,10 +19,10 @@ import {
 } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
 import { CountUp } from "../../_ui/CountUp";
-import { ExportLink, ReportPager, ReportSwitch } from "../../_ui/ReportParts";
+import { ExportLink, ReportPager } from "../../_ui/ReportParts";
 import { LEDGER_LABELS, formatDate, formatDateTime, formatIdr, formatNumber } from "../../_ui/format";
 
-export const metadata = { title: "Laporan poin · Servana Studio" };
+export const metadata = { title: "Riwayat poin · Servana Studio" };
 
 const PAGE_SIZE = 25;
 
@@ -108,7 +108,7 @@ export default async function PointsReportPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Laporan poin</h1>
+          <h1>Riwayat poin</h1>
           <p className="admin-muted">
             {period}.{" "}
             {filters.kind
@@ -120,7 +120,6 @@ export default async function PointsReportPage({
         <ExportLink href={`${crmBase}/reports/export?${exportParams.toString()}`} total={ledger.total} />
       </header>
 
-      <ReportSwitch base={crmBase} current="points" />
 
       <div className="crm-grid crm-kpis">
         {kpis.map((kpi, i) => (

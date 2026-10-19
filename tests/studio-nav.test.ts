@@ -11,11 +11,11 @@ describe("Studio navigation groups (#188)", () => {
   it("puts an owner's sections in the five approved groups, in order, without Mulai", () => {
     const groups = studioNavGroups(BASE, every, { summary: true });
     expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Reservasi", "Tutup sementara"]],
+      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara"]],
       ["Menu", ["Menu", "Stok", "Banner", "Promo", "Saran tambahan"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
       ["Uang", ["Laporan", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
-      ["Lainnya", ["Pelanggan", "Brand", "Struk", "Staf & izin", "Pengaturan"]],
+      ["Lainnya", ["Brand", "Struk", "Staf & izin", "Pengaturan"]],
     ]);
     const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
     expect(hrefs).not.toContain(`${BASE}/setup`);
@@ -48,10 +48,22 @@ describe("Studio navigation groups (#188)", () => {
     expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Laba rugi", "Shift kasir"]);
   });
 
+  it("shows Pelanggan in Hari ini only to roles that may read CRM, so a cashier never sees it (#400, PM ordering)", () => {
+    const labels = (groups: ReturnType<typeof studioNavGroups>) => groups.flatMap((g) => g.items.map((i) => i.label));
+    const today = (groups: ReturnType<typeof studioNavGroups>) => groups.find((g) => g.id === "today")?.items.map((i) => i.label);
+    expect(today(studioNavGroups(BASE, only("report.read", "crm.read")))).toEqual(["Ringkasan", "Pesanan", "Pelanggan"]);
+    // Every permission but CRM's: no Pelanggan anywhere.
+    expect(labels(studioNavGroups(BASE, (code) => !code.startsWith("crm."), { summary: true }))).not.toContain("Pelanggan");
+    // The starter Kasir role, as the merchant layout builds it.
+    const kasir = { permissions: new Set(STARTER_ROLES.find((r) => r.name === "Kasir")!.permissions) };
+    expect(kasir.permissions.has("crm.read")).toBe(false);
+    expect(labels(studioNavFor(BASE, kasir, { summary: false }))).not.toContain("Pelanggan");
+  });
+
   it("puts Refund menunggu under Hari ini with its count, only for payment.config and only while refunds wait (#366)", () => {
     const today = (can: (code: string) => boolean, pendingRefunds?: number) => studioNavGroups(BASE, can, { pendingRefunds }).find((g) => g.id === "today");
     const owner = today(every, 3)!;
-    expect(owner.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan", "Reservasi", "Tutup sementara", "Refund menunggu"]);
+    expect(owner.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara", "Refund menunggu"]);
     expect(owner.items.at(-1)).toMatchObject({ href: `${BASE}/payments#judul-refund`, icon: "refunds", badge: 3 });
     // The group carries the total, for the phone's tab bar button.
     expect(owner.badge).toBe(3);
@@ -71,8 +83,8 @@ describe("Studio navigation groups (#188)", () => {
   it("lists Saran tambahan under Menu for anyone who may read CRM, and nowhere else (#400)", () => {
     const crm = studioNavGroups(BASE, only("crm.read"));
     expect(crm.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
+      ["Hari ini", ["Pelanggan"]],
       ["Menu", ["Saran tambahan"]],
-      ["Lainnya", ["Pelanggan"]],
     ]);
     expect(crm.find((g) => g.id === "menu")?.items[0].href).toBe(`${BASE}/saran-tambahan`);
     expect(studioNavGroups(BASE, only("menu.read")).flatMap((g) => g.items.map((i) => i.label))).not.toContain("Saran tambahan");

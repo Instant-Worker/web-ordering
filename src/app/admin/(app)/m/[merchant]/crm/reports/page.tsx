@@ -17,10 +17,10 @@ import {
 import { listTiers } from "@/server/crm/program";
 import { storesInScope } from "@/server/crm/scope";
 import { getDb } from "@/server/db/client";
-import { ExportLink, ReportPager, ReportSwitch } from "../_ui/ReportParts";
+import { ExportLink, ReportPager } from "../_ui/ReportParts";
 import { avatarColor, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
-export const metadata = { title: "Laporan member · Servana Studio" };
+export const metadata = { title: "Laporan pelanggan · Servana Studio" };
 
 const PAGE_SIZE = 25;
 
@@ -90,7 +90,7 @@ export default async function MemberReportPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Laporan member</h1>
+          <h1>Laporan pelanggan</h1>
           <p className="admin-muted">
             {formatNumber(result.total)} member{filtered ? " cocok dengan filter" : ""}. {fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
             {storeScope && " Hanya member yang pernah order di toko yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua toko."}
@@ -99,7 +99,6 @@ export default async function MemberReportPage({
         <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />
       </header>
 
-      <ReportSwitch base={crmBase} current="members" />
 
       {/* Keyed by the filters: a sort header or pager link re-renders this page without remounting it,
           and the fields would otherwise keep the values they had before. */}
