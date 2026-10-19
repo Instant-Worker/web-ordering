@@ -126,6 +126,13 @@ export async function ensureProgram(db: CrmConn, merchantId: string): Promise<Pr
   });
 }
 
+/**
+ * "Batas promo" bounds (PM CRM on #511): a guest gets at most one promo a week, so the owner may
+ * lengthen the cap but never shorten or switch it off. The birthday greeting is exempt (`skipPromoCap`).
+ */
+export const PROMO_CAP_MIN_DAYS = 7;
+export const PROMO_CAP_MAX_DAYS = 90;
+
 export interface ProgramInput {
   isActive: boolean;
   spendPerPoint: number;
@@ -135,7 +142,7 @@ export interface ProgramInput {
   maxRedeemPercent: number;
   redeemRequiresVerified: boolean;
   tierWindowMonths: number;
-  /** "Batas promo" (#400 unit 5): at most one promo per customer in this many days; 0 is no cap. Left as it is when absent. */
+  /** "Batas promo" (#400 unit 5): at most one promo per customer in this many days. Left as it is when absent. */
   promoCapDays?: number;
 }
 
@@ -151,7 +158,7 @@ export function validateProgram(input: ProgramInput): void {
   whole(input.minRedeemPoints, 1, 1_000_000, "Minimal poin ditukar");
   whole(input.maxRedeemPercent, 1, 100, "Maksimal bayar dengan poin (%)");
   whole(input.tierWindowMonths, 1, 36, "Periode hitung level (bulan)");
-  if (input.promoCapDays !== undefined) whole(input.promoCapDays, 0, 90, "Batas promo (hari)");
+  if (input.promoCapDays !== undefined) whole(input.promoCapDays, PROMO_CAP_MIN_DAYS, PROMO_CAP_MAX_DAYS, "Batas promo (hari)");
   if (input.pointValue > input.spendPerPoint) {
     throw new CrmError("Nilai 1 poin tidak boleh lebih besar dari belanja untuk mendapat 1 poin.");
   }

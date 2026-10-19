@@ -259,7 +259,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       <details className="crm-card crm-promo-more">
         <summary>Pengaturan lanjutan</summary>
         <p>
-          {screen.capDays > 0 ? `Batas promo: paling banyak 1 promo per ${screen.capDays} hari per pelanggan.` : "Tanpa batas promo per pelanggan."}{" "}
+          Batas promo: paling banyak 1 promo per {screen.capDays} hari per pelanggan.{" "}
           <Link href={`${programHref}#promo-cap`}>Ubah di Poin &amp; hadiah</Link>
         </p>
         <label className="admin-check">

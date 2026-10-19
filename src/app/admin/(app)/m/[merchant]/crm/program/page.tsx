@@ -6,7 +6,7 @@ import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays } from "@/server/crm/messaging";
-import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
+import { DEFAULT_PROGRAM, DEFAULT_TIERS, PROMO_CAP_MAX_DAYS, PROMO_CAP_MIN_DAYS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
@@ -134,12 +134,23 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
                   </label>
                   <label id="promo-cap">
                     <span>Batas promo: 1 promo per pelanggan setiap (hari)</span>
-                    <input name="promoCapDays" inputMode="numeric" defaultValue={capDays} required aria-describedby="promo-cap-help" />
+                    <input
+                      type="number"
+                      name="promoCapDays"
+                      min={PROMO_CAP_MIN_DAYS}
+                      max={PROMO_CAP_MAX_DAYS}
+                      step={1}
+                      inputMode="numeric"
+                      defaultValue={capDays}
+                      required
+                      aria-describedby="promo-cap-help"
+                    />
                   </label>
                 </div>
                 <p id="promo-cap-help" className="admin-muted">
-                  Pelanggan yang sudah menerima promo dalam jumlah hari ini dilewati saat promo berikutnya dikirim. Isi 0 untuk tanpa batas.
-                  Ucapan ulang tahun dan pesan akun, seperti poin akan hangus, tetap terkirim.
+                  Pelanggan yang sudah menerima promo dalam jumlah hari ini dilewati saat promo berikutnya dikirim. Paling sedikit {PROMO_CAP_MIN_DAYS}{" "}
+                  hari, supaya tamu tidak menerima lebih dari satu promo seminggu. Ucapan ulang tahun dan pesan akun, seperti poin akan hangus, tetap
+                  terkirim.
                 </p>
               </div>
             </details>

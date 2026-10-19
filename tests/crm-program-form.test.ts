@@ -38,12 +38,19 @@ describe("Batas promo on Poin & hadiah (#400 unit 5, #503 review)", () => {
   });
 });
 
-describe("Batas promo bounds", () => {
-  it("takes 0 to 90 whole days, and leaves the cap alone when the form does not send it", () => {
-    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 0 })).not.toThrow();
+describe("Batas promo bounds (PM CRM on #511)", () => {
+  it("takes 7 to 90 whole days, refuses switching the cap off, and leaves it alone when the form does not send it", () => {
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 7 })).not.toThrow();
     expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 90 })).not.toThrow();
     expect(() => validateProgram({ ...DEFAULT_PROGRAM })).not.toThrow();
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 0 })).toThrow(/Batas promo/);
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 6 })).toThrow(/Batas promo/);
     expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 91 })).toThrow(/Batas promo/);
-    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 1.5 })).toThrow(/Batas promo/);
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 7.5 })).toThrow(/Batas promo/);
+  });
+
+  it("offers no 'no cap' choice on the promo screen or the programme form", () => {
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8")).not.toMatch(/Tanpa batas promo/);
+    expect(readFileSync(PAGE, "utf8")).not.toMatch(/Isi 0/);
   });
 });
