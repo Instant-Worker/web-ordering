@@ -138,7 +138,7 @@ export function studioNavGroups(
   ];
   return groups
     .map(({ entries, ...group }) => {
-      const items = entries.filter((e) => e.when).map(({ when: _when, ...item }) => item);
+      const items: StudioNavItem[] = entries.filter((e) => e.when).map((e) => ({ href: e.href, label: e.label, icon: e.icon, ...(e.badge ? { badge: e.badge } : {}) }));
       const badge = items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
       return { ...group, items, ...(badge > 0 ? { badge } : {}) };
     })
