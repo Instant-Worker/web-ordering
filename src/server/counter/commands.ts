@@ -166,6 +166,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       notes: optional(string({ max: 500 })),
       items: array(itemInput, { min: 1, max: 200 }),
       discounts: optional(array(discountInput, { max: 5 })),
+      approvalId: optional(uuid),
       expectedGrandTotal: optional(rupiah),
       offline: optional(
         object({
