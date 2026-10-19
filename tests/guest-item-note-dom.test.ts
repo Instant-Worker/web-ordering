@@ -122,6 +122,26 @@ describe("the item note on the guest page", () => {
     expect(host.querySelector(".cart-line textarea")).toBeNull();
   });
 
+  it("keeps focus on the cart when saving a note merges the line into its twin (#500 review)", async () => {
+    const twin: CartLine = { ...line, id: "line-2", note: "Es sedikit", quantity: 2 };
+    const ctx = context({}, [line, twin]);
+    // As setLineNote does: the edited line goes, and its twin takes its quantity.
+    ctx.updateLineNote.mockImplementation(() => {
+      order.value = { ...ctx, cart: { ...ctx.cart, lines: [{ ...twin, quantity: 3 }] } };
+      show(createElement(CartExperience));
+    });
+    order.value = ctx;
+    show(createElement(CartExperience));
+    act(() => host.querySelector<HTMLButtonElement>("#note-edit-line-1")!.click());
+    type(host.querySelector<HTMLTextAreaElement>(".cart-line textarea")!, "Es sedikit");
+    act(() => button(host, "Simpan catatan")!.click());
+    await act(async () => {
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    expect(host.querySelectorAll(".cart-line")).toHaveLength(1);
+    expect(document.activeElement?.id).toBe("note-edit-line-2");
+  });
+
   it("adds a note from the cart to a line that has none, and cancelling changes nothing", () => {
     const ctx = context({}, [{ ...line, note: "" }]);
     order.value = ctx;
