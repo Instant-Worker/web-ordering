@@ -200,7 +200,7 @@ export async function setDishTags(db: Kysely<DB>, actor: Actor, dishId: string, 
       .forUpdate()
       .executeTakeFirst();
     if (!dish) throw new TagError("Item menu tidak ditemukan.");
-    if (dish.kind !== "item" && tagIds.length) throw new TagError("Label hanya untuk dish yang tampil di menu, bukan pilihan seperti topping.");
+    if (dish.kind !== "item" && tagIds.length) throw new TagError("Label hanya untuk item yang tampil di menu, bukan pilihan seperti topping.");
     if (tagIds.length) {
       // FOR SHARE holds the labels until this transaction ends, so a label deleted meanwhile is either
       // gone before this read (and refused here) or waits for the save, never a foreign key error.

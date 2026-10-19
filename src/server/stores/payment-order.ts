@@ -99,7 +99,7 @@ export async function saveChannelMethodOrder(
       .where("store_id", "=", storeId)
       .where("channel", "=", channel)
       .executeTakeFirst();
-    if (!before) throw new PaymentOrderError("Channel ini belum ada di toko ini.");
+    if (!before) throw new PaymentOrderError("Cara pesan ini belum ada di toko ini.");
     const order = codes ? [...codes] : null;
     await trx
       .updateTable("store_channels")

@@ -109,7 +109,7 @@ export default async function HighlightsPage({
         <p className="studio-eyebrow">Menu</p>
         <h1>Unggulan, pasangan dan jadwal</h1>
         <p>
-          Atur dish yang tampil paling depan, saran &ldquo;cocok dengan&rdquo;
+          Atur item yang tampil paling depan, saran &ldquo;cocok dengan&rdquo;
           di keranjang, dan jam kategori tersedia.
         </p>
       </header>
@@ -141,7 +141,7 @@ export default async function HighlightsPage({
           </span>
           <div>
             <h2 id="judul-unggulan">
-              Dish unggulan {store ? `di ${store.name}` : "semua toko"}
+              Item unggulan {store ? `di ${store.name}` : "semua toko"}
             </h2>
             <p>
               Tampil paling depan di Servana Order dan jadi saran pertama di
@@ -170,7 +170,7 @@ export default async function HighlightsPage({
             <h2 id="judul-pasangan">Cocok dengan</h2>
             <p>
               Buka satu kategori, lalu pilih sampai {PAIRING_SUGGEST_MAX}{" "}
-              kategori yang ditawarkan saat dish dari kategori itu ada di
+              kategori yang ditawarkan saat item dari kategori itu ada di
               keranjang. Berlaku di semua toko.
             </p>
           </div>

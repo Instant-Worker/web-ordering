@@ -9,7 +9,7 @@ import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { MenuPushError, enqueueMenuPush } from "@/server/pos/menu-jobs";
-import { readSettingsForm } from "@/server/settings/fields";
+import { lockedSettingKeys, readSettingsForm } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
 import { createBranch, parseBranchInput } from "@/server/stores/create-branch";
 import { StoreCopyError, type Can } from "@/server/stores/duplicate";
@@ -244,17 +244,17 @@ function readSettings(formData: FormData, perStore: boolean) {
 }
 
 export async function saveMerchantSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("merchant_settings_saved", slug, "store.write", (actor) =>
-    saveMerchantSettings(getDb(), actor, readSettings(formData, false)),
+  return run("merchant_settings_saved", slug, "store.write", (actor, can) =>
+    saveMerchantSettings(getDb(), actor, readSettings(formData, false), { locked: lockedSettingKeys(can) }),
   );
 }
 
 export async function saveStoreSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("store_settings_saved", slug, "store.write", async (actor) => {
+  return run("store_settings_saved", slug, "store.write", async (actor, can) => {
     const version = field(formData, "version");
     if (!/^\d+$/.test(version)) throw new InputError("Muat ulang halaman lalu simpan lagi.");
     const changes = readSettings(formData, true);
-    await saveStoreSettings(getDb(), actor, storeId(formData), changes, Number(version));
+    await saveStoreSettings(getDb(), actor, storeId(formData), changes, Number(version), { locked: lockedSettingKeys(can) });
   });
 }
 

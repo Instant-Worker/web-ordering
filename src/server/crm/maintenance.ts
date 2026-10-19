@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import type { CrmConn } from "./db";
 import { purgeGuestSessions, purgeOtps } from "./guest";
 import { purgeMemberTokens } from "./members";
+import type { SenderNamesLookup } from "./contracts";
 import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, syncDeliveryStatuses, type MessageSender } from "./messaging";
 import { expirePoints, releaseExpiredHolds } from "./points";
 import { reevaluateAllTiers } from "./program";
@@ -36,7 +37,12 @@ const NIGHTLY_EVERY_HOURS = 20;
  * Everything CRM does on a clock. Each step is idempotent and bounded, so the scheduler can call
  * this every minute and two overlapping calls do no harm.
  */
-export async function runCrmMaintenance(db: CrmConn, sender: MessageSender | null, now = new Date()): Promise<MaintenanceReport> {
+export async function runCrmMaintenance(
+  db: CrmConn,
+  sender: MessageSender | null,
+  now = new Date(),
+  senderNames?: SenderNamesLookup,
+): Promise<MaintenanceReport> {
   const errors: string[] = [];
   // Each step stands alone: one that fails is reported and the others still run, so a broken
   // campaign never stops message delivery or point expiry for every merchant.
@@ -54,8 +60,8 @@ export async function runCrmMaintenance(db: CrmConn, sender: MessageSender | nul
   const releasedVoucherHolds = await step("release_voucher_holds", 0, () => releaseExpiredVoucherHolds(db, now));
   const expiredPoints = await step("expire_points", 0, () => expirePoints(db, now));
   const expiredVouchers = await step("expire_vouchers", 0, () => expireVouchers(db, now));
-  const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now));
-  const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now));
+  const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now, senderNames));
+  const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now, senderNames));
   const delivery = await step("dispatch", { sent: 0, failed: 0, waiting: 0 }, () => dispatchDueMessages(db, sender, now));
   const statuses = await step("delivery_status", { checked: 0, updated: 0, errors: 0 }, () => syncDeliveryStatuses(db, sender, now));
   const nightlyMerchants = await step("nightly", 0, () => runNightly(db, now));

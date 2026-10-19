@@ -1,11 +1,14 @@
 /**
  * "Gratis?": a Rp0 price on a menu item is saved only once staff confirm it is free (product decision,
- * 17 Oct 2026). Quick add and the full editor ask the same question with the same checkbox
- * (`FreePriceConfirm`), and both servers refuse an unconfirmed Rp0 with the same sentence.
+ * 17 Oct 2026). Quick add, the full editor and its "Harga per toko" grid ask the same question with the
+ * same checkbox (`FreePriceConfirm`), and their servers refuse an unconfirmed Rp0 with the same sentence.
  */
 
 /** The checkbox's form field; "on" when ticked. */
 export const FREE_CONFIRM_FIELD = "confirmFree";
+
+/** The tick of one store in the editor's "Harga per toko" grid, which saves several stores in one form. */
+export const storeFreeConfirmField = (storeId: string) => `${FREE_CONFIRM_FIELD}:${storeId}`;
 
 /** What the checkbox says. */
 export const FREE_CONFIRM_LABEL = "Gratis? Ya, item ini Rp0";

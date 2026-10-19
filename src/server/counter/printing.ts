@@ -761,13 +761,37 @@ async function expirePrintLeases(db: Kysely<DB>, storeId: string, now: Date) {
 async function lockJob(ctx: CounterContext, jobId: string) {
   const job = await ctx.db
     .selectFrom("print_jobs")
-    .select(["id", "type", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution"])
+    .select(["id", "type", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution", "order_id", "order_item_ids", "created_at"])
     .where("id", "=", jobId)
     .where("store_id", "=", ctx.device.storeId)
     .forUpdate()
     .executeTakeFirst();
   if (!job) throw notFound("Tugas cetak");
   return job;
+}
+
+/**
+ * A kitchen ticket queued before 0077, or by the previous app version during a rolling deploy, names
+ * no items (`order_item_ids` null), so the 0077 trigger cannot stamp them when it goes out and their
+ * PIN-free window would stay open until the 2 minutes (review 5569461243 of #380). When such a job is
+ * taken to the printer or printed, the items of its order that had been taken for a ticket by the time
+ * it was queued are stamped sent. That can include an item another printer's ticket carries and has
+ * not printed yet: it errs towards asking for a PIN, never away from it.
+ */
+async function markLegacyKitchenJobSent(
+  db: Kysely<DB>,
+  job: { type: string; order_id: string | null; order_item_ids: string[] | null; created_at: Date },
+  at: Date,
+) {
+  if (job.type !== "kitchen_ticket" || !job.order_id || job.order_item_ids) return;
+  await db
+    .updateTable("order_items")
+    .set({ kitchen_sent_at: at })
+    .where("order_id", "=", job.order_id)
+    .where("depth", "=", 0)
+    .where("kitchen_sent_at", "is", null)
+    .where("kitchen_printed_at", "<=", job.created_at)
+    .execute();
 }
 
 async function jobView(ctx: Pick<CounterContext, "db" | "device">, jobId: string): Promise<PrintJobView> {
@@ -813,6 +837,7 @@ export async function claimPrintJob(ctx: CounterContext, input: { jobId: string 
     })
     .where("id", "=", job.id)
     .execute();
+  await markLegacyKitchenJobSent(ctx.db, job, ctx.now);
   return { claimed: true as const, attempt, job: await jobView(ctx, job.id) };
 }
 
@@ -843,6 +868,7 @@ export async function reportPrintJob(
     })
     .where("id", "=", job.id)
     .execute();
+  if (input.outcome === "printed") await markLegacyKitchenJobSent(ctx.db, job, ctx.now);
   return { applied: true, job: await jobView(ctx, job.id) };
 }
 
@@ -884,6 +910,7 @@ export async function resolvePrintJob(
       .set({ status: "printed", printed_at: ctx.at, resolution: "printed", ...resolved })
       .where("id", "=", job.id)
       .execute();
+    await markLegacyKitchenJobSent(ctx.db, job, ctx.now);
   } else if (input.outcome === "cancel") {
     await ctx.db
       .updateTable("print_jobs")

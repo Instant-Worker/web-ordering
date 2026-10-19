@@ -76,12 +76,13 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             </div>
             <label className="admin-check">
               <input type="checkbox" name="redeemRequiresVerified" defaultChecked={program.redeemRequiresVerified} aria-describedby="redeem-verified-help" />{" "}
-              Wajib kode WhatsApp untuk mengumpulkan poin
+              Wajib kode WhatsApp untuk masuk ke &ldquo;Poin saya&rdquo;
             </label>
             <p id="redeem-verified-help" className="admin-muted">
-              Nyala: tamu memasukkan kode WhatsApp dulu sebelum poin dari pesanannya masuk ke nomornya. Mati: tamu cukup mengetik nomor HP
-              untuk mengumpulkan poin. Saldo, tier, voucher, dan riwayat poin hanya tampil setelah nomor diverifikasi dengan kode WhatsApp.
-              Memakai poin dan voucher juga selalu butuh kode WhatsApp, apa pun setelan ini.
+              Nyala: tamu memasukkan kode WhatsApp untuk masuk ke &ldquo;Poin saya&rdquo;. Selama toko belum punya pengirim WhatsApp, tombol
+              &ldquo;Poin saya&rdquo; dan kolom voucher tidak tampil untuk tamu. Mati: tamu bisa mencatatkan nomor HP di &ldquo;Poin saya&rdquo;
+              tanpa kode. Apa pun setelan ini, poin dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan saldo, tier, voucher, serta
+              riwayat poin hanya bisa dilihat dan dipakai setelah nomor diverifikasi dengan kode WhatsApp.
             </p>
             <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif

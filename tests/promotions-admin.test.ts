@@ -66,9 +66,9 @@ describe("checking a promo from Studio", () => {
     expect(problem({ value: 101 })).toBe("Persen antara 1 dan 100.");
     expect(problem({ valueType: "amount", value: 5_000 })).toBe("Maksimal potongan hanya untuk potongan persen.");
     expect(problem({ valueType: "fixed_price" })).toBe("Bentuk potongan tidak cocok dengan jenis promo.");
-    expect(problem({ kind: "dish_discount", targetDishIds: [] })).toBe("Pilih minimal satu dish atau kategori.");
-    expect(problem({ targetDishIds: [DISH] })).toBe("Promo ini tidak memakai pilihan dish atau kategori.");
-    expect(problem({ kind: "free_item", valueType: "free_item", value: 1, maxDiscount: null })).toBe("Pilih dish yang digratiskan.");
+    expect(problem({ kind: "dish_discount", targetDishIds: [] })).toBe("Pilih minimal satu item atau kategori.");
+    expect(problem({ targetDishIds: [DISH] })).toBe("Promo ini tidak memakai pilihan item atau kategori.");
+    expect(problem({ kind: "free_item", valueType: "free_item", value: 1, maxDiscount: null })).toBe("Pilih item yang digratiskan.");
     expect(problem({ kind: "buy_x_get_y", value: 100, buyQty: 0, getQty: 1, maxDiscount: null, targetDishIds: [DISH] })).toBe("Jumlah beli antara 1 dan 20.");
     expect(problem({ minSpend: 1.5 })).toBe("Minimal belanja harus angka rupiah bulat.");
   });

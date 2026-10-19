@@ -41,7 +41,7 @@ function warnOrphan(key: string, error: unknown) {
   captureServerMessage("dish photo left in storage", { service: "studio", tags: { storage_key: key }, extra: { error: error instanceof Error ? error.message : String(error) } });
 }
 
-const tooMany = () => new MenuError(`Satu dish paling banyak ${PHOTOS_PER_DISH} foto. Hapus salah satu dulu.`);
+const tooMany = () => new MenuError(`Satu item paling banyak ${PHOTOS_PER_DISH} foto. Hapus salah satu dulu.`);
 
 /** A processed photo already in storage, waiting for its row. */
 export interface StoredDishPhoto {
