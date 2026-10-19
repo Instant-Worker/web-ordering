@@ -12,6 +12,8 @@ export interface CrmSection {
 export interface CrmTab {
   href: string;
   label: string;
+  /** A second line under the label, for a tab whose name alone hides how it works (#407 persona test). */
+  hint?: string;
   /** Pages the tab owns. The first is the tab's own page. Empty for a tab with one page. */
   sections: CrmSection[];
 }
@@ -41,6 +43,8 @@ export function crmTabs(base: string): CrmTab[] {
     {
       href: `${base}/messages`,
       label: "Kirim pesan",
+      // An owner who thinks "kirim WA" did not find WhatsApp anywhere on the CRM path (#407 persona test).
+      hint: "lewat WhatsApp",
       sections: [
         { href: `${base}/messages`, label: "Pesan" },
         { href: `${base}/segments`, label: "Kelompok pelanggan" },

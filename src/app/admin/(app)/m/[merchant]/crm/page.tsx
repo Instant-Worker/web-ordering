@@ -9,7 +9,7 @@ import { DailyChart, Meters, StackBar } from "./_ui/Charts";
 import { CountUp } from "./_ui/CountUp";
 import { SOURCE_LABELS, formatIdr, formatNumber, formatPercent } from "./_ui/format";
 
-export const metadata = { title: "Pelanggan · Servana Studio" };
+export const metadata = { title: "Ringkasan pelanggan · Servana Studio" };
 
 const PERIOD_DAYS = 30;
 const RECO_LABELS: Record<string, string> = { rule: "Aturan Anda", habit: "Kebiasaan pelanggan", pairing: "Sering dibeli bareng", popular: "Paling laris" };
@@ -38,7 +38,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   if (overview.members === 0) {
     return (
       <>
-        <h1 className="crm-rise">Pelanggan dan loyalti</h1>
+        <h1 className="crm-rise">Ringkasan pelanggan</h1>
         <section className="crm-card crm-empty crm-rise" style={{ "--i": 1 } as CSSProperties}>
           <strong>Belum ada member</strong>
           <p>
@@ -59,7 +59,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Pelanggan dan loyalti</h1>
+          <h1>Ringkasan pelanggan</h1>
           <p className="admin-muted">
             {PERIOD_DAYS} hari terakhir. Angka omzet dihitung dari order yang selesai, setelah refund.
             {storeScope && " Hanya toko yang Anda kelola: member yang pernah order di sana dan order di toko tersebut."}

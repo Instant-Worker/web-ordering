@@ -11,11 +11,11 @@ describe("Studio navigation groups (#188)", () => {
   it("puts an owner's sections in the five approved groups, in order, without Mulai", () => {
     const groups = studioNavGroups(BASE, every, { summary: true });
     expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Reservasi", "Tutup sementara"]],
+      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara"]],
       ["Menu", ["Menu", "Stok", "Banner", "Promo", "Saran tambahan"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
       ["Uang", ["Laporan", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
-      ["Lainnya", ["Pelanggan", "Brand", "Struk", "Staf & izin", "Pengaturan"]],
+      ["Lainnya", ["Brand", "Struk", "Staf & izin", "Pengaturan"]],
     ]);
     const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
     expect(hrefs).not.toContain(`${BASE}/setup`);
@@ -51,8 +51,8 @@ describe("Studio navigation groups (#188)", () => {
   it("lists Saran tambahan under Menu for anyone who may read CRM, and nowhere else (#400)", () => {
     const crm = studioNavGroups(BASE, only("crm.read"));
     expect(crm.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
+      ["Hari ini", ["Pelanggan"]],
       ["Menu", ["Saran tambahan"]],
-      ["Lainnya", ["Pelanggan"]],
     ]);
     expect(crm.find((g) => g.id === "menu")?.items[0].href).toBe(`${BASE}/saran-tambahan`);
     expect(studioNavGroups(BASE, only("menu.read")).flatMap((g) => g.items.map((i) => i.label))).not.toContain("Saran tambahan");

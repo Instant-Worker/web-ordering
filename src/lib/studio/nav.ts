@@ -74,6 +74,9 @@ export function studioNavGroups(
         { href: base, label: "Ringkasan", icon: "home", when: reports },
         { href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary", when: reports && Boolean(allow.summary) },
         { href: `${base}/orders`, label: "Pesanan", icon: "orders", when: reports },
+        // Moved up from Lainnya: on a 1366x768 laptop it sat below the fold of the side menu, and its
+        // promo, birthday and review tasks are daily ones (#407 persona test).
+        { href: `${base}/crm`, label: "Pelanggan", icon: "crm", when: can("crm.read") },
         { href: `${base}/reservations`, label: "Reservasi", icon: "reservations", when: stores },
         { href: `${base}/closures`, label: "Tutup sementara", icon: "closures", when: stores },
       ],
@@ -120,7 +123,6 @@ export function studioNavGroups(
       label: "Lainnya",
       icon: "more",
       entries: [
-        { href: `${base}/crm`, label: "Pelanggan", icon: "crm", when: can("crm.read") },
         // As the pages: `brand.manage` edits, `store.read` may look.
         { href: `${base}/brand`, label: "Brand", icon: "brand", when: can("brand.manage") || stores },
         { href: `${base}/receipt`, label: "Struk", icon: "receipt", when: can("brand.manage") || stores },

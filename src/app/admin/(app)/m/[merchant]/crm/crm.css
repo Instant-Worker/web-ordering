@@ -81,6 +81,17 @@
     transform var(--motion-fast) var(--crm-ease);
 }
 
+/* A label with a second line, such as "Kirim pesan / lewat WhatsApp". */
+.crm-tab-label {
+  display: grid;
+  line-height: 1.15;
+}
+
+.crm-tab-label small {
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
 .crm-tabs a:hover {
   background: var(--crm-surface);
   color: var(--crm-ink);
@@ -100,11 +111,10 @@
 /* The current tab's own pages, as a quieter second row. */
 .crm-subtabs {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 0 4px;
   margin: -12px -4px 16px;
   padding: 0 4px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--crm-line);
 }
 
