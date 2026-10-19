@@ -114,4 +114,28 @@ describe("two tabs at the same table", () => {
     await otherTabWrites(key, saved([line(dishA, 2)]));
     expect(seen.current!.toastMessage).toBeNull();
   });
+
+  it("keeps its cart when another tab saved one whose lines this page cannot read, and says nothing (#390 review)", async () => {
+    window.localStorage.setItem(key, saved([line(dishA, 2)]));
+    await render();
+    await act(async () => seen.current!.dismissToast());
+    const unknown = { ...line(dishB, 1), menuItemId: "dish-not-on-this-menu" };
+    await otherTabWrites(key, saved([unknown]));
+    expect(seen.current!.cart.lines.map((l) => [l.menuItemId, l.quantity])).toEqual([[dishA.id, 2]]);
+    expect(seen.current!.toastMessage).toBeNull();
+  });
+
+  it("keeps both dishes when two tabs add at the same moment, and still drops a line the other tab removed (#390 review)", async () => {
+    await render();
+    // This tab adds dish A; before its save reaches the other tab, the other tab saves its own add of dish B.
+    await act(async () => seen.current!.quickAdd(menu, dishA));
+    await settle();
+    await otherTabWrites(key, saved([line(dishB, 1)]));
+    expect(seen.current!.cart.lines.map((l) => l.menuItemId).sort()).toEqual([dishA.id, dishB.id].sort());
+    // Both tabs now hold both lines; the other tab removes dish B.
+    const both = seen.current!.cart.lines;
+    await otherTabWrites(key, saved(both));
+    await otherTabWrites(key, saved(both.filter((l) => l.menuItemId === dishA.id)));
+    expect(seen.current!.cart.lines.map((l) => l.menuItemId)).toEqual([dishA.id]);
+  });
 });

@@ -61,3 +61,15 @@ describe("guest cart kept in the browser (#164)", () => {
     expect(cartStorageKey("m", "s", undefined)).toBe(cartStorageKey("m", "s", null));
   });
 });
+
+describe("sameCartLines (#390 review)", () => {
+  it("compares lines by id and content, whatever their order or the order of their fields", async () => {
+    const { sameCartLines } = await import("@/lib/ordering/cart-storage");
+    const a = { id: "1", tenantId: "t", menuSnapshotId: "m", menuItemId: "d1", menuItemName: "Kopi", basePriceRupiah: 20_000, quantity: 1, selectedModifierOptions: [], note: "" };
+    const b = { id: "2", tenantId: "t", menuSnapshotId: "m", menuItemId: "d2", menuItemName: "Teh", basePriceRupiah: 8_000, quantity: 2, selectedModifierOptions: [], note: "" };
+    const reordered = { note: "", quantity: 1, selectedModifierOptions: [], basePriceRupiah: 20_000, menuItemName: "Kopi", menuItemId: "d1", menuSnapshotId: "m", tenantId: "t", id: "1" };
+    expect(sameCartLines([a, b], [b, reordered])).toBe(true);
+    expect(sameCartLines([a, b], [a, { ...b, quantity: 3 }])).toBe(false);
+    expect(sameCartLines([a], [a, b])).toBe(false);
+  });
+});
