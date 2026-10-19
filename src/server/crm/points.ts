@@ -114,7 +114,10 @@ interface DebitInput {
 
 /**
  * Takes points from open lots, the ones expiring first first. Returns how many were taken, which is
- * less than asked only with allowPartial.
+ * less than asked only with allowPartial. What could not be taken is added to the caller's note
+ * ("Poin kurang N"), so the member's points history shows it (R-STU-16-17, #370). A reversal that finds
+ * nothing to take still writes its row, with 0 points: the balance never goes below 0, and the history
+ * still shows the refund.
  */
 export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ transactionId: string | null; taken: number; duplicate: boolean }> {
   if (!Number.isInteger(input.points) || input.points <= 0) throw new CrmError("Jumlah poin harus lebih dari 0.");
@@ -142,7 +145,10 @@ export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ tran
     throw new CrmError(`Poin tidak cukup. Saldo ${available.toLocaleString("id-ID")} poin.`, "insufficient_points");
   }
   const taking = Math.min(available, input.points);
-  if (taking === 0) return { transactionId: null, taken: 0, duplicate: false };
+  // Only a reversal may be a 0-point row (migration 0074); anything else that finds nothing writes nothing.
+  if (taking === 0 && input.kind !== "reverse") return { transactionId: null, taken: 0, duplicate: false };
+  const shortfall = taking < input.points ? `Poin kurang ${input.points - taking}; sudah dipakai sebelumnya.` : null;
+  const note = [input.note, shortfall].filter(Boolean).join(" ") || null;
 
   const tx = await trx
     .insertInto("crm_point_transactions")
@@ -156,7 +162,7 @@ export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ tran
       crm_order_id: input.crmOrderId ?? null,
       reference: input.reference ?? null,
       idempotency_key: input.idempotencyKey,
-      note: input.note ?? (taking < input.points ? `Poin kurang ${input.points - taking}; sudah dipakai sebelumnya.` : null),
+      note,
       created_by: input.createdBy ?? null,
       created_at: input.now,
       posted_at: input.holdUntil ? null : input.now,
