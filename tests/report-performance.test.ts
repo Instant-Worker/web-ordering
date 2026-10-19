@@ -105,6 +105,7 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
                 VALUES (${id}, 0, ${dish}, ${name}, 1000, ${qty}, ${qty * 1000}, ${voided ? sql`now()` : null}, ${voided ? a.limited : null},
                         ${voided ? "Salah input" : null})`.execute(db);
     }
+    return id;
   }
 
   beforeAll(async () => {
@@ -368,6 +369,21 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
         change: { kind: "none" },
       },
     ]);
+  });
+
+  // Review 5572836877 of #398: sales are paid orders only (#372), but a merchant whose orders are still
+  // on a table bill or unpaid at the counter has traded, so the card is not "Belum ada penjualan".
+  it("is not empty for a merchant whose only orders are still unpaid at the till, and counts no sale", async () => {
+    const bill = await order(c.merchant, c.store, "2026-10-04", "placed", "dine_in", 60000, [], "on_bill");
+    const counter = await order(c.merchant, c.store, "2026-10-05", "placed", "takeaway", 30000, [], "pay_at_counter");
+    try {
+      const p = await performanceOf({ merchantId: c.merchant, storeIds: null });
+      expect(p.empty).toBe(false);
+      expect(p.totals.current).toEqual({ orders: 0, net: 0, averageOrder: 0 });
+      expect(p.topDish).toBeNull();
+    } finally {
+      await sql`DELETE FROM orders WHERE id IN (${bill}, ${counter})`.execute(db);
+    }
   });
 
   it("is empty for a member limited to no store", async () => {

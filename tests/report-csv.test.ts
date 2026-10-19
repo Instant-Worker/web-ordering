@@ -229,5 +229,7 @@ describe("export rows", () => {
     expect(notes).toContain(SALES_RULE);
     expect(notes).toContain(REFUND_RULE);
     expect(notes).not.toContain("tetap masuk penjualan bersih");
+    // A card or QRIS refund is pending until staff mark it done; only then is it in Refund (review 5572836877).
+    expect(REFUND_RULE).toContain("setelah ditandai selesai");
   });
 });

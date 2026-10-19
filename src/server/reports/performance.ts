@@ -6,7 +6,7 @@ import type { DB } from "@/server/db/types";
 import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
-import { SOLD } from "./sales";
+import { COUNTED, SOLD } from "./sales";
 import { listReportStores, ordersWhere, todayFor, type ReportScope, type ReportStore } from "./scope";
 
 /**
@@ -106,9 +106,9 @@ function segmentWhere(segment: Segment, period: Period) {
 type GroupedRow = { date: string; store_id: string; channel: string; orders: number; net: string };
 type DishRow = { dish_id: string; name: string; qty: string };
 
-async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): Promise<{ grouped: GroupedRow[]; dishes: DishRow[] }> {
+async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): Promise<{ grouped: GroupedRow[]; dishes: DishRow[]; tillOrders: number }> {
   const { current, previous } = performancePeriods(segment.today);
-  const [grouped, dish] = await Promise.all([
+  const [grouped, dish, till] = await Promise.all([
     sql<GroupedRow>`
       SELECT o.business_date::text AS date, o.store_id, o.channel, count(*)::int AS orders, sum(o.grand_total) AS net
         FROM orders o
@@ -122,8 +122,14 @@ async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): P
        GROUP BY oi.dish_id
        ORDER BY qty DESC, name
        ${single ? sql`LIMIT 1` : sql``}`.execute(db),
+    // Whether the merchant traded at all: orders that reached the till and were not cancelled, paid or
+    // not. Sales are paid orders only (#372), so open bills alone must not read as "no sales yet"
+    // (review 5572836877 of #398).
+    sql<{ orders: number }>`
+      SELECT count(*)::int AS orders FROM orders o
+       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${COUNTED}`.execute(db),
   ]);
-  return { grouped: grouped.rows.map((r) => ({ ...r, date: addDays(r.date, segment.shift) })), dishes: dish.rows };
+  return { grouped: grouped.rows.map((r) => ({ ...r, date: addDays(r.date, segment.shift) })), dishes: dish.rows, tillOrders: till.rows[0]?.orders ?? 0 };
 }
 
 /** The top dish over several segments' rows: most sold, then by name, as the single query orders them. */
@@ -191,7 +197,7 @@ export async function weeklyPerformance(
   return {
     current,
     previous,
-    empty: now.orders + before.orders === 0,
+    empty: read.every((r) => r.tillOrders === 0),
     totals: { current: totalsNow, previous: totalsBefore },
     change: {
       net: percentChange(totalsNow.net, totalsBefore.net),

@@ -10,9 +10,15 @@ export interface SummaryStoreFacts {
   name: string;
   /** Marked closed for the date in Studio (Tutup sementara). */
   closed: boolean;
+  /** Paid orders (`SOLD`, as Laporan counts them). */
   orders: number;
   net: number;
   lastWeekNet: number;
+  /**
+   * Orders that reached the till and are still to be paid (on a table bill or at the counter): the store
+   * was working even when nothing is paid yet (#372, review 5572836877 of #398). Missing means 0.
+   */
+  unpaidOrders?: number;
 }
 
 export interface SummaryFacts {
@@ -22,7 +28,7 @@ export interface SummaryFacts {
   businessDate: string;
   /** Where Studio is served, without a trailing slash; null leaves the links out. */
   studioBaseUrl: string | null;
-  totals: { orders: number; net: number; lastWeekOrders: number; lastWeekNet: number };
+  totals: { orders: number; net: number; lastWeekOrders: number; lastWeekNet: number; unpaidOrders?: number };
   /** Every active store, also those without sales. */
   stores: SummaryStoreFacts[];
   cancelledOrders: number;
@@ -136,11 +142,17 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   const { totals } = facts;
 
   // 1. Sales: the Laporan page's "Penjualan bersih" for the date.
+  // Sales are paid orders only (#372); orders still on a bill or unpaid at the counter are named, not
+  // counted, so a working day never reads as one without sales.
+  const unpaid = totals.unpaidOrders ?? 0;
+  const lastWeek = `${weekday} lalu ${totals.lastWeekNet > 0 ? shortIdr(totals.lastWeekNet) : "juga belum ada"}`;
   const sales: Line = {
     text:
       totals.orders === 0
-        ? `Belum ada penjualan tercatat, ${weekday} lalu ${totals.lastWeekNet > 0 ? shortIdr(totals.lastWeekNet) : "juga belum ada"}.`
-        : `Penjualan bersih ${shortIdr(totals.net)} dari ${totals.orders} pesanan, ${changeText(totals.net, totals.lastWeekNet, weekday)}.`,
+        ? unpaid > 0
+          ? `Belum ada penjualan dibayar, ${unpaid} pesanan belum dibayar; ${lastWeek}.`
+          : `Belum ada penjualan tercatat, ${lastWeek}.`
+        : `Penjualan bersih ${shortIdr(totals.net)} dari ${totals.orders} pesanan, ${changeText(totals.net, totals.lastWeekNet, weekday)}${unpaid > 0 ? `; ${unpaid} pesanan belum dibayar` : ""}.`,
     link: page(`sales?${range}`),
     linkPriority: 6,
   };
@@ -148,7 +160,9 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   // 2. Stores: closed, open without a sale, or more than STORE_CHANGE_PERCENT from last week.
   const open = facts.stores.filter((s) => !s.closed);
   const closed = facts.stores.filter((s) => s.closed);
-  const silent = open.filter((s) => s.orders === 0);
+  // Working but nothing paid yet: orders on a bill or unpaid at the counter. Only a store with neither is silent.
+  const unpaidOnly = open.filter((s) => s.orders === 0 && (s.unpaidOrders ?? 0) > 0);
+  const silent = open.filter((s) => s.orders === 0 && !s.unpaidOrders);
   // Sold today but nothing on the same weekday last week: no comparison, so never "within ±20%".
   const fresh = open.filter((s) => s.orders > 0 && s.lastWeekNet <= 0);
   const moved = open
@@ -160,11 +174,13 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   if (facts.stores.length === 1) {
     const only = facts.stores[0];
     if (only.closed) storeParts.push("Toko ditandai tutup hari ini");
+    else if (only.orders === 0 && only.unpaidOrders) storeParts.push(`Toko buka, ${only.unpaidOrders} pesanan belum dibayar`);
     else if (only.orders === 0) storeParts.push("Toko buka tapi tanpa penjualan, perlu dicek (kasir atau internet)");
     else storeParts.push(`Rata-rata per pesanan ${shortIdr(Math.round(only.net / only.orders))}`);
   } else {
     if (moved.length) storeParts.push(names(moved.map((m) => `${m.store.name} ${m.change > 0 ? "naik" : "turun"} ${Math.abs(m.change)}%`)));
     if (closed.length) storeParts.push(`${names(closed.map((s) => s.name))} tutup hari ini`);
+    if (unpaidOnly.length) storeParts.push(names(unpaidOnly.map((s) => `${s.name} ${s.unpaidOrders} pesanan belum dibayar`)));
     if (silent.length) storeParts.push(`${names(silent.map((s) => s.name))} buka tanpa penjualan, perlu dicek (kasir atau internet)`);
     const selling = open.filter((s) => s.orders > 0);
     if (fresh.length && fresh.length === selling.length) storeParts.push(`Belum ada pembanding ${weekday} lalu`);
@@ -172,7 +188,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     // Reached only when every store sold today and last week, each within the band.
     if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
   }
-  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length || fresh.length ? page(`sales?${range}`) : null, linkPriority: 2 };
+  const stores: Line = { text: `${storeParts.join("; ")}.`, link: moved.length || silent.length || unpaidOnly.length || fresh.length ? page(`sales?${range}`) : null, linkPriority: 2 };
 
   // 3. Cancellations and voids.
   const cancelParts: string[] = [];

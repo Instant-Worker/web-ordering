@@ -35,4 +35,4 @@ export const statusTone = (tone: string | undefined) => (tone === "ok" ? "good" 
  */
 export const SALES_RULE =
   "Laporan menghitung order yang sudah dibayar. Tutup hari di Counter tetap menghitung semua order yang sampai ke kasir, termasuk yang belum dibayar.";
-export const REFUND_RULE = "Order yang di-refund penuh tidak masuk penjualan bersih; uang refund-nya tetap tercatat di Refund dan per metode bayar.";
+export const REFUND_RULE = "Order yang di-refund penuh tidak masuk penjualan bersih; uang refund-nya tercatat di Refund dan per metode bayar setelah ditandai selesai.";
