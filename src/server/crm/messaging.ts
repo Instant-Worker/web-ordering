@@ -1421,6 +1421,14 @@ export async function listCustomerMessages(db: CrmConn, merchantId: string, cust
     .leftJoin("crm_campaigns as c", "c.id", "m.campaign_id")
     .leftJoin("crm_automations as a", "a.id", "m.automation_id")
     .select(["m.id", "m.channel", "m.status", "m.suppressed_reason", "m.body", "m.created_at", "m.sent_at", "t.name as template_name", "c.name as campaign_name", "a.name as automation_name"])
+    // A promo skipped by the cap: the earlier promo that counted, as `hadRecentPromo` saw it (PM CRM on #511).
+    .select(
+      sql<Date | null>`CASE WHEN m.suppressed_reason = 'promo_cap' THEN (
+        SELECT max(p.created_at) FROM crm_messages p
+         WHERE p.merchant_id = m.merchant_id AND p.customer_id = m.customer_id AND p.purpose = 'marketing'
+           AND p.status IN ('queued', 'sent', 'delivered', 'read') AND p.created_at < m.created_at
+      ) END`.as("cap_by"),
+    )
     .where("m.merchant_id", "=", merchantId)
     .where("m.customer_id", "=", customerId)
     .orderBy("m.created_at", "desc")
@@ -1431,6 +1439,7 @@ export async function listCustomerMessages(db: CrmConn, merchantId: string, cust
     channel: r.channel as MessageChannel,
     status: r.status,
     suppressedReason: r.suppressed_reason,
+    capBy: r.cap_by ? new Date(r.cap_by) : null,
     body: r.body,
     createdAt: r.created_at,
     sentAt: r.sent_at,

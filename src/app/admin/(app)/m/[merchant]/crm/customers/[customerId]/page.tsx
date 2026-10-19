@@ -10,7 +10,7 @@ import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
-import { listCustomerMessages } from "@/server/crm/messaging";
+import { listCustomerMessages, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
 import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
@@ -40,6 +40,7 @@ import {
   formatIdr,
   formatNumber,
   initials,
+  skippedLine,
 } from "../../_ui/format";
 
 export const metadata = { title: "Pelanggan · Servana Studio" };
@@ -78,7 +79,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const canWrite = hasPermission(access, "crm.write");
   const canAdjust = hasPermission(access, "crm.points_adjust");
   const erased = customer.status === "erased";
-  const [orders, ledger, vouchers, messages, interests, programs, stores, menu] = await Promise.all([
+  const [orders, ledger, vouchers, messages, interests, programs, stores, menu, capDays] = await Promise.all([
     listCustomerOrders(crm, merchantId, customerId, 15, storeScope),
     listLedger(crm, merchantId, customerId, 15),
     listCustomerVouchers(crm, merchantId, customerId),
@@ -87,6 +88,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
     listVoucherPrograms(crm, merchantId, storeScope),
     loadStoreNames(db, merchantId),
     canWrite && !erased ? loadMenuIndex(db, merchantId) : null,
+    promoCapDays(crm, merchantId),
   ]);
   const issuable = programs.filter((p) => p.isActive && !p.sharedCode);
   const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
@@ -393,6 +395,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
               <ul className="crm-timeline">
                 {messages.map((m, i) => {
                   const status = MESSAGE_STATUS[m.status] ?? { label: m.status, tone: "" };
+                  const skipped = skippedLine(m, capDays);
                   return (
                     <li key={m.id} style={{ "--i": i } as CSSProperties}>
                       <span className="crm-timeline-dot" />
@@ -401,8 +404,14 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         <br />
                         <small className="admin-muted">
                           {m.channel === "whatsapp" ? "WhatsApp" : "Email"} · {formatDateTime(m.createdAt)}
-                          {m.suppressedReason && ` · ${SUPPRESSED_REASONS[m.suppressedReason] ?? m.suppressedReason}`}
+                          {m.suppressedReason && !skipped && ` · ${SUPPRESSED_REASONS[m.suppressedReason] ?? m.suppressedReason}`}
                         </small>
+                        {skipped && (
+                          <>
+                            <br />
+                            <small>{skipped}</small>
+                          </>
+                        )}
                       </span>
                       <span className="crm-status" data-tone={status.tone}>
                         {status.label}

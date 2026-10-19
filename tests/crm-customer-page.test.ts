@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { customerSummary, favouritesLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
+import { customerSummary, favouritesLine, skippedLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { listCustomers, updateProfile, type CustomerFilter } from "@/server/crm/customers";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { GIVE_VOUCHER_DAYS, giveReward, giveVoucher } from "@/server/crm/give-voucher";
+import { listCustomerMessages, saveTemplate } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { ensureProgram } from "@/server/crm/program";
 import { monthStart } from "@/server/crm/time";
@@ -53,6 +54,20 @@ describe("customer page sentences (#400 unit 9)", () => {
     expect(giveReward("amount", null)).toEqual({ kind: "amount", amount: 10_000, minSpend: 0 });
     expect(giveReward("percent", null)).toEqual({ kind: "percent", percent: 10, maxDiscount: null, minSpend: 0 });
     expect(() => giveReward("free_dish", null)).toThrow(/Pilih item/);
+  });
+});
+
+describe("why a guest was skipped (PM CRM on #511)", () => {
+  const oct12 = new Date("2026-10-12T05:00:00Z");
+  it("names the promo cap and the day of the promo that counted", () => {
+    expect(skippedLine({ suppressedReason: "promo_cap", capBy: oct12 }, 7)).toBe("Tidak dikirimi promo: sudah dapat promo minggu ini (12 Okt)");
+    expect(skippedLine({ suppressedReason: "promo_cap", capBy: oct12 }, 14)).toBe("Tidak dikirimi promo: sudah dapat promo dalam 14 hari terakhir (12 Okt)");
+    expect(skippedLine({ suppressedReason: "promo_cap", capBy: null }, 7)).toBe("Tidak dikirimi promo: sudah dapat promo minggu ini");
+  });
+
+  it("leaves other reasons and sent messages to the usual line", () => {
+    expect(skippedLine({ suppressedReason: "no_consent", capBy: null }, 7)).toBeNull();
+    expect(skippedLine({ suppressedReason: null, capBy: null }, 7)).toBeNull();
   });
 });
 
@@ -127,6 +142,30 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
 
     await voidVoucher(c, menu.merchantId, a.voucherId, null);
     expect((await listCustomerVouchers(c, menu.merchantId, customer)).find((v) => v.id === a.voucherId)?.status).toBe("void");
+  });
+
+  it("finds the earlier promo a capped message gave way to, per merchant", async () => {
+    const menu = await seedMerchant(db, "lewati-a");
+    const other = await seedMerchant(db, "lewati-b");
+    const customer = await order(menu, "081393000001", new Date("2026-10-01T05:00:00Z"));
+    const theirs = await order(other, "081393000001", new Date("2026-10-01T05:00:00Z"));
+    const promo = async (merchantId: string) =>
+      saveTemplate(c, merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: "promo_v1" });
+    const [template, theirTemplate] = [await promo(menu.merchantId), await promo(other.merchantId)];
+    const message = (merchantId: string, customerId: string, templateId: string, at: string, over: { status: string; suppressed_reason?: string }) =>
+      c
+        .insertInto("crm_messages")
+        .values({ merchant_id: merchantId, customer_id: customerId, template_id: templateId, channel: "whatsapp", purpose: "marketing", dedupe_key: `t:${at}:${merchantId}`, created_at: new Date(at), ...over })
+        .execute();
+    await message(menu.merchantId, customer, template, "2026-10-12T05:00:00Z", { status: "sent" });
+    // Another merchant's later promo to the same number never counts here.
+    await message(other.merchantId, theirs, theirTemplate, "2026-10-14T05:00:00Z", { status: "sent" });
+    await message(menu.merchantId, customer, template, "2026-10-15T05:00:00Z", { status: "suppressed", suppressed_reason: "promo_cap" });
+    const rows = await listCustomerMessages(c, menu.merchantId, customer);
+    expect(rows.map((r) => [r.suppressedReason, r.capBy?.toISOString() ?? null])).toEqual([
+      ["promo_cap", "2026-10-12T05:00:00.000Z"],
+      [null, null],
+    ]);
   });
 
   it("refuses another merchant's customer or dish, and a customer outside the staff's stores", async () => {

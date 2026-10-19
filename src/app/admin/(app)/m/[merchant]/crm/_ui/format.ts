@@ -87,6 +87,18 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
   promo_cap: "sudah menerima promo minggu ini",
 };
 
+const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });
+
+/**
+ * Why a guest got no promo, on the customer page (PM CRM on #511): "Tidak dikirimi promo: sudah dapat
+ * promo minggu ini (12 Okt)", with the day of the promo that counted. Other reasons keep their line.
+ */
+export function skippedLine(message: { suppressedReason: string | null; capBy: Date | null }, capDays: number): string | null {
+  if (message.suppressedReason !== "promo_cap") return null;
+  const window = capDays === 7 ? "minggu ini" : `dalam ${formatNumber(capDays)} hari terakhir`;
+  return `Tidak dikirimi promo: sudah dapat promo ${window}${message.capBy ? ` (${dayMonth.format(message.capBy)})` : ""}`;
+}
+
 const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "Asia/Jakarta" });
 const dayOfMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", timeZone: "Asia/Jakarta" });
 
