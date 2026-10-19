@@ -1,5 +1,5 @@
 import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
-import { repriceCartLines } from "./cart";
+import { mergeCartLine, repriceCartLines } from "./cart";
 import { findSelectedOption } from "./customization";
 
 /*
@@ -115,7 +115,43 @@ export function restoreCart(
   };
 }
 
-/** Whether two carts hold the same lines, so a write from another tab that changes nothing is not news (#390). */
+/** One line's content, field by field, so two copies compare equal whatever order their fields were written in. */
+function lineContent(line: CartLine): string {
+  return JSON.stringify([
+    line.tenantId,
+    line.menuSnapshotId,
+    line.menuItemId,
+    line.menuItemName,
+    line.basePriceRupiah,
+    line.quantity,
+    line.note,
+    line.selectedModifierOptions.map((o) => [o.modifierGroupId, o.modifierOptionId, o.modifierOptionName, o.priceDeltaRupiah, o.parentOptionIds ?? []]),
+  ]);
+}
+
+/**
+ * Whether two carts hold the same lines, by id and content and in any order, so a write from another tab
+ * that changes nothing is not news (#390).
+ */
 export function sameCartLines(a: readonly CartLine[], b: readonly CartLine[]): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  if (a.length !== b.length) return false;
+  const byId = new Map(a.map((line) => [line.id, lineContent(line)]));
+  return b.every((line) => byId.get(line.id) === lineContent(line));
+}
+
+/**
+ * The cart this tab keeps when another tab saved `incoming` (#390). The other tab's lines win, its version
+ * of a line included. A line only this tab has stays when the other tab never saw it (an add here not yet
+ * saved there, so two adds at once both survive) and goes when the other tab saw it and removed it.
+ * `seenIds` are the lines of the last cart this tab read from storage.
+ */
+export function adoptOtherTabCart(local: readonly CartLine[], incoming: readonly CartLine[], seenIds: ReadonlySet<string>): CartLine[] {
+  const incomingIds = new Set(incoming.map((line) => line.id));
+  let merged = [...incoming];
+  for (const line of local) {
+    if (incomingIds.has(line.id) || seenIds.has(line.id)) continue;
+    // The same dish, choices and note as an incoming line adds to it, as adding it again would.
+    merged = mergeCartLine(merged, line, () => line.id);
+  }
+  return merged;
 }
