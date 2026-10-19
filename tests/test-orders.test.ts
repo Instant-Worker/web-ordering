@@ -21,6 +21,8 @@ const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { takeOrderStock } = await import("@/server/payments/settlement");
 const { takeOrderIngredients } = await import("@/server/costing/deduction");
 const { createMerchantAccount } = await import("@/server/onboarding/service");
+const { settle } = await import("@/server/counter/payments");
+type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
  * Test orders (#159, ADR-058) against PostgreSQL: a test order and a real order placed side by side on
@@ -69,7 +71,7 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
 
     // One tracked dish with stock and a recipe, a POS integration, and takeaway paid at the counter, so a
-    // real order takes stock and ingredients, goes to the POS and to CRM when it is placed.
+    // real order takes stock and ingredients, goes to the POS and to CRM (once paid at the counter, #442).
     dishId = (
       await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Uji", base_price: 20000, track_stock: true }).returning("id").executeTakeFirstOrThrow()
     ).id;
@@ -100,6 +102,11 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     token = (await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON)).token;
     testOrderId = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON, { testToken: token })).order.id;
     realOrderId = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON)).order.id;
+    // The real one is paid at the counter, which sends it to the kitchen, stock and the POS (#442); the test order went at once.
+    await settle(
+      { db, device: { id: null, storeId: STORE, merchantId: MERCHANT }, actor: { membershipId: null, permissions: new Set() }, now: NOON, at: NOON, offline: false } as unknown as CounterContext,
+      { kind: "order", id: realOrderId },
+    );
   });
 
   afterAll(async () => {

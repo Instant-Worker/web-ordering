@@ -1,7 +1,7 @@
 "use client";
 
 import { Gift, LogOut, Sparkles, Ticket, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { formatIdr } from "@/lib/ordering/cart";
@@ -10,6 +10,7 @@ import { fetchLoyalty, identifyMember, memberReady, redeemMemberReward, signOutM
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import { useExit } from "./motion";
+import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useOrder } from "./OrderProvider";
 
 /*
@@ -19,7 +20,6 @@ import { useOrder } from "./OrderProvider";
  * the server at checkout.
  */
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 /** The points button in the menu header and at checkout; hidden where the store has no points programme. */
 export function LoyaltyButton({ className = "loyalty-chip" }: { className?: string }) {
@@ -76,18 +76,19 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   });
 
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = currentFocus();
     closeButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
+      trapTab(event, dialogRef.current);
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKey);
-      opener?.focus();
+      restoreFocus(opener);
     };
   }, []);
 
@@ -107,22 +108,6 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
       live = false;
     };
   }, [tenant.slug, setLoyalty]);
-
-  // Keeps Tab inside the sheet while it is open.
-  function trapFocus(event: ReactKeyboardEvent<HTMLElement>) {
-    if (event.key !== "Tab" || !dialogRef.current) return;
-    const items = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
 
   // Server messages are in Indonesian; in English the sheet says it in general terms.
   const say = (message: string | undefined, fallback: string) => (locale === "id" && message ? message : fallback);
@@ -235,7 +220,6 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="loyalty-sheet-title"
-        onKeyDown={trapFocus}
       >
         <header className="loyalty-sheet__header">
           <h2 id="loyalty-sheet-title">{copy.loyalty.title}</h2>

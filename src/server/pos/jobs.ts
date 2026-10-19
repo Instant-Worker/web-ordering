@@ -33,9 +33,11 @@ export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_c
 export const PUSHABLE_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"];
 
 /** Why an order must not go to the POS now, or null when it may. Checked when queued and again just before sending. */
-export function pushBlocker(order: { status: string; payment_status: string; is_test?: boolean }): string | null {
+export function pushBlocker(order: { status: string; payment_status: string; is_test?: boolean; kitchen_awaits_payment?: boolean }): string | null {
   // A test order (ADR-058) never reaches the POS; checked first, whatever its status says.
   if (order.is_test) return "test order is never pushed";
+  // A guest order paid at the counter goes once Counter has it paid in full (R-ORD-5-04, #442).
+  if (order.kitchen_awaits_payment) return `order awaits payment at the counter${BLOCKED}`;
   if (!PUSHABLE_ORDER_STATUS.includes(order.status)) return `order ${order.status}${BLOCKED}`;
   if (!PUSHABLE_PAYMENT.includes(order.payment_status)) return `order payment ${order.payment_status}${BLOCKED}`;
   return null;
@@ -92,11 +94,13 @@ export async function findPosIntegration(db: Kysely<DB>, merchantId: string, sto
 export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise<string | null> {
   const order = await db
     .selectFrom("orders")
-    .select(["id", "merchant_id", "store_id", "payment_status", "status", "kitchen_release_at", "is_test"])
+    .select(["id", "merchant_id", "store_id", "payment_status", "status", "kitchen_release_at", "is_test", "kitchen_awaits_payment"])
     .where("id", "=", orderId)
     .executeTakeFirstOrThrow();
   // A test order (ADR-058) never goes to the POS: no job, as for a store without one.
   if (order.is_test) return null;
+  // A guest order waiting for its payment at the counter (#442): no job yet; the settle queues it.
+  if (order.kitchen_awaits_payment) return null;
   // A scheduled order goes to the POS with its kitchen ticket, shortly before pickup (ADR-043): its job
   // is queued now, due then. Payment finality is unchanged: an unpaid paid-first order is refused above.
   // A release time already past is simply due at once.
@@ -433,7 +437,7 @@ export async function runOrderPushJob(db: Kysely<DB>, jobId: string, adapter: Po
       const current = await trx
         .selectFrom("orders as o")
         .innerJoin("integrations as i", "i.merchant_id", "o.merchant_id")
-        .select(["o.status", "o.payment_status", "o.is_test"])
+        .select(["o.status", "o.payment_status", "o.is_test", "o.kitchen_awaits_payment"])
         .where("i.id", "=", job.integration_id)
         .where("o.id", "=", job.entity_id)
         .where((eb) => eb.or([eb("i.store_id", "is", null), eb("i.store_id", "=", eb.ref("o.store_id"))]))

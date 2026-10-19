@@ -1426,6 +1426,7 @@ export interface Orders {
   id: Generated<string>;
   idempotency_key: string | null;
   is_test: Generated<boolean>;
+  kitchen_awaits_payment: Generated<boolean>;
   kitchen_release_at: Timestamp | null;
   kitchen_released_at: Timestamp | null;
   merchant_id: string;
