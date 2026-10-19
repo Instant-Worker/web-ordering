@@ -248,6 +248,11 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
           <div>
             <h2 id="judul-biaya">Biaya untuk semua toko</h2>
             <p>Contoh: PB1 10% dari setelah diskon, service charge 5% dari subtotal, kantong Rp2.000 untuk bawa pulang.</p>
+            {!canEditAll && (
+              <p className="admin-muted">
+                Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah biaya untuk semua toko. Ubah biaya toko Anda di bagian Beda per toko.
+              </p>
+            )}
           </div>
         </header>
         {merchantRules.length === 0 ? (
@@ -381,9 +386,6 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
                           <input type="hidden" name="amountKind" value={rule.rate !== null ? "rate" : "fixed"} />
                           <input type="hidden" name="rounding" value={shown.rounding} />
                           {shown.isInclusive && <input type="hidden" name="isInclusive" value="on" />}
-                          {(shown.channels ?? ["dine_in", "takeaway"]).map((c) => (
-                            <input key={c} type="hidden" name="channels" value={c} />
-                          ))}
                           <div className="studio-store-charge-row" data-overridden={Boolean(override)}>
                             <strong>{rule.name}</strong>
                             <label className="studio-switch">
@@ -400,6 +402,24 @@ export default async function ChargesPage({ params }: { params: Promise<{ mercha
                               />
                               <span aria-hidden="true">{rule.rate !== null ? "%" : "Rp"}</span>
                             </span>
+                            {/* A store changes the amount, on/off and the ways of ordering (R-STU-7-06, #459). */}
+                            <fieldset className="studio-store-charge-channels">
+                              <legend className="admin-visually-hidden">{rule.name} di {store.name} berlaku untuk</legend>
+                              {[
+                                ["dine_in", "Makan di tempat"],
+                                ["takeaway", "Bawa pulang"],
+                              ].map(([value, label]) => (
+                                <label key={value} className="studio-check-chip">
+                                  <input
+                                    type="checkbox"
+                                    name="channels"
+                                    value={value}
+                                    defaultChecked={!shown.channels || shown.channels.includes(value as never)}
+                                  />
+                                  <span>{label}</span>
+                                </label>
+                              ))}
+                            </fieldset>
                             <SubmitButton variant="quiet">Simpan</SubmitButton>
                             {override && (
                               <SubmitButton variant="quiet" name="intent" value="reset">

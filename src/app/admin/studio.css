@@ -2235,6 +2235,15 @@ details[open] > :not(summary) {
   transition: background var(--studio-medium) var(--ease-standard);
 }
 
+.studio-store-charge-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .studio-store-charge-row[data-overridden="true"] {
   background: var(--studio-accent-soft);
 }
