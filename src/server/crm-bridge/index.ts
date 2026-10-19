@@ -19,8 +19,32 @@ type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
  * OrderSnapshot and the menu as CatalogDish; this file builds both.
  */
 
+/** Memoises a per-merchant read for one run. A failed read is not kept, so the next call tries again. */
+export function oncePerMerchant<T>(load: (merchantId: string) => Promise<T>): (merchantId: string) => Promise<T> {
+  const cache = new Map<string, Promise<T>>();
+  return (merchantId) => {
+    let value = cache.get(merchantId);
+    if (!value) {
+      value = load(merchantId);
+      value.catch(() => cache.delete(merchantId));
+      cache.set(merchantId, value);
+    }
+    return value;
+  };
+}
+
+/**
+ * Sender names per merchant, read once per run: a relay of 100 orders asked for the same merchant's
+ * names 100 times (#438 review). Only for one run; a renamed store shows from the next.
+ */
+export const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadSenderNames(db, merchantId));
+
 /** The order as CRM needs it, read fresh. Null when the order no longer exists or is a test order. */
-export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promise<OrderSnapshot | null> {
+export async function buildOrderSnapshot(
+  db: Kysely<DB>,
+  orderId: string,
+  senderNames: (merchantId: string) => Promise<SenderNames> = (merchantId) => loadSenderNames(db, merchantId),
+): Promise<OrderSnapshot | null> {
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("customers as c", "c.id", "o.customer_id")
@@ -83,7 +107,7 @@ export async function buildOrderSnapshot(db: Kysely<DB>, orderId: string): Promi
   const phone = order.customer_phone ?? order.c_phone;
   const email = order.customer_email ?? order.c_email;
   const name = order.customer_name ?? order.c_name;
-  const senderName = senderNameFor(await loadSenderNames(db, order.merchant_id), order.store_id);
+  const senderName = senderNameFor(await senderNames(order.merchant_id), order.store_id);
   const identifiedBy: IdentifiedBy =
     !phone && !email ? "none" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
   return {
@@ -132,6 +156,8 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
   let failed = 0;
   const failedIds: string[] = [];
   const pending = (qb: ReturnType<typeof queuedEvents>) => (failedIds.length ? qb.where("id", "not in", failedIds) : qb);
+  // Read outside the order transactions: the names are the merchant's, not the order's.
+  const senderNames = senderNamesOnce(db);
   const queuedEvents = (trx: Kysely<DB>) =>
     trx
       .selectFrom("event_outbox")
@@ -167,7 +193,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
           // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
           await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${first.order_id}`}, 0))`.execute(trx);
         }
-        const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id) : null;
+        const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id, senderNames) : null;
         if (snapshot) {
           const result = await applyOrderSnapshot(crmDb(trx), snapshot, now);
           if (result.customerId) {
@@ -223,10 +249,12 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
 export async function runCrmTick(
   db: Kysely<DB>,
   now = new Date(),
-): Promise<{ relay: { applied: number; failed: number }; ownerSummary: OwnerSummaryReport; inboundEvents: { deleted: number; trimmed: number } } & MaintenanceReport> {
+): Promise<
+  { relay: { applied: number; failed: number }; ownerSummary: OwnerSummaryReport; inboundEvents: { deleted: number; trimmed: number } } & MaintenanceReport
+> {
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
-  const report = await runCrmMaintenance(crmDb(db), sender, now, (merchantId) => loadSenderNames(db, merchantId));
+  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db));
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
     ownerSummary = await runOwnerSummaries(db, sender, now);
