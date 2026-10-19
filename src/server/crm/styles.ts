@@ -246,10 +246,10 @@ export async function setProviderTemplate(
   options: { requireUuid: boolean },
 ): Promise<ProviderChange> {
   const name = providerTemplateName?.trim() || null;
-  if (name && options.requireUuid && !UUID.test(name)) throw new CrmError("ID template Qontak berbentuk UUID, salin dari halaman template di Qontak.");
+  if (name && options.requireUuid && !UUID.test(name)) throw new CrmError("ID Qontak berbentuk UUID, salin dari pesan yang sudah disetujui di Qontak.");
   const template =
     "styleKey" in target ? await ensureStyleTemplate(db, merchantId, target.styleKey) : await getTemplate(db, merchantId, target.templateId);
-  if (!template || template.channel !== "whatsapp") throw new CrmError("Template WhatsApp tidak ditemukan.", "not_found");
+  if (!template || template.channel !== "whatsapp") throw new CrmError("Isi pesan WhatsApp tidak ditemukan.", "not_found");
   const variables = providerVariables?.length ? providerVariables : null;
   validateTemplate({ ...template, providerTemplateName: name, providerVariables: variables });
   if (variables) {

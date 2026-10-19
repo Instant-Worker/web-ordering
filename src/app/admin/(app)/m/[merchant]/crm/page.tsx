@@ -27,11 +27,11 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const base = `/admin/m/${slug}/crm`;
 
   const kpis = [
-    { label: "Member", value: overview.members, format: "number" as const, note: `+${formatNumber(overview.newMembers)} dalam ${PERIOD_DAYS} hari`, color: "var(--crm-accent)" },
-    { label: "Member aktif", value: overview.activeMembers, format: "number" as const, note: "order selesai 30 hari terakhir", color: "var(--crm-good)" },
-    { label: "Kembali order lagi", value: overview.repeatRate, format: "percent" as const, note: "dari member yang pernah order", color: "var(--crm-warm)" },
-    { label: "Omzet dari member", value: overview.memberRevenue, format: "rupiah" as const, note: `${formatPercent(overview.memberRevenueShare)} dari semua omzet`, color: "var(--crm-accent)" },
-    { label: "Rata-rata order member", value: overview.averageMemberOrder, format: "rupiah" as const, note: "per order selesai", color: "var(--crm-good)" },
+    { label: "Pelanggan terdaftar", value: overview.members, format: "number" as const, note: `+${formatNumber(overview.newMembers)} dalam ${PERIOD_DAYS} hari`, color: "var(--crm-accent)" },
+    { label: "Pelanggan aktif", value: overview.activeMembers, format: "number" as const, note: "pesanan selesai 30 hari terakhir", color: "var(--crm-good)" },
+    { label: "Datang lagi", value: overview.repeatRate, format: "percent" as const, note: "dari pelanggan yang pernah memesan", color: "var(--crm-warm)" },
+    { label: "Belanja pelanggan terdaftar", value: overview.memberRevenue, format: "rupiah" as const, note: `${formatPercent(overview.memberRevenueShare)} dari semua omzet`, color: "var(--crm-accent)" },
+    { label: "Rata-rata belanja", value: overview.averageMemberOrder, format: "rupiah" as const, note: "per pesanan selesai", color: "var(--crm-good)" },
     { label: "Poin beredar", value: overview.points.outstanding, format: "number" as const, note: overview.points.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(overview.points.outstandingValue)}`, color: "var(--crm-warm)" },
   ];
 
@@ -40,10 +40,10 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
       <>
         <h1 className="crm-rise">Ringkasan pelanggan</h1>
         <section className="crm-card crm-empty crm-rise" style={{ "--i": 1 } as CSSProperties}>
-          <strong>Belum ada member</strong>
+          <strong>Belum ada pelanggan terdaftar</strong>
           <p>
-            Tamu otomatis jadi member saat mengisi nomor HP atau email ketika order, lewat QR, kiosk, atau kasir. Poin langsung terhitung
-            begitu order selesai.
+            Tamu otomatis terdaftar saat mengisi nomor HP atau email ketika memesan, lewat QR, kiosk, atau kasir. Poin langsung terhitung
+            begitu pesanan selesai.
           </p>
           <Link href={`${base}/program`} className="admin-button admin-button-link">
             Atur program poin
@@ -61,12 +61,12 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
         <div>
           <h1>Ringkasan pelanggan</h1>
           <p className="admin-muted">
-            {PERIOD_DAYS} hari terakhir. Angka omzet dihitung dari order yang selesai, setelah refund.
-            {storeScope && " Hanya toko yang Anda kelola: member yang pernah order di sana dan order di toko tersebut."}
+            {PERIOD_DAYS} hari terakhir. Angka belanja dihitung dari pesanan yang selesai, setelah refund.
+            {storeScope && " Hanya cabang yang Anda kelola: pelanggan yang pernah memesan di sana dan pesanan di cabang tersebut."}
           </p>
         </div>
         <Link href={`${base}/messages`} className="admin-button admin-button-link">
-          Buat kampanye
+          Kirim promo
         </Link>
       </header>
 
@@ -84,8 +84,8 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
         <header>
-          <h2>Order member per hari</h2>
-          <span className="admin-muted">{formatIdr(overview.memberRevenue)} dari member</span>
+          <h2>Pesanan pelanggan terdaftar per hari</h2>
+          <span className="admin-muted">{formatIdr(overview.memberRevenue)} dari pelanggan terdaftar</span>
         </header>
         <DailyChart data={overview.daily} />
       </section>
@@ -93,15 +93,15 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
       <div className="crm-grid crm-two crm-section">
         <section className="crm-card crm-rise" style={{ "--i": 8 } as CSSProperties}>
           <header>
-            <h2>Sebaran tier</h2>
-            <Link href={`${base}/program`}>Atur tier</Link>
+            <h2>Level pelanggan</h2>
+            <Link href={`${base}/program`}>Atur level</Link>
           </header>
-          <StackBar label="Member per tier" parts={overview.tiers.map((t) => ({ label: t.name, value: t.members, color: t.color }))} />
+          <StackBar label="Pelanggan per level" parts={overview.tiers.map((t) => ({ label: t.name, value: t.members, color: t.color }))} />
         </section>
 
         <section className="crm-card crm-rise" style={{ "--i": 9 } as CSSProperties}>
           <header>
-            <h2>Order yang dikenali</h2>
+            <h2>Pesanan dari pelanggan terdaftar</h2>
             <span className="admin-muted">punya nomor HP atau email</span>
           </header>
           {overview.identification.length ? (
@@ -113,7 +113,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
               }))}
             />
           ) : (
-            <p className="admin-muted">Belum ada order dalam periode ini.</p>
+            <p className="admin-muted">Belum ada pesanan dalam periode ini.</p>
           )}
         </section>
 
@@ -140,7 +140,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
 
         <section className="crm-card crm-rise" style={{ "--i": 11 } as CSSProperties}>
           <header>
-            <h2>Rekomendasi yang dibeli</h2>
+            <h2>Saran tambahan yang dibeli</h2>
             <Link href={`/admin/m/${slug}/saran-tambahan`}>Lihat</Link>
           </header>
           {shownTotal ? (
@@ -152,7 +152,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
               }))}
             />
           ) : (
-            <p className="admin-muted">Belum ada rekomendasi yang tampil ke tamu.</p>
+            <p className="admin-muted">Saran belum tampil ke tamu.</p>
           )}
         </section>
       </div>

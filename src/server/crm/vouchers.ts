@@ -177,7 +177,7 @@ export async function saveVoucherProgram(
 ): Promise<string> {
   validateVoucherProgram(input);
   if (known) {
-    checkKnownIds(input.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+    checkKnownIds(input.storeIds, known.storeIds, "Cabang yang dipilih tidak ditemukan. Muat ulang halaman.");
     if (input.discountType === "free_dish") checkKnownIds(input.freeDishId ? [input.freeDishId] : [], known.dishIds, "Menu gratis tidak ditemukan.");
   }
   const values = {
@@ -332,11 +332,11 @@ export async function redeemReward(
       if (earlier && bought) return { voucherId: bought.id, code: bought.code, pointsSpent: -earlier.points, expiresAt: bought.expires_at, duplicate: true };
     }
     if (loyalty.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
-      throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
+      throw new CrmError("Verifikasi nomor HP dulu (kode WhatsApp atau QR Poin saya) untuk menukar poin.", "verification_required");
     }
-    if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk tier yang lebih tinggi.", "tier_too_low");
+    if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk level yang lebih tinggi.", "tier_too_low");
     if (input.storeId && program.storeIds && !program.storeIds.includes(input.storeId)) {
-      throw new CrmError("Hadiah ini tidak berlaku di toko ini.", "store");
+      throw new CrmError("Hadiah ini tidak berlaku di cabang ini.", "store");
     }
     if (program.startsAt && program.startsAt > now) throw new CrmError("Hadiah ini belum bisa ditukar.", "not_started");
     const voucher = await issueVoucher(trx, { ...input, reason: "reward", now });

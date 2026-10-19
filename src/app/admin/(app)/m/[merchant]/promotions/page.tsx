@@ -56,6 +56,11 @@ export default async function PromotionsPage({
           Promo dipakai otomatis di Servana Order saat syaratnya terpenuhi; tamu tidak perlu memasukkan kode. Satu porsi dapat satu promo item, lalu
           satu diskon total belanja. Pajak dan service charge mengikuti dasar hitung di Pajak & biaya.
         </p>
+        {hasPermission(access, "crm.read") && (
+          <p>
+            Mau potongan hanya untuk pelanggan tertentu? Pakai <Link href={`/admin/m/${slug}/crm/vouchers`}>Voucher</Link> di Pelanggan.
+          </p>
+        )}
       </header>
 
       <section className="studio-section" aria-labelledby="judul-promo">

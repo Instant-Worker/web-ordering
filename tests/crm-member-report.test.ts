@@ -420,7 +420,7 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     const masked = await memberReportCsv(crm, menu.merchantId, filters({ sort: "spend", dir: "desc" }), { scope: null, fullContact: false, storeName });
     expect(masked.rows).toBe(3);
     const lines = masked.csv.split("\r\n");
-    expect(lines[0]).toBe(`${CSV_BOM}Nama,Kontak,Tier,Poin,Total belanja (Rp),Kunjungan,Terakhir order,Bergabung,Toko pertama`);
+    expect(lines[0]).toBe(`${CSV_BOM}Nama,Kontak,Level,Poin,Total belanja (Rp),Kunjungan,Terakhir datang,Bergabung,Cabang pertama`);
     expect(lines[1]).toMatch(/^Ran\*\*\*,0812-\*\*\*\*-0001,Gold,\d+,316000,2,2026-03-12 11:\d\d,2026-03-02 11:00,Tebet$/);
     expect(lines[2]).toMatch(/^'=Sa\*\*\*,0812-\*\*\*\*-0003,/);
     expect(lines[3]).toMatch(/^Dim\*\*\*,di\*\*\*@example\.com,/);
@@ -445,7 +445,7 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     const { csv, rows } = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: false, storeName });
     expect(rows).toBe(4);
     const lines = csv.split("\r\n");
-    expect(lines[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Poin,No. order,Toko,Catatan`);
+    expect(lines[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Poin,No. pesanan,Cabang,Catatan`);
     expect(lines[1]).toBe("2026-03-17 11:00,Ran***,0812-****-0001,Ditukar,-30,,,");
     expect(lines[2]).toBe("2026-03-14 11:00,Ran***,0812-****-0001,Penyesuaian staf,50,,,Kompensasi pesanan telat");
     expect(lines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812-\*\*\*\*-0001,Dapat dari order,\d+,T-\d+,Blok M,$/);

@@ -33,7 +33,7 @@ export function DailyChart({ data }: { data: DailyPoint[] }) {
   const totalNew = data.reduce((s, d) => s + d.newMembers, 0);
   return (
     <figure style={{ margin: 0 }}>
-      <svg className="crm-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${formatNumber(totalOrders)} order member dan ${formatNumber(totalNew)} member baru dalam ${data.length} hari`}>
+      <svg className="crm-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${formatNumber(totalOrders)} pesanan pelanggan terdaftar dan ${formatNumber(totalNew)} pelanggan terdaftar baru dalam ${data.length} hari`}>
         {[0.25, 0.5, 0.75].map((f) => (
           <line key={f} className="grid" x1={pad.left} x2={width - pad.right} y1={pad.top + innerH * f} y2={pad.top + innerH * f} />
         ))}
@@ -50,7 +50,7 @@ export function DailyChart({ data }: { data: DailyPoint[] }) {
               height={Math.max(h, d.memberOrders ? 1 : 0)}
               rx={Math.min(3, barW / 2)}
             >
-              <title>{`${label(d.day)}: ${d.memberOrders} order member, ${d.newMembers} member baru, ${formatIdr(d.memberRevenue)}`}</title>
+              <title>{`${label(d.day)}: ${d.memberOrders} pesanan pelanggan terdaftar, ${d.newMembers} pelanggan terdaftar baru, ${formatIdr(d.memberRevenue)}`}</title>
             </rect>
           );
         })}
@@ -64,8 +64,8 @@ export function DailyChart({ data }: { data: DailyPoint[] }) {
         )}
       </svg>
       <ul className="crm-legend">
-        <li style={{ "--swatch": "var(--crm-accent)" } as CSSProperties}>Order member</li>
-        <li style={{ "--swatch": "var(--crm-warm)" } as CSSProperties}>Member baru</li>
+        <li style={{ "--swatch": "var(--crm-accent)" } as CSSProperties}>Pesanan pelanggan terdaftar</li>
+        <li style={{ "--swatch": "var(--crm-warm)" } as CSSProperties}>Pelanggan terdaftar baru</li>
       </ul>
     </figure>
   );

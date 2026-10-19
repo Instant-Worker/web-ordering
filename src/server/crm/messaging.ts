@@ -117,15 +117,15 @@ export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVa
 const MAX_PROVIDER_VARIABLES = 10;
 
 export function validateTemplate(input: TemplateInput): void {
-  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama template wajib diisi, maksimal 80 karakter.");
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama isi pesan wajib diisi, maksimal 80 karakter.");
   if (!["whatsapp", "email"].includes(input.channel)) throw new CrmError("Pilih WhatsApp atau email.");
-  if (!["transactional", "marketing"].includes(input.purpose)) throw new CrmError("Pilih tujuan template.");
+  if (!["transactional", "marketing"].includes(input.purpose)) throw new CrmError("Pilih tujuan isi pesan.");
   if (!input.body.trim()) throw new CrmError("Isi pesan wajib diisi.");
   if (input.body.length > 1024) throw new CrmError("Isi pesan maksimal 1.024 karakter.");
   if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
   const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
   if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
-  if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama template penyedia maksimal 80 karakter.");
+  if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama pesan di penyedia WhatsApp maksimal 80 karakter.");
   const order = input.providerVariables ?? [];
   if (order.length > MAX_PROVIDER_VARIABLES) throw new CrmError(`Urutan variabel maksimal ${MAX_PROVIDER_VARIABLES}.`);
   const unknownOrder = order.filter((key) => !VARIABLE_KEYS.has(key));
@@ -228,7 +228,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
       .where("id", "=", id)
       .where("style_key", "is", null)
       .executeTakeFirst();
-    if (!before) throw new CrmError("Template tidak ditemukan.", "not_found");
+    if (!before) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
     const unmatched = input.channel !== "whatsapp" || before.channel !== "whatsapp" || before.body !== body;
     const row = await db
       .updateTable("crm_message_templates")
@@ -242,7 +242,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
       .where("style_key", "is", null)
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Template tidak ditemukan.", "not_found");
+    if (!row) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
     return row.id;
   }
   const row = await db
@@ -471,9 +471,9 @@ export interface CampaignSummary extends CampaignInput {
 }
 
 export function validateCampaign(input: CampaignInput): void {
-  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama kampanye wajib diisi, maksimal 80 karakter.");
-  if (!input.segmentId) throw new CrmError("Pilih segmen penerima.");
-  if (!input.templateId) throw new CrmError("Pilih template pesan.");
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama promo wajib diisi, maksimal 80 karakter.");
+  if (!input.segmentId) throw new CrmError("Pilih kelompok pelanggan penerima.");
+  if (!input.templateId) throw new CrmError("Pilih isi pesan.");
   if (!Number.isInteger(input.holdoutPercent) || input.holdoutPercent < 0 || input.holdoutPercent > 50) {
     throw new CrmError("Kelompok pembanding 0 sampai 50%.");
   }
@@ -575,13 +575,13 @@ async function assertOwned(db: CrmConn, merchantId: string, input: CampaignInput
     db.selectFrom("crm_segments").select("id").where("merchant_id", "=", merchantId).where("id", "=", input.segmentId).executeTakeFirst(),
     getTemplate(db, merchantId, input.templateId),
   ]);
-  if (!segment) throw new CrmError("Segmen tidak ditemukan.", "not_found");
-  if (!template) throw new CrmError("Template tidak ditemukan.", "not_found");
-  if (template.purpose !== "marketing") throw new CrmError("Kampanye memakai template marketing.");
+  if (!segment) throw new CrmError("Kelompok pelanggan tidak ditemukan.", "not_found");
+  if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
+  if (template.purpose !== "marketing") throw new CrmError("Kirim promo memakai isi pesan promo.");
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
-    if (program.sharedCode) throw new CrmError("Kampanye membagikan voucher pribadi, bukan kode bersama.");
+    if (program.sharedCode) throw new CrmError("Kirim promo membagikan voucher pribadi, bukan kode bersama.");
   }
   return template;
 }
@@ -612,7 +612,7 @@ export async function saveCampaign(
       .where("status", "=", "draft")
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Hanya kampanye draf yang bisa diubah.");
+    if (!row) throw new CrmError("Hanya promo draf yang bisa diubah.");
     return row.id;
   }
   const row = await db
@@ -634,7 +634,7 @@ export async function scheduleCampaign(db: CrmConn, merchantId: string, campaign
     .where("status", "=", "draft")
     .returning("id")
     .executeTakeFirst();
-  if (!row) throw new CrmError("Hanya kampanye draf yang bisa dijadwalkan.");
+  if (!row) throw new CrmError("Hanya promo draf yang bisa dijadwalkan.");
 }
 
 /**
@@ -922,11 +922,11 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
 // ---------------------------------------------------------------- Automations
 
 export const AUTOMATION_TRIGGERS: readonly { key: AutomationTrigger; name: string; daysLabel: string | null; description: string }[] = [
-  { key: "first_order", name: "Order pertama", daysLabel: null, description: "Terima kasih setelah order pertama selesai." },
+  { key: "first_order", name: "Pesanan pertama", daysLabel: null, description: "Terima kasih setelah pesanan pertama selesai." },
   { key: "birthday", name: "Ulang tahun", daysLabel: null, description: "Dikirim pagi hari di tanggal ulang tahun." },
-  { key: "inactive", name: "Lama tidak order", daysLabel: "Tidak order selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak order." },
+  { key: "inactive", name: "Lama tidak datang", daysLabel: "Tidak datang selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak datang." },
   { key: "points_expiring", name: "Poin akan hangus", daysLabel: "Ingatkan sebelum (hari)", description: "Mengingatkan poin yang akan hangus." },
-  { key: "tier_upgraded", name: "Naik tier", daysLabel: null, description: "Ucapan selamat saat pelanggan naik tier." },
+  { key: "tier_upgraded", name: "Naik level", daysLabel: null, description: "Ucapan selamat saat pelanggan naik level." },
 ];
 
 export interface Automation {
@@ -984,21 +984,21 @@ export async function listAutomations(db: CrmConn, merchantId: string, onlyActiv
 }
 
 export async function saveAutomation(db: CrmConn, merchantId: string, id: string | null, input: AutomationInput): Promise<string> {
-  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama otomasi wajib diisi, maksimal 80 karakter.");
-  if (!AUTOMATION_TRIGGERS.some((t) => t.key === input.trigger)) throw new CrmError("Pemicu tidak dikenal.");
+  if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama pesan otomatis wajib diisi, maksimal 80 karakter.");
+  if (!AUTOMATION_TRIGGERS.some((t) => t.key === input.trigger)) throw new CrmError("Pilihan “dikirim saat” tidak dikenal.");
   if (!Number.isInteger(input.days) || input.days < 0 || input.days > 365) throw new CrmError("Jumlah hari 0 sampai 365.");
   if ((input.trigger === "inactive" || input.trigger === "points_expiring") && input.days < 1) {
-    throw new CrmError("Isi jumlah hari untuk pemicu ini.");
+    throw new CrmError("Isi jumlah hari untuk pesan otomatis ini.");
   }
   if (!Number.isInteger(input.cooldownDays) || input.cooldownDays < 0 || input.cooldownDays > 365) {
     throw new CrmError("Jeda antar pesan 0 sampai 365 hari.");
   }
   const template = await getTemplate(db, merchantId, input.templateId);
-  if (!template) throw new CrmError("Template tidak ditemukan.", "not_found");
+  if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
-    if (program.sharedCode) throw new CrmError("Otomasi membagikan voucher pribadi, bukan kode bersama.");
+    if (program.sharedCode) throw new CrmError("Pesan otomatis membagikan voucher pribadi, bukan kode bersama.");
   }
   const values = {
     name: input.name.trim(),
@@ -1017,7 +1017,7 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
       .where("id", "=", id)
       .returning("id")
       .executeTakeFirst();
-    if (!row) throw new CrmError("Otomasi tidak ditemukan.", "not_found");
+    if (!row) throw new CrmError("Pesan otomatis tidak ditemukan.", "not_found");
     return row.id;
   }
   return (await db.insertInto("crm_automations").values({ merchant_id: merchantId, ...values }).returning("id").executeTakeFirstOrThrow()).id;
