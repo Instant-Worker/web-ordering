@@ -494,6 +494,15 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           expect(await ticket()).toMatchObject({ status: "cancelled", order_item_ids: [order.items[0]] });
         });
 
+        it("lays a failed kitchen ticket out again too, since the spooler retries it on its own (review of #502)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          await db.updateTable("print_jobs").set({ status: "failed" }).where("id", "=", job.id).execute();
+          data(await voidOne(order.id, order.items[1], at(20)));
+          const kept = await db.selectFrom("print_jobs").select(["status", "order_item_ids"]).where("id", "=", job.id).executeTakeFirstOrThrow();
+          expect(kept).toEqual({ status: "failed", order_item_ids: [order.items[0]] });
+        });
+
         it("ends once a device takes the ticket to the printer, and stays ended when it prints", async () => {
           const order = await newOrder(false);
           const [job] = await queueTicket(order.id, at(5));

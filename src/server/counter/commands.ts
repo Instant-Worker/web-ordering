@@ -35,6 +35,7 @@ import {
   printKitchenTickets,
   printVoidTickets,
   withdrawVoidedKitchenLines,
+  lockKitchenTicketsOf,
   recordOfflinePrint,
   reportPrintJob,
   resolvePrintJob,
@@ -203,6 +204,8 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       table: "order_items",
       recordId: (i) => i.orderId,
       run: async (ctx, input) => {
+        // The tickets' locks before the items', in the order a printer's claim takes them (review of #502).
+        await lockKitchenTicketsOf(ctx, input.orderId);
         const { order, voidedItemIds, refunds } = await voidItems(ctx, input);
         // A queued kitchen ticket drops the voided lines first, so the kitchen hears only about food it got (#420).
         const toTell = await withdrawVoidedKitchenLines(ctx, { orderId: input.orderId, voidedItemIds });
@@ -233,6 +236,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       table: "orders",
       recordId: (i) => i.orderId,
       run: async (ctx, input) => {
+        await lockKitchenTicketsOf(ctx, input.orderId);
         const order = await cancelOrder(ctx, input);
         // A kitchen ticket still only queued for this order does not print (#420).
         await withdrawVoidedKitchenLines(ctx, { orderId: input.orderId, voidedItemIds: [] });

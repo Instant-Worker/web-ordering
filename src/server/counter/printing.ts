@@ -614,12 +614,33 @@ export async function queueAvailabilityNotices(
   return jobs;
 }
 
+/** Locks an order's kitchen tickets that a void may lay out again, before the void writes its items. */
+export async function lockKitchenTicketsOf(ctx: CounterContext, orderId: string) {
+  await ctx.db
+    .selectFrom("print_jobs")
+    .select("id")
+    .where("store_id", "=", ctx.device.storeId)
+    .where("order_id", "=", orderId)
+    .where("type", "=", "kitchen_ticket")
+    .where("status", "in", ["queued", "failed"])
+    .orderBy("id")
+    .forUpdate()
+    .execute();
+}
+
 /**
- * After a void or a cancel, a kitchen ticket that is still only queued is laid out again from the
- * order as it is now, so it never prints a voided line or a voided part of one; a ticket left with no
- * line is cancelled. This runs in the void's transaction. A queued ticket never reached the kitchen,
- * so the cashier is not asked "sudah dibuat?" and the ingredients come back (#420); without this the
- * ticket would still print the food. A ticket that names no items (before 0077) is left as it is.
+ * After a void or a cancel, a kitchen ticket that is still only queued, or failed and waiting for the
+ * spooler's retry, is laid out again from the order as it is now, so it never prints a voided line or a
+ * voided part of one; a ticket left with no line is cancelled. This runs in the void's transaction. A
+ * queued ticket never reached the kitchen, so the cashier is not asked "sudah dibuat?" and the
+ * ingredients come back (#420); without this the ticket would still print the food. A ticket that names
+ * no items (before 0077) is left as it is.
+ *
+ * Lock order: a claim locks the job and then its 0077 trigger writes `order_items`. A void writes
+ * `order_items` before it gets here, so the void and cancel commands take these jobs' locks first, with
+ * `lockKitchenTicketsOf`, before they touch any item; otherwise the two would deadlock. Each write here
+ * also names the statuses it may change, so a ticket claimed before the lock is left to print, and it
+ * gets a void ticket below.
  *
  * Returns the voided rows the kitchen still has to hear about: a row whose line the kitchen never got
  * (not sent, and no ticket naming it beyond queued or cancelled) gets no void ticket.
@@ -631,8 +652,8 @@ export async function withdrawVoidedKitchenLines(ctx: CounterContext, input: { o
     .where("store_id", "=", ctx.device.storeId)
     .where("order_id", "=", input.orderId)
     .where("type", "=", "kitchen_ticket")
-    .where("status", "=", "queued")
-    .forUpdate()
+    // A failed ticket is retried by the spooler on its own, so it is laid out again too.
+    .where("status", "in", ["queued", "failed"])
     .execute();
   if (queued.some((job) => job.order_item_ids?.length)) {
     const order = await getOrder(ctx.db, ctx.device.storeId, input.orderId, ctx.now);
@@ -643,8 +664,9 @@ export async function withdrawVoidedKitchenLines(ctx: CounterContext, input: { o
       if (!items.length) {
         await ctx.db
           .updateTable("print_jobs")
-          .set({ status: "cancelled", resolution: "cancel", resolved_by: ctx.actor.membershipId, resolved_at: ctx.at })
+          .set({ status: "cancelled", resolution: "cancel", claim_expires_at: null, resolved_by: ctx.actor.membershipId, resolved_at: ctx.at })
           .where("id", "=", job.id)
+          .where("status", "in", ["queued", "failed"])
           .execute();
         continue;
       }
@@ -656,6 +678,7 @@ export async function withdrawVoidedKitchenLines(ctx: CounterContext, input: { o
           document: sql<Json>`jsonb_set(document, '{items}', ${JSON.stringify(lines)}::jsonb)`,
         })
         .where("id", "=", job.id)
+        .where("status", "in", ["queued", "failed"])
         .execute();
     }
   }
